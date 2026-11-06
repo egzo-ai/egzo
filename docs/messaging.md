@@ -21,7 +21,8 @@ A message waits in the queue until the agent is idle, nobody has typed in its te
 and the harness is ready. Only keys count as typing: what a terminal sends on its own (focus events when its window or tab gets
 the focus, mouse reports, answers to the program's queries) does not. Then a line like `check egzo message m3f... and handle the request for me.` is typed in, and
 the agent fetches and answers it. If it does not fetch it within a minute, the line is typed again, up to three
-times, after which the message is marked `unconfirmed`. A message for a stopped agent waits until it runs again.
+times, after which the message is marked `unconfirmed`. An unconfirmed message is not lost: it is announced once more after five
+`ack_timeout`s (5 minutes by default), again after fifteen, then every sixty (an hour), until the agent fetches it. A message for a stopped agent waits until it runs again.
 
 **A subject.** Every message has one: a short line people read in `egzo message ls`, in the hub's Activity tab and in a Rich UI chat,
 without opening the message. An agent names every request it sends (the `message` tool requires a `subject`, one line of plain text, at
