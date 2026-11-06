@@ -394,6 +394,7 @@ func (s *server) agentStatuses() []AgentStatus {
 		if id, ok := s.readIdentity(name); ok {
 			status.Template, status.Harness = id.Template, id.Harness
 		}
+		status.Queued, status.Unconfirmed, status.WaitingSince = s.deliveryCounts(name)
 		status.Exposed = s.exposedBy(name, template)
 		out = append(out, status)
 	}
