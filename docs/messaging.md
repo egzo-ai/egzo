@@ -140,7 +140,9 @@ Hooks (Claude Code) or a plugin (OpenCode) provide the activity ([harnesses](har
 ## Limits
 
 At most 20 open requests per recipient, threads at most 8 messages deep, and 30 messages a minute per sender, so a
-loop between two agents ends on its own. A message is at most 16 KB, and every tool that sends a text says so in its
+loop between two agents ends on its own. One sender (an agent, `operator` or a `user:`) holds at most 5 of an agent's 20 open requests,
+so a busy or looping sender cannot keep everyone else from reaching it. A refused message says which limit it hit: the recipient's
+20, or the sender's 5 with that agent; it is accepted again once the agent resolves one. A message is at most 16 KB, and every tool that sends a text says so in its
 description (the limit is one constant, `maxTextSize`): an agent knows it before it meets it. `egzo events` streams everything as JSON
 lines if you want to watch or script it.
 

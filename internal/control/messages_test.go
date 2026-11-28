@@ -252,20 +252,49 @@ func TestAThreadIsThreadedMustBelongToTheSenderAndHasADepthLimit(t *testing.T) {
 
 func TestARecipientHasAtMostTwentyOpenRequests(t *testing.T) {
 	r := newRig(t)
-	r.project("coder", "reviewer")
+	senders := []string{"a", "b", "c", "d"} // four senders of five: no sender reaches its own limit
+	r.project(append([]string{"reviewer", "e"}, senders...)...)
 	for n := 0; n < maxOpenPerRecipient; n++ {
+		if _, err := r.srv.sendFromAgent(senders[n%len(senders)], "agent:reviewer", "A subject", "request", ""); err != nil {
+			t.Fatalf("request %d: %v", n, err)
+		}
+	}
+	_, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "one too many", "")
+	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "20 open requests") || !strings.Contains(err.Error(), "recipient") {
+		t.Errorf("err = %v", err)
+	}
+	r.srv.fetch("reviewer", r.firstOpen("agent:reviewer"))
+	r.srv.resolve("reviewer", r.firstOpen("agent:reviewer"), "done", "done")
+	if _, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "room again", ""); err != nil {
+		t.Errorf("a slot freed by a resolution was not reusable: %v", err)
+	}
+}
+
+func TestOneSenderHoldsAtMostFiveOfAnAgentsOpenRequests(t *testing.T) {
+	r := newRig(t)
+	r.project("coder", "reviewer", "other")
+	for n := 0; n < maxOpenPerSender; n++ {
 		if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "request", ""); err != nil {
 			t.Fatalf("request %d: %v", n, err)
 		}
 	}
 	_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "one too many", "")
-	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "open") {
+	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "5 open requests from you") || !strings.Contains(err.Error(), "sender") {
 		t.Errorf("err = %v", err)
+	}
+	if _, err := r.srv.sendFromAgent("other", "agent:reviewer", "A subject", "mine", ""); err != nil {
+		t.Errorf("another agent was refused: %v", err)
+	}
+	if _, _, err := r.srv.send(sendRequest{From: "operator", To: "agent:reviewer", Subject: "A subject", Text: "a person's", Kind: kindRequest}); err != nil {
+		t.Errorf("a person was refused: %v", err)
+	}
+	if _, err := r.srv.sendFromAgent("coder", "agent:other", "A subject", "to someone else", ""); err != nil {
+		t.Errorf("the limit is per recipient, the sender may still ask another agent: %v", err)
 	}
 	r.srv.fetch("reviewer", r.firstOpen("agent:reviewer"))
 	r.srv.resolve("reviewer", r.firstOpen("agent:reviewer"), "done", "done")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "room again", ""); err == nil {
-		t.Log("room made by a resolution is only freed once it is resolved; the sender's rate is also limited")
+	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "room again", ""); err != nil {
+		t.Errorf("a slot freed by a resolution was not reusable: %v", err)
 	}
 }
 

@@ -93,14 +93,16 @@ def test_nothing_can_bury_a_person_or_an_agent_or_flood_the_status_line(pair, te
             team.project.ok("message reply", body["id"], "seen")
     assert codes.count(201) == 20 and set(codes) - {201} <= {409, 429}, codes
 
-    # an agent: at most 20 open requests from one sender, and the refusal says why
-    results = b.calls(*[("POST", "/v1/messages", {"subject": "A request", "to": a.address, "text": f"request {n}"}) for n in range(21)])
-    assert [code for code, _ in results[:20]] == [201] * 20
-    code, text = results[20]
-    assert code in (409, 429) and "open" in json.dumps(text)
+    # an agent: at most 20 open requests, and one sender holds at most 5 of them, so it cannot take all of the agent's slots;
+    # the refusal says which limit was hit, and another sender still gets through
+    results = b.calls(*[("POST", "/v1/messages", {"subject": "A request", "to": a.address, "text": f"request {n}"}) for n in range(6)])
+    assert [code for code, _ in results[:5]] == [201] * 5
+    code, text = results[5]
+    assert code in (409, 429) and "open" in json.dumps(text) and "5" in json.dumps(text) and "sender" in json.dumps(text), text
+    assert team.send(a.name, "from a person, while b holds its five")
 
     # a sender: at most 30 messages a minute, to whoever (here ten different people), counted on the sender
-    results = b.calls(*[("POST", "/v1/messages", {"subject": "A request", "to": f"user:u{n % 10}", "text": f"note {n}"}) for n in range(12)])
+    results = b.calls(*[("POST", "/v1/messages", {"subject": "A request", "to": f"user:u{n % 10}", "text": f"note {n}"}) for n in range(26)])
     code, text = results[-1]
     assert code == 429 and "minute" in json.dumps(text), [code for code, _ in results]
 

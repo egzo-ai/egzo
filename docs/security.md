@@ -151,7 +151,7 @@ A secret binds to exact host names, never to a wildcard. A service with a wildca
 
 A message cannot forge its origin: the terminal only receives a fixed line with a random id, and the text is fetched
 by a tool that checks the id belongs to the caller. Ids are unguessable and checked, and there are limits against
-loops (20 open requests per recipient, 30 messages a minute, 8 levels deep).
+loops (20 open requests per recipient and 5 per sender with an agent, 30 messages a minute, 8 levels deep).
 
 ## Reporting a problem
 

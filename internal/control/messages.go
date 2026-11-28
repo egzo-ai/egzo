@@ -38,6 +38,7 @@ const (
 // Limits: a loop between agents is easy to start.
 const (
 	maxOpenPerRecipient = 20
+	maxOpenPerSender    = 5 // of an agent's maxOpenPerRecipient: one sender cannot take all of them
 	maxThreadDepth      = 8
 	maxSendsPerMinute   = 30
 	maxAnnouncements    = 3
@@ -476,7 +477,18 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 		return m.To == req.To && (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
 	})
 	if len(open) >= maxOpenPerRecipient {
-		return Message{}, Event{}, conflict("%s already has %d open requests: wait for it to resolve some", req.To, maxOpenPerRecipient)
+		return Message{}, Event{}, conflict("%s already has %d open requests, the most one recipient may have: wait for it to resolve some", req.To, maxOpenPerRecipient)
+	}
+	if kind == "agent" && req.From != egzoSender { // egzo's notices replace each other: at most one of each kind is open
+		mine := 0
+		for _, m := range open {
+			if m.From == req.From {
+				mine++
+			}
+		}
+		if mine >= maxOpenPerSender {
+			return Message{}, Event{}, conflict("%s already has %d open requests from you, the most one sender may have with an agent: wait for it to resolve some", req.To, maxOpenPerSender)
+		}
 	}
 	if req.From != egzoSender { // egzo writes one message per `up` that changed the agent's access
 		if err := s.rateLimit(req.From, time.Now()); err != nil {
