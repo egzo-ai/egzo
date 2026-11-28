@@ -13,9 +13,38 @@ Desktop, Colima or OrbStack). Neither is supported yet; see
 
 ## Get egzo
 
-Egzo is a single static binary. Each [release](https://github.com/egzo-ai/egzo/releases) has `egzo-linux-amd64`,
-`egzo-linux-arm64` and a `SHA256SUMS` file. Download the one for your machine, check it, make it executable and put it on
-your `PATH`:
+Egzo is a single static binary. The installer downloads the one for your machine (Linux, amd64 or arm64), checks it against
+the release's `SHA256SUMS` and puts it in `~/.local/bin` (`/usr/local/bin` as root), with no sudo:
+
+```console
+$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
+```
+
+It says when that directory is not on your `PATH`, prints the installed version and the next step, `egzo system check`. Run
+it again to upgrade. Variables change what it does:
+
+| variable | default |
+|---|---|
+| `EGZO_VERSION` | the latest release, e.g. `EGZO_VERSION=0.16.0` for that one |
+| `EGZO_INSTALL_DIR` | `~/.local/bin`, or `/usr/local/bin` when run as root |
+| `EGZO_RELEASES_URL` | `https://github.com/egzo-ai/egzo/releases`; a mirror laid out the same way (`latest/download/`, `download/<version>/`) |
+
+```console
+$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | EGZO_INSTALL_DIR=$HOME/bin sh
+```
+
+To read the script before running it, download it first:
+
+```console
+$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/install.sh
+$ less install.sh
+$ sh install.sh
+```
+
+### Download by hand
+
+Each [release](https://github.com/egzo-ai/egzo/releases) has `egzo-linux-amd64`, `egzo-linux-arm64`, `install.sh` and a
+`SHA256SUMS` file. Download the binary for your machine, check it, make it executable and put it on your `PATH`:
 
 ```console
 $ curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/egzo-linux-amd64
@@ -31,14 +60,14 @@ That is all the CLI needs. It talks to your container engine, and pulls the imag
 own version, so the CLI and the sidecars cannot drift. To pull from another registry (a mirror), set
 `EGZO_HARNESS_PREFIX`. If an image cannot be pulled, `egzo agent spawn` says which image and how to override it.
 
-> There is no install script yet ([#128](https://github.com/egzo-ai/egzo/issues/128)), and the releases are early (0.x): see the [1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1).
+> The releases are early (0.x): see the [1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1).
 
 ### Verify the signatures
 
 Releases after 0.16.0 are signed with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), keyless: the
 signing certificate names the release workflow itself (`release.yml` in `egzo-ai/egzo`, at the version's tag), issued from
 GitHub's OIDC token, and every signature is recorded in Sigstore's public log. There is no key to trust. The release has
-`SHA256SUMS.sigstore.json`, a signature bundle for `SHA256SUMS`, and the checksums in turn cover the binaries. With cosign 3 or
+`SHA256SUMS.sigstore.json`, a signature bundle for `SHA256SUMS`, and the checksums in turn cover the binaries and `install.sh`. With cosign 3 or
 later:
 
 ```console

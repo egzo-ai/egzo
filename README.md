@@ -72,12 +72,14 @@ through the hub.
 
 ## Quick start
 
-Install the binary (Linux, amd64; `egzo-linux-arm64` for arm64):
+Install egzo (Linux, amd64 or arm64; the binary is checked against the release's `SHA256SUMS` and goes in `~/.local/bin`):
 
 ```console
-$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/egzo-linux-amd64
-$ install -m 0755 egzo-linux-amd64 ~/.local/bin/egzo
+$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
+$ egzo system check                   # is your container engine ready?
 ```
+
+To read the script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
 
 In a clone of your repository:
 
