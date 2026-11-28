@@ -33,6 +33,33 @@ own version, so the CLI and the sidecars cannot drift. To pull from another regi
 
 > There is no install script yet ([#128](https://github.com/egzo-ai/egzo/issues/128)), and the releases are early (0.x): see the [1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1).
 
+### Verify the signatures
+
+Releases after 0.16.0 are signed with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), keyless: the
+signing certificate names the release workflow itself (`release.yml` in `egzo-ai/egzo`, at the version's tag), issued from
+GitHub's OIDC token, and every signature is recorded in Sigstore's public log. There is no key to trust. The release has
+`SHA256SUMS.sigstore.json`, a signature bundle for `SHA256SUMS`, and the checksums in turn cover the binaries. With cosign 3 or
+later:
+
+```console
+$ v=<version>      # the release you downloaded, e.g. from `egzo version`
+$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/download/$v/SHA256SUMS.sigstore.json
+$ cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+    --certificate-identity "https://github.com/egzo-ai/egzo/.github/workflows/release.yml@refs/tags/$v" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+$ sha256sum --ignore-missing -c SHA256SUMS
+```
+
+Each image is signed by the digest its tags point to (the multi-architecture index), for example the sidecar image:
+
+```console
+$ cosign verify ghcr.io/egzo-ai/egzo:$v \
+    --certificate-identity "https://github.com/egzo-ai/egzo/.github/workflows/release.yml@refs/tags/$v" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The same works for `ghcr.io/egzo-ai/egzo-hub` and every `ghcr.io/egzo-ai/egzo-harness-*` image.
+
 ## Pick an engine
 
 Egzo uses the engine `DOCKER_HOST` points at, like the docker CLI (default `/var/run/docker.sock`). There is no engine
