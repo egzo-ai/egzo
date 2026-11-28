@@ -78,14 +78,14 @@ type Agent struct {
 	Activity string
 	Status   string
 	Open     int
-	Waiting  bool   // it asked a question nobody answered
+	Waiting  bool // it asked a question nobody answered
 	// Queued, Unconfirmed and WaitingSince are its messaging counts, from the status feed (AgentStatus): the hub fills them.
 	Queued       int
 	Unconfirmed  int
 	WaitingSince time.Time
 	Actor        string // the `actor` label: who spawned it
-	Stale    bool
-	Created  time.Time
+	Stale        bool
+	Created      time.Time
 	// TemplateHash is the hash of the template the instance was spawned from (a label), to compare with Published.
 	TemplateHash string
 	// AHP says the agent was spawned in AHP mode: the verb ahp reaches the chat of its main session.

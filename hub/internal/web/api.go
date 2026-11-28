@@ -237,24 +237,24 @@ type serviceJSON struct {
 }
 
 type projectJSON struct {
-	ID         string        `json:"id"`
-	Name       string        `json:"name"`
-	Host       string        `json:"host"`
-	Role       rbac.Role     `json:"role"` // overseer: an operator with no role on it
-	Ownerless  bool          `json:"ownerless,omitempty"`
-	Offline    *time.Time    `json:"offlineSince"`
-	Feed       feedJSON      `json:"feed"`
-	Up         bool          `json:"up"`
-	Templates  []string      `json:"templates"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Host      string     `json:"host"`
+	Role      rbac.Role  `json:"role"` // overseer: an operator with no role on it
+	Ownerless bool       `json:"ownerless,omitempty"`
+	Offline   *time.Time `json:"offlineSince"`
+	Feed      feedJSON   `json:"feed"`
+	Up        bool       `json:"up"`
+	Templates []string   `json:"templates"`
 	// RichUI is the templates that can be spawned with the Rich UI, and whether their agents keep a terminal then.
-	RichUI map[string]richUIJSON `json:"richUI"`
-	Services   []serviceJSON `json:"services"`
-	Agents     []agentJSON   `json:"agents"`
-	CanSpawn   bool          `json:"canSpawn"`
-	CanManage  bool          `json:"canManage"`
-	CanUnlink  bool          `json:"canUnlink"`
-	CanMembers bool          `json:"canMembers"`
-	CanAudit   bool          `json:"canAudit"`
+	RichUI     map[string]richUIJSON `json:"richUI"`
+	Services   []serviceJSON         `json:"services"`
+	Agents     []agentJSON           `json:"agents"`
+	CanSpawn   bool                  `json:"canSpawn"`
+	CanManage  bool                  `json:"canManage"`
+	CanUnlink  bool                  `json:"canUnlink"`
+	CanMembers bool                  `json:"canMembers"`
+	CanAudit   bool                  `json:"canAudit"`
 	// Ignored is what claims the project with labels egzo never writes, for whoever may audit it.
 	Ignored []string `json:"ignored,omitempty"`
 }
