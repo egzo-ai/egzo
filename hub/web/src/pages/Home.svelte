@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app, seesLinks } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
-  import { href, nav } from "../lib/router.svelte";
+  import { href, nav, navigate } from "../lib/router.svelte";
   import { inviteFailedText } from "../lib/signin";
   import { workspace } from "../lib/workspace.svelte";
   import Icon from "../components/Icon.svelte";
@@ -11,6 +11,12 @@
   let text = $state("");
   let view = $state<"tiles" | "list">((() => { try { return localStorage.getItem("egzo.projectView") === "list" ? "list" : "tiles"; } catch { return "tiles"; } })());
   $effect(() => { try { localStorage.setItem("egzo.projectView", view); } catch { /* ignore */ } });
+  // the tile is a link to the project: its denied mark, inside it, goes to the project's Network page instead
+  function toNetwork(e: MouseEvent, id: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    navigate(href.project(id, "network"));
+  }
   const openIn = (id: string) => workspace.terms.filter((t) => t.project === id).length;
 
   // the sign-in worked, and the invite it came with did not
@@ -77,6 +83,7 @@
             <span class="counts">{#if running}<span><span class="dot" data-s="running"></span>{running} running</span>{/if}{#if stopped}<span><span class="dot" data-s="stopped"></span>{stopped} stopped</span>{/if}{#if !p.agents.length}<span class="muted">no agents</span>{/if}</span>
             {#if p.offlineSince}<span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up}<span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}
             {#if p.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
+            {#if p.denied}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><span class="pill" data-s="error" data-testid="denied" title="hosts the proxy refused its agents in the last hour: open its Network page" onclick={(e) => toNetwork(e, p.id)}>{p.denied} denied</span>{/if}
           </div>
           <div class="stats" data-testid="tile-release"><ReleaseTag release={p.release} refused={p.refused} /></div>
           <footer>
@@ -93,7 +100,7 @@
         <tbody>
           {#each rows as { p, running, stopped } (p.id)}
             <tr data-row tabindex="-1" data-project={p.name}>
-              <td><a class="name" href={href.project(p.id)}>{p.name}</a>{#if p.offlineSince} <span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up} <span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}{#if p.ownerless} <span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}</td>
+              <td><a class="name" href={href.project(p.id)}>{p.name}</a>{#if p.offlineSince} <span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up} <span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}{#if p.ownerless} <span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}{#if p.denied} <a class="pill" data-s="error" data-testid="denied" href={href.project(p.id, "network")} title="hosts the proxy refused its agents in the last hour">{p.denied} denied</a>{/if}</td>
               <td class="muted">{p.host}</td>
               <td class="muted"><ReleaseTag release={p.release} refused={p.refused} /></td>
               <td class="muted">{p.templates.join(", ") || "–"}</td>

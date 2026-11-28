@@ -89,6 +89,8 @@ export interface ProjectBrief {
   up: boolean;
   templates: string[];
   agents: AgentBrief[];
+  /** Hosts the proxy refused its agents (those the user sees the network of) in the last hour, not reached since. */
+  denied: number;
 }
 
 /** A connection refused at the handshake: the hub, or the project's link (`by`), does not support the other's protocol. A refused project
@@ -184,6 +186,8 @@ export interface Project {
   richUI?: Record<string, { terminal: boolean }>;
   services: Service[];
   agents: Agent[] | null;
+  /** The sum of the agents' denied. */
+  denied: number;
   canSpawn: boolean;
   /** May grant roles and invite. */
   canManage: boolean;

@@ -75,6 +75,22 @@ func TestTheNetworkOfAProjectHasItsDenialsGroupedAndItsLatestEventsAndTheAgentsC
 	if got := list(p, "agents")[0]["denied"]; got != float64(1) {
 		t.Errorf("the agent's denied hosts = %v", got)
 	}
+	if p["denied"] != float64(1) {
+		t.Errorf("the project's denied hosts = %v", p["denied"])
+	}
+	_, all := b.get("/projects")
+	listed := false
+	for _, x := range list(all, "projects") {
+		if x["id"] == r.id("web") {
+			listed = true
+			if x["denied"] != float64(1) {
+				t.Errorf("the project list's denied hosts = %v", x["denied"])
+			}
+		}
+	}
+	if !listed {
+		t.Errorf("web is not in the project list: %v", all)
+	}
 
 	other := r.browser()
 	other.signIn("mallory")
