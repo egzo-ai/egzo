@@ -1,7 +1,7 @@
 # Using Podman
 
-egzo works with **rootless Podman**, a supported platform. **Rootful Podman** is not supported for now, because of a netavark bug
-that makes outbound connections fail at random (below); whether it is supported in 1.0.0 is decided in
+egzo works with **rootless Podman**, a supported platform. **Rootful Podman** is unsupported in 1.0, because of a netavark bug
+that makes outbound connections fail at random (below). Support can come after 1.0, once netavark ships the fix; it is tracked in
 [#2](https://github.com/egzo-ai/egzo/issues/2).
 
 ## Rootless Podman

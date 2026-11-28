@@ -2,7 +2,7 @@
 
 ## Supported platforms
 
-**Linux** with Docker or rootless Podman is the supported host today. Rootful Podman is not supported for now (see the table below). The specs run on a set of reference platforms in CI; only Docker is a required check so far, and the others are
+**Linux** with Docker or rootless Podman is the supported host today. Rootful Podman is unsupported in 1.0 (see the table below). The specs run on a set of reference platforms in CI; only Docker is a required check so far, and the others are
 reported but cannot fail the run yet ([#136](https://github.com/egzo-ai/egzo/issues/136)).
 
 **Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
@@ -45,12 +45,12 @@ configured are used without complaint. A few configurations are tested and offic
 | Docker with gVisor | supported, with a tradeoff; see [Using gVisor](#using-gvisor) |
 | Docker with sysbox | supported, with a tradeoff; see [Using sysbox](#using-sysbox) |
 | Rootless Podman | supported; see [Using Podman](podman.md) |
-| Rootful Podman | not supported for now; to be decided for 1.0.0 ([Using Podman](podman.md)) |
+| Rootful Podman | unsupported in 1.0, because of a netavark bug; see [Using Podman](podman.md) |
 
 Agents run as your uid and gid, and egzo never mounts the engine socket into an agent. Anything that can reach the engine
 socket is root-equivalent on a rootful engine, so a rootless engine is the safer host.
 
-For why rootful Podman is not supported yet, see [Using Podman](podman.md#rootful-podman-outbound-connections-fail-at-random).
+For why rootful Podman is unsupported, see [Using Podman](podman.md#rootful-podman-outbound-connections-fail-at-random).
 
 ### Using rootless Podman
 
