@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from oauthkit import API, IDP, SERVICE, UPSTREAM, payload, start_stub, stop_stub
+from oauthkit import ANTHROPIC, API, IDP, SERVICE, UPSTREAM, UPSTREAM_ANTHROPIC, payload, sign_in_claude, start_stub, stop_stub
 from support import custom, spec
 
 OTHER_KEY = "another-spec-secret-key-" + "fedcba9876543210" * 3
@@ -161,3 +161,39 @@ def test_a_sign_in_ends_with_a_revoke_a_dead_chain_a_logout_or_another_secret_ke
     p.ok("project rotate-ca", env={"EGZO_SPEC_SECRET_KEY": OTHER_KEY}, timeout=300)
     p.ok("project up", env={"EGZO_SPEC_SECRET_KEY": OTHER_KEY}, timeout=300)
     assert api_saw(engine, p, coder, stub, held["access_token"])[0] == 401
+
+
+def test_services_that_extend_one_built_in_keep_separate_sign_ins(live_project, engine, agent_image):
+    """`extend: claude` in two profiles, one Claude subscription per person: each service has its own sign-in, which a sign-in or a logout
+    through the other leaves alone (https://github.com/egzo-ai/egzo/issues/212). The stub answers as Anthropic."""
+    p = live_project
+    start = start_stub(engine, p, agent_image, ANTHROPIC)
+    user = {"extend": "claude", "credential": {"method": "oauth"}}
+    p.write(spec(proxy=UPSTREAM_ANTHROPIC, egress={"user1": {"services": {"claude-user1": user}}, "user2": {"services": {"claude-user2": user}}},
+                 agents={"one": custom(agent_image, egress="user1"), "two": custom(agent_image, egress="user2")}))
+    p.ok("project up", timeout=300)
+    stub = start()
+    try:
+        one, two = p.spawn("one"), p.spawn("two")
+
+        def answer(name, token):
+            return curl(engine, p, name, "-H", f"Authorization: Bearer {token}", f"https://{ANTHROPIC[1]}/api/oauth/profile")[0]
+
+        def unsigned():
+            check = p.sh("project check", timeout=120)
+            return {service for service in ("claude-user1", "claude-user2")
+                    for line in check.stdout.splitlines() if f"service {service} " in line and not line.startswith("ok")}
+
+        first = sign_in_claude(engine, p, one)
+        assert answer(one, first["access_token"]) == 200
+        assert unsigned() == {"claude-user2"}, "a sign-in through claude-user1 does not sign in claude-user2"
+        second = sign_in_claude(engine, p, two)
+        assert answer(two, second["access_token"]) == 200
+        assert first["refresh_token"] != second["refresh_token"]
+
+        p.ok("proxy logout claude-user1", timeout=120)
+        assert answer(one, first["access_token"]) == 401
+        assert answer(two, second["access_token"]) == 200, "logging out claude-user1 leaves claude-user2 signed in"
+        assert unsigned() == {"claude-user1"}
+    finally:
+        stop_stub(engine, p)

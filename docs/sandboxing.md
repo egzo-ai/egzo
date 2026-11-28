@@ -52,7 +52,8 @@ two of `anthropic`, `anthropic-oauth` and `claude`: [Claude Code](harnesses.md#c
 ## Your own services
 
 An object with `hosts` defines a service: its hosts, how the credential goes into a request, and the `credential`.
-An object without `hosts` binds a credential to a built-in or inherited service and names nothing else.
+An object without `hosts` binds a credential to a built-in or inherited service and names nothing else. An object with
+`extend` is a built-in service under a name of yours (see [Several sign-ins](#several-sign-ins-to-one-built-in-service)).
 
 ```yaml
 egress:
@@ -245,7 +246,34 @@ agents:
 
 A child can add to what it inherits and cannot remove anything. Cycles and unknown parents are errors, as is a
 service that uses a secret that no vault declares. Two services in one profile cannot share a host with different
-injection.
+injection, and two OAuth services in one profile cannot share a host or a token URL: the proxy would use one of them.
+
+### Several sign-ins to one built-in service
+
+`extend` on a service makes it a built-in one under another name: the built-in's hosts, paths, injection and token URLs,
+which follow egzo's as they change. Under its own name it has its own sign-in (its own `egzo proxy logout` and status in
+`project check`), or its own secret. One Claude subscription per person, one profile each:
+
+```yaml
+egress:
+  shared:
+    allow: [platform.claude.com, claude.ai]
+  user1:
+    extend: shared
+    services:
+      claude-user1: { extend: claude, credential: { method: oauth } }
+  user2:
+    extend: shared
+    services:
+      claude-user2: { extend: claude, credential: { method: oauth } }
+      github-bot: { extend: github, credential: env/BOT_TOKEN }   # a secret service works the same
+```
+
+- Only `credential`, `paths` and `inspect` can be given next to `extend`; `hosts`, `inject` and `placeholder` are the
+  built-in's. A sign-in's credential is `{ method: oauth }` alone: the token and revoke URLs are the built-in's.
+- Only a built-in service can be extended. A service of the profile, its own or inherited, is in the profile already,
+  and a copy on its hosts would be ambiguous.
+- The harnesses find the service by host, not by name: a Claude Code agent of `user1` signs in to `claude-user1`.
 
 ## ssh to servers
 

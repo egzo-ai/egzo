@@ -142,6 +142,10 @@ func (r *egressResolver) resolve(name string, chain []string) *ResolvedProfile {
 }
 
 func (r *egressResolver) applyService(profile string, current *ResolvedProfile, name string, entry ServiceEntry) {
+	if entry.Def != nil && entry.Def.Extend != "" {
+		r.extendService(profile, current, name, *entry.Def)
+		return
+	}
 	if entry.Def == nil || entry.Def.Hosts == nil {
 		r.bindService(profile, current, name, entry)
 		return
@@ -195,6 +199,52 @@ func (r *egressResolver) bindService(profile string, current *ResolvedProfile, n
 	default:
 		existing.Credential = credential
 	}
+}
+
+// extendService defines a service as a built-in one under another name: the built-in's hosts, paths, injection and
+// token URLs, which follow egzo's, with a credential, paths and inspect of its own. Under its own name it has its own
+// sign-in. Only a built-in can be extended: a service of the profile, its own or inherited, is in the profile already,
+// where a copy on its hosts would be ambiguous.
+func (r *egressResolver) extendService(profile string, current *ResolvedProfile, name string, def ServiceDef) {
+	parent, ok := builtinService(def.Extend)
+	if !ok {
+		if close := suggest(def.Extend, builtinNames()); close != "" {
+			r.problems.addf("egress profile %q: service %q extends %q, which is not a built-in service (did you mean %q?)", profile, name, def.Extend, close)
+		} else {
+			r.problems.addf("egress profile %q: service %q extends %q, which is not a built-in service (built-in services: %s)", profile, name, def.Extend, strings.Join(builtinNames(), ", "))
+		}
+		return
+	}
+	if def.Hosts != nil || def.Inject != nil || def.Placeholder != "" {
+		r.problems.addf("egress profile %q: service %q extends %q: it keeps its hosts, inject and placeholder; only credential, paths and inspect can be given", profile, name, def.Extend)
+		return
+	}
+	extended := ServiceDef{Hosts: parent.Hosts, Paths: parent.Paths, Inject: parent.Inject, Placeholder: parent.Placeholder, Inspect: parent.Inspect || def.Inspect}
+	if def.Paths != nil {
+		extended.Paths = def.Paths
+	}
+	switch credential := def.Credential; {
+	case credential == nil && (parent.OAuth() || parent.Inject != nil || parent.Placeholder != ""):
+		hint := "credential: <vault>/<secret>"
+		if parent.OAuth() {
+			hint = "credential: { method: oauth }"
+		}
+		r.problems.addf("egress profile %q: service %q extends %q and needs its own credential (%s)", profile, name, def.Extend, hint)
+		return
+	case credential == nil:
+	case parent.OAuth() && credential.Method != MethodOAuth:
+		r.problems.addf("egress profile %q: service %q extends %q, which signs in with OAuth: give it credential: { method: oauth }", profile, name, def.Extend)
+		return
+	case parent.OAuth() && (credential.TokenURL != "" || credential.RevokeURL != ""):
+		r.problems.addf("egress profile %q: service %q extends %q: it keeps the token_url and revoke_url of %q; define it with hosts instead", profile, name, def.Extend, def.Extend)
+		return
+	case parent.OAuth():
+		extended.Credential = &Credential{Method: MethodOAuth, TokenURL: parent.Credential.TokenURL, RevokeURL: parent.Credential.RevokeURL}
+	default:
+		copied := *credential
+		extended.Credential = &copied
+	}
+	r.defineService(profile, current, name, extended)
 }
 
 // checkCredential validates a credential, fills in its method and declares its secret.
@@ -439,6 +489,18 @@ func (r *egressResolver) checkProfile(name string, profile *ResolvedProfile) {
 	for i, a := range names {
 		for _, b := range names[i+1:] {
 			left, right := profile.Services[a], profile.Services[b]
+			if left.OAuth() && right.OAuth() {
+				// The proxy would take the first by name for the token URL and the bearer swap: the other would never sign in.
+				for _, host := range left.Hosts {
+					if slices.Contains(right.Hosts, host) {
+						r.problems.addf("egress profile %q: OAuth services %q and %q both cover host %q: a profile has one sign-in per host; put the other in a profile of its own", name, a, b, host)
+					}
+				}
+				if left.Credential.TokenURL == right.Credential.TokenURL {
+					r.problems.addf("egress profile %q: OAuth services %q and %q share the token URL %s: a profile has one sign-in per token URL; put the other in a profile of its own", name, a, b, left.Credential.TokenURL)
+				}
+				continue
+			}
 			same := sameInjection(left, right)
 			if same && slices.Equal(left.Paths, right.Paths) {
 				continue

@@ -547,7 +547,11 @@ egress:
 - `services` entries have two forms: a **string** `<vault>/<secret>` is short for `{ credential: <vault>/<secret> }`;
   an **object** with `hosts` defines the service, an object **without** `hosts` binds a credential to a service that
   already resolves (inherited via `extend`, or built-in) and may name nothing else. A binding's method must be the
-  service's: a sign-in for an OAuth service, a secret for the others. There is no null form.
+  service's: a sign-in for an OAuth service, a secret for the others. There is no null form. An object with
+  **`extend: <built-in>`** is that built-in under another name (its hosts, paths, injection, token and revoke URLs,
+  which follow egzo's), with its own `credential` (for OAuth, `method: oauth` alone), `paths` and `inspect`; other keys
+  are refused, and only a built-in can be extended (a service of the profile already is in it). Its own name gives it its
+  own sign-in: one Claude subscription per person, in a profile each.
 - **OAuth services** (`credential: { method: oauth, token_url, revoke_url }`; built in: `chatgpt`). The proxy
   terminates TLS for the token URL's host: a code exchange goes to the provider and the tokens of its answer are kept
   (sealed with the project secret key, `egzo/v1/oauth`, in the private volume) and replaced by stand-ins; a refresh
@@ -556,7 +560,8 @@ egress:
   becomes the real access token; any other token is untouched. Stand-ins are recognizable (an `egzo-` signature or
   prefix), so a stale one gets a 401 "sign in again" instead of reaching the provider. The proxy renews ahead of
   expiry (5 minutes, at least every 8 days, no more than every 30 seconds), saving the rotated refresh token first;
-  `invalid_grant` ends the sign-in. One sign-in per service per project; `project check` and `agent spawn` report it,
+  `invalid_grant` ends the sign-in. Two OAuth services in one profile cannot share a host or a token URL (the proxy
+  would use the first by name). One sign-in per service per project; `project check` and `agent spawn` report it,
   `egzo proxy logout` ends it, `project down` and a move to another secret key end it.
 - `proxy.upstream` is what the proxy trusts and may dial on the way out, project-wide: `ca`, PEM certificates added to
   the system roots for the TLS it makes upstream (read at `up`, sent with the policy), and `private_hosts`, exact names
