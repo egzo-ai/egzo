@@ -1015,6 +1015,8 @@ func (h *Host) typeTurnLocked(id, text string, action, origin map[string]any) {
 	}
 }
 
+var errNoTUI = errors.New("no way to the terminal of Claude Code")
+
 // unstartedTurn is how long a prompt submitted in the TUI has to start a turn.
 var unstartedTurn = 30 * time.Second
 
@@ -1030,7 +1032,7 @@ func (h *Host) fillWait(fallback time.Duration) time.Duration {
 func (h *Host) submit(text string, wait time.Duration) error {
 	typer := h.cfg.Typer
 	if typer == nil {
-		return errors.New(rejectNoTUI)
+		return errNoTUI
 	}
 	deadline := time.Now().Add(wait)
 	for {
@@ -1050,7 +1052,7 @@ func (h *Host) submit(text string, wait time.Duration) error {
 			}
 		}
 		if time.Now().After(deadline) {
-			return errors.New("Claude Code's prompt box did not take the prompt (is egzo's mod loaded?)")
+			return errors.New("the prompt box of Claude Code did not take the prompt (is egzo's mod loaded?)")
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
