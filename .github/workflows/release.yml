@@ -9,6 +9,9 @@ name: release
 #
 #   gate -> binaries, images -> index -> draft -> tags -> publish
 #
+# Each image index and SHA256SUMS are signed with cosign, keyless: the certificate names this workflow at this tag
+# (GitHub's OIDC token), and the signature goes into Sigstore's public log. docs/install.md shows how to verify.
+#
 # A failure before `tags` leaves untagged digests and a draft that nobody sees. Every job can be re-run: a re-run reuses the
 # draft (its files are replaced), tagging an image again is a no-op or moves the tag to the new build, and publishing a published
 # release changes nothing. Once the release is published, the gate refuses to run again for that tag.
@@ -173,6 +176,7 @@ jobs:
   # One multi-architecture index per image, from the two digests, pushed by its own digest and still untagged. `imagetools create`
   # cannot push without a tag, so the index it would push (--dry-run) is put to the registry as is: its digest is the sha256 of
   # those bytes, and `tags` later copies that very index to the tags. indexes.json maps each repository to its index digest.
+  # Each index is signed by digest, before any tag points at it.
   index:
     needs: images
     runs-on: ubuntu-26.04
@@ -180,6 +184,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -190,9 +195,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push one index per image, by digest
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Push and sign one index per image, by digest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
         run: |
           set -euo pipefail
           echo '{}' > indexes.json
@@ -213,6 +220,9 @@ jobs:
             curl -fsS -X PUT -H "Authorization: Bearer $token" -H "Content-Type: $(jq -r .mediaType index.json)" \
               --data-binary @index.json "https://ghcr.io/v2/$name/manifests/$digest"
             docker buildx imagetools inspect "$repo@$digest"
+            cosign sign --yes "$repo@$digest"
+            cosign verify "$repo@$digest" --certificate-identity "$IDENTITY" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
             jq --arg r "$repo" --arg d "$digest" '.[$r] = $d' indexes.json > indexes.tmp && mv indexes.tmp indexes.json
           done
           jq . indexes.json
@@ -223,14 +233,15 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # A draft release with the binaries and SHA256SUMS, unseen until `publish`. A re-run finds the draft of an earlier attempt and
-  # replaces its files.
+  # A draft release with the binaries, SHA256SUMS and its signature (SHA256SUMS.sigstore.json, a Sigstore bundle), unseen until
+  # `publish`. A re-run finds the draft of an earlier attempt and replaces its files.
   draft:
     needs: [binaries, index]
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -239,6 +250,14 @@ jobs:
         with:
           name: binaries
           path: dist
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign SHA256SUMS
+        env:
+          IDENTITY: ${{ github.server_url }}/${{ github.workflow_ref }}
+        run: |
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com dist/SHA256SUMS
       - name: Draft release
         run: |
           set -euo pipefail
