@@ -38,8 +38,9 @@ const EnvCodexAuth = "EGZO_CODEX_AUTH"
 // variables and the ones named here: without the proxy, Chromium looks hosts up itself, and the sandbox has no DNS.
 var codexBrowserEnv = []string{"HTTPS_PROXY", "https_proxy", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"}
 
-// SignInHost is any: Codex signs in wherever its profile's OAuth service is (the built-in `chatgpt`, or one of the user's).
-func (codex) SignInHost() string { return "" }
+// SignInHost is chatgpt.com, where Codex sends a ChatGPT sign-in's token: the built-in `chatgpt` covers it, and a service of
+// the user's that replaces it must too. Another OAuth service of the profile (`claude`, of Claude Code agents that share it) is not Codex's.
+func (codex) SignInHost() string { return "chatgpt.com" }
 
 // SignInEnv carries Codex's auth.json, which `egzo agent run` writes when there is none (Plan).
 func (codex) SignInEnv(s SignIn) map[string]string {

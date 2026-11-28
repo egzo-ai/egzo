@@ -231,7 +231,8 @@ type SignIn struct {
 // SignsIn is an integration whose client keeps the tokens of a sign-in itself. A new agent of a project with a live
 // sign-in to the service for SignInHost starts signed in with its stand-ins; without one, the client asks to sign in.
 type SignsIn interface {
-	// SignInHost is the host whose OAuth service the client signs in to; "" takes the profile's OAuth service, whichever.
+	// SignInHost is the host whose OAuth service the client signs in to: the service of the agent's profile that covers it
+	// (stack.SignInServices), which the config check makes unique.
 	SignInHost() string
 	// SignInEnv is the environment that carries the sign-in into the agent, nil when it cannot.
 	SignInEnv(SignIn) map[string]string
