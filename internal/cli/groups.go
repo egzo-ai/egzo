@@ -172,7 +172,7 @@ func reportLinkState(cmd *cobra.Command, opts *options, report func(level, forma
 	switch status.State {
 	case hublink.StateApproved:
 		report("ok", "%s", status.Text())
-	case hublink.StateRevoked:
+	case hublink.StateRevoked, hublink.StateIncompatible:
 		report("fail", "%s", status.Text())
 	default:
 		report("warn", "link: %s", status.Text())

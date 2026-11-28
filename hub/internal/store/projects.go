@@ -105,6 +105,12 @@ func (s *Store) Connected(ctx context.Context, id, name, host, release string) e
 	return err
 }
 
+// SaidRelease records the egzo release a project's link said it runs, at a connection the hub refused.
+func (s *Store) SaidRelease(ctx context.Context, id, release string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE projects SET release = ? WHERE id = ?`, release, id)
+	return err
+}
+
 // Disconnected records that a project's link went away.
 func (s *Store) Disconnected(ctx context.Context, id string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE projects SET offline_since = ? WHERE id = ?`, at.UnixMilli(), id)

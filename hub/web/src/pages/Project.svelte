@@ -21,6 +21,7 @@
   import TaskTable from "../components/TaskTable.svelte";
   import ErrorPage from "./ErrorPage.svelte";
   import FilesView from "../components/FilesView.svelte";
+  import ReleaseTag from "../components/ReleaseTag.svelte";
 
   let { id, tab }: { id: string; tab: ProjectTab } = $props();
 
@@ -218,7 +219,7 @@
   <ErrorPage error={failure} />
 {:else if project}
   <div class="page">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a> <span class="muted">on <span data-testid="host">{project.host}</span></span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a> <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span></nav>
     <div class="phead">
       <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" ? "advanced" : tab))?.[1] ?? project.name}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
@@ -226,6 +227,10 @@
       {#if project.canSpawn && (tab === "agents" || tab === "templates")}<button class="btn" data-variant="primary" onclick={() => openSpawn()} disabled={!project.up}>Spawn agent</button>{/if}
     </div>
 
+    {#if project.refused}
+      <div class="banner" data-tone="error" role="alert" data-testid="refused-banner"><span class="tag">✕ Incompatible egzo</span>
+        <div class="body">{project.refused.by === "link" ? "The project's link refused this hub" : "This hub refused the project's link"} {ago(project.refused.at)}: {project.refused.reason}. The project runs egzo {project.release || "of an unknown version"} and this hub {app.account.version || "dev"}; the link tries again every minute.</div></div>
+    {/if}
     {#if project.offlineSince}
       <div class="banner" data-tone="unreachable" role="status" data-testid="offline"><span class="tag">⌁ Offline since <span title={stamp(project.offlineSince)}>{ago(project.offlineSince)}</span></span>
         <div class="body">The project's link is not connected, so this is what the hub last heard. Nothing can be done on it from here until <code>egzo project up</code> runs on {project.host || "its machine"}.</div></div>
@@ -334,6 +339,11 @@
                 <td>Link to this hub</td>
                 <td>{#if project.offlineSince}<Pill kind="unreachable" label="offline" />{:else}<Pill kind="running" label="connected" />{/if}</td>
                 <td class="muted wrap">{#if project.offlineSince}Not connected since {ago(project.offlineSince)} ({stamp(project.offlineSince)}). What the hub shows of the project may be out of date.{:else}The project is connected to the hub.{/if}</td>
+              </tr>
+              <tr data-testid="release-row">
+                <td>egzo on the project</td>
+                <td>{#if project.refused}<Pill kind="error" label="refused" />{:else if !project.offlineSince}<Pill kind="running" label="compatible" />{:else}<span class="muted">–</span>{/if}</td>
+                <td class="muted wrap"><ReleaseTag release={project.release} />{#if project.refused} · {project.refused.reason}{/if}</td>
               </tr>
               <tr>
                 <td>Agent status</td>

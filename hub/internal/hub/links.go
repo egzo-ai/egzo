@@ -44,6 +44,52 @@ var (
 	ErrBadCode      = errors.New("the link's code is no good")
 )
 
+// Refusal is why a project's latest connection was refused at the handshake: the hub, or its link, does not support the other's protocol
+// (hublink.Supported). It lasts until a connection of the project is held, in memory only: a refused link dials again once a minute.
+type Refusal struct {
+	Reason   string
+	Protocol int  // the link's
+	ByLink   bool // the link refused the hub; otherwise the hub refused the link
+	At       time.Time
+}
+
+// Refused records that the link of a registered project was refused at the handshake, after it proved its key: the project is shown with
+// the reason, and the release it said it runs, until one of its connections is held. A key the hub does not know leaves nothing: it is
+// ErrUnregistered.
+func (h *Hub) Refused(ctx context.Context, hello links.Hello, reason string, byLink bool) error {
+	hello = cleanHello(hello)
+	reg, err := h.store.RegistrationByKey(ctx, hello.Key)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrUnregistered
+	}
+	if err != nil {
+		return err
+	}
+	if err := h.store.SaidRelease(ctx, reg.ID, hello.Release); err != nil {
+		return err
+	}
+	refusal := Refusal{Reason: word(reason, maxMessage), Protocol: hello.Protocol, ByLink: byLink, At: time.Now()}
+	h.mu.Lock()
+	_, known := h.refusals[reg.ID]
+	h.refusals[reg.ID] = refusal
+	h.mu.Unlock()
+	if !known { // once, and not at each of its dials
+		h.log.Warn("a project's link was refused: the hub and the link do not speak a protocol both support", "project", reg.Name, "host", reg.Host,
+			"id", reg.ID, "release", hello.Release, "reason", refusal.Reason)
+	}
+	return nil
+}
+
+// refusal is why a project's latest connection was refused, if it was.
+func (h *Hub) refusal(id string) *Refusal {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if r, ok := h.refusals[id]; ok {
+		return &r
+	}
+	return nil
+}
+
 // connection is one link, for as long as it stays connected.
 type connection struct {
 	project string
@@ -145,6 +191,7 @@ func (h *Hub) arrived(ctx context.Context, c *connection) error {
 	h.mu.Lock()
 	previous := h.conns[c.project]
 	h.conns[c.project] = c
+	delete(h.refusals, c.project)
 	h.mu.Unlock()
 	if previous != nil {
 		previous.end()
@@ -332,6 +379,7 @@ func (h *Hub) forget(ctx context.Context, reg store.Registration, state, action,
 	}
 	h.mu.Lock()
 	delete(h.held, reg.ID)
+	delete(h.refusals, reg.ID)
 	h.mu.Unlock()
 	h.feeds.forget(reg.ID)
 	h.forgetTasks(reg.ID)
@@ -513,6 +561,7 @@ type LinkView struct {
 	store.Registration
 	OwnerName string
 	Owners    []string
+	Refused   *Refusal // why its latest connection was refused, if it was
 }
 
 // Links lists every registration, whatever its state. Only an operator may.
@@ -530,7 +579,7 @@ func (h *Hub) Links(ctx context.Context, user store.User) ([]LinkView, error) {
 	}
 	views := make([]LinkView, 0, len(regs))
 	for _, reg := range regs {
-		view := LinkView{Registration: reg, Owners: owners[reg.ID]}
+		view := LinkView{Registration: reg, Owners: owners[reg.ID], Refused: h.refusal(reg.ID)}
 		if reg.Owner != "" {
 			if owner, err := h.store.User(ctx, reg.Owner); err == nil {
 				view.OwnerName = owner.Username

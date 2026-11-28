@@ -34,7 +34,11 @@ import (
 	"github.com/egzo-ai/egzo/internal/files"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/proxy"
+	"github.com/egzo-ai/egzo/internal/version"
 )
+
+// hubRelease is the egzo the test hub says it runs: a release, so that a project of an older one is marked.
+const hubRelease = "0.5.0"
 
 func main() {
 	scenario := flag.String("scenario", "multi", "multi (two machines) or single")
@@ -54,6 +58,7 @@ func listen() net.Listener {
 }
 
 func run(scenario string) error {
+	version.Version = hubRelease
 	dir, err := os.MkdirTemp("", "egzo-hub-e2e-")
 	if err != nil {
 		return err
@@ -253,6 +258,29 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			f := fake.New(c.Project, machine, "coder")
 			w.projects[machine+"/"+c.Project] = f
 			w.dial(f, c.Code)
+		case "egzo-release": // the project runs another egzo (c.Text), from its next connection: it connects again
+			e.SetRelease(c.Text)
+			e.Drop()
+			w.dial(e, "")
+		case "refuse": // the project's link dials with another protocol, and the hub refuses it (c.State "link": the link refuses the hub)
+			e.Drop()
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if reg, err := db.Registration(ctx, idOf()); err != nil || !reg.Online() {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			hello := e.Hello()
+			hello.Protocol = hublink.Version + 1
+			reason := hublink.HubRefuses(hublink.Version, hello.Protocol)
+			if c.State == "link" {
+				reason = hublink.LinkRefuses(hublink.Version-1, hubRelease)
+			}
+			if err := w.hub.Refused(ctx, hello, reason, c.State == "link"); err != nil {
+				http.Error(rw, err.Error(), http.StatusBadRequest)
+				return
+			}
 		case "verdict": // what the link was told last
 			verdicts := e.Verdicts()
 			json.NewEncoder(rw).Encode(verdicts[len(verdicts)-1])

@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -36,16 +37,22 @@ import (
 	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
+// Release is the egzo release the fake hub says it runs.
+const Release = "0.0.0-fakehub"
+
 type registration struct {
 	Project     string
 	Key         string
 	Host        string
+	Release     string // the egzo the link said it runs
 	Templates   []string
 	State       string
 	Owner       string
 	ID          string
 	Connections int
 	Online      bool
+	// Refused is why its latest connection was refused at the handshake, and by whom: "hub" or "link". A connection held clears it.
+	Refused, RefusedBy string
 
 	peer  *hublink.Peer
 	feeds map[string][]json.RawMessage
@@ -62,6 +69,22 @@ type hub struct {
 	codes map[string]string        // the link codes that are good, and who made them
 	count int
 	dials int // the proofs it took
+
+	// what it plays: the protocol it says it speaks, whether it takes a link of any protocol (to see the link refuse it), and its release
+	protocol int
+	lenient  bool
+	release  string
+}
+
+// greeter is the hub side of the handshake, as the hub plays it now.
+func (h *hub) greeter() hublink.Greeter {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	g := hublink.Greeter{Hub: h.origin, Release: h.release, Protocol: h.protocol}
+	if h.lenient {
+		g.Supports = func(int) bool { return true }
+	}
+	return g
 }
 
 func (h *hub) verdict(r *registration) hublink.Verdict {
@@ -78,7 +101,18 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer session.Close()
-	peer, err := hublink.Handshake(r.Context(), session, h.origin)
+	peer, err := h.greeter().Handshake(r.Context(), session)
+	var refusal *hublink.Refusal
+	if errors.As(err, &refusal) && refusal.Proved {
+		h.mu.Lock()
+		if reg := h.regs[hex.EncodeToString(refusal.Hello.Key)]; reg != nil {
+			reg.Refused, reg.RefusedBy, reg.Release = refusal.Reason, "hub", refusal.Hello.Release
+			if refusal.ByLink {
+				reg.RefusedBy = "link"
+			}
+		}
+		h.mu.Unlock()
+	}
 	if err != nil {
 		log.Printf("handshake: %v", err)
 		return
@@ -98,7 +132,8 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 		reg = &registration{Project: peer.Hello.Project, Key: key, State: hublink.StateApproved, Owner: owner, ID: "p-" + key[:8], feeds: map[string][]json.RawMessage{}, after: -1}
 		h.regs[key] = reg
 	}
-	reg.Host, reg.Templates, reg.Connections = peer.Hello.Host, peer.Hello.Templates, reg.Connections+1
+	reg.Host, reg.Release, reg.Templates, reg.Connections = peer.Hello.Host, peer.Hello.Release, peer.Hello.Templates, reg.Connections+1
+	reg.Refused, reg.RefusedBy = "", ""
 	verdict := h.verdict(reg)
 	if reg.State != hublink.StateApproved {
 		h.mu.Unlock()
@@ -378,6 +413,20 @@ func (h *hub) control() http.Handler {
 		}
 		answer(w, items)
 	})
+	mux.HandleFunc("POST /pretend", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Protocol int
+			Lenient  bool
+			Release  string
+		}
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.protocol, h.lenient = q.Protocol, q.Lenient
+		if q.Release != "" {
+			h.release = q.Release
+		}
+	})
 	mux.HandleFunc("POST /preview", func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ Template string }
 		_ = json.NewDecoder(r.Body).Decode(&q)
@@ -436,7 +485,7 @@ func main() {
 		log.Fatal(err)
 	}
 	port := links.Addr().(*net.TCPAddr).Port
-	h := &hub{origin: fmt.Sprintf("https://%s:%d", *host, port), regs: map[string]*registration{}, codes: map[string]string{}}
+	h := &hub{origin: fmt.Sprintf("https://%s:%d", *host, port), regs: map[string]*registration{}, codes: map[string]string{}, release: Release}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+hublink.Path, h.link)
 	go func() { log.Fatal(http.Serve(links, mux)) }()

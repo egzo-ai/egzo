@@ -165,6 +165,7 @@ fieldset.group legend { padding: 0 var(--space-1); font-size: var(--text-xs); co
 .banner .body { flex: 1 1 26ch; min-width: 0; }
 .banner[data-tone="unreachable"] { --c: var(--status-unreachable); --c-soft: var(--status-unreachable-soft); border-style: dashed; border-left-style: solid; }
 .banner[data-tone="warn"] { --c: var(--status-warn); --c-soft: var(--status-warn-soft); }
+.banner[data-tone="error"] { --c: var(--status-error); --c-soft: var(--status-error-soft); }
 .banner[data-tone="info"] { --c: var(--accent-text); --c-soft: var(--accent-soft); }
 
 /* ── Toasts (bottom-right, stack, 5s; errors stay until dismissed) ──── */

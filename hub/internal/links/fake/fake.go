@@ -60,6 +60,7 @@ type Engine struct {
 	sent     int // how far the audit trail was pushed
 	pushed   bool
 	verdicts []links.Verdict
+	release  string // what the link says it runs; "" is "dev"
 }
 
 // New returns a project of that name, on a machine called host, that publishes the templates, with a key of its own.
@@ -79,7 +80,18 @@ func New(name, host string, templates ...string) *Engine {
 func (e *Engine) Hello() links.Hello {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return links.Hello{Protocol: hublink.Version, Project: e.project.Name, Host: e.host, Release: "dev", Key: e.key, Templates: append([]string(nil), e.project.Templates...)}
+	release := e.release
+	if release == "" {
+		release = "dev"
+	}
+	return links.Hello{Protocol: hublink.Version, Project: e.project.Name, Host: e.host, Release: release, Key: e.key, Templates: append([]string(nil), e.project.Templates...)}
+}
+
+// SetRelease is the egzo the link says it runs from its next connection: "dev" until then.
+func (e *Engine) SetRelease(release string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.release = release
 }
 
 // Connection is one connection of the project to the hub: a links.Conn. The verbs are the project's, and work on the newest connection.

@@ -1033,3 +1033,42 @@ def test_a_person_links_a_chat_account_from_the_link_a_bridge_gave(hub, page):
     expect(page.get_by_test_id("chat-link-gone")).to_have_count(0)
     page.get_by_role("link", name="Your chat accounts").click()
     expect(page.get_by_text("cedric#1")).to_be_visible()
+
+
+def test_each_project_says_what_egzo_it_runs_and_one_that_is_older_or_refused_says_so(single_hub, page):
+    single_hub.world("egzo-release", project="web", text="0.4.0")
+    single_hub.world("egzo-release", project="data", text="0.5.0")  # what the test hub runs
+    sign_in(page, single_hub, "admin")
+    web, data = (projects_table(page).locator(f"[data-project={name}]") for name in ("web", "data"))
+    expect(web.get_by_test_id("release")).to_have_text("egzo 0.4.0")
+    expect(web.get_by_test_id("older-release")).to_be_visible()
+    expect(data.get_by_test_id("release")).to_have_text("egzo 0.5.0")
+    expect(data.get_by_test_id("older-release")).to_have_count(0)
+    expect(web.get_by_test_id("refused")).to_have_count(0)
+
+    page.goto(single_hub.url + single_hub.p("web"))
+    crumbs = page.get_by_role("navigation", name="Breadcrumb")
+    expect(crumbs.get_by_test_id("release")).to_have_text("egzo 0.4.0")
+    expect(crumbs.get_by_test_id("older-release")).to_be_visible()
+    page.goto(single_hub.url + single_hub.p("web") + "/advanced")
+    expect(page.get_by_test_id("release-row")).to_contain_text("egzo 0.4.0")
+    expect(page.get_by_test_id("release-row")).to_contain_text("compatible")
+    expect(page.get_by_test_id("refused-banner")).to_have_count(0)
+
+    # the project's link dials with another protocol, and the hub refuses it: the project says so, and why, until it connects again
+    single_hub.world("refuse", project="web")
+    banner = page.get_by_test_id("refused-banner")
+    expect(banner).to_contain_text("This hub refused the project's link")
+    expect(banner).to_contain_text("upgrade the hub")
+    expect(page.get_by_test_id("release-row")).to_contain_text("refused")
+    expect(crumbs.get_by_test_id("refused")).to_be_visible()
+    page.goto(single_hub.url + "/settings/links")
+    expect(page.get_by_test_id("links").locator("tr[data-link=web]").get_by_test_id("refused")).to_be_visible()
+    expect(page.get_by_test_id("links").locator("tr[data-link=web]").get_by_test_id("release")).to_have_text("egzo 0.4.0")
+    page.goto(single_hub.url + "/")
+    expect(web.get_by_test_id("refused")).to_be_visible()
+
+    single_hub.world("up", project="web")
+    expect(web.get_by_test_id("refused")).to_have_count(0)
+    page.goto(single_hub.url + single_hub.p("web"))
+    expect(page.get_by_test_id("refused-banner")).to_have_count(0)

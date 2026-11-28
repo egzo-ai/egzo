@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
+
+	"github.com/egzo-ai/egzo/internal/version"
 )
 
 // Peer is a link, seen from the hub, once it has proved its key. It is the hub's way to everything on the project: its verbs are
@@ -30,10 +32,53 @@ type Peer struct {
 	mu sync.Mutex // one writer on the control stream
 }
 
+// Refusal ends a handshake that one side refused: the hub, a link of a protocol it does not support (HubRefuses), or the link, a hub
+// it does not support (Proof.Refused). Proved says the link proved its key, after the refusal: Hello is then whose it is, and the hub can
+// tell its operator which project it is. Reason is what the refusing side said; a link's is untrusted.
+type Refusal struct {
+	Hello  Hello
+	Reason string
+	ByLink bool
+	Proved bool
+}
+
+func (r *Refusal) Error() string {
+	if r.ByLink {
+		return "the link refused this hub: " + r.Reason
+	}
+	return r.Reason
+}
+
+// Greeter is the hub's side of the handshake, and what the hub says of itself in it.
+type Greeter struct {
+	Hub     string // the address links name for this hub
+	Release string // this hub's egzo version, for people
+	// Protocol is the version the hub says it speaks, and Supports the versions it takes: zero and nil are Version and Supported, and a
+	// Protocol alone takes that version only. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
+	Protocol int
+	Supports func(int) bool
+}
+
 // Handshake takes the control stream of a session and checks the link's key. Hub is the address links name for this hub. A link
 // of another protocol version is told which side to upgrade, and the error says so too. The deadline of ctx is how long it gets: reads on
 // a stream know no context.
 func Handshake(ctx context.Context, session *yamux.Session, hub string) (*Peer, error) {
+	return Greeter{Hub: hub, Release: version.Version}.Handshake(ctx, session)
+}
+
+// Handshake takes the control stream of a session and checks the link's key. A link of a protocol the hub does not support is told why
+// and which side to upgrade, and challenged all the same: the error is a *Refusal, which says whose key it is when the link proves it. A
+// link that refuses the hub says so in its proof, and the error is a *Refusal too.
+func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, error) {
+	protocol, supports := g.Protocol, g.Supports
+	switch {
+	case protocol == 0 && supports == nil:
+		protocol, supports = Version, Supported
+	case protocol == 0:
+		protocol = Version
+	case supports == nil:
+		supports = func(p int) bool { return p == protocol }
+	}
 	stream, err := session.AcceptStreamWithContext(ctx)
 	if err != nil {
 		return nil, err
@@ -49,29 +94,34 @@ func Handshake(ctx context.Context, session *yamux.Session, hub string) (*Peer, 
 	if err := control.Read(&hello); err != nil {
 		return nil, err
 	}
-	if hello.Protocol != Version {
-		side := "the hub"
-		if hello.Protocol < Version {
-			side = "the project (a newer egzo, then `egzo project up`)"
-		}
-		refused := fmt.Sprintf("this hub speaks protocol %d and the link speaks %d: upgrade %s", Version, hello.Protocol, side)
-		_ = control.Write(Greeting{Protocol: Version, Refused: refused})
-		return nil, errors.New(refused)
+	refused := ""
+	if !supports(hello.Protocol) {
+		refused = HubRefuses(protocol, hello.Protocol)
 	}
 	if len(hello.Key) != ed25519.PublicKeySize {
+		if refused != "" {
+			_ = control.Write(Greeting{Protocol: protocol, Release: g.Release, Refused: refused})
+			return nil, &Refusal{Hello: hello, Reason: refused}
+		}
 		return nil, errors.New("the link's key is not an Ed25519 public key")
 	}
 	nonce := make([]byte, 32)
 	rand.Read(nonce)
-	if err := control.Write(Greeting{Protocol: Version, Nonce: nonce}); err != nil {
+	if err := control.Write(Greeting{Protocol: protocol, Release: g.Release, Nonce: nonce, Refused: refused}); err != nil {
 		return nil, err
 	}
 	var proof Proof
-	if err := control.Read(&proof); err != nil {
-		return nil, err
-	}
-	if !ed25519.Verify(hello.Key, Signed(hub, nonce, hello.Key, proof.Code), proof.Signature) {
+	readErr := control.Read(&proof)
+	proved := readErr == nil && ed25519.Verify(hello.Key, Signed(g.Hub, nonce, hello.Key, proof.Code), proof.Signature)
+	switch {
+	case refused != "": // a link of an older egzo hangs up at the refusal, and proves nothing
+		return nil, &Refusal{Hello: hello, Reason: refused, Proved: proved}
+	case readErr != nil:
+		return nil, readErr
+	case !proved:
 		return nil, errors.New("the link's signature does not verify")
+	case proof.Refused != "":
+		return nil, &Refusal{Hello: hello, Reason: proof.Refused, ByLink: true, Proved: true}
 	}
 	stream.SetDeadline(time.Time{})
 	control.limit = maxControl

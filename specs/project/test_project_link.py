@@ -650,3 +650,54 @@ def test_a_link_that_restarted_alone_is_locked_and_says_what_opens_it(live_proje
     assert result.returncode != 0 and "locked" in result.stderr, "the link holds no key to present a code with"
     p.ok("project up")
     assert eventually(lambda: "not registered" in row(p, "link")["status"])
+
+
+@pytest.fixture
+def own_hub(tmp_path, engine):
+    """A hub of the test's own, to play a hub of another egzo."""
+    hub = FakeHub(tmp_path / "own", hub_host(engine))
+    yield hub
+    hub.stop()
+
+
+def test_the_link_shows_what_the_hub_runs_and_the_hub_what_the_project_runs(live_project, engine, egzo, own_hub):
+    live_project.write(document(engine, egzo, own_hub))
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    assert eventually(lambda: "(egzo 0.0.0-fakehub)" in row(live_project, "link")["status"]), "ps says what the hub runs"
+    assert "egzo 0.0.0-fakehub" in check(live_project).stdout
+    assert own_hub.registration(live_project.name)["Release"], "the hub hears the project's release"
+
+
+def test_a_hub_of_another_protocol_refuses_the_link_which_says_which_side_to_upgrade(live_project, engine, egzo, own_hub):
+    live_project.write(document(engine, egzo, own_hub))
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    own_hub.pretend(protocol=2, release="9.0.0")
+    own_hub.drop(live_project.name)
+    assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
+    status = row(live_project, "link")["status"]
+    assert "protocol 2" in status and "upgrade the project" in status and "(egzo 9.0.0)" in status
+    result = check(live_project)
+    assert result.returncode != 0 and "upgrade the project" in result.stdout, "it takes a person to upgrade"
+    registration = own_hub.registration(live_project.name)
+    assert registration["RefusedBy"] == "hub" and "upgrade the project" in registration["Refused"], "the hub knows whom it refused"
+    live_project.ok("agent spawn web still")  # the project runs without its hub
+
+    own_hub.pretend()  # the hub speaks this egzo's protocol again: `up` makes the link dial at once
+    live_project.ok("project up")
+    assert eventually(lambda: "owned by alice" in row(live_project, "link")["status"])
+    assert own_hub.registration(live_project.name)["Refused"] == ""
+
+
+def test_the_link_refuses_a_hub_of_a_protocol_it_does_not_speak_even_one_that_takes_it(live_project, engine, egzo, own_hub):
+    live_project.write(document(engine, egzo, own_hub))
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    own_hub.pretend(protocol=2, lenient=True)
+    own_hub.drop(live_project.name)
+    assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
+    assert "upgrade the project" in row(live_project, "link")["status"]
+    registration = own_hub.registration(live_project.name)
+    assert registration["RefusedBy"] == "link" and "protocol 2" in registration["Refused"], "the link tells the hub why, after proving its key"
+    assert registration["Online"] is False, "a link that refused its hub does nothing it asks"

@@ -69,7 +69,7 @@ $ egzo project up
 link: not registered: run `egzo project register`
 $ egzo project register
 Link code:
-link: linked to https://my-egzo.example.org as p1a2b3c4d5e6, owned by alice
+link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned by alice
 ```
 
 An operator of the hub, or anybody with a project quota, makes the code, under Settings, Links, and it is good once, for 15 minutes. `register` asks for it without showing it, or reads
@@ -82,8 +82,9 @@ it takes. `egzo ps` and `egzo project check` say where it stands:
 | State | Means | `project check` |
 |---|---|---|
 | not registered | the hub does not know this project: `egzo project register` brings a code. The link does not dial again until you do that or run `up` | warns |
-| approved | linked: `linked to ... as ..., owned by ...` | ok |
+| approved | linked: `linked to ... (egzo <the hub's release>) as ..., owned by ...` | ok |
 | revoked | the hub turned it away; the link does nothing the hub asks and does not dial again | fails |
+| incompatible | the hub and this egzo do not speak a protocol version both support: it says which side to upgrade. The link does nothing the hub asks and dials again once a minute; after upgrading the project, `up` makes it dial at once | fails |
 | unreachable | the last try failed, and the link keeps trying, from every second up to every minute | warns |
 | locked | the sidecar restarted and has not got the secret key: `egzo project up` brings it | warns |
 

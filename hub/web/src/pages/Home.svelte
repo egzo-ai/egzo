@@ -6,6 +6,7 @@
   import { workspace } from "../lib/workspace.svelte";
   import Icon from "../components/Icon.svelte";
   import AboutLine from "../components/AboutLine.svelte";
+  import ReleaseTag from "../components/ReleaseTag.svelte";
 
   let text = $state("");
   let view = $state<"tiles" | "list">((() => { try { return localStorage.getItem("egzo.projectView") === "list" ? "list" : "tiles"; } catch { return "tiles"; } })());
@@ -77,6 +78,7 @@
             {#if p.offlineSince}<span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up}<span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}
             {#if p.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
           </div>
+          <div class="stats" data-testid="tile-release"><ReleaseTag release={p.release} refused={p.refused} /></div>
           <footer>
             <span>{#if p.role === "overseer"}operator{:else}{p.role}{/if}</span><span class="grow"></span>
             {#if n}<span title="open terminals"><Icon name="term" size="sm" /> {n} open</span>{/if}
@@ -87,12 +89,13 @@
   {:else if rows.length}
     <div class="table-wrap">
       <table class="table" data-testid="projects">
-        <thead><tr><th>Project</th><th>Host</th><th>Templates</th><th>Agents</th><th>Your role</th></tr></thead>
+        <thead><tr><th>Project</th><th>Host</th><th>egzo</th><th>Templates</th><th>Agents</th><th>Your role</th></tr></thead>
         <tbody>
           {#each rows as { p, running, stopped } (p.id)}
             <tr data-row tabindex="-1" data-project={p.name}>
               <td><a class="name" href={href.project(p.id)}>{p.name}</a>{#if p.offlineSince} <span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up} <span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}{#if p.ownerless} <span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}</td>
               <td class="muted">{p.host}</td>
+              <td class="muted"><ReleaseTag release={p.release} refused={p.refused} /></td>
               <td class="muted">{p.templates.join(", ") || "–"}</td>
               <td><span class="counts">{#if running}<span><span class="dot" data-s="running"></span>{running} running</span>{/if}{#if stopped}<span><span class="dot" data-s="stopped"></span>{stopped} stopped</span>{/if}{#if !p.agents.length}<span class="muted">no agents</span>{/if}</span></td>
               <td>{#if p.role === "overseer"}<span class="badge" title="You oversee it as an operator, with no role on it">operator</span>{:else}{p.role}{/if}</td>
