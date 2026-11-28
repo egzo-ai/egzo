@@ -71,7 +71,8 @@
 {#if data}
   <section class="panel" aria-labelledby="denied-h">
     <header class="row">
-      <h2 class="h-section" id="denied-h">Denied <span class="count">{open.length}</span></h2>
+      <h2 class="h-section" id="denied-h">Denied <span class="count" title="every host and reason denied and not fixed since, of any age">{open.length}</span></h2>
+      <span class="muted" style="font-size:var(--text-xs)" data-testid="denied-covers">not fixed since, of any age; the red "denied" marks count the hosts of the last hour</span>
       <span class="grow"></span>
       {#if fixed.length}
         <label class="check"><input type="checkbox" bind:checked={showFixed} /> show fixed <span class="count">{fixed.length}</span></label>

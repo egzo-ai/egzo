@@ -250,6 +250,7 @@ type projectJSON struct {
 	RichUI     map[string]richUIJSON `json:"richUI"`
 	Services   []serviceJSON         `json:"services"`
 	Agents     []agentJSON           `json:"agents"`
+	Denied     int                   `json:"denied"` // the sum of the agents' denied
 	CanSpawn   bool                  `json:"canSpawn"`
 	CanManage  bool                  `json:"canManage"`
 	CanUnlink  bool                  `json:"canUnlink"`
@@ -327,7 +328,7 @@ func offlineOf(at time.Time) *time.Time {
 
 func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
 	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates,
-		Services: []serviceJSON{}, Agents: []agentJSON{}, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
+		Services: []serviceJSON{}, Agents: []agentJSON{}, Denied: v.Denied, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
 	if p.Templates == nil {
 		p.Templates = []string{}
 	}
@@ -421,13 +422,14 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 		Up        bool         `json:"up"`
 		Templates []string     `json:"templates"`
 		Agents    []agent      `json:"agents"`
+		Denied    int          `json:"denied"` // hosts the proxy refused its agents the user may see the network of, in the last hour, not reached since
 	}
 	out := struct {
 		Projects []project `json:"projects"`
 	}{Projects: []project{}}
 	for _, ref := range refs {
 		p := project{ID: ref.ID, Name: ref.Project.Name, Host: ref.Host, Role: ref.Role, Ownerless: ref.Ownerless, Offline: offlineOf(ref.Offline), Release: ref.Release,
-			Refused: refusalOf(ref.Refused), Feed: feedOf(ref.Feed), Up: ref.Project.Up, Templates: append([]string{}, ref.Project.Templates...), Agents: []agent{}}
+			Refused: refusalOf(ref.Refused), Feed: feedOf(ref.Feed), Up: ref.Project.Up, Templates: append([]string{}, ref.Project.Templates...), Agents: []agent{}, Denied: ref.Denied}
 		running := map[string]string{}
 		for _, t := range ref.Tasks {
 			running[t.Agent] = t.Verb

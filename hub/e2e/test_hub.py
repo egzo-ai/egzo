@@ -13,7 +13,7 @@ def projects_table(page):
 
 def section(page, name):
     """A section of the project, in its left nav."""
-    return page.locator("nav.side").get_by_role("link", name=re.compile(rf"^{re.escape(name)}( \d+)?$"))
+    return page.locator("nav.side").get_by_role("link", name=re.compile(rf"^{re.escape(name)}( (✕ )?\d+( denied)?)?$"))
 
 
 def spawn(page, name, template=None):
@@ -1134,3 +1134,28 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     page.goto(single_hub.url + single_hub.p("web") + "/templates")
     expect(page.get_by_role("heading", name="Agents")).to_be_visible()
     expect(page).to_have_url(re.compile(r"/p/[^/]+$"))
+
+
+def test_a_denied_host_shows_on_the_project_s_network_entry_and_in_the_project_list_until_it_is_fixed(single_hub, page):
+    single_hub.world("audit", project="web", agent="coder-1", host="registry.npmjs.org", decision="deny", code="not-in-profile",
+                     text="not allowed by the agent's egress profile")
+    sign_in(page, single_hub, "admin")
+    tile = projects_table(page).locator("[data-project=web]")
+    expect(tile.get_by_test_id("denied")).to_have_text("1 denied")
+    expect(projects_table(page).locator("[data-project=data]").get_by_test_id("denied")).to_have_count(0)
+    tile.get_by_test_id("denied").click()
+    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/network")
+    expect(section(page, "Network").get_by_test_id("denied")).to_have_text("1 denied")
+    expect(page.get_by_test_id("denied-covers")).to_contain_text("of any age")
+
+    page.goto(single_hub.url + "/")
+    page.get_by_role("button", name="List").click()
+    row = projects_table(page).locator("tr[data-project=web]")
+    expect(row.get_by_test_id("denied")).to_have_attribute("href", single_hub.p("web") + "/network")
+
+    # the agent got through: the marks go
+    single_hub.world("audit", project="web", agent="coder-1", host="registry.npmjs.org", decision="allow", mode="tunnel")
+    expect(row.get_by_test_id("denied")).to_have_count(0, timeout=10000)  # the list is read every three seconds
+    page.goto(single_hub.url + single_hub.p("web"))
+    expect(section(page, "Network")).to_be_visible()
+    expect(section(page, "Network").get_by_test_id("denied")).to_have_count(0)

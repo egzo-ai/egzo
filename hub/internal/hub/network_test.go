@@ -106,15 +106,21 @@ func TestDenialsAreGroupedByInstanceHostAndReasonAndAHostReachedSinceIsFixed(t *
 	if got, _ := r.agentOf(op, r.id("web"), "coder-1"); got.Name == "" {
 		t.Fatal("no agent")
 	}
-	if p, _ := r.hub.Project(ctx, op, r.id("web")); p.Agents[0].Denied != 2 {
-		t.Errorf("denied hosts = %d, want 2", p.Agents[0].Denied)
+	if p, _ := r.hub.Project(ctx, op, r.id("web")); p.Agents[0].Denied != 2 || p.Denied != 2 {
+		t.Errorf("denied hosts = %d, of the project %d, want 2", p.Agents[0].Denied, p.Denied)
+	}
+	if n := projectDenied(t, r, op, "web"); n != 2 {
+		t.Errorf("the project list says %d denied, want 2", n)
 	}
 
 	// the profile was changed: the agent reaches the host, and the group says it is fixed
 	r.fakes["web"].AddAudit(a.allowed("registry.npmjs.org"))
 	eventually(t, "the group to be fixed", func() bool { return !groups(r.networkOf(op, ""))["registry.npmjs.org not-in-profile"].Fixed.IsZero() })
-	if p, _ := r.hub.Project(ctx, op, r.id("web")); p.Agents[0].Denied != 1 {
-		t.Errorf("denied hosts = %d, want 1: a fixed host does not count", p.Agents[0].Denied)
+	if p, _ := r.hub.Project(ctx, op, r.id("web")); p.Agents[0].Denied != 1 || p.Denied != 1 {
+		t.Errorf("denied hosts = %d, of the project %d, want 1: a fixed host does not count", p.Agents[0].Denied, p.Denied)
+	}
+	if n := projectDenied(t, r, op, "web"); n != 1 {
+		t.Errorf("the project list says %d denied, want 1: a fixed host does not count", n)
 	}
 	// and a new refusal opens it again
 	r.fakes["web"].AddAudit(a.denied("registry.npmjs.org", proxy.CodeNotInProfile))
@@ -177,8 +183,14 @@ func TestAUserSeesTheNetworkOfTheAgentsTheyMayOperateAndAnAdministratorAllOfIt(t
 	if view := r.networkOf(carol, "coder-1"); len(view.Denials) != 1 || len(view.Events) != 1 {
 		t.Errorf("one agent's view is that agent's: %+v", view)
 	}
-	if p, _ := r.hub.Project(ctx, bob, r.id("web")); p.Agents[0].Denied != 0 {
+	if p, _ := r.hub.Project(ctx, bob, r.id("web")); p.Agents[0].Denied != 0 || p.Denied != 0 || projectDenied(t, r, bob, "web") != 0 {
 		t.Error("bob is told how many hosts alice's agent was denied")
+	}
+	if p, _ := r.hub.Project(ctx, alice, r.id("web")); p.Denied != 1 || projectDenied(t, r, alice, "web") != 1 {
+		t.Errorf("alice is not told her agent was denied: %d", p.Denied)
+	}
+	if p, _ := r.hub.Project(ctx, carol, r.id("web")); p.Denied != 1 || projectDenied(t, r, carol, "web") != 1 {
+		t.Errorf("the administrator counts %d, want 1: a connection the proxy could not tell the agent of is no agent's", p.Denied)
 	}
 	if _, err := r.hub.Network(ctx, carol, r.id("web"), "nobody"); err != ErrNotFound {
 		t.Errorf("an agent that does not exist: %v", err)
@@ -251,4 +263,20 @@ func TestAFollowerKeepsABoundedNumberOfOpenGroupsAndForgetsTheOldest(t *testing.
 	if f.open[hostKey{"i", "https", "h0.example"}] != nil || f.open[hostKey{"i", "https", fmt.Sprintf("h%d.example", maxOpen+4)}] == nil {
 		t.Error("not the oldest forgotten")
 	}
+}
+
+// projectDenied is what the project list says of a project's denied hosts to the user.
+func projectDenied(t *testing.T, r *rig, user store.User, project string) int {
+	t.Helper()
+	refs, err := r.hub.Projects(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		if ref.ID == r.id(project) {
+			return ref.Denied
+		}
+	}
+	t.Fatalf("%s is not in the list", project)
+	return 0
 }

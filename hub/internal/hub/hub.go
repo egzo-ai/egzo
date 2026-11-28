@@ -94,6 +94,9 @@ type ProjectRef struct {
 	Feed Feed
 	// Tasks are what the hub does on the project's agents now.
 	Tasks []Task
+	// Denied is how many hosts its agents the user may see the network of were refused in the last hour, and have not reached since: the
+	// sum of the agents' Denied.
+	Denied int
 }
 
 // Projects lists the projects the user sees (an operator: every project), offline ones included, by name. A viewer does not see theirs.
@@ -121,7 +124,7 @@ func (h *Hub) Projects(ctx context.Context, user store.User) ([]ProjectRef, erro
 		if role := seen(user, roles[reg.ID]); role != rbac.None {
 			shown, feed := h.overlay(reg, h.heldOf(reg))
 			refs = append(refs, ProjectRef{ID: reg.ID, Host: reg.Host, Project: shown, Role: role, Ownerless: user.IsOperator && len(owners[reg.ID]) == 0,
-				Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(reg.ID), Feed: feed, Tasks: h.runningTasks(reg.ID)})
+				Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(reg.ID), Feed: feed, Tasks: h.runningTasks(reg.ID), Denied: h.projectDenied(user, role, reg.ID, shown.Agents)})
 		}
 	}
 	return refs, nil
@@ -181,8 +184,10 @@ type ProjectView struct {
 	// Refused is why its latest connection was refused, if it was.
 	Refused *Refusal
 	// Feed says how far what the agents are doing can be trusted.
-	Feed       Feed
-	Agents     []AgentView
+	Feed   Feed
+	Agents []AgentView
+	// Denied is the sum of the agents' Denied: what the user may see of what the proxy refused them in the last hour.
+	Denied     int
 	CanSpawn   bool
 	CanManage  bool // the user manages the roles and invites
 	CanUnlink  bool
@@ -282,14 +287,33 @@ func (h *Hub) Project(ctx context.Context, user store.User, id string) (ProjectV
 	for _, a := range project.Agents {
 		av := AgentView{Agent: a, CanOperate: rbac.Can(user.Subject(), role, rbac.Operate, a.Actor)}
 		av.Holder = h.holder(id, a.Name)
-		if a.ID != "" && (role.AtLeast(rbac.Admin) || av.CanOperate) {
+		if seesNetworkOf(user, role, a) {
 			av.Denied = denied[a.ID]
+			view.Denied += av.Denied
 		}
 		av.Previews = h.previewsOf(id, a.Name)
 		view.Agents = append(view.Agents, av)
 	}
 	view.Agents = h.withTasks(user, role, id, view.Agents)
 	return view, nil
+}
+
+// seesNetworkOf says whether the user sees what the proxy did for an agent: an administrator of the project every agent's, anybody else the
+// agents they may operate.
+func seesNetworkOf(user store.User, role rbac.Role, a links.Agent) bool {
+	return a.ID != "" && (role.AtLeast(rbac.Admin) || rbac.Can(user.Subject(), role, rbac.Operate, a.Actor))
+}
+
+// projectDenied is how many hosts the agents of a project the user sees the network of were refused in the last hour, not reached since.
+func (h *Hub) projectDenied(user store.User, role rbac.Role, id string, agents []links.Agent) int {
+	denied := h.deniedCounts(id)
+	n := 0
+	for _, a := range agents {
+		if seesNetworkOf(user, role, a) {
+			n += denied[a.ID]
+		}
+	}
+	return n
 }
 
 // knownProject is a project as its link last pushed it, and whether it has.

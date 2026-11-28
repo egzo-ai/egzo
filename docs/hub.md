@@ -278,6 +278,9 @@ project: it is the record of who asked what.
 
 When an agent cannot reach something, the **Network** tab of its page (and of the project page, for every agent, also in the
 sidebar) says what the proxy refused, why, and how to fix it. An agent that was refused a host in the last hour shows **N denied** in the agents list.
+The project counts them too, over the agents you may see the network of: on its **Network** entry in the sidebar, and on its tile and
+row in the project list, which open its Network page. These marks count the hosts of the last hour that were not reached since; the
+**Denied** panel lists every group not fixed since, of any age.
 
 - **Denied** groups what the proxy refused or failed at by agent, host and reason, with how many times and when it was last
   seen. Wrong proxy credentials are grouped by the name they claimed, shown with `?`; **How to fix** says where the latest one
