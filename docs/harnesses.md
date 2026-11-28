@@ -183,24 +183,34 @@ The stock image carries the plugin; an image without it has no AHP server, and `
 
 Claude Code has no AHP server: egzo's adapter is one ([#233](https://github.com/egzo-ai/egzo/issues/233)). It is part of the `egzo`
 binary (`egzo agent claude-ahp`), which `egzo agent run` starts next to the TUI and starts again if it stops. The TUI stays, and is the
-agent: the adapter puts the chat together from what Claude Code leaves behind, and acts in it as a person at the terminal would.
+agent. The adapter reaches into it through egzo's Claude Code mod: a plugin egzo writes to `~/.egzo/claude-mod` and the TUI loads
+(`claude --plugin-dir`), which runs inside Claude Code's own process and talks to the adapter over a Unix socket. Nothing else changes in
+your Claude Code settings, and your own plugins still load.
 
 - **The main session** is named when the agent first starts and kept in `~/.egzo/main-session`. The TUI is started on it
   (`claude --session-id`), and continues it after a restart (`claude --resume`). A template whose command already picks a session
-  (`--continue`, `--resume`, `--session-id`) or does not run the TUI (`-p`, a subcommand) keeps its own choice. A session started later in
-  the terminal (`/clear`) works, but the chat does not follow it.
-- **The chat** comes from the main session's transcript (`~/.claude/projects/<dir>/<session>.jsonl`), which the adapter follows: each
-  prompt (typed in the terminal, by egzo, or sent from the hub), the answers, the reasoning Claude Code keeps, the tool calls and their
-  results, the tokens, steering and interrupts, the end of each turn and the session's title. After a restart the adapter reads it again,
-  and the chat has its history back. Answers arrive a block at a time, as Claude Code writes them, not streamed.
-- **Approvals and questions.** egzo adds hooks to Claude Code's settings that reach the adapter (`egzo agent claude-ahp hook`). A tool
-  call that waits for a permission (without `permissions: bypass`), and every question Claude Code asks (`AskUserQuestion`, in any
-  mode), wait in the chat and in the TUI at once: the first answer wins. One answered in the terminal shows in the chat as answered. The
-  Stop hooks end a turn the transcript did not, and the SessionStart hook says the TUI started.
-- **Sending.** A prompt from the hub is typed into the TUI, as one paste, once the TUI shows it takes a prompt; a steering message is
-  typed during the turn, and Claude Code takes it at the turn's next step (its own steering); a queued message waits in the adapter
-  until the turn ends, and is typed then. **Stop** presses Esc. egzo's own lines (the task, the announcements of messages) are typed as
-  they are without AHP mode, and are in the chat the same way.
+  (`--continue`, `--resume`, `--session-id`) keeps its own choice; one that does not run the TUI (`-p`, a subcommand) has no mod.
+  After `/clear` in the terminal the chat goes on with what the TUI does; a restart goes back to the main session.
+- **The chat streams.** The mod tells the adapter what happens as it happens: the answer and the thinking as the model writes them, a
+  tool call's arguments as they stream, then the call and its result, the tokens, each turn with its end (answered, stopped, failed), and
+  every prompt with where it came from: typed in the terminal, sent from the hub, egzo's own lines, steering typed during a turn, a
+  background task's notification (shown by its summary). The session's title comes from the transcript
+  (`~/.claude/projects/<dir>/<session>.jsonl`), which the adapter also reads when it starts: after a restart the chat has its history back.
+- **Approvals and questions.** A tool call that waits for a permission (without `permissions: bypass`), and every question Claude Code
+  asks (`AskUserQuestion`, in any mode), wait in the chat and in the TUI at once: the mod answers Claude Code's PermissionRequest from
+  the chat, the TUI's dialog stays open meanwhile, and the first answer wins. One answered in the terminal shows in the chat as answered.
+- **Subagents.** A subagent's tool calls are in the turn, under the subagent's task (`Explore the parser › Shell`, and in the call's
+  `_meta`), and their approvals wait in the chat too. Claude Code runs subagents in the background: work a subagent does after the turn
+  that started it ended is shown in the next turn, or in one of its own (`Subagent at work: …`) while Claude Code is idle (the chat's own:
+  after a restart, the chat has the session's turns back, not these).
+- **Sending.** A prompt from the hub goes into the TUI's own prompt box, and Enter submits it, so Claude Code takes it as typed: the
+  terminal shows it as the person's own, a steering message sent during a turn is Claude Code's own steering (it reaches the model at the
+  turn's next step), and what a person had half typed in the box is put back. Enter waits while an approval or a question is open in the
+  TUI. A queued message waits in the adapter until the turn ends. **Stop** presses Esc, which stops the turn and the tools it runs.
+  egzo's own lines (the task, the announcements of messages) are typed as they are without AHP mode, and are in the chat the same way.
+- **Versions.** The mod uses Claude Code's mod API, which is newer than its settings hooks and not yet a stable contract. The specs drive
+  all of the above with the real TUI and a scripted model on every pull request, with the version egzo's image pins, and every night with
+  the newest release (`.github/workflows/claude-code-canary.yml`), so a release that breaks it is known before the pin moves.
 
 ## Trying two side by side
 
