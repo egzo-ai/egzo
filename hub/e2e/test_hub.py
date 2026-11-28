@@ -737,7 +737,7 @@ def test_the_pages_fit_a_phone(single_hub, browser):
     projects_table(page).get_by_role("link", name="web").first.click()
     expect(page.get_by_role("heading", name="Agents")).to_be_visible()
     page.get_by_role("button", name="Open menu").click()
-    expect(section(page, "Templates")).to_be_visible()
+    expect(section(page, "Files")).to_be_visible()
     page.get_by_role("button", name="Close menu").click()
     assert page.evaluate("document.documentElement.scrollWidth") <= 392, "the project page scrolls sideways on a phone"
     context.close()
@@ -1098,3 +1098,39 @@ def test_each_project_says_what_egzo_it_runs_and_one_that_is_older_or_refused_sa
     expect(web.get_by_test_id("refused")).to_have_count(0)
     page.goto(single_hub.url + single_hub.p("web"))
     expect(page.get_by_test_id("refused-banner")).to_have_count(0)
+
+
+def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hub, page):
+    single_hub.world("set-agent", project="web", agent="old-1", template="legacy")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    groups = page.get_by_test_id("template")
+    # the published templates in their order, then the retired one that still has an agent
+    expect(groups).to_have_count(4)
+    assert [groups.nth(i).get_attribute("data-template") for i in range(4)] == ["coder", "planner", "reviewer", "legacy"]
+    coder = page.locator("[data-testid=template][data-template=coder]")
+    expect(coder.get_by_test_id("template-line")).to_have_text(re.compile(r"claude-code.*claude-sonnet-5-5.*default"))
+    expect(coder.get_by_test_id("agents").locator("tr[data-agent=coder-1]")).to_contain_text("refactoring the parser")
+    expect(coder.locator("tr[data-agent=reviewer-1]")).to_have_count(0)
+    # what else the template gives an agent is behind a toggle
+    expect(coder.get_by_test_id("template-facts")).to_have_count(0)
+    coder.get_by_role("button", name="Show what coder gives an agent").click()
+    expect(coder.get_by_test_id("template-facts")).to_contain_text("repo")
+    expect(coder.get_by_test_id("template-facts")).to_contain_text("5173/http")
+    planner = page.locator("[data-testid=template][data-template=planner]")
+    expect(planner).to_contain_text("none made from it yet")
+    expect(planner.get_by_test_id("agents")).to_have_count(0)
+    legacy = page.locator("[data-testid=template][data-template=legacy]")
+    expect(legacy).to_contain_text("retired")
+    expect(legacy.locator("tr[data-agent=old-1]")).to_be_visible()
+    expect(legacy.get_by_role("button", name=re.compile("^Spawn"))).to_have_count(0)
+    # a template's Spawn button picks it; the page-wide one stays
+    page.locator("[data-testid=template][data-template=reviewer]").get_by_role("button", name="Spawn an agent from reviewer").click()
+    expect(page.get_by_role("dialog").get_by_label("Template")).to_have_value("reviewer")
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("button", name="Spawn agent", exact=True)).to_be_visible()
+    # no Templates entry, and its old address shows the Agents page
+    expect(section(page, "Templates")).to_have_count(0)
+    page.goto(single_hub.url + single_hub.p("web") + "/templates")
+    expect(page.get_by_role("heading", name="Agents")).to_be_visible()
+    expect(page).to_have_url(re.compile(r"/p/[^/]+$"))

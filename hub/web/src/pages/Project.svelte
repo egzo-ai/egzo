@@ -7,6 +7,7 @@
   import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
   import { poll } from "../lib/live";
   import { suggestName } from "../lib/names";
+  import { templateGroups } from "../lib/templategroups";
   import { href, nav, navigate, type ProjectTab } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
   import type { Agent, AuditEntry, Invite, Members, Project, Task, Template } from "../lib/types";
@@ -75,7 +76,7 @@
   const agents = $derived(project?.agents ?? []);
   // the sections are in the left nav; the page only says which one it is
   const tabs = $derived.by(() => {
-    const list: [ProjectTab, string, number | null][] = [["agents", "Agents", agents.length], ["templates", "Templates", project?.templates.length ?? null]];
+    const list: [ProjectTab, string, number | null][] = [["agents", "Agents", agents.length]];
     if (project?.role !== "overseer") list.push(["files", "Files", null], ["network", "Network", null]);
     if (project?.canMembers) list.push(["members", "Members", null]);
     list.push(["advanced", "Advanced", null]);
@@ -83,19 +84,10 @@
   });
 
   // the agents tab is by template: each published one, then the templates agents were made from that the project no longer has
-  const groups = $derived.by(() => {
-    const names = [...(project?.templates ?? [])];
-    for (const a of agents) if (a.template && !names.includes(a.template)) names.push(a.template);
-    const out = names.map((name) => ({
-      name,
-      published: project?.templates.includes(name) ?? false,
-      detail: templates?.find((t) => t.name === name),
-      agents: agents.filter((a) => a.template === name),
-    }));
-    const loose = agents.filter((a) => !a.template);
-    if (loose.length) out.push({ name: "", published: false, detail: undefined, agents: loose });
-    return out;
-  });
+  const groups = $derived(templateGroups(project?.templates ?? [], agents, templates));
+  // the templates whose image, workspaces and ports are open
+  let opened = $state<string[]>([]);
+  const toggle = (name: string) => (opened = opened.includes(name) ? opened.filter((n) => n !== name) : [...opened, name]);
 
   function suggest(template: string): string {
     return suggestName(template, agents.map((a) => a.name));
@@ -198,7 +190,6 @@
   {@const made = a.state !== ""}
                 <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
                   <td><a class="name" href={href.agent(id, a.name)}>{a.name}</a>{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.name, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}</td>
-                  <td>{#if a.template}<a class="dim" href={href.project(id, "templates")}>{a.template}</a>{#if !project?.templates.includes(a.template)} <span class="pill" data-s="warn" title="the project no longer publishes this template">retired</span>{/if}{:else}<span class="muted">–</span>{/if}</td>
                   <td>
                     {#if made}<Pill kind={activityKind(a.activity, a.waiting)} label={activityLabel(a.activity, a.waiting)} />{/if}
                     {#if a.task}{#if busy}<Pill kind="starting" label={taskDoing(a.task.verb)} testid="task" />{:else}<Pill kind="error" label={taskFailedLabel(a.task.verb, a.task.state)} testid="task" />{/if}{/if}
@@ -233,7 +224,7 @@
       <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab))?.[1] ?? project.name}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
-      {#if project.canSpawn && (tab === "agents" || tab === "templates")}<button class="btn" data-variant="primary" onclick={() => openSpawn()} disabled={!project.up}>Spawn agent</button>{/if}
+      {#if project.canSpawn && tab === "agents"}<button class="btn" data-variant="primary" onclick={() => openSpawn()} disabled={!project.up}>Spawn agent</button>{/if}
     </div>
 
     {#if project.refused}
@@ -257,66 +248,58 @@
 
 
     {#if tab === "agents"}
-      {#if agents.length}
-        <div class="table-wrap">
-          <table class="table" data-testid="agents">
-            <thead><tr><th>Agent</th><th>Template</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th></th></tr></thead>
-            <tbody>{#each agents as a (a.name)}{@render row(a)}{/each}</tbody>
-          </table>
-        </div>
-        {#each agents.filter((a) => a.previews?.length) as a (a.name)}
-          <h3 class="h-section">Previews of {a.name}</h3>
-          <Previews agent={a.name} previews={a.previews} heading={false} />
-        {/each}
-      {:else}
-        <div class="empty"><h2>No agent yet</h2><p>An agent is made from one of the project's <a href={href.project(id, "templates")}>templates</a>{#if project.templates.length === 0}. The project has published no template: run <code>egzo project up</code> on the project{/if}.</p></div>
-      {/if}
-    {:else if tab === "templates"}
       {#if groups.length}
         {#if templatesError}<p class="muted" style="margin:0">What the templates give an agent cannot be read: {templatesError}</p>{/if}
         <div class="tgroups">
           {#each groups as g (g.name)}
             {@const d = g.detail}
-            {@const up = g.agents.filter((a) => a.running).length}
-            <section class="tgroup" data-testid="template" data-template={g.name} data-retired={!g.published ? "" : undefined}>
+            {@const open = opened.includes(g.name)}
+            <section class="tgroup" data-testid="template" data-template={g.name} data-retired={!g.published ? "" : undefined} aria-label={g.name ? `Template ${g.name}` : "No template"}>
               <header class="tg-head">
                 <span class="tg-ini" aria-hidden="true">{(g.name || "?").slice(0, 2)}</span>
                 <div class="tg-title">
                   <h2>{g.name || "No template"}{#if !g.published && g.name} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}</h2>
                   {#if d}
-                    <div class="tg-sub">
+                    <div class="tg-sub" data-testid="template-line">
                       <span title="harness">{d.harness}</span>
                       {#if d.model}<span title="model">{d.model}</span>{/if}
-                      {#if d.image}<span title="image">{d.image}</span>{:else if d.built}<span title="the image is built by egzo project up">built image</span>{/if}
+                      <span title="egress profile">{d.egress.profile}</span>
                       {#if d.permissions && d.permissions !== "bypass"}<span title="permissions">asks before acting</span>{/if}
                     </div>
                   {:else if g.published && !templates && !templatesError && project.role !== "overseer" && !offline}
                     <div class="tg-sub muted">Reading the template…</div>
                   {/if}
                 </div>
+                {#if d}<button class="btn" data-variant="quiet" data-size="sm" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} what {g.name} gives an agent" onclick={() => toggle(g.name)}><Icon name={open ? "chev-d" : "chev-r"} size="sm" />Details</button>{/if}
                 {#if project.canSpawn && g.published}<button class="btn" data-size="sm" aria-label="Spawn an agent from {g.name}" onclick={() => openSpawn(g.name)} disabled={!project.up}><Icon name="plus" size="sm" />Spawn agent</button>{/if}
               </header>
-              {#if d}
-                <dl class="tg-facts">
+              {#if d && open}
+                <dl class="tg-facts" data-testid="template-facts">
+                  <div><dt>image</dt><dd>{#if d.image}<span class="chip">{d.image}</span>{:else if d.built}<span class="chip" title="the image is built by egzo project up">built image</span>{:else}<span class="muted">none</span>{/if}</dd></div>
                   <div><dt>workspaces</dt><dd>{#each d.workspaces as w}<span class="chip" title={w.mount}>{w.name}{#if w.mode === "ro"} <small>read-only</small>{/if}</span>{:else}<span class="muted">none</span>{/each}</dd></div>
                   <div><dt>network</dt><dd><span class="chip" title="egress profile">{d.egress.profile}</span> <span class="muted">{d.egress.allow.length} host{d.egress.allow.length === 1 ? "" : "s"}{#if d.egress.services.length}, {d.egress.services.length} service{d.egress.services.length === 1 ? "" : "s"}{/if}{#if d.egress.ssh.length}, {d.egress.ssh.length} ssh{/if}</span></dd></div>
                   <div><dt>ports</dt><dd>{#each d.ports as p}<span class="chip">{p.name} <small>{p.port}/{p.protocol}</small></span>{:else}<span class="muted">none</span>{/each}</dd></div>
                 </dl>
               {/if}
-              <div class="tg-inst">
-                <span class="h-section">Agents</span>
-                {#if g.agents.length}
-                  <a class="counts" href={href.project(id)}>{#if up}<span><span class="dot" data-s="running"></span>{up} running</span>{/if}{#if g.agents.length - up}<span><span class="dot" data-s="stopped"></span>{g.agents.length - up} stopped</span>{/if}</a>
-                  <span class="muted">{g.agents.map((a) => a.name).join(", ")}</span>
-                {:else}
-                  <span class="muted">none made from it yet</span>
-                {/if}
-              </div>
+              {#if g.agents.length}
+                <div class="table-wrap">
+                  <table class="table" data-testid="agents">
+                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th></th></tr></thead>
+                    <tbody>{#each g.agents as a (a.name)}{@render row(a)}{/each}</tbody>
+                  </table>
+                </div>
+                {#each g.agents.filter((a) => a.previews?.length) as a (a.name)}
+                  <h3 class="h-section">Previews of {a.name}</h3>
+                  <Previews agent={a.name} previews={a.previews} heading={false} />
+                {/each}
+              {:else}
+                <p class="muted tg-none">none made from it yet</p>
+              {/if}
             </section>
           {/each}
         </div>
       {:else}
-        <div class="empty"><h2>No template</h2><p>The project has published no template: run <code>egzo project up</code> on the project.</p></div>
+        <div class="empty"><h2>No agent yet</h2><p>An agent is made from one of the project's templates. The project has published no template: run <code>egzo project up</code> on the project.</p></div>
       {/if}
     {:else if tab === "files"}
       <FilesView project={id} />
