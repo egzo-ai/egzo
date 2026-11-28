@@ -1014,3 +1014,22 @@ def test_a_project_left_without_an_owner_is_shown_to_the_operators(hub, page, ne
     page.goto(hub.url + "/settings/links")
     page.get_by_test_id("links").get_by_test_id("no-owner").first.click()
     expect(page.get_by_test_id("ownerless")).to_be_visible()
+
+
+def test_a_person_links_a_chat_account_from_the_link_a_bridge_gave(hub, page):
+    code = hub.world("chat-link", text="cedric#1")["code"]
+    page.goto(hub.url + "/chat-link#" + code)
+    # not signed in: the page asks to sign in first, and keeps the code for after
+    page.get_by_test_id("chat-link").get_by_role("link", name="Sign in").click()
+    page.get_by_label("Username").fill("admin")
+    page.get_by_label("Password").fill(ADMIN_PASSWORD)
+    page.get_by_role("button", name="Sign in", exact=True).click()
+    expect(page.get_by_test_id("chat-link-asks")).to_contain_text("Discord account cedric#1")
+    page.get_by_role("button", name="Link", exact=True).click()
+    done = page.get_by_test_id("chat-link-done")
+    expect(done).to_contain_text("Discord account cedric#1 is linked to admin")
+    page.wait_for_timeout(3500)  # the app refreshes the session every 3s: the used code is not looked at again
+    expect(done).to_be_visible()
+    expect(page.get_by_test_id("chat-link-gone")).to_have_count(0)
+    page.get_by_role("link", name="Your chat accounts").click()
+    expect(page.get_by_text("cedric#1")).to_be_visible()
