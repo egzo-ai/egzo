@@ -158,7 +158,7 @@ The hub trusts the one issuer it is configured with. What to expect when it chan
 ## Disabling users
 
 The hub has no hard delete of a
-person (whether to add one: [#112](https://github.com/egzo-ai/egzo/issues/112)), for the reason in "The model". Settings, Users gets **Disable** and **Enable** for an operator, with a confirmation:
+person, and will not get one ([#112](https://github.com/egzo-ai/egzo/issues/112)), for the reason in "The model". Settings, Users gets **Disable** and **Enable** for an operator, with a confirmation:
 
 - **Disabled** means `disabled_at` is set (the time says when; the audit entry says by whom, and its detail names the user). The
   user's sessions end and their open terminals are closed. Sign-in is refused by password and by SSO alike, in the plain wording
