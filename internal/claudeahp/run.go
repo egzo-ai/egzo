@@ -12,7 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -24,41 +24,52 @@ type Options struct {
 	// Session is the main session's id, and Transcript where Claude Code keeps it (it may not be there yet).
 	Session    string
 	Transcript string
-	// Listen is the address to serve on (the container's loopback), Path the AHP WebSocket's, HookPath the hooks'.
-	Listen   string
-	Path     string
-	HookPath string
-	// Token is what clients and hooks present.
-	Token string
-	// Socket is the session holder's, to type into the TUI; ReadyMarkers what the TUI draws once it takes a prompt.
+	// Listen is the address to serve AHP on (the container's loopback), Path its WebSocket's, Token what clients present.
+	Listen string
+	Path   string
+	Token  string
+	// ModSocket is the Unix socket egzo's mod reaches the adapter on.
+	ModSocket string
+	// Socket is the session holder's, for the TUI's keys.
 	Socket       string
-	ReadyMarkers []string
 	InterruptKey string
 	Version      string
 }
 
 // Run serves the main session's chat until ctx ends.
 func Run(ctx context.Context, o Options) error {
-	tui := &TUI{Socket: o.Socket, Markers: o.ReadyMarkers, InterruptKey: o.InterruptKey}
+	tui := &TUI{Socket: o.Socket, InterruptKey: o.InterruptKey}
 	defer tui.Close()
 	host := New(Config{Session: o.Session, Typer: tui, Version: o.Version})
 	follow := &Tail{Path: o.Transcript, Apply: host.Apply}
-	host.drain = follow.Drain
-	host.onTranscript = follow.SetPath
 	follow.Drain() // the chat so far, before anybody sees it
 
+	if err := os.MkdirAll(filepath.Dir(o.ModSocket), 0o700); err != nil {
+		return err
+	}
+	_ = os.Remove(o.ModSocket) // an earlier adapter's
+	modListener, err := net.Listen("unix", o.ModSocket)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", o.ModSocket, err)
+	}
+	_ = os.Chmod(o.ModSocket, 0o600)
 	listener, err := net.Listen("tcp", o.Listen)
 	if err != nil {
+		modListener.Close()
 		return fmt.Errorf("listen on %s: %w", o.Listen, err)
 	}
-	server := &http.Server{Handler: host.Handler(o.Token, o.Path, o.HookPath), ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Handler: host.Handler(o.Token, o.Path), ReadHeaderTimeout: 10 * time.Second}
+	modServer := &http.Server{Handler: host.ModHandler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = modServer.Serve(modListener) }()
 	go func() {
-		ticker := time.NewTicker(200 * time.Millisecond)
+		// the transcript is followed for the session's title (the rest comes from the mod)
+		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				server.Close()
+				modServer.Close()
 				return
 			case <-ticker.C:
 				follow.Drain()
@@ -79,17 +90,6 @@ type Tail struct {
 	mu      sync.Mutex
 	offset  int64
 	partial []byte
-}
-
-// SetPath follows another file, as long as nothing was read of the first one: the transcript Claude Code says it writes (a hook's
-// transcript_path) wins over the one the adapter expected.
-func (t *Tail) SetPath(path string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if path == "" || path == t.Path || t.offset > 0 {
-		return
-	}
-	t.Path = path
 }
 
 // Drain reads the transcript to its end.
@@ -128,15 +128,13 @@ func (t *Tail) Drain() {
 	t.partial = append([]byte{}, data...)
 }
 
-// TUI types into Claude Code's terminal through the session holder, as a person would.
+// TUI presses keys in Claude Code's terminal through the session holder, as a person would.
 type TUI struct {
 	Socket       string
-	Markers      []string
 	InterruptKey string
 
 	mu     sync.Mutex
 	remote *session.Remote
-	ready  bool
 }
 
 func (t *TUI) dial() (*session.Remote, error) {
@@ -154,48 +152,26 @@ func (t *TUI) dial() (*session.Remote, error) {
 	return r, nil
 }
 
-// readyWait is how long a prompt waits for the TUI to show it takes one.
-const readyWait = 90 * time.Second
-
-// Prompt types text as one paste, and Enter.
-func (t *TUI) Prompt(text string, idle bool) error {
+func (t *TUI) press(key string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	r, err := t.dial()
 	if err != nil {
 		return err
 	}
-	if idle && !t.ready && len(t.Markers) > 0 {
-		deadline := time.Now().Add(readyWait)
-		for !drawn(r.Output(), t.Markers) {
-			if time.Now().After(deadline) || !r.Alive() {
-				break // a TUI whose screen changed must not strand the prompt: type it anyway
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-		t.ready = true
-		time.Sleep(500 * time.Millisecond)
-	}
-	if err := r.Write([]byte("\x1b[200~" + session.Sanitize(text) + "\x1b[201~")); err != nil {
-		return err
-	}
-	time.Sleep(250 * time.Millisecond)
-	return r.Write([]byte("\r"))
+	return r.Write([]byte(key))
 }
+
+// Enter presses Enter: Claude Code submits its prompt box.
+func (t *TUI) Enter() error { return t.press("\r") }
 
 // Interrupt presses Esc.
 func (t *TUI) Interrupt() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	r, err := t.dial()
-	if err != nil {
-		return err
-	}
 	key := t.InterruptKey
 	if key == "" {
 		key = "\x1b"
 	}
-	return r.Write([]byte(key))
+	return t.press(key)
 }
 
 // Close disconnects from the holder.
@@ -205,14 +181,4 @@ func (t *TUI) Close() {
 	if t.remote != nil {
 		t.remote.Close()
 	}
-}
-
-func drawn(output []byte, markers []string) bool {
-	text := string(output)
-	for _, m := range markers {
-		if strings.Contains(text, m) {
-			return true
-		}
-	}
-	return false
 }

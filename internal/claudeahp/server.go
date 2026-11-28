@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -65,9 +67,8 @@ func (c *conn) finish() {
 	}
 }
 
-// Handler serves the Host: AHP over a WebSocket at path, and the hooks at hookPath (POST, one event, its output as the answer). Both ask
-// for the token, as a bearer token.
-func (h *Host) Handler(token, path, hookPath string) http.Handler {
+// Handler serves the Host's AHP, over a WebSocket at path, to clients that present the token as a bearer token.
+func (h *Host) Handler(token, path string) http.Handler {
 	authorized := func(r *http.Request) bool {
 		got := r.Header.Get("Authorization")
 		return subtle.ConstantTimeCompare([]byte(got), []byte("Bearer "+token)) == 1
@@ -85,59 +86,62 @@ func (h *Host) Handler(token, path, hookPath string) http.Handler {
 		ws.SetReadLimit(ahp.MaxMessage)
 		h.serve(r.Context(), ws)
 	})
-	mux.HandleFunc(hookPath, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || !authorized(r) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+	return mux
+}
+
+// longPoll is how long the mod's commands and answers wait: under the 30 seconds Claude Code gives a mod's request.
+var longPoll = 20 * time.Second
+
+// ModHandler serves egzo's mod, on the adapter's Unix socket (only the agent's user reaches it): POST /events takes what happened, in
+// order; GET /commands what the mod is to do in the TUI; GET /answer the chat's answer to an approval or a question.
+func (h *Host) ModHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/events", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST", http.StatusMethodNotAllowed)
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
-		if err != nil {
+		var batch struct {
+			Boot   string  `json:"boot"`
+			Lost   int     `json:"lost"`
+			Events []Event `json:"events"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<20)).Decode(&batch); err != nil {
+			http.Error(w, "not a batch of events", http.StatusBadRequest)
 			return
 		}
-		var event HookEvent
-		if json.Unmarshal(body, &event) != nil {
-			http.Error(w, "not a hook event", http.StatusBadRequest)
-			return
+		h.Events(batch.Boot, batch.Lost, batch.Events)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/commands", func(w http.ResponseWriter, r *http.Request) {
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		ctx, cancel := context.WithTimeout(r.Context(), longPoll)
+		defer cancel()
+		list := h.Commands(ctx, after)
+		if list == nil {
+			list = []command{}
 		}
-		out := h.Hook(event, r.Context().Done())
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(out)
+		writeJSON(w, map[string]any{"commands": list})
+	})
+	mux.HandleFunc("/answer", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), longPoll)
+		defer cancel()
+		decision, gone := h.Answer(ctx, r.URL.Query().Get("id"))
+		switch {
+		case decision != nil:
+			writeJSON(w, map[string]any{"decision": decision})
+		case gone:
+			writeJSON(w, map[string]any{"gone": true})
+		default:
+			writeJSON(w, map[string]any{})
+		}
 	})
 	return mux
 }
 
-// Hook takes one hook event of Claude Code; its answer is what the hook prints (nil for nothing). Events of another session than the main
-// one are not the chat's.
-func (h *Host) Hook(event HookEvent, done <-chan struct{}) []byte {
-	if event.SessionID != "" && event.SessionID != h.cfg.Session {
-		return nil
-	}
-	if event.TranscriptPath != "" && h.onTranscript != nil {
-		h.onTranscript(event.TranscriptPath)
-	}
-	switch event.Event {
-	case "SessionStart":
-		h.Started(event.Source)
-	case "Stop":
-		h.Stopped("")
-	case "StopFailure":
-		message := event.ErrorDetails
-		if message == "" {
-			var s string
-			if json.Unmarshal(event.Error, &s) == nil {
-				message = s
-			} else {
-				message = string(event.Error)
-			}
-		}
-		if message == "" {
-			message = "Claude Code stopped on an error"
-		}
-		h.Stopped(message)
-	case "PermissionRequest":
-		return h.Permission(event, done)
-	}
-	return nil
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // serve is one client's connection until it closes.

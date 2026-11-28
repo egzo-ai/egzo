@@ -18,14 +18,14 @@ import (
 )
 
 // newClaudeAHPCommand is Claude Code's AHP adapter, inside an agent's container in AHP mode: `serve` is the AHP server egzo starts next to
-// the TUI (harness.Plan.Background), `hook` what Claude Code's hooks run to reach it.
+// the TUI (harness.Plan.Background); egzo's mod, inside the TUI, reaches it on its Unix socket.
 func newClaudeAHPCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "claude-ahp",
 		Short:  "Claude Code's AHP adapter (inside an agent's container in AHP mode)",
 		Hidden: true,
 	}
-	var transcript string
+	var transcript, modSocket string
 	serve := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the chat of Claude Code's main session over AHP, on the address egzo described in ~/.egzo/ahp.json",
@@ -43,40 +43,25 @@ func newClaudeAHPCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			integration, _ := harness.For("claude-code")
+			if modSocket == "" {
+				modSocket = harness.ClaudeModSocket(agentHome())
+			}
 			return claudeahp.Run(cmd.Context(), claudeahp.Options{
 				Session:      strings.TrimSpace(string(data)),
 				Transcript:   transcript,
 				Listen:       u.Host,
 				Path:         u.Path,
-				HookPath:     claudeahp.HookPath,
 				Token:        endpoint.Token,
+				ModSocket:    modSocket,
 				Socket:       sess.SocketPath(),
-				ReadyMarkers: integration.ReadyMarkers(),
 				InterruptKey: "\x1b",
 				Version:      version.Version,
 			})
 		},
 	}
 	serve.Flags().StringVar(&transcript, "transcript", "", "the main session's transcript")
-	hook := &cobra.Command{
-		Use:   "hook",
-		Short: "Pass one of Claude Code's hook events (on stdin) to the adapter, and print its answer",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			// never in Claude Code's way: an adapter that is not there, or fails, is reported in Claude Code's debug log, nothing more
-			endpoint, err := harness.ReadAHPEndpoint(agentHome())
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "egzo:", err)
-				return nil
-			}
-			if err := claudeahp.SendHook(cmd.Context(), endpoint.URL, endpoint.Token, os.Stdin, os.Stdout); err != nil {
-				fmt.Fprintln(os.Stderr, "egzo:", err)
-			}
-			return nil
-		},
-	}
-	cmd.AddCommand(serve, hook)
+	serve.Flags().StringVar(&modSocket, "mod-socket", "", "the Unix socket egzo's mod reaches the adapter on")
+	cmd.AddCommand(serve)
 	return cmd
 }
 
