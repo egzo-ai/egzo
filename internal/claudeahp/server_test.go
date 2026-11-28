@@ -5,10 +5,11 @@ package claudeahp
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +22,9 @@ import (
 )
 
 const testToken = "secret-token"
+
+// Path is where the adapter serves AHP in these tests.
+const Path = "/ahp"
 
 // hub is a client of the adapter the way the hub is: through `egzo agent ahp` (ahp.Bridge) and the link's filter.
 type hub struct {
@@ -35,7 +39,7 @@ type hub struct {
 
 func connect(t *testing.T, h *Host, readOnly bool) *hub {
 	t.Helper()
-	server := httptest.NewServer(h.Handler(testToken, Path, HookPath))
+	server := httptest.NewServer(h.Handler(testToken, Path))
 	t.Cleanup(server.Close)
 	mainFile := filepath.Join(t.TempDir(), "main-session")
 	os.WriteFile(mainFile, []byte(testSession+"\n"), 0o644)
@@ -149,18 +153,22 @@ func TestTheHubReachesTheChatThroughTheBridgeAndTheFilter(t *testing.T) {
 	}
 	c.ask("subscribe", map[string]any{"channel": main.Session})
 
-	// a prompt: echoed with the client's origin, typed into the TUI
+	// a prompt: echoed with the client's origin, put in the TUI's prompt box and submitted
+	m := newMod(t, h)
 	c.send(map[string]any{"jsonrpc": "2.0", "method": "dispatchAction", "params": map[string]any{"channel": main.Chat, "clientSeq": 1,
 		"action": map[string]any{"type": "chat/turnStarted", "turnId": "t-2", "message": map[string]any{"text": "and the lexer?", "origin": map[string]any{"kind": "user"}}}}})
 	started := c.action("chat/turnStarted")
 	if started["action"].(map[string]any)["turnId"] != "t-2" || started["origin"].(map[string]any)["clientId"] != "hub-1" {
 		t.Errorf("started = %v", started)
 	}
-	eventually(t, "typed", func() bool { return len(ty.typed()) == 1 })
-	h.Apply(prompt("u2", "and the lexer?", 4))
-	h.Apply(assistant("a2", "msg_2", 5, text("A table.")))
-	h.Apply(turnDuration(500, 6))
+	eventually(t, "submitted", func() bool { e, _ := ty.count(); return e == 1 })
+	typedTurn(m, "cc-2", "and the lexer?")
+	m.send(Event{Kind: "text", TurnID: "cc-2", Step: 0, Block: 0, Text: "A "}, Event{Kind: "text", TurnID: "cc-2", Step: 0, Block: 0, Text: "table."})
 	c.action("chat/responsePart")
+	if delta := c.action("chat/delta")["action"].(map[string]any); delta["content"] != "table." || delta["turnId"] != "t-2" {
+		t.Errorf("the answer streams to the hub: %v", delta)
+	}
+	m.send(Event{Kind: "turnEnd", TurnID: "cc-2", Reason: "answer"})
 	c.action("chat/turnComplete")
 
 	// what the filter refuses never reaches the adapter
@@ -209,7 +217,7 @@ func TestAClientThatReconnectsGetsWhatItMissed(t *testing.T) {
 }
 
 func TestAWatchingClientCannotActInTheChat(t *testing.T) {
-	h, ty := newHost(t)
+	h, _ := newHost(t)
 	c := connect(t, h, true)
 	c.ask("initialize", initialize)
 	c.wait("main", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
@@ -219,17 +227,19 @@ func TestAWatchingClientCannotActInTheChat(t *testing.T) {
 		t.Errorf("answer = %v", answer)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if len(ty.typed()) != 0 {
-		t.Error("nothing is typed for a client that watches")
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.commands) != 0 || h.live != nil {
+		t.Error("nothing is submitted for a client that watches")
 	}
 }
 
 func TestTheServerAsksForTheToken(t *testing.T) {
 	h, _ := newHost(t)
-	server := httptest.NewServer(h.Handler(testToken, Path, HookPath))
+	server := httptest.NewServer(h.Handler(testToken, Path))
 	defer server.Close()
-	for _, path := range []string{Path, HookPath} {
-		req, _ := http.NewRequest(http.MethodPost, server.URL+path, strings.NewReader(`{"hook_event_name":"Stop"}`))
+	for _, path := range []string{Path} {
+		req, _ := http.NewRequest(http.MethodGet, server.URL+path, nil)
 		req.Header.Set("Authorization", "Bearer wrong")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -242,29 +252,68 @@ func TestTheServerAsksForTheToken(t *testing.T) {
 	}
 }
 
-func TestAHookReachesTheAdapterAndPrintsItsAnswer(t *testing.T) {
+// The mod reaches the adapter over its Unix socket the way it does in Claude Code ($.http.fetch with socketPath): events, commands, answers.
+func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
 	h, _ := newHost(t)
-	server := httptest.NewServer(h.Handler(testToken, Path, HookPath))
-	defer server.Close()
-	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + Path
-	h.Apply(prompt("u1", "clean up", 1))
-	h.Apply(assistant("a1", "msg_1", 2, toolUse("toolu_1", "Bash", map[string]any{"command": "rm -rf build"})))
-	event, _ := json.Marshal(map[string]any{"hook_event_name": "PermissionRequest", "session_id": testSession, "tool_name": "Bash",
-		"tool_input": map[string]any{"command": "rm -rf build"}})
-	var out bytes.Buffer
-	done := make(chan error, 1)
-	go func() { done <- SendHook(context.Background(), endpoint, testToken, bytes.NewReader(event), &out) }()
-	eventually(t, "it waits", func() bool { tc := toolCall(t, h, "toolu_1"); return tc != nil && tc["status"] == "pending-confirmation" })
-	h.Dispatch(map[string]any{"type": "chat/toolCallConfirmed", "turnId": "turn-u1", "toolCallId": "toolu_1", "approved": true}, nil)
-	if err := <-done; err != nil {
+	socket := filepath.Join(t.TempDir(), "m.sock")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), `"behavior":"allow"`) {
-		t.Errorf("printed %s", out.String())
+	server := &http.Server{Handler: h.ModHandler()}
+	go server.Serve(listener)
+	defer server.Close()
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}}
+	post := func(body string) {
+		t.Helper()
+		resp, err := client.Post("http://egzo-claude-ahp/events", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("events: %s", resp.Status)
+		}
 	}
-	// an adapter that is not there: an error, which the hook command reports and swallows
-	if err := SendHook(context.Background(), "ws://127.0.0.1:1/ahp", testToken, strings.NewReader(`{"hook_event_name":"Stop"}`), io.Discard); err == nil {
-		t.Error("no adapter, no error")
+	get := func(path string) map[string]any {
+		t.Helper()
+		resp, err := client.Get("http://egzo-claude-ahp" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+	post(`{"boot":"b1","lost":0,"events":[{"seq":1,"kind":"prompt","text":"clean up","origin":"composer"},
+		{"seq":2,"kind":"turnStart","turnId":"cc-1","text":"clean up"},
+		{"seq":3,"kind":"toolCall","id":"toolu_1","tool":"Bash","input":{"command":"rm -rf build"}},
+		{"seq":4,"kind":"permission","id":"toolu_1","tool":"Bash","input":{"command":"rm -rf build"}}]}`)
+	if tc := toolCall(t, h, "toolu_1"); tc["status"] != "pending-confirmation" {
+		t.Fatalf("tool call = %v", tc)
+	}
+	answered := make(chan map[string]any, 1)
+	go func() { answered <- get("/answer?boot=b1&id=toolu_1") }()
+	time.Sleep(100 * time.Millisecond)
+	h.Dispatch(map[string]any{"type": "chat/toolCallConfirmed", "turnId": "cc-1", "toolCallId": "toolu_1", "approved": true}, nil)
+	if got := <-answered; got["decision"].(map[string]any)["behavior"] != "allow" {
+		t.Errorf("answer = %v", got)
+	}
+	// a command waits for the mod's long poll
+	go h.fill("hello", 5*time.Second)
+	commands := get("/commands?boot=b1&after=0")["commands"].([]any)
+	if len(commands) != 1 || commands[0].(map[string]any)["op"] != "fill" || commands[0].(map[string]any)["text"] != "hello" {
+		t.Errorf("commands = %v", commands)
+	}
+	// nothing to do: an empty list once the long poll is over
+	longPoll = 100 * time.Millisecond
+	defer func() { longPoll = 20 * time.Second }()
+	n := int(commands[0].(map[string]any)["n"].(float64))
+	if got := get(fmt.Sprintf("/commands?boot=b1&after=%d", n))["commands"].([]any); len(got) != 0 {
+		t.Errorf("commands = %v", got)
 	}
 }
 
@@ -287,15 +336,5 @@ func TestTheTailReadsCompleteLinesOnly(t *testing.T) {
 	tail.Drain()
 	if got[len(got)-1] != `{"c":3}` {
 		t.Errorf("got %q", got)
-	}
-	// a path a hook names is taken only while nothing was read
-	other := &Tail{Path: filepath.Join(t.TempDir(), "expected.jsonl")}
-	other.SetPath(path)
-	if other.Path != path {
-		t.Error("the transcript Claude Code names wins")
-	}
-	tail.SetPath("/elsewhere.jsonl")
-	if tail.Path != path {
-		t.Error("not once it is followed")
 	}
 }

@@ -6,22 +6,29 @@
 // does inside OpenCode. On the wire it is the same: `egzo agent ahp`, the link's filter and the hub's Rich UI do not know which one they
 // talk to.
 //
-// Claude Code has no server of its own to ask, so the adapter puts the chat together from what Claude Code leaves behind:
+// Claude Code has no server of its own to ask. The adapter has two halves, and uses for each part of the chat the best way Claude Code
+// offers to reach it:
 //
-//   - the session's transcript (transcript.go), which it follows: the prompts, the answers, the tool calls and their results, steering,
-//     interrupts and the end of each turn. It is the source of the chat; after a restart, reading it again gives the same chat back.
-//   - Claude Code's hooks, which egzo's settings point at the adapter (`egzo agent claude-ahp hook`): PermissionRequest makes a tool call
-//     wait for an approval, or an AskUserQuestion wait for its answers, in the chat and in the TUI at once, and the first answer wins; Stop
-//     and StopFailure end a turn the transcript did not; SessionStart says the TUI (re)started.
-//   - the TUI itself, for what a client asks: a prompt or a steering message is typed into it, as a person would, and Esc stops a turn.
-//     What is typed reaches the chat the same way as what a person types in the terminal: through the transcript.
+//   - egzo's mod (mod/, events.go), loaded into the TUI's own process with --plugin-dir: what happens in the session as it happens. The
+//     model's answer, thinking and tool arguments as they stream, the turns, every prompt and where it came from (steering included), the
+//     tool calls and their results, the subagents, and Claude Code's PermissionRequest, which makes a tool call wait for an approval (an
+//     AskUserQuestion for its answers) in the chat and in the TUI at once: the first answer wins. The mod also puts the hub's prompts in the
+//     TUI's prompt box.
+//   - the session's transcript (transcript.go), read when the adapter starts: the chat so far, so a restart gives the same chat back. It is
+//     followed afterwards for the session's title only, which nothing else tells.
+//   - the TUI itself, through the session holder: Enter submits what the mod put in the prompt box, so Claude Code takes it as typed (a turn,
+//     or steering in a running one, with no label), and Esc stops a turn (and the tools it runs).
+//
+// The mod's API is not a stable contract of Claude Code's yet: the specs (specs/harness/test_harness_claude_ahp.py) drive the real TUI
+// against a scripted model through all of it, so a new Claude Code release is tested before egzo's image takes it.
 package claudeahp
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"reflect"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -29,11 +36,10 @@ import (
 	"github.com/egzo-ai/egzo/internal/ahp"
 )
 
-// Typer is the way to Claude Code's TUI: typing a line as a person would, and pressing Esc.
+// Typer is the way to Claude Code's TUI keys: Enter submits the prompt box, Esc stops a turn.
 type Typer interface {
-	// Prompt types text and Enter. idle says no turn runs: the TUI is waited for until it shows it takes a prompt (a turn that runs takes
-	// what is typed as steering, whatever its screen shows).
-	Prompt(text string, idle bool) error
+	// Enter presses Enter.
+	Enter() error
 	// Interrupt presses the TUI's interrupt key.
 	Interrupt() error
 }
@@ -42,8 +48,11 @@ type Typer interface {
 type Config struct {
 	// Session is Claude Code's id of the agent's main session: the one the TUI was started on (--session-id, --resume).
 	Session string
-	// Typer reaches the TUI; nil turns down what needs it.
+	// Typer reaches the TUI's keys; nil turns down what needs it.
 	Typer Typer
+	// FillWait is how long a prompt waits for the mod to put it in the prompt box (the TUI starting, a dialog open); 0 is a minute and a
+	// half for a prompt, ten minutes for steering, which waits for an approval to be given.
+	FillWait time.Duration
 	// Version is the adapter's, for initialize.
 	Version string
 	// Now is the clock; nil is time.Now.
@@ -69,34 +78,76 @@ type Host struct {
 	conns  map[*conn]struct{}
 	// clients are the clientIds that initialized or reconnected: one known gets what it missed, an unknown one a snapshot
 	clients map[string]bool
-	// waits are the answers a hook waits for, by tool call id: an approval (chat/toolCallConfirmed) or answers (chat/inputCompleted)
+	// waits are the answers the mod waits for, by tool call id: an approval (chat/toolCallConfirmed) or answers (chat/inputCompleted);
+	// gone are the tool calls it may still ask about that nothing will answer here any more (answered in the TUI, a subagent's)
 	waits map[string]*waiter
-	// changed is closed, and made anew, whenever the transcript adds to the chat: a hook that waits for its tool call to be read wakes up
+	gone  map[string]bool
+	// answered are the waits a client answered that the mod has not collected the answer of yet
+	answered map[string]*waiter
+	// changed is closed, and made anew, whenever the chat changes: what waits for a wait to be there wakes up
 	changed chan struct{}
-	// typing carries what is to be typed into the TUI, in order
+	// typing carries what is to be done in the TUI, in order
 	typing chan func()
-	// drain reads what the transcript has that was not read yet, and onTranscript follows the transcript a hook names; set by Run
-	drain        func()
-	onTranscript func(path string)
+
+	// the mod: whether it reached the adapter, the load it is (its boot) and the last of its events taken, the commands that wait for it
+	// (each until it says it did it), and what each fill came to
+	modUp    bool
+	modBoot  string
+	modSeq   int
+	commands []command
+	commandN int
+	filled   map[int]chan bool
+	// agents are the subagents of the main loop by id: their tool calls are shown in the turn
+	agents map[string]*subagent
+	// origin is where the prompt of the next turn came from (the mod's prompt event comes before its turn's start)
+	origin string
 }
 
-// waiter is a hook that waits for a client's answer: it gets the answer, or gone closes when there is nothing to answer any more (the tool
-// call has its result, the turn ended).
+// command is something the mod is to do in the TUI: fill puts a prompt in the prompt box.
+type command struct {
+	N    int    `json:"n"`
+	Op   string `json:"op"`
+	Text string `json:"text,omitempty"`
+}
+
+// subagent is a subagent of the main loop: the tool call that started it, in the turn it runs in, and what it was asked to do.
+type subagent struct {
+	toolCallID  string
+	turnID      string
+	description string
+}
+
+// waiter is an approval or a question the mod waits on: it gets the client's answer, or gone closes when there is nothing to answer any
+// more (the tool call has its result, the turn ended).
 type waiter struct {
 	answer chan map[string]json.RawMessage
 	gone   chan struct{}
+	// question is an AskUserQuestion's, ask its questions and input its tool input (what the answers go into)
+	question bool
+	ask      askInput
+	input    json.RawMessage
 }
 
 func newWaiter() *waiter {
 	return &waiter{answer: make(chan map[string]json.RawMessage, 1), gone: make(chan struct{})}
 }
 
-// dropWaitLocked forgets the wait of a tool call, and lets its hook go.
+// dropWaitLocked forgets the wait of a tool call, and lets the mod go.
 func (h *Host) dropWaitLocked(id string) {
 	if w := h.waits[id]; w != nil {
 		delete(h.waits, id)
 		close(w.gone)
 	}
+	delete(h.answered, id)
+	h.goneLocked(id)
+}
+
+// goneLocked says nothing will answer an approval of that tool call here.
+func (h *Host) goneLocked(id string) {
+	if len(h.gone) > 4096 {
+		h.gone = map[string]bool{}
+	}
+	h.gone[id] = true
 }
 
 // pendingMessage is a steering or queued message: AHP's PendingMessage.
@@ -104,6 +155,10 @@ type pendingMessage struct {
 	ID      string
 	Text    string
 	FromHub bool
+	// taken says Claude Code has it (it was submitted during the turn), at step: it reaches the model with the step after that one, or
+	// starts the next turn if the turn ends first
+	taken bool
+	step  int
 }
 
 // envelope is AHP's ActionEnvelope.
@@ -126,8 +181,15 @@ type turn struct {
 	started   time.Time
 	parts     []map[string]any
 	usage     map[string]any
-	// bound says the transcript has the prompt that started it: a turn a client started is live from the moment it is typed
+	// bound says Claude Code started it (cc is its turn id there): a turn a client started is live from the moment it is sent
 	bound bool
+	cc    string
+	// background is the subagent a turn shows the work of, when Claude Code itself is idle (backgroundTurnLocked)
+	background string
+	// step is the model request that runs; blocks are the parts of the streaming ones, by step and content block, and streamed the tool
+	// calls whose arguments stream, by id
+	step   int
+	blocks map[string]map[string]any
 	// tools are its tool calls, by id: the toolCall object inside its part
 	tools map[string]map[string]any
 	// past is what each tool call did, in words, for when it completes
@@ -168,15 +230,18 @@ func New(cfg Config) *Host {
 		cfg.Now = time.Now
 	}
 	h := &Host{
-		cfg:     cfg,
-		main:    ahp.SessionURIs(cfg.Session),
-		created: cfg.Now().UTC().Format(time.RFC3339),
-		conns:   map[*conn]struct{}{},
-		clients: map[string]bool{},
-		waits:   map[string]*waiter{},
-		changed: make(chan struct{}),
-		typing:  make(chan func(), 1024),
-		drain:   func() {},
+		cfg:      cfg,
+		main:     ahp.SessionURIs(cfg.Session),
+		created:  cfg.Now().UTC().Format(time.RFC3339),
+		conns:    map[*conn]struct{}{},
+		clients:  map[string]bool{},
+		waits:    map[string]*waiter{},
+		gone:     map[string]bool{},
+		answered: map[string]*waiter{},
+		changed:  make(chan struct{}),
+		typing:   make(chan func(), 1024),
+		filled:   map[int]chan bool{},
+		agents:   map[string]*subagent{},
 	}
 	go func() {
 		for job := range h.typing {
@@ -298,6 +363,9 @@ func (h *Host) Apply(line []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	defer h.touched()
+	if h.modUp && e.Type != "ai-title" && e.Type != "custom-title" {
+		return // the mod tells the rest as it happens
+	}
 	switch e.Type {
 	case "user":
 		kind, text, results := classifyUser(e)
@@ -306,7 +374,7 @@ func (h *Host) Apply(line []byte) {
 			h.promptedLocked(text, e)
 		case userResults:
 			for _, b := range results {
-				h.resultLocked(b, e.ToolUseResult)
+				h.resultLocked(b.ToolUseID, resultText(b.Content), b.IsError, e.ToolUseResult)
 			}
 		case userInterrupt:
 			h.endLocked("cancelled", 0, e.Timestamp)
@@ -383,7 +451,7 @@ func (h *Host) startLocked(id, text, at string, action map[string]any, origin ma
 		at = h.now()
 	}
 	h.live = &turn{id: id, text: text, startedAt: at, started: started, tools: map[string]map[string]any{}, past: map[string]string{},
-		asked: map[string]bool{}, asks: map[string]askInput{}, counted: map[string]bool{}}
+		asked: map[string]bool{}, asks: map[string]askInput{}, counted: map[string]bool{}, blocks: map[string]map[string]any{}}
 	action["startedAt"] = at
 	h.publish(h.main.Chat, action, origin, "")
 	if h.title == "" {
@@ -446,39 +514,40 @@ func (h *Host) partLocked(part map[string]any) {
 	h.chat(map[string]any{"type": "chat/responsePart", "turnId": h.live.id, "part": part})
 }
 
-func (h *Host) resultLocked(b block, record json.RawMessage) {
+func (h *Host) resultLocked(id, text string, isError bool, record json.RawMessage) {
+	h.dropWaitLocked(id)
 	t := h.live
 	if t == nil {
 		return
 	}
-	tc := t.tools[b.ToolUseID]
+	tc := t.tools[id]
 	if tc == nil {
 		return
 	}
-	if ask, ok := t.asks[b.ToolUseID]; ok {
-		h.answeredLocked(b.ToolUseID, ask, record, b.IsError)
+	if ask, ok := t.asks[id]; ok {
+		h.answeredLocked(id, ask, record, isError)
 	}
-	h.dropWaitLocked(b.ToolUseID)
 	status := tc["status"]
-	if status != "running" && status != "pending-confirmation" {
+	if status != "running" && status != "pending-confirmation" && status != "streaming" {
 		return
 	}
-	text := clipResult(resultText(b.Content))
-	result := map[string]any{"success": !b.IsError, "pastTenseMessage": t.past[b.ToolUseID]}
+	text = clipResult(text)
+	result := map[string]any{"success": !isError, "pastTenseMessage": t.past[id]}
 	if text != "" {
 		result["content"] = []any{map[string]any{"type": "text", "text": text}}
 	}
-	if b.IsError {
+	if isError {
 		result["error"] = map[string]any{"message": clip(oneLine(text), 300)}
 	}
 	if status == "pending-confirmation" {
 		tc["confirmed"] = "not-needed"
 	}
 	tc["status"] = "completed"
+	delete(tc, "partialInput")
 	for k, v := range result {
 		tc[k] = v
 	}
-	h.chat(map[string]any{"type": "chat/toolCallComplete", "turnId": t.id, "toolCallId": b.ToolUseID, "result": result})
+	h.chat(map[string]any{"type": "chat/toolCallComplete", "turnId": t.id, "toolCallId": id, "result": result})
 }
 
 // answeredLocked closes the question a tool call asked, with what the TUI says was answered, if the chat did not answer it.
@@ -524,9 +593,16 @@ func (h *Host) queueLocked(e entry) {
 
 // endLocked ends the turn that runs: complete, cancelled or error. duration 0 is measured, up to at when it is a timestamp.
 func (h *Host) endLocked(state string, duration int64, at string) {
+	h.finishLocked(state, duration, at, false)
+}
+
+// finishLocked ends the turn that runs. With carry, the tool calls of subagents still open in it are not forgotten but handed back:
+// Claude Code runs a subagent in the background, past the turn that started it, and the caller shows them in the next turn
+// (adoptLocked). The turn that ended has them as the reducer leaves them, cancelled.
+func (h *Host) finishLocked(state string, duration int64, at string, carry bool) (carried []map[string]any) {
 	t := h.live
 	if t == nil {
-		return
+		return nil
 	}
 	if duration <= 0 {
 		end := h.cfg.Now()
@@ -539,10 +615,21 @@ func (h *Host) endLocked(state string, duration int64, at string) {
 		state = "error"
 	}
 	// what the reducer does to the tool calls and questions left open
-	for _, p := range t.parts {
-		if tc, ok := p["toolCall"].(map[string]any); ok && tc["status"] != "completed" && tc["status"] != "cancelled" {
-			tc["status"], tc["reason"] = "cancelled", "skipped"
+	for i, p := range t.parts {
+		tc, ok := p["toolCall"].(map[string]any)
+		if !ok || tc["status"] == "completed" || tc["status"] == "cancelled" {
+			continue
 		}
+		if _, sub := tc["_meta"].(map[string]any); sub && carry && tc["status"] != "streaming" {
+			carried = append(carried, tc)
+			cancelled := map[string]any{}
+			for k, v := range tc {
+				cancelled[k] = v
+			}
+			tc = cancelled
+			t.parts[i] = map[string]any{"kind": "toolCall", "toolCall": tc}
+		}
+		tc["status"], tc["reason"] = "cancelled", "skipped"
 	}
 	switch state {
 	case "complete":
@@ -560,8 +647,15 @@ func (h *Host) endLocked(state string, duration int64, at string) {
 	}
 	h.turns = append(h.turns, t.json(state, duration))
 	h.live = nil
+	kept := map[string]bool{}
+	for _, tc := range carried {
+		id, _ := tc["toolCallId"].(string)
+		kept[id] = true
+	}
 	for id := range t.tools {
-		h.dropWaitLocked(id)
+		if !kept[id] {
+			h.dropWaitLocked(id)
+		}
 	}
 	// a steering message the turn did not take becomes the next turn's prompt in Claude Code: it waits for it. Otherwise the hub's next
 	// queued message starts a turn now.
@@ -572,159 +666,90 @@ func (h *Host) endLocked(state string, duration int64, at string) {
 		h.typeTurnLocked(id, next.Text, map[string]any{"type": "chat/turnStarted", "turnId": id, "message": userMessage(next.Text),
 			"queuedMessageId": next.ID}, nil)
 	}
+	return carried
 }
 
-// ─── Hooks ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-// HookEvent is what Claude Code passes a hook on stdin, as far as the adapter reads it.
-type HookEvent struct {
-	Event          string          `json:"hook_event_name"`
-	SessionID      string          `json:"session_id"`
-	TranscriptPath string          `json:"transcript_path"`
-	Source         string          `json:"source"`
-	ToolName       string          `json:"tool_name"`
-	ToolInput      json.RawMessage `json:"tool_input"`
-	Error          json.RawMessage `json:"error"`
-	ErrorDetails   string          `json:"error_details"`
-}
-
-// Started is SessionStart: the TUI started, or resumed. A turn the transcript left open ended with the TUI that ran it.
-func (h *Host) Started(source string) {
-	if source == "clear" || source == "compact" {
+// adoptLocked shows subagents' tool calls a turn that ended left open in the turn that runs, or in a turn of their own when none runs.
+func (h *Host) adoptLocked(calls []map[string]any) {
+	if len(calls) == 0 {
 		return
 	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.live != nil && h.live.bound {
-		h.endLocked("cancelled", 0, "")
+	if h.live == nil {
+		meta, _ := calls[0]["_meta"].(map[string]any)
+		sub, _ := meta["subagent"].(map[string]any)
+		agentID, _ := sub["agentId"].(string)
+		h.backgroundTurnLocked(agentID)
 	}
-}
-
-// Stopped is Stop (failure "") or StopFailure: the turn is over. The transcript says so too, with its duration, but only once the Stop
-// hooks are done: this one returns at once, and ends the turn itself only if the transcript has not a while later. A failure ends it now.
-func (h *Host) Stopped(failure string) {
-	h.drain()
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.live == nil || !h.live.bound {
-		return
-	}
-	if failure != "" {
-		h.live.failure = failure
-		h.endLocked("error", 0, "")
-		return
-	}
-	id := h.live.id
-	go func() {
-		deadline := time.Now().Add(stopGrace)
-		for time.Now().Before(deadline) {
-			time.Sleep(200 * time.Millisecond)
-			h.drain()
-			h.mu.Lock()
-			over := h.live == nil || h.live.id != id
-			h.mu.Unlock()
-			if over {
-				return
-			}
+	t := h.live
+	for _, tc := range calls {
+		id, _ := tc["toolCallId"].(string)
+		t.tools[id] = tc
+		t.parts = append(t.parts, map[string]any{"kind": "toolCall", "toolCall": tc})
+		h.chat(map[string]any{"type": "chat/toolCallStart", "turnId": t.id, "toolCallId": id, "toolName": tc["toolName"], "displayName": tc["displayName"],
+			"_meta": tc["_meta"]})
+		ready := map[string]any{"type": "chat/toolCallReady", "turnId": t.id, "toolCallId": id, "invocationMessage": tc["invocationMessage"],
+			"toolInput": tc["toolInput"]}
+		if tc["status"] == "pending-confirmation" {
+			ready["confirmationTitle"] = tc["confirmationTitle"]
+		} else {
+			ready["confirmed"] = tc["confirmed"]
 		}
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if h.live != nil && h.live.id == id {
-			h.endLocked("complete", 0, "")
-		}
-	}()
+		h.chat(ready)
+	}
 }
 
-// stopGrace is how long after a Stop hook the transcript has to end the turn.
-var stopGrace = 5 * time.Second
+// backgroundTurnLocked starts a turn for the work of a subagent running in the background while Claude Code is idle: its tool calls,
+// and the approvals they wait for, have a turn to be shown in. The subagent's end ends it, and so does a new prompt.
+func (h *Host) backgroundTurnLocked(agentID string) {
+	description := "Subagent"
+	if a := h.agents[agentID]; a != nil {
+		description = a.description
+	}
+	id := newID()
+	text := "Subagent at work: " + description
+	h.startLocked(id, text, "", map[string]any{"type": "chat/turnStarted", "turnId": id, "message": userMessage(text)}, nil)
+	h.live.bound, h.live.cc, h.live.background = true, "background:"+agentID, agentID
+}
 
-// hookAllow and hookDeny are a PermissionRequest hook's answers.
-func hookAllow(updatedInput map[string]any) []byte {
+// ─── Approvals and questions ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// decisionAllow and decisionDeny are a PermissionRequest's answers, as the mod returns them to Claude Code.
+func decisionAllow(updatedInput map[string]any) map[string]any {
 	decision := map[string]any{"behavior": "allow"}
 	if updatedInput != nil {
 		decision["updatedInput"] = updatedInput
 	}
-	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest", "decision": decision}})
-	return out
+	return decision
 }
 
-func hookDeny(message string) []byte {
-	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PermissionRequest",
-		"decision": map[string]any{"behavior": "deny", "message": message}}})
-	return out
+func decisionDeny(message string) map[string]any {
+	return map[string]any{"behavior": "deny", "message": message}
 }
 
-// findToolLocked is the tool call of the turn that runs a PermissionRequest is about: the hook names the tool and its input, not the call.
-// The latest call of that tool that runs and was not asked about, the one with the same input first.
-func (h *Host) findToolLocked(name string, input json.RawMessage) (string, map[string]any) {
-	if h.live == nil {
-		return "", nil
-	}
-	var want any
-	_ = json.Unmarshal(input, &want)
-	fallback := ""
-	for i := len(h.live.parts) - 1; i >= 0; i-- {
-		tc, ok := h.live.parts[i]["toolCall"].(map[string]any)
-		if !ok || tc["toolName"] != name || tc["status"] != "running" {
-			continue
-		}
-		id, _ := tc["toolCallId"].(string)
-		if h.live.asked[id] {
-			continue
-		}
-		var got any
-		raw, _ := tc["toolInput"].(string)
-		_ = json.Unmarshal([]byte(raw), &got)
-		if reflect.DeepEqual(got, want) {
-			return id, tc
-		}
-		if fallback == "" {
-			fallback = id
-		}
-	}
-	if fallback != "" {
-		return fallback, h.live.tools[fallback]
-	}
-	return "", nil
-}
-
-// Permission is PermissionRequest: Claude Code shows its dialog in the TUI, and runs the hook at the same time. The tool call waits for
-// an approval in the chat too (an AskUserQuestion for its answers); whichever comes first decides. done ends when Claude Code no longer
-// waits for the hook (the person answered in the TUI, and the hook was stopped). The answer is the hook's output, nil for none.
-func (h *Host) Permission(event HookEvent, done <-chan struct{}) []byte {
-	deadline := time.After(3 * time.Second)
-	h.mu.Lock()
-	id, tc := h.findToolLocked(event.ToolName, event.ToolInput)
-	for tc == nil {
-		changed := h.changed
-		h.mu.Unlock()
-		h.drain()
-		select {
-		case <-changed:
-		case <-deadline:
-			return nil // not a tool call of the main session's turn (a subagent's): the TUI's dialog decides
-		case <-done:
-			return nil
-		case <-time.After(200 * time.Millisecond):
-		}
-		h.mu.Lock()
-		id, tc = h.findToolLocked(event.ToolName, event.ToolInput)
-	}
+// permissionLocked is Claude Code's PermissionRequest about a tool call of the main loop, which the mod waits on: Claude Code shows its
+// dialog in the TUI meanwhile, and the first answer wins. The tool call waits for an approval in the chat (an AskUserQuestion for its
+// answers).
+func (h *Host) permissionLocked(id, tool string, input json.RawMessage) {
 	t := h.live
+	tc := map[string]any(nil)
+	if t != nil {
+		tc = t.tools[id]
+	}
+	if tc == nil || h.waits[id] != nil || t.asked[id] {
+		h.goneLocked(id)
+		return
+	}
 	t.asked[id] = true
 	w := newWaiter()
-	h.waits[id] = w
-	var ask askInput
-	question := event.ToolName == "AskUserQuestion"
-	if question {
-		request, parsed, ok := inputRequest(id, event.ToolInput)
+	w.input = input
+	if tool == "AskUserQuestion" {
+		request, parsed, ok := inputRequest(id, input)
 		if !ok {
-			h.dropWaitLocked(id)
-			h.mu.Unlock()
-			return nil
+			h.goneLocked(id)
+			return
 		}
-		ask = parsed
-		t.asks[id] = ask
+		w.question, w.ask = true, parsed
+		t.asks[id] = parsed
 		t.parts = append(t.parts, map[string]any{"kind": "inputRequest", "request": request})
 		h.chat(map[string]any{"type": "chat/inputRequested", "turnId": t.id, "request": request})
 	} else {
@@ -735,53 +760,78 @@ func (h *Host) Permission(event HookEvent, done <-chan struct{}) []byte {
 		h.chat(map[string]any{"type": "chat/toolCallReady", "turnId": t.id, "toolCallId": id, "invocationMessage": tc["invocationMessage"],
 			"toolInput": tc["toolInput"], "confirmationTitle": tc["confirmationTitle"]})
 	}
-	h.mu.Unlock()
+	h.waits[id] = w
+}
 
-	select {
-	case <-w.gone:
-		return nil // answered in the TUI: the tool call has its result, or the turn ended
-	case got := <-w.answer:
-		if question {
-			var response string
-			_ = json.Unmarshal(got["response"], &response)
-			if response != "accept" {
-				return hookDeny("The person declined to answer, in egzo's chat.")
-			}
-			var answers map[string]json.RawMessage
-			_ = json.Unmarshal(got["answers"], &answers)
-			var input map[string]any
-			_ = json.Unmarshal(event.ToolInput, &input)
-			if input == nil {
-				input = map[string]any{}
-			}
-			input["answers"] = answersFor(ask, answers)
-			return hookAllow(input)
+// Answer is what the mod gets when it asks for the chat's answer to a tool call's approval or question: the decision (allow or deny), or
+// gone when nothing will answer it here (answered in the TUI, or nothing asks it in the chat), or neither when the wait is not over before
+// ctx ends (the mod asks again).
+func (h *Host) Answer(ctx context.Context, id string) (decision map[string]any, gone bool) {
+	h.mu.Lock()
+	for h.waits[id] == nil && h.answered[id] == nil && !h.gone[id] {
+		changed := h.changed
+		h.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil, false
 		}
-		var approved bool
-		_ = json.Unmarshal(got["approved"], &approved)
-		if approved {
-			return hookAllow(nil)
-		}
-		var why string
-		_ = json.Unmarshal(got["reasonMessage"], &why)
-		if why == "" {
-			why = "The person denied this tool call, in egzo's chat."
-		}
-		return hookDeny(why)
-	case <-done:
-		// answered in the TUI: a tool call that still waits runs now (a denial comes as its failed result)
 		h.mu.Lock()
-		defer h.mu.Unlock()
-		if h.waits[id] == w {
-			h.dropWaitLocked(id)
-		}
-		if !question && h.live == t && tc["status"] == "pending-confirmation" {
-			tc["status"], tc["confirmed"] = "running", "user-action"
-			h.chat(map[string]any{"type": "chat/toolCallConfirmed", "turnId": t.id, "toolCallId": id, "approved": true, "confirmed": "user-action"})
-		}
-		return nil
+	}
+	w := h.waits[id]
+	if w == nil {
+		w = h.answered[id]
+	}
+	h.mu.Unlock()
+	if w == nil {
+		return nil, true
+	}
+	select {
+	case got := <-w.answer:
+		h.mu.Lock()
+		delete(h.answered, id)
+		h.mu.Unlock()
+		return decisionOf(w, got), false
+	case <-w.gone:
+		return nil, true
+	case <-ctx.Done():
+		return nil, false
 	}
 }
+
+// decisionOf is the client's answer (chat/toolCallConfirmed, chat/inputCompleted) as Claude Code takes it.
+func decisionOf(w *waiter, got map[string]json.RawMessage) map[string]any {
+	if w.question {
+		var response string
+		_ = json.Unmarshal(got["response"], &response)
+		if response != "accept" {
+			return decisionDeny("The person declined to answer, in egzo's chat.")
+		}
+		var answers map[string]json.RawMessage
+		_ = json.Unmarshal(got["answers"], &answers)
+		var input map[string]any
+		_ = json.Unmarshal(w.input, &input)
+		if input == nil {
+			input = map[string]any{}
+		}
+		input["answers"] = answersFor(w.ask, answers)
+		return decisionAllow(input)
+	}
+	var approved bool
+	_ = json.Unmarshal(got["approved"], &approved)
+	if approved {
+		return decisionAllow(nil)
+	}
+	var why string
+	_ = json.Unmarshal(got["reasonMessage"], &why)
+	if why == "" {
+		why = "The person denied this tool call, in egzo's chat."
+	}
+	return decisionDeny(why)
+}
+
+// waitingLocked says an approval or a question waits: its dialog is open in the TUI, and a key pressed there now would answer it.
+func (h *Host) waitingLocked() bool { return len(h.waits) > 0 }
 
 // ─── What clients ask ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -810,18 +860,25 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 	switch str("type") {
 	case "chat/turnStarted":
 		switch {
-		case h.live != nil:
+		case h.live != nil && h.live.background == "":
 			reject(rejectBusy)
 		case h.cfg.Typer == nil:
 			reject(rejectNoTUI)
 		case strings.TrimSpace(text()) == "" || str("turnId") == "":
 			reject("a turn needs an id and a prompt")
 		default:
+			// Claude Code is idle: a turn that shows a subagent's work in the background makes way, its open tool calls go on in this one
+			carried := h.finishLocked("complete", 0, "", true)
 			h.typeTurnLocked(str("turnId"), text(), action, origin)
+			h.adoptLocked(carried)
 		}
 	case "chat/turnCancelled":
 		if h.live == nil || h.live.id != str("turnId") {
 			reject("that turn does not run")
+			return
+		}
+		if h.live.background != "" {
+			h.endLocked("cancelled", 0, "") // Claude Code runs no turn to stop: the chat stops showing the subagent's work
 			return
 		}
 		if !h.live.bound {
@@ -854,8 +911,7 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 			}
 			h.steering = &pendingMessage{ID: id, Text: message, FromHub: true}
 			h.publish(h.main.Chat, action, origin, "")
-			typer := h.cfg.Typer
-			h.typing <- func() { _ = typer.Prompt(message, false) }
+			h.typing <- func() { _ = h.submit(message, h.fillWait(10*time.Minute)) }
 		default:
 			h.queued = append(h.queued, pendingMessage{ID: id, Text: message, FromHub: true})
 			h.publish(h.main.Chat, action, origin, "")
@@ -885,6 +941,7 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 			return
 		}
 		delete(h.waits, id)
+		h.answered[id] = wait
 		if approved, _ := action["approved"].(bool); approved {
 			tc["status"], tc["confirmed"] = "running", "user-action"
 		} else {
@@ -903,6 +960,7 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 			return
 		}
 		delete(h.waits, id)
+		h.answered[id] = wait
 		for _, p := range h.live.parts {
 			request, _ := p["request"].(map[string]any)
 			if p["kind"] == "inputRequest" && request != nil && request["id"] == id && p["response"] == nil {
@@ -919,25 +977,147 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 	}
 }
 
-// typeTurnLocked starts a turn a client asked for (or the next queued message), and types its prompt into the TUI. The turn is live from
-// now: the transcript binds it when Claude Code takes the prompt. One that could not be typed ends in an error.
+// typeTurnLocked starts a turn a client asked for (or the next queued message), and submits its prompt in the TUI. The turn is live from
+// now: Claude Code's start of the turn binds it. One that could not be submitted ends in an error, one Claude Code did not start a turn
+// for (a slash command it ran itself) ends a while later.
 func (h *Host) typeTurnLocked(id, text string, action, origin map[string]any) {
 	h.startLocked(id, text, "", action, origin)
-	typer := h.cfg.Typer
-	if typer == nil {
+	if h.cfg.Typer == nil {
 		h.live.failure = rejectNoTUI
 		h.endLocked("error", 0, "")
 		return
 	}
 	h.typing <- func() {
-		if err := typer.Prompt(text, true); err != nil {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			if h.live != nil && h.live.id == id && !h.live.bound {
-				h.live.failure = "The prompt could not be typed into Claude Code: " + err.Error()
-				h.endLocked("error", 0, "")
+		err := h.submit(text, h.fillWait(90*time.Second))
+		if err == nil {
+			deadline := time.Now().Add(unstartedTurn)
+			for time.Now().Before(deadline) {
+				h.mu.Lock()
+				waiting := h.live != nil && h.live.id == id && !h.live.bound
+				h.mu.Unlock()
+				if !waiting {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
 			}
 		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.live == nil || h.live.id != id || h.live.bound {
+			return
+		}
+		if err != nil {
+			h.live.failure = "The prompt could not be submitted in Claude Code: " + err.Error()
+			h.endLocked("error", 0, "")
+			return
+		}
+		h.endLocked("complete", 0, "")
+	}
+}
+
+// unstartedTurn is how long a prompt submitted in the TUI has to start a turn.
+var unstartedTurn = 30 * time.Second
+
+func (h *Host) fillWait(fallback time.Duration) time.Duration {
+	if h.cfg.FillWait > 0 {
+		return h.cfg.FillWait
+	}
+	return fallback
+}
+
+// submit puts text in the TUI's prompt box through the mod, and presses Enter: Claude Code takes it as typed (a turn, or steering in a
+// running one). It waits for the mod, and for the box to take it (the TUI starting, a dialog open), up to wait.
+func (h *Host) submit(text string, wait time.Duration) error {
+	typer := h.cfg.Typer
+	if typer == nil {
+		return errors.New(rejectNoTUI)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if h.fill(text, time.Until(deadline)) {
+			// a dialog that opened since would take the Enter: the prompt stays in the box until it is answered
+			for {
+				h.mu.Lock()
+				waiting := h.waitingLocked()
+				h.mu.Unlock()
+				if !waiting {
+					return typer.Enter()
+				}
+				if time.Now().After(deadline) {
+					return errors.New("an approval waits in Claude Code's terminal")
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+		}
+		if time.Now().After(deadline) {
+			return errors.New("Claude Code's prompt box did not take the prompt (is egzo's mod loaded?)")
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// fill asks the mod to put text in the prompt box, and waits for it to say whether it did.
+func (h *Host) fill(text string, wait time.Duration) bool {
+	h.mu.Lock()
+	h.commandN++
+	c := command{N: h.commandN, Op: "fill", Text: text}
+	done := make(chan bool, 1)
+	h.commands = append(h.commands, c)
+	h.filled[c.N] = done
+	h.touched()
+	h.mu.Unlock()
+	timer := time.NewTimer(max(wait, 0))
+	defer timer.Stop()
+	select {
+	case ok := <-done:
+		return ok
+	case <-timer.C:
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.doneCommandLocked(c.N)
+	select {
+	case ok := <-done:
+		return ok
+	default:
+		return false
+	}
+}
+
+// doneCommandLocked forgets a command: the mod did it, or it is too late.
+func (h *Host) doneCommandLocked(n int) {
+	for i, c := range h.commands {
+		if c.N == n {
+			h.commands = append(h.commands[:i:i], h.commands[i+1:]...)
+			break
+		}
+	}
+	delete(h.filled, n)
+}
+
+// Commands is what the mod is to do: the commands after the one numbered after, waited for until ctx ends.
+func (h *Host) Commands(ctx context.Context, after int) []command {
+	h.mu.Lock()
+	h.modUp = true
+	for {
+		var out []command
+		for _, c := range h.commands {
+			if c.N > after {
+				out = append(out, c)
+			}
+		}
+		if len(out) > 0 {
+			h.mu.Unlock()
+			return out
+		}
+		changed := h.changed
+		h.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return nil
+		}
+		h.mu.Lock()
 	}
 }
 

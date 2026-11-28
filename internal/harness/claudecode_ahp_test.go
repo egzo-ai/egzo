@@ -47,14 +47,16 @@ func TestClaudeCodeInAHPModeStartsItsTUIOnAMainSessionItNames(t *testing.T) {
 	if !validClaudeSession(main) {
 		t.Fatalf("main session %q is not a UUID", main)
 	}
-	if len(plan.Command) < 3 || !reflect.DeepEqual(plan.Command[:3], []string{"claude", "--session-id", main}) {
-		t.Errorf("command = %v: the TUI starts on the main session", plan.Command)
+	modDir := filepath.Join(o.Home, ".egzo", "claude-mod")
+	if len(plan.Command) < 5 || !reflect.DeepEqual(plan.Command[:5], []string{"claude", "--plugin-dir", modDir, "--session-id", main}) {
+		t.Errorf("command = %v: the TUI starts on the main session, with egzo's mod", plan.Command)
 	}
 	transcript := ClaudeTranscript(o.Home, "/workspace/repo", main)
 	if transcript != filepath.Join(o.Home, ".claude", "projects", "-workspace-repo", main+".jsonl") {
 		t.Errorf("transcript = %s", transcript)
 	}
-	if !reflect.DeepEqual(plan.Background, []string{"egzo", "agent", "claude-ahp", "serve", "--transcript", transcript}) {
+	socket := filepath.Join(o.Home, ".egzo", "claude-ahp.sock")
+	if !reflect.DeepEqual(plan.Background, []string{"egzo", "agent", "claude-ahp", "serve", "--transcript", transcript, "--mod-socket", socket}) {
 		t.Errorf("background = %v", plan.Background)
 	}
 	if plan.Prompt != nil {
@@ -80,7 +82,7 @@ func TestClaudeCodeInAHPModeStartsItsTUIOnAMainSessionItNames(t *testing.T) {
 	if _, rewritten := again.Files[mainFile]; rewritten {
 		t.Error("a main session already named is kept")
 	}
-	if !reflect.DeepEqual(again.Command[:3], []string{"claude", "--resume", main}) {
+	if !reflect.DeepEqual(again.Command[3:5], []string{"--resume", main}) {
 		t.Errorf("after a restart, command = %v", again.Command)
 	}
 	var second AHPEndpoint
@@ -90,48 +92,51 @@ func TestClaudeCodeInAHPModeStartsItsTUIOnAMainSessionItNames(t *testing.T) {
 	}
 }
 
-func TestClaudeCodeInAHPModeTellsTheAdapterOfApprovalsAndTurns(t *testing.T) {
+// egzo's mod, which streams the session to the adapter, is a plugin directory the TUI loads; it reaches the adapter on its socket. The
+// adapter needs no settings hook of its own: egzo's state hooks are all there is.
+func TestClaudeCodeInAHPModeLoadsEgzosModAndNoHookOfTheAdapters(t *testing.T) {
 	o := claudeAHPOptions(t)
 	plan, _ := claudeCode{}.Plan(o, nil)
-	settings := decode(t, plan, filepath.Join(o.Home, ".claude", "settings.json"))
-	hooks := settings["hooks"].(map[string]any)
-	commands := func(event string) []string {
-		var out []string
-		for _, group := range hooks[event].([]any) {
-			for _, h := range group.(map[string]any)["hooks"].([]any) {
-				out = append(out, h.(map[string]any)["command"].(string))
-			}
-		}
-		return out
-	}
-	for _, event := range []string{"SessionStart", "PermissionRequest", "Stop", "StopFailure"} {
-		if !contains(commands(event), "egzo agent claude-ahp hook") {
-			t.Errorf("%s: %v", event, commands(event))
+	modDir := filepath.Join(o.Home, ".egzo", "claude-mod")
+	for _, path := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts"} {
+		if _, ok := plan.Files[filepath.Join(modDir, path)]; !ok {
+			t.Errorf("%s is not written: %v", path, keys(plan.Files))
 		}
 	}
-	// egzo's own state hooks stay
-	if !contains(commands("Stop"), "egzo state idle --reason Stop") || !contains(commands("SessionStart"), "egzo state idle --reason SessionStart") {
-		t.Errorf("state hooks: %v %v", commands("Stop"), commands("SessionStart"))
+	module := string(plan.Files[filepath.Join(modDir, "hooks/register.ts")].Content)
+	socket := filepath.Join(o.Home, ".egzo", "claude-ahp.sock")
+	if !strings.Contains(module, "const SOCKET = \""+socket+"\"") || strings.Contains(module, "__EGZO_SOCKET__") {
+		t.Errorf("the module names the adapter's socket: %s", module[:min(len(module), 2000)])
 	}
-	// an approval waits in the chat as long as in the TUI
-	permission := hooks["PermissionRequest"].([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
-	if permission["timeout"] != float64(86400) {
-		t.Errorf("PermissionRequest hook = %v", permission)
+	var manifest map[string]any
+	if err := json.Unmarshal(plan.Files[filepath.Join(modDir, ".claude-plugin/plugin.json")].Content, &manifest); err != nil || manifest["name"] != "egzo-chat" {
+		t.Errorf("manifest = %v %v", manifest, err)
+	}
+	settings := string(plan.Files[filepath.Join(o.Home, ".claude", "settings.json")].Content)
+	if strings.Contains(settings, "claude-ahp") || strings.Contains(settings, "PermissionRequest") {
+		t.Errorf("no adapter hook in the settings: %s", settings)
+	}
+}
+
+func TestOnlyTheTUILoadsEgzosMod(t *testing.T) {
+	for _, command := range [][]string{{"claude", "-p", "hello"}, {"claude", "--print=x"}, {"claude", "mcp", "list"}, {"bash"}} {
+		if got := withClaudePlugin(command, "/m"); !reflect.DeepEqual(got, command) {
+			t.Errorf("%v became %v", command, got)
+		}
+	}
+	if got := withClaudePlugin([]string{"/usr/bin/claude", "--continue"}, "/m"); !reflect.DeepEqual(got, []string{"/usr/bin/claude", "--plugin-dir", "/m", "--continue"}) {
+		t.Errorf("got %v", got)
 	}
 }
 
 func TestClaudeCodeOutOfAHPModeHasNoAdapter(t *testing.T) {
 	o := options(t)
 	plan, _ := claudeCode{}.Plan(o, nil)
-	if plan.Background != nil || strings.Contains(strings.Join(plan.Command, " "), "--session-id") {
+	if plan.Background != nil || strings.Contains(strings.Join(plan.Command, " "), "--session-id") || strings.Contains(strings.Join(plan.Command, " "), "--plugin-dir") {
 		t.Errorf("plan = %v %v", plan.Background, plan.Command)
 	}
-	if !contains(plan.Remove, filepath.Join(o.Home, AHPEndpointFile)) {
-		t.Error("what an earlier run described is removed")
-	}
-	settings := decode(t, plan, filepath.Join(o.Home, ".claude", "settings.json"))
-	if strings.Contains(string(plan.Files[filepath.Join(o.Home, ".claude", "settings.json")].Content), "claude-ahp") || settings["hooks"].(map[string]any)["PermissionRequest"] != nil {
-		t.Error("no adapter hooks")
+	if !contains(plan.Remove, filepath.Join(o.Home, AHPEndpointFile)) || !contains(plan.Remove, filepath.Join(o.Home, ".egzo", "claude-mod", "hooks", "register.ts")) {
+		t.Error("what an earlier run wrote for the adapter is removed")
 	}
 }
 

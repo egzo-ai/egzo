@@ -1,0 +1,7 @@
+{
+  "name": "egzo-chat",
+  "version": "1.0.0",
+  "description": "egzo's chat bridge: streams the main session to egzo's AHP adapter and takes the hub's prompts",
+  "author": { "name": "egzo", "url": "https://github.com/egzo-ai/egzo" },
+  "license": "AGPL-3.0-only"
+}

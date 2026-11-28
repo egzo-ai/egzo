@@ -4,12 +4,16 @@
 package harness
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/egzo-ai/egzo/internal/claudeahp"
 )
 
 // claudeKey is the placeholder Claude Code is given as its API key. It is not a credential: the
@@ -147,21 +151,6 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		notifications = append(notifications, map[string]any{"matcher": n.matcher, "hooks": []any{map[string]any{"type": "command", "command": stateCommand(n.state, reason)}}})
 	}
 	hooks["Notification"] = notifications
-	if o.AHP {
-		// the AHP adapter hears of approvals and questions (it answers them from the chat too), of the end of a turn, and of the TUI's start
-		for _, name := range claudeAHPHooks {
-			hook := map[string]any{"type": "command", "command": claudeAHPHookCommand}
-			if name == "PermissionRequest" {
-				hook["timeout"] = claudeAHPPermissionTimeout
-			}
-			if groups, ok := hooks[name].([]any); ok && len(groups) > 0 {
-				group := groups[0].(map[string]any)
-				group["hooks"] = append(group["hooks"].([]any), hook)
-				continue
-			}
-			hooks[name] = []any{map[string]any{"hooks": []any{hook}}}
-		}
-	}
 	// The permission mode comes from the command line, not from `permissions.defaultMode` in the settings:
 	// with that setting (even "default") Claude Code asks on its first start "Make auto mode your default
 	// permission mode?", a question nobody is there to answer in an unattended agent. The key is removed
@@ -220,29 +209,41 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	return plan, nil
 }
 
-// AHP mode: Claude Code has no AHP server, and egzo's adapter is one (internal/claudeahp, run as `egzo agent claude-ahp serve` next to
-// the TUI). It follows the main session's transcript, hears of approvals and questions through the hooks, and types what the hub sends into
-// the TUI: the terminal stays.
+// AHP mode: Claude Code has no AHP server, and egzo's adapter is one (internal/claudeahp): `egzo agent claude-ahp serve`, run next to
+// the TUI, and egzo's mod, loaded into the TUI with --plugin-dir, which streams the session to it and takes the hub's prompts. It reads
+// the main session's transcript when it starts, for the chat so far. The terminal stays.
 func (claudeCode) AHP() AHPMode { return AHPMode{Terminal: true} }
 
-// The adapter's hooks, the command they run, and how long an approval may wait in the chat: Claude Code shows its own dialog meanwhile, and
-// the first answer wins.
-var claudeAHPHooks = []string{"SessionStart", "PermissionRequest", "Stop", "StopFailure"}
+const claudeAHPPort = 8766
 
-const (
-	claudeAHPHookCommand       = "egzo agent claude-ahp hook"
-	claudeAHPPermissionTimeout = 86400
-	claudeAHPPort              = 8766
-)
+// ClaudeModDir is where egzo writes its Claude Code mod in an agent's home, and ClaudeModSocket the adapter's socket the mod reaches.
+func ClaudeModDir(home string) string    { return filepath.Join(home, ".egzo", "claude-mod") }
+func ClaudeModSocket(home string) string {
+	path := filepath.Join(home, ".egzo", "claude-ahp.sock")
+	if len(path) < 100 {
+		return path
+	}
+	// a Unix socket's path has room for about a hundred bytes: a long home's is in the temporary directory, named after the home
+	sum := sha256.Sum256([]byte(home))
+	return filepath.Join(os.TempDir(), "egzo-claude-ahp-"+hex.EncodeToString(sum[:6])+".sock")
+}
 
 // ClaudeAHPPath is where the adapter serves AHP, under its address.
 const ClaudeAHPPath = "/ahp"
 
 func (c claudeCode) planAHP(o Options, plan *Plan) {
 	endpoint := filepath.Join(o.Home, AHPEndpointFile)
+	modDir, modSocket := ClaudeModDir(o.Home), ClaudeModSocket(o.Home)
+	mod := claudeahp.ModFiles(modSocket)
 	if !o.AHP {
 		plan.Remove = append(plan.Remove, endpoint)
+		for path := range mod {
+			plan.Remove = append(plan.Remove, filepath.Join(modDir, path))
+		}
 		return
+	}
+	for path, content := range mod {
+		plan.Files[filepath.Join(modDir, path)] = File{Content: content, Mode: 0o644}
 	}
 	// The main session is named now, and the TUI started on it (--session-id), or continues it after a restart (--resume): Claude Code
 	// makes a session when it starts, and egzo shows that one. The name is kept in the home.
@@ -259,8 +260,8 @@ func (c claudeCode) planAHP(o Options, plan *Plan) {
 	}
 	transcript := ClaudeTranscript(o.Home, o.Workdir, main)
 	resume := o.Exists != nil && o.Exists(transcript)
-	plan.Command = onClaudeSession(plan.Command, main, resume)
-	plan.Background = []string{"egzo", "agent", "claude-ahp", "serve", "--transcript", transcript}
+	plan.Command = withClaudePlugin(onClaudeSession(plan.Command, main, resume), modDir)
+	plan.Background = []string{"egzo", "agent", "claude-ahp", "serve", "--transcript", transcript, "--mod-socket", modSocket}
 	described, _ := json.Marshal(AHPEndpoint{
 		URL:         fmt.Sprintf("ws://127.0.0.1:%d%s", claudeAHPPort, ClaudeAHPPath),
 		Token:       newAHPToken(),
@@ -312,6 +313,20 @@ func newClaudeSession() string {
 // claudeSubcommands are Claude Code's subcommands: a command that runs one is not the TUI.
 var claudeSubcommands = map[string]bool{"auth": true, "mcp": true, "plugin": true, "plugins": true, "doctor": true, "update": true,
 	"install": true, "migrate-installer": true, "setup-token": true, "config": true}
+
+// withClaudePlugin loads a plugin directory into Claude Code's TUI (--plugin-dir); a command that is not the TUI is left as it is.
+func withClaudePlugin(command []string, dir string) []string {
+	if len(command) == 0 || filepath.Base(command[0]) != "claude" {
+		return command
+	}
+	for i, arg := range command[1:] {
+		name, _, _ := strings.Cut(arg, "=")
+		if name == "-p" || name == "--print" || (i == 0 && claudeSubcommands[arg]) {
+			return command
+		}
+	}
+	return append([]string{command[0], "--plugin-dir", dir}, command[1:]...)
+}
 
 // onClaudeSession starts Claude Code's TUI on the main session: --session-id the first time, --resume once its transcript is there. A
 // command that is not the TUI, or that already says which session (or prints and exits), is left as it is.
