@@ -283,6 +283,14 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			}
 			json.NewEncoder(rw).Encode(map[string]string{"code": code})
 			return
+		case "chat-link": // a bridge asks for a code to link a chat account (Text is its name), as it would for `link` in a chat
+			code, _, err := w.hub.BridgeCode(ctx, "discord", "1234", c.Text)
+			if err != nil {
+				http.Error(rw, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			json.NewEncoder(rw).Encode(map[string]string{"code": code})
+			return
 		case "set-agent":
 			actor := c.Actor
 			if actor == "" {

@@ -21,6 +21,7 @@
   let gone = $state("");
   let failure = $state("");
   let busy = $state(false);
+  let peeked = false;
 
   const bridgeName = (b: string) => b.charAt(0).toUpperCase() + b.slice(1);
 
@@ -29,7 +30,9 @@
       gone = "This address holds no code. Open the whole link the chat gave you.";
       return;
     }
-    if (!app.user) return;
+    // once: the app refreshes the session every few seconds, and the code is used up once confirmed
+    if (!app.user || peeked) return;
+    peeked = true;
     api.peekChatLink(code).then((p) => (preview = p), (e) => (gone = errorText(e)));
   });
 
