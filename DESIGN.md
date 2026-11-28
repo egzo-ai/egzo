@@ -751,7 +751,7 @@ The holder asks the control sidecar when the terminal is ready; control answers 
   again, safely, up to three times in all; then the message is `unconfirmed`, shown by `egzo message ls`, and
   still found by `list_messages`. Reporting `working` no longer acknowledges anything.
 - **Interrupt:** `egzo message send --interrupt` makes the holder send the harness's interrupt key first, as before.
-- **Limits** (a loop between agents is easy to start): at most 20 open requests per recipient, a thread is
+- **Limits** (a loop between agents is easy to start): at most 20 open requests per recipient (one sender holds at most 5 of an agent's), a thread is
   at most 8 messages deep (`re` adds one hop), and a sender may send at most 30 messages a minute.
   Past a limit the tool answers with an error that says which.
 
