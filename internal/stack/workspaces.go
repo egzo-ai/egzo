@@ -372,8 +372,11 @@ func displayPath(p string) string {
 	return p
 }
 
-// extractTo unpacks a tar stream of a directory's contents into dest, or a stream of one file into dest. Nothing
-// leaves dest: an entry that would is an error, and a link that points out is not made.
+// extractTo unpacks a tar stream of a directory's contents into dest, or a stream of one file into dest. The stream
+// comes out of a volume an agent writes to, so nothing it holds may leave dest: an entry named outside it (a ".." or an
+// absolute path) is an error, every write goes through an os.Root that refuses to follow a link out of dest, and links
+// are made only once every file is written, so no write goes through a link the stream made. A link that leads out of
+// dest, followed on disk, is removed with a warning.
 func extractTo(r io.Reader, dest string, directory bool) error {
 	archive := tar.NewReader(r)
 	if directory {
@@ -381,55 +384,105 @@ func extractTo(r io.Reader, dest string, directory bool) error {
 			return err
 		}
 	}
-	root, err := filepath.Abs(dest)
+	abs, err := filepath.Abs(dest)
 	if err != nil {
 		return err
 	}
+	dir, single := abs, ""
+	if !directory {
+		if info, err := os.Stat(abs); err != nil || !info.IsDir() {
+			dir, single = filepath.Dir(abs), filepath.Base(abs)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }() // a directory handle: a failed close changes nothing
+	var links []link
 	for {
 		h, err := archive.Next()
 		if errors.Is(err, io.EOF) {
-			return nil
+			break
 		}
 		if err != nil {
 			return err
 		}
-		name := strings.TrimPrefix(path.Clean(h.Name), "./")
-		if name == "." || name == "" {
+		if !filepath.IsLocal(h.Name) {
+			return fmt.Errorf("the archive holds %q, which is outside %s", h.Name, dest)
+		}
+		name := filepath.Clean(h.Name)
+		if name == "." {
 			continue
 		}
-		target := filepath.Join(root, filepath.FromSlash(name))
 		if !directory {
-			target = root
-			if info, err := os.Stat(root); err == nil && info.IsDir() {
-				target = filepath.Join(root, path.Base(name))
+			name = filepath.Base(name)
+			if single != "" {
+				name = single
 			}
-		}
-		if rel, err := filepath.Rel(root, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return fmt.Errorf("the archive holds %q, which is outside %s", h.Name, dest)
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			err = os.MkdirAll(target, 0o755)
+			err = root.MkdirAll(name, 0o755)
 		case tar.TypeSymlink:
-			if linkLeaves(name, h.Linkname) {
-				fmt.Fprintf(os.Stderr, "warning: not copying the link %s -> %s: it leads out of the copy\n", name, h.Linkname)
-				continue
-			}
-			_ = os.Remove(target) // best effort: what is left is cleaned up next time
-			err = os.Symlink(h.Linkname, target)
+			links = append(links, link{name, h.Linkname})
 		case tar.TypeReg:
-			if err = os.MkdirAll(filepath.Dir(target), 0o755); err == nil {
-				err = writeFile(target, archive, os.FileMode(h.Mode)&0o777)
+			if err = root.MkdirAll(filepath.Dir(name), 0o755); err == nil {
+				err = writeFile(root, name, archive, os.FileMode(h.Mode)&0o777)
 			}
 		}
 		if err != nil {
 			return err
 		}
 	}
+	return placeLinks(root, links)
 }
 
-func writeFile(target string, r io.Reader, mode os.FileMode) error {
-	f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode|0o600)
+type link struct{ name, target string }
+
+// placeLinks makes the stream's links once its files are written, then removes every one that leads out of the root
+// once followed on disk (a link can lead out through another one), until none does. A link is not made under a path
+// that goes through a link, so a link of the stream is never made where its name does not say.
+func placeLinks(root *os.Root, links []link) error {
+	top, err := filepath.EvalSymlinks(root.Name())
+	if err != nil {
+		return err
+	}
+	var made []string
+	for _, l := range links {
+		if err := root.MkdirAll(filepath.Dir(l.name), 0o755); err != nil {
+			return err
+		}
+		parent := filepath.Join(top, filepath.Dir(l.name))
+		if real, err := filepath.EvalSymlinks(parent); filepath.IsAbs(l.target) || err != nil || real != parent {
+			fmt.Fprintf(os.Stderr, "warning: not copying the link %s -> %s: it leads out of the copy\n", l.name, l.target)
+			continue
+		}
+		_ = root.Remove(l.name) // what was there, if anything: Symlink below fails if it is still there
+		if err := root.Symlink(l.target, l.name); err != nil {
+			return err
+		}
+		made = append(made, l.name)
+	}
+	for removed := true; removed; {
+		removed = false
+		for i, name := range made {
+			if name == "" || !linkLeaves(top, filepath.Join(top, name)) {
+				continue
+			}
+			target, _ := root.Readlink(name)
+			fmt.Fprintf(os.Stderr, "warning: not copying the link %s -> %s: it leads out of the copy\n", name, target)
+			if err := root.Remove(name); err != nil {
+				return err
+			}
+			made[i], removed = "", true
+		}
+	}
+	return nil
+}
+
+func writeFile(root *os.Root, name string, r io.Reader, mode os.FileMode) error {
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode|0o600)
 	if err != nil {
 		return err
 	}
@@ -440,11 +493,26 @@ func writeFile(target string, r io.Reader, mode os.FileMode) error {
 	return err
 }
 
-// linkLeaves says whether a symbolic link at name (relative to the copy's root) points outside the root.
-func linkLeaves(name, target string) bool {
-	if path.IsAbs(target) {
+// linkLeaves says whether the link at path, inside top (a path with no links in it), leads outside top once followed
+// on disk. A link to nothing is judged by its text from where it really is, and leads out when that text climbs
+// (".."), since what it climbs through can be a link.
+func linkLeaves(top, link string) bool {
+	if real, err := filepath.EvalSymlinks(link); err == nil {
+		return !within(top, real)
+	}
+	dir, err := filepath.EvalSymlinks(filepath.Dir(link))
+	if err != nil || !within(top, dir) {
 		return true
 	}
-	resolved := path.Join(path.Dir(name), target)
-	return resolved == ".." || strings.HasPrefix(resolved, "../")
+	target, err := os.Readlink(link)
+	if err != nil || filepath.IsAbs(target) || slices.Contains(strings.Split(filepath.ToSlash(target), "/"), "..") {
+		return true
+	}
+	return !within(top, filepath.Join(dir, target))
+}
+
+// within says whether path is top or under it.
+func within(top, path string) bool {
+	rel, err := filepath.Rel(top, path)
+	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }

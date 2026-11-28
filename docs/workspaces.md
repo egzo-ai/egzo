@@ -46,7 +46,9 @@ $ egzo workspace get docs ./everything        # all of it
 ```
 
 `put` and `get` work with the project down, and refuse a path that leaves the workspace. They go through the engine, so
-they work on a remote engine too.
+they work on a remote engine too. What `get` copies out comes from a volume an agent writes to, so nothing in it can
+reach past the destination: a link in the copy that leads outside it (absolute, climbing above it, or through another
+link) is left out with a warning, and no file is written through a link.
 
 ## Git workspaces
 
