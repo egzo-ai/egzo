@@ -6,6 +6,10 @@ separate from the CLI: a container of its own (`ghcr.io/egzo-ai/egzo-hub`). It h
 its own file and [dials out to it](managing-projects.md#linking-to-a-hub), so an agent spawned in the hub shows up in `egzo ps`, and one
 spawned with the CLI shows up in the hub.
 
+A project's **Agents** page is by template: each template the project publishes, with its harness, model and egress profile (its image,
+workspaces and ports behind **Details**) and a button to spawn from it, then the agents made from it, or "none made from it yet". A
+template the project no longer publishes keeps a group, marked retired, while it has agents.
+
 What the hub does on a project (a spawn, a start, a stop, a removal) can take from a second to a minute, so it is a task: the hub
 answers at once and runs it in the background, and the agent shows it while it runs (`spawning`, `stopping`, with the step it is
 at), next to what the project says, for everyone who sees the project. One task at a time runs on an agent. A spawn needs a name,

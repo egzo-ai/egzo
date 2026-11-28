@@ -116,7 +116,7 @@
           <span class="now" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span>
         {/if}
         <span class="metaline" data-testid="details">
-          <span><span class="k">template</span> <a href={href.project(project, "templates")}>{a.template}</a></span>
+          <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
           <span><span class="k">by</span> {a.creator}</span>
           <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
           {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{/if}

@@ -38,6 +38,13 @@ describe("the router", () => {
     expect(href.users()).toBe("/settings/users");
   });
 
+  it("sends the old Templates page to the Agents page, which has the templates", () => {
+    const route = parse("/p/p1/templates");
+    expect(route).toEqual({ name: "project", project: "p1", tab: "agents" });
+    expect(canonical(route, "/p/p1/templates")).toBe("/p/p1");
+    expect(canonical(parse("/p/p1/network"), "/p/p1/network")).toBeNull();
+  });
+
   it("sends the project's old Activity page to its agents", () => {
     for (const path of ["/p/p1/activity", "/p/p1/activity/"]) {
       const route = parse(path);
