@@ -6,8 +6,9 @@
 `ahp`, which runs `egzo agent ahp` in the container, the way attach runs `egzo agent attach`: no new port, no new path into the container.
 
 Only a harness that has an AHP mode takes it: OpenCode, through egzo's fork of the opencode-ahp plugin, which runs inside OpenCode's own
-server and so sees the TUI's sessions, and Claude Code (issue #233), through egzo's own adapter, which runs next to the TUI, follows the main
-session's transcript and types what the hub sends into the TUI. For both, the terminal stays. The link lets through only what concerns the chat of the agent's main session (the
+server and so sees the TUI's sessions, and Claude Code (issue #233), through egzo's own adapter, which runs next to the TUI with egzo's mod
+inside it, and submits what the hub sends in the TUI (test_harness_claude_ahp.py drives all of that with a scripted model). For both, the
+terminal stays. The link lets through only what concerns the chat of the agent's main session (the
 first session its harness created): no file, no terminal, no changeset, no other session, and nothing that acts in the chat for a client that
 only watches. The images are the real ones; no model answers (the turn a message starts fails at the proxy), which is enough for a session and
 a turn to exist."""

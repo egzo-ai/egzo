@@ -227,8 +227,8 @@ choice is made at spawn and kept for the agent's life. It works at a phone's wid
   messages announced to the agent) show in the chat as prompts, as above.
 - **One session.** The chat is the agent's main session, which the terminal starts on too: it is there from the agent's start, so an
   agent spawned without a task takes its first prompt from the chat. A session opened later in the terminal (`/new`)
-  works, but the hub does not show it, and the agent's activity follows the main session only. With Claude Code, the agent's answers
-  arrive a block at a time rather than as it writes them ([Claude Code in AHP mode](harnesses.md#claude-code-1)).
+  works, but the hub does not show it, and the agent's activity follows the main session only. Answers stream, with OpenCode and with
+  Claude Code ([Claude Code in AHP mode](harnesses.md#claude-code-1)).
 - **What the hub reaches.** The chat and nothing else: through the link, the hub cannot read a file of the agent, open a terminal or touch
   another session ([AHP mode](reference/hub-link.md#ahp-mode)).
 

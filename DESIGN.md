@@ -1080,11 +1080,16 @@ What it shows is in [docs/hub.md](docs/hub.md). The decisions behind it:
   TUI starts on it (OpenCode's TUI shows a session it is started on only if the session is there before it), so the chat has a session
   before anybody types. Below the hub's
   chat interface, the code says "AHP mode", never "Rich UI". Claude Code ([#233](https://github.com/egzo-ai/egzo/issues/233)) has no AHP
-  server: egzo's adapter (internal/claudeahp, `egzo agent claude-ahp`) is one, run next to the TUI (a plan's `Background` command). It
-  follows the main session's transcript for the chat, takes approvals and questions through Claude Code's PermissionRequest hook (the
-  TUI's dialog and the chat at once, the first answer wins), and types what the hub sends into the TUI through the session holder, so the
-  terminal stays and the TUI remains the one agent. The Agent SDK would stream, but would replace the TUI. An ACP fallback (no
-  terminal) comes later.
+  server: egzo's adapter (internal/claudeahp, `egzo agent claude-ahp`) is one, run next to the TUI (a plan's `Background` command), with
+  egzo's Claude Code mod (internal/claudeahp/mod), a plugin the TUI loads (`--plugin-dir`) that runs in Claude Code's own process. For
+  each part of the chat the adapter takes the best way Claude Code offers: the mod streams the session as it happens (turn.step: the
+  answer, thinking and tool arguments in pieces; the turns, prompts, tool calls, subagents), answers Claude Code's PermissionRequest from
+  the chat (the TUI's dialog and the chat at once, the first answer wins), and puts the hub's prompts in the TUI's own prompt box, which
+  the session holder submits with Enter, so Claude Code takes them as typed (steering included, with no plugin label); Esc stops a turn.
+  The transcript gives the chat so far when the adapter starts, and the title. The terminal stays and the TUI remains the one agent. The
+  mod API is not a stable contract of Claude Code's yet: specs/harness/test_harness_claude_ahp.py drives all of it with the real TUI and
+  a scripted model, on every pull request and nightly with the newest release (the canary). The Agent SDK would replace the TUI. An ACP
+  fallback (no terminal) comes later.
 - What is rarely needed (health, the spec) is under **Advanced**.
 - **Messaging** comes to the hub for 1.0 as an audit view of messages and the questions agents wait on
   ([#145](https://github.com/egzo-ai/egzo/issues/145)). Until then an agent's "waiting" state shows on its row and its page.

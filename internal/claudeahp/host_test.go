@@ -260,3 +260,12 @@ func TestActionsTheAdapterDoesNotTakeAreRejected(t *testing.T) {
 		t.Errorf("rejected = %v", rejected)
 	}
 }
+
+func TestABackgroundTasksNotificationInTheTranscriptIsATurnByItsSummary(t *testing.T) {
+	h, _ := newHost(t)
+	h.Apply(line(map[string]any{"type": "user", "uuid": "u1", "timestamp": ts(1), "promptSource": "system",
+		"message": map[string]any{"role": "user", "content": "<task-notification>\n<task-id>a1</task-id>\n<summary>Agent \"Look around\" finished</summary>\n</task-notification>"}}))
+	if got := chatState(t, h)["activeTurn"].(map[string]any)["message"].(map[string]any)["text"]; got != `Background task: Agent "Look around" finished` {
+		t.Errorf("message = %v", got)
+	}
+}

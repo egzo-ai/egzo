@@ -134,8 +134,11 @@ func classifyUser(e entry) (userKind, string, []block) {
 		return userOther, "", nil
 	case trimmed == interrupted || trimmed == interruptedForTool:
 		return userInterrupt, "", nil
+	case strings.HasPrefix(trimmed, "<task-notification>"):
+		// a background task's notification: Claude Code runs a turn for it, as it did live (shown by its summary)
+		return userPrompt, shownPrompt(trimmed, "task-notification"), nil
 	case strings.HasPrefix(trimmed, "<command-"), strings.HasPrefix(trimmed, "<local-command-"), strings.HasPrefix(trimmed, "<bash-"),
-		strings.HasPrefix(trimmed, "<system-reminder>"), strings.HasPrefix(trimmed, "<task-notification>"):
+		strings.HasPrefix(trimmed, "<system-reminder>"):
 		// slash commands and their output, `!` shell commands, what Claude Code adds on its own: the TUI's business, not the chat's
 		return userOther, "", nil
 	}

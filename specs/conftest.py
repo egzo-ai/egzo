@@ -410,13 +410,19 @@ class Engine:
     def _build_harness_dir(self, name, argument, image, binary):
         root = Path(__file__).parent.parent / "harness" / name
         assert (root / "Dockerfile").exists(), f"there is no harness image for {name}: harness/{name}/Dockerfile"
+        # EGZO_SPEC_CLAUDE_CODE_VERSION builds the Claude Code image with another release than the one its Dockerfile pins: the nightly
+        # canary runs the Claude Code specs with the latest one, so a release that breaks egzo's integration is known before the pin moves.
+        extra = []
+        if name == "claude-code" and os.environ.get("EGZO_SPEC_CLAUDE_CODE_VERSION"):
+            extra = ["--build-arg", f"CLAUDE_CODE_VERSION={os.environ['EGZO_SPEC_CLAUDE_CODE_VERSION']}"]
         digest = hashlib.sha256(
             image.encode() + Path(binary).read_bytes() + b"".join(p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file())
+            + " ".join(extra).encode()
         ).hexdigest()[:12]
         tag = f"egzo-harness-{name}:spec-{digest}"
         if self.run("image", "inspect", tag).returncode == 0:
             return tag
-        built = self.run("build", "--build-arg", f"{argument}={image}", "-t", tag, str(root))
+        built = self.run("build", "--build-arg", f"{argument}={image}", *extra, "-t", tag, str(root))
         assert built.returncode == 0, f"could not build the {name} harness image:\n{built.stderr[-3000:]}"
         return tag
 
