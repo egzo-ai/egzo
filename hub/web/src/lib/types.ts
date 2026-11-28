@@ -81,10 +81,24 @@ export interface ProjectBrief {
   ownerless?: boolean;
   /** When its link went away; null while it is connected. */
   offlineSince: string | null;
+  /** The egzo the project said it runs, at its latest connection. */
+  release: string;
+  /** Why its latest connection was refused, while that lasts. */
+  refused?: Refusal;
   feed: Feed;
   up: boolean;
   templates: string[];
   agents: AgentBrief[];
+}
+
+/** A connection refused at the handshake: the hub, or the project's link (`by`), does not support the other's protocol. A refused project
+ * dials again once a minute, and this lasts until one of its connections is held. */
+export interface Refusal {
+  reason: string;
+  by: "hub" | "link";
+  /** The link's protocol version. */
+  protocol: number;
+  at: string;
 }
 
 export interface ProjectList {
@@ -159,6 +173,10 @@ export interface Project {
   ownerless?: boolean;
   /** When its link went away; null while it is connected. */
   offlineSince: string | null;
+  /** The egzo the project said it runs, at its latest connection. */
+  release: string;
+  /** Why its latest connection was refused, while that lasts. */
+  refused?: Refusal;
   feed: Feed;
   up: boolean;
   templates: string[];
@@ -327,6 +345,8 @@ export interface Link {
   createdAt: string;
   /** When its link went away; null while it is connected. */
   offlineSince: string | null;
+  /** Why its latest connection was refused, while that lasts. */
+  refused?: Refusal;
 }
 
 /** A link code as it is listed: the code itself is shown once, when it is made. */

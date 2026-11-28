@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { activityKind, activityLabel, ago, duration, initials, taskEnded, taskFailedLabel, until } from "./format";
+import { activityKind, activityLabel, ago, compareReleases, duration, initials, releaseNote, taskEnded, taskFailedLabel, until } from "./format";
 
 describe("format", () => {
+  it("orders releases, and has no order for a dev build", () => {
+    expect(compareReleases("0.4.0", "0.5.0")).toBeLessThan(0);
+    expect(compareReleases("0.10.0", "0.9.1")).toBeGreaterThan(0);
+    expect(compareReleases("1.0.0-rc1", "1.0.0")).toBeLessThan(0);
+    expect(compareReleases("1.0.0-rc2", "1.0.0-rc10")).toBeLessThan(0);
+    expect(compareReleases("0.4.0", "0.4.0")).toBe(0);
+    expect(compareReleases("dev", "0.4.0")).toBeNull();
+    expect(compareReleases("0.4.0", "dev")).toBeNull();
+  });
+
+  it("marks a project's release older than the hub's", () => {
+    expect(releaseNote("0.4.0", "0.5.0")).toEqual({ text: "0.4.0", older: true });
+    expect(releaseNote("0.5.0", "0.5.0").older).toBe(false);
+    expect(releaseNote("0.6.0", "0.5.0").older).toBe(false);
+    expect(releaseNote("dev", "0.5.0").older).toBe(false);
+    expect(releaseNote("", "0.5.0")).toEqual({ text: "unknown", older: false });
+  });
+
   it("says how long until", () => {
     const now = +new Date("2026-10-14T12:00:00Z");
     expect(until("2026-10-14T12:15:00Z", now)).toBe("in 15 min");

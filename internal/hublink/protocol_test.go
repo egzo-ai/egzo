@@ -44,6 +44,10 @@ type handshake struct {
 	code     string             // the code it presents
 	signed   *string            // the code it signs, when it is not the one it presents
 	signer   ed25519.PrivateKey // who signs, when it is not the key it says it is
+	// prove is a link that proves its key after the hub refused it, as this egzo's link does; without it, it hangs up, as an older one does
+	prove   bool
+	refuse  string   // the link refusing the hub, in its proof
+	greeter *Greeter // the hub, when it is not this egzo's at address
 }
 
 // run plays the link's side of a handshake against the hub's, and returns the hub's result and the greeting the link got.
@@ -62,7 +66,9 @@ func (h handshake) run(t *testing.T) (*Peer, Greeting, error) {
 		_ = lines.Write(Hello{Protocol: h.protocol, Project: "web", Key: public})
 		var greeting Greeting
 		_ = lines.Read(&greeting)
-		if greeting.Refused == "" {
+		if greeting.Refused != "" && !h.prove {
+			stream.Close()
+		} else {
 			signed, signer := h.code, h.key
 			if h.signed != nil {
 				signed = *h.signed
@@ -70,13 +76,17 @@ func (h handshake) run(t *testing.T) (*Peer, Greeting, error) {
 			if h.signer != nil {
 				signer = h.signer
 			}
-			_ = lines.Write(Proof{Signature: ed25519.Sign(signer, Signed(h.hub, greeting.Nonce, public, signed)), Code: h.code})
+			_ = lines.Write(Proof{Signature: ed25519.Sign(signer, Signed(h.hub, greeting.Nonce, public, signed)), Code: h.code, Refused: h.refuse})
 		}
 		done <- greeting
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	peer, err := Handshake(ctx, hub, address)
+	greeter := Greeter{Hub: address, Release: "1.2.3"}
+	if h.greeter != nil {
+		greeter = *h.greeter
+	}
+	peer, err := greeter.Handshake(ctx, hub)
 	return peer, <-done, err
 }
 
@@ -325,6 +335,89 @@ func TestAnotherVersionIsToldWhichSideToUpgrade(t *testing.T) {
 	}
 }
 
+func TestTheGreetingSaysWhatTheHubRuns(t *testing.T) {
+	_, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t)}.run(t)
+	if err != nil || greeting.Release != "1.2.3" || greeting.Protocol != Version {
+		t.Fatalf("greeting %+v, err %v", greeting, err)
+	}
+	_, refused, _ := handshake{protocol: Version + 1, hub: address, key: newKey(t)}.run(t)
+	if refused.Release != "1.2.3" {
+		t.Errorf("a refusal says what the hub runs too: %+v", refused)
+	}
+}
+
+func TestARefusedLinkThatProvesItsKeyIsKnownToTheHub(t *testing.T) {
+	key := newKey(t)
+	_, greeting, err := handshake{protocol: Version + 1, hub: address, key: key, prove: true}.run(t)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !refusal.Proved || refusal.ByLink || !bytes.Equal(refusal.Hello.Key, key.Public().(ed25519.PublicKey)) {
+		t.Fatalf("err %v (%+v)", err, refusal)
+	}
+	if len(greeting.Nonce) != 32 || refusal.Reason != greeting.Refused {
+		t.Errorf("the hub challenges a link it refuses, and says why: %+v", greeting)
+	}
+}
+
+func TestARefusedLinkThatHangsUpIsRefusedAtOnceAndProvesNothing(t *testing.T) {
+	began := time.Now()
+	_, _, err := handshake{protocol: Version + 1, hub: address, key: newKey(t)}.run(t)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || refusal.Proved {
+		t.Fatalf("err %v (%+v)", err, refusal)
+	}
+	if time.Since(began) > 2*time.Second {
+		t.Errorf("a link of an older egzo hangs up at the refusal, and is not waited for: %v", time.Since(began))
+	}
+	if _, _, err := (handshake{protocol: Version + 1, hub: address, key: newKey(t), prove: true, signer: newKey(t)}).run(t); !errors.As(err, &refusal) || refusal.Proved {
+		t.Errorf("a proof that does not verify proves nothing: %v (%+v)", err, refusal)
+	}
+}
+
+func TestALinkThatRefusesTheHubSaysWhyInItsProof(t *testing.T) {
+	_, _, err := handshake{protocol: Version, hub: address, key: newKey(t), refuse: "upgrade the hub"}.run(t)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !refusal.ByLink || !refusal.Proved || refusal.Reason != "upgrade the hub" {
+		t.Fatalf("err %v (%+v)", err, refusal)
+	}
+	if _, _, err := (handshake{protocol: Version, hub: address, key: newKey(t), refuse: "upgrade", signer: newKey(t)}).run(t); errors.As(err, &refusal) {
+		t.Errorf("a refusal whose proof does not verify is no project's: %+v", refusal)
+	}
+}
+
+func TestAHubTakesTheVersionsItSupports(t *testing.T) {
+	lenient := &Greeter{Hub: address, Protocol: Version + 1, Supports: func(p int) bool { return p == Version || p == Version+1 }}
+	peer, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t), greeter: lenient}.run(t)
+	if err != nil || peer == nil || greeting.Protocol != Version+1 {
+		t.Fatalf("peer %v, greeting %+v, err %v", peer, greeting, err)
+	}
+}
+
+func TestBothSidesSayWhichSideToUpgradeByOneRule(t *testing.T) {
+	if Supported(Version+1) || Supported(Version-1) || !Supported(Version) {
+		t.Errorf("before 1.0 a peer speaks Version or nothing")
+	}
+	if got := HubRefuses(Version, Version+1); !strings.Contains(got, "upgrade the hub") {
+		t.Errorf("a hub older than its link: %q", got)
+	}
+	if got := LinkRefuses(Version+1, "9.0.0"); !strings.Contains(got, "upgrade the project") || !strings.Contains(got, "(egzo 9.0.0)") {
+		t.Errorf("a link older than its hub: %q", got)
+	}
+	if got := LinkRefuses(Version-1, ""); !strings.Contains(got, "upgrade the hub") || strings.Contains(got, "egzo") {
+		t.Errorf("a hub older than its link: %q", got)
+	}
+}
+
+func TestTheStatusSaysWhatTheHubRuns(t *testing.T) {
+	approved := Status{State: StateApproved, Hub: "https://hub", Project: "p-1", Owner: "alice", HubRelease: "1.2.3"}
+	if got := approved.Text(); got != "linked to https://hub (egzo 1.2.3) as p-1, owned by alice" {
+		t.Errorf("approved: %q", got)
+	}
+	refused := Status{State: StateIncompatible, Hub: "https://hub", HubRelease: "9.0.0", Error: "upgrade the project"}
+	if got := refused.Text(); got != "incompatible with https://hub (egzo 9.0.0): upgrade the project" {
+		t.Errorf("incompatible: %q", got)
+	}
+}
+
 // answering is a link that answers one request, as the verb's handler does.
 func answering(t *testing.T, link *yamux.Session, answer func(Request, *Lines, *yamux.Stream)) {
 	t.Helper()
@@ -493,6 +586,8 @@ func TestWhatAHubSaysCannotDriveATerminal(t *testing.T) {
 		{State: StateApproved, Hub: "https://hub", Project: "p\x1b[2J", Owner: "o\nlinked to another"},
 		{State: StateRevoked, Hub: "https://hub", Error: "no\u009b31m"},
 		{State: StateUnreachable, Error: "refused\r\x1b[1A"},
+		{State: StateIncompatible, Hub: "https://hub", HubRelease: "9\x1b[2J", Error: "upgrade\nthe hub"},
+		{State: StateApproved, Hub: "https://hub", HubRelease: "1.0\r\x1b[1A"},
 	}
 	for _, status := range cases {
 		text := status.Text()
@@ -657,5 +752,13 @@ func TestAHubWithNoWordOnTheEventsFeedGetsOnlyWhatComes(t *testing.T) {
 	var start FeedStart
 	if err := lines.Read(&start); err != nil || start.After != -1 {
 		t.Errorf("start = %+v, %v", start, err)
+	}
+}
+
+func TestAHubOfAnotherVersionRefusesThisOne(t *testing.T) {
+	other := &Greeter{Hub: address, Protocol: Version + 1}
+	_, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t), greeter: other}.run(t)
+	if err == nil || greeting.Protocol != Version+1 || !strings.Contains(greeting.Refused, "upgrade the project") {
+		t.Errorf("greeting %+v, err %v", greeting, err)
 	}
 }

@@ -58,7 +58,7 @@ $ egzo project up
 link: not registered: run `egzo project register`
 $ egzo project register
 Link code:
-link: linked to https://my-egzo.example.org as p1a2b3c4d5e6, owned by alice
+link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned by alice
 ```
 
 - A person who may create a project clicks **Link a project** in Settings, Links ("Roles and invites", below). The hub shows a code once. It is 128
@@ -82,7 +82,8 @@ link: linked to https://my-egzo.example.org as p1a2b3c4d5e6, owned by alice
   | Forgotten after a revocation | good | an unknown key: a new project with no roles | the project, an audit entry |
 
 - `up` never prompts and never waits: the project runs without the hub until it is registered. A link the hub turned away stops dialing, until
-  `register` or `up` wakes it. `egzo project check` and `egzo ps` say whether it is linked, not registered, revoked or unreachable.
+  `register` or `up` wakes it. `egzo project check` and `egzo ps` say whether it is linked (and to which egzo release of the hub), not registered,
+  revoked, incompatible or unreachable.
 - There is no preview: the operator does not see the name or the host before the project is in. The short life, the single use, the audit entries and
   Revoke limit what a leaked code can do, and do not remove it.
 - Each connection afterwards proves the key (a signature over a challenge from the hub). The hub is authenticated by TLS with
@@ -195,8 +196,20 @@ no compatibility shims.
 
 **Built.**
 
-- The handshake carries `hublink.Version`. A hub refuses a link it does not speak and says which side to upgrade: "this hub speaks protocol 2 and the link
-  speaks 1: upgrade the project (a newer egzo, then `egzo project up`)". The link stops dialling and says so.
+- The handshake carries `hublink.Version` both ways, and each side's release: the link's `Hello.Release`, the hub's `Greeting.Release`. Both are for
+  people: the hub shows each project's release, and marks one older than its own; the link keeps the hub's in its status, `linked to https://hub
+  (egzo 0.5.0) as …`, and logs it when it changes. Neither side decides anything by a release.
+- **Both sides refuse a peer by one rule**, `hublink.Supported`: before 1.0, the same `Version` and nothing else. A hub refuses a link it does not
+  support and says which side to upgrade: "this hub speaks protocol 2 and the link speaks 1: upgrade the project (a newer egzo, then `egzo project
+  up`)". A link refuses a hub it does not support even if the hub would take it: "the hub speaks protocol 2 (egzo 0.9.0) and this link speaks 1:
+  upgrade the project …", and says so in its proof (`Proof.Refused`).
+- **The handshake keeps its shape** from one protocol version to the next (Hello, Greeting, Proof): it is how two versions find out that they differ.
+  A hub that refuses a link still sends its challenge, and a link that refuses, or is refused, proves its key without a code. The hub then knows
+  which project it is: it lists it as **incompatible**, with the reason and the release it said it runs, until one of its connections is held. A
+  stranger's refusal leaves nothing, and a link of an older egzo that hangs up at the refusal is only refused.
+- A refused link is `incompatible` in `egzo ps` and `egzo project check` (which fails), with the reason. It dials again once a minute, so that an
+  upgraded hub is found by itself; `egzo project up` makes it dial at once. Nothing it asks runs, and it pushes nothing.
+- All of it is additive to protocol 1: an older link ignores `Greeting.Release` and hangs up at a refusal, an older hub ignores `Proof.Refused`.
 - A status line carries its format, `v`. A line of another format is an error that says to update the hub.
 - A project that writes no status is `unavailable` after 90 seconds, and its running agents show as running, never "starting". That covers the symptom that started
   this: the hub once showed an agent as **Starting** for ever, because an older control sidecar answered `404` and the error was swallowed.
@@ -204,7 +217,9 @@ no compatibility shims.
 The hub no longer talks to a control sidecar. The link does, and `up` makes both from one image, so they are one release. That removes the need for a
 control API version the hub can compare, and for a typed result from every control call: what the hub sees is the protocol above.
 
-**Still to decide for 1.0**: the rule for changing the protocol, and the rest of telling an old release from a broken one: [#130](https://github.com/egzo-ai/egzo/issues/130).
+**Still to decide for 1.0**: the rule for changing the protocol (what `hublink.Supported` takes after 1.0, checked by a test that a hub and a link one
+version apart connect and two apart are refused on both sides), and the rest of telling an old release from a broken one:
+[#130](https://github.com/egzo-ai/egzo/issues/130).
 
 ## Roles and invites
 

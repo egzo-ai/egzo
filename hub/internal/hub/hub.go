@@ -56,6 +56,8 @@ type Hub struct {
 	chats  map[*RichChat]struct{} // the Rich UI chats running now
 
 	people peopleState // what each project was told of who started its agents (people.go)
+
+	refusals map[string]Refusal // why each project's latest connection was refused at the handshake, by project id (links.go)
 }
 
 // New builds a hub; log may be nil.
@@ -64,7 +66,7 @@ func New(s *store.Store, log *slog.Logger, opt FeedOptions) *Hub {
 		log = slog.New(slog.DiscardHandler)
 	}
 	h := &Hub{store: s, log: log, conns: map[string]*connection{}, held: map[string]*heldProject{}, attached: map[string]*Attachment{},
-		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}}
+		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{}}
 	h.feeds = newFeedManager(h, opt)
 	return h
 }
@@ -84,6 +86,10 @@ type ProjectRef struct {
 	Ownerless bool
 	// Offline is when its link went away; zero while it is connected.
 	Offline time.Time
+	// Release is the egzo the project said it runs, at its latest connection.
+	Release string
+	// Refused is why its latest connection was refused, if it was.
+	Refused *Refusal
 	// Feed says how far what the agents are doing can be trusted.
 	Feed Feed
 	// Tasks are what the hub does on the project's agents now.
@@ -115,7 +121,7 @@ func (h *Hub) Projects(ctx context.Context, user store.User) ([]ProjectRef, erro
 		if role := seen(user, roles[reg.ID]); role != rbac.None {
 			shown, feed := h.overlay(reg, h.heldOf(reg))
 			refs = append(refs, ProjectRef{ID: reg.ID, Host: reg.Host, Project: shown, Role: role, Ownerless: user.IsOperator && len(owners[reg.ID]) == 0,
-				Offline: reg.Offline, Feed: feed, Tasks: h.runningTasks(reg.ID)})
+				Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(reg.ID), Feed: feed, Tasks: h.runningTasks(reg.ID)})
 		}
 	}
 	return refs, nil
@@ -170,6 +176,10 @@ type ProjectView struct {
 	Ownerless bool
 	// Offline is when its link went away; zero while it is connected.
 	Offline time.Time
+	// Release is the egzo the project said it runs, at its latest connection.
+	Release string
+	// Refused is why its latest connection was refused, if it was.
+	Refused *Refusal
 	// Feed says how far what the agents are doing can be trusted.
 	Feed       Feed
 	Agents     []AgentView
@@ -258,7 +268,7 @@ func (h *Hub) Project(ctx context.Context, user store.User, id string) (ProjectV
 		return ProjectView{}, err
 	}
 	project, feed := h.overlay(reg, h.heldOf(reg))
-	view := ProjectView{ID: id, Host: reg.Host, Project: project, Role: role, Offline: reg.Offline, Feed: feed,
+	view := ProjectView{ID: id, Host: reg.Host, Project: project, Role: role, Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(id), Feed: feed,
 		CanSpawn: reg.Online() && rbac.Can(user.Subject(), role, rbac.Spawn, ""), CanManage: rbac.Can(user.Subject(), role, rbac.ManageRoles, ""),
 		CanUnlink: rbac.Can(user.Subject(), role, rbac.Unlink, ""), CanMembers: rbac.Can(user.Subject(), role, rbac.SeeMembers, "")}
 	if user.IsOperator {

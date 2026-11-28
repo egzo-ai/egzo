@@ -16,6 +16,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/link"
+	"github.com/egzo-ai/egzo/internal/version"
 )
 
 // A real link: core's, the one `egzo project up` starts, against the hub's real endpoint. Its engine is an empty Docker API, enough for
@@ -521,5 +522,101 @@ func TestAnOperatorListsRevokesAndForgetsLinks(t *testing.T) {
 	}
 	if code, _ := root.del("/links/" + id); code != 404 {
 		t.Errorf("forget twice = %d", code)
+	}
+}
+
+// greet is a link of the key that dials with a protocol and proves its key, whatever the hub greets it with, as this egzo's link does.
+func greet(t *testing.T, address string, protocol int, key ed25519.PrivateKey, code, release string) (*yamux.Session, *hublink.Lines, hublink.Greeting) {
+	t.Helper()
+	session, err := hublink.Dialer{Hub: address}.Dial(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { session.Close() })
+	stream, err := session.OpenStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := key.Public().(ed25519.PublicKey)
+	control := hublink.NewLines(stream)
+	if err := control.Write(hublink.Hello{Protocol: protocol, Project: "web", Release: release, Key: public}); err != nil {
+		t.Fatal(err)
+	}
+	var greeting hublink.Greeting
+	if err := control.Read(&greeting); err != nil {
+		t.Fatal(err)
+	}
+	if err := control.Write(hublink.Proof{Signature: ed25519.Sign(key, hublink.Signed(address, greeting.Nonce, public, code)), Code: code}); err != nil {
+		t.Fatal(err)
+	}
+	return session, control, greeting
+}
+
+func TestARealLinkHearsWhatTheHubRunsAndTheHubShowsWhatTheProjectRuns(t *testing.T) {
+	r := newRig(t)
+	l, _ := dial(t, r.linkURL)
+	r.state(l, hublink.StateUnregistered)
+	status := register(t, l, r.code())
+	if status.HubRelease != version.Version || !strings.Contains(status.Text(), "(egzo "+version.Version+")") {
+		t.Errorf("the link says %q", status.Text())
+	}
+	b := r.browser()
+	b.signIn("admin")
+	_, page := b.get("/p/" + status.Project)
+	if page["release"] != version.Version || page["refused"] != nil {
+		t.Errorf("project = release %v, refused %v", page["release"], page["refused"])
+	}
+}
+
+func TestAProjectOfAnotherProtocolIsRefusedAndListedWithWhyUntilItComesBack(t *testing.T) {
+	r := newRig(t)
+	_, key, _ := ed25519.GenerateKey(nil)
+	session, control, _ := greet(t, r.linkURL, hublink.Version, key, r.code(), "0.3.0")
+	var verdict hublink.Verdict
+	if err := control.Read(&verdict); err != nil || verdict.State != hublink.StateApproved {
+		t.Fatalf("verdict %+v, %v", verdict, err)
+	}
+	id := verdict.Project
+	session.Close()
+	r.waitFor("the project to be offline", func() bool { got, _ := r.store.Registration(ctx, id); return !got.Online() })
+
+	_, _, greeting := greet(t, r.linkURL, hublink.Version+1, key, "", "0.9.0")
+	if !strings.Contains(greeting.Refused, "upgrade the hub") || greeting.Release != version.Version || len(greeting.Nonce) == 0 {
+		t.Fatalf("greeting %+v", greeting)
+	}
+	b := r.browser()
+	b.signIn("admin")
+	var page json_
+	r.waitFor("the refusal to be shown", func() bool { _, page = b.get("/p/" + id); return page["refused"] != nil })
+	if page["release"] != "0.9.0" || at(page, "refused", "by") != "hub" || !strings.Contains(fmt.Sprint(at(page, "refused", "reason")), "upgrade the hub") ||
+		at(page, "refused", "protocol") != float64(hublink.Version+1) {
+		t.Errorf("project = release %v, refused %v", page["release"], page["refused"])
+	}
+	_, projects := b.get("/projects")
+	if got := list(projects, "projects"); len(got) != 1 || got[0]["refused"] == nil || got[0]["release"] != "0.9.0" {
+		t.Errorf("projects = %v", got)
+	}
+	_, links := b.get("/links")
+	if got := list(links, "links"); len(got) != 1 || got[0]["refused"] == nil {
+		t.Errorf("links = %v", got)
+	}
+
+	_, control, _ = greet(t, r.linkURL, hublink.Version, key, "", "0.9.1")
+	if err := control.Read(&verdict); err != nil || verdict.State != hublink.StateApproved {
+		t.Fatalf("verdict %+v, %v", verdict, err)
+	}
+	r.waitFor("the refusal to be gone", func() bool { _, page = b.get("/p/" + id); return page["refused"] == nil && page["release"] == "0.9.1" })
+}
+
+func TestAStrangerOfAnotherProtocolLeavesNothing(t *testing.T) {
+	r := newRig(t)
+	_, key, _ := ed25519.GenerateKey(nil)
+	_, _, greeting := greet(t, r.linkURL, hublink.Version+1, key, "", "0.9.0")
+	if greeting.Refused == "" {
+		t.Fatalf("greeting %+v", greeting)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if regs, _ := r.store.Registrations(ctx); len(regs) != 0 {
+		t.Errorf("registrations = %+v", regs)
 	}
 }

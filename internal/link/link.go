@@ -58,6 +58,12 @@ const (
 // errTurnedAway ends a connection the hub said no to, by a verdict: it has closed it, and dialing again changes nothing.
 var errTurnedAway = errors.New("the hub turned the link away")
 
+// incompatible ends a connection at the handshake: the hub refused the link, or the link the hub, for a protocol the other does not
+// support. Dialing again changes nothing until one side is upgraded, which the link finds out by dialing once a minute.
+type incompatible struct{ reason string }
+
+func (e *incompatible) Error() string { return e.reason }
+
 // Link is one project's link.
 type Link struct {
 	options Options
@@ -135,7 +141,7 @@ func (l *Link) set(change func(*Status)) {
 
 func (l *Link) setState(state, failure string) {
 	l.set(func(s *Status) {
-		*s = Status{Hub: s.Hub, State: state, Project: s.Project, Owner: s.Owner, Error: failure}
+		*s = Status{Hub: s.Hub, State: state, Project: s.Project, Owner: s.Owner, Error: failure, HubRelease: s.HubRelease}
 	})
 }
 
@@ -176,8 +182,8 @@ func (l *Link) Unlock(secret []byte, proxy string) error {
 // longer stands, so the status says so until the hub answers.
 func (l *Link) again() {
 	l.set(func(s *Status) {
-		if s.State == hublink.StateUnregistered || s.State == hublink.StateRevoked {
-			*s = Status{Hub: s.Hub, State: hublink.StateConnecting}
+		if s.State == hublink.StateUnregistered || s.State == hublink.StateRevoked || s.State == hublink.StateIncompatible {
+			*s = Status{Hub: s.Hub, State: hublink.StateConnecting, HubRelease: s.HubRelease}
 		}
 	})
 	select {
@@ -310,6 +316,18 @@ func (l *Link) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
+		var refused *incompatible
+		if errors.As(err, &refused) {
+			// Only an upgrade changes this: the hub's is noticed here, the project's comes with `egzo project up`, which wakes the link.
+			delay = firstDelay
+			select {
+			case <-time.After(lastDelay):
+			case <-l.wake:
+			case <-ctx.Done():
+				return nil
+			}
+			continue
+		}
 		if errors.Is(err, errTurnedAway) {
 			// Nothing changes by dialing again: a person has to. A hub is not asked once a minute by what it has refused.
 			delay = firstDelay
@@ -346,6 +364,13 @@ func (l *Link) current() *registering {
 func (l *Link) attempt(ctx context.Context) error {
 	asked := l.current()
 	err := l.connect(ctx, asked)
+	var refused *incompatible
+	if errors.As(err, &refused) && ctx.Err() == nil {
+		fmt.Fprintf(os.Stderr, "the connection to %s: %v\n", l.options.Hub, err)
+		l.setState(hublink.StateIncompatible, refused.reason)
+		l.answered(asked)
+		return err
+	}
 	if err != nil && ctx.Err() == nil && !errors.Is(err, errTurnedAway) {
 		fmt.Fprintf(os.Stderr, "the connection to %s: %v\n", l.options.Hub, err)
 		l.setState(hublink.StateUnreachable, err.Error())
@@ -385,10 +410,19 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 	if err := control.Read(&greeting); err != nil {
 		return fmt.Errorf("the hub did not answer: %w", err)
 	}
-	if greeting.Refused != "" {
-		return errors.New(greeting.Refused)
-	}
+	l.heard(greeting)
 	public := key.Public().(ed25519.PublicKey)
+	if refused := l.refusal(greeting); refused != "" {
+		// The key is proved all the same, without a code: the hub then tells its operator which project it refused, or was refused by.
+		if len(greeting.Nonce) > 0 {
+			proof := hublink.Proof{Signature: ed25519.Sign(key, hublink.Signed(l.options.Hub, greeting.Nonce, public, ""))}
+			if greeting.Refused == "" {
+				proof.Refused = refused
+			}
+			_ = control.Write(proof)
+		}
+		return &incompatible{reason: refused}
+	}
 	if err := control.Write(hublink.Proof{Signature: ed25519.Sign(key, hublink.Signed(l.options.Hub, greeting.Nonce, public, code)), Code: code}); err != nil {
 		return err
 	}
@@ -446,6 +480,34 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 	}
 }
 
+// refusal is why this link and the hub that greeted it do not talk, if they do not: what the hub said when it refused the link, or the
+// link refusing a hub of a protocol it does not support, by the rule the hub applies.
+func (l *Link) refusal(greeting hublink.Greeting) string {
+	if greeting.Refused != "" {
+		return greeting.Refused
+	}
+	if !hublink.Supported(greeting.Protocol) {
+		return hublink.LinkRefuses(greeting.Protocol, termsafe.Line(greeting.Release))
+	}
+	return ""
+}
+
+// heard keeps what the hub said it runs, and logs it when it changes.
+func (l *Link) heard(greeting hublink.Greeting) {
+	release := termsafe.Truncate(termsafe.Line(greeting.Release), maxRelease)
+	l.mu.Lock()
+	known := l.status.HubRelease
+	l.mu.Unlock()
+	if release == known {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "the hub %s runs egzo %s, protocol %d\n", l.options.Hub, release, greeting.Protocol)
+	l.set(func(s *Status) { s.HubRelease = release })
+}
+
+// maxRelease is the longest release of the hub's that the link keeps: it is shown in a status line.
+const maxRelease = 64
+
 func (l *Link) hello(ctx context.Context, key ed25519.PrivateKey) hublink.Hello {
 	hello := hublink.Hello{Protocol: hublink.Version, Project: l.options.Project, Release: version.Version, Key: key.Public().(ed25519.PublicKey)}
 	if info, err := l.options.Engine.Client().API.Info(ctx); err == nil {
@@ -499,7 +561,7 @@ func usableTemplate(template string) string {
 
 func (l *Link) record(v hublink.Verdict) {
 	l.set(func(s *Status) {
-		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message}
+		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: s.HubRelease}
 	})
 }
 
@@ -521,6 +583,8 @@ func (l *Link) Unlink(ctx context.Context) (string, error) {
 			return state, nil
 		case control != nil && control.Write(hublink.Unlink{Unlink: true}) == nil:
 			return l.awaitUnlinked()
+		case state == hublink.StateIncompatible:
+			return "", errors.New(l.Status().Text() + ": the hub cannot be told, and still lists this project; its operator can revoke it")
 		}
 		select {
 		case <-changed:

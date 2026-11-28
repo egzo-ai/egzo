@@ -7,6 +7,7 @@
   import { href } from "../lib/router.svelte";
   import type { Link, LinkCode, NewLinkCode } from "../lib/types";
   import ErrorPage from "./ErrorPage.svelte";
+  import ReleaseTag from "../components/ReleaseTag.svelte";
 
   let links = $state<Link[] | null>(null);
   let codes = $state<LinkCode[]>([]);
@@ -127,12 +128,13 @@ egzo project register</pre>
     {#if app.user?.isOperator}
     <div class="table-wrap">
       <table class="table" data-testid="links">
-        <thead><tr><th>Project</th><th>Host</th><th>State</th><th>Link</th><th>Owners</th><th>Connected by</th><th></th></tr></thead>
+        <thead><tr><th>Project</th><th>Host</th><th>egzo</th><th>State</th><th>Link</th><th>Owners</th><th>Connected by</th><th></th></tr></thead>
         <tbody>
           {#each rows as l (l.id)}
             <tr data-link={l.name}>
               <td>{#if l.state === "approved"}<a class="name" href={href.project(l.id)}>{l.name}</a>{:else}{l.name}{/if}</td>
               <td class="muted">{l.host}</td>
+              <td class="muted"><ReleaseTag release={l.release} refused={l.refused} /></td>
               <td><span class="pill" data-s={tone[l.state]}>{l.state}</span> {#if l.message}<span class="muted">{l.message}</span>{/if}</td>
               <td>{#if !l.offlineSince}connected{:else}<span class="muted" title={stamp(l.offlineSince)}>offline {ago(l.offlineSince)}</span>{/if}</td>
               <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{l.owners.join(", ") || "–"}{/if}</td>
@@ -143,7 +145,7 @@ egzo project register</pre>
               </td>
             </tr>
           {:else}
-            <tr><td colspan="7" class="muted">No project has linked to this hub yet.</td></tr>
+            <tr><td colspan="8" class="muted">No project has linked to this hub yet.</td></tr>
           {/each}
         </tbody>
       </table>

@@ -347,3 +347,44 @@ func TestAStreamLeftWithoutAnApprovalIsClosed(t *testing.T) {
 		t.Errorf("got %+v, %v", reply, err)
 	}
 }
+
+func TestALinkRefusesAHubOfAProtocolItDoesNotSpeakByTheHubsRule(t *testing.T) {
+	l := New(Options{Project: "web", Hub: "https://hub"})
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version, Release: "1.0.0"}); got != "" {
+		t.Errorf("a hub of this protocol: %q", got)
+	}
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1, Release: "9.0.0"}); !strings.Contains(got, "upgrade the project") || !strings.Contains(got, "egzo 9.0.0") {
+		t.Errorf("a newer hub: %q", got)
+	}
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version - 1}); !strings.Contains(got, "upgrade the hub") {
+		t.Errorf("an older hub: %q", got)
+	}
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1, Refused: "this hub speaks protocol 2"}); got != "this hub speaks protocol 2" {
+		t.Errorf("what a hub that refused said is what the link says: %q", got)
+	}
+}
+
+func TestTheHubsReleaseStaysInTheStatusAndCannotDriveATerminal(t *testing.T) {
+	l := New(Options{Project: "web", Hub: "https://hub"})
+	l.heard(hublink.Greeting{Protocol: hublink.Version, Release: "1.2.3\x1b[2J" + strings.Repeat("x", 200)})
+	l.record(hublink.Verdict{State: hublink.StateApproved, Project: "p-1", Owner: "alice"})
+	status := l.Status()
+	if !strings.HasPrefix(status.HubRelease, "1.2.3") || strings.Contains(status.HubRelease, "\x1b") || len([]rune(status.HubRelease)) > maxRelease {
+		t.Errorf("release %q", status.HubRelease)
+	}
+	l.setState(hublink.StateIncompatible, "upgrade the hub")
+	if l.Status().HubRelease != status.HubRelease || !strings.Contains(l.Status().Text(), "incompatible with https://hub (egzo 1.2.3") {
+		t.Errorf("status %+v says %q", l.Status(), l.Status().Text())
+	}
+}
+
+func TestUnlinkOfAnIncompatibleLinkSaysWhyAtOnce(t *testing.T) {
+	defer func(wait time.Duration) { unlinkWait = wait }(unlinkWait)
+	unlinkWait = time.Minute
+	l := New(Options{Project: "web", Hub: "https://hub"})
+	l.setState(hublink.StateIncompatible, "upgrade the hub")
+	began := time.Now()
+	if _, err := l.Unlink(context.Background()); err == nil || !strings.Contains(err.Error(), "upgrade the hub") || time.Since(began) > time.Second {
+		t.Errorf("err %v after %v", err, time.Since(began))
+	}
+}

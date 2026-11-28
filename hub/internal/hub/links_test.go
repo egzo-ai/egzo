@@ -779,3 +779,82 @@ func TestTheHubRestartingLeavesEveryProjectOfflineUntilItsLinkDials(t *testing.T
 		t.Error("a project with no connection is online")
 	}
 }
+
+func TestARefusedProjectIsShownWithWhyAndWhatItRunsUntilItConnectsAgain(t *testing.T) {
+	r := newRig(t)
+	f := r.link("web", "coder")
+	op, id := r.operator(), r.id("web")
+	if view, _ := r.hub.Project(ctx, op, id); view.Release != "dev" || view.Refused != nil {
+		t.Fatalf("a connected project: release %q, refused %+v", view.Release, view.Refused)
+	}
+	f.Drop()
+	eventually(t, "the hub to notice", func() bool { return r.hub.connected(id) == nil })
+
+	f.SetRelease("0.3.0")
+	hello := f.Hello()
+	hello.Protocol = hublink.Version + 1
+	why := hublink.HubRefuses(hublink.Version, hello.Protocol) + "\x1b[2J"
+	if err := r.hub.Refused(ctx, hello, why, false); err != nil {
+		t.Fatal(err)
+	}
+	view, err := r.hub.Project(ctx, op, id)
+	if err != nil || view.Release != "0.3.0" || view.Refused == nil || view.Refused.Protocol != hublink.Version+1 || view.Refused.ByLink {
+		t.Fatalf("refused project = %+v, %v", view, err)
+	}
+	if !strings.Contains(view.Refused.Reason, "upgrade the hub") || strings.Contains(view.Refused.Reason, "\x1b") {
+		t.Errorf("why = %q", view.Refused.Reason)
+	}
+	refs, _ := r.hub.Projects(ctx, op)
+	if len(refs) != 1 || refs[0].Refused == nil || refs[0].Release != "0.3.0" {
+		t.Errorf("the list = %+v", refs)
+	}
+	listed, _ := r.hub.Links(ctx, op)
+	if len(listed) != 1 || listed[0].Refused == nil || listed[0].Release != "0.3.0" {
+		t.Errorf("Settings, Links = %+v", listed)
+	}
+
+	if err := r.hub.Refused(ctx, hello, "upgrade the project", true); err != nil {
+		t.Fatal(err)
+	}
+	if view, _ := r.hub.Project(ctx, op, id); view.Refused == nil || !view.Refused.ByLink || view.Refused.Reason != "upgrade the project" {
+		t.Errorf("the latest refusal is the one shown: %+v", view.Refused)
+	}
+
+	r.connect(f)
+	if view, _ := r.hub.Project(ctx, op, id); view.Refused != nil || view.Release != "0.3.0" {
+		t.Errorf("a project that connected again: refused %+v, release %q", view.Refused, view.Release)
+	}
+}
+
+func TestAStrangerThatIsRefusedLeavesNothing(t *testing.T) {
+	r := newRig(t)
+	hello := fake.New("web", "laptop").Hello()
+	hello.Protocol = hublink.Version + 1
+	if err := r.hub.Refused(ctx, hello, "upgrade the hub", false); !errors.Is(err, ErrUnregistered) {
+		t.Errorf("Refused = %v", err)
+	}
+	r.nothingStored(0)
+	if len(r.hub.refusals) != 0 {
+		t.Errorf("refusals = %+v", r.hub.refusals)
+	}
+}
+
+func TestAForgottenProjectLeavesNoRefusal(t *testing.T) {
+	r := newRig(t)
+	f := r.link("web", "coder")
+	op, id := r.operator(), r.id("web")
+	f.Drop()
+	eventually(t, "the hub to notice", func() bool { return r.hub.connected(id) == nil })
+	if err := r.hub.Refused(ctx, f.Hello(), "upgrade the hub", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.Revoke(ctx, op, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.Forget(ctx, op, id); err != nil {
+		t.Fatal(err)
+	}
+	if r.hub.refusal(id) != nil {
+		t.Error("the refusal outlived the project")
+	}
+}

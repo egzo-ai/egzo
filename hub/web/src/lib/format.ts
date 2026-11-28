@@ -96,3 +96,28 @@ const repo = "https://github.com/egzo-ai/egzo";
 export function sourceURL(version: string): string {
   return /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version) ? `${repo}/tree/${version}` : repo;
 }
+
+const releaseForm = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+
+/** Orders two egzo releases (0.4.0, 0.4.0-rc1, 1.2.3): below zero when a is older. null when either is not a release, as a dev build is not. */
+export function compareReleases(a: string, b: string): number | null {
+  const x = releaseForm.exec(a);
+  const y = releaseForm.exec(b);
+  if (!x || !y) return null;
+  for (let i = 1; i <= 3; i++) {
+    const d = Number(x[i]) - Number(y[i]);
+    if (d) return d;
+  }
+  // a pre-release comes before its release
+  if (x[4] === y[4]) return 0;
+  if (x[4] === undefined) return 1;
+  if (y[4] === undefined) return -1;
+  return x[4].localeCompare(y[4], "en", { numeric: true });
+}
+
+/** What the hub says of the egzo a project runs, next to its own: a release older than the hub's is marked, so that its owner upgrades. */
+export function releaseNote(project: string, hub: string): { text: string; older: boolean } {
+  if (!project) return { text: "unknown", older: false };
+  const older = (compareReleases(project, hub) ?? 0) < 0;
+  return { text: project, older };
+}

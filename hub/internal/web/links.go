@@ -54,6 +54,13 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request) {
 	proving, cancel := context.WithTimeout(context.Background(), handshakeLimit)
 	defer cancel()
 	peer, err := hublink.Handshake(proving, session, s.opts.LinkURL)
+	var refusal *hublink.Refusal
+	if errors.As(err, &refusal) && refusal.Proved {
+		// a project of another egzo: the hub lists it with the reason, and it counts for nothing against its address
+		if s.hub.Refused(proving, refusal.Hello, refusal.Reason, refusal.ByLink) == nil {
+			return
+		}
+	}
 	if err != nil {
 		if s.gate.failed(client) {
 			s.log.Warn("a link was refused: does its hub: say "+s.opts.LinkURL+"?", "err", err, "from", client)
@@ -85,23 +92,43 @@ func (s *Server) unlinkProject(w http.ResponseWriter, r *http.Request, user stor
 
 // linkJSON is a registration, for an operator.
 type linkJSON struct {
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	Host         string     `json:"host"`
-	Release      string     `json:"release"`
-	Templates    []string   `json:"templates"`
-	State        string     `json:"state"`           // approved or revoked
-	Owner        string     `json:"owner,omitempty"` // who connected it
-	Owners       []string   `json:"owners"`          // who can answer for it now: none on an approved project is for the operators to deal with
-	Message      string     `json:"message,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	OfflineSince *time.Time `json:"offlineSince"`
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Host         string       `json:"host"`
+	Release      string       `json:"release"`
+	Templates    []string     `json:"templates"`
+	State        string       `json:"state"`           // approved or revoked
+	Owner        string       `json:"owner,omitempty"` // who connected it
+	Owners       []string     `json:"owners"`          // who can answer for it now: none on an approved project is for the operators to deal with
+	Message      string       `json:"message,omitempty"`
+	CreatedAt    time.Time    `json:"createdAt"`
+	OfflineSince *time.Time   `json:"offlineSince"`
+	Refused      *refusalJSON `json:"refused,omitempty"`
+}
+
+// refusalJSON is why a project's latest connection was refused at the handshake: by "hub" or by "link", and the link's protocol.
+type refusalJSON struct {
+	Reason   string    `json:"reason"`
+	By       string    `json:"by"`
+	Protocol int       `json:"protocol"`
+	At       time.Time `json:"at"`
+}
+
+func refusalOf(r *hub.Refusal) *refusalJSON {
+	if r == nil {
+		return nil
+	}
+	by := "hub"
+	if r.ByLink {
+		by = "link"
+	}
+	return &refusalJSON{Reason: r.Reason, By: by, Protocol: r.Protocol, At: r.At}
 }
 
 func linkOf(v hub.LinkView) linkJSON {
 	r := v.Registration
 	j := linkJSON{ID: r.ID, Name: r.Name, Host: r.Host, Release: r.Release, Templates: r.Templates, State: r.State, Owner: v.OwnerName, Owners: v.Owners, Message: r.Message,
-		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline)}
+		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline), Refused: refusalOf(v.Refused)}
 	if j.Templates == nil {
 		j.Templates = []string{}
 	}

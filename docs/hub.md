@@ -149,6 +149,17 @@ the link dials again. Nothing can be done on it meanwhile. The terminals that ra
 task that was running is **interrupted**: the hub cannot know how it ended, so look at the agent. After a restart of the hub, a project that
 is offline shows only its name and host until it connects, since what it pushed is kept in memory.
 
+**Which egzo a project runs.** The project list, each project's page (next to its host, and in Health) and Settings, Links show the egzo
+release each project's link said it runs at its latest connection. One older than the hub's own release is marked **older**: upgrade egzo on
+the project's machine and run `egzo project up` there. A development build (`dev`) is never marked. The project, in turn, shows which release
+its hub runs: `egzo ps` and `egzo project check` say `linked to https://hub.example.org (egzo 0.5.0) as …`.
+
+**A project of an incompatible egzo.** A hub and a link that do not speak a protocol version both support refuse each other at the
+handshake ([Versions](reference/hub-link.md#versions)). The project is then marked **incompatible**, with a banner on its page that says which
+side refused, why and which side to upgrade, until one of its connections is held again. The project's link says the same in `egzo ps` and
+`egzo project check` (which fails), and dials again once a minute, so that an upgraded hub is found by itself; after upgrading the project,
+`egzo project up` makes it dial at once. The mark is kept in the hub's memory: after a restart of the hub it comes back at the link's next dial.
+
 ## Reaching it
 
 The UI is meant for a private network (a LAN, Tailscale, a tunnel), not the open internet. Projects must reach the hub too, which can be from

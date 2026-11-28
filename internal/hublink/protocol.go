@@ -26,6 +26,33 @@ import (
 // Version is the protocol's version. Before 1.0 a hub speaks one version and a link speaks one: there are no ranges.
 const Version = 1
 
+// Supported says whether this egzo talks to a peer of a protocol version. Both sides apply it: the hub to a link's Hello, the link to the
+// hub's Greeting. Before 1.0 it is Version alone; the rule after 1.0 (#130) widens it here, for both sides at once.
+func Supported(protocol int) bool { return protocol == Version }
+
+// upgradeSide is which side of a hub and a link of these protocol versions has to be upgraded, and how.
+func upgradeSide(hub, link int) string {
+	if link < hub {
+		return "the project (a newer egzo, then `egzo project up`)"
+	}
+	return "the hub"
+}
+
+// HubRefuses is what a hub tells a link of a protocol it does not support.
+func HubRefuses(hub, link int) string {
+	return fmt.Sprintf("this hub speaks protocol %d and the link speaks %d: upgrade %s", hub, link, upgradeSide(hub, link))
+}
+
+// LinkRefuses is what a link says of a hub of a protocol it does not support. The hub's release is what the hub said: untrusted, and only
+// shown.
+func LinkRefuses(hub int, hubRelease string) string {
+	release := ""
+	if hubRelease != "" {
+		release = " (egzo " + hubRelease + ")"
+	}
+	return fmt.Sprintf("the hub speaks protocol %d%s and this link speaks %d: upgrade %s", hub, release, Version, upgradeSide(hub, Version))
+}
+
 // Path is where a hub takes links.
 const Path = "/link/v1"
 
@@ -57,6 +84,9 @@ const (
 	StateConnecting  = "connecting"  // the first answer has not come yet
 	StateUnreachable = "unreachable" // the last try failed; Error says why, and the link keeps trying
 	StateNoEngine    = "no engine"   // the engine's socket cannot be reached from the sidecar
+	// StateIncompatible is a hub and a link that do not speak a protocol both support: one side refused the other at the handshake. Error
+	// says which side to upgrade. The link dials again once a minute, so that an upgraded hub is found by itself.
+	StateIncompatible = "incompatible"
 )
 
 // Status is what a link knows of itself: `egzo ps` and `egzo project check` show it.
@@ -66,6 +96,8 @@ type Status struct {
 	Project string `json:",omitempty"` // the hub's id
 	Owner   string `json:",omitempty"`
 	Error   string `json:",omitempty"`
+	// HubRelease is the egzo release the hub said it runs, at the last handshake.
+	HubRelease string `json:",omitempty"`
 }
 
 // Text says it in a line, for people. Nearly all of it is what a hub said, which is untrusted, and it goes to a terminal.
@@ -74,7 +106,9 @@ func (s Status) Text() string { return termsafe.Line(s.text()) }
 func (s Status) text() string {
 	switch s.State {
 	case StateApproved:
-		return fmt.Sprintf("linked to %s as %s, owned by %s", s.Hub, s.Project, s.Owner)
+		return fmt.Sprintf("linked to %s%s as %s, owned by %s", s.Hub, s.hubRelease(), s.Project, s.Owner)
+	case StateIncompatible:
+		return fmt.Sprintf("incompatible with %s%s: %s", s.Hub, s.hubRelease(), s.Error)
 	case StateUnregistered:
 		return "not registered: run `egzo project register`"
 	case StateRevoked:
@@ -91,6 +125,13 @@ func (s Status) text() string {
 		return s.State + ": " + s.Error
 	}
 	return s.State
+}
+
+func (s Status) hubRelease() string {
+	if s.HubRelease == "" {
+		return ""
+	}
+	return " (egzo " + s.HubRelease + ")"
 }
 
 // The verbs a hub may ask. There is no other: a hub cannot run a container, mount a path or exec a command of its choosing. forward reaches
@@ -149,18 +190,23 @@ type Hello struct {
 	Templates []string
 }
 
-// Greeting answers a Hello: a challenge, or why the hub will not talk to this link.
+// Greeting answers a Hello: a challenge, and why the hub will not talk to this link if it will not. A hub that refuses a link still
+// challenges it, so that the link can prove its key and the hub can tell its operator which project it refused. The handshake (Hello,
+// Greeting, Proof) keeps its shape from one protocol version to the next: it is how two versions find out that they differ.
 type Greeting struct {
 	Protocol int
 	Nonce    []byte `json:",omitempty"`
 	Refused  string `json:",omitempty"`
+	Release  string `json:",omitempty"` // the hub's egzo version, for people
 }
 
 // Proof is the link's signature over the challenge. Code is a link code, for a key the hub does not know yet: it comes after the
-// protocol check, and the signature covers it, so it cannot be moved to another key. It is a secret: it is never logged.
+// protocol check, and the signature covers it, so it cannot be moved to another key. It is a secret: it is never logged. Refused is the
+// link refusing the hub, and why; a link that refuses, or was refused, presents no code, and the connection ends at the proof.
 type Proof struct {
 	Signature []byte
 	Code      string `json:",omitempty"`
+	Refused   string `json:",omitempty"`
 }
 
 // Verdict is where a registration stands. The hub sends one after the proof. A link that is not approved hears it and is closed, and an
