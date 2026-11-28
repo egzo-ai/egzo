@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/egzo-ai/egzo/internal/claudeahp"
+	claudemod "github.com/egzo-ai/egzo/internal/claudeahp/mod"
 )
 
 // claudeKey is the placeholder Claude Code is given as its API key. It is not a credential: the
@@ -217,7 +217,7 @@ func (claudeCode) AHP() AHPMode { return AHPMode{Terminal: true} }
 const claudeAHPPort = 8766
 
 // ClaudeModDir is where egzo writes its Claude Code mod in an agent's home, and ClaudeModSocket the adapter's socket the mod reaches.
-func ClaudeModDir(home string) string    { return filepath.Join(home, ".egzo", "claude-mod") }
+func ClaudeModDir(home string) string { return filepath.Join(home, ".egzo", "claude-mod") }
 func ClaudeModSocket(home string) string {
 	path := filepath.Join(home, ".egzo", "claude-ahp.sock")
 	if len(path) < 100 {
@@ -234,7 +234,7 @@ const ClaudeAHPPath = "/ahp"
 func (c claudeCode) planAHP(o Options, plan *Plan) {
 	endpoint := filepath.Join(o.Home, AHPEndpointFile)
 	modDir, modSocket := ClaudeModDir(o.Home), ClaudeModSocket(o.Home)
-	mod := claudeahp.ModFiles(modSocket)
+	mod := claudemod.Files(modSocket)
 	if !o.AHP {
 		plan.Remove = append(plan.Remove, endpoint)
 		for path := range mod {
