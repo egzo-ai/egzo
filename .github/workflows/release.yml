@@ -139,7 +139,9 @@ jobs:
             scripts/ci-images.sh cli images-$arch-egzo/egzo.tar.zst dist/egzo-linux-$arch
           done
           dist/egzo-linux-amd64 version | grep -qxF "egzo $GITHUB_REF_NAME"
-          cd dist && sha256sum egzo-linux-* > SHA256SUMS && cat SHA256SUMS
+          # install.sh is attached too, so releases/latest/download/install.sh is the installer of the latest release.
+          cp install.sh dist/
+          cd dist && sha256sum egzo-linux-* install.sh > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries
