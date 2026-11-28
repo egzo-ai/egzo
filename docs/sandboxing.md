@@ -145,11 +145,14 @@ egress:
       claude: { credential: { method: oauth } }       # built in: api.anthropic.com
 ```
 
-- **Sign in from an agent**, where the client asks: `egzo agent spawn` and `egzo project check` say when a service has no
-  sign-in. Use a sign-in that ends in the terminal: Codex's device code, or Claude Code's `/login`, which shows a code to
-  paste back. A browser sign-in that calls back to a port inside the container cannot work: your browser cannot reach it.
+- **Sign in from an agent**, where the client asks: `egzo agent spawn` says when a service the new agent uses has no
+  sign-in, and `egzo project check` when any has none. Use a sign-in that ends in the terminal: Codex's device code, or
+  Claude Code's `/login`, which shows a code to paste back. A browser sign-in that calls back to a port inside the container cannot work: your browser cannot reach it.
 - **Agents after the first** start signed in with the stand-ins of the project's sign-in, which they get when they are
   spawned: Codex an `auth.json`, Claude Code a refresh token that `claude auth login` signs in with before its TUI starts.
+- **Which sign-in** an agent uses is the OAuth service of its profile that covers its client's host: `chatgpt.com` for
+  Codex, `api.anthropic.com` for Claude Code. A profile can have both, for the Codex and Claude Code agents that share it:
+  each gets only the stand-ins of its own. A service of your own that replaces a built-in one must cover that host.
 - **Stand-ins.** The client's code exchange goes to the provider; the proxy keeps the real access, refresh and id tokens
   and answers the client with stand-ins. A JWT stand-in carries the real claims (clients read them) with a signature that
   is no signature. A stand-in works only through the proxy: on the service's hosts and `paths` the proxy swaps it for the

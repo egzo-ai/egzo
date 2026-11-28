@@ -9,9 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -87,7 +85,7 @@ func newSpawnCommand(opts *options) *cobra.Command {
 				return err
 			}
 			warnIfTemplateMoved(cmd, s, spawned)
-			noteSignIns(ctx, cmd, s, spawned.Name)
+			noteSignIns(ctx, cmd, s, spawned)
 			// the new instance is a fact now: messages and attach find it
 			if observed, err := stack.Observe(ctx, s.engine, s.Resolved.Name); err == nil {
 				s.observed = observed
@@ -156,14 +154,23 @@ func warnIfTemplateMoved(cmd *cobra.Command, s *session, spawned stack.Spawned) 
 	}
 }
 
-// noteSignIns says which OAuth services of the project have no live sign-in: the client of a new instance shows its
-// sign-in screen, and the user signs in there.
-func noteSignIns(ctx context.Context, cmd *cobra.Command, s *session, name string) {
+// noteSignIns says so when a sign-in a new instance uses (stack.SignInsOf) has none live: its client shows its
+// sign-in screen, and the user signs in there. Other OAuth services of the project are not this instance's.
+func noteSignIns(ctx context.Context, cmd *cobra.Command, s *session, spawned stack.Spawned) {
+	agent, ok := s.Resolved.Agents[spawned.Template]
+	if !ok {
+		return
+	}
+	services := stack.SignInsOf(s.Resolved.Egress[agent.Egress], agent.Harness)
+	if len(services) == 0 {
+		return
+	}
 	statuses, err := signInStatuses(ctx, s)
 	if err != nil {
 		return
 	}
-	for _, service := range slices.Sorted(maps.Keys(statuses)) {
+	name := spawned.Name
+	for _, service := range services {
 		if statuses[service].State != "live" {
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: the OAuth service %s has no sign-in: attach (`egzo agent attach %s`) and sign in where the client asks; "+
 				"the proxy keeps the sign-in for every agent of the project\n", service, name)

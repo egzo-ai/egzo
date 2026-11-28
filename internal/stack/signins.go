@@ -32,7 +32,7 @@ func signInEnv(ctx context.Context, c *engine.Client, project string, view *conf
 	if !ok {
 		return nil
 	}
-	for _, service := range signInServices(view.Egress[agent.Egress], agent.Harness) {
+	for _, service := range SignInServices(view.Egress[agent.Egress], agent.Harness) {
 		result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "GET", "/oauth/" + service + "/stand-ins"}, nil)
 		if err != nil || result.ExitCode != 0 {
 			continue
@@ -47,9 +47,11 @@ func signInEnv(ctx context.Context, c *engine.Client, project string, view *conf
 	return nil
 }
 
-// signInServices lists, sorted, the OAuth services of a profile whose sign-in a harness's client keeps itself (harness.SignsIn):
-// the ones that cover its sign-in host, or any when it names none. A new instance is given the stand-ins of the first one signed in.
-func signInServices(profile *config.ResolvedProfile, harnessName string) []string {
+// SignInServices is the rule for which sign-in an agent uses: the OAuth services of its profile that cover the sign-in host of
+// its harness, when the harness's client keeps a sign-in itself (harness.SignsIn), sorted. The config check refuses two services
+// that cover one host with different injection, so there is at most one. A new instance is given its stand-ins (signInEnv), spawn
+// notes it when it has no sign-in, and a template's hash covers it (agentFacing).
+func SignInServices(profile *config.ResolvedProfile, harnessName string) []string {
 	integration, ok := harness.For(harnessName)
 	if !ok || profile == nil {
 		return nil
@@ -60,7 +62,29 @@ func signInServices(profile *config.ResolvedProfile, harnessName string) []strin
 	}
 	var services []string
 	for name, service := range profile.Services {
-		if host := signsIn.SignInHost(); service.OAuth() && (host == "" || slices.Contains(service.Hosts, host)) {
+		if service.OAuth() && slices.Contains(service.Hosts, signsIn.SignInHost()) {
+			services = append(services, name)
+		}
+	}
+	sort.Strings(services)
+	return services
+}
+
+// SignInsOf lists, sorted, the OAuth services whose sign-in an agent depends on: for a harness whose client keeps its sign-in
+// itself, the one of SignInServices; for any other (a custom image that signs in on its own), every OAuth service of its
+// profile. Other OAuth services of the project are not the agent's.
+func SignInsOf(profile *config.ResolvedProfile, harnessName string) []string {
+	if integration, ok := harness.For(harnessName); ok {
+		if _, signsIn := integration.(harness.SignsIn); signsIn {
+			return SignInServices(profile, harnessName)
+		}
+	}
+	if profile == nil {
+		return nil
+	}
+	var services []string
+	for name, service := range profile.Services {
+		if service.OAuth() {
 			services = append(services, name)
 		}
 	}

@@ -72,7 +72,7 @@ func agentFacingOf(profile *config.ResolvedProfile, agent config.ResolvedAgent) 
 			facing.Placeholders[service.Placeholder] = service.SecretRef()
 		}
 	}
-	facing.SignIns = signInServices(profile, agent.Harness)
+	facing.SignIns = SignInServices(profile, agent.Harness)
 	return facing
 }
 

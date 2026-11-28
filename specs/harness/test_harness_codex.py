@@ -5,8 +5,12 @@
 question, reporting its life cycle through hooks, and never holding a real credential: a placeholder API key for the `openai` service, or
 the stand-ins of the project's ChatGPT sign-in, which the proxy keeps (`proxy/test_proxy_oauth.py`).
 
-No model is called. The sign-in is made against the stub provider of `oauthkit`, under a service of the project's own: what the built-in
-`chatgpt` service does with auth.openai.com, which needs an account (https://github.com/egzo-ai/egzo/issues/105)."""
+Codex signs in to the OAuth service of its profile that covers chatgpt.com, the built-in `chatgpt` or one of the project's own that
+replaces it, and to no other: a profile shared with Claude Code agents also has `claude`, whose stand-ins are not Codex's.
+
+No model is called. The sign-in is made against the stub provider of `oauthkit`, which answers as chatgpt.com under a service of the
+project's own: what the built-in `chatgpt` service does with auth.openai.com, which needs an account
+(https://github.com/egzo-ai/egzo/issues/105). The stub also answers as Anthropic, for a `claude` sign-in."""
 
 import json
 import re
@@ -15,11 +19,14 @@ import time
 import pexpect
 import pytest
 
-from oauthkit import IDP, SERVICE, UPSTREAM, start_stub, stop_stub, sign_in
+from oauthkit import ANTHROPIC, API, IDP, SERVICE, start_stub, stop_stub, sign_in, sign_in_claude
 from support import agent, spec
 
 API_KEY = "sk-proj-egzo-spec-not-a-real-key-" + "0" * 40
 READY = rb"describe a task|Ask Codex to do anything"
+NAMES = (IDP, API, "chatgpt.com", *ANTHROPIC)  # where the stub answers
+UPSTREAM = {"upstream": {"ca": "./stub-ca.pem", "private_hosts": list(NAMES)}}
+CODEX_SERVICE = {**SERVICE, "hosts": ["chatgpt.com"]}  # replaces the built-in `chatgpt`, with the stub's token URL
 FIRST_RUN = [rb"Sign in with ChatGPT", rb"Use an OpenAI API key", rb"Do you trust", rb"Update available", rb"Welcome to Codex"]
 
 
@@ -28,7 +35,7 @@ def sandbox(shared_project, engine, egzo):
     p = shared_project
     p.env["OPENAI_API_KEY"] = API_KEY
     image = engine.harness_image("codex", egzo.binary)
-    start = start_stub(engine, p, engine.agent_image())
+    start = start_stub(engine, p, engine.agent_image(), NAMES)
     quick = {"inject": {"human_quiet": "1s"}}
     p.up(
         spec(
@@ -36,13 +43,15 @@ def sandbox(shared_project, engine, egzo):
             egress={
                 "key": {"services": {"openai": "env/OPENAI_API_KEY"}},
                 "chatgpt": {"services": {"chatgpt": {"credential": {"method": "oauth"}}}},
-                "stub": {"services": {"idp": SERVICE}},
+                "stub": {"services": {"idp": CODEX_SERVICE}},
+                "both": {"services": {"chatgpt": {"credential": {"method": "oauth"}}, "claude": {"credential": {"method": "oauth"}}}},
             },
             workspaces={"scratch": {}},
             agents={
                 "codex": agent(harness="codex", image=image, egress="key", workspaces=["scratch"], **quick),
                 "signs-in": agent(harness="codex", image=image, egress="chatgpt", workspaces=["scratch"]),
                 "stubbed": agent(harness="codex", image=image, egress="stub", workspaces=["scratch"]),
+                "both": agent(harness="codex", image=image, egress="both", workspaces=["scratch"]),
             },
         ),
         timeout=1200,
@@ -161,3 +170,20 @@ def test_a_new_codex_agent_gets_the_stand_ins_of_the_projects_sign_in(sandbox, e
     screen = screen_of(p, second)
     assert not re.search(rb"Sign in with", screen), "with the project's sign-in, Codex starts signed in"
     assert IDP not in in_instance(engine, p, second, "cat $HOME/.codex/auth.json").stdout
+
+
+def test_a_codex_agent_is_not_given_the_stand_ins_of_another_sign_in_of_its_profile(sandbox, engine):
+    """A profile with `claude` and `chatgpt`, as one shared by Claude Code and Codex agents: with only `claude` signed in, a new Codex agent
+    starts without a sign-in, and spawn notes only the one Codex uses (https://github.com/egzo-ai/egzo/issues/95)."""
+    p = sandbox
+    first = "both-1"
+    spawned = p.ok("agent spawn both", first, timeout=900)
+    notes = [line for line in spawned.stderr.splitlines() if "has no sign-in" in line]
+    assert len(notes) == 1 and "OAuth service chatgpt " in notes[0], spawned.stderr
+    held = sign_in_claude(engine, p, first)
+    assert held["access_token"].startswith("egzo-"), held
+
+    second = p.spawn("both", "both-2", timeout=900)
+    env = engine.instance(p.name, second).raw["Config"]["Env"]
+    assert not [entry for entry in env if entry.startswith("EGZO_CODEX_AUTH=")], "the Claude sign-in is not Codex's"
+    assert in_instance(engine, p, second, "test -e $HOME/.codex/auth.json && echo yes || echo no").stdout.strip() == "no"
