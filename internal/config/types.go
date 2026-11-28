@@ -114,13 +114,16 @@ func (p *SSHPort) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // ServiceEntry is either a secret reference for a service that already resolves (Ref), or an object (Def): with
-// hosts, a definition; without, a binding of a credential to a service that already resolves.
+// hosts, a definition; with extend, a built-in service under another name; without either, a binding of a credential
+// to a service that already resolves.
 type ServiceEntry struct {
 	Ref string
 	Def *ServiceDef
 }
 
 type ServiceDef struct {
+	// Extend names the built-in service this one is, under its own name: its hosts, paths, injection and token URLs.
+	Extend     string      `yaml:"extend,omitempty"`
 	Hosts      []string    `yaml:"hosts"`
 	Inject     *Inject     `yaml:"inject,omitempty"`
 	Credential *Credential `yaml:"credential,omitempty"`
