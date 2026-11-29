@@ -77,6 +77,9 @@ func notLocal(network, address string, _ syscall.RawConn) error {
 		return err
 	}
 	ip := net.ParseIP(host)
+	if v4 := embeddedIPv4(ip); v4 != nil {
+		ip = v4 // what a gateway on the way may turn it into
+	}
 	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() ||
 		ip.IsMulticast() || ip.IsUnspecified() {
 		return fmt.Errorf("%s is a local address", host)

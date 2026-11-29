@@ -22,7 +22,8 @@ func TestAPrivateHostMayBeDialedAtAPrivateAddressButNeverALocalOne(t *testing.T)
 	if err := notLocal("tcp", "10.1.2.3:443", nil); err != nil {
 		t.Errorf("a private address of a private host: %v", err)
 	}
-	for _, address := range []string{"127.0.0.1:443", "169.254.169.254:443", "[::1]:443", "0.0.0.0:443"} {
+	for _, address := range []string{"127.0.0.1:443", "169.254.169.254:443", "[::1]:443", "0.0.0.0:443",
+		"[64:ff9b::a9fe:a9fe]:443", "[2002:7f00:1::1]:443", "[::7f00:1]:443"} {
 		if notLocal("tcp", address, nil) == nil {
 			t.Errorf("%s was allowed", address)
 		}

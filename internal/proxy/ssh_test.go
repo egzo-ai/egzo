@@ -755,6 +755,7 @@ func TestSSHDialRefusesLoopbackAndMetadataButNotPrivateAddresses(t *testing.T) {
 		"127.0.0.1": false, "::1": false, "0.0.0.0": false, "224.0.0.1": false,
 		"169.254.169.254": false, "169.254.170.2": false, "fd00:ec2::254": false, "100.100.100.200": false,
 		"10.0.0.5": true, "192.168.1.9": true, "172.16.3.4": true, "169.254.1.2": true, "93.184.216.34": true,
+		"64:ff9b::a9fe:a9fe": false, "2002:7f00:1::1": false, "2001:0:4136:e378:8000:63bf:80ff:fffe": false, "::7f00:1": false,
 	} {
 		err := sshDialAllowed(net.ParseIP(address))
 		if (err == nil) != ok {

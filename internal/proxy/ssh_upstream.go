@@ -85,6 +85,11 @@ var metadata = []net.IP{
 }
 
 func sshDialAllowed(ip net.IP) error {
+	if v4 := embeddedIPv4(ip); v4 != nil {
+		if err := sshDialAllowed(v4); err != nil {
+			return fmt.Errorf("%s carries %w", ip, err)
+		}
+	}
 	if ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
 		return fmt.Errorf("%s is not an address a server can be reached at", ip)
 	}
