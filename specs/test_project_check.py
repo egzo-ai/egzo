@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from support import agent, spec, uses
+from support import agent, custom, spec, uses
 
 
 def test_check_of_a_valid_project_prints_ok_lines_and_exits_zero(project):
@@ -53,6 +53,83 @@ def test_check_resolved_prints_the_configuration_and_does_not_read_secrets(proje
     result = project.sh("project check --resolved", env={})
     assert result.returncode == 0, result.stderr
     assert "path" not in result.yaml()["workspaces"]["foo"]
+
+
+# --- git remotes -------------------------------------------------------------------------------------------
+# The base clone and the fetch before each worktree go through the proxy, as the egress profile of a template that lists the
+# workspace, so a remote host the profile does not reach fails them; the check says so before `up` does, and warns only.
+
+REPO = {"git": {"url": "https://github.com/acme/shop.git"}}
+
+
+def remote_warnings(result):
+    return [line for line in result.stdout.splitlines() if line.startswith("warn") and "github.com" in line]
+
+
+def test_check_warns_when_an_agent_cannot_reach_the_git_remote_of_its_workspace(project):
+    project.write(spec(
+        egress={"default": {"allow": ["models.example.com"]}},
+        workspaces={"shop": REPO},
+        agents={"coder": custom("example/coder", workspaces=["shop"])},
+    ))
+    result = project.sh("project check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    [line] = remote_warnings(result)
+    assert "coder" in line and "shop" in line and "default" in line, line
+
+
+@pytest.mark.parametrize("profile, env", [
+    ({"allow": ["github.com"]}, {}),
+    ({"allow": ["*.example.com", "*"]}, {}),
+    ({"services": {"github": "env/GH_TOKEN"}}, {"GH_TOKEN": "a-token"}),
+], ids=["allow", "wildcard", "service"])
+def test_check_is_quiet_about_a_git_remote_the_profile_reaches(project, profile, env):
+    project.write(spec(
+        egress={"default": profile},
+        workspaces={"shop": REPO},
+        agents={"coder": custom("example/coder", workspaces=["shop"])},
+    ))
+    result = project.sh("project check", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert remote_warnings(result) == [], result.stdout
+
+
+def test_check_names_each_template_that_cannot_reach_the_remote_and_only_those(project):
+    project.write(spec(
+        egress={"default": {"allow": ["github.com"]}, "closed": {"allow": ["models.example.com"]}},
+        workspaces={"shop": REPO, "notes": {}},
+        agents={
+            "coder": custom("example/coder", workspaces=["shop"]),
+            "reviewer": custom("example/reviewer", egress="closed", workspaces=["shop"]),
+            "writer": custom("example/writer", egress="closed", workspaces=["notes"]),
+        },
+    ))
+    result = project.sh("project check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    [line] = remote_warnings(result)
+    assert "reviewer" in line and "closed" in line, line
+
+
+def test_check_warns_about_a_git_remote_on_a_port_the_proxy_does_not_serve(project):
+    project.write(spec(
+        egress={"default": {"allow": ["git.example.com"]}},
+        workspaces={"shop": {"git": {"url": "https://git.example.com:8443/acme/shop.git"}}},
+        agents={"coder": custom("example/coder", workspaces=["shop"])},
+    ))
+    result = project.sh("project check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(line.startswith("warn") and "8443" in line and "shop" in line for line in result.stdout.splitlines()), result.stdout
+
+
+def test_check_refuses_an_ssh_git_remote_and_says_https(project):
+    project.write(spec(
+        egress={"default": {"allow": ["github.com"]}},
+        workspaces={"shop": {"git": {"url": "git@github.com:acme/shop.git"}}},
+        agents={"coder": custom("example/coder", workspaces=["shop"])},
+    ))
+    result = project.sh("project check")
+    assert result.returncode == 1
+    assert "https" in result.stdout + result.stderr
 
 
 # --- system check ------------------------------------------------------------------------------------------
