@@ -87,7 +87,7 @@ func (c *RichChat) Run(ctx context.Context, use func(conn net.Conn) error) error
 		if err != nil {
 			return err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 		c.mu.Lock()
 		if c.lost {
 			c.mu.Unlock()
@@ -95,7 +95,7 @@ func (c *RichChat) Run(ctx context.Context, use func(conn net.Conn) error) error
 		}
 		c.conn = conn
 		c.mu.Unlock()
-		stop := context.AfterFunc(ctx, func() { conn.Close() })
+		stop := context.AfterFunc(ctx, func() { _ = conn.Close() }) // ends use: a failed close changes nothing
 		defer stop()
 		return use(conn)
 	})
@@ -114,7 +114,7 @@ func (c *RichChat) end() {
 	defer c.mu.Unlock()
 	c.lost = true
 	if c.conn != nil {
-		c.conn.Close()
+		_ = c.conn.Close() // ends the chat: a failed close changes nothing, Run sees the connection end either way
 	}
 }
 

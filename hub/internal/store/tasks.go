@@ -59,7 +59,7 @@ func queryTasks(ctx context.Context, db *sql.DB, query string, args ...any) ([]T
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var tasks []Task
 	for rows.Next() {
 		t, err := scanTask(rows)

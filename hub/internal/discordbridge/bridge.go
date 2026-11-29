@@ -996,7 +996,12 @@ const maxContent = 2000
 
 // finish replaces the "thinking" answer. A text past what Discord takes is cut: /egzo say takes up to 4000 characters, which reach the agent
 // whole, and what the channel sees of them ends with an ellipsis.
-func (b *Bridge) finish(ctx context.Context, i discord.Interaction, text string) (discord.Message, error) {
+func (b *Bridge) finish(ctx context.Context, i discord.Interaction, text string) {
+	_, _ = b.finishMessage(ctx, i, text) // logged there: nothing else to do when Discord refuses an answer
+}
+
+// finishMessage is finish, and returns the message it posts.
+func (b *Bridge) finishMessage(ctx context.Context, i discord.Interaction, text string) (discord.Message, error) {
 	b.mu.Lock()
 	app := b.app
 	b.mu.Unlock()
@@ -1062,7 +1067,7 @@ func (b *Bridge) command(ctx context.Context, i discord.Interaction) {
 			return
 		}
 		_ = b.state.MarkBack(ctx, project, agent)
-		m, err := b.finish(ctx, i, fmt.Sprintf("💬 <@%s> to **%s**: %s", user.ID, agent, text))
+		m, err := b.finishMessage(ctx, i, fmt.Sprintf("💬 <@%s> to **%s**: %s", user.ID, agent, text))
 		if err == nil && m.ID != "" { // what the agent answers comes back as a reply to this
 			place, _ := b.place(i.ChannelID)
 			_ = b.state.AddPost(ctx, Post{Message: m.ID, Channel: i.ChannelID, Place: place, Guild: i.GuildID, Project: project, Agent: agent, Egzo: id,

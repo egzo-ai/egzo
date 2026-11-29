@@ -159,7 +159,7 @@ func (g *Gateway) connect(ctx context.Context) error {
 		return err
 	}
 	conn.SetReadLimit(maxPayload)
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 	g.mu.Lock()
 	g.conn = conn
 	g.mu.Unlock()
@@ -224,7 +224,7 @@ func (g *Gateway) connect(ctx context.Context) error {
 			default:
 			}
 		case opReconnect:
-			conn.Close(closeResume, "reconnect")
+			_ = conn.Close(closeResume, "reconnect") // best effort: the reconnect resumes either way
 			return errors.New("discord asked to reconnect")
 		case opInvalidSession:
 			var resumable bool
@@ -232,7 +232,7 @@ func (g *Gateway) connect(ctx context.Context) error {
 			if !resumable {
 				g.forget()
 			}
-			conn.Close(closeResume, "invalid session")
+			_ = conn.Close(closeResume, "invalid session") // best effort: the next session starts either way
 			// Discord asks for a wait of 1 to 5 seconds before identifying again.
 			_ = sleep(ctx, time.Second+rand.N(4*time.Second))
 			return errors.New("discord said the session is invalid")
@@ -327,7 +327,7 @@ func (g *Gateway) heartbeat(ctx context.Context, conn *websocket.Conn, interval 
 				g.mu.Lock()
 				g.stats.Zombies++
 				g.mu.Unlock()
-				conn.CloseNow() // at once: a zombie would never answer a close, and no 1000 keeps the session
+				_ = conn.CloseNow() // at once, best effort: a zombie would never answer a close, and no 1000 keeps the session
 				close(dead)
 				return
 			}
@@ -365,7 +365,7 @@ func (g *Gateway) drop() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.conn != nil {
-		g.conn.CloseNow()
+		_ = g.conn.CloseNow() // best effort: a failed close changes nothing
 	}
 }
 

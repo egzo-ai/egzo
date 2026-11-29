@@ -118,7 +118,7 @@ func New(token string) *Server {
 func (s *Server) Close() {
 	s.mu.Lock()
 	if s.current != nil && s.current.conn != nil {
-		s.current.conn.CloseNow()
+		_ = s.current.conn.CloseNow() // best effort: a failed close changes nothing
 	}
 	s.mu.Unlock()
 	s.srv.Close()
@@ -183,7 +183,7 @@ func (s *Server) Drop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.current != nil && s.current.conn != nil {
-		s.current.conn.CloseNow()
+		_ = s.current.conn.CloseNow() // best effort: a failed close changes nothing
 		s.current.conn = nil
 	}
 }
@@ -215,7 +215,7 @@ func (s *Server) CloseWith(code int, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.current != nil && s.current.conn != nil {
-		s.current.conn.Close(websocket.StatusCode(code), reason)
+		_ = s.current.conn.Close(websocket.StatusCode(code), reason) // best effort: a failed close changes nothing
 	}
 }
 
@@ -272,7 +272,7 @@ func (s *Server) gateway(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 	ctx := r.Context()
 	write(conn, map[string]any{"op": 10, "d": map[string]any{"heartbeat_interval": s.Heartbeat.Milliseconds()}})
 	var mine *session
@@ -286,7 +286,7 @@ func (s *Server) gateway(w http.ResponseWriter, r *http.Request) {
 			D  json.RawMessage `json:"d"`
 		}
 		if json.Unmarshal(data, &p) != nil {
-			conn.Close(4002, "decode error")
+			_ = conn.Close(4002, "decode error") // best effort: a failed close changes nothing
 			return
 		}
 		switch p.Op {
@@ -304,7 +304,7 @@ func (s *Server) gateway(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = json.Unmarshal(p.D, &id)
 			if id.Token != s.Token {
-				conn.Close(4004, "Authentication failed.")
+				_ = conn.Close(4004, "Authentication failed.") // best effort: a failed close changes nothing
 				return
 			}
 			s.mu.Lock()
@@ -388,14 +388,14 @@ func (s *Server) rest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if !strings.HasPrefix(path, "/interactions/") && !strings.HasPrefix(path, "/webhooks/") && r.Header.Get("Authorization") != "Bot "+s.Token {
 		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `{"message": "401: Unauthorized", "code": 0}`)
+		_, _ = io.WriteString(w, `{"message": "401: Unauthorized", "code": 0}`) // the client went away: nothing to tell it
 		return
 	}
 	if limited {
 		w.Header().Set("Retry-After", "0.05")
 		w.Header().Set("X-RateLimit-Scope", "user")
 		w.WriteHeader(http.StatusTooManyRequests)
-		io.WriteString(w, `{"message": "You are being rate limited.", "retry_after": 0.05, "global": false}`)
+		_, _ = io.WriteString(w, `{"message": "You are being rate limited.", "retry_after": 0.05, "global": false}`) // the client went away: nothing to tell it
 		return
 	}
 	w.Header().Set("X-RateLimit-Limit", "5")
@@ -409,10 +409,10 @@ func (s *Server) rest(w http.ResponseWriter, r *http.Request) {
 		if left < 0 {
 			left = 999
 		}
-		json.NewEncoder(w).Encode(map[string]any{"url": s.GatewayURL(), "shards": 1,
+		_ = json.NewEncoder(w).Encode(map[string]any{"url": s.GatewayURL(), "shards": 1, // the client went away: nothing to tell it
 			"session_start_limit": map[string]int64{"total": 1000, "remaining": int64(left), "reset_after": reset.Milliseconds(), "max_concurrency": 1}})
 	case path == "/applications/@me":
-		io.WriteString(w, `{"id": "2", "name": "egzo"}`)
+		_, _ = io.WriteString(w, `{"id": "2", "name": "egzo"}`) // the client went away: nothing to tell it
 	case path == "/users/@me/channels":
 		var in struct {
 			Recipient string `json:"recipient_id"`
@@ -422,10 +422,10 @@ func (s *Server) rest(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.requests[index].Response = data
 		s.mu.Unlock()
-		w.Write(data)
+		_, _ = w.Write(data) // the client went away: nothing to tell it
 	case r.Method == http.MethodPost && s.refusesDM(path):
 		w.WriteHeader(http.StatusForbidden)
-		io.WriteString(w, `{"message": "Cannot send messages to this user", "code": 50007}`)
+		_, _ = io.WriteString(w, `{"message": "Cannot send messages to this user", "code": 50007}`) // the client went away: nothing to tell it
 	case r.Method == http.MethodDelete || strings.HasSuffix(path, "/callback") || r.Method == http.MethodPut:
 		w.WriteHeader(http.StatusNoContent)
 	case failed != nil && !failed.taken:
@@ -433,7 +433,7 @@ func (s *Server) rest(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"message": "failed", "code": %d}`, failed.code)
 	case tooLong(body):
 		w.WriteHeader(http.StatusBadRequest)
-		io.WriteString(w, `{"message": "Invalid Form Body", "code": 50035, "errors": {"content": {"_errors": [{"code": "BASE_TYPE_MAX_LENGTH", "message": "Must be 2000 or fewer in length."}]}}}`)
+		_, _ = io.WriteString(w, `{"message": "Invalid Form Body", "code": 50035, "errors": {"content": {"_errors": [{"code": "BASE_TYPE_MAX_LENGTH", "message": "Must be 2000 or fewer in length."}]}}}`) // the client went away: nothing to tell it
 	default:
 		out := map[string]any{}
 		_ = json.Unmarshal(body, &out)
@@ -462,7 +462,7 @@ func (s *Server) rest(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, `{"message": "failed", "code": %d}`, failed.code)
 			return
 		}
-		w.Write(data)
+		_, _ = w.Write(data) // the client went away: nothing to tell it
 	}
 }
 

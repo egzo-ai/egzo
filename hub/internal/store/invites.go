@@ -79,7 +79,7 @@ func (s *Store) Invites(ctx context.Context, project string, now time.Time) ([]I
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Invite
 	for rows.Next() {
 		i, err := scanInvite(rows)
@@ -129,7 +129,7 @@ func (s *Store) RedeemInvite(ctx context.Context, code, userID string, now time.
 	if err != nil {
 		return Invite{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	i, err := redeem(ctx, tx, code, userID, now)
 	if err != nil {
 		return Invite{}, err
@@ -143,7 +143,7 @@ func (s *Store) RegisterLocal(ctx context.Context, code, username, passwordHash 
 	if err != nil {
 		return User{}, Invite{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var taken int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE username = ?`, username).Scan(&taken); err != nil {
 		return User{}, Invite{}, err
@@ -209,12 +209,12 @@ func dropFallenInvites(ctx context.Context, tx *sql.Tx) error {
 	for rows.Next() {
 		i, err := scanInvite(rows)
 		if err != nil {
-			rows.Close()
+			_ = rows.Close() // best effort: the scan error is the one to report
 			return err
 		}
 		dropped = append(dropped, i)
 	}
-	rows.Close()
+	_ = rows.Close() // rows.Err reports a failed read
 	if err := rows.Err(); err != nil {
 		return err
 	}

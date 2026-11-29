@@ -249,7 +249,7 @@ func Open(path string) (*Store, error) {
 	// One connection: SQLite serialises writers anyway, and an in-memory database exists per connection.
 	db.SetMaxOpenConns(1)
 	if err := prepare(db); err != nil {
-		db.Close()
+		_ = db.Close() // best effort: the error above is the one to report
 		if errors.Is(err, ErrOldSchema) {
 			return nil, fmt.Errorf("%w: remove %s and start again (before 1.0 the hub has no migrations)", err, path)
 		}
@@ -372,7 +372,7 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var users []User
 	for rows.Next() {
 		u, err := scanUser(rows)
@@ -442,7 +442,7 @@ func (s *Store) SetOperator(ctx context.Context, id string, on bool) (changed bo
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var current int
 	var disabled sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT is_operator, disabled_at FROM users WHERE id = ?`, id).Scan(&current, &disabled); err != nil {
@@ -503,7 +503,7 @@ func (s *Store) SetDisabled(ctx context.Context, id string, on bool) (changed bo
 	if err != nil {
 		return false, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var operator int
 	var disabled sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT is_operator, disabled_at FROM users WHERE id = ?`, id).Scan(&operator, &disabled); err != nil {
@@ -552,7 +552,7 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string) (ended []s
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	if _, err := tx.ExecContext(ctx, `INSERT INTO user_passwords (user_id, hash, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at`, userID, hash, time.Now().Unix()); err != nil {
 		return nil, err
@@ -614,7 +614,7 @@ func (s *Store) Identities(ctx context.Context, userID string) ([]Identity, erro
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Identity
 	for rows.Next() {
 		i, err := scanIdentity(rows)
@@ -650,7 +650,7 @@ func (s *Store) LoginIdentity(ctx context.Context, issuer, subject string, p Pro
 	if err != nil {
 		return User{}, "", Invite{}, false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	now := time.Now().Unix()
 	var identityID, userID string
 	var disabled sql.NullInt64
@@ -711,7 +711,7 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, issuer, subject string
 	if err != nil {
 		return Identity{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	now := time.Now().Unix()
 	existing, err := scanIdentity(tx.QueryRowContext(ctx, `SELECT `+identityColumns+` FROM user_identities WHERE issuer = ? AND subject = ?`, issuer, subject))
 	switch {
@@ -757,7 +757,7 @@ func (s *Store) UnlinkIdentity(ctx context.Context, userID, identityID, currentI
 	if err != nil {
 		return Identity{}, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	identity, err := scanIdentity(tx.QueryRowContext(ctx, `SELECT `+identityColumns+` FROM user_identities WHERE id = ? AND user_id = ?`, identityID, userID))
 	if err != nil {
 		return Identity{}, nil, err
@@ -791,7 +791,7 @@ func (s *Store) RemoveIdentity(ctx context.Context, userID, identityID string) (
 	if err != nil {
 		return Identity{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var disabled sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT disabled_at FROM users WHERE id = ?`, userID).Scan(&disabled); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -845,7 +845,7 @@ func (s *Store) SetRole(ctx context.Context, project, userID string, role rbac.R
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	if role != rbac.Owner {
 		var valid, others int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE g.user_id = ?), COUNT(*) FILTER (WHERE g.user_id != ?) FROM grants g JOIN users u ON u.id = g.user_id
@@ -902,7 +902,7 @@ func (s *Store) ValidOwners(ctx context.Context) (map[string][]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	owners := map[string][]string{}
 	for rows.Next() {
 		var project, username string
@@ -947,7 +947,7 @@ func (s *Store) grants(ctx context.Context, query string, args ...any) ([]Grant,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var grants []Grant
 	for rows.Next() {
 		var g Grant
@@ -1024,7 +1024,7 @@ func (s *Store) EndSessionsNotAt(ctx context.Context, issuer string) (issuers, e
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT i.issuer FROM sessions s JOIN user_identities i ON i.id = s.identity_id WHERE i.issuer != ?`, issuer)
 	if err != nil {
 		return nil, nil, err
@@ -1032,12 +1032,12 @@ func (s *Store) EndSessionsNotAt(ctx context.Context, issuer string) (issuers, e
 	for rows.Next() {
 		var i string
 		if err := rows.Scan(&i); err != nil {
-			rows.Close()
+			_ = rows.Close() // best effort: the scan error is the one to report
 			return nil, nil, err
 		}
 		issuers = append(issuers, i)
 	}
-	rows.Close()
+	_ = rows.Close() // rows.Err reports a failed read
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -1052,7 +1052,7 @@ func (s *Store) endSessionsTx(ctx context.Context, where string, args ...any) ([
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	ended, err := endSessions(ctx, tx, where, args...)
 	if err != nil {
 		return nil, err
@@ -1066,7 +1066,7 @@ func endSessions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var ended []string
 	for rows.Next() {
 		var h string
@@ -1139,7 +1139,7 @@ func (s *Store) auditEntries(ctx context.Context, query string, args ...any) ([]
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var entries []AuditEntry
 	for rows.Next() {
 		var e AuditEntry

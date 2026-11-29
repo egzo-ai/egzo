@@ -76,7 +76,7 @@ func (s *Store) LinkCodes(ctx context.Context, userID string, now time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []LinkCode
 	for rows.Next() {
 		var c LinkCode
@@ -117,7 +117,7 @@ func (s *Store) RedeemLinkCode(ctx context.Context, code string, r Registration,
 	if err != nil {
 		return Registration{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	err = tx.QueryRowContext(ctx, `DELETE FROM link_codes WHERE hash = ? AND expires_at > ? RETURNING created_by`, hashCode(code), now.UnixMilli()).Scan(&r.Owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Registration{}, ErrBadCode

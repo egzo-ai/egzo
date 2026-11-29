@@ -248,7 +248,7 @@ func (c *REST) do(ctx context.Context, method, path string, body, out any, reaso
 			return err
 		}
 		data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
-		resp.Body.Close()
+		_ = resp.Body.Close() // read already
 		answered(resp.StatusCode, resp.Header)
 		if err != nil {
 			return err
@@ -526,7 +526,9 @@ func multipartMessage(m MessageCreate) (*multipartBody, error) {
 	if err != nil {
 		return nil, err
 	}
-	part.Write(payload)
+	if _, err := part.Write(payload); err != nil {
+		return nil, err
+	}
 	for i, f := range m.Files {
 		h := textproto.MIMEHeader{}
 		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="files[%d]"; filename=%q`, i, f.Name))
@@ -535,7 +537,9 @@ func multipartMessage(m MessageCreate) (*multipartBody, error) {
 		if err != nil {
 			return nil, err
 		}
-		part.Write(f.Data)
+		if _, err := part.Write(f.Data); err != nil {
+			return nil, err
+		}
 	}
 	if err := w.Close(); err != nil {
 		return nil, err

@@ -94,7 +94,7 @@ func newScriptedAHP(session string) *scriptedAHP {
 // serve is one connection the hub dialed: lines from the hub go through the filter to the server, lines from the server through the filter
 // back, as the link does around `egzo agent ahp`.
 func (s *scriptedAHP) serve(conn net.Conn, readOnly bool) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 	c := &ahpConn{out: conn, filter: &ahp.Filter{ReadOnly: readOnly}, subs: map[string]bool{}}
 	s.mu.Lock()
 	s.conns[c] = struct{}{}
@@ -612,7 +612,7 @@ func (s *scriptedAHP) drop() {
 	}
 	s.mu.Unlock()
 	for _, c := range conns {
-		c.out.Close()
+		_ = c.out.Close() // best effort: a failed close changes nothing
 	}
 }
 

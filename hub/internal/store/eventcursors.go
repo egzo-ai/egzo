@@ -49,7 +49,7 @@ func (s *Store) RecordEvent(ctx context.Context, project string, seq int, agent 
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var out int64
 	if body != nil {
 		result, err := tx.ExecContext(ctx, `INSERT INTO outbox (at, project, agent, body) VALUES (?, ?, ?, ?)`, at.UnixMilli(), project, agent, string(body))
@@ -85,7 +85,7 @@ func (s *Store) OutboxAfter(ctx context.Context, after int64, limit int) ([]Outg
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Outgoing
 	for rows.Next() {
 		var o Outgoing

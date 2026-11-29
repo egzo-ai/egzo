@@ -38,6 +38,7 @@ jobs:
       - run: make hub-test
       - run: |
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/kisielk/errcheck@v1.30.0
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           make hub-lint
       - name: Browser tests

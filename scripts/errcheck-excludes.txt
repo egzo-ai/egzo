@@ -1,4 +1,4 @@
-// errcheck (make lint) does not ask to check these. Everything else that returns an error is checked, or ignored with
+// errcheck (make lint, make hub-lint) does not ask to check these. Everything else that returns an error is checked, or ignored with
 // `_ =` and the reason next to it.
 //
 // fmt.Fprint* write what a command or a handler says to its output: a terminal, a pipe, a response, a hash. When that

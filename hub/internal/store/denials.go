@@ -38,7 +38,7 @@ func (s *Store) RecordDenials(ctx context.Context, seen []Denial) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	projects := map[string]bool{}
 	for _, d := range seen {
 		_, err := tx.ExecContext(ctx, `INSERT INTO denials
@@ -87,7 +87,7 @@ func (s *Store) Denials(ctx context.Context, project string) ([]Denial, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Denial
 	for rows.Next() {
 		var d Denial

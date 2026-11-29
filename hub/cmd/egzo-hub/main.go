@@ -52,7 +52,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }() // done with it: a failed close changes nothing
 	h := hub.New(db, log, hub.FeedOptions{})
 	if err := h.RecoverTasks(context.Background()); err != nil {
 		return err
@@ -122,7 +122,9 @@ func run(log *slog.Logger) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for _, server := range servers {
-		server.Shutdown(shutdown)
+		if err := server.Shutdown(shutdown); err != nil {
+			log.Warn("shut down a server", "addr", server.Addr, "err", err)
+		}
 	}
 	return nil
 }

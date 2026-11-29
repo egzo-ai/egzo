@@ -51,7 +51,7 @@ func (h *Hub) DialFiles(ctx context.Context, id, workspace, instance string) (ne
 		return nil, err
 	}
 	ended := &endingConn{Conn: conn}
-	ended.stop = context.AfterFunc(c.ctx, func() { conn.Close() })
+	ended.stop = context.AfterFunc(c.ctx, func() { _ = conn.Close() }) // the link ended: a failed close changes nothing
 	return ended, nil
 }
 
