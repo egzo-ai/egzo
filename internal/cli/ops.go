@@ -281,7 +281,9 @@ func newProxyRulesCommand(opts *options) *cobra.Command {
 						access = fmt.Sprintf("credential injected as %s (service %s, secret %s)", definition.Inject.Header, service, definition.SecretRef())
 					}
 					if definition.Placeholder != "" {
-						access = fmt.Sprintf("placeholder $%s swapped for the secret (service %s, secret %s)", definition.Placeholder, service, definition.SecretRef())
+						places := append(append([]string{}, definition.Fields...), definition.Headers...)
+						access = fmt.Sprintf("placeholder $%s swapped for the secret in %s only (service %s, secret %s)", definition.Placeholder,
+							strings.Join(places, ", "), service, definition.SecretRef())
 					}
 					for _, host := range definition.Hosts {
 						fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", name, profileName, host, access)

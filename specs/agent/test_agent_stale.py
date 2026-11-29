@@ -123,7 +123,7 @@ def test_what_makes_an_instance_stale_and_what_does_not(templates, engine):
     assert templates.stale() == [], "the policy is the proxy's: allowing another host leaves the instances as they are"
     templates.change(services={"docs": {"hosts": ["example.net"], "inspect": True}})
     assert templates.stale() == [], "nor does a service that gives the agent nothing of its own"
-    templates.change(services={"site": {"hosts": ["example.net"], "credential": "env/SITE_SECRET", "placeholder": "SITE_PASSWORD"}})
+    templates.change(services={"site": {"hosts": ["example.net"], "credential": "env/SITE_SECRET", "placeholder": "SITE_PASSWORD", "fields": ["password"]}})
     assert sorted(templates.stale()) == ["coder-1", "reviewer-1"], "a placeholder is a variable in the container: it has to be made again"
     templates.original()
 

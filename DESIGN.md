@@ -166,6 +166,7 @@ egress:                        # named profiles; an agent links to one (omitted 
         hosts: [app.example.com]
         credential: main/sites/example/password
         placeholder: EXAMPLE_PASSWORD
+        fields: [password]     # swapped only in this form or JSON field (and headers: [...], if any)
 
 workspaces:                    # project-scoped; referenced by name from agents
   repo:
@@ -475,7 +476,7 @@ service of the agent's profile, and only those.
 - **`placeholder`**: for a secret the agent has to put somewhere itself, such as a password it types into a
   login form or a token it writes into a request body. The agent gets an environment variable holding a
   placeholder, uses it as if it were the secret, and the proxy replaces the placeholder with the secret in
-  requests to the service's hosts.
+  requests to the service's hosts, in the fields and headers the service names only.
 
 Neither stops the agent from *using* the secret while it runs (see `docs/security.md`), and both have limits
 ([docs/sandboxing.md](docs/sandboxing.md#limits-of-secret-injection)).
@@ -490,6 +491,7 @@ egress:
         hosts: [app.example.com]
         credential: main/sites/example/password
         placeholder: EXAMPLE_PASSWORD
+        fields: [password]
 ```
 
 - Every agent whose profile has the service (after `extend`) gets `EXAMPLE_PASSWORD=egzo-ph-<32 hex>` in its
@@ -500,11 +502,17 @@ egress:
   rotating the secret does not change it), it is not derived from the value, and it is not a secret: it may
   appear in templates, labels and logs.
 - The proxy replaces the placeholder with the secret **only in requests to the hosts of that service, for the
-  agents whose profile has it**: in the URL path and query, in header values and in the request body. The
-  same text sent to any other host, or by an agent of another profile, goes through unchanged. Replacing is a
-  plain text match on the placeholder; it never looks at responses.
-- The value is written the way the place needs it: percent-encoded in an `application/x-www-form-urlencoded`
-  body or a query string, JSON-escaped in a JSON body, as is elsewhere. `Content-Length` is recomputed.
+  agents whose profile has it, and only where the service says**: `fields` (names of fields of an
+  `application/x-www-form-urlencoded` body, or of members of a JSON body at any depth, whose string value holds it;
+  matched exactly) and `headers` (header names, matched without case). A placeholder service needs one of them
+  (`project check` refuses one without, with no default: a default would keep the hole) and only a placeholder
+  service has them. Anywhere else (another field, the path, the query, another header, a multipart or plain body)
+  the placeholder goes unchanged, and the request's audit event says so (allowed, code `outside-fields`, naming the
+  service, never where it was): a site echoes fields such as a user name, a search or a saved comment back, and a
+  placeholder swapped there would hand the secret to the agent. The same text sent to any other host, or by an
+  agent of another profile, goes through unchanged. The proxy never looks at responses.
+- The value is written the way the place needs it: percent-encoded in a form field, JSON-escaped in a JSON string,
+  as is in a header; every other byte of the body stays as it was. `Content-Length` is recomputed.
 - Bodies are scanned when they are uncompressed and at most 1 MiB. **A request to a placeholder host with a
   body that cannot be scanned (compressed, or over 1 MiB) is refused**, never forwarded half-handled: the proxy
   answers `413` (too large) or `415` (compressed, with `Accept-Encoding: identity`, RFC 9110 15.5.16) with a message that names the reason, and logs the request as
@@ -526,7 +534,7 @@ egress:
   credentials are still injected only for hosts of services in the profile.
 - A **service** defines *how* to talk to something: `hosts` (required), an optional `credential`, and at most
   one way to use a secret credential: `inject` (`header`, then `value` containing `{secret}`, or `basic_user` for HTTP Basic
-  authentication with the secret as the password; with neither the raw secret is the header value) or `placeholder` (an environment variable name, see Placeholders). A service
+  authentication with the secret as the password; with neither the raw secret is the header value) or `placeholder` (an environment variable name, with `fields` and/or `headers` saying where it goes, see Placeholders). A service
   with neither is a pure allowlist and cannot have a secret. Optional `inspect: true` audits request paths.
   Optional `paths` (path prefixes, matched by whole segments) limits an `inject` to the requests under them, for a
   host that is also a website or a console; the other paths stay reachable without the header. A prefix is a plain

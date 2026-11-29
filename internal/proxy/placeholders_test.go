@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,8 +49,9 @@ func swapRig(t *testing.T, services ...Service) (*rig, func() seenRequest) {
 	return r, func() seenRequest { return last }
 }
 
+// ph is a placeholder service whose secret goes in the field password (form or JSON) and the header X-Site-Key.
 func ph(secret string) Service {
-	return Service{Name: "site", Hosts: []string{"example.com"}, Placeholder: phA, Secret: secret}
+	return Service{Name: "site", Hosts: []string{"example.com"}, Placeholder: phA, Secret: secret, Fields: []string{"password"}, Headers: []string{"X-Site-Key"}}
 }
 
 func do(t *testing.T, r *rig, method, target, contentType string, bodyReader io.Reader, headers ...string) *http.Response {
@@ -109,36 +111,64 @@ func TestSecretWithALineBreakIsNeverSentInAHeader(t *testing.T) {
 	}
 }
 
-func TestSecretWithALineBreakIsFineInABodyAndAQuery(t *testing.T) {
+func TestSecretWithALineBreakIsFineInABody(t *testing.T) {
 	r, seen := swapRig(t, ph("a\nb"))
-	body(t, do(t, r, "POST", "https://example.com/?k="+phA, "application/json", strings.NewReader(`{"k":"`+phA+`"}`)))
-	if seen().body != `{"k":"a\nb"}` || seen().rawQuery != "k=a%0Ab" {
-		t.Errorf("body %q query %q", seen().body, seen().rawQuery)
+	body(t, do(t, r, "POST", "https://example.com/", "application/json", strings.NewReader(`{"password":"`+phA+`"}`)))
+	if seen().body != `{"password":"a\nb"}` {
+		t.Errorf("body %q", seen().body)
 	}
 }
 
-func TestPlaceholderInTheQueryIsPercentEncoded(t *testing.T) {
-	for _, value := range awkward {
-		r, seen := swapRig(t, ph(value))
-		body(t, do(t, r, "GET", "https://example.com/p?token="+phA+"&x=1", "", nil))
-		parsed, err := url.ParseQuery(seen().rawQuery)
-		if err != nil || parsed.Get("token") != value || parsed.Get("x") != "1" {
-			t.Errorf("value %q: query %q parsed %v, %v", value, seen().rawQuery, parsed, err)
+// A site echoes some fields back (a user name, a search, a saved comment): a placeholder typed there would hand the
+// secret to whoever reads the page. It is swapped only in the fields and headers its service names.
+func TestAPlaceholderIsSwappedOnlyInTheFieldsAndHeadersOfItsService(t *testing.T) {
+	r, seen := swapRig(t, ph("s3cret"))
+	body(t, do(t, r, "POST", "https://example.com/search/"+phA+"?q="+phA, "application/x-www-form-urlencoded",
+		strings.NewReader("username="+phA+"&password="+phA+"&comment=hi+"+phA+"&passwords="+phA), "X-Site-Key", phA, "X-Other", phA, "Cookie", "c="+phA))
+	got := seen()
+	form, _ := url.ParseQuery(got.body)
+	if form.Get("password") != "s3cret" || got.header.Get("X-Site-Key") != "s3cret" {
+		t.Errorf("not swapped where the service says: %+v", got)
+	}
+	if form.Get("username") != phA || form.Get("comment") != "hi "+phA || form.Get("passwords") != phA || got.path != "/search/"+phA ||
+		got.rawQuery != "q="+phA || got.header.Get("X-Other") != phA || got.header.Get("Cookie") != "c="+phA {
+		t.Errorf("swapped outside the service's fields and headers: %+v", got)
+	}
+
+	body(t, do(t, r, "POST", "https://example.com/login", "application/json",
+		strings.NewReader(`{"username":"`+phA+`","password":"`+phA+`","user":{"password":"`+phA+`","bio":"`+phA+`"},"list":["`+phA+`"],"`+phA+`":"password"}`)))
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(seen().body), &parsed); err != nil {
+		t.Fatalf("invalid JSON %q: %v", seen().body, err)
+	}
+	user := parsed["user"].(map[string]any)
+	if parsed["password"] != "s3cret" || user["password"] != "s3cret" {
+		t.Errorf("a JSON field password was not swapped: %s", seen().body)
+	}
+	if parsed["username"] != phA || user["bio"] != phA || parsed["list"].([]any)[0] != phA || parsed[phA] != "password" {
+		t.Errorf("swapped outside the field password: %s", seen().body)
+	}
+
+	for _, contentType := range []string{"text/plain", "application/octet-stream", "", "multipart/form-data; boundary=x"} {
+		body(t, do(t, r, "POST", "https://example.com/", contentType, strings.NewReader("password="+phA)))
+		if seen().body != "password="+phA {
+			t.Errorf("%q: swapped in a body that has no fields: %q", contentType, seen().body)
+		}
+	}
+	for _, line := range strings.Split(r.audit.String(), "\n") {
+		if strings.Contains(line, "s3cret") {
+			t.Errorf("the audit holds the secret: %s", line)
 		}
 	}
 }
 
-func TestPlaceholderInThePathIsPercentEncoded(t *testing.T) {
-	for _, value := range awkward {
-		r, seen := swapRig(t, ph(value))
-		body(t, do(t, r, "GET", "https://example.com/key/"+phA+"/x", "", nil))
-		got := seen()
-		if got.path != "/key/"+value+"/x" {
-			t.Errorf("value %q: path %q (raw %q)", value, got.path, got.rawPath)
-		}
-		if strings.Count(got.rawPath, "/") != 3 {
-			t.Errorf("value %q: a slash in the value split the path: %q", value, got.rawPath)
-		}
+// A header name is matched without case, as HTTP does; a field name is matched exactly.
+func TestHeaderNamesMatchWithoutCaseAndFieldNamesExactly(t *testing.T) {
+	r, seen := swapRig(t, ph("s"))
+	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded", strings.NewReader("Password="+phA+"&pass%77ord="+phA), "x-site-key", phA))
+	form, _ := url.ParseQuery(seen().body)
+	if seen().header.Get("X-Site-Key") != "s" || form.Get("Password") != phA || form.Get("password") != "s" {
+		t.Errorf("got %+v", seen())
 	}
 }
 
@@ -155,8 +185,8 @@ func TestPlaceholderInAFormBodyIsPercentEncoded(t *testing.T) {
 
 func TestFormContentTypeWithParameters(t *testing.T) {
 	r, seen := swapRig(t, ph("a&b"))
-	body(t, do(t, r, "POST", "https://example.com/", "Application/X-WWW-Form-Urlencoded; charset=UTF-8", strings.NewReader("p="+phA)))
-	if seen().body != "p=a%26b" {
+	body(t, do(t, r, "POST", "https://example.com/", "Application/X-WWW-Form-Urlencoded; charset=UTF-8", strings.NewReader("password="+phA)))
+	if seen().body != "password=a%26b" {
 		t.Errorf("body = %q", seen().body)
 	}
 }
@@ -181,51 +211,39 @@ func TestPlaceholderInAJSONBodyIsEscaped(t *testing.T) {
 	}
 }
 
-func TestPlaceholderInOtherBodiesIsRaw(t *testing.T) {
-	for _, contentType := range []string{"text/plain", "application/octet-stream", ""} {
-		value := `a"b&c d%+/`
-		r, seen := swapRig(t, ph(value))
-		body(t, do(t, r, "POST", "https://example.com/", contentType, strings.NewReader("pw="+phA+";")))
-		if seen().body != "pw="+value+";" {
-			t.Errorf("%q: body = %q", contentType, seen().body)
-		}
-	}
-}
-
-func TestEveryOccurrenceAndEveryPlaceholderIsSwapped(t *testing.T) {
-	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "two&"}
+func TestEachPlaceholderIsSwappedInTheFieldsOfItsOwnService(t *testing.T) {
+	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "two&", Fields: []string{"pin", "password"}, Headers: []string{"X-B"}}
 	r, seen := swapRig(t, ph("one"), second)
-	body(t, do(t, r, "POST", "https://example.com/"+phB+"?a="+phA+"&b="+phB, "application/x-www-form-urlencoded",
-		strings.NewReader(phA+"="+phB+"&"+phA), "X-A", phA, "X-B", phB))
+	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded",
+		strings.NewReader("password="+phA+"-"+phB+"&pin="+phB+"&pin="+phA), "X-Site-Key", phA+phB, "X-B", phB+phA))
 	got := seen()
-	if got.path != "/two&" || got.rawQuery != "a=one&b=two%26" || got.body != "one=two%26&one" ||
-		got.header.Get("X-A") != "one" || got.header.Get("X-B") != "two&" {
+	if got.body != "password=one-two%26&pin=two%26&pin="+phA || got.header.Get("X-Site-Key") != "one"+phB || got.header.Get("X-B") != "two&"+phA {
 		t.Errorf("got %+v", got)
 	}
 }
 
 func TestASecretContainingAPlaceholderIsNotSwappedAgain(t *testing.T) {
-	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "B"}
+	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "B", Fields: []string{"password"}}
 	r, seen := swapRig(t, ph(phB), second)
-	body(t, do(t, r, "POST", "https://example.com/", "text/plain", strings.NewReader(phA)))
-	if seen().body != phB {
+	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded", strings.NewReader("password="+phA)))
+	if seen().body != "password="+phB {
 		t.Errorf("body = %q", seen().body)
 	}
 }
 
 func TestContentLengthMatchesTheSwappedBody(t *testing.T) {
 	r, seen := swapRig(t, ph("a much longer secret value than the placeholder is, ☃"))
-	payload := "x=" + phA
-	body(t, do(t, r, "POST", "https://example.com/", "text/plain", strings.NewReader(payload)))
+	payload := `{"password":"` + phA + `"}`
+	body(t, do(t, r, "POST", "https://example.com/", "application/json", strings.NewReader(payload)))
 	got := seen()
-	want := "x=a much longer secret value than the placeholder is, ☃"
+	want := `{"password":"a much longer secret value than the placeholder is, ☃"}`
 	if got.body != want || got.contentLength != strconv.Itoa(len(want)) || got.contentLen != int64(len(want)) || got.chunked {
 		t.Errorf("got %+v", got)
 	}
 	// A shorter secret shrinks it.
 	r, seen = swapRig(t, ph("s"))
-	body(t, do(t, r, "POST", "https://example.com/", "text/plain", strings.NewReader(payload)))
-	if got := seen(); got.body != "x=s" || got.contentLength != "3" {
+	body(t, do(t, r, "POST", "https://example.com/", "application/json", strings.NewReader(payload)))
+	if got := seen(); got.body != `{"password":"s"}` || got.contentLength != "16" {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -233,10 +251,10 @@ func TestContentLengthMatchesTheSwappedBody(t *testing.T) {
 func TestChunkedRequestBodyIsSwappedAndSentWithItsLength(t *testing.T) {
 	r, seen := swapRig(t, ph("secret"))
 	// A reader that is not a known type has no length: the client sends it chunked.
-	reader := io.MultiReader(strings.NewReader("k="), strings.NewReader(phA))
-	body(t, do(t, r, "POST", "https://example.com/", "text/plain", reader))
+	reader := io.MultiReader(strings.NewReader("password="), strings.NewReader(phA))
+	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded", reader))
 	got := seen()
-	if got.body != "k=secret" || got.contentLength != "8" || got.chunked {
+	if got.body != "password=secret" || got.contentLength != "15" || got.chunked {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -309,8 +327,8 @@ func TestCompressedBodyIsRefusedWhetherOrNotItHoldsAPlaceholder(t *testing.T) {
 
 func TestIdentityEncodingIsFine(t *testing.T) {
 	r, seen := swapRig(t, ph("secret"))
-	body(t, do(t, r, "POST", "https://example.com/", "text/plain", strings.NewReader(phA), "Content-Encoding", "identity"))
-	if seen().body != "secret" {
+	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded", strings.NewReader("password="+phA), "Content-Encoding", "identity"))
+	if seen().body != "password=secret" {
 		t.Errorf("body = %q", seen().body)
 	}
 }
@@ -364,7 +382,7 @@ func TestAnotherProfileIsUntouched(t *testing.T) {
 func TestResponsesAreNeverSwapped(t *testing.T) {
 	r, _ := swapRig(t, ph("secret"))
 	response := do(t, r, "GET", "https://example.com/?a="+phA, "", nil)
-	if got := body(t, response); got != "echo "+phA+" a=secret" {
+	if got := body(t, response); got != "echo "+phA+" a="+phA {
 		t.Errorf("response = %q", got)
 	}
 }
@@ -396,13 +414,14 @@ func TestPlaceholderHostsAreInterceptedLikeInjectHosts(t *testing.T) {
 
 func TestDecideCollectsPlaceholdersFromEveryServiceOfTheHost(t *testing.T) {
 	profile := Profile{Services: []Service{
-		{Name: "a", Hosts: []string{"example.com"}, Placeholder: phA, Secret: "1"},
-		{Name: "b", Hosts: []string{"*.example.com", "example.com"}, Placeholder: phB, Secret: "2"},
+		{Name: "a", Hosts: []string{"example.com"}, Placeholder: phA, Secret: "1", Fields: []string{"password"}},
+		{Name: "b", Hosts: []string{"*.example.com", "example.com"}, Placeholder: phB, Secret: "2", Headers: []string{"X-Key"}},
 		{Name: "c", Hosts: []string{"unrelated.org"}, Placeholder: "egzo-ph-zzzz", Secret: "3"},
 	}}
 	decision := profile.Decide("example.com")
 	if !decision.Allowed || decision.Service != "a" || decision.Inject != nil || len(decision.Substitutions) != 2 ||
-		decision.Substitutions[0] != (Substitution{"a", phA, "1"}) || decision.Substitutions[1] != (Substitution{"b", phB, "2"}) {
+		!reflect.DeepEqual(decision.Substitutions[0], Substitution{Service: "a", Placeholder: phA, Secret: "1", Fields: []string{"password"}}) ||
+		!reflect.DeepEqual(decision.Substitutions[1], Substitution{Service: "b", Placeholder: phB, Secret: "2", Headers: []string{"X-Key"}}) {
 		t.Errorf("decision = %+v", decision)
 	}
 	if got := profile.Decide("x.example.com"); len(got.Substitutions) != 1 || got.Substitutions[0].Secret != "2" {
@@ -481,8 +500,8 @@ func TestUpgradeHeaderWithoutConnectionUpgradeIsStillBodyChecked(t *testing.T) {
 		t.Errorf("status %d, forwarded %d", response.StatusCode, r.requests())
 	}
 	r, seen := swapRig(t, ph("secret"))
-	body(t, do(t, r, "POST", "https://example.com/", "text/plain", strings.NewReader(phA), "Upgrade", "websocket"))
-	if seen().body != "secret" {
+	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded", strings.NewReader("password="+phA), "Upgrade", "websocket"))
+	if seen().body != "password=secret" {
 		t.Errorf("body = %q", seen().body)
 	}
 }
@@ -512,10 +531,10 @@ func auditReasons(r *rig) []string {
 }
 
 func TestTheAuditNamesTheServicesWhosePlaceholderWasSwappedAndOnlyThose(t *testing.T) {
-	other := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "2"}
+	other := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "2", Headers: []string{"X-Key"}}
 	r, _ := swapRig(t, ph("1"), other)
-	body(t, do(t, r, "POST", "https://example.com/a", "application/json", strings.NewReader(`{"p":"`+phA+`"}`), "X-Key", phB))
-	body(t, do(t, r, "GET", "https://example.com/b?k="+phA, "", nil))
+	body(t, do(t, r, "POST", "https://example.com/a", "application/json", strings.NewReader(`{"password":"`+phA+`"}`), "X-Key", phB))
+	body(t, do(t, r, "GET", "https://example.com/b", "", nil, "X-Site-Key", phA, "X-Key", "none"))
 	body(t, do(t, r, "GET", "https://example.com/c", "", nil))
 	got := map[string][]string{}
 	for _, event := range auditEvents(t, r.audit.String()) {
@@ -525,5 +544,21 @@ func TestTheAuditNamesTheServicesWhosePlaceholderWasSwappedAndOnlyThose(t *testi
 	}
 	if !slices.Equal(got["/a"], []string{"site", "other"}) || !slices.Equal(got["/b"], []string{"site"}) || got["/c"] != nil {
 		t.Errorf("substituted = %v", got)
+	}
+}
+
+// A placeholder sent outside the fields and headers of its service goes as it is, and the audit says so (never where it
+// was, which may be the query or the body): the operator sees why a login failed.
+func TestThePlaceholderOutsideItsFieldsIsSentAsItIsAndTheAuditSaysSo(t *testing.T) {
+	r, _ := swapRig(t, ph("1"))
+	body(t, do(t, r, "POST", "https://example.com/login", "application/x-www-form-urlencoded", strings.NewReader("username="+phA)))
+	var reasons []*Reason
+	for _, event := range auditEvents(t, r.audit.String()) {
+		if event.Kind == KindRequest && event.Path == "/login" {
+			reasons = append(reasons, event.Reason)
+		}
+	}
+	if len(reasons) != 1 || reasons[0] == nil || reasons[0].Code != CodeOutsideFields || !strings.Contains(reasons[0].Text, "site") || strings.Contains(reasons[0].Text, "username") {
+		t.Errorf("reasons = %+v", reasons)
 	}
 }

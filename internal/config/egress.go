@@ -29,7 +29,10 @@ type ResolvedService struct {
 	Credential *Credential `yaml:"credential,omitempty"`
 	// Placeholder is the variable the agents of the profile get, holding a stand-in the proxy swaps for the secret.
 	Placeholder string `yaml:"placeholder,omitempty"`
-	Inspect     bool   `yaml:"inspect,omitempty"`
+	// Fields and Headers are where the proxy swaps the placeholder, and nowhere else.
+	Fields  []string `yaml:"fields,omitempty"`
+	Headers []string `yaml:"headers,omitempty"`
+	Inspect bool     `yaml:"inspect,omitempty"`
 }
 
 // SecretRef is the <vault>/<secret> of a service whose credential is a secret, or "".
@@ -215,11 +218,12 @@ func (r *egressResolver) extendService(profile string, current *ResolvedProfile,
 		}
 		return
 	}
-	if def.Hosts != nil || def.Inject != nil || def.Placeholder != "" {
+	if def.Hosts != nil || def.Inject != nil || def.Placeholder != "" || def.Fields != nil || def.Headers != nil {
 		r.problems.addf("egress profile %q: service %q extends %q: it keeps its hosts, inject and placeholder; only credential, paths and inspect can be given", profile, name, def.Extend)
 		return
 	}
-	extended := ServiceDef{Hosts: parent.Hosts, Paths: parent.Paths, Inject: parent.Inject, Placeholder: parent.Placeholder, Inspect: parent.Inspect || def.Inspect}
+	extended := ServiceDef{Hosts: parent.Hosts, Paths: parent.Paths, Inject: parent.Inject, Placeholder: parent.Placeholder,
+		Fields: parent.Fields, Headers: parent.Headers, Inspect: parent.Inspect || def.Inspect}
 	if def.Paths != nil {
 		extended.Paths = def.Paths
 	}
@@ -391,10 +395,14 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 			valid = false
 		}
 	}
+	if !r.checkPlaceholderPlaces(profile, name, def) {
+		valid = false
+	}
 	if !valid {
 		return
 	}
-	resolved := &ResolvedService{Hosts: slices.Clone(def.Hosts), Paths: slices.Clone(def.Paths), Credential: def.Credential, Placeholder: def.Placeholder, Inspect: def.Inspect}
+	resolved := &ResolvedService{Hosts: slices.Clone(def.Hosts), Paths: slices.Clone(def.Paths), Credential: def.Credential, Placeholder: def.Placeholder,
+		Fields: slices.Clone(def.Fields), Headers: slices.Clone(def.Headers), Inspect: def.Inspect}
 	if def.Inject != nil {
 		inject := *def.Inject
 		resolved.Inject = &inject
@@ -454,6 +462,49 @@ func vaultList(vaults map[string]Vault) string {
 		}
 	}
 	return "vaults: " + strings.Join(names, ", ")
+}
+
+// checkPlaceholderPlaces checks where a placeholder may go: a placeholder is swapped only in the fields and headers its
+// service names, so it needs one (a default would swap it where a site echoes it back), and only a placeholder has them.
+func (r *egressResolver) checkPlaceholderPlaces(profile, name string, def ServiceDef) bool {
+	switch {
+	case def.Placeholder == "" && (def.Fields != nil || def.Headers != nil):
+		r.problems.addf("egress profile %q: service %q: fields and headers say where a placeholder goes, and the service has no placeholder", profile, name)
+		return false
+	case def.Placeholder == "":
+		return true
+	case len(def.Fields) == 0 && len(def.Headers) == 0:
+		r.problems.addf("egress profile %q: service %q has a placeholder but no fields or headers: say where the proxy may put the secret, "+
+			"such as fields: [password] (a form or JSON field) or headers: [X-Api-Key]; it swaps the placeholder nowhere else", profile, name)
+		return false
+	}
+	valid := true
+	for _, field := range def.Fields {
+		if field == "" {
+			r.problems.addf("egress profile %q: service %q: field %q is empty", profile, name, field)
+			valid = false
+		}
+	}
+	for _, header := range def.Headers {
+		if !headerName(header) {
+			r.problems.addf("egress profile %q: service %q: header %q is not a header name", profile, name, header)
+			valid = false
+		}
+	}
+	return valid
+}
+
+// headerName reports whether name is an HTTP header name (a token, RFC 9110 5.1).
+func headerName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", c)) {
+			return false
+		}
+	}
+	return true
 }
 
 // placeholderProblem says why name cannot be a placeholder variable, or returns "".

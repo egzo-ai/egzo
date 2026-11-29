@@ -18,36 +18,19 @@ import (
 // maxScannedBody bounds a request body the proxy buffers to swap placeholders in it.
 const maxScannedBody = 1 << 20
 
-// swapper replaces placeholders with secret values in the requests to one host. The value is encoded
-// for the place it lands in, so a secret with a quote, an ampersand or a space cannot break out of a
-// form field, a JSON string or a URL.
+// swapper replaces placeholders with secret values in the requests to one host, only where the service of each says the
+// value may go: a field of a form or JSON body, or a header. Anywhere else (the path, the query, another field, which a
+// site may echo back) a placeholder stays a meaningless string. The value is encoded for the place it lands in, so a
+// secret with a quote, an ampersand or a space cannot break out of a form field or a JSON string.
 type swapper struct {
-	raw, query, path, form, json *strings.Replacer
-	secrets                      []string
-	placeholders                 []string
-	services                     []string // of each placeholder, for the audit
+	subs []Substitution
 }
 
 func newSwapper(subs []Substitution) *swapper {
 	if len(subs) == 0 {
 		return nil
 	}
-	s := &swapper{}
-	var raw, query, path, form, jsonPairs []string
-	for _, sub := range subs {
-		s.placeholders = append(s.placeholders, sub.Placeholder)
-		s.services = append(s.services, sub.Service)
-		s.secrets = append(s.secrets, sub.Secret)
-		raw = append(raw, sub.Placeholder, sub.Secret)
-		query = append(query, sub.Placeholder, url.QueryEscape(sub.Secret))
-		path = append(path, sub.Placeholder, url.PathEscape(sub.Secret))
-		form = append(form, sub.Placeholder, url.QueryEscape(sub.Secret))
-		jsonPairs = append(jsonPairs, sub.Placeholder, jsonEscape(sub.Secret))
-	}
-	// One replacer per place: a single pass, so a secret that contains another placeholder is not swapped again.
-	s.raw, s.query, s.path, s.form, s.json = strings.NewReplacer(raw...), strings.NewReplacer(query...),
-		strings.NewReplacer(path...), strings.NewReplacer(form...), strings.NewReplacer(jsonPairs...)
-	return s
+	return &swapper{subs: subs}
 }
 
 // jsonEscape is the content of a JSON string for text, without the quotes and without escaping <, > and &.
@@ -76,34 +59,63 @@ func isUpgrade(r *http.Request) bool {
 	return false
 }
 
-func (s *swapper) mentions(text string) bool {
-	for _, placeholder := range s.placeholders {
-		if strings.Contains(text, placeholder) {
-			return true
+// swap is one request being swapped: which placeholders were swapped, and which were seen anywhere.
+type swap struct {
+	s              *swapper
+	swapped, found []bool
+}
+
+// replace swaps in text the placeholders of the services that allow the place (allowed), with each secret encoded by
+// encode, in a single pass: a secret that contains another placeholder is not swapped again.
+func (w *swap) replace(text string, allowed func(Substitution) bool, encode func(string) string) string {
+	var pairs []string
+	for i, sub := range w.s.subs {
+		if strings.Contains(text, sub.Placeholder) && allowed(sub) {
+			w.swapped[i] = true
+			pairs = append(pairs, sub.Placeholder, encode(sub.Secret))
 		}
 	}
-	return false
+	if pairs == nil {
+		return text
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
-// note marks in found the placeholders text mentions.
-func (s *swapper) note(text string, found []bool) {
-	for i, placeholder := range s.placeholders {
-		found[i] = found[i] || strings.Contains(text, placeholder)
+// note marks the placeholders text mentions.
+func (w *swap) note(text string) {
+	for i, sub := range w.s.subs {
+		w.found[i] = w.found[i] || strings.Contains(text, sub.Placeholder)
 	}
 }
 
-// apply swaps the placeholders in r, in place, and returns the services whose placeholder it swapped. When the request
-// must be refused it returns the status and a reason that is safe to log and to show: never a value, a body or a query
-// string.
-func (s *swapper) apply(r *http.Request) (swapped []string, status int, reason string) {
-	found := make([]bool, len(s.placeholders))
+func raw(secret string) string { return secret }
+
+func headerAllowed(name string) func(Substitution) bool {
+	return func(sub Substitution) bool {
+		return slices.ContainsFunc(sub.Headers, func(header string) bool { return strings.EqualFold(header, name) })
+	}
+}
+
+func fieldAllowed(name string) func(Substitution) bool {
+	return func(sub Substitution) bool { return slices.Contains(sub.Fields, name) }
+}
+
+// apply swaps the placeholders in r, in place, and returns the services whose placeholder it swapped, and those whose
+// placeholder it saw but did not swap, being outside their fields and headers. When the request must be refused it
+// returns the status and a reason that is safe to log and to show: never a value, a body or a query string.
+func (s *swapper) apply(r *http.Request) (swapped, outside []string, status int, reason string) {
+	w := &swap{s: s, swapped: make([]bool, len(s.subs)), found: make([]bool, len(s.subs))}
 	defer func() {
 		if status != 0 {
+			swapped, outside = nil, nil
 			return
 		}
-		for i, ok := range found {
-			if ok && !slices.Contains(swapped, s.services[i]) {
-				swapped = append(swapped, s.services[i])
+		for i, sub := range s.subs {
+			switch {
+			case w.swapped[i] && !slices.Contains(swapped, sub.Service):
+				swapped = append(swapped, sub.Service)
+			case w.found[i] && !w.swapped[i] && !slices.Contains(outside, sub.Service):
+				outside = append(outside, sub.Service)
 			}
 		}
 	}()
@@ -115,65 +127,51 @@ func (s *swapper) apply(r *http.Request) (swapped []string, status int, reason s
 		// The rule depends on the request alone, never on whether it holds a placeholder: a body the proxy
 		// cannot read must not slip a placeholder through, and must not depend on its content.
 		if contentCoded(r) {
-			return nil, http.StatusUnsupportedMediaType, "request body is compressed (Content-Encoding) and cannot be scanned for placeholders"
+			return nil, nil, http.StatusUnsupportedMediaType, "request body is compressed (Content-Encoding) and cannot be scanned for placeholders"
 		}
 		const tooLarge = "request body over 1 MiB cannot be scanned for placeholders"
 		if r.ContentLength > maxScannedBody {
-			return nil, http.StatusRequestEntityTooLarge, tooLarge
+			return nil, nil, http.StatusRequestEntityTooLarge, tooLarge
 		}
 		var err error
 		data, err = io.ReadAll(io.LimitReader(r.Body, maxScannedBody+1))
 		r.Body.Close()
 		if len(data) > maxScannedBody {
-			return nil, http.StatusRequestEntityTooLarge, tooLarge
+			return nil, nil, http.StatusRequestEntityTooLarge, tooLarge
 		}
 		if err != nil {
-			return nil, http.StatusBadRequest, "could not read the request body"
+			return nil, nil, http.StatusBadRequest, "could not read the request body"
 		}
 	}
 	// A value that cannot travel in a header is refused before anything is swapped.
-	for _, values := range r.Header {
+	for name, values := range r.Header {
 		for _, value := range values {
-			if s.mentions(value) && strings.ContainsAny(s.raw.Replace(value), "\r\n") {
-				return nil, http.StatusInternalServerError, "a secret value contains a line break and cannot be sent in a header"
+			probe := &swap{s: s, swapped: make([]bool, len(s.subs)), found: make([]bool, len(s.subs))}
+			if strings.ContainsAny(probe.replace(value, headerAllowed(name), raw), "\r\n") {
+				return nil, nil, http.StatusInternalServerError, "a secret value contains a line break and cannot be sent in a header"
 			}
 		}
 	}
 
-	for _, values := range r.Header {
+	for name, values := range r.Header {
 		for i, value := range values {
-			if s.mentions(value) {
-				s.note(value, found)
-				values[i] = s.raw.Replace(value)
-			}
+			w.note(value)
+			values[i] = w.replace(value, headerAllowed(name), raw)
 		}
 	}
-	if escaped := r.URL.EscapedPath(); s.mentions(escaped) {
-		s.note(escaped, found)
-		swapped := s.path.Replace(escaped)
-		if path, err := url.PathUnescape(swapped); err == nil {
-			r.URL.Path, r.URL.RawPath = path, swapped
-		}
-	}
-	if s.mentions(r.URL.RawQuery) {
-		s.note(r.URL.RawQuery, found)
-		r.URL.RawQuery = s.query.Replace(r.URL.RawQuery)
-	}
+	w.note(r.URL.EscapedPath())
+	w.note(r.URL.RawQuery)
 	if !scanBody {
-		return nil, 0, ""
+		return
 	}
 
-	if s.mentions(string(data)) {
-		s.note(string(data), found)
-		replacer := s.raw
-		mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		switch {
-		case mediaType == "application/x-www-form-urlencoded":
-			replacer = s.form
-		case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
-			replacer = s.json
-		}
-		data = []byte(replacer.Replace(string(data)))
+	w.note(string(data))
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	switch {
+	case mediaType == "application/x-www-form-urlencoded":
+		data = w.form(data)
+	case mediaType == "application/json" || strings.HasSuffix(mediaType, "+json"):
+		data = w.json(data)
 	}
 	// The body was fully read: send it with its own length, never chunked.
 	r.TransferEncoding = nil
@@ -185,7 +183,92 @@ func (s *swapper) apply(r *http.Request) (swapped []string, status int, reason s
 		r.Body = io.NopCloser(bytes.NewReader(data))
 		r.Header.Set("Content-Length", strconv.Itoa(len(data)))
 	}
-	return nil, 0, ""
+	return
+}
+
+// form swaps in the values of the fields of a form body that name them; every other byte stays as it was.
+func (w *swap) form(data []byte) []byte {
+	pairs := strings.Split(string(data), "&")
+	for i, pair := range pairs {
+		key, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			continue
+		}
+		name, err := url.QueryUnescape(key)
+		if err != nil {
+			continue
+		}
+		pairs[i] = key + "=" + w.replace(value, fieldAllowed(name), url.QueryEscape)
+	}
+	return []byte(strings.Join(pairs, "&"))
+}
+
+// json swaps in the string values, at any depth, of the members of a JSON body that name them; every other byte stays
+// as it was. A body that is not valid JSON is sent as it is.
+func (w *swap) json(data []byte) []byte {
+	type frame struct {
+		object, key bool // key: the next string of the object is a member's name
+		name        string
+	}
+	type span struct {
+		start, end int
+		name       string
+	}
+	var stack []frame
+	var spans []span
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for {
+		start := int(decoder.InputOffset())
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return data
+		}
+		end := int(decoder.InputOffset())
+		top := len(stack) - 1
+		switch token := token.(type) {
+		case json.Delim:
+			switch token {
+			case '{':
+				stack = append(stack, frame{object: true, key: true})
+			case '[':
+				stack = append(stack, frame{})
+			default:
+				stack = stack[:top]
+				if top > 0 && stack[top-1].object {
+					stack[top-1].key = true
+				}
+			}
+			continue
+		case string:
+			if top >= 0 && stack[top].object && stack[top].key {
+				stack[top].name, stack[top].key = token, false
+				continue
+			}
+			if top >= 0 && stack[top].object {
+				if quote := bytes.IndexByte(data[start:end], '"'); quote >= 0 {
+					spans = append(spans, span{start + quote, end, stack[top].name})
+				}
+			}
+		}
+		if top >= 0 && stack[top].object {
+			stack[top].key = true
+		}
+	}
+	if spans == nil {
+		return data
+	}
+	var out bytes.Buffer
+	last := 0
+	for _, span := range spans {
+		out.Write(data[last:span.start])
+		out.WriteString(w.replace(string(data[span.start:span.end]), fieldAllowed(span.name), jsonEscape))
+		last = span.end
+	}
+	out.Write(data[last:])
+	return out.Bytes()
 }
 
 // contentCoded reports whether a request body has a content coding other than identity: compressed, so the proxy

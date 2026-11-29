@@ -60,7 +60,8 @@ def sandbox(shared_project, engine, egzo):
             egress={
                 "example": {**MODEL_API, "allow": [*MODEL_API["allow"], "example.com"]},
                 "wild": {**MODEL_API, "services": {**MODEL_API["services"], "browse": {"hosts": ["*"], "inspect": True}}},
-                "login": {**MODEL_API, "services": {**MODEL_API["services"], "login": {"hosts": ["httpbin.org"], "credential": "env/DEPLOY_TOKEN", "placeholder": "SITE_PASSWORD"}}},
+                "login": {**MODEL_API, "services": {**MODEL_API["services"], "login": {"hosts": ["httpbin.org"], "credential": "env/DEPLOY_TOKEN", "placeholder": "SITE_PASSWORD",
+                                                                               "fields": ["custtel"]}}},
             },
             agents=agents,
         ),
@@ -203,6 +204,8 @@ def test_the_browser_is_part_of_the_image_registered_with_the_harness_and_browse
 
 
 def test_with_everything_audited_the_pages_the_browser_loads_are_logged_and_a_password_typed_in_a_form_is_the_placeholder(sandbox, engine):
+    """The placeholder typed in a form is swapped in the field its service names (custtel stands for the password box), and only there:
+    the same text typed in a field the site echoes back (custname, as a user name box) reaches the site as it was typed."""
     p = sandbox
     wild = p.spawn("wild", timeout=900)
     (page,) = call_tools(engine, p, wild, "claude-code", [navigate("https://example.com/")])
@@ -215,15 +218,18 @@ def test_with_everything_audited_the_pages_the_browser_loads_are_logged_and_a_pa
     container = engine.instance(p.name, login).name
     placeholder = engine.exec(container, "printenv", "SITE_PASSWORD").stdout.strip()
     assert re.fullmatch(r"egzo-ph-[0-9a-f]{32}", placeholder)
-    fill = f"() => {{ document.querySelector('input[name=custname]').value = '{placeholder}'; document.querySelector('form').submit(); }}"
+    fill = (f"() => {{ document.querySelector('input[name=custname]').value = '{placeholder}'; "
+            f"document.querySelector('input[name=custtel]').value = '{placeholder}'; document.querySelector('form').submit(); }}")
     results = call_tools(
         engine, p, login, "claude-code",
         [
             navigate("https://httpbin.org/forms/post"),
             evaluate(fill),
             {"name": "browser_wait_for", "arguments": {"text": "custname"}},  # the echoed form, once the POST has come back
+            evaluate("() => JSON.parse(document.body.innerText).form.custtel"),
             evaluate("() => JSON.parse(document.body.innerText).form.custname"),
         ],
     )
-    assert json.dumps(PASSWORD)[1:-1] in results[-1]["text"], results[-1]
+    assert json.dumps(PASSWORD)[1:-1] in results[-2]["text"], results[-2]
+    assert placeholder in results[-1]["text"] and json.dumps(PASSWORD)[1:-1] not in results[-1]["text"], results[-1]
     assert PASSWORD not in json.dumps(engine.instance(p.name, login).raw) and PASSWORD not in engine.exec(container, "env").stdout

@@ -31,8 +31,11 @@ type Service struct {
 	Paths      []string `json:"paths,omitempty"`
 	Credential string   `json:"credential"`
 	Variable   string   `json:"variable,omitempty"` // the placeholder variable
-	Inspect    bool     `json:"inspect,omitempty"`
-	How        string   `json:"how"`
+	// Fields and Headers are where the placeholder is swapped: fields of a form or JSON body, headers.
+	Fields  []string `json:"fields,omitempty"`
+	Headers []string `json:"headers,omitempty"`
+	Inspect bool     `json:"inspect,omitempty"`
+	How     string   `json:"how"`
 }
 
 // Access is what an agent may reach.
@@ -49,21 +52,33 @@ func Equal(a, b Access) bool {
 	return a.Profile == b.Profile && a.OtherHosts == b.OtherHosts && slices.Equal(a.Allow, b.Allow) && slices.Equal(a.SSH, b.SSH) &&
 		slices.EqualFunc(a.Services, b.Services, func(x, y Service) bool {
 			return x.Name == y.Name && x.Credential == y.Credential && x.Variable == y.Variable && x.Inspect == y.Inspect && x.How == y.How &&
-				slices.Equal(x.Hosts, y.Hosts) && slices.Equal(x.Paths, y.Paths)
+				slices.Equal(x.Hosts, y.Hosts) && slices.Equal(x.Paths, y.Paths) && slices.Equal(x.Fields, y.Fields) && slices.Equal(x.Headers, y.Headers)
 		})
 }
 
-// How says how an agent uses a service with a credential of the kind, with a hint for the clients that are known to need one.
-func How(name, credential, variable string) string {
-	switch credential {
+// How says how an agent uses a service (its name, its kind of credential, its placeholder variable and where it goes),
+// with a hint for the clients that are known to need one.
+func How(s Service) string {
+	switch s.Credential {
 	case Injected:
 		how := "send any value where the client needs a credential, or none: the proxy sets the real one on requests to these hosts"
-		if name == "github" {
+		if s.Name == "github" {
 			how += " (gh: `GH_TOKEN=x gh ...`; git over HTTPS needs nothing)"
 		}
 		return how
 	case Placeholder:
-		return fmt.Sprintf("use $%s where the secret goes: the proxy swaps it for the secret on requests to these hosts", variable)
+		var places []string
+		if len(s.Fields) > 0 {
+			places = append(places, "the form or JSON field "+strings.Join(s.Fields, ", "))
+		}
+		if len(s.Headers) > 0 {
+			places = append(places, "the header "+strings.Join(s.Headers, ", "))
+		}
+		if places == nil {
+			places = []string{"the places its service names"}
+		}
+		return fmt.Sprintf("use $%s as the secret in %s: the proxy swaps it for the secret there, on requests to these hosts; "+
+			"anywhere else it stays a meaningless string", s.Variable, strings.Join(places, ", or "))
 	case SignIn:
 		return "the project's sign-in, kept by the proxy: sign in from the client when it asks, once for every agent of the project"
 	}

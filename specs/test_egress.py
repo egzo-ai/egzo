@@ -224,7 +224,7 @@ def test_paths_cannot_be_empty(project):
 
 @pytest.mark.parametrize("service", [
     {"hosts": ["app.example.com"], "paths": ["/api/"]},
-    {"hosts": ["app.example.com"], "credential": "env/DEPLOY_TOKEN", "placeholder": "APP_PASSWORD", "paths": ["/login"]},
+    {"hosts": ["app.example.com"], "credential": "env/DEPLOY_TOKEN", "placeholder": "APP_PASSWORD", "fields": ["password"], "paths": ["/login"]},
 ], ids=["no-secret", "placeholder"])
 def test_paths_limit_an_injected_header_and_nothing_else(project, service):
     """A placeholder goes where the agent types it, and a service with nothing to inject has nothing to limit."""
@@ -293,7 +293,7 @@ def test_a_service_without_a_secret_may_cover_hosts_with_wildcards(project):
 
 
 @pytest.mark.parametrize("hosts", [["*.example.com"], ["api.example.com", "*"]])
-@pytest.mark.parametrize("secret", [{"inject": DEPLOY_INJECT}, {"placeholder": "SITE_PASSWORD"}])
+@pytest.mark.parametrize("secret", [{"inject": DEPLOY_INJECT}, {"placeholder": "SITE_PASSWORD", "fields": ["password"]}])
 def test_a_secret_binds_to_exact_hosts_never_to_a_wildcard(project, hosts, secret):
     """`*.example.com` would hand the secret to every subdomain, including ones somebody else controls."""
     service = {"hosts": hosts, "credential": "env/DEPLOY_TOKEN", **secret}
@@ -534,18 +534,39 @@ def test_opencode_with_a_subscription_token_is_warned_about(project):
 
 def login(**fields):
     """The smallest service with a placeholder: the agent gets $SITE_PASSWORD, the proxy swaps it on app.example.com."""
-    return {"hosts": ["app.example.com"], "credential": "env/DEPLOY_TOKEN", "placeholder": "SITE_PASSWORD", **fields}
+    return {"hosts": ["app.example.com"], "credential": "env/DEPLOY_TOKEN", "placeholder": "SITE_PASSWORD", "fields": ["password"], **fields}
 
 
 def test_a_service_can_give_agents_a_placeholder_for_its_secret(project):
-    resolved = project.resolved(spec(egress={"default": {"services": {"login": login()}}}))
+    resolved = project.resolved(spec(egress={"default": {"services": {"login": login(headers=["X-Api-Key"])}}}))
     service = profile(resolved, "default")["services"]["login"]
     assert service["credential"]["secret"] == "env/DEPLOY_TOKEN" and service["placeholder"] == "SITE_PASSWORD"
+    assert service["fields"] == ["password"] and service["headers"] == ["X-Api-Key"]
     assert "inject" not in service
 
 
+def test_a_placeholder_says_in_which_fields_or_headers_it_goes(project):
+    """The proxy swaps a placeholder only in the fields and headers of its service: anywhere else (a user name box, a search, a
+    comment) a site may echo it back. There is no default, which would keep that hole: a placeholder service names one."""
+    document = login()
+    del document["fields"]
+    result = project.config(spec(egress={"default": {"services": {"login": document}}}))
+    assert result.returncode != 0
+    assert "login" in result.stderr and "fields" in result.stderr and "headers" in result.stderr and "password" in result.stderr, result.stderr
+    result = project.config(spec(egress={"default": {"services": {"login": login(fields=[])}}}))
+    assert result.returncode != 0 and "fields" in result.stderr
+
+
+@pytest.mark.parametrize("extra", [{"fields": ["password"]}, {"headers": ["X-Api-Key"]}])
+def test_only_a_placeholder_has_fields_or_headers(project, extra):
+    service = {"hosts": ["api.example.com"], "inject": DEPLOY_INJECT, "credential": "env/DEPLOY_TOKEN", **extra}
+    result = project.config(spec(egress={"default": {"services": {"deploy-api": service}}}))
+    assert result.returncode != 0
+    assert "deploy-api" in result.stderr and "placeholder" in result.stderr
+
+
 def test_a_placeholder_needs_a_secret(project):
-    document = {"hosts": ["app.example.com"], "placeholder": "SITE_PASSWORD"}
+    document = {"hosts": ["app.example.com"], "placeholder": "SITE_PASSWORD", "fields": ["password"]}
     result = project.config(spec(egress={"default": {"services": {"login": document}}}))
     assert result.returncode != 0
     assert "login" in result.stderr and "secret" in result.stderr
