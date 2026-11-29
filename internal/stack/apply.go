@@ -85,9 +85,7 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 	case "create network":
 		for _, spec := range desired.Networks {
 			if spec.Name == action.Name {
-				_, err := c.API.NetworkCreate(ctx, spec.Name, network.CreateOptions{
-					Driver: "bridge", Internal: spec.Internal, Labels: spec.Identity.Labels(),
-				})
+				_, err := c.API.NetworkCreate(ctx, spec.Name, engine.NetworkOptions(spec.Internal, spec.Identity.Labels()))
 				return err
 			}
 		}

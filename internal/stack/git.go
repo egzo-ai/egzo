@@ -437,7 +437,7 @@ func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Res
 	// a network left by a run that was killed
 	_ = c.API.NetworkRemove(ctx, net)
 	identity := engine.Identity{Project: project.Name, Service: "prep", Kind: "prep", ProjectDir: dir}
-	if _, err := c.API.NetworkCreate(ctx, net, network.CreateOptions{Driver: "bridge", Internal: true, Labels: identity.Labels()}); err != nil {
+	if _, err := c.API.NetworkCreate(ctx, net, engine.NetworkOptions(true, identity.Labels())); err != nil {
 		return fmt.Errorf("create network %s: %w", net, err)
 	}
 	cleanup := context.WithoutCancel(ctx)

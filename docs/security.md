@@ -8,6 +8,12 @@ and [messaging](messaging.md).
 
 - **A container per agent**, on a network of its own with no route to the outside. It can reach only the proxy and
   the control sidecar: a relay for its local ports turns it away. Agents cannot reach each other or your LAN.
+- **The host is not on an agent's network.** On Docker (with or without gVisor or sysbox) egzo creates every internal network with
+  `com.docker.network.bridge.gateway_mode_ipv4=isolated`, so the bridge has no address of the host's: a server on the host that
+  listens on every address (sshd, a dev server, an engine's TCP socket) does not answer an agent. This needs Docker 28 or later; an older
+  Docker ignores the option and `egzo system check` fails on it. On rootless Podman the network's gateway is in Podman's own network
+  namespace, not on the host, and an internal network forwards nothing out of it. No egzo network has IPv6, whatever the engine's
+  default for new networks. No firewall rule on the host is needed.
 - **The only way out is the proxy**, which allows only HTTPS to the hosts of the agent's egress profile, refuses
   private and internal addresses (cloud metadata, your network, other agents' networks), limits connections and
   logs every decision. Nothing is allowed unless the profile says so.
