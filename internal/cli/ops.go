@@ -363,8 +363,8 @@ func checkInternalNetworks(ctx context.Context, c *engine.Client, report func(le
 	if !c.IsPodman() {
 		for _, config := range inspected.IPAM.Config {
 			if config.Gateway != "" {
-				report("fail", "network: the host has an address (%s) on internal networks, so agents can reach what listens on the host: "+
-					"Docker 28 or later is needed", config.Gateway)
+				report("warn", "network: internal networks work, but the host has an address (%s) on them, so agents can reach what "+
+					"listens on the host: Docker 28 or later is needed", config.Gateway)
 				return
 			}
 		}
