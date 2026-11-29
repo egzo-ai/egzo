@@ -30,11 +30,13 @@ OTHER_REPO = "https://github.com/octocat/Spoon-Knife.git"
 pytestmark = pytest.mark.usefixtures("github")
 
 
-def project_document(image, allow=("github.com",), url=REPO):
+def project_document(image, allow=("github.com",), url=REPO, user_image=None):
+    agents = {"named": custom(user_image, workspaces=["repo", "notes"])} if user_image else {}
     return spec(
         egress={"default": {"allow": list(allow)}},
-        workspaces={"repo": {"git": {"url": url}}, "unused": {"git": {"url": REPO}}, "other": {"git": {"url": REPO, "branch": "test"}}},
+        workspaces={"repo": {"git": {"url": url}}, "unused": {"git": {"url": REPO}}, "other": {"git": {"url": REPO, "branch": "test"}}, "notes": {}},
         agents={
+            **agents,
             "coder": custom(image, workspaces=["repo"]),
             "reviewer": custom(image, workspaces=["repo"]),
             "branched": custom(image, workspaces=["other"]),
@@ -45,14 +47,14 @@ def project_document(image, allow=("github.com",), url=REPO):
 
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine):
-    shared_project.up(project_document(engine.agent_image()))
+    shared_project.up(project_document(engine.agent_image(), user_image=engine.user_image()))
     return shared_project
 
 
 @pytest.fixture(autouse=True)
 def start_from_no_instance(sandbox, engine):
     sandbox.retire()
-    sandbox.write(project_document(engine.agent_image()))
+    sandbox.write(project_document(engine.agent_image(), user_image=engine.user_image()))
     yield
 
 
@@ -84,6 +86,27 @@ def has_file(engine, project, path, instance, workspace="repo"):
 
 def in_agent(engine, project, name, command):
     return engine.exec(engine.instance(project.name, name).name, "sh", "-c", command)
+
+
+def test_an_image_with_a_user_of_its_own_runs_as_the_user_egzo_picks_and_writes_its_workspaces_as_the_invoking_user(sandbox, engine):
+    """egzo picks the agent's user on every engine, whatever the image's USER says: the invoking user on a rootful engine, and on a
+    rootless one container root, which is the invoking user on the host (docs/podman.md, "Who owns an agent's files")."""
+    p = sandbox
+    name = p.spawn("named")
+    assert in_agent(engine, p, name, "echo $(id -u):$(id -g)").stdout.strip() == f"{engine.uid}:{engine.gid}", "the image's USER is not who runs"
+
+    worktree = f"/workspace/repo/{name}"
+    wrote = in_agent(engine, p, name, f"echo note > /workspace/notes/n && echo x > {worktree}/new && cd {worktree} && git status --short")
+    assert wrote.returncode == 0, wrote.stderr
+    assert "new" in wrote.stdout, "git works in the worktree, which is the agent's own"
+    assert engine.in_volumes({p.volume("notes"): "/w"}, "stat -c %u /w/n").stdout.strip() == str(engine.uid)
+    assert shell(engine, p, "stat -c %u new", instance=name).stdout.strip() == str(engine.uid)
+    if engine.rootless:
+        # what the agent wrote is the invoking user's on the host, not a subordinate uid's that they cannot edit
+        for volume, path in ((p.volume("notes"), "n"), (p.worktree_volume("repo", name), "new")):
+            where = engine.run("volume", "inspect", "--format", "{{.Mountpoint}}", volume).stdout.strip()
+            written = os.stat(os.path.join(where, path))
+            assert (written.st_uid, written.st_gid) == (os.getuid(), os.getgid()), f"{volume}/{path}"
 
 
 def github_audit(project, agent):
