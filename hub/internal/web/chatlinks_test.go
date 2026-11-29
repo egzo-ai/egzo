@@ -17,7 +17,7 @@ func TestAPersonConfirmsAChatLinkSignedInSeesTheAccountAndRemovesIt(t *testing.T
 	}
 	alice := r.browser()
 	alice.signIn("alice")
-	if status, out := alice.post("/chat-links/peek", json_{"code": code}); status != 200 || out["bridge"] != "discord" || out["name"] != "joe" {
+	if status, out := alice.post("/chat-links/peek", json_{"code": code}); status != 200 || out["bridge"] != "discord" || out["name"] != "joe" || out["account"] != "d-7" {
 		t.Errorf("peek = %d %v", status, out)
 	}
 	if status, out := alice.post("/chat-links/peek", json_{"code": "egzo-chat-wrong"}); status != 404 || out["code"] != "bad_code" {

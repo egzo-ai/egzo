@@ -28,7 +28,9 @@ the bridge. The API takes no cookies and no other credentials.
 A person links their chat account to their hub user once:
 1. They run the bridge's register command (on Discord, `/egzo register`).
 2. The bridge asks the hub for a code and shows the person an address, only to them: `<hub>/chat-link#<code>`.
-3. They open it, sign in if they are not, and confirm which account it is.
+3. They open it, sign in if they are not, and confirm which account it is. The page shows the account's id on the chat app and its name,
+   and warns to confirm only a code they asked for themselves, in the chat app, moments ago: a link somebody else sent would link
+   that person's account to theirs, and let it talk to their agents as them.
 
 The code is after the `#`, so a browser sends it to no server and no log holds it. It is good for 15 minutes and once.
 
