@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"testing"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -31,8 +32,12 @@ var params = argonParams{memory: 64 * 1024, time: 3, threads: 4}
 
 // UseCheapHashesInTests makes new password hashes take 64 KiB and one pass instead of 64 MiB and three, for test binaries
 // that hash many passwords: call it from TestMain, before any test runs. The hub never calls it. Hashes made before or after
-// still check either way, because CheckPassword reads the parameters from the hash.
+// still check either way, because CheckPassword reads the parameters from the hash. Outside a test binary it panics, so the hub's
+// cost cannot be lowered by mistake.
 func UseCheapHashesInTests() {
+	if !testing.Testing() {
+		panic("auth: UseCheapHashesInTests outside a test binary")
+	}
 	params = argonParams{memory: 64, time: 1, threads: 1}
 }
 
