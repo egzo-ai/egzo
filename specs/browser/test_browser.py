@@ -122,12 +122,18 @@ def proxy_events(project):
 
 
 def set_server(engine, project, name, harness, entry):
+    """Write the `playwright` entry into the harness configuration, for the restart that follows to find. The harness is frozen first, and
+    stays so until that restart kills it: Claude Code writes its whole ~/.claude.json back, from what it read, several times in its first
+    seconds and now and then after, and an edit made in between would be lost."""
+    container = engine.instance(project.name, name).name
+    frozen = engine.exec(container, "sh", "-c", "pkill -STOP -x claude || pkill -STOP -x opencode")
+    assert frozen.returncode == 0, "the harness is not running"
     key = "mcpServers" if harness == "claude-code" else "mcp.servers"
     script = (
         "const fs=require('fs');const p=process.argv[1].replace('$HOME',process.env.HOME);const c=JSON.parse(fs.readFileSync(p));"
         f"c.{key}[process.argv[2]]=JSON.parse(process.argv[3]);fs.writeFileSync(p,JSON.stringify(c))"
     )
-    done = engine.exec(engine.instance(project.name, name).name, "node", "-e", script, CONFIG_FILE[harness], "playwright", json.dumps(entry))
+    done = engine.exec(container, "node", "-e", script, CONFIG_FILE[harness], "playwright", json.dumps(entry))
     assert done.returncode == 0, done.stderr
 
 

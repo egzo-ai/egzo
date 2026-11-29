@@ -76,20 +76,35 @@ def codex_cmdline(engine, project, name):
     return in_instance(engine, project, name, "tr '\\0' '\\n' < /proc/$(pgrep -n -x codex)/cmdline").stdout.splitlines()
 
 
-def screen_of(project, name, ready=READY):
-    """What the TUI shows once it is drawn, read through `agent attach`."""
-    client = project.pty("agent attach", name, dimensions=(40, 140), timeout=90)
-    client.expect(ready, timeout=90)
-    time.sleep(1)
-    screen = client.before + client.after
+ESCAPES = re.compile(rb"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
+
+
+def text_of(output):
+    """What a person reads in what the TUI wrote: every escape sequence a space, whitespace collapsed. Codex redraws only the cells that
+    change, so a word next to a blank cell is reached by a cursor move, not by a space ("Sign\x1b[8;11Hin"): the same screen is written
+    with or without its spaces, depending on what was on it before."""
+    return re.sub(rb"\s+", b" ", ESCAPES.sub(b" ", output))
+
+
+def screen_of(project, name, ready=READY, timeout=90):
+    """What the TUI shows once it is drawn (ready is on it), read through `agent attach`, as text_of."""
+    client = project.pty("agent attach", name, dimensions=(40, 140), timeout=timeout)
+    output, deadline = b"", time.time() + timeout
+    while not re.search(ready, text_of(output)):
+        if time.time() > deadline:
+            raise AssertionError(f"{ready!r} was never on the screen, which read: {text_of(output)[-3000:].decode(errors='replace')}")
+        try:
+            output += client.read_nonblocking(65536, timeout=1)
+        except pexpect.TIMEOUT:
+            pass
     try:
-        while True:
-            screen += client.read_nonblocking(65536, timeout=1)
+        while True:  # the rest of the screen, until the TUI has drawn it all
+            output += client.read_nonblocking(65536, timeout=1)
     except (pexpect.TIMEOUT, pexpect.EOF):
         pass
     client.send(b"\x1d")
     client.expect(pexpect.EOF)
-    return screen
+    return text_of(output)
 
 
 def events(project):
