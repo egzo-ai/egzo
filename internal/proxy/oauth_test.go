@@ -408,3 +408,31 @@ func TestACaptureNeverReplacesALiveSignIn(t *testing.T) {
 		t.Errorf("the live sign-in was replaced: %q", real)
 	}
 }
+
+// A provider that nests tokens in its answer: no field whose name ends in "token", at any depth, reaches the client.
+func TestNoTokenNestedInTheProvidersAnswerReachesTheClient(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"access_token":"at-real","refresh_token":"rt-real","expires_in":3600,"token_type":"Bearer","scope":"s",`+
+			`"session_token":"st-real","Token":"t-real","account":{"uuid":"a-1","access_token":"at-nested","inner":{"ID_TOKEN":"id-nested"}},`+
+			`"grants":[{"refresh_token":"rt-listed","name":"g"}]}`)
+	}))
+	defer backend.Close()
+	server := NewServer(mustCA(t), NewAudit(io.Discard))
+	server.Transport = rewriteTo(backend.URL)
+	server.signIns = openSignIns(t, t.TempDir(), &provider{answer: func(url.Values) (int, string) { return 500, "" }})
+	r := httptest.NewRequest("POST", "https://idp.example/oauth/token", strings.NewReader("grant_type=authorization_code&code=c"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	server.serveToken(w, r, "idp", OAuth{TokenURL: "https://idp.example/oauth/token"})
+	answer := w.Body.String()
+	for _, real := range []string{"at-real", "rt-real", "st-real", "t-real", "at-nested", "id-nested", "rt-listed"} {
+		if strings.Contains(answer, real) {
+			t.Errorf("%s reached the client: %s", real, answer)
+		}
+	}
+	for _, kept := range []string{`"token_type":"Bearer"`, `"scope":"s"`, `"uuid":"a-1"`, `"name":"g"`} {
+		if !strings.Contains(answer, kept) {
+			t.Errorf("%s was dropped: %s", kept, answer)
+		}
+	}
+}

@@ -78,17 +78,44 @@ type tokens struct {
 	Extra map[string]any `json:"-"`
 }
 
-// extras is an answer without its tokens.
+// extras is an answer without its tokens: the four the proxy reads, and any other field whose name ends in "token", at
+// any depth (a provider that nests a real token must not hand it to the client).
 func extras(whole map[string]any) map[string]any {
 	rest := map[string]any{}
 	for key, value := range whole {
 		switch key {
 		case "access_token", "refresh_token", "id_token", "expires_in":
 		default:
-			rest[key] = value
+			if !tokenField(key) {
+				rest[key] = withoutTokens(value)
+			}
 		}
 	}
 	return rest
+}
+
+// tokenField reports whether a field's name says it holds a token.
+func tokenField(key string) bool { return strings.HasSuffix(strings.ToLower(key), "token") }
+
+// withoutTokens is value with every field whose name ends in "token" dropped, in objects at any depth.
+func withoutTokens(value any) any {
+	switch value := value.(type) {
+	case map[string]any:
+		kept := map[string]any{}
+		for key, inner := range value {
+			if !tokenField(key) {
+				kept[key] = withoutTokens(inner)
+			}
+		}
+		return kept
+	case []any:
+		kept := make([]any, len(value))
+		for i, inner := range value {
+			kept[i] = withoutTokens(inner)
+		}
+		return kept
+	}
+	return value
 }
 
 // SignInStatus is what `project check` and the hub are told about the sign-in of a service: none, live or ended.
@@ -591,10 +618,7 @@ func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request, service str
 
 // writeTokens answers with stand-ins: the provider's own answer with its tokens replaced, or a token answer of its own.
 func writeTokens(w http.ResponseWriter, answer tokens) {
-	whole := maps.Clone(answer.Extra)
-	if whole == nil {
-		whole = map[string]any{}
-	}
+	whole := extras(answer.Extra) // again, for a sign-in kept before extras dropped nested tokens
 	if _, ok := whole["token_type"]; !ok {
 		whole["token_type"] = "Bearer"
 	}
