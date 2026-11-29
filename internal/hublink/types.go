@@ -209,3 +209,53 @@ type Terminal struct {
 
 // ErrStreamEnded is returned when a stream ended without being asked to: the container stopped, or the connection dropped.
 var ErrStreamEnded = errors.New("the stream ended")
+
+// Services is what a project gives its agents to reach services with: each service of its egress profiles, the credential it uses and the
+// state of its sign-in, and by template the services of its profile and the one its harness uses for the model. It holds names and states,
+// never a secret's value. The services verb answers it.
+type Services struct {
+	// Services is sorted by name. A name that two profiles define differently is there once per definition, each with its profiles.
+	Services []ServiceInfo
+	// Templates is, by template, its profile's services and its model credential.
+	Templates map[string]TemplateServices
+	// SignInError says why the proxy could not tell the state of the sign-ins: no SignIn is set then.
+	SignInError string `json:",omitempty"`
+}
+
+// The kinds of credential a service uses.
+const (
+	CredentialOAuth       = "oauth"       // a sign-in the proxy keeps: agents hold stand-ins
+	CredentialHeader      = "header"      // a vault secret the proxy sets as a header
+	CredentialPlaceholder = "placeholder" // a vault secret the proxy swaps for the placeholder an agent sends
+	CredentialNone        = "none"        // no credential: an allow entry
+)
+
+// ServiceInfo is one service of the project's egress profiles.
+type ServiceInfo struct {
+	Name  string
+	Hosts []string
+	Paths []string `json:",omitempty"`
+	// Kind is one of the Credential* kinds.
+	Kind string
+	// Secret is the vault secret's reference, <vault>/<name>: its name, never its value.
+	Secret string `json:",omitempty"`
+	// Header is the header the proxy sets, and Placeholder the variable the agents get that it swaps.
+	Header      string `json:",omitempty"`
+	Placeholder string `json:",omitempty"`
+	// Profiles are the egress profiles that have it, sorted.
+	Profiles []string
+	// SignIn is an OAuth service's sign-in, as the proxy keeps it: one per service and project, shared by every agent that uses it.
+	SignIn *SignInStatus `json:",omitempty"`
+}
+
+// SignInStatus is a sign-in's state: none, live (until Expires, which the proxy renews) or ended (Ended says why).
+type SignInStatus = proxy.SignInStatus
+
+// TemplateServices is what a template reaches services with.
+type TemplateServices struct {
+	Profile  string
+	Services []string // the services of its profile, sorted
+	// Model is the service its harness uses for the model (stack.ModelServices): the sign-in it signs in to, or the service that holds
+	// its key. None for a harness egzo knows nothing of, or a profile that has no such service.
+	Model []string `json:",omitempty"`
+}

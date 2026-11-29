@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -124,4 +125,46 @@ func SignInWarnings(project *config.Resolved) []string {
 		}
 	}
 	return warnings
+}
+
+// ModelServices is the rule for the credential an agent's harness uses for the model, which the hub shows on a template: the sign-in of
+// SignInServices when the harness's client keeps one and the profile has it; otherwise the services of the profile that cover a host
+// the harness calls its model on (harness.Models) with a credential, sorted. None for the custom harness.
+func ModelServices(profile *config.ResolvedProfile, harnessName string) []string {
+	if signIns := SignInServices(profile, harnessName); len(signIns) > 0 {
+		return signIns
+	}
+	integration, ok := harness.For(harnessName)
+	if !ok || profile == nil {
+		return nil
+	}
+	models, ok := integration.(harness.Models)
+	if !ok {
+		return nil
+	}
+	var services []string
+	for name, service := range profile.Services {
+		credential := service.OAuth() || service.SecretRef() != ""
+		if credential && slices.ContainsFunc(service.Hosts, func(host string) bool { return slices.Contains(models.ModelHosts(), host) }) {
+			services = append(services, name)
+		}
+	}
+	sort.Strings(services)
+	return services
+}
+
+// SignInStatuses asks the project's proxy for the state of the sign-in of each of its OAuth services: never a token.
+func SignInStatuses(ctx context.Context, c *engine.Client, project string) (map[string]proxy.SignInStatus, error) {
+	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "GET", "/oauth"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if result.ExitCode != 0 {
+		return nil, fmt.Errorf("the proxy says: %s", strings.TrimSpace(string(result.Stderr)))
+	}
+	statuses := map[string]proxy.SignInStatus{}
+	if err := json.Unmarshal(result.Stdout, &statuses); err != nil {
+		return nil, fmt.Errorf("the proxy's answer about its sign-ins: %w", err)
+	}
+	return statuses, nil
 }

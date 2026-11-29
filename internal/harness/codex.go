@@ -42,6 +42,9 @@ var codexBrowserEnv = []string{"HTTPS_PROXY", "https_proxy", "NO_PROXY", "NODE_E
 // the user's that replaces it must too. Another OAuth service of the profile (`claude`, of Claude Code agents that share it) is not Codex's.
 func (codex) SignInHost() string { return "chatgpt.com" }
 
+// ModelHosts are where Codex calls the model: chatgpt.com with a ChatGPT sign-in, api.openai.com with an API key (the `openai` service).
+func (codex) ModelHosts() []string { return []string{"chatgpt.com", "api.openai.com"} }
+
 // SignInEnv carries Codex's auth.json, which `egzo agent run` writes when there is none (Plan).
 func (codex) SignInEnv(s SignIn) map[string]string {
 	return map[string]string{EnvCodexAuth: CodexAuth(s.Access, s.Refresh, s.ID, s.Refreshed.UTC().Format(time.RFC3339))}

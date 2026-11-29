@@ -434,6 +434,12 @@ func (p *Peer) Spec(ctx context.Context) ([]byte, error) {
 	return spec, p.ask(ctx, Request{Verb: VerbSpec}, nil, &spec)
 }
 
+// Services lists the project's services, the credential each uses and whether its sign-in is live, without any secret value.
+func (p *Peer) Services(ctx context.Context) (Services, error) {
+	var services Services
+	return services, p.ask(ctx, Request{Verb: VerbServices}, nil, &services)
+}
+
 // DialPort connects to a port an agent exposed. As with a net.Dialer, ctx covers the dial and nothing after it: the connection lasts until it
 // is closed or the link goes.
 func (p *Peer) DialPort(ctx context.Context, agent string, port int) (net.Conn, error) {
