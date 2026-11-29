@@ -137,6 +137,7 @@ const (
 	CodeHost           Code = "host"            // the CONNECT target is not a host name or address
 	CodeHostHeader     Code = "host-header"     // a request's Host header is malformed
 	CodeHostMismatch   Code = "host-mismatch"   // a request names another host than its connection
+	CodeMethod         Code = "method"          // TRACE or CONNECT inside a terminated connection
 	CodePlaceholder    Code = "placeholder"     // a placeholder could not be swapped
 	CodePath           Code = "path"            // a path under a service's paths that could mean another one
 	CodeOutsidePaths   Code = "outside-paths"   // why an allowed request went without the credential of its host's service

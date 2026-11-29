@@ -46,8 +46,12 @@ export function explain(d: Pick<Denial, "code" | "host" | "profile" | "protocol"
     case "host-header":
     case "host-mismatch":
       return { title: "request for another host", why: d.text || "A request named another host than its connection.", fix: "Allow that host too: each host is checked on its own." };
+    case "method":
+      return { title: "method refused", why: d.text || "TRACE and CONNECT are refused inside a connection the proxy terminates: an upstream that echoes TRACE would send back the credential the proxy added.", fix: "Use another method; nothing needs TRACE or a CONNECT inside a connection." };
     case "path":
       return { title: "path refused", why: d.text || "A request under the paths a credential is limited to had a path the server could read as another one.", fix: "Send the path as the API expects it: no '.' or '..' segment, no escape of a character that needs none (%2E), nothing escaped twice, nothing outside ASCII." };
+    case "sign-in":
+      return { title: "sign-in refused", why: d.text || "The project's sign-in ended, or an agent tried to replace it while it is live.", fix: "To sign in with another account, end the project's sign-in first, then sign in from an agent.", command: "egzo proxy logout SERVICE" };
     case "placeholder":
       return { title: "placeholder not swapped", why: d.text || "A placeholder could not be swapped in the request.", fix: "Send the request uncompressed and under 1 MiB, so the proxy can swap the placeholder." };
     case "dial":
