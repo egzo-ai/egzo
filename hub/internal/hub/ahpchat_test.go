@@ -3,6 +3,7 @@ package hub
 import (
 	"bufio"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
@@ -219,5 +220,110 @@ func TestASubjectFromALinkIsOneLineOfPlainText(t *testing.T) {
 	}
 	if cleanEvent(links.Event{Type: "status", Subject: "x"}).Subject != "" {
 		t.Error("only a message has a subject")
+	}
+}
+
+func TestARoleChangeEndsTheChatsItTakesAway(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "oc")
+	op := r.operator()
+	alice, bob := r.login("alice"), r.login("bob")
+	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, r.id("web"), bob.ID, rbac.User)
+	for _, a := range []links.Agent{agent("hers-1", rbac.Actor(alice.ID)), agent("bobs-1", rbac.Actor(bob.ID))} {
+		a.AHP = true
+		web.SetAgent(a)
+	}
+	heard := make(chan string, 10)
+	serve := func(conn net.Conn, readOnly bool) {
+		defer conn.Close()
+		lines := bufio.NewScanner(conn)
+		for lines.Scan() {
+			heard <- lines.Text()
+		}
+	}
+	web.ServeAHP("hers-1", serve)
+	web.ServeAHP("bobs-1", serve)
+
+	// open runs a chat until it ends: send writes a line to the agent, ended says it is over
+	open := func(user store.User, agent string) (send chan string, ended chan error) {
+		t.Helper()
+		c, err := r.hub.OpenChat(ctx, user, r.id("web"), agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		send, ended = make(chan string), make(chan error, 1)
+		go func() {
+			ended <- c.Run(ctx, func(conn net.Conn) error {
+				gone := make(chan struct{}) // as in the web's, what reads the agent's lines sees the connection close
+				go func() { io.Copy(io.Discard, conn); close(gone) }()
+				for {
+					select {
+					case line := <-send:
+						if _, err := conn.Write([]byte(line + "\n")); err != nil {
+							return err
+						}
+					case <-gone:
+						return nil
+					}
+				}
+			})
+		}()
+		return send, ended
+	}
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-heard:
+			if got != want {
+				t.Fatalf("the agent heard %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the agent did not hear %q", want)
+		}
+	}
+	endsSoon := func(ended chan error, what string) {
+		t.Helper()
+		select {
+		case err := <-ended:
+			if !errors.Is(err, ErrChatRoleChanged) {
+				t.Errorf("%s ended with %v", what, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s outlived the role", what)
+		}
+	}
+	trySend := func(send chan string, line string) {
+		select {
+		case send <- line:
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	// an admin acts in the chat of somebody else's agent; demoted to user, she would only watch it: the chat she acts in ends, and her own stays
+	theirs, theirsEnded := open(alice, "bobs-1")
+	theirs <- "one"
+	expect("one")
+	own, ownEnded := open(alice, "hers-1")
+	if err := r.hub.SetRole(ctx, op, r.id("web"), alice.ID, rbac.User); err != nil {
+		t.Fatal(err)
+	}
+	endsSoon(theirsEnded, "the chat she acted in")
+	own <- "two"
+	expect("two")
+
+	// removed, she may not even watch it
+	if err := r.hub.SetRole(ctx, op, r.id("web"), alice.ID, rbac.None); err != nil {
+		t.Fatal(err)
+	}
+	trySend(own, "three")
+	endsSoon(ownEnded, "her own agent's chat")
+	select {
+	case got := <-heard:
+		t.Errorf("a line sent after her role was removed reached the agent: %q", got)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), "hers-1"); err == nil {
+		t.Error("she opened it again")
 	}
 }

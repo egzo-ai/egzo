@@ -162,7 +162,8 @@ terminal and why it ended, each role change from what to what, and what an invit
 hub under **Settings, Audit log**, with no role needed: sign-ins, users, quotas, operators, invites and link codes, and what is left of projects that are gone.
 
 An open terminal lasts as long as the right to it: a role change that takes the right away closes it at once, and it ends with the session that
-opened it, 12 hours after signing in at most. The agent's session goes on.
+opened it, 12 hours after signing in at most. The agent's session goes on. An open Rich UI chat does the same: a role change that takes away
+watching it closes it, and one that leaves watching but takes away acting in it closes it too, and the page opens it again read only.
 
 There is no messaging in the web UI: talk to an agent in its terminal.
 
