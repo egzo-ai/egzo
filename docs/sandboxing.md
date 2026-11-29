@@ -152,7 +152,9 @@ egress:
   spawned: Codex an `auth.json`, Claude Code a refresh token that `claude auth login` signs in with before its TUI starts.
 - **Which sign-in** an agent uses is the OAuth service of its profile that covers its client's host: `chatgpt.com` for
   Codex, `api.anthropic.com` for Claude Code. A profile can have both, for the Codex and Claude Code agents that share it:
-  each gets only the stand-ins of its own. A service of your own that replaces a built-in one must cover that host.
+  each gets only the stand-ins of its own. A service of your own that replaces a built-in one must cover that host. An
+  agent whose profile has OAuth services but none for its client's host gets no sign-in, and `egzo project check` warns
+  (unless the profile injects an API key for it).
 - **Stand-ins.** The client's code exchange goes to the provider; the proxy keeps the real access, refresh and id tokens
   and answers the client with stand-ins. A JWT stand-in carries the real claims (clients read them) with a signature that
   is no signature. A stand-in works only through the proxy: on the service's hosts and `paths` the proxy swaps it for the

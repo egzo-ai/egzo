@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 // project is the loaded and resolved project in the current directory.
@@ -73,6 +74,7 @@ func loadProject(opts *options) (*project, error) {
 			}
 		}
 	}
+	warnings = append(warnings, stack.SignInWarnings(resolved)...)
 	return &project{Dir: dir, Resolved: resolved, Warnings: warnings}, nil
 }
 
