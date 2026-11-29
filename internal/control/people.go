@@ -87,6 +87,25 @@ func (s *server) putPeople(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// knownPerson reports whether a hub user is one this project knows, so an agent cannot fill the log with messages to people who
+// will never read them: one the hub listed (people.json), one who started an agent, or the other party of the thread re is part of.
+func (s *server) knownPerson(address, re string) bool {
+	if _, ok := s.readPeople()[address]; ok {
+		return true
+	}
+	if re != "" {
+		if parent, ok := s.events.message(re); ok && (parent.From == address || parent.To == address) {
+			return true
+		}
+	}
+	for _, agent := range s.projectAgents() {
+		if identity, ok := s.readIdentity(agent); ok && identity.Starter == address {
+			return true
+		}
+	}
+	return false
+}
+
 func validPersonName(name string) bool {
 	return len(name) <= maxPersonName && termsafe.Line(name) == name && !strings.ContainsAny(name, "\n\r")
 }

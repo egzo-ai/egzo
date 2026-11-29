@@ -141,10 +141,17 @@ Hooks (Claude Code) or a plugin (OpenCode) provide the activity ([harnesses](har
 
 At most 20 open requests per recipient, threads at most 8 messages deep, and 30 messages a minute per sender, so a
 loop between two agents ends on its own. One sender (an agent, `operator` or a `user:`) holds at most 5 of an agent's 20 open requests,
-so a busy or looping sender cannot keep everyone else from reaching it. A refused message says which limit it hit: the recipient's
+so a busy or looping sender cannot keep everyone else from reaching it. A message to a person goes to one the project knows:
+`operator`, a hub user the hub lists for the project, the person who started one of its agents, or the other party of the thread it
+answers; anyone else is refused (404). A send refused by a limit still counts toward the sender's 30 a minute. A refused message says which limit it hit: the recipient's
 20, or the sender's 5 with that agent; it is accepted again once the agent resolves one. A message is at most 16 KB, and every tool that sends a text says so in its
 description (the limit is one constant, `maxTextSize`): an agent knows it before it meets it. `egzo events` streams everything as JSON
 lines if you want to watch or script it.
+
+**How long messages are kept.** The event log is compacted when it reaches 64 MB. Compaction drops a closed message (a request or
+question once resolved, with its result; an update; a reply to a person) with all its events once it is 7 days old, and the oldest
+closed ones sooner if the log would still be over half its size. Requests and questions still open are always kept. The hub keeps its
+own record of what reached people.
 
 ## Tuning
 

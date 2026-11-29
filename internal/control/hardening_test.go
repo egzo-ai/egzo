@@ -140,6 +140,108 @@ func TestCompactionKeepsAnInterruptThatIsStillPending(t *testing.T) {
 	}
 }
 
+// age makes every event so far look as old as d: what compaction measures a message's age by.
+func age(s *store, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.events {
+		s.events[i].Time = s.events[i].Time.Add(-d)
+	}
+}
+
+func compactNow(t *testing.T, s *store) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.compact(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCompactionDropsClosedMessagesOlderThanTheRetentionAndKeepsWhatIsOpen(t *testing.T) {
+	r := newRig(t)
+	r.project("coder")
+	done := r.request("coder", "done long ago")
+	r.srv.fetch("coder", done)
+	reply, err := r.srv.resolve("coder", done, "did it", "done") // to the operator: nobody fetches it, it is closed once sent
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := r.request("coder", "still open, long ago")
+	age(r.srv.events, messageRetention+time.Hour)
+	recent := r.request("coder", "done today")
+	r.srv.fetch("coder", recent)
+	if _, err := r.srv.resolve("coder", recent, "did it too", "done"); err != nil {
+		t.Fatal(err)
+	}
+	compactNow(t, r.srv.events)
+
+	for _, server := range []*server{r.srv, mustServer(t, r.srv.dir)} {
+		for id, want := range map[string]bool{done: false, reply: false, open: true, recent: true} {
+			if _, ok := server.events.message(id); ok != want {
+				t.Errorf("message %s kept = %v, want %v", id, ok, want)
+			}
+		}
+		for _, event := range server.events.all() {
+			if event.ID == done || event.ID == reply {
+				t.Errorf("an event of a dropped message is still in memory: %+v", event)
+			}
+		}
+		if n := len(server.events.selectMessages(func(Message) bool { return true })); n != 3 {
+			t.Errorf("%d messages in the live view, want the open one and today's request and reply", n)
+		}
+	}
+}
+
+func TestAFloodOfClosedMessagesKeepsTheLogAndMemoryWithinTheirBudget(t *testing.T) {
+	r := newRig(t)
+	r.project("coder", "reviewer")
+	r.srv.events.maxLogBytes = 200 << 10
+	open := r.request("coder", "open all along")
+	text := strings.Repeat("x", 8<<10)
+	for i := 0; i < 200; i++ { // about 3.2 MB of requests and replies between two agents, all of them closed
+		id, err := r.srv.sendFromAgent("reviewer", "agent:coder", "A subject", text, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.srv.fetch("coder", id)
+		reply, err := r.srv.resolve("coder", id, text, "done")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.srv.fetch("reviewer", reply)
+		r.srv.rateMu.Lock()
+		r.srv.sends = nil
+		r.srv.rateMu.Unlock()
+	}
+	info, _ := os.Stat(filepath.Join(r.srv.dir, "events.jsonl"))
+	if info.Size() > r.srv.events.maxLogBytes {
+		t.Errorf("the log is %d bytes, over its budget of %d", info.Size(), r.srv.events.maxLogBytes)
+	}
+	var inMemory int
+	for _, event := range r.srv.events.all() {
+		inMemory += len(event.Text)
+	}
+	if inMemory > int(r.srv.events.maxLogBytes) {
+		t.Errorf("%d bytes of text in memory, over the log's budget", inMemory)
+	}
+	if n := len(r.srv.events.selectMessages(func(Message) bool { return true })); n > 30 {
+		t.Errorf("%d messages in the live view", n)
+	}
+	if _, ok := r.srv.events.message(open); !ok {
+		t.Error("an open request was dropped")
+	}
+}
+
+func mustServer(t *testing.T, dir string) *server {
+	t.Helper()
+	s, err := newServer(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 // --- R-16: state reports record what happened, not what was in it ------------------------------------------------
 
 func TestAStateReportIsReducedToWhatTheSidecarNeeds(t *testing.T) {

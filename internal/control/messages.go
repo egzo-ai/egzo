@@ -448,6 +448,10 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 	if !ok || kind == egzoSender {
 		return Message{}, Event{}, badRequest("%q is not an address: use operator, user:<id> or agent:<name>", req.To)
 	}
+	if kind == "user" && !s.knownPerson(req.To, req.Re) {
+		return Message{}, Event{}, &apiError{http.StatusNotFound, fmt.Sprintf("%s is not a person of this project: send to operator, "+
+			"the person who started you, or someone the hub lists", req.To)}
+	}
 	if kind == "agent" {
 		if !s.knownAgent(name) {
 			return Message{}, Event{}, &apiError{http.StatusNotFound, fmt.Sprintf("no agent %q in this project", name)}
@@ -473,6 +477,12 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 	if err := checkChoices(req.Choices); err != nil {
 		return Message{}, Event{}, err
 	}
+	// A send refused because its recipient is full counts too, or a loop retrying it would never slow down.
+	if req.From != egzoSender { // egzo writes one message per `up` that changed the agent's access
+		if err := s.rateLimit(req.From, time.Now()); err != nil {
+			return Message{}, Event{}, err
+		}
+	}
 	open := s.events.messagesOf(req.To, func(m Message) bool {
 		return m.To == req.To && (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
 	})
@@ -488,11 +498,6 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 		}
 		if mine >= maxOpenPerSender {
 			return Message{}, Event{}, conflict("%s already has %d open requests from you, the most one sender may have with an agent: wait for it to resolve some", req.To, maxOpenPerSender)
-		}
-	}
-	if req.From != egzoSender { // egzo writes one message per `up` that changed the agent's access
-		if err := s.rateLimit(req.From, time.Now()); err != nil {
-			return Message{}, Event{}, err
 		}
 	}
 	return s.write(req, hops)

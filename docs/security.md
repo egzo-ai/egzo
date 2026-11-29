@@ -22,8 +22,10 @@ and [messaging](messaging.md).
   The harness gets a placeholder value.
 - **ssh without the key.** An agent can ssh only to the servers its egress profile names, through the proxy, which holds the key and checks a pinned
   host key; forwarding is refused and every session and command is audited ([ssh to servers](sandboxing.md#ssh-to-servers)).
-- **Hardened containers:** all capabilities dropped, `no-new-privileges`, memory and process limits,
-  sidecars as a non-root uid with a read-only root. Agents run as your uid and gid, not as root. The engine socket is
+- **Hardened containers:** all capabilities dropped, `no-new-privileges`, a process limit, sidecars as a non-root uid with a read-only
+  root. Memory and CPU are limited only when the template sets `resources.memory` and `resources.cpus` ([project file](project-file.md)):
+  without them, one agent can use all of the host's memory. Default limits per template are planned after 1.0
+  ([#260](https://github.com/egzo-ai/egzo/issues/260)). Agents run as your uid and gid, not as root. The engine socket is
   never mounted into an agent. A template with `drop_capabilities: false` keeps the engine's capabilities and runs without
   `no-new-privileges`, so a setuid program in its image (sudo) makes it root in its container: on a rootful engine without
   sysbox, that root is root on the host. It is how an agent runs Docker inside its sandbox on a sysbox engine ([sysbox](sysbox.md#what-an-egzo-agent-gets-and-what-it-does-not)).
@@ -89,8 +91,12 @@ What one agent can do to the others through it:
 
 - **Damage shared history.** Delete or rewrite the branches `egzo/<other agent>`, the refs, or the object store. The
   work an agent committed lives on its branch in the base, so this is also how committed work can be lost.
-- **Plant a git setting that runs code later.** egzo runs git with `core.hooksPath=/dev/null` and
-  `core.fsmonitor=false`, so a hook or a file-system monitor in the base never runs. It cannot disable every setting
+- **Plant a hook that runs in another agent.** Hooks live in the base (`.git/hooks`, or wherever the base's config points
+  `core.hooksPath`), so a hook one agent writes runs in another agent at its next `git commit`, `checkout`, `merge` or `push`, as
+  that agent, with its identity and egress. Nothing stops it: the harness images set no `core.hooksPath`, and egzo's own setting
+  (below) covers only the git egzo runs.
+- **Plant a git setting that runs code later.** egzo runs its own git (the prep containers) with `core.hooksPath=/dev/null` and
+  `core.fsmonitor=false`, so a hook or a file-system monitor in the base never runs there. It cannot disable every setting
   the repository's own `.git/config` or `.git/info/attributes` can carry: a `filter.<name>.smudge` or `.process`
   command plus an attribute line that selects it, `core.sshCommand`, `credential.helper`, `url.<base>.insteadOf`. Git
   uses the base's config when egzo makes the next worktree (`git fetch` and `git worktree add`, which checks files
@@ -116,7 +122,8 @@ that has been steered by a prompt injection and shares a workspace with agents h
 Until it is mitigated, list a git workspace only for agents that you trust with each other's work and access, and
 give agents that need more access (a deployment token) a workspace of their own.
 
-Ways to mitigate it are tracked in [#155](https://github.com/egzo-ai/egzo/issues/155).
+The risk was accepted for 1.0 in [#155](https://github.com/egzo-ai/egzo/issues/155); a clone per agent, which shares nothing, is
+[#166](https://github.com/egzo-ai/egzo/issues/166), after 1.0.
 
 ## How secret injection works
 
@@ -157,7 +164,10 @@ A secret binds to exact host names, never to a wildcard. A service with a wildca
 
 A message cannot forge its origin: the terminal only receives a fixed line with a random id, and the text is fetched
 by a tool that checks the id belongs to the caller. Ids are unguessable and checked, and there are limits against
-loops (20 open requests per recipient and 5 per sender with an agent, 30 messages a minute, 8 levels deep).
+loops (20 open requests per recipient and 5 per sender with an agent, 30 messages a minute, 8 levels deep). An agent can
+message only agents of the project and the people it knows: `operator`, the people the hub lists, who started an agent, and whoever
+it is answering. What is closed leaves the event log after 7 days, or sooner when it fills, so neither the log nor the control
+sidecar's memory grows without bound.
 
 ## Reporting a problem
 
