@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -52,7 +53,8 @@ func (s *Server) richChat(w http.ResponseWriter, r *http.Request, user store.Use
 	conn.SetReadLimit(maxChatMessage)
 	ctx, cancel := context.WithDeadline(r.Context(), expires)
 	defer cancel()
-	// the chat belongs to the session that opened it, like a terminal: signing out, being disabled or unlinking ends it
+	// the chat belongs to the session that opened it, like a terminal: signing out, being disabled or unlinking ends it. A role change ends
+	// it in the hub (RichChat.Run); the page opens it again, read only or not at all, as the new role allows
 	defer s.trackTerminal(store.HashToken(cookie.Value), cancel)()
 
 	opened, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "x-egzo/chatOpened", "params": map[string]bool{"readOnly": chat.ReadOnly}})
@@ -93,7 +95,7 @@ func (s *Server) richChat(w http.ResponseWriter, r *http.Request, user store.Use
 		<-done
 		return scanner.Err()
 	})
-	if err != nil && ctx.Err() == nil {
+	if err != nil && (ctx.Err() == nil || errors.Is(err, hub.ErrChatRoleChanged)) {
 		failed, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "x-egzo/chatError", "params": map[string]string{"message": err.Error()}})
 		_ = conn.Write(context.Background(), websocket.MessageText, failed)
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
@@ -23,6 +24,23 @@ type RichChat struct {
 	hub            *Hub
 	project, agent string
 	ReadOnly       bool
+	user           store.User
+	creator        string // the agent's: what the right to its chat depends on
+
+	mu   sync.Mutex
+	conn net.Conn // while it runs
+	lost bool     // the person's role changed while it ran
+}
+
+// ErrChatRoleChanged ends a chat whose person no longer holds the role it was opened with: a role that may only watch it now, or not even that.
+var ErrChatRoleChanged = errors.New("your role on the project changed: the chat was closed")
+
+// mayKeep says whether a chat opened as this one was is still allowed with role: watching takes Inspect, acting in it Operate.
+func (c *RichChat) mayKeep(role rbac.Role) bool {
+	if !rbac.Can(c.user.Subject(), role, rbac.Inspect, c.creator) {
+		return false
+	}
+	return c.ReadOnly || rbac.Can(c.user.Subject(), role, rbac.Operate, c.creator)
 }
 
 // OpenChat opens the Rich UI chat of an agent for a user. Whoever may see what the project's agents did (Inspect) may watch it; whoever
@@ -50,22 +68,86 @@ func (h *Hub) OpenChat(ctx context.Context, user store.User, project, agent stri
 		detail = "open, read only"
 	}
 	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.chat", Project: project, Agent: agent, Detail: detail, Allowed: true})
-	return &RichChat{hub: h, project: project, agent: agent, ReadOnly: readOnly}, nil
+	return &RichChat{hub: h, project: project, agent: agent, ReadOnly: readOnly, user: user, creator: creator}, nil
 }
 
 // Run connects to the agent's chat through its link and gives the connection to use, which carries lines of JSON both ways, until use
-// returns or ctx ends.
+// returns or ctx ends. The right to the chat is decided when it opens and holds while it runs only as long as the person's role allows it:
+// a role change that takes it away closes the connection, and Run returns ErrChatRoleChanged. A chat that was acted in and may now only be
+// watched is closed too: opened again, it is read only.
 func (c *RichChat) Run(ctx context.Context, use func(conn net.Conn) error) error {
-	return c.hub.call(ctx, c.project, func(ctx context.Context, e links.Engine) error {
+	forget := c.hub.trackChat(c)
+	defer forget()
+	// a role changed while the chat opened found no chat to close: from here on it finds this one
+	if role, err := c.hub.access(ctx, c.user, c.project); err != nil || !c.mayKeep(role) {
+		return ErrChatRoleChanged
+	}
+	err := c.hub.call(ctx, c.project, func(ctx context.Context, e links.Engine) error {
 		conn, err := e.DialAHP(ctx, c.agent, c.ReadOnly)
 		if err != nil {
 			return err
 		}
 		defer conn.Close()
+		c.mu.Lock()
+		if c.lost {
+			c.mu.Unlock()
+			return ErrChatRoleChanged
+		}
+		c.conn = conn
+		c.mu.Unlock()
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
 		defer stop()
 		return use(conn)
 	})
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.conn = nil
+	if c.lost {
+		return ErrChatRoleChanged
+	}
+	return err
+}
+
+// end closes the chat because the person's role changed. The connection is closed before end returns: nothing written after reaches the agent.
+func (c *RichChat) end() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lost = true
+	if c.conn != nil {
+		c.conn.Close()
+	}
+}
+
+// trackChat registers a running chat, for a role change to find; the returned func forgets it.
+func (h *Hub) trackChat(c *RichChat) func() {
+	h.chatMu.Lock()
+	defer h.chatMu.Unlock()
+	if h.chats == nil {
+		h.chats = map[*RichChat]struct{}{}
+	}
+	h.chats[c] = struct{}{}
+	return func() {
+		h.chatMu.Lock()
+		defer h.chatMu.Unlock()
+		delete(h.chats, c)
+	}
+}
+
+// endLostChats closes the chats a person may no longer have as they opened them, now that they have role on a project.
+func (h *Hub) endLostChats(ctx context.Context, project, userID string, role rbac.Role) {
+	h.chatMu.Lock()
+	var lost []*RichChat
+	for c := range h.chats {
+		if c.project == project && c.user.ID == userID && !c.mayKeep(role) {
+			lost = append(lost, c)
+		}
+	}
+	h.chatMu.Unlock()
+	for _, c := range lost {
+		c.end()
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(userID), Action: "agent.chat", Project: project, Agent: c.agent,
+			Detail: "closed: the role changed", Allowed: true})
+	}
 }
 
 // agentOf reads who started an agent, and whether it was spawned in AHP mode.

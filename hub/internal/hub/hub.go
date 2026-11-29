@@ -52,6 +52,9 @@ type Hub struct {
 	previewMu  sync.Mutex
 	previewing map[*openPreview]struct{} // what preview servers are answering now
 
+	chatMu sync.Mutex
+	chats  map[*RichChat]struct{} // the Rich UI chats running now
+
 	people peopleState // what each project was told of who started its agents (people.go)
 }
 
