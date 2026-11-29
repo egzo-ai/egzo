@@ -37,7 +37,8 @@ type Engine struct {
 	failNext   error         // the next spawn, start, stop or removal fails with it: FailNext
 	projectN   int
 	feedEvery  time.Duration
-	feedSilent bool // it follows nothing: a control sidecar that logs no status
+	feedSilent bool                          // it follows nothing: a control sidecar that logs no status
+	signIns    map[string]links.SignInStatus // the proxy's sign-ins, by service: Services says them
 	audit      []links.AuditEvent
 	auditSince []time.Time // the since of every connection that was served
 	exposed    map[string][]links.Exposure
@@ -980,9 +981,46 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 			b.WriteString("      ports:\n        web: { port: 5173, protocol: http }\n")
 		}
 	}
-	b.WriteString("  egress:\n    default:\n      allow: [platform.claude.com, github.com, registry.npmjs.org]\n      services: { anthropic: {}, github: {} }\n" +
+	b.WriteString("  egress:\n    default:\n      allow: [platform.claude.com, github.com, registry.npmjs.org]\n      services: { claude: {}, github: {} }\n" +
 		"    locked:\n      allow: [platform.claude.com]\n      services: { anthropic: {} }\n")
 	return []byte(b.String()), nil
+}
+
+// Services lists the services of the profiles Spec gives the templates: `default` signs in to `claude` and has a GitHub token, `locked`
+// has an Anthropic key. The sign-in is as SetSignIn last said, live until then.
+func (e *Engine) Services(ctx context.Context) (links.Services, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.dropped(); err != nil {
+		return links.Services{}, err
+	}
+	signIn, ok := e.signIns["claude"]
+	if !ok {
+		signIn = links.SignInStatus{State: "live", Expires: time.Now().Add(6 * time.Hour).UTC()}
+	}
+	out := links.Services{Templates: map[string]links.TemplateServices{}, Services: []links.ServiceInfo{
+		{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Kind: hublink.CredentialHeader, Secret: "main/anthropic/api-key", Header: "x-api-key", Profiles: []string{"locked"}},
+		{Name: "claude", Hosts: []string{"api.anthropic.com", "mcp-proxy.anthropic.com"}, Kind: hublink.CredentialOAuth, Profiles: []string{"default"}, SignIn: &signIn},
+		{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Kind: hublink.CredentialHeader, Secret: "main/github/token", Header: "Authorization", Profiles: []string{"default"}},
+	}}
+	for i, t := range e.project.Templates {
+		if i%2 == 1 {
+			out.Templates[t] = links.TemplateServices{Profile: "locked", Services: []string{"anthropic"}, Model: []string{"anthropic"}}
+		} else {
+			out.Templates[t] = links.TemplateServices{Profile: "default", Services: []string{"claude", "github"}, Model: []string{"claude"}}
+		}
+	}
+	return out, nil
+}
+
+// SetSignIn sets the state of a sign-in, as the proxy would say it.
+func (e *Engine) SetSignIn(service string, status links.SignInStatus) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.signIns == nil {
+		e.signIns = map[string]links.SignInStatus{}
+	}
+	e.signIns[service] = status
 }
 
 // SetFeedSilent makes the status feed say nothing, as a control sidecar that logs no status does.

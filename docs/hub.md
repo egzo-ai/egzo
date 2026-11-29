@@ -276,7 +276,7 @@ project: it is the record of who asked what.
 
 ## Network
 
-When an agent cannot reach something, the **Network** tab of its page (and of the project page, for every agent, also in the
+When an agent cannot reach something, the **Network** tab of its page (and the **Traffic** tab of the project's **Network** page, for every agent, also in the
 sidebar) says what the proxy refused, why, and how to fix it. An agent that was refused a host in the last hour shows **N denied** in the agents list.
 The project counts them too, over the agents you may see the network of: on its **Network** entry in the sidebar, and on its tile and
 row in the project list, which open its Network page. These marks count the hosts of the last hour that were not reached since; the
@@ -302,6 +302,36 @@ tie to an agent (wrong credentials). An agent whose name comes back is another i
 The denials are kept in the hub's database for 30 days after they were last seen, at most 500 per project. The connections are
 the hub's latest 1000 events of the project, in memory; further back, `egzo proxy log` reads the proxy's own log, as far as the
 engine keeps it. The schema of the audit trail is in [sandboxing agents](sandboxing.md#see-what-happened).
+
+## Services
+
+The **Services** tab of the project's **Network** page lists the services of the project's egress profiles: what its agents reach with a
+credential the proxy holds ([sandboxing agents](sandboxing.md)). The hub never sees a credential: the project tells it each service's
+name and kind, the vault secret's name, and the state of each sign-in; the hub adds how the requests each credential went with were
+answered. Per service:
+
+- its hosts, and the paths its credential is limited to;
+- its credential: an **OAuth sign-in**, a **vault secret** set as a header (with the header's name) or swapped for a placeholder (with the
+  variable), or none (an allow entry), with the secret's reference such as `main/github/token`, and the egress profiles that have it;
+- its state:
+  - a sign-in is **signed in** (the proxy renews it, and says until when the token is good), **not signed in** (new agents will ask to sign
+    in, and the first one to do so signs in for every agent of the project), or **sign-in ended**, with why;
+  - any credential is **rejected recently** when the latest 401 or 403 a request with it got back is newer than its latest success:
+    "rejected", not "bad", since a 403 can be a permission the credential lacks. Otherwise a secret **works** (an answer under 400 since),
+    is **used** (answers that were neither), or is **unused** (no request carried it since the hub keeps count);
+- the last answer, and the templates whose profile has it.
+
+`egzo project up` refuses a secret that is missing or empty, so a service never runs with an empty one.
+
+The **Agents** page shows the same on each template, in its Details: the services of its profile by name, each with its state's dot, and
+the one its harness uses for the model marked **model**: the sign-in Claude Code or Codex signs in to, or the service that holds its key
+(the project decides which, with the rule spawn uses). When that sign-in is not live, the template's header says **new agents will ask to
+sign in** next to Spawn.
+
+How each credential went is kept in the hub's database, from the proxy's audit trail as the link pushes it (see [Network](#network)): a
+request the proxy set a service's credential on (`injected`), or swapped its placeholder in (`substituted`), with the status it got. The
+sign-ins' states are read from the project's proxy each time the page asks (every 15 seconds while it shows). Who sees the project's
+network sees its services.
 
 ## Files
 

@@ -1,7 +1,7 @@
 import type {
   ChatAccount,
   ChatLinkPreview,
-  AgentAnswer, AuditEntry, ChatMessage, FileView, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
+  AgentAnswer, AuditEntry, ChatMessage, FileView, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
 
 /** An error answer of the hub: {code, message} with a status. */
@@ -112,6 +112,7 @@ export const api = {
   unlinkProject: (id: string) => request<{ ok: true }>("POST", `${project(id)}/unlink`),
   audit: (id: string) => request<{ entries: AuditEntry[] }>("GET", `${project(id)}/audit`).then((r) => r.entries),
   hubAudit: (before?: number) => request<{ entries: HubAuditEntry[] }>("GET", `/audit${before ? `?before=${before}` : ""}`).then((r) => r.entries),
+  services: (id: string) => request<Services>("GET", `${project(id)}/services`),
   network: (id: string, agentName = "") =>
     request<Network>("GET", `${project(id)}/network${agentName ? "?agent=" + enc(agentName) : ""}`),
 

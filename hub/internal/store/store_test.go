@@ -958,3 +958,28 @@ func TestAnEventAndWhatItSaysAreRecordedInOneStepAndTheOutboxNumbersNeverComeBac
 		t.Errorf("a number came back: %d after %d", fourth, third)
 	}
 }
+
+func TestServiceUsesKeepTheLatestOfEachTime(t *testing.T) {
+	s := open(t)
+	web := registered(t, s, "web")
+	at := time.Now().Truncate(time.Millisecond).UTC()
+	if err := s.RecordServiceUses(ctx, []ServiceUse{{Project: web, Service: "github", LastUsed: at, LastRejected: at, RejectedStatus: 401}}); err != nil {
+		t.Fatal(err)
+	}
+	// later: a success, and an older rejection that changes nothing
+	if err := s.RecordServiceUses(ctx, []ServiceUse{{Project: web, Service: "github", LastUsed: at.Add(time.Second), LastOK: at.Add(time.Second),
+		LastRejected: at.Add(-time.Second), RejectedStatus: 403}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ServiceUses(ctx, web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := got["github"]
+	if len(got) != 1 || !g.LastUsed.Equal(at.Add(time.Second)) || !g.LastOK.Equal(at.Add(time.Second)) || !g.LastRejected.Equal(at) || g.RejectedStatus != 401 {
+		t.Fatalf("uses = %+v", got)
+	}
+	if none, _ := s.ServiceUses(ctx, "other"); len(none) != 0 {
+		t.Errorf("another project's: %+v", none)
+	}
+}

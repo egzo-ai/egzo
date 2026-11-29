@@ -36,6 +36,9 @@ type Engine interface {
 	Logs(ctx context.Context, container string, tail int) (string, error)
 	// Spec returns the project's published templates as indented JSON, without any secret value.
 	Spec(ctx context.Context) ([]byte, error)
+	// Services lists the project's services, the credential each uses and the state of each sign-in, and by template the services of its
+	// profile and its model credential: names and states, never a secret's value.
+	Services(ctx context.Context) (Services, error)
 	// Workspaces lists the project's workspace volumes: directories, and git workspaces with the worktrees of their instances.
 	Workspaces(ctx context.Context) ([]Workspace, error)
 	// DialFiles connects to the read-only file server of a directory workspace, or of the worktree of instance in a git workspace. It
@@ -71,29 +74,33 @@ type Conn interface {
 
 // What a link says: the same types, in core.
 type (
-	ErrNoProject  = hublink.ErrNoProject
-	Project       = hublink.Project
-	ProjectUpdate = hublink.ProjectUpdate
-	Published     = hublink.Published
-	AHPMode       = hublink.AHPMode
-	Service       = hublink.Service
-	Agent         = hublink.Agent
-	AuditEvent    = hublink.AuditEvent
-	StatusLine    = hublink.StatusLine
-	AgentStatus   = hublink.AgentStatus
-	Exposure      = hublink.Exposure
-	Event         = hublink.Event
-	Workspace     = hublink.Workspace
-	Worktree      = hublink.Worktree
-	Size          = hublink.Size
-	Terminal      = hublink.Terminal
-	Hello         = hublink.Hello
-	Verdict       = hublink.Verdict
-	Handlers      = hublink.Handlers
-	Sent          = hublink.Sent
-	Resolved      = hublink.Resolved
-	SpawnRequest  = hublink.SpawnRequest
-	Person        = hublink.Person
+	ErrNoProject     = hublink.ErrNoProject
+	Project          = hublink.Project
+	ProjectUpdate    = hublink.ProjectUpdate
+	Published        = hublink.Published
+	AHPMode          = hublink.AHPMode
+	Service          = hublink.Service
+	Agent            = hublink.Agent
+	AuditEvent       = hublink.AuditEvent
+	StatusLine       = hublink.StatusLine
+	AgentStatus      = hublink.AgentStatus
+	Exposure         = hublink.Exposure
+	Event            = hublink.Event
+	Workspace        = hublink.Workspace
+	Worktree         = hublink.Worktree
+	Size             = hublink.Size
+	Terminal         = hublink.Terminal
+	Hello            = hublink.Hello
+	Verdict          = hublink.Verdict
+	Handlers         = hublink.Handlers
+	Sent             = hublink.Sent
+	Resolved         = hublink.Resolved
+	SpawnRequest     = hublink.SpawnRequest
+	Person           = hublink.Person
+	Services         = hublink.Services
+	ServiceInfo      = hublink.ServiceInfo
+	SignInStatus     = hublink.SignInStatus
+	TemplateServices = hublink.TemplateServices
 )
 
 // AuditBacklog is how many lines of a proxy's log a link reads first when the hub has no time to start from.

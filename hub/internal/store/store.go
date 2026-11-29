@@ -161,6 +161,17 @@ CREATE TABLE IF NOT EXISTS audit_cursors (
 	project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
 	at INTEGER NOT NULL                  -- Unix nanoseconds
 );
+-- How each service's credential went, from the requests the proxy set it on (docs/hub.md, "Services"). Its own table, so that a database
+-- of this schema version made before it gets it when the hub opens it. Times are Unix milliseconds, 0 for never.
+CREATE TABLE IF NOT EXISTS service_uses (
+	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	service TEXT NOT NULL,
+	last_used INTEGER NOT NULL,          -- any answer to a request the credential went with
+	last_ok INTEGER NOT NULL,            -- an answer under 400
+	last_rejected INTEGER NOT NULL,      -- a 401 or a 403
+	rejected_status INTEGER NOT NULL,    -- which of the two, the last time
+	PRIMARY KEY (project, service)
+);
 -- How far the hub read each project's events: the sequence number of the last event it handled. Its own table, so that a database of
 -- this schema version made before it gets it when the hub opens it.
 CREATE TABLE IF NOT EXISTS event_cursors (

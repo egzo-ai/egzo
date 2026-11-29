@@ -30,7 +30,7 @@ hub: https://my-egzo.example.org
   proxy). The link holds one outbound HTTPS connection to the hub on port 443, which NAT and company proxies pass. Nothing on the
   project's host listens on anything.
 - **The hub asks, the link does.** Down the connection the hub sends egzo's verbs: list, spawn, start, stop, remove, attach, open a
-  preview stream, send a message for one of its users and answer one. The link runs them on its own engine with the core packages (`stack.Spawn`,
+  preview stream, send a message for one of its users and answer one, list its services. The link runs them on its own engine with the core packages (`stack.Spawn`,
   `RemoveInstances`, `Observe`, `ExecStream`). Up the connection the link pushes the project as it changes, the agents' status
   feed, the proxy's audit trail and the control sidecar's events (see [Messages](#messages)).
 - **The link exposes egzo's verbs and nothing else.** The hub cannot run a container, mount a path or exec a command of its
@@ -167,6 +167,18 @@ The hub relays what its users say to agents, and what agents say to them, for th
   about (`Re`), and its `Subject`, text and choices, **whoever sent it**: what agents say to each other and to the operator goes to the
   hub too, which keeps every message of the project as its record of who asked what ([the hub](../hub.md#the-record-of-messages)).
   The `events` verb, which the web UI's timelines ask, carries no message text at all.
+
+## Services
+
+**`services`** answers what the project's agents reach services with ([the hub](../hub.md#services)), read from the spec snapshot `up`
+stored and from the proxy: `Services`, each service of the egress profiles with its `Hosts`, `Paths`, `Kind` (`oauth`, `header`,
+`placeholder` or `none`), `Secret` (the vault secret's reference, never its value), `Header` or `Placeholder`, the `Profiles` that have it,
+and an OAuth service's `SignIn` as the proxy keeps it (`state` none, live or ended, `ended`, `expires`). A name two profiles define
+differently is there once per definition. `Templates` says by template its `Profile`, the `Services` of that profile and `Model`, the
+service its harness uses for the model: the sign-in its client keeps (`stack.SignInServices`, the one spawn gives), or else the services
+that cover a host its harness calls its model on with a credential (`stack.ModelServices`). `SignInError` says why the proxy could not
+tell the sign-ins' states. Names and states only: nothing of a token or a secret's value crosses the link. The change is additive and the
+version stays; an older link answers `no verb "services"`.
 
 ## AHP mode
 

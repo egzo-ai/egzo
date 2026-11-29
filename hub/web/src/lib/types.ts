@@ -210,6 +210,38 @@ export interface Template {
   ports: { name: string; port: number; protocol: string }[];
 }
 
+/** One service of the project's egress profiles: the credential it uses by name, never its value, and whether it works (docs/hub.md, "Services"). */
+export interface CredentialService {
+  name: string;
+  hosts: string[];
+  paths: string[];
+  kind: "oauth" | "header" | "placeholder" | "none";
+  secret?: string;
+  header?: string;
+  placeholder?: string;
+  profiles: string[];
+  templates: string[];
+  signIn?: { state: string; ended?: string; expires?: string };
+  use?: { lastUsed?: string; lastOk?: string; lastRejected?: string; rejectedStatus?: number };
+  state: "ok" | "used" | "rejected" | "unused" | "live" | "signed-out" | "ended" | "unknown" | "none";
+  text: string;
+}
+
+/** What a template reaches services with: its profile's services, its model credential, and a sign-in of it that is not live. */
+export interface TemplateServices {
+  name: string;
+  profile: string;
+  services: string[];
+  model: string[];
+  signIn?: "signed-out" | "ended";
+}
+
+export interface Services {
+  services: CredentialService[];
+  templates: TemplateServices[];
+  signInError?: string;
+}
+
 export interface AgentAnswer {
   project: Project;
   agent: Agent;
