@@ -81,6 +81,7 @@ type auditFollower struct {
 	openCount int                              // groups in open, give or take the fixed ones: recounted when it passes maxOpen
 	pending   map[groupKey]*store.Denial
 	fixes     []fix
+	uses      map[string]*store.ServiceUse // how each service's credential went since the last flush, by service
 	dirty     bool // the cursor moved since it was written
 	// ignored counts the lines that parse as events but are not events the proxy writes (proxy.Event.Check), and lastIgnored
 	// says why the last one was not
@@ -102,7 +103,8 @@ func (m *feedManager) startAudit(c *connection) {
 	f := m.audits[key]
 	fresh := f == nil
 	if fresh {
-		f = &auditFollower{open: map[hostKey]map[string]openGroup{}, pending: map[groupKey]*store.Denial{}, atCursor: map[string]bool{}}
+		f = &auditFollower{open: map[hostKey]map[string]openGroup{}, pending: map[groupKey]*store.Denial{}, atCursor: map[string]bool{},
+			uses: map[string]*store.ServiceUse{}}
 		m.audits[key] = f
 	}
 	f.connected = true
@@ -191,6 +193,7 @@ func (m *feedManager) handleAudit(key string, e links.AuditEvent) {
 	if len(f.events) > recentEvents {
 		f.events = append([]links.AuditEvent(nil), f.events[len(f.events)-recentEvents:]...)
 	}
+	f.used(key, e)
 
 	if denial {
 		code, text := "", ""
@@ -270,10 +273,10 @@ func (m *feedManager) flushAudit(ctx context.Context, key string, f *auditFollow
 	f.flushMu.Lock()
 	defer f.flushMu.Unlock()
 	m.mu.Lock()
-	pending, fixes, cursor, dirty := f.pending, f.fixes, f.cursor, f.dirty
-	f.pending, f.fixes, f.dirty = map[groupKey]*store.Denial{}, nil, false
+	pending, fixes, cursor, dirty, uses := f.pending, f.fixes, f.cursor, f.dirty, f.uses
+	f.pending, f.fixes, f.dirty, f.uses = map[groupKey]*store.Denial{}, nil, false, map[string]*store.ServiceUse{}
 	m.mu.Unlock()
-	if len(pending) == 0 && len(fixes) == 0 && !dirty {
+	if len(pending) == 0 && len(fixes) == 0 && !dirty && len(uses) == 0 {
 		return
 	}
 	s := m.hub.store
@@ -282,6 +285,13 @@ func (m *feedManager) flushAudit(ctx context.Context, key string, f *auditFollow
 		seen = append(seen, *d)
 	}
 	err := s.RecordDenials(ctx, seen)
+	if err == nil {
+		used := make([]store.ServiceUse, 0, len(uses))
+		for _, u := range uses {
+			used = append(used, *u)
+		}
+		err = s.RecordServiceUses(ctx, used)
+	}
 	for _, x := range fixes {
 		if err == nil {
 			err = s.FixDenials(ctx, key, x.key.instance, x.key.protocol, x.key.host, x.events, x.at)

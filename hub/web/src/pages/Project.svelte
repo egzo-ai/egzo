@@ -10,13 +10,15 @@
   import { templateGroups } from "../lib/templategroups";
   import { href, nav, navigate, type ProjectTab } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
-  import type { Agent, AuditEntry, Invite, Members, Project, Task, Template } from "../lib/types";
+  import type { Agent, AuditEntry, Invite, Members, Project, Services, Task, Template } from "../lib/types";
   import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
   import AuditTable from "../components/AuditTable.svelte";
   import Icon from "../components/Icon.svelte";
   import MembersTable from "../components/MembersTable.svelte";
   import Modal from "../components/Modal.svelte";
   import NetworkView from "../components/NetworkView.svelte";
+  import ServicesView from "../components/ServicesView.svelte";
+  import { stateDot } from "../lib/services";
   import Pill from "../components/Pill.svelte";
   import SpecView from "../components/SpecView.svelte";
   import ErrorPage from "./ErrorPage.svelte";
@@ -37,6 +39,7 @@
   let spawnError = $state("");
   let templates = $state<Template[] | null>(null);
   let templatesError = $state("");
+  let services = $state<Services | null>(null);
   let submitting = $state(false);
 
   async function loadProject() {
@@ -60,6 +63,14 @@
     api.templates(id).then((t) => { templates = t; templatesError = ""; }).catch((e) => (templatesError = errorText(e)));
   });
   const readsAudit = $derived(tab === "audit" && !!project?.canAudit);
+  // the services of each template's profile, with their state, and its model credential (docs/hub.md, "Services"): a sign-in changes on
+  // its own, so it is read again while the page shows
+  $effect(() => {
+    if (templateKey === null || tab !== "agents") return;
+    return poll(async () => { services = await api.services(id).catch(() => null); }, 15000);
+  });
+  const serviceNamed = (name: string) => services?.services.find((s) => s.name === name);
+  const servicesOf = (template: string) => services?.templates.find((t) => t.name === template);
   async function loadAudit() {
     audit = await api.audit(id);
   }
@@ -225,7 +236,7 @@
   <div class="page">
     <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a> <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span></nav>
     <div class="phead">
-      <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab))?.[1] ?? project.name}</h1>
+      <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
       {#if project.canSpawn && tab === "agents"}<button class="btn" data-variant="primary" onclick={() => openSpawn()} disabled={!project.up}>Spawn agent</button>{/if}
@@ -275,13 +286,26 @@
                   {/if}
                 </div>
                 {#if d}<button class="btn" data-variant="quiet" data-size="sm" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} what {g.name} gives an agent" onclick={() => toggle(g.name)}><Icon name={open ? "chev-d" : "chev-r"} size="sm" />Details</button>{/if}
+                {#if g.published && servicesOf(g.name)?.signIn}
+                  {@const ts = servicesOf(g.name)!}
+                  <a class="pill" data-s={ts.signIn === "ended" ? "error" : "warn"} data-testid="signin-warning" href={href.project(id, "services")}
+                    title="{ts.model.join(', ')}: {ts.signIn === 'ended' ? 'the sign-in ended' : 'nobody signed in'}. The first agent to sign in signs in for every agent of the project.">new agents will ask to sign in</a>
+                {/if}
                 {#if project.canSpawn && g.published}<button class="btn" data-size="sm" aria-label="Spawn an agent from {g.name}" onclick={() => openSpawn(g.name)} disabled={!project.up}><Icon name="plus" size="sm" />Spawn agent</button>{/if}
               </header>
               {#if d && open}
+                {@const ts = servicesOf(g.name)}
                 <dl class="tg-facts" data-testid="template-facts">
                   <div><dt>image</dt><dd>{#if d.image}<span class="chip">{d.image}</span>{:else if d.built}<span class="chip" title="the image is built by egzo project up">built image</span>{:else}<span class="muted">none</span>{/if}</dd></div>
                   <div><dt>workspaces</dt><dd>{#each d.workspaces as w}<span class="chip" title={w.mount}>{w.name}{#if w.mode === "ro"} <small>read-only</small>{/if}</span>{:else}<span class="muted">none</span>{/each}</dd></div>
-                  <div><dt>network</dt><dd><span class="chip" title="egress profile">{d.egress.profile}</span> <span class="muted">{d.egress.allow.length} host{d.egress.allow.length === 1 ? "" : "s"}{#if d.egress.services.length}, {d.egress.services.length} service{d.egress.services.length === 1 ? "" : "s"}{/if}{#if d.egress.ssh.length}, {d.egress.ssh.length} ssh{/if}</span></dd></div>
+                  <div><dt>network</dt><dd><span class="chip" title="egress profile">{d.egress.profile}</span> <span class="muted">{d.egress.allow.length} host{d.egress.allow.length === 1 ? "" : "s"}{#if d.egress.services.length && !ts}, {d.egress.services.length} service{d.egress.services.length === 1 ? "" : "s"}{/if}{#if d.egress.ssh.length}, {d.egress.ssh.length} ssh{/if}</span></dd></div>
+                  {#if ts?.services.length}
+                    <div data-testid="template-services"><dt>services</dt><dd>{#each ts.services as name}
+                      {@const svc = serviceNamed(name)}
+                      {@const model = ts.model.includes(name)}
+                      <a class="chip" href={href.project(id, "services")} data-service={name} data-model={model ? "" : undefined} title="{svc?.text ?? ''}{model ? ' · the credential its harness uses for the model' : ''}"><span class="dot" data-s={svc ? stateDot(svc.state) : "stopped"} aria-hidden="true"></span>{name}{#if model} <small>model</small>{/if}</a>
+                    {/each}</dd></div>
+                  {/if}
                   <div><dt>ports</dt><dd>{#each d.ports as p}<span class="chip">{p.name} <small>{p.port}/{p.protocol}</small></span>{:else}<span class="muted">none</span>{/each}</dd></div>
                 </dl>
               {/if}
@@ -308,8 +332,12 @@
       {/if}
     {:else if tab === "files"}
       <FilesView project={id} />
-    {:else if tab === "network"}
-      <NetworkView project={id} />
+    {:else if tab === "network" || tab === "services"}
+      <div class="tabs" role="tablist" aria-label="Network sections">
+        <a class="tab" role="tab" href={href.project(id, "network")} aria-selected={tab === "network"}>Traffic</a>
+        <a class="tab" role="tab" href={href.project(id, "services")} aria-selected={tab === "services"}>Services</a>
+      </div>
+      {#if tab === "services"}<ServicesView project={id} />{:else}<NetworkView project={id} />{/if}
     {:else if tab === "advanced" || tab === "spec" || tab === "audit"}
       <!-- what is rarely needed: the project's health, the spec it runs under, and who did what on it -->
       {#if project.role !== "overseer" || project.canAudit}

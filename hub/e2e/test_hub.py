@@ -919,6 +919,41 @@ def test_the_network_tab_shows_which_requests_carried_a_credential_and_why_the_o
     expect(steps.nth(3)).to_contain_text("[outside-paths] " + outside)
 
 
+def test_the_services_tab_says_each_credential_by_name_and_whether_it_works_and_the_templates_say_it_too(single_hub, page):
+    single_hub.world("audit", project="web", agent="coder-1", host="api.github.com", decision="allow", mode="inject", service="github",
+                     requests=[{"path": "/user", "injected": "github", "status": 401}])
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web") + "/network")
+    page.get_by_role("tab", name="Services").click()
+    expect(page).to_have_url(re.compile(r"/services$"))
+    expect(page.get_by_role("link", name="Network")).to_have_attribute("aria-current", "page")
+
+    services = page.get_by_test_id("services")
+    github = services.locator('tr[data-service="github"]')
+    expect(github.get_by_test_id("credential")).to_contain_text("vault secret main/github/token in the Authorization header")
+    expect(github.get_by_test_id("state")).to_have_text("rejected recently")
+    expect(github.get_by_test_id("state-text")).to_contain_text("answered 401")
+    expect(github).to_contain_text("coder")
+    claude = services.locator('tr[data-service="claude"]')
+    expect(claude.get_by_test_id("state")).to_have_text("signed in")
+    expect(services.locator('tr[data-service="anthropic"]').get_by_test_id("state")).to_have_text("unused")
+
+    # the templates: each service of the profile with its state, the model's marked, and a warning when its sign-in ended
+    single_hub.world("sign-in", project="web", service="claude", state="ended", text="the provider refused the refresh")
+    try:
+        page.goto(single_hub.url + single_hub.p("web"))
+        coder = page.locator('[data-testid="template"][data-template="coder"]')
+        expect(coder.get_by_test_id("signin-warning")).to_have_text("new agents will ask to sign in")
+        coder.get_by_role("button", name="Show what coder gives an agent").click()
+        chips = coder.get_by_test_id("template-services")
+        expect(chips.locator('[data-service="claude"]')).to_have_attribute("data-model", "")
+        expect(chips.locator('[data-service="github"] .dot')).to_have_attribute("data-s", "error")
+        expect(coder.get_by_test_id("signin-warning")).to_have_text("new agents will ask to sign in")
+        expect(page.locator('[data-testid="template"][data-template="reviewer"]').get_by_test_id("signin-warning")).to_have_count(0)
+    finally:
+        single_hub.world("sign-in", project="web", service="claude", state="live")
+
+
 def test_a_stranger_at_the_provider_is_refused_without_an_invite(hub, page):
     page.goto(hub.url + "/login")
     page.get_by_role("link", name="Sign in with Test login").click()

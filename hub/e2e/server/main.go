@@ -228,6 +228,7 @@ type command struct {
 type auditRequest struct {
 	Path     string `json:"path"`
 	Injected string `json:"injected"`
+	Status   int    `json:"status"` // 200 when not given
 	Code     string `json:"code"`
 	Text     string `json:"text"`
 }
@@ -368,13 +369,18 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			for i, q := range c.Requests {
 				request := event
 				request.Time, request.Kind, request.Decision, request.Mode, request.Service = event.Time.Add(time.Duration(i+1)*time.Millisecond), proxy.KindRequest, proxy.OutcomeAllow, "", ""
-				request.Method, request.Path, request.Status, request.Injected, request.Reason = "GET", q.Path, 200, q.Injected, nil
+				request.Method, request.Path, request.Status, request.Injected, request.Reason = "GET", q.Path, q.Status, q.Injected, nil
+				if q.Status == 0 {
+					request.Status = 200
+				}
 				if q.Code != "" {
 					request.Reason = &proxy.Reason{Code: proxy.Code(q.Code), Text: q.Text}
 				}
 				events = append(events, request)
 			}
 			e.AddAudit(events...)
+		case "sign-in": // the proxy's sign-in to a service is now in state (none, live, ended), ended for the reason text
+			e.SetSignIn(c.Service, links.SignInStatus{State: c.State, Ended: c.Text})
 		case "add-project":
 			// state "silent": its control sidecar logs no status, as an old one does
 			if _, err := w.add(orDefault(c.Machine, "local"), c.Project, func(f *fake.Engine) { f.SetFeedSilent(c.State == "silent") }, "coder"); err != nil {
