@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -183,12 +184,19 @@ func (s *store) add(event Event) {
 // open limits.
 func (s *store) compact() error {
 	lastOf := map[string]int{} // agent and type -> index of the newest such event
+	// an agent may expose and close a port in a loop: only the newest change of each port says anything (its name is the first word)
+	portOf := func(event Event) string {
+		name, _, _ := strings.Cut(event.Text, " ")
+		return event.Agent + "\x00port\x00" + name
+	}
 	for i, event := range s.events {
 		switch event.Type {
 		case "status", "activity":
 			lastOf[event.Agent+"\x00"+event.Type] = i
 		case "interrupt", "interrupted":
 			lastOf[event.Agent+"\x00interrupt"] = i
+		case "exposed", "unexposed":
+			lastOf[portOf(event)] = i
 		}
 	}
 	superseded := func(i int, event Event) bool {
@@ -199,6 +207,8 @@ func (s *store) compact() error {
 			return lastOf[event.Agent+"\x00"+event.Type] != i
 		case "interrupt", "interrupted":
 			return lastOf[event.Agent+"\x00interrupt"] != i
+		case "exposed", "unexposed":
+			return lastOf[portOf(event)] != i
 		}
 		return false
 	}

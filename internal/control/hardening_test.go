@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -715,5 +716,27 @@ func TestTheLineEgzoTypedIsRecordedButWhatAPersonTypedIsNot(t *testing.T) {
 	}
 	if got := summarizeState([]byte(`{"prompt":"egzo message with my password hunter2"}`)); got != nil {
 		t.Errorf("a person's text that merely starts alike was recorded: %s", got)
+	}
+}
+
+func TestCompactionKeepsOnlyTheNewestChangeOfEachExposedPort(t *testing.T) {
+	s := newRig(t).srv.events
+	for i := 0; i < 500; i++ {
+		appendMany(t, s, 1, Event{Type: "exposed", Agent: "coder", Text: "shop hub"})
+		appendMany(t, s, 1, Event{Type: "unexposed", Agent: "coder", Text: "shop"})
+	}
+	appendMany(t, s, 1, Event{Type: "exposed", Agent: "coder", Text: "shop local"})
+	appendMany(t, s, 1, Event{Type: "exposed", Agent: "coder", Text: "api hub"})
+	appendMany(t, s, 1, Event{Type: "unexposed", Agent: "other", Text: "shop"})
+	compactNow(t, s)
+	var kept []string
+	for _, event := range s.events {
+		if event.Type == "exposed" || event.Type == "unexposed" {
+			kept = append(kept, event.Agent+" "+event.Type+" "+event.Text)
+		}
+	}
+	want := []string{"coder exposed shop local", "coder exposed api hub", "other unexposed shop"}
+	if !slices.Equal(kept, want) {
+		t.Errorf("%d exposure changes kept (last %q), want %q: an agent that exposes and closes a port in a loop grows the log forever", len(kept), kept[max(0, len(kept)-3):], want)
 	}
 }
