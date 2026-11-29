@@ -149,7 +149,10 @@ func (b *Bridge) Run(ctx context.Context) error {
 			}
 			return
 		}
-		events <- e
+		select {
+		case events <- e:
+		case <-ctx.Done():
+		}
 	}
 	gateway := &discord.Gateway{Token: b.cfg.Token, Intents: discord.IntentGuilds | discord.IntentGuildMessages | discord.IntentDirectMessages | discord.IntentMessageContent,
 		URL: gw.URL, Handler: handler, Log: b.log, Sessions: b.rest.GatewayBot}

@@ -23,9 +23,16 @@ type heard struct {
 	mu     sync.Mutex
 	events []discord.Event
 	more   chan struct{}
+	gate   func(discord.Event) // when set, called with each event before it is heard
 }
 
 func (h *heard) handle(e discord.Event) {
+	h.mu.Lock()
+	gate := h.gate
+	h.mu.Unlock()
+	if gate != nil {
+		gate(e)
+	}
 	h.mu.Lock()
 	h.events = append(h.events, e)
 	h.mu.Unlock()
@@ -270,5 +277,38 @@ func TestAWrongTokenStopsBeforeIdentifying(t *testing.T) {
 	}
 	if identifies, _ := fake.Counts(); identifies != 0 {
 		t.Errorf("identified %d times with a token the API refused", identifies)
+	}
+}
+
+// A handler slower than many heartbeat intervals delays the events after it, not the acks: the connection stays up, nothing is
+// resumed, and every event arrives once, in order.
+func TestASlowHandlerDoesNotGetTheConnectionClosedAsAZombie(t *testing.T) {
+	fake, g, h, _ := start(t) // heartbeats every 100ms
+	release := make(chan struct{})
+	blocked := make(chan struct{})
+	var once sync.Once
+	h.mu.Lock()
+	h.gate = func(e discord.Event) {
+		if e.Type == "MESSAGE_CREATE" {
+			once.Do(func() {
+				close(blocked)
+				<-release
+			})
+		}
+	}
+	h.mu.Unlock()
+	fake.Dispatch("MESSAGE_CREATE", message("one"))
+	<-blocked
+	for _, text := range []string{"two", "three", "four"} {
+		fake.Dispatch("MESSAGE_CREATE", message(text))
+	}
+	time.Sleep(time.Second) // ten heartbeat intervals with the handler stuck
+	close(release)
+	h.waitFor(t, "all four", func() bool { return len(h.contents()) == 4 })
+	if got := h.contents(); strings.Join(got, ",") != "one,two,three,four" {
+		t.Errorf("heard %v", got)
+	}
+	if s := g.Stats(); s.Zombies != 0 || s.Connects != 1 || s.Resumes != 0 {
+		t.Errorf("stats %+v: want one connection, no zombie, no resume", s)
 	}
 }
