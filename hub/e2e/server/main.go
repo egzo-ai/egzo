@@ -275,7 +275,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			hello.Protocol = hublink.Version + 1
 			reason := hublink.HubRefuses(hublink.Version, hello.Protocol)
 			if c.State == "link" {
-				reason = hublink.LinkRefuses(hublink.Version-1, hubRelease)
+				reason = hublink.LinkRefuses(hublink.Version - 1)
 			}
 			if err := w.hub.Refused(ctx, hello, reason, c.State == "link"); err != nil {
 				http.Error(rw, err.Error(), http.StatusBadRequest)

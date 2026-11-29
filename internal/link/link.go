@@ -367,7 +367,7 @@ func (l *Link) attempt(ctx context.Context) error {
 	var refused *incompatible
 	if errors.As(err, &refused) && ctx.Err() == nil {
 		fmt.Fprintf(os.Stderr, "the connection to %s: %v\n", l.options.Hub, err)
-		l.setState(hublink.StateIncompatible, refused.reason)
+		l.incompatible(refused.reason)
 		l.answered(asked)
 		return err
 	}
@@ -410,7 +410,6 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 	if err := control.Read(&greeting); err != nil {
 		return fmt.Errorf("the hub did not answer: %w", err)
 	}
-	l.heard(greeting)
 	public := key.Public().(ed25519.PublicKey)
 	if refused := l.refusal(greeting); refused != "" {
 		// The key is proved all the same, without a code: the hub then tells its operator which project it refused, or was refused by.
@@ -487,22 +486,24 @@ func (l *Link) refusal(greeting hublink.Greeting) string {
 		return greeting.Refused
 	}
 	if !hublink.Supported(greeting.Protocol) {
-		return hublink.LinkRefuses(greeting.Protocol, termsafe.Truncate(termsafe.Line(greeting.Release), maxRelease))
+		return hublink.LinkRefuses(greeting.Protocol)
 	}
 	return ""
 }
 
-// heard keeps what the hub said it runs, and logs it when it changes.
-func (l *Link) heard(greeting hublink.Greeting) {
-	release := termsafe.Truncate(termsafe.Line(greeting.Release), maxRelease)
-	l.mu.Lock()
-	known := l.status.HubRelease
-	l.mu.Unlock()
-	if release == known {
-		return
+// incompatible records a refusal at the handshake. The hub's release it heard last no longer stands, and a refused link is not told one.
+func (l *Link) incompatible(reason string) {
+	l.set(func(s *Status) {
+		*s = Status{Hub: s.Hub, State: hublink.StateIncompatible, Project: s.Project, Owner: s.Owner, Error: reason}
+	})
+}
+
+// hubRelease is what the hub said it runs, in a verdict that approved the project, as the status keeps it.
+func hubRelease(v hublink.Verdict) string {
+	if v.State != hublink.StateApproved {
+		return ""
 	}
-	fmt.Fprintf(os.Stderr, "the hub %s runs egzo %s, protocol %d\n", l.options.Hub, release, greeting.Protocol)
-	l.set(func(s *Status) { s.HubRelease = release })
+	return termsafe.Truncate(termsafe.Line(v.Release), maxRelease)
 }
 
 // maxRelease is the longest release of the hub's that the link keeps: it is shown in a status line.
@@ -559,9 +560,18 @@ func usableTemplate(template string) string {
 	return template
 }
 
+// record keeps a verdict, with the hub's release when it approves the project: a hub tells it only then. The release is logged when it
+// changes.
 func (l *Link) record(v hublink.Verdict) {
+	release := hubRelease(v)
+	l.mu.Lock()
+	known := l.status.HubRelease
+	l.mu.Unlock()
+	if release != "" && release != known {
+		fmt.Fprintf(os.Stderr, "the hub %s runs egzo %s\n", l.options.Hub, release)
+	}
 	l.set(func(s *Status) {
-		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: s.HubRelease}
+		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: release}
 	})
 }
 

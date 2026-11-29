@@ -17,6 +17,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 	"github.com/egzo-ai/egzo/internal/hublink"
+	"github.com/egzo-ai/egzo/internal/version"
 )
 
 func last(f *fake.Engine) links.Verdict {
@@ -856,5 +857,26 @@ func TestAForgottenProjectLeavesNoRefusal(t *testing.T) {
 	}
 	if r.hub.refusal(id) != nil {
 		t.Error("the refusal outlived the project")
+	}
+}
+
+func TestOnlyAnApprovedLinkHearsWhatTheHubRuns(t *testing.T) {
+	r := newRig(t)
+	f := r.link("web", "coder")
+	if v := last(f); v.State != hublink.StateApproved || v.Release != version.Version {
+		t.Errorf("approved: %+v", v)
+	}
+	stranger := fake.New("other", "laptop")
+	r.turnedAway(stranger, "")
+	if v := last(stranger); v.Release != "" {
+		t.Errorf("a stranger was told %+v", v)
+	}
+	op, id := r.operator(), r.id("web")
+	if err := r.hub.Revoke(ctx, op, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the revocation", func() bool { return last(f).State == hublink.StateRevoked })
+	if v := last(f); v.Release != "" {
+		t.Errorf("a revoked link was told %+v", v)
 	}
 }

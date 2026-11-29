@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -82,7 +84,7 @@ func (h handshake) run(t *testing.T) (*Peer, Greeting, error) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	greeter := Greeter{Hub: address, Release: "1.2.3"}
+	greeter := Greeter{Hub: address}
 	if h.greeter != nil {
 		greeter = *h.greeter
 	}
@@ -335,14 +337,43 @@ func TestAnotherVersionIsToldWhichSideToUpgrade(t *testing.T) {
 	}
 }
 
-func TestTheGreetingSaysWhatTheHubRuns(t *testing.T) {
-	_, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t)}.run(t)
-	if err != nil || greeting.Release != "1.2.3" || greeting.Protocol != Version {
-		t.Fatalf("greeting %+v, err %v", greeting, err)
+// greetingLine is the line a hub greets whoever sends this Hello with, as it is on the wire.
+func greetingLine(t *testing.T, hello Hello) map[string]json.RawMessage {
+	t.Helper()
+	link, hub := pair(t)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _ = Handshake(ctx, hub, address)
+	}()
+	stream, err := link.OpenStream()
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, refused, _ := handshake{protocol: Version + 1, hub: address, key: newKey(t)}.run(t)
-	if refused.Release != "1.2.3" {
-		t.Errorf("a refusal says what the hub runs too: %+v", refused)
+	defer stream.Close()
+	lines := NewLines(stream)
+	if err := lines.Write(hello); err != nil {
+		t.Fatal(err)
+	}
+	var line map[string]json.RawMessage
+	if err := lines.Read(&line); err != nil {
+		t.Fatal(err)
+	}
+	return line
+}
+
+func TestAStrangerLearnsTheHubsProtocolAndNotItsRelease(t *testing.T) {
+	public := newKey(t).Public().(ed25519.PublicKey)
+	for _, protocol := range []int{Version, Version + 1} {
+		line := greetingLine(t, Hello{Protocol: protocol, Project: "web", Key: public})
+		for field := range line {
+			if field != "Protocol" && field != "Nonce" && field != "Refused" {
+				t.Errorf("protocol %d: the greeting says %s: %s", protocol, field, line[field])
+			}
+		}
+		if string(line["Protocol"]) != fmt.Sprint(Version) {
+			t.Errorf("protocol %d: greeting %v", protocol, line)
+		}
 	}
 }
 
@@ -399,10 +430,10 @@ func TestBothSidesSayWhichSideToUpgradeByOneRule(t *testing.T) {
 	if got := HubRefuses(Version, Version+1); !strings.Contains(got, "upgrade the hub") {
 		t.Errorf("a hub older than its link: %q", got)
 	}
-	if got := LinkRefuses(Version+1, "9.0.0"); !strings.Contains(got, "upgrade the project") || !strings.Contains(got, "(egzo 9.0.0)") {
+	if got := LinkRefuses(Version + 1); !strings.Contains(got, "protocol 2 and this link speaks 1") || !strings.Contains(got, "upgrade the project") {
 		t.Errorf("a link older than its hub: %q", got)
 	}
-	if got := LinkRefuses(Version-1, ""); !strings.Contains(got, "upgrade the hub") || strings.Contains(got, "egzo") {
+	if got := LinkRefuses(Version - 1); !strings.Contains(got, "upgrade the hub") {
 		t.Errorf("a hub older than its link: %q", got)
 	}
 }
@@ -412,8 +443,8 @@ func TestTheStatusSaysWhatTheHubRuns(t *testing.T) {
 	if got := approved.Text(); got != "linked to https://hub (egzo 1.2.3) as p-1, owned by alice" {
 		t.Errorf("approved: %q", got)
 	}
-	refused := Status{State: StateIncompatible, Hub: "https://hub", HubRelease: "9.0.0", Error: "upgrade the project"}
-	if got := refused.Text(); got != "incompatible with https://hub (egzo 9.0.0): upgrade the project" {
+	refused := Status{State: StateIncompatible, Hub: "https://hub", Error: "the hub speaks protocol 2 and this link speaks 1: upgrade the project"}
+	if got := refused.Text(); got != "incompatible with https://hub: the hub speaks protocol 2 and this link speaks 1: upgrade the project" {
 		t.Errorf("incompatible: %q", got)
 	}
 }
