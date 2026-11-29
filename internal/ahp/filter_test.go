@@ -93,6 +93,7 @@ func TestReadOnlyClientWatches(t *testing.T) {
 func TestServerSaysOnlyWhatIsAboutTheMainSession(t *testing.T) {
 	f := &Filter{}
 	mainKnown(f)
+	f.FromClient([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"channel":"ahp-root://","clientId":"hub","protocolVersions":["1.0.0"]}}`))
 	pass := []string{
 		`{"jsonrpc":"2.0","method":"action","params":{"channel":"ahp-chat:/ses_main","action":{"type":"chat/responsePart"},"serverSeq":3}}`,
 		`{"jsonrpc":"2.0","method":"action","params":{"channel":"ahp-root://","action":{"type":"root/activeSessionsChanged","activeSessions":2},"serverSeq":4}}`,
@@ -125,9 +126,10 @@ func TestListSessionsIsCutToTheMainSession(t *testing.T) {
 	if strings.Contains(string(out), "secret") || !strings.Contains(string(out), "ses_main") || strings.Contains(string(out), "nextCursor") {
 		t.Fatalf("listSessions answer: %s", out)
 	}
-	// another answer with the same id later is not cut again (and passes as an answer)
+	// the answer to another request is not cut
+	f.FromClient([]byte(`{"jsonrpc":"2.0","id":8,"method":"ping"}`))
 	if f.FromServer([]byte(`{"jsonrpc":"2.0","id":8,"result":{"items":[{"resource":"ahp-session:/ses_other"}]}}`)) == nil {
-		t.Fatal("an answer to something else passes")
+		t.Fatal("the answer to a ping passes as it is")
 	}
 }
 
@@ -222,5 +224,44 @@ func TestTheAnswerToAListSessionsCannotSlipPastItsCut(t *testing.T) {
 	f.FromClient([]byte(`{"jsonrpc":"2.0","id":"ab","method":"listSessions","params":{}}`))
 	if out := f.FromServer([]byte(strings.Replace(list, "%s", `"ab"`, 1))); strings.Contains(string(out), "ses_other") {
 		t.Errorf("a string id written with an escape let the whole list through: %s", out)
+	}
+}
+
+// An answer goes to the request it answers. One whose id matches no request the client has pending (never asked, already answered, or
+// asked under an id written another way, so the answer does not come back as it went) is dropped and said in the log: it is how an
+// answer the filter should have cut could reach the client uncut.
+func TestAnAnswerToNoPendingRequestIsDropped(t *testing.T) {
+	var logged []string
+	f := &Filter{Log: func(line string) { logged = append(logged, line) }}
+	mainKnown(f)
+	list := `{"jsonrpc":"2.0","id":%s,"result":{"items":[{"resource":"ahp-session:/ses_main"},{"resource":"ahp-session:/ses_other","title":"secret"}]}}`
+	for _, line := range []string{
+		strings.Replace(list, "%s", "1", 1),
+		`{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"x"}}`,
+		`{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}}`,
+		`{"jsonrpc":"2.0","id":"s","result":{}}`,
+	} {
+		if out := f.FromServer([]byte(line)); out != nil {
+			t.Errorf("let through an answer nobody asked for: %s", out)
+		}
+	}
+	if len(logged) != 4 {
+		t.Errorf("logged %q, want one line per dropped answer", logged)
+	}
+
+	// answered once: a second answer to the same id is no one's
+	if fwd, reply := f.FromClient([]byte(`{"jsonrpc":"2.0","id":3,"method":"ping"}`)); fwd == nil {
+		t.Fatalf("refused a ping: %s", reply)
+	}
+	if f.FromServer([]byte(`{"jsonrpc":"2.0","id":3,"result":{}}`)) == nil {
+		t.Fatal("dropped the answer to a pending ping")
+	}
+	if out := f.FromServer([]byte(strings.Replace(list, "%s", "3", 1))); out != nil {
+		t.Errorf("let through a second answer to an answered request: %s", out)
+	}
+	// an error answers a request as well as a result does
+	f.FromClient([]byte(`{"jsonrpc":"2.0","id":"q","method":"fetchTurns","params":{"channel":"ahp-chat:/ses_main"}}`))
+	if f.FromServer([]byte(`{"jsonrpc":"2.0","id":"q","error":{"code":-32603,"message":"x"}}`)) == nil {
+		t.Fatal("dropped the error answering a pending request")
 	}
 }

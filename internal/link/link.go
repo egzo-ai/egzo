@@ -884,7 +884,9 @@ func (l *Link) attach(ctx context.Context, stream net.Conn, lines *hublink.Lines
 func (l *Link) ahpChat(ctx context.Context, stream net.Conn, lines *hublink.Lines, request hublink.Request) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	filter := &ahp.Filter{ReadOnly: request.ReadOnly}
+	filter := &ahp.Filter{ReadOnly: request.ReadOnly, Log: func(line string) {
+		fmt.Fprintf(os.Stderr, "ahp %s: %s\n", request.Agent, termsafe.Line(line))
+	}}
 	var mu sync.Mutex // the hub's stream takes lines from both ways
 	send := func(line []byte) error {
 		mu.Lock()
