@@ -503,8 +503,9 @@ egress:
   appear in templates, labels and logs.
 - The proxy replaces the placeholder with the secret **only in requests to the hosts of that service, for the
   agents whose profile has it, and only where the service says**: `fields` (names of fields of an
-  `application/x-www-form-urlencoded` body, or of members of a JSON body at any depth, whose string value holds it;
-  matched exactly) and `headers` (header names, matched without case). A placeholder service needs one of them
+  `application/x-www-form-urlencoded` body, or of members of a JSON body at any depth, whose whole string value is the
+  placeholder; matched exactly; a form body with a byte a browser would have encoded gets nothing swapped, since a
+  server may read it as JSON or split it on `;`) and `headers` (header names, matched without case). A placeholder service needs one of them
   (`project check` refuses one without, with no default: a default would keep the hole) and only a placeholder
   service has them. Anywhere else (another field, the path, the query, another header, a multipart or plain body)
   the placeholder goes unchanged, and the request's audit event says so (allowed, code `outside-fields`, naming the

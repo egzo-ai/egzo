@@ -222,7 +222,10 @@ and the proxy replaces it with the real password on its way to `app.example.com`
 
 - `fields` are names of fields of a form body (`application/x-www-form-urlencoded`) or members of a JSON body (at any
   depth; a string value). A browser login form is a form body, with the `name` of its password input as the field. The
-  name is matched exactly. Other bodies (multipart, plain text) have no fields.
+  name is matched exactly, and the field's whole value must be the placeholder (`password=$EXAMPLE_PASSWORD`, not
+  `password=x$EXAMPLE_PASSWORD`). A form body with a byte a browser would have encoded (`{`, `"`, `;`, a space) gets
+  nothing swapped: a server may read it as JSON or split it on `;`, and find the secret in another field. Other bodies
+  (multipart, plain text) have no fields.
 - `headers` are header names (matched without case), such as `X-Api-Key`, for an API that takes the secret in a header.
 - Anywhere else (another field, the URL path or query, another header, a cookie) the placeholder is sent as it was
   typed, and the audit says so (reason `outside-fields`). A site echoes many fields back to whoever reads the page (the
