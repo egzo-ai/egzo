@@ -818,7 +818,8 @@ The holder asks the control sidecar when the terminal is ready; control answers 
 - Trade-off accepted: the hub's detailed spec view needs the link and the control container running.
 
 ## Still open (design)
-- The prep container's uid mapping under rootless Podman (Docker runs it as the invoking user).
+- What egzo does with an image that sets `USER` on a rootless engine, where it keeps that user and the user cannot write its
+  workspaces (see "On a rootless engine", #119).
 - Self-ending instances (a `deadline`, an `on_done` of stop, remove or keep) enforced by the in-container
   supervisor. Not decided, so there is no policy and no default: an instance lives until someone removes it.
 - A retried event that repeats its first message (spawn refuses an existing name, `send` is not idempotent).
@@ -942,6 +943,15 @@ Decisions taken while building (reversible; each is covered by specs):
   container hands each volume an agent writes to (workspaces, its home) to that user after the agent's container
   is created and before it starts: the engine hands a volume to root when it is the container's working
   directory, which would undo an earlier chown.
+- **On a rootless engine (Podman or Docker) the mapping is the engine's.** egzo sets no user namespace mode (no `keep-id`) and no
+  user: agents and prep containers run as the image's user, and egzo hands no volume to anyone. The engine maps container root to the
+  invoking user and the other uids to their subordinate ids, so with egzo's harness images (no `USER`) an agent is `0:0` in its
+  container, with no capabilities, and everything it writes in a workspace, a worktree or its home is the invoking user's on the
+  host; so is what `workspace put` copies in, and what the prep container clones. Measured on Podman 5.7.0 and rootless Docker 29.1.3
+  (2026-11-29, #119). `keep-id` was not taken: it maps the invoking user to its own uid inside, which would match the rootful case, but
+  it is Podman only, makes container root a subordinate uid that owns nothing of the user's, and has to be set on every container.
+  Still open: an image with a `USER` (uid 1000, say) keeps it, cannot write the volumes (owned by container root), and what it writes
+  is owned by a subordinate uid on the host (docs/podman.md, "Who owns an agent's files").
 - **The agent's user has a passwd entry.** An image does not know the invoking user's uid, and ssh, `whoami` and git need an
   entry (ssh also takes `~/.ssh` from the entry's home, not from `$HOME`). After the agent's container is created and before it
   starts, egzo reads its `/etc/passwd` and `/etc/group` through the engine API and writes them back into the container's own

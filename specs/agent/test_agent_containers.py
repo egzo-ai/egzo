@@ -133,6 +133,12 @@ def test_workspaces_are_volumes_that_instances_share_and_write_as_the_invoking_u
     assert both.stdout.split() == ["one", "two"], "two agents share a declared workspace, both writable"
     owner = engine.in_volumes({p.volume("data"): "/w"}, "stat -c %u /w/a")
     assert owner.stdout.strip() == str(engine.uid)
+    if engine.rootless:
+        # root in the container is the invoking user on the host, so what the agent wrote is theirs there, not a subordinate uid's
+        # (docs/podman.md, "Who owns an agent's files"). Only a rootless engine's volumes are where the invoking user can look.
+        where = engine.run("volume", "inspect", "--format", "{{.Mountpoint}}", p.volume("data")).stdout.strip()
+        written = os.stat(os.path.join(where, "a"))
+        assert (written.st_uid, written.st_gid) == (os.getuid(), os.getgid())
 
     # removing or stopping an instance leaves the workspace
     p.ok("agent stop", coder)

@@ -74,7 +74,8 @@ configured are used without complaint. A few configurations are tested and offic
 | Rootless Podman | supported; see [Using Podman](podman.md) |
 | Rootful Podman | not supported for now; to be decided for 1.0.0 ([Using Podman](podman.md)) |
 
-Agents run as your uid and gid, and egzo never mounts the engine socket into an agent. Anything that can reach the engine
+Agents run as your uid and gid on a rootful engine, and as container root, which is your uid on the host, on a rootless one
+([who owns an agent's files](podman.md#who-owns-an-agents-files)). egzo never mounts the engine socket into an agent. Anything that can reach the engine
 socket is root-equivalent on a rootful engine, so a rootless engine is the safer host.
 
 For why rootful Podman is not supported yet, see [Using Podman](podman.md#rootful-podman-outbound-connections-fail-at-random).
@@ -82,6 +83,13 @@ For why rootful Podman is not supported yet, see [Using Podman](podman.md#rootfu
 ### Using rootless Podman
 
 Start Podman's user socket and point `DOCKER_HOST` at it: see [Using Podman](podman.md#rootless-podman).
+
+### Using rootless Docker
+
+Rootless Docker is not a reference platform: no CI cell runs the specs on it. A manual run (Docker 29.1.3,
+`dockerd-rootless-setuptool.sh`, 2026-11-29) passed `egzo system check`, cloned a git workspace and ran agents that wrote their
+workspaces, with the same file ownership as rootless Podman: [who owns an agent's files](podman.md#who-owns-an-agents-files).
+Point `DOCKER_HOST` at `unix://$XDG_RUNTIME_DIR/docker.sock`.
 
 ### Using gVisor
 
