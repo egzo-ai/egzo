@@ -88,6 +88,8 @@ def screen_of(project, name, ready=READY, timeout=90):
             output += client.read_nonblocking(65536, timeout=1)
         except pexpect.TIMEOUT:
             pass
+        except pexpect.EOF:
+            raise AssertionError(f"the attach ended before {ready!r} was on the screen, which read: {text_of(output)[-3000:].decode(errors='replace')}")
     try:
         while True:  # the rest of the screen, until the TUI has drawn it all
             output += client.read_nonblocking(65536, timeout=1)
