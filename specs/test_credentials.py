@@ -127,7 +127,7 @@ def test_two_oauth_services_on_one_host_in_one_profile_are_refused(project):
     copy = {"hosts": ["api.anthropic.com", "mcp-proxy.anthropic.com"], "credential": {"method": "oauth", "token_url": "https://platform.claude.com/v1/oauth/token"}}
     result = project.config(spec(egress={"default": {"services": {"claude": {"credential": {"method": "oauth"}}, "claude-user1": copy}}}))
     assert result.returncode != 0
-    assert '"claude"' in result.stderr and '"claude-user1"' in result.stderr and "api.anthropic.com" in result.stderr
+    assert '"claude"' in result.stderr and '"claude-user1"' in result.stderr and 'cover host "api.anthropic.com"' in result.stderr
 
 
 def test_two_oauth_services_with_one_token_url_in_one_profile_are_refused(project):
@@ -162,6 +162,12 @@ def test_a_service_can_extend_a_built_in_secret_service_with_its_own_secret(proj
     bot = service_of(project, {"github-bot": {"extend": "github", "credential": "env/BOT_TOKEN"}}, "github-bot")
     github = service_of(project, {"github": "env/BOT_TOKEN"}, "github")
     assert bot == github
+
+
+def test_a_secret_service_cannot_be_extended_into_a_sign_in(project):
+    result = project.config(spec(egress={"default": {"services": {"github-bot": {"extend": "github", "credential": {"method": "oauth"}}}}}))
+    assert result.returncode != 0
+    assert '"github-bot"' in result.stderr and "takes a secret, not a sign-in" in result.stderr
 
 
 def test_extending_an_unknown_service_is_refused_with_a_suggestion(project):
