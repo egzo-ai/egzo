@@ -378,6 +378,7 @@ export interface ChatAccount {
 /** What a chat-link code is for, before the person confirms it. */
 export interface ChatLinkPreview {
   bridge: string;
+  account: string; // the id the chat app gives the account: a name can imitate another
   name: string;
   expires: string;
 }

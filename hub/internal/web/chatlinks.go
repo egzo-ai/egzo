@@ -28,7 +28,7 @@ func chatAccountOf(a store.BridgeAccount) chatAccountJSON {
 	return chatAccountJSON{Bridge: a.Bridge, Account: a.ExternalID, Name: a.ExternalName, Linked: a.Linked.UTC()}
 }
 
-// peekChatLink says which chat account a code is for.
+// peekChatLink says which chat account a code is for: its id on the chat app, which its name may imitate, and its name.
 func (s *Server) peekChatLink(w http.ResponseWriter, r *http.Request, user store.User) {
 	var body struct{ Code string }
 	if !decode(w, r, &body) {
@@ -42,7 +42,7 @@ func (s *Server) peekChatLink(w http.ResponseWriter, r *http.Request, user store
 		s.problem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"bridge": c.Bridge, "name": c.ExternalName, "expires": c.Expires.UTC()})
+	writeJSON(w, http.StatusOK, map[string]any{"bridge": c.Bridge, "account": c.ExternalID, "name": c.ExternalName, "expires": c.Expires.UTC()})
 }
 
 // confirmChatLink links the code's chat account to whoever is signed in.

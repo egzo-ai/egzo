@@ -71,6 +71,9 @@
       <p><a class="btn" data-variant="primary" data-size="lg" href="/login?next=/chat-link">Sign in</a></p>
     {:else if preview}
       <p data-testid="chat-link-asks">Link the {bridgeName(preview.bridge)} account <b>{preview.name}</b> to your hub user <b>{app.user.username}</b>?</p>
+      <p data-testid="chat-link-account">{bridgeName(preview.bridge)} account id <code>{preview.account}</code>, name <b>{preview.name}</b></p>
+      <div class="banner" data-tone="warn" role="note" data-testid="chat-link-warning"><span class="tag">! Check</span>
+        <div class="body">Confirm only a code you asked for yourself, in {bridgeName(preview.bridge)}, moments ago. If somebody else gave you this link, linking it lets their account talk to your agents as you.</div></div>
       <p class="muted">From then on, what this account says to your agents on {bridgeName(preview.bridge)} is from you, and they answer you there. Only do this for your own account. The code is good until {stamp(preview.expires)}.</p>
       {#if failure}<div class="banner" role="alert"><span class="tag">✕ Refused</span><div class="body">{failure}</div></div>{/if}
       <p style="display:flex;gap:var(--space-2)">

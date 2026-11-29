@@ -1025,6 +1025,9 @@ def test_a_person_links_a_chat_account_from_the_link_a_bridge_gave(hub, page):
     page.get_by_label("Password").fill(ADMIN_PASSWORD)
     page.get_by_role("button", name="Sign in", exact=True).click()
     expect(page.get_by_test_id("chat-link-asks")).to_contain_text("Discord account cedric#1")
+    # which account, by the id its chat app gives it, and to confirm only a code asked for oneself
+    expect(page.get_by_test_id("chat-link-account")).to_contain_text("1234")
+    expect(page.get_by_test_id("chat-link-warning")).to_contain_text("you asked for yourself")
     page.get_by_role("button", name="Link", exact=True).click()
     done = page.get_by_test_id("chat-link-done")
     expect(done).to_contain_text("Discord account cedric#1 is linked to admin")
