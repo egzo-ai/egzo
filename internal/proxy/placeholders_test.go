@@ -215,9 +215,10 @@ func TestEachPlaceholderIsSwappedInTheFieldsOfItsOwnService(t *testing.T) {
 	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "two&", Fields: []string{"pin", "password"}, Headers: []string{"X-B"}}
 	r, seen := swapRig(t, ph("one"), second)
 	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded",
-		strings.NewReader("password="+phA+"-"+phB+"&pin="+phB+"&pin="+phA), "X-Site-Key", phA+phB, "X-B", phB+phA))
+		strings.NewReader("password="+phA+"&password="+phA+"-"+phB+"&pin="+phB+"&pin="+phA), "X-Site-Key", phA+phB, "X-B", phB+phA))
 	got := seen()
-	if got.body != "password=one-two%26&pin=two%26&pin="+phA || got.header.Get("X-Site-Key") != "one"+phB || got.header.Get("X-B") != "two&"+phA {
+	// a field is swapped only when its whole value is a placeholder (TestABodyThatReadsAsSomethingElseToTheServerGetsNoSecret)
+	if got.body != "password=one&password="+phA+"-"+phB+"&pin=two%26&pin="+phA || got.header.Get("X-Site-Key") != "one"+phB || got.header.Get("X-B") != "two&"+phA {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -560,5 +561,25 @@ func TestThePlaceholderOutsideItsFieldsIsSentAsItIsAndTheAuditSaysSo(t *testing.
 	}
 	if len(reasons) != 1 || reasons[0] == nil || reasons[0].Code != CodeOutsideFields || !strings.Contains(reasons[0].Text, "site") || strings.Contains(reasons[0].Text, "username") {
 		t.Errorf("reasons = %+v", reasons)
+	}
+}
+
+// A server may read a body otherwise than its Content-Type says: as JSON whatever the type (a handler that decodes the body
+// without looking), or a form split on ";" too. A body built to read as one thing to the proxy and as another to the server
+// must not get the secret into a field the server echoes back.
+func TestABodyThatReadsAsSomethingElseToTheServerGetsNoSecret(t *testing.T) {
+	cases := []struct{ contentType, body string }{
+		{"application/x-www-form-urlencoded", `{"username":"x&password=` + phA + `&b=","c":1}`},
+		{"application/x-www-form-urlencoded", `password=` + phA + `;username=` + phA},
+		{"application/x-www-form-urlencoded", `password=x;username=` + phA},
+		{"application/json", `{"password":"&username=` + phA + `"}`},
+		{"application/json", `{"password":"` + phA + `;username=` + phA + `"}`},
+	}
+	for _, c := range cases {
+		r, seen := swapRig(t, ph("s3cr3t"))
+		body(t, do(t, r, "POST", "https://example.com/", c.contentType, strings.NewReader(c.body)))
+		if strings.Contains(seen().body, "s3cr3t") {
+			t.Errorf("%s %s: the secret reached the server as %s", c.contentType, c.body, seen().body)
+		}
 	}
 }

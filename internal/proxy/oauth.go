@@ -618,7 +618,10 @@ func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request, service str
 
 // writeTokens answers with stand-ins: the provider's own answer with its tokens replaced, or a token answer of its own.
 func writeTokens(w http.ResponseWriter, answer tokens) {
-	whole := extras(answer.Extra) // again, for a sign-in kept before extras dropped nested tokens
+	whole := maps.Clone(answer.Extra)
+	if whole == nil {
+		whole = map[string]any{}
+	}
 	if _, ok := whole["token_type"]; !ok {
 		whole["token_type"] = "Bearer"
 	}

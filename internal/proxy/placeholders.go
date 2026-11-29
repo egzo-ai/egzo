@@ -81,6 +81,33 @@ func (w *swap) replace(text string, allowed func(Substitution) bool, encode func
 	return strings.NewReplacer(pairs...).Replace(text)
 }
 
+// whole swaps a field's value that is exactly the placeholder of a service that allows the field, with its secret encoded by
+// encode. A value with anything around the placeholder stays as it is: a server may split it into fields of its own (a
+// ";" in a form, a form inside a JSON string), and one of those may be echoed back.
+func (w *swap) whole(value string, allowed func(Substitution) bool, encode func(string) string) (string, bool) {
+	for i, sub := range w.s.subs {
+		if value == sub.Placeholder && allowed(sub) {
+			w.swapped[i] = true
+			return encode(sub.Secret), true
+		}
+	}
+	return "", false
+}
+
+// strictForm reports whether a form body has only the bytes a browser leaves unencoded in one: a body with anything else
+// may read as something other than a form to the server (JSON, or a form split on ";"), and gets nothing swapped.
+func strictForm(data []byte) bool {
+	for _, b := range data {
+		switch {
+		case 'a' <= b && b <= 'z', 'A' <= b && b <= 'Z', '0' <= b && b <= '9':
+		case strings.IndexByte("-._~*%+=&", b) >= 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // note marks the placeholders text mentions.
 func (w *swap) note(text string) {
 	for i, sub := range w.s.subs {
@@ -186,8 +213,12 @@ func (s *swapper) apply(r *http.Request) (swapped, outside []string, status int,
 	return
 }
 
-// form swaps in the values of the fields of a form body that name them; every other byte stays as it was.
+// form swaps the values of the fields of a form body that name them and are exactly a placeholder; every other byte stays
+// as it was.
 func (w *swap) form(data []byte) []byte {
+	if !strictForm(data) {
+		return data
+	}
 	pairs := strings.Split(string(data), "&")
 	for i, pair := range pairs {
 		key, value, ok := strings.Cut(pair, "=")
@@ -198,21 +229,27 @@ func (w *swap) form(data []byte) []byte {
 		if err != nil {
 			continue
 		}
-		pairs[i] = key + "=" + w.replace(value, fieldAllowed(name), url.QueryEscape)
+		plain, err := url.QueryUnescape(value)
+		if err != nil {
+			continue
+		}
+		if swapped, ok := w.whole(plain, fieldAllowed(name), url.QueryEscape); ok {
+			pairs[i] = key + "=" + swapped
+		}
 	}
 	return []byte(strings.Join(pairs, "&"))
 }
 
-// json swaps in the string values, at any depth, of the members of a JSON body that name them; every other byte stays
-// as it was. A body that is not valid JSON is sent as it is.
+// json swaps the string values, at any depth, of the members of a JSON body that name them and are exactly a placeholder;
+// every other byte stays as it was. A body that is not valid JSON is sent as it is.
 func (w *swap) json(data []byte) []byte {
 	type frame struct {
 		object, key bool // key: the next string of the object is a member's name
 		name        string
 	}
 	type span struct {
-		start, end int
-		name       string
+		start, end  int
+		name, value string
 	}
 	var stack []frame
 	var spans []span
@@ -249,7 +286,7 @@ func (w *swap) json(data []byte) []byte {
 			}
 			if top >= 0 && stack[top].object {
 				if quote := bytes.IndexByte(data[start:end], '"'); quote >= 0 {
-					spans = append(spans, span{start + quote, end, stack[top].name})
+					spans = append(spans, span{start + quote, end, stack[top].name, token})
 				}
 			}
 		}
@@ -264,7 +301,11 @@ func (w *swap) json(data []byte) []byte {
 	last := 0
 	for _, span := range spans {
 		out.Write(data[last:span.start])
-		out.WriteString(w.replace(string(data[span.start:span.end]), fieldAllowed(span.name), jsonEscape))
+		if swapped, ok := w.whole(span.value, fieldAllowed(span.name), jsonEscape); ok {
+			out.WriteString(`"` + swapped + `"`)
+		} else {
+			out.Write(data[span.start:span.end])
+		}
 		last = span.end
 	}
 	out.Write(data[last:])
