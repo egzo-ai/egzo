@@ -71,6 +71,10 @@ type Service struct {
 	// Placeholder is the text the agent types instead of the secret (not the name of the variable that
 	// holds it). The proxy swaps it for Secret on requests to Hosts. A placeholder service has no Header.
 	Placeholder string `json:"placeholder,omitempty"`
+	// Fields and Headers are where the placeholder is swapped: the fields of a form or JSON body (at any depth), and
+	// headers, by name. Nowhere else.
+	Fields  []string `json:"fields,omitempty"`
+	Headers []string `json:"headers,omitempty"`
 	// OAuth makes the service's credential a sign-in: the proxy swaps the stand-in bearer token a client sends on
 	// Hosts (and Paths) for the real one, and answers at the token and revoke URLs. An OAuth service has no Header.
 	OAuth *OAuth `json:"oauth,omitempty"`
@@ -123,6 +127,8 @@ type Substitution struct {
 	Service     string // names it in the audit
 	Placeholder string
 	Secret      string
+	// Fields and Headers are the only places it is swapped (Service.Fields, Service.Headers).
+	Fields, Headers []string
 }
 
 // Decision is what the policy says about a connection to a host.
@@ -215,7 +221,8 @@ func (a *Profile) Decide(host string) Decision {
 			decision.Inject = &Injection{Service: service.Name, Paths: service.Paths, OAuthService: service.Name, OAuth: *service.OAuth}
 		}
 		if service.Placeholder != "" {
-			decision.Substitutions = append(decision.Substitutions, Substitution{service.Name, service.Placeholder, service.Secret})
+			decision.Substitutions = append(decision.Substitutions, Substitution{Service: service.Name, Placeholder: service.Placeholder,
+				Secret: service.Secret, Fields: service.Fields, Headers: service.Headers})
 		}
 	}
 	if decision.Allowed {

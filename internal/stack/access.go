@@ -31,10 +31,11 @@ func AccessOf(template Template) access.Access {
 			entry.Credential = access.SignIn
 		case service.Placeholder != "" && service.SecretRef() != "":
 			entry.Credential, entry.Variable = access.Placeholder, service.Placeholder
+			entry.Fields, entry.Headers = service.Fields, service.Headers
 		case service.Inject != nil && service.SecretRef() != "":
 			entry.Credential = access.Injected
 		}
-		entry.How = access.How(name, entry.Credential, entry.Variable)
+		entry.How = access.How(entry)
 		out.Services = append(out.Services, entry)
 	}
 	out.SSH = append(out.SSH, sortedKeys(profile.SSH)...)

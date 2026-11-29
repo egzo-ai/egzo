@@ -117,7 +117,7 @@ Ways to mitigate it are tracked in [#155](https://github.com/egzo-ai/egzo/issues
 A secret is read by the CLI on your machine, handed to the proxy, and kept in the proxy's memory. The agent gets
 either nothing (`inject`: the proxy sets a header on requests to a service's hosts, replacing whatever the agent
 sent) or a placeholder (`placeholder`: a random string the proxy swaps for the secret in requests to the service's
-hosts). Both apply to the hosts of the service and no others.
+hosts, only in the form or JSON fields and headers the service names, never where a site could echo it back). Both apply to the hosts of the service and no others.
 
 What this gives you is that **the agent cannot read the secret**. A prompt-injected agent cannot print it, write it
 into a file, or send it to a host you did not allow, because it never has it.

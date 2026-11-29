@@ -40,6 +40,7 @@ func BuildPolicy(project *config.Resolved, secrets, placeholders map[string]stri
 				service2.OAuth = &proxy.OAuth{TokenURL: service.Credential.TokenURL, RevokeURL: service.Credential.RevokeURL}
 			}
 			if service.Placeholder != "" {
+				service2.Fields, service2.Headers = service.Fields, service.Headers
 				service2.Placeholder = placeholders[service.SecretRef()]
 				if service2.Placeholder == "" {
 					service2.Placeholder = placeholderStandIn

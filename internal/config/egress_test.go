@@ -109,7 +109,7 @@ egress:
 		{"wildcard without a domain", "{ hosts: ['*..'] }", "invalid host"},
 		{"wildcard host with inject", "{ hosts: ['*.example.com'], inject: { header: H }, credential: env/KEY }", `a secret binds to exact hosts, "*.example.com" is a wildcard`},
 		{"star host with inject", "{ hosts: [a.com, '*'], inject: { header: H }, credential: env/KEY }", `"*" is a wildcard`},
-		{"wildcard host with placeholder", "{ hosts: ['*.Example.COM.'], placeholder: PW, credential: env/KEY }", `"*.example.com" is a wildcard`},
+		{"wildcard host with placeholder", "{ hosts: ['*.Example.COM.'], placeholder: PW, fields: [password], credential: env/KEY }", `"*.example.com" is a wildcard`},
 		{"host with scheme", "{ hosts: ['https://example.com'] }", "invalid host"},
 		{"inject without header", "{ hosts: [a.com], inject: {}, credential: env/KEY }", "inject needs a header"},
 		{"secret without inject", "{ hosts: [a.com], credential: env/KEY }", "neither inject nor placeholder"},
@@ -290,12 +290,19 @@ func TestTheClaudeServiceCoversTheConnectorProxy(t *testing.T) {
 }
 
 func TestPlaceholderServices(t *testing.T) {
-	const login = `hosts: [app.example.com], credential: env/KEY, placeholder: SITE_PASSWORD`
+	const login = `hosts: [app.example.com], credential: env/KEY, placeholder: SITE_PASSWORD, fields: [password]`
 
 	t.Run("a placeholder service resolves and prints the variable", func(t *testing.T) {
 		resolved, _ := mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      login: { "+login+" }\n")
 		service := resolved.Egress["default"].Services["login"]
-		if service.Placeholder != "SITE_PASSWORD" || service.SecretRef() != "env/KEY" || service.Inject != nil {
+		if service.Placeholder != "SITE_PASSWORD" || service.SecretRef() != "env/KEY" || service.Inject != nil || !reflect.DeepEqual(service.Fields, []string{"password"}) {
+			t.Errorf("service = %+v", service)
+		}
+	})
+
+	t.Run("headers say where the placeholder may go too", func(t *testing.T) {
+		resolved, _ := mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      login: { hosts: [a.com], credential: env/KEY, placeholder: PW, headers: [X-Api-Key] }\n")
+		if service := resolved.Egress["default"].Services["login"]; !reflect.DeepEqual(service.Headers, []string{"X-Api-Key"}) || service.Fields != nil {
 			t.Errorf("service = %+v", service)
 		}
 	})
@@ -313,14 +320,20 @@ egress:
 	})
 
 	cases := []struct{ name, service, want string }{
-		{"no secret", "{ hosts: [a.com], placeholder: SITE_PASSWORD }", `"login" has a placeholder but no secret`},
+		{"no secret", "{ hosts: [a.com], placeholder: SITE_PASSWORD, fields: [password] }", `"login" has a placeholder but no secret`},
+		{"nowhere to go", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD }", `service "login" has a placeholder but no fields or headers`},
+		{"empty fields", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD, fields: [] }", `no fields or headers`},
+		{"empty field name", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD, fields: [''] }", `field "" is empty`},
+		{"bad header name", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD, headers: ['X Key'] }", `header "X Key" is not a header name`},
+		{"fields without a placeholder", "{ hosts: [a.com], credential: env/KEY, inject: { header: X }, fields: [password] }", `fields and headers say where a placeholder goes`},
+		{"headers without a placeholder", "{ hosts: [a.com], headers: [X-Key] }", `fields and headers say where a placeholder goes`},
 		{"inject and placeholder", "{ " + login + ", inject: { header: X } }", "both inject and placeholder"},
 		{"secret with neither", "{ hosts: [a.com], credential: env/KEY }", `service "login" has a secret but neither inject nor placeholder`},
-		{"dash in the name", "{ hosts: [a.com], credential: env/KEY, placeholder: MY-PASSWORD }", `"MY-PASSWORD"`},
-		{"leading digit", "{ hosts: [a.com], credential: env/KEY, placeholder: 1PASSWORD }", `"1PASSWORD"`},
-		{"set by egzo", "{ hosts: [a.com], credential: env/KEY, placeholder: HTTPS_PROXY }", `"HTTPS_PROXY"`},
-		{"egzo prefix", "{ hosts: [a.com], credential: env/KEY, placeholder: EGZO_TOKEN }", `"EGZO_TOKEN"`},
-		{"home", "{ hosts: [a.com], credential: env/KEY, placeholder: HOME }", `"HOME"`},
+		{"dash in the name", "{ hosts: [a.com], credential: env/KEY, placeholder: MY-PASSWORD, fields: [p] }", `"MY-PASSWORD"`},
+		{"leading digit", "{ hosts: [a.com], credential: env/KEY, placeholder: 1PASSWORD, fields: [p] }", `"1PASSWORD"`},
+		{"set by egzo", "{ hosts: [a.com], credential: env/KEY, placeholder: HTTPS_PROXY, fields: [p] }", `"HTTPS_PROXY"`},
+		{"egzo prefix", "{ hosts: [a.com], credential: env/KEY, placeholder: EGZO_TOKEN, fields: [p] }", `"EGZO_TOKEN"`},
+		{"home", "{ hosts: [a.com], credential: env/KEY, placeholder: HOME, fields: [p] }", `"HOME"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -334,7 +347,7 @@ egress:
   default:
     services:
       login: { `+login+` }
-      other: { hosts: [b.example.com], credential: env/OTHER, placeholder: SITE_PASSWORD }
+      other: { hosts: [b.example.com], credential: env/OTHER, placeholder: SITE_PASSWORD, fields: [password] }
 `, "SITE_PASSWORD")
 	})
 

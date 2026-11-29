@@ -651,7 +651,7 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 		}
 		r = r.WithContext(context.WithValue(r.Context(), requestRecordKey{}, record))
 		if swap != nil {
-			swapped, status, reason := swap.apply(r)
+			swapped, outside, status, reason := swap.apply(r)
 			if status != 0 {
 				event := record.event(OutcomeDeny)
 				event.Reason = because(CodePlaceholder, reason)
@@ -663,6 +663,14 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 				return
 			}
 			record.Substituted = swapped
+			if len(outside) > 0 && record.Reason == nil {
+				quoted := make([]string, len(outside))
+				for i, service := range outside {
+					quoted[i] = quoteName(service)
+				}
+				record.Reason = because(CodeOutsideFields, "the placeholder of service "+strings.Join(quoted, ", ")+
+					" was outside the fields and headers it may go in, so it was sent as it was")
+			}
 		}
 		proxy.ServeHTTP(w, r)
 	})

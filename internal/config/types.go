@@ -132,7 +132,11 @@ type ServiceDef struct {
 	Paths []string `yaml:"paths,omitempty"`
 	// Placeholder is the environment variable that holds the stand-in for the secret in the agent.
 	Placeholder string `yaml:"placeholder,omitempty"`
-	Inspect     bool   `yaml:"inspect,omitempty"`
+	// Fields and Headers are the only places the proxy swaps the placeholder: fields of a form or JSON body, and
+	// headers, by name. A placeholder service needs one of them.
+	Fields  []string `yaml:"fields,omitempty"`
+	Headers []string `yaml:"headers,omitempty"`
+	Inspect bool     `yaml:"inspect,omitempty"`
 }
 
 // The methods of a credential: how the proxy gets what it puts into requests.

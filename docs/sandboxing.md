@@ -102,7 +102,7 @@ them:
   character that needs none (`%2E`, `%61`), an escape escaped (`%252e`), an escaped control character or byte outside
   ASCII. `%2F` and `%20` pass: APIs use them in names (`group%2Fproject`, a file name with a space).
 - The audit says of every request whether the credential went with it (`injected`), and why not (`outside-paths`), below.
-- `paths` limits an injected header only. A placeholder goes where the agent types it.
+- `paths` limits an injected header only. A placeholder goes only in the `fields` and `headers` of its service (below).
 - One service decides where a host's credential goes: two services that put the same credential on one host with
   different `paths` are refused. List every prefix in one service.
 - A path rule is not an authorization rule: an endpoint under the prefix can still do more than the agent needs. Give the
@@ -198,7 +198,8 @@ way.
 ## Secrets the agent has to type: placeholders
 
 `inject` suits a header the agent never touches. Some secrets the agent has to put somewhere itself, such as the
-password of a login form in a browser. Give the service a `placeholder` instead of an `inject`:
+password of a login form in a browser. Give the service a `placeholder` instead of an `inject`, and say where the
+secret goes with `fields`, `headers` or both:
 
 ```yaml
 vaults:
@@ -212,13 +213,25 @@ egress:
         hosts: [app.example.com]
         credential: main/sites/example/password
         placeholder: EXAMPLE_PASSWORD
+        fields: [password]          # the name of the password field of the login form
 ```
 
 Agents with this profile get `EXAMPLE_PASSWORD=egzo-ph-<random>` in their environment. They use it as the password
-(`curl -d "password=$EXAMPLE_PASSWORD" https://app.example.com/login`, or typed into a form), and the proxy replaces it
-with the real password on its way to `app.example.com`: in the URL, in headers and in the body, encoded the way the
-place needs (form, JSON). Sent anywhere else, the placeholder stays a meaningless string. It never changes, even if you
-rotate the secret.
+(`curl -d "user=me&password=$EXAMPLE_PASSWORD" https://app.example.com/login`, or typed into the form's password box),
+and the proxy replaces it with the real password on its way to `app.example.com`, **only where the service says**:
+
+- `fields` are names of fields of a form body (`application/x-www-form-urlencoded`) or members of a JSON body (at any
+  depth; a string value). A browser login form is a form body, with the `name` of its password input as the field. The
+  name is matched exactly. Other bodies (multipart, plain text) have no fields.
+- `headers` are header names (matched without case), such as `X-Api-Key`, for an API that takes the secret in a header.
+- Anywhere else (another field, the URL path or query, another header, a cookie) the placeholder is sent as it was
+  typed, and the audit says so (reason `outside-fields`). A site echoes many fields back to whoever reads the page (the
+  user name box, a search, a comment you save): a placeholder swapped there would hand the secret to the agent.
+- A placeholder service needs `fields` or `headers`: there is no default, and `egzo project check` says so. Only a
+  placeholder service has them.
+
+The value is encoded the way the place needs (form, JSON, raw in a header). Sent to any other host, the placeholder
+stays a meaningless string. It never changes, even if you rotate the secret.
 
 The proxy has to read a request to find the placeholder, so a request to a placeholder host whose body is compressed
 or larger than 1 MiB is refused with a message saying so (`413` or `415`, the `415` with `Accept-Encoding: identity`, as
@@ -556,6 +569,7 @@ then the proxy answers 503. `egzo project rotate-ca` issues a new project CA and
 | `placeholder` | deny | a placeholder could not be swapped (a compressed or too large body, a secret that cannot go in a header) |
 | `path` | deny | a request under a service's `paths` whose path the server could read as another one: a dot segment, a backslash, a needless or double escape, an escaped control character or byte outside ASCII |
 | `sign-in` | deny | an OAuth stand-in the proxy cannot serve (the sign-in ended), or a grant that would replace or go around a live sign-in; on an allowed request, a revoke from an agent, which ends nothing |
+| `outside-fields` | allow | a placeholder was in the request, but outside the `fields` and `headers` of its service, so it went as it was (the text names the service, never where it was) |
 | `outside-paths` | allow | why a request to an injecting service's host went without its credential: outside the service's `paths` (the text says when the agent sent the header itself) |
 | `aborted` | error | the client left before the handshake (clients open connections ahead of time); for ssh, before it tried to sign in |
 | `dial` | error | the upstream did not answer (for ssh too, a cloud metadata address included) |

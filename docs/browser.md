@@ -40,9 +40,11 @@ wildcard service is an allowlist entry too, it also lets the agent reach what it
 ## Logging in to a site
 
 The browser follows the rules of any other client. For a site whose password the agent must not hold, give the service a
-`placeholder`: the agent types `$SITE_PASSWORD` (the value in its environment) into the form, and the proxy swaps it for
-the real password on its way to that host ([sandboxing](sandboxing.md)). It does not work for a page that hashes the
-password in the browser.
+`placeholder` and the name of the form's password field in `fields` (the `name` of its `<input type=password>`): the agent
+types `$SITE_PASSWORD` (the value in its environment) into the password box, and the proxy swaps it for the real password
+on its way to that host, in that field and nowhere else ([sandboxing](sandboxing.md#secrets-the-agent-has-to-type-placeholders)).
+Typed into the user name box or a search box, which the site may show back, it stays the placeholder. It does not work for
+a page that hashes the password in the browser, or that posts the form as multipart.
 
 ## What the proxy does for a browser
 

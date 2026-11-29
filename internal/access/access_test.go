@@ -12,8 +12,9 @@ func sample() Access {
 	return Access{
 		Profile: "team", Allow: []string{"example.com"}, OtherHosts: OtherHosts,
 		Services: []Service{
-			{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Credential: Injected, How: How("github", Injected, "")},
-			{Name: "site", Hosts: []string{"httpbin.org"}, Credential: Placeholder, Variable: "SITE_PASSWORD", How: How("site", Placeholder, "SITE_PASSWORD")},
+			{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Credential: Injected, How: How(Service{Name: "github", Credential: Injected})},
+			{Name: "site", Hosts: []string{"httpbin.org"}, Credential: Placeholder, Variable: "SITE_PASSWORD", Fields: []string{"password"},
+				How: How(Service{Name: "site", Credential: Placeholder, Variable: "SITE_PASSWORD", Fields: []string{"password"}})},
 		},
 		SSH: []string{"prod"},
 	}
@@ -33,6 +34,11 @@ func TestChangesSaysWhatWasAddedAndTakenAway(t *testing.T) {
 	}
 	if Changes(before, sample()) != "" {
 		t.Error("nothing changed, nothing said")
+	}
+	moved := sample()
+	moved.Services[1].Fields = []string{"pass"}
+	if Equal(before, moved) || !strings.Contains(How(moved.Services[1]), "field pass") {
+		t.Error("a placeholder that goes in another field is a change the agent is told of")
 	}
 	other := sample()
 	other.Services[1].Paths = []string{"/api/"}

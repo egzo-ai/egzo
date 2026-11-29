@@ -169,7 +169,7 @@ func placeholderProject() *config.Resolved {
 		Agents: map[string]config.ResolvedAgent{"coder": {Egress: "default"}},
 		Egress: map[string]*config.ResolvedProfile{
 			"default": {Services: map[string]*config.ResolvedService{
-				"tokens": {Hosts: []string{"api.example"}, Credential: secretCredential("main/TOK"), Placeholder: "API_TOKEN"},
+				"tokens": {Hosts: []string{"api.example"}, Credential: secretCredential("main/TOK"), Placeholder: "API_TOKEN", Headers: []string{"X-Api-Token"}},
 			}},
 		},
 	}
@@ -179,7 +179,7 @@ func TestBuildPolicyForAPlaceholderService(t *testing.T) {
 	ph := map[string]string{"main/TOK": "egzo-ph-aaaa"}
 	policy := BuildPolicy(placeholderProject(), map[string]string{"main/TOK": "real"}, ph)
 	got := policy.Profiles["default"].Services[0]
-	want := proxy.Service{Name: "tokens", Hosts: []string{"api.example"}, Secret: "real", Placeholder: "egzo-ph-aaaa"}
+	want := proxy.Service{Name: "tokens", Hosts: []string{"api.example"}, Secret: "real", Placeholder: "egzo-ph-aaaa", Headers: []string{"X-Api-Token"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("service = %+v, want %+v", got, want)
 	}

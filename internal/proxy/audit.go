@@ -141,6 +141,7 @@ const (
 	CodePlaceholder    Code = "placeholder"     // a placeholder could not be swapped
 	CodePath           Code = "path"            // a path under a service's paths that could mean another one
 	CodeOutsidePaths   Code = "outside-paths"   // why an allowed request went without the credential of its host's service
+	CodeOutsideFields  Code = "outside-fields"  // a placeholder outside the fields and headers of its service, sent as it was
 	CodeSignIn         Code = "sign-in"         // a stand-in the proxy cannot serve, a grant while the sign-in is live, an agent's revoke
 	CodeAborted        Code = "aborted"         // the client left before the handshake
 	CodeDial           Code = "dial"            // the upstream did not answer

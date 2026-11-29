@@ -23,7 +23,7 @@ def document(image, session_image, team_allow=("example.com",)):
         "allow": list(team_allow),
         "services": {
             "github": "env/GH_TOKEN",
-            "site": {"hosts": ["httpbin.org"], "credential": "env/SITE_SECRET", "placeholder": "SITE_PASSWORD"},
+            "site": {"hosts": ["httpbin.org"], "credential": "env/SITE_SECRET", "placeholder": "SITE_PASSWORD", "fields": ["password"]},
             "docs": {"hosts": ["example.net"], "inspect": True},
         },
     }
@@ -87,6 +87,7 @@ def test_an_agent_sees_its_profile_its_services_and_how_to_use_them_and_never_a_
     assert services["github"]["credential"] == "injected" and sorted(services["github"]["hosts"]) == ["api.github.com", "github.com"]
     assert "GH_TOKEN" in services["github"]["how"], "a hint for the well-known client: any token, the proxy sets the real one"
     assert services["site"]["credential"] == "placeholder" and services["site"]["variable"] == "SITE_PASSWORD"
+    assert services["site"]["fields"] == ["password"] and "field password" in services["site"]["how"], "where the placeholder goes"
     assert services["docs"]["credential"] == "none" and services["docs"]["inspect"] is True
     assert access["ssh"] == []
 

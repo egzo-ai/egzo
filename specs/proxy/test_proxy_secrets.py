@@ -135,18 +135,22 @@ def test_the_agent_types_a_placeholder_and_the_proxy_swaps_it_for_the_secret_whe
     assert PLACEHOLDER.fullmatch(typed), "the placeholder is in the environment, the secret is nowhere"
     nothing_of_it_is_recorded(sandbox, engine, probe, SITE_SECRET, name)
 
-    header = probe.shell(name, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbin.org/headers')
-    assert json.loads(header.stdout)["headers"]["X-Site-Key"] == SITE_SECRET
-    form = probe.shell(name, '-d "user=alice&password=$SITE_PASSWORD" https://httpbin.org/post')
-    assert json.loads(form.stdout)["form"] == {"user": "alice", "password": SITE_SECRET}
-    body = probe.shell(name, '-H "Content-Type: application/json" -d "{\\"password\\": \\"$SITE_PASSWORD\\"}" https://httpbin.org/post')
-    assert json.loads(body.stdout)["json"] == {"password": SITE_SECRET}
+    # Swapped only where the service says (fields: [password], headers: [X-Site-Key]): a site may echo any other field back
+    header = probe.shell(name, '-H "X-Site-Key: $SITE_PASSWORD" -H "X-Other: $SITE_PASSWORD" https://httpbin.org/headers')
+    assert json.loads(header.stdout)["headers"]["X-Site-Key"] == SITE_SECRET and json.loads(header.stdout)["headers"]["X-Other"] == typed
+    form = probe.shell(name, '-d "username=$SITE_PASSWORD&password=$SITE_PASSWORD" https://httpbin.org/post')
+    assert json.loads(form.stdout)["form"] == {"username": typed, "password": SITE_SECRET}, "the username box is echoed back: never swapped there"
+    body = probe.shell(name, '-H "Content-Type: application/json" -d "{\\"username\\": \\"$SITE_PASSWORD\\", \\"password\\": \\"$SITE_PASSWORD\\"}" https://httpbin.org/anything/json')
+    assert json.loads(body.stdout)["json"] == {"username": typed, "password": SITE_SECRET}
     query = probe.shell(name, '"https://httpbin.org/get?password=$SITE_PASSWORD"')
-    assert json.loads(query.stdout)["args"] == {"password": SITE_SECRET}
+    assert json.loads(query.stdout)["args"] == {"password": typed}, "a query is not a field the placeholder goes in"
+    assert SITE_SECRET not in query.stdout
     probe.curl(name, "https://httpbin.org/anything/nothing-typed")
-    swapped = {e["path"]: e.get("substituted") for e in probe.requests_to("httpbin.org", agent=name)}
-    assert swapped["/headers"] == swapped["/post"] == swapped["/get"] == ["login"], "the audit names the service whose placeholder was swapped"
-    assert swapped["/anything/nothing-typed"] is None and not any("injected" in e for e in probe.requests_to("httpbin.org", agent=name))
+    requests = {e["path"]: e for e in probe.requests_to("httpbin.org", agent=name)}
+    assert requests["/headers"]["substituted"] == requests["/post"]["substituted"] == requests["/anything/json"]["substituted"] == ["login"], \
+        "the audit names the service whose placeholder was swapped"
+    assert "substituted" not in requests["/get"] and requests["/get"]["reason"]["code"] == "outside-fields" and "login" in requests["/get"]["reason"]["text"]
+    assert "substituted" not in requests["/anything/nothing-typed"] and not any("injected" in e for e in requests.values())
 
     require_reachable("httpbingo.org")
     elsewhere = probe.shell(name, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbingo.org/headers')
