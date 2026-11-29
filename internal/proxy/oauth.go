@@ -179,12 +179,15 @@ func isStandIn(token string) bool {
 }
 
 // capture records the tokens of a sign-in the provider just issued, and answers with stand-ins. asJSON says the client
-// sent the exchange as JSON.
+// sent the exchange as JSON. A live sign-in is never replaced (errSignedIn): only one that ended, or none, makes room.
 func (s *signIns) capture(service, clientID string, asJSON bool, issued tokens) (tokens, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.open {
 		return tokens{}, errLocked
+	}
+	if current := s.byName[service]; current != nil && current.Ended == "" {
+		return tokens{}, errSignedIn
 	}
 	now := s.now()
 	record := &signIn{
@@ -232,7 +235,16 @@ func expiry(now time.Time, expiresIn int64, access string) time.Time {
 var (
 	errLocked   = errors.New("the proxy has not been given the secret key since it started: run `egzo project up`")
 	errNoSignIn = errors.New("no sign-in")
+	errSignedIn = errors.New("the service has a live sign-in")
 )
+
+// live reports whether service has a sign-in that has not ended.
+func (s *signIns) live(service string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record := s.byName[service]
+	return s.open && record != nil && record.Ended == ""
+}
 
 // access is the real access token for a stand-in a client sent, renewed first when it is about to expire. A stand-in
 // of an ended sign-in, or one the proxy no longer knows, is errNoSignIn.
@@ -360,16 +372,17 @@ func (s *signIns) renewDue(ctx context.Context, services map[string]OAuth) {
 	}
 }
 
-// revoke ends the sign-in a stand-in belongs to, revoking its real refresh token at the provider when it has a revoke
-// URL. It reports false when the token is not a stand-in of the sign-in.
-func (s *signIns) revoke(ctx context.Context, service string, oauth OAuth, stand string, send func(*http.Request) (*http.Response, error)) bool {
+// logout ends the sign-in of a service, from the operator (`egzo proxy logout`), revoking its real refresh token at the
+// provider when it has a revoke URL. It reports false when the service has no live sign-in. An agent cannot do this: its
+// revoke ends nothing (serveRevoke).
+func (s *signIns) logout(ctx context.Context, service string, oauth OAuth, send func(*http.Request) (*http.Response, error)) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	record := s.byName[service]
-	if record == nil || (record.StandInRefresh != stand && !slices.Contains(record.StandInAccess, stand)) {
+	if record == nil || record.Ended != "" {
 		return false
 	}
-	if record.Ended == "" && oauth.RevokeURL != "" && record.Refresh != "" {
+	if oauth.RevokeURL != "" && record.Refresh != "" {
 		form := url.Values{"token": {record.Refresh}, "token_type_hint": {"refresh_token"}}
 		if record.ClientID != "" {
 			form.Set("client_id", record.ClientID)
@@ -381,19 +394,8 @@ func (s *signIns) revoke(ctx context.Context, service string, oauth OAuth, stand
 			}
 		}
 	}
-	s.end(record, "revoked")
+	s.end(record, "signed out (egzo proxy logout)")
 	return true
-}
-
-// logout ends the sign-in of a service, from the operator (`egzo proxy logout`).
-func (s *signIns) logout(ctx context.Context, service string, oauth OAuth, send func(*http.Request) (*http.Response, error)) bool {
-	s.mu.Lock()
-	record := s.byName[service]
-	s.mu.Unlock()
-	if record == nil || record.Ended != "" {
-		return false
-	}
-	return s.revoke(ctx, service, oauth, record.StandInRefresh, send)
 }
 
 // StandIns are what a new client of a live sign-in is given: the current stand-ins, never a real token.
@@ -472,19 +474,21 @@ func oauthError(w http.ResponseWriter, status int, code, description string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": description})
 }
 
-// serveToken answers a request to the token URL of an OAuth service. A refresh with a stand-in is answered here;
-// any other grant goes to the provider, and the tokens of its answer are captured and replaced by stand-ins, so the
-// agent never gets a real token through the proxy. A stand-in is never sent to the provider.
-func (s *Server) serveToken(w http.ResponseWriter, r *http.Request, service string, oauth OAuth) (status int) {
+// serveToken answers a request to the token URL of an OAuth service. A refresh with a stand-in is answered here. Any
+// other grant goes to the provider only while the service has no live sign-in: the tokens of its answer are captured and
+// replaced by stand-ins, so the agent never gets a real token through the proxy. While a sign-in is live, an agent cannot
+// replace it (another code exchange) or go around it (a raw refresh token): it is refused, and the reason is audited. A
+// stand-in is never sent to the provider.
+func (s *Server) serveToken(w http.ResponseWriter, r *http.Request, service string, oauth OAuth) (int, *Reason) {
 	body, err := readTokenBody(r)
 	if errors.Is(err, errCoded) {
 		acceptIdentityOnly(w)
 		oauthError(w, http.StatusUnsupportedMediaType, "invalid_request", "egzo: "+err.Error())
-		return http.StatusUnsupportedMediaType
+		return http.StatusUnsupportedMediaType, nil
 	}
 	if err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "egzo: the body cannot be read: "+err.Error())
-		return http.StatusBadRequest
+		return http.StatusBadRequest, nil
 	}
 	grant := body.values["grant_type"]
 	if grant == "refresh_token" && isStandIn(body.values["refresh_token"]) {
@@ -492,24 +496,27 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request, service stri
 		switch {
 		case errors.Is(err, errLocked):
 			oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "egzo: "+err.Error())
-			return http.StatusServiceUnavailable
+			return http.StatusServiceUnavailable, nil
 		case err != nil:
 			oauthError(w, http.StatusBadRequest, "invalid_grant", "egzo: the sign-in of service "+service+" ended: sign in again")
-			return http.StatusBadRequest
+			return http.StatusBadRequest, nil
 		}
 		writeTokens(w, answer)
-		return http.StatusOK
+		return http.StatusOK, nil
 	}
 	for _, value := range body.values {
 		if isStandIn(value) {
 			oauthError(w, http.StatusBadRequest, "invalid_grant", "egzo: a stand-in token only works through this proxy, for a refresh")
-			return http.StatusBadRequest
+			return http.StatusBadRequest, nil
 		}
+	}
+	if s.signIns.live(service) {
+		return refuseSignedIn(w, service, grant)
 	}
 	response, err := s.forward(r, body.raw)
 	if err != nil {
 		oauthError(w, http.StatusBadGateway, "temporarily_unavailable", "egzo: upstream error")
-		return http.StatusBadGateway
+		return http.StatusBadGateway, nil
 	}
 	defer response.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(response.Body, maxTokenBody))
@@ -519,53 +526,67 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request, service stri
 	if !understood && response.StatusCode/100 == 2 {
 		// It may hold tokens the proxy cannot see: it does not reach the client.
 		oauthError(w, http.StatusBadGateway, "temporarily_unavailable", "egzo: the provider's answer is not understood")
-		return http.StatusBadGateway
+		return http.StatusBadGateway, nil
 	}
 	if !understood || (issued.Access == "" && issued.Refresh == "" && issued.ID == "") {
 		copyHeaders(w, response)
 		w.WriteHeader(response.StatusCode)
 		w.Write(data)
-		return response.StatusCode
+		return response.StatusCode, nil
 	}
 	issued.Extra = extras(whole)
 	answer, err := s.signIns.capture(service, body.values["client_id"], body.json, issued)
+	if errors.Is(err, errSignedIn) {
+		return refuseSignedIn(w, service, grant) // another exchange was captured first
+	}
 	if err != nil {
 		oauthError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "egzo: the sign-in could not be kept: "+err.Error())
-		return http.StatusServiceUnavailable
+		return http.StatusServiceUnavailable, nil
 	}
 	writeTokens(w, answer)
-	return http.StatusOK
+	return http.StatusOK, nil
 }
 
-// serveRevoke answers a request to the revoke URL: a stand-in revokes the real token and signs the project out.
-func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request, service string, oauth OAuth) int {
+// refuseSignedIn answers a grant that would replace or go around the live sign-in of service.
+func refuseSignedIn(w http.ResponseWriter, service, grant string) (int, *Reason) {
+	oauthError(w, http.StatusBadRequest, "invalid_grant", "egzo: service "+service+" is signed in for the project, and an agent refreshes only "+
+		"with the stand-ins it was given; to sign in again, the operator runs `egzo proxy logout "+service+"` first")
+	return http.StatusBadRequest, because(CodeSignIn, "a "+quoteName(clip(grant))+" grant while service "+quoteName(service)+
+		" has a live sign-in: only `egzo proxy logout` makes room for another")
+}
+
+// serveRevoke answers a request to the revoke URL. A stand-in is the project's sign-in, which no agent can end: the
+// client is told it is revoked (it forgets its tokens) and nothing else happens; `egzo proxy logout` ends the sign-in.
+// Any other token is the client's own and goes to the provider.
+func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request, service string, oauth OAuth) (int, *Reason) {
 	body, err := readTokenBody(r)
 	if errors.Is(err, errCoded) {
 		acceptIdentityOnly(w)
 		oauthError(w, http.StatusUnsupportedMediaType, "invalid_request", "egzo: "+err.Error())
-		return http.StatusUnsupportedMediaType
+		return http.StatusUnsupportedMediaType, nil
 	}
 	if err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_request", "egzo: the body cannot be read: "+err.Error())
-		return http.StatusBadRequest
+		return http.StatusBadRequest, nil
 	}
-	token := body.values["token"]
-	if isStandIn(token) {
-		s.signIns.revoke(r.Context(), service, oauth, token, s.transport().RoundTrip)
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, "{}")
-		return http.StatusOK
+	for _, value := range body.values {
+		if isStandIn(value) {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, "{}")
+			return http.StatusOK, because(CodeSignIn, "a revoke from an agent does not end the sign-in of service "+quoteName(service)+
+				": `egzo proxy logout` does")
+		}
 	}
 	response, err := s.forward(r, body.raw)
 	if err != nil {
 		http.Error(w, "egzo: upstream error", http.StatusBadGateway)
-		return http.StatusBadGateway
+		return http.StatusBadGateway, nil
 	}
 	defer response.Body.Close()
 	copyHeaders(w, response)
 	w.WriteHeader(response.StatusCode)
 	io.Copy(w, io.LimitReader(response.Body, maxTokenBody))
-	return response.StatusCode
+	return response.StatusCode, nil
 }
 
 // writeTokens answers with stand-ins: the provider's own answer with its tokens replaced, or a token answer of its own.

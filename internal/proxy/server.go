@@ -604,18 +604,24 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 		}
 		for _, endpoint := range decision.Endpoints {
 			var status int
+			var reason *Reason
 			switch {
 			case r.Method != http.MethodPost:
 				continue
 			case endpoint.Token != "" && r.URL.EscapedPath() == endpoint.Token:
-				status = s.serveToken(w, r, endpoint.Service, endpoint.OAuth)
+				status, reason = s.serveToken(w, r, endpoint.Service, endpoint.OAuth)
 			case endpoint.Revoke != "" && r.URL.EscapedPath() == endpoint.Revoke:
-				status = s.serveRevoke(w, r, endpoint.Service, endpoint.OAuth)
+				status, reason = s.serveRevoke(w, r, endpoint.Service, endpoint.OAuth)
 			default:
 				continue
 			}
-			if !quiet {
-				c.log(Event{Kind: KindRequest, Decision: OutcomeAllow, Method: r.Method, Path: r.URL.Path, Status: status})
+			// A refused sign-in is always audited; a revoke that ended nothing says so.
+			event := Event{Kind: KindRequest, Decision: OutcomeAllow, Method: r.Method, Path: r.URL.Path, Status: status, Reason: reason}
+			if reason != nil && status >= 400 {
+				event.Decision = OutcomeDeny
+			}
+			if !quiet || reason != nil {
+				c.log(event)
 			}
 			return
 		}

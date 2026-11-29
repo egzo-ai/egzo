@@ -64,7 +64,8 @@ func newProxyLogoutCommand(opts *options) *cobra.Command {
 		Short: "End the sign-in of an OAuth service: the proxy revokes its token and forgets it",
 		Long: "The proxy keeps the sign-in of each OAuth service of the project (such as chatgpt), shared by every agent.\n" +
 			"logout revokes it at the provider when the service has a revoke URL, and the agents get \"sign in again\" until one\n" +
-			"of them signs in. `egzo project down` ends the sign-ins too.",
+			"of them signs in. No agent can end or replace a live sign-in, so this is how to sign in with another account.\n" +
+			"`egzo project down` ends the sign-ins too.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := commandContext(cmd)
