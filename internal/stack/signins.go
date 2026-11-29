@@ -6,6 +6,8 @@ package stack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"slices"
 	"sort"
 
@@ -90,4 +92,36 @@ func SignInsOf(profile *config.ResolvedProfile, harnessName string) []string {
 	}
 	sort.Strings(services)
 	return services
+}
+
+// keyHosts is where a harness that signs in can send an API key instead: a profile that injects one there needs no sign-in.
+var keyHosts = map[string]string{"codex": "api.openai.com", "claude-code": "api.anthropic.com"}
+
+// SignInWarnings says which templates get no sign-in although their profile has OAuth services: the harness's client
+// signs in itself (harness.SignsIn) and none of them covers its host (SignInServices), as a profile with only `claude`
+// gives Codex agents. A profile without an OAuth service, or one that injects an API key for the harness, is not warned.
+func SignInWarnings(project *config.Resolved) []string {
+	var warnings []string
+	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
+		agent := project.Agents[name]
+		integration, ok := harness.For(agent.Harness)
+		if !ok {
+			continue
+		}
+		signsIn, ok := integration.(harness.SignsIn)
+		profile := project.Egress[agent.Egress]
+		if !ok || profile == nil || len(SignInServices(profile, agent.Harness)) > 0 {
+			continue
+		}
+		oauth, key := false, false
+		for _, service := range profile.Services {
+			oauth = oauth || service.OAuth()
+			key = key || (service.Inject != nil && slices.Contains(service.Hosts, keyHosts[agent.Harness]))
+		}
+		if oauth && !key {
+			warnings = append(warnings, fmt.Sprintf("warning: %s agents of template %q get no sign-in: no OAuth service of egress profile %q covers %s",
+				agent.Harness, name, agent.Egress, signsIn.SignInHost()))
+		}
+	}
+	return warnings
 }

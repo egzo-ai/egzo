@@ -148,6 +148,8 @@ agents:
   Codex's sign-in is the OAuth service of its profile that covers `chatgpt.com`: the built-in `chatgpt`, or a service of
   yours that replaces it and covers that host. Another OAuth service of the profile, such as `claude` in a profile shared
   with Claude Code agents, is not Codex's: its stand-ins never reach a Codex agent, and spawn notes only Codex's own.
+  A profile with OAuth services and none for `chatgpt.com` gives Codex no sign-in: `egzo project check` warns, unless the
+  profile has an API key for `api.openai.com`.
 - **An API key** goes to the built-in `openai` service; the agent's `auth.json` holds a placeholder.
 - **Settings.** egzo starts Codex with its settings on the command line (`-c`): no approval prompts (`permissions:
   default` restores them), Codex's own sandbox off (the container is the sandbox), the workspaces trusted, the `egzo` MCP

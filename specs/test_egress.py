@@ -136,6 +136,32 @@ def test_codex_needs_chatgpt_or_the_openai_api(project, services, warns):
     assert ("cannot reach chatgpt.com or api.openai.com" in result.stderr) == warns, result.stderr
 
 
+OAUTH = {"credential": {"method": "oauth"}}
+OWN_CHATGPT = {"hosts": ["chatgpt.com"], "credential": {"method": "oauth", "token_url": "https://auth.example.com/oauth/token"}}
+
+
+@pytest.mark.parametrize("harness, services, warns", [
+    ("codex", {"claude": OAUTH}, "chatgpt.com"),                                   # a profile shared with Claude Code agents
+    ("codex", {"chatgpt": OAUTH}, None),
+    ("codex", {"my-chatgpt": OWN_CHATGPT}, None),                                  # the user's own service for chatgpt.com
+    ("codex", {}, None),                                                           # no OAuth service: nothing to sign in to
+    ("codex", {"openai": "env/DEPLOY_TOKEN", "claude": OAUTH}, None),              # an API key, not a sign-in
+    ("claude-code", {"chatgpt": OAUTH}, "api.anthropic.com"),
+    ("claude-code", {"claude": OAUTH, "chatgpt": OAUTH}, None),
+    ("claude-code", {"anthropic": "env/DEPLOY_TOKEN", "chatgpt": OAUTH}, None),
+])
+def test_check_warns_when_a_template_signs_in_and_no_oauth_service_covers_its_host(project, harness, services, warns):
+    """A harness whose client keeps a sign-in uses the OAuth service of its profile that covers its host, and no other
+    (https://github.com/egzo-ai/egzo/issues/95). A profile with OAuth services, none for that host, gives its agents no sign-in."""
+    project.write(spec(egress={"shared": {"services": services}}, agents={"coder": agent(harness=harness, egress="shared")}))
+    result = project.sh("project check", env={"DEPLOY_TOKEN": "a-secret"})
+    lines = [line for line in result.stdout.splitlines() if "get no sign-in" in line]
+    if warns is None:
+        assert not lines, result.stdout
+    else:
+        assert lines == [f'warn {harness} agents of template "coder" get no sign-in: no OAuth service of egress profile "shared" covers {warns}'], result.stdout
+
+
 def test_the_github_service_is_built_in(project):
     resolved = project.resolved(spec(egress={"default": {"services": {"github": "env/GITHUB_TOKEN"}}}))
     service = profile(resolved, "default")["services"]["github"]

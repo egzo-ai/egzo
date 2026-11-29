@@ -32,3 +32,27 @@ func TestSignInServicesAreTheOAuthServicesOfTheHarnessSignInHost(t *testing.T) {
 		}
 	}
 }
+
+func TestSignInWarningsNameTheTemplatesThatGetNoSignIn(t *testing.T) {
+	oauth := &config.Credential{Method: config.MethodOAuth}
+	claude := &config.ResolvedService{Hosts: []string{"api.anthropic.com"}, Credential: oauth}
+	project := &config.Resolved{
+		Egress: map[string]*config.ResolvedProfile{
+			"shared": {Services: map[string]*config.ResolvedService{"claude": claude}},
+			"key": {Services: map[string]*config.ResolvedService{"claude": claude,
+				"openai": {Hosts: []string{"api.openai.com"}, Inject: &config.Inject{Header: "Authorization"}}}},
+			"none": {Services: map[string]*config.ResolvedService{}},
+		},
+		Agents: map[string]config.ResolvedAgent{
+			"codex":  {Harness: "codex", Egress: "shared"},
+			"claude": {Harness: "claude-code", Egress: "shared"},
+			"keyed":  {Harness: "codex", Egress: "key"},
+			"plain":  {Harness: "codex", Egress: "none"},
+			"custom": {Harness: "custom", Egress: "shared"},
+		},
+	}
+	want := []string{`warning: codex agents of template "codex" get no sign-in: no OAuth service of egress profile "shared" covers chatgpt.com`}
+	if got := SignInWarnings(project); !slices.Equal(got, want) {
+		t.Errorf("SignInWarnings = %q, want %q", got, want)
+	}
+}
