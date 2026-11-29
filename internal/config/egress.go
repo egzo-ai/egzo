@@ -235,6 +235,9 @@ func (r *egressResolver) extendService(profile string, current *ResolvedProfile,
 	case parent.OAuth() && credential.Method != MethodOAuth:
 		r.problems.addf("egress profile %q: service %q extends %q, which signs in with OAuth: give it credential: { method: oauth }", profile, name, def.Extend)
 		return
+	case !parent.OAuth() && credential.Method == MethodOAuth:
+		r.problems.addf("egress profile %q: service %q extends %q, which takes a secret, not a sign-in: give it credential: <vault>/<secret>", profile, name, def.Extend)
+		return
 	case parent.OAuth() && (credential.TokenURL != "" || credential.RevokeURL != ""):
 		r.problems.addf("egress profile %q: service %q extends %q: it keeps the token_url and revoke_url of %q; define it with hosts instead", profile, name, def.Extend, def.Extend)
 		return
