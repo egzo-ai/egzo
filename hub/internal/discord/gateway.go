@@ -200,7 +200,7 @@ func (g *Gateway) connect(ctx context.Context) error {
 	beatNow := make(chan struct{}, 1)
 	stop := make(chan struct{})
 	defer close(stop)
-	dead := make(chan struct{}) // closed by heartbeat when it closes a zombie
+	dead := make(chan struct{}) // closed by heartbeat when it closes a zombie, or cannot send on the connection
 	go g.heartbeat(ctx, conn, time.Duration(hello.HeartbeatInterval)*time.Millisecond, acked, beatNow, stop, dead)
 
 	for {
@@ -283,7 +283,7 @@ func (g *Gateway) dispatch(ctx context.Context, p payload, dead <-chan struct{})
 		select {
 		case g.queue <- Event{Type: p.T, Seq: seq, Data: p.D}:
 		case <-dead:
-			return errors.New("discord gateway: no heartbeat ack while the handler was behind")
+			return errors.New("discord gateway: the connection died while the handler was behind")
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -341,6 +341,7 @@ func (g *Gateway) heartbeat(ctx context.Context, conn *websocket.Conn, interval 
 			d = seq
 		}
 		if send(ctx, conn, opHeartbeat, d) != nil {
+			close(dead) // the connection is gone: a reader waiting on a full queue must not wait for Handler to notice
 			return
 		}
 		waiting = true
