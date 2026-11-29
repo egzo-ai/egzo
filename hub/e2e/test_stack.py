@@ -121,11 +121,9 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     page.get_by_role("button", name="Remove", exact=True).click()
     page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_role("heading", name="No agent yet")).to_be_visible(timeout=60000)
-    section(page, "Activity").click()
-    for verb in ("remove", "stop", "spawn"):
-        expect(page.get_by_test_id("tasks")).to_contain_text(verb)
-
-    section(page, "Audit log").click()
+    # the agent is gone with its Activity tab: what was done on it is in the project's Audit log, a tab of Advanced
+    section(page, "Advanced").click()
+    page.get_by_role("tab", name="Audit log").click()
     audit = page.get_by_test_id("audit")
     for action in ("agent.spawn", "agent.attach", "agent.stop", "agent.rm"):
         expect(audit).to_contain_text(action)
@@ -147,8 +145,9 @@ def test_a_project_that_came_back_is_the_same_project(page):
     expect(row).not_to_contain_text("offline", timeout=30000)
     row.click()  # a tile is a link to its project
     expect(page.get_by_role("button", name="Spawn agent")).to_be_enabled(timeout=30000)
-    section(page, "Activity").click()
-    expect(page.get_by_test_id("tasks")).to_contain_text("spawn")  # what it did before is still its history
+    section(page, "Advanced").click()
+    page.get_by_role("tab", name="Audit log").click()
+    expect(page.get_by_test_id("audit")).to_contain_text("agent.spawn")  # what it did before is still its history
 
 
 def test_a_project_that_unlinked_is_forgotten(page):
