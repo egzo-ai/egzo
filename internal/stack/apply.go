@@ -139,6 +139,7 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 	host := &container.HostConfig{
 		NetworkMode:    container.NetworkMode(spec.Network),
 		ReadonlyRootfs: spec.ReadonlyRootfs,
+		Sysctls:        spec.Sysctls,
 		CapDrop:        strslice.StrSlice{"ALL"},
 		SecurityOpt:    []string{"no-new-privileges"},
 		Init:           &spec.Init,

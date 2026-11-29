@@ -102,8 +102,10 @@ type ContainerSpec struct {
 	ReadonlyRootfs bool
 	// KeepCapabilities starts the container without dropping its capabilities and without no-new-privileges
 	// (drop_capabilities: false, config.ResolvedAgent.KeepCapabilities). Every sidecar drops them.
-	KeepCapabilities bool            `json:",omitempty"`
-	Identity         engine.Identity `json:"-"`
+	KeepCapabilities bool `json:",omitempty"`
+	// Sysctls are the namespaced kernel settings the container starts with (sidecarSysctls for every sidecar).
+	Sysctls  map[string]string `json:",omitempty"`
+	Identity engine.Identity   `json:"-"`
 }
 
 // PublishedPort is a port of the container published on a host address.
@@ -189,6 +191,17 @@ const (
 	sidecarTmpfsRun   = "rw,noexec,nosuid,size=64k,mode=1777"
 )
 
+// sidecarSysctls turns IP forwarding off in a sidecar. The proxy, the control sidecar and a relay are each on an agent's internal network
+// and on one of their own, and a new network namespace forwards IPv4 by default: an agent that may send raw frames (root in a template
+// that keeps its capabilities, or sysbox) would address one to the sidecar's MAC address for a destination on its other network, the
+// egress network's host or LAN among them, and the sidecar would pass it on. IPv6 is left alone: no egzo network has IPv6, a new
+// namespace does not forward it, and a host booted with ipv6.disable=1 has no such setting, where asking for it fails the container.
+// Under gVisor the setting holds in gVisor's own network stack; with --network=host the container's kernel namespace keeps its own
+// (docs/gvisor.md).
+func sidecarSysctls() map[string]string {
+	return map[string]string{"net.ipv4.ip_forward": "0"}
+}
+
 // ReadPrompts reads the prompt file of every agent that has one. The text travels in the published template and
 // reaches the agent in EGZO_PROMPT, so nothing of the host is mounted and a spawn needs no file. A prompt that cannot
 // be read is an error.
@@ -242,6 +255,7 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 		Network:        controlNetwork.Name,
 		Healthcheck:    []string{"/egzo", "control", "--healthcheck"},
 		ReadonlyRootfs: true,
+		Sysctls:        sidecarSysctls(),
 		Identity:       identity(controlService, kindControl),
 	}
 	if project.LocalPorts != nil {
@@ -289,6 +303,7 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 			Network:        egress.Name,
 			Healthcheck:    []string{"/egzo", "proxy", "healthcheck"},
 			ReadonlyRootfs: true,
+			Sysctls:        sidecarSysctls(),
 			Identity:       identity(proxyService, kindProxy),
 		}
 		networks = append(networks, egress)
@@ -456,6 +471,7 @@ func relayContainer(
 		ExtraNetwork:   instanceNetwork,
 		Publish:        published,
 		ReadonlyRootfs: true,
+		Sysctls:        sidecarSysctls(),
 		Identity:       identity,
 	}
 }

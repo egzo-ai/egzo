@@ -133,6 +133,7 @@ func desireLink(project *config.Resolved, in Inputs, identity engine.Identity) (
 		Restart:        "unless-stopped", // it comes back locked, which says what to do where a stopped container says nothing
 		Healthcheck:    []string{"/egzo", "link", "--healthcheck"},
 		ReadonlyRootfs: true,
+		Sysctls:        sidecarSysctls(),
 		Identity:       identity,
 	}, nil
 }

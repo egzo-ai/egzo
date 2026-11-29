@@ -63,6 +63,10 @@ resolve). With `--network=host` the sandbox uses the host kernel's network stack
 interception stays. What is lost is gVisor's own network stack as a second barrier against bugs in the host's network stack;
 gVisor documents this mode as decreasing the isolation from the host. egzo's isolation does not rest on it: each agent is alone
 on an internal network with the proxy as its only way out, enforced by Docker and the kernel as for any other runtime.
+The sidecars ask for IP forwarding off (`net.ipv4.ip_forward=0`); gVisor applies it to its own view (`/proc/sys` reads 0 inside) but
+not to the container's kernel network namespace, which keeps forwarding on. That does not reopen the route on this setup: without
+`--net-raw` a sandboxed process cannot open a raw socket, and a route an agent adds is not used, so it cannot address a packet to a
+sidecar for a destination beyond it.
 
 **`--host-uds=open`: the link must reach the engine.** A [linked project](hub.md) runs a small sidecar, the link, that talks to
 the engine through its socket (`/var/run/docker.sock`), bind-mounted into the container. By default gVisor does not let a sandboxed
