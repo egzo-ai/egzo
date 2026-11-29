@@ -143,7 +143,7 @@ func (h *HubAPI) doFor(ctx context.Context, timeout time.Duration, method, path 
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // read only
 	if resp.StatusCode == http.StatusUnauthorized {
 		return resp.StatusCode, errors.New("the hub refused the bridge's secret: check EGZO_BRIDGE_SECRET against the hub's EGZO_BRIDGES")
 	}
@@ -256,7 +256,7 @@ func (h *HubAPI) Stream(ctx context.Context, after int64, on func(Event) error) 
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // read only
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("the hub's stream answered %d", resp.StatusCode)
 	}

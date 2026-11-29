@@ -63,7 +63,7 @@ hub-test:
 
 hub-lint:
 	scripts/check-hub-no-engine.sh
-	cd hub && staticcheck ./... && ../scripts/govulncheck.sh
+	cd hub && staticcheck ./... && errcheck -ignoretests -exclude ../scripts/errcheck-excludes.txt ./... && ../scripts/govulncheck.sh
 
 # The hub image: the context is the repository, because the hub module requires core from ../
 hub-image:

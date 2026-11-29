@@ -44,7 +44,7 @@ func (s *Store) CreateBridgeCode(ctx context.Context, bridge, externalID, extern
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	if _, err := tx.ExecContext(ctx, `DELETE FROM bridge_codes WHERE bridge = ? AND external_id = ?`, bridge, externalID); err != nil {
 		return "", time.Time{}, err
 	}
@@ -74,7 +74,7 @@ func (s *Store) ConfirmBridgeCode(ctx context.Context, code, userID string, now 
 	if err != nil {
 		return BridgeAccount{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var a BridgeAccount
 	err = tx.QueryRowContext(ctx, `DELETE FROM bridge_codes WHERE hash = ? AND expires_at > ? RETURNING bridge, external_id, external_name`,
 		hashCode(code), now.UnixMilli()).Scan(&a.Bridge, &a.ExternalID, &a.ExternalName)
@@ -99,7 +99,7 @@ func scanBridgeAccounts(rows *sql.Rows, err error) ([]BridgeAccount, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []BridgeAccount
 	for rows.Next() {
 		var a BridgeAccount

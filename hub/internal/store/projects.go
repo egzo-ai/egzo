@@ -79,7 +79,7 @@ func (s *Store) registrations(ctx context.Context, where string, args ...any) ([
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Registration
 	for rows.Next() {
 		r, err := scanRegistration(rows)
@@ -137,7 +137,7 @@ func (s *Store) Revoke(ctx context.Context, id, why string) (Registration, error
 	if err != nil {
 		return Registration{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	if _, err = tx.ExecContext(ctx, `UPDATE projects SET state = ?, message = ?, decided_at = ? WHERE id = ?`, r.State, why, r.Decided.UnixMilli(), id); err != nil {
 		return Registration{}, err
 	}

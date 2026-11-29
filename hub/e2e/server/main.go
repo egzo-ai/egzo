@@ -49,6 +49,13 @@ func main() {
 	}
 }
 
+// serve serves on l until the process ends: the tests cannot go on without it.
+func serve(l net.Listener, handler http.Handler) {
+	err := http.Serve(l, handler)
+	fmt.Fprintln(os.Stderr, "serve", l.Addr(), err)
+	os.Exit(1)
+}
+
 func listen() net.Listener {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -63,7 +70,7 @@ func run(scenario string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }() // best effort: it is in the temp dir
 	db, err := store.Open(filepath.Join(dir, "hub.db"))
 	if err != nil {
 		return err
@@ -76,14 +83,14 @@ func run(scenario string) error {
 
 	hubListener, providerListener, controlListener, previewListener := listen(), listen(), listen(), listen()
 	if a := os.Getenv("EGZO_E2E_HUB_ADDR"); a != "" { // preview experiment: serve the hub where a person can reach it
-		hubListener.Close()
+		_ = hubListener.Close() // best effort: a failed close changes nothing
 		if hubListener, err = net.Listen("tcp", a); err != nil {
 			return err
 		}
 	}
 	issuer := "http://" + providerListener.Addr().String()
 	provider := oidctest.New(issuer, "hub", "secret")
-	go http.Serve(providerListener, provider.Handler())
+	go serve(providerListener, provider.Handler())
 
 	// the starter account signs in with this password; everyone else through the test provider
 	if _, err := h.SetupSignIn(ctx, hub.SignInOptions{LocalLogin: true, AdminPassword: "e2e-admin-password", Issuer: issuer}); err != nil {
@@ -101,8 +108,8 @@ func run(scenario string) error {
 	if err != nil {
 		return err
 	}
-	go http.Serve(hubListener, app.Handler())
-	go http.Serve(previewListener, preview.New(h.Previews(), app.PreviewGate(), preview.Options{Domain: domain, Scheme: "http"}, nil))
+	go serve(hubListener, app.Handler())
+	go serve(previewListener, preview.New(h.Previews(), app.PreviewGate(), preview.Options{Domain: domain, Scheme: "http"}, nil))
 	go h.Run(ctx)
 
 	w := &world{hub: h, db: db, address: address, projects: map[string]*fake.Engine{}, ahps: map[string]*scriptedAHP{}}
@@ -115,11 +122,13 @@ func run(scenario string) error {
 			return err
 		}
 	}
-	go http.Serve(controlListener, control(w, h, db))
+	go serve(controlListener, control(w, h, db))
 
-	json.NewEncoder(os.Stdout).Encode(map[string]string{
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]string{
 		"hub": address, "provider": issuer, "control": "http://" + controlListener.Addr().String(),
-	})
+	}); err != nil {
+		return err
+	}
 	select {}
 }
 
@@ -136,7 +145,7 @@ type world struct {
 // it to go.
 func (w *world) dial(f *fake.Engine, code string) {
 	before := len(f.Verdicts())
-	go w.hub.Link(context.Background(), f.Hello(), code, f.Connect())
+	go func() { _ = w.hub.Link(context.Background(), f.Hello(), code, f.Connect()) }() // the fake's verdicts say how it ended
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && (len(f.Verdicts()) == before || f.Verdicts()[len(f.Verdicts())-1].State == hublink.StateApproved && !f.Served()) {
 		time.Sleep(time.Millisecond)
@@ -249,7 +258,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		case "expose-local": // an agent opens a port on the project's machine
 			e.Expose(c.Agent, links.Exposure{Port: c.Port, Name: c.Text, Protocol: hublink.ProtocolTCP, Where: hublink.WhereLocal, Address: "127.0.0.1:20417"})
 		case "id":
-			json.NewEncoder(rw).Encode(idOf())
+			_ = json.NewEncoder(rw).Encode(idOf()) // the client went away: nothing to tell it
 			return
 		case "down":
 			e.Drop()
@@ -285,14 +294,17 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			}
 		case "verdict": // what the link was told last
 			verdicts := e.Verdicts()
-			json.NewEncoder(rw).Encode(verdicts[len(verdicts)-1])
+			_ = json.NewEncoder(rw).Encode(verdicts[len(verdicts)-1]) // the client went away: nothing to tell it
 			return
 		case "grant":
 			users, _ := db.Users(ctx)
 			granted := false
 			for _, u := range users {
 				if u.Username == c.User {
-					db.SetRole(ctx, idOf(), u.ID, rbac.Role(c.Role))
+					if err := db.SetRole(ctx, idOf(), u.ID, rbac.Role(c.Role)); err != nil {
+						http.Error(rw, err.Error(), http.StatusInternalServerError)
+						return
+					}
 					granted = true
 				}
 			}
@@ -311,7 +323,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				http.Error(rw, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			json.NewEncoder(rw).Encode(map[string]string{"code": code})
+			_ = json.NewEncoder(rw).Encode(map[string]string{"code": code}) // the client went away: nothing to tell it
 			return
 		case "chat-link": // a bridge asks for a code to link a chat account (Text is its name), as it would for `link` in a chat
 			code, _, err := w.hub.BridgeCode(ctx, "discord", "1234", c.Text)
@@ -319,7 +331,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				http.Error(rw, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			json.NewEncoder(rw).Encode(map[string]string{"code": code})
+			_ = json.NewEncoder(rw).Encode(map[string]string{"code": code}) // the client went away: nothing to tell it
 			return
 		case "set-agent":
 			actor := c.Actor
@@ -429,13 +441,13 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			}
 			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: c.Actor, To: c.Role, Kind: "request", Subject: c.Subject, Text: c.Text})
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
-			json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines())
+			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
 			return
 		case "calls":
-			json.NewEncoder(rw).Encode(e.Calls())
+			_ = json.NewEncoder(rw).Encode(e.Calls()) // the client went away: nothing to tell it
 			return
 		case "spawns": // what each spawn asked: the starter, the task, unattended
-			json.NewEncoder(rw).Encode(e.Spawns())
+			_ = json.NewEncoder(rw).Encode(e.Spawns()) // the client went away: nothing to tell it
 			return
 		default:
 			http.Error(rw, "unknown op "+c.Op, 400)

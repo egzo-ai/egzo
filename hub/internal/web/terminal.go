@@ -61,7 +61,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request, user store.Use
 		}
 		return // Accept has answered
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 	conn.SetReadLimit(1 << 20)
 	ctx, cancel := context.WithDeadline(r.Context(), expires)
 	defer cancel()
@@ -74,7 +74,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request, user store.Use
 	}
 	if inUse != nil {
 		sendControl(control{Type: "busy", Holder: inUse.Holder})
-		conn.Close(websocket.StatusNormalClosure, "the terminal is in use")
+		_ = conn.Close(websocket.StatusNormalClosure, "the terminal is in use") // best effort: a failed close changes nothing
 		return
 	}
 	defer att.Close()
@@ -86,7 +86,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request, user store.Use
 
 	// browser -> agent
 	go func() {
-		defer inputWriter.Close()
+		defer func() { _ = inputWriter.Close() }() // a pipe's Close never fails; the agent reads EOF
 		defer cancel()
 		first := true
 		for {
@@ -129,24 +129,24 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request, user store.Use
 	select {
 	case <-att.Taken():
 		sendControl(control{Type: "taken", Holder: att.TakenBy()})
-		conn.Close(websocket.StatusNormalClosure, "taken over")
+		_ = conn.Close(websocket.StatusNormalClosure, "taken over") // best effort: a failed close changes nothing
 		return
 	case <-att.Revoked():
 		sendControl(control{Type: "error", Message: "Your role on this project changed, and this terminal is no longer yours. The agent's session goes on."})
-		conn.Close(websocket.StatusNormalClosure, "access changed")
+		_ = conn.Close(websocket.StatusNormalClosure, "access changed") // best effort: a failed close changes nothing
 		return
 	default:
 	}
 	switch {
 	case err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
-		conn.Close(websocket.StatusNormalClosure, "the session ended")
+		_ = conn.Close(websocket.StatusNormalClosure, "the session ended") // best effort: a failed close changes nothing
 	case errors.As(err, new(hub.OfflineError)):
 		sendControl(control{Type: "error", Message: "The link to this project dropped, and the terminal with it. The agent's session goes on."})
-		conn.Close(websocket.StatusNormalClosure, "the link dropped")
+		_ = conn.Close(websocket.StatusNormalClosure, "the link dropped") // best effort: a failed close changes nothing
 	default:
 		s.log.Warn("terminal", "agent", agent, "err", err)
 		sendControl(control{Type: "error", Message: err.Error()})
-		conn.Close(websocket.StatusInternalError, "attach failed")
+		_ = conn.Close(websocket.StatusInternalError, "attach failed") // best effort: a failed close changes nothing
 	}
 }
 

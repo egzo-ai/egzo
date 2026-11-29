@@ -210,7 +210,7 @@ func (s *Server) filesAnswered(response *http.Response) error {
 		}
 	case response.StatusCode >= 400:
 		message := serverSaid(response)
-		response.Body.Close()
+		_ = response.Body.Close() // read already: replaced below
 		body, _ := json.Marshal(apiError{Code: "files", Message: message})
 		response.Body = io.NopCloser(bytes.NewReader(body))
 		response.ContentLength = int64(len(body))
@@ -272,7 +272,7 @@ func (s *Server) viewFile(w http.ResponseWriter, r *http.Request, call filesCall
 		s.filesFailed(w, r, err)
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	var size int64
 	switch response.StatusCode {
 	case http.StatusPartialContent:

@@ -50,7 +50,7 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return // Accept has answered: a 426 to what is not a WebSocket
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }() // done with it: a failed close changes nothing
 	proving, cancel := context.WithTimeout(context.Background(), handshakeLimit)
 	defer cancel()
 	peer, err := hublink.Handshake(proving, session, s.opts.LinkURL)

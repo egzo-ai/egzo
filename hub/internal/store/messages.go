@@ -74,7 +74,7 @@ func (s *Store) MessagesOf(ctx context.Context, project, address string, before 
 const messageColumns = `id, project, at, sender, recipient, kind, subject, text, re, choices, outcome, resolved_at`
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Message
 	for rows.Next() {
 		var m Message

@@ -114,7 +114,7 @@ func (e *Engine) Drop() {
 	e.mu.Lock()
 	c := e.current
 	e.mu.Unlock()
-	c.Close()
+	_ = c.Close() // best effort: a failed close changes nothing
 }
 
 // Closed is closed when the connection has ended.
@@ -769,7 +769,7 @@ func (e *Engine) Attach(ctx context.Context, agent string, term links.Terminal) 
 				line = ""
 			default:
 				line += string(b)
-				term.Out.Write([]byte{b})
+				_, _ = term.Out.Write([]byte{b}) // the terminal went away: nothing to tell it
 			}
 		}
 	}()
@@ -810,7 +810,7 @@ func (e *Engine) Listen(agent string, port int, handler http.Handler) {
 	e.mu.Lock()
 	e.servers[fmt.Sprintf("%s:%d", agent, port)] = s
 	e.mu.Unlock()
-	go (&http.Server{Handler: handler}).Serve(s)
+	go func() { _ = (&http.Server{Handler: handler}).Serve(s) }() // ends when the listener closes
 }
 
 // server takes the connections DialPort makes.
@@ -854,7 +854,7 @@ func (e *Engine) DialPort(ctx context.Context, agent string, port int) (net.Conn
 	near, far := net.Pipe()
 	select {
 	case listening.conns <- far:
-		go func() { <-closed; near.Close() }()
+		go func() { <-closed; _ = near.Close() }() // best effort: a failed close changes nothing
 		return near, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -876,7 +876,7 @@ func (e *Engine) ServeFiles(workspace, instance string, handler http.Handler) {
 	e.mu.Lock()
 	e.files[workspace+"/"+instance] = s
 	e.mu.Unlock()
-	go (&http.Server{Handler: handler}).Serve(s)
+	go func() { _ = (&http.Server{Handler: handler}).Serve(s) }() // ends when the listener closes
 }
 
 // Workspaces lists what SetWorkspaces set.
@@ -915,7 +915,7 @@ func (e *Engine) DialAHP(ctx context.Context, agent string, readOnly bool) (net.
 	}
 	near, far := net.Pipe()
 	go serve(far, readOnly)
-	go func() { <-closed; near.Close() }()
+	go func() { <-closed; _ = near.Close() }() // best effort: a failed close changes nothing
 	return near, nil
 }
 
@@ -938,7 +938,7 @@ func (e *Engine) DialFiles(ctx context.Context, workspace, instance string) (net
 	near, far := net.Pipe()
 	select {
 	case serving.conns <- far:
-		go func() { <-closed; near.Close() }()
+		go func() { <-closed; _ = near.Close() }() // best effort: a failed close changes nothing
 		return near, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()

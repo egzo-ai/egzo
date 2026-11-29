@@ -49,7 +49,7 @@ func (s *Server) richChat(w http.ResponseWriter, r *http.Request, user store.Use
 	if err != nil {
 		return // Accept has answered
 	}
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 	conn.SetReadLimit(maxChatMessage)
 	ctx, cancel := context.WithDeadline(r.Context(), expires)
 	defer cancel()
@@ -99,7 +99,7 @@ func (s *Server) richChat(w http.ResponseWriter, r *http.Request, user store.Use
 		failed, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "x-egzo/chatError", "params": map[string]string{"message": err.Error()}})
 		_ = conn.Write(context.Background(), websocket.MessageText, failed)
 	}
-	conn.Close(websocket.StatusNormalClosure, "")
+	_ = conn.Close(websocket.StatusNormalClosure, "") // best effort: a failed close changes nothing
 }
 
 // chatMessage is a message sent to the agent, which its chat names in egzo's line announcing it.

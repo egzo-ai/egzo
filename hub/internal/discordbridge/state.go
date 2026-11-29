@@ -87,7 +87,7 @@ func OpenState(path string) (*State, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
-		db.Close()
+		_ = db.Close() // best effort: the error above is the one to report
 		return nil, err
 	}
 	return &State{db: db}, nil
@@ -123,7 +123,7 @@ func scanAgents(rows *sql.Rows, err error) ([]Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out []Agent
 	for rows.Next() {
 		var a Agent
@@ -187,7 +187,7 @@ func (s *State) KeptAgents(ctx context.Context) ([][2]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	var out [][2]string
 	for rows.Next() {
 		var pa [2]string
@@ -240,7 +240,10 @@ func (s *State) RemoveChannel(ctx context.Context, guild, channel discord.Snowfl
 			roles = append(roles, r)
 		}
 	}
-	rows.Close()
+	_ = rows.Close() // rows.Err reports a failed read
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	var empty []discord.Snowflake
 	for _, r := range roles {
 		left, err := s.RemovePlace(ctx, guild, r, channel)

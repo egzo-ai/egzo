@@ -120,7 +120,7 @@ func (c *connection) gone() bool {
 // replaces the first: it is the same link, come back before the first was noticed gone. A key the hub does not know registers with a good
 // code. Anything else hears where it stands and is closed: nothing but an approved project reaches Run, and a stranger costs one read.
 func (h *Hub) Link(ctx context.Context, hello links.Hello, code string, conn links.Conn) error {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 	hello = cleanHello(hello)
 	if !corenames.Project(hello.Project) {
 		return ErrBadHello
@@ -497,7 +497,7 @@ func (h *Hub) Unlink(ctx context.Context, user store.User, id string) error {
 			h.log.Warn("tell a link it was unlinked", "project", id, "err", err)
 		}
 		c.end()
-		go c.link.Finish()
+		go func() { _ = c.link.Finish() }() // the connection is closed either way: a failed close changes nothing
 	}
 	return nil
 }
@@ -521,8 +521,8 @@ func (h *Hub) Revoke(ctx context.Context, user store.User, id, why string) error
 		if _, err := h.tell(ctx, c); err != nil {
 			h.log.Warn("tell a link it was revoked", "project", reg.ID, "err", err)
 		}
-		c.end() // what runs over it ends here, whatever the link does: a terminal, a verb
-		go c.link.Finish()
+		c.end()                             // what runs over it ends here, whatever the link does: a terminal, a verb
+		go func() { _ = c.link.Finish() }() // the connection is closed either way: a failed close changes nothing
 	}
 	h.mu.Lock()
 	delete(h.held, reg.ID)

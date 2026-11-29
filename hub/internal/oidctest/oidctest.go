@@ -79,11 +79,11 @@ func (p *Provider) Handler() http.Handler {
 		if p.AuthMethods != nil {
 			meta["token_endpoint_auth_methods_supported"] = p.AuthMethods
 		}
-		json.NewEncoder(w).Encode(meta)
+		_ = json.NewEncoder(w).Encode(meta) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("GET /userinfo", p.userinfo)
 	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &p.key.PublicKey, KeyID: "test", Algorithm: "RS256", Use: "sig"}}})
+		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &p.key.PublicKey, KeyID: "test", Algorithm: "RS256", Use: "sig"}}}) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("GET /authorize", p.authorizeForm)
 	mux.HandleFunc("POST /authorize", p.authorize)
@@ -109,11 +109,14 @@ func (p *Provider) authorizeForm(w http.ResponseWriter, r *http.Request) {
 	for _, k := range []string{"client_id", "redirect_uri", "state", "nonce", "response_type", "scope", "code_challenge", "code_challenge_method"} {
 		fields[k] = q.Get(k)
 	}
-	form.Execute(w, fields)
+	_ = form.Execute(w, fields) // the client went away: nothing to tell it
 }
 
 func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
 	user, redirect := r.Form.Get("user"), r.Form.Get("redirect_uri")
 	if r.Form.Get("client_id") != p.ClientID || user == "" || redirect == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -139,7 +142,10 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
 	id, secret, basic := r.BasicAuth()
 	method := "client_secret_basic"
 	if !basic {
@@ -183,7 +189,7 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	p.tokens[access] = g.user
 	p.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"access_token": access, "token_type": "Bearer", "id_token": token})
+	_ = json.NewEncoder(w).Encode(map[string]any{"access_token": access, "token_type": "Bearer", "id_token": token}) // the client went away: nothing to tell it
 }
 
 func (p *Provider) userinfo(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +208,7 @@ func (p *Provider) userinfo(w http.ResponseWriter, r *http.Request) {
 		claims[k] = v
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(claims)
+	_ = json.NewEncoder(w).Encode(claims) // the client went away: nothing to tell it
 }
 
 func contains(list []string, s string) bool {

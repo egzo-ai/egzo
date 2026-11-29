@@ -63,7 +63,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer state.Close()
+	defer func() { _ = state.Close() }() // done with it: a failed close changes nothing
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	log.Info("egzo-discord starting", "hub", hubURL, "version", version.Version)

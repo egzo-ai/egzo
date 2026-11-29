@@ -28,7 +28,7 @@ func (s *Store) SpendPreviewTicket(ctx context.Context, ticket, project, preview
 	if err != nil {
 		return "", "", err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	var session string
 	err = tx.QueryRowContext(ctx, `DELETE FROM preview_tickets WHERE token_hash = ? AND project = ? AND preview = ? AND expires_at > ? RETURNING session_hash, path`,
 		HashToken(ticket), project, preview, time.Now().Unix()).Scan(&session, &path)
