@@ -38,7 +38,7 @@ func Connect(ctx context.Context) (*Client, error) {
 
 func (c *Client) Close() error {
 	if c.attach != nil {
-		c.attach.Close()
+		_ = c.attach.Close() // best effort: a failed close changes nothing
 	}
 	return c.API.Close()
 }

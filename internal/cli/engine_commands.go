@@ -46,7 +46,7 @@ type session struct {
 	observed stack.Observed
 }
 
-func (s *session) close() { s.engine.Close() }
+func (s *session) close() { _ = s.engine.Close() } // best effort: a failed close changes nothing
 
 // prepEnv is what the prep containers of this session need: the egzo image and the user who owns the volumes. A
 // published project says both (they are what `up` used, whoever runs this command); otherwise this process's own.
@@ -71,11 +71,11 @@ func openSession(ctx context.Context, opts *options) (*session, error) {
 	}
 	observed, err := stack.Observe(ctx, c, p.Resolved.Name)
 	if err != nil {
-		c.Close()
+		_ = c.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	if err := stack.CheckOwnership(observed, p.Resolved.Name, p.Dir); err != nil {
-		c.Close()
+		_ = c.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	return &session{project: p, engine: c, observed: observed}, nil

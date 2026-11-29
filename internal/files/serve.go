@@ -36,7 +36,7 @@ func Serve(ctx context.Context, dir, socket string, options ServeOptions) error 
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }() // read only
 	if info, err := root.Stat(); err != nil || !info.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
@@ -160,7 +160,7 @@ func Connect(socket string, in io.Reader, out io.Writer, connected func()) error
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 	if connected != nil {
 		connected()
 	}

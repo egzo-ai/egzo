@@ -223,7 +223,7 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temp.Name())
+	defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
 	_, err = temp.Write(data)
 	if err == nil {
 		err = temp.Sync()

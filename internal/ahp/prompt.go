@@ -30,7 +30,7 @@ func Prompt(ctx context.Context, url, token, mainFile, text string) error {
 		return fmt.Errorf("reach the AHP server: %w", err)
 	}
 	conn.SetReadLimit(MaxMessage)
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 	next := 0
 	send := func(m map[string]any) error {
 		data, _ := json.Marshal(m)

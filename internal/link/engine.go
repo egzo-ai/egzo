@@ -653,7 +653,7 @@ func (d *Engine) Logs(ctx context.Context, project, name string, tail int) (stri
 	if err != nil {
 		return "", err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 	var out bytes.Buffer
 	if _, err := engine.Demux(&out, &out, io.LimitReader(reader, 4<<20)); err != nil && !errors.Is(err, io.EOF) {
 		// a container with a terminal logs one raw stream

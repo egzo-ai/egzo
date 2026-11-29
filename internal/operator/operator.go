@@ -68,7 +68,7 @@ func Request(socket, method, path string, body io.Reader) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	data, err := io.ReadAll(response.Body)
 	if err != nil {
 		return nil, err
@@ -98,7 +98,7 @@ func Stream(socket, method, path string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		data, _ := io.ReadAll(response.Body)
 		return fmt.Errorf("%s %s: %s: %s", method, path, response.Status, strings.TrimSpace(string(data)))
@@ -107,9 +107,11 @@ func Stream(socket, method, path string, out io.Writer) error {
 	for {
 		n, err := response.Body.Read(buffer)
 		if n > 0 {
-			out.Write(buffer[:n])
+			if _, err := out.Write(buffer[:n]); err != nil {
+				return err
+			}
 			if f, ok := out.(interface{ Sync() error }); ok {
-				f.Sync()
+				_ = f.Sync() // best effort: a terminal or a pipe cannot sync
 			}
 		}
 		if err != nil {

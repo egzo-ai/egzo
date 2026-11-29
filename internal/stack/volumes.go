@@ -90,7 +90,7 @@ func ensureOwnedVolume(ctx context.Context, c *engine.Client, env PrepEnv, name 
 		return created, err
 	}
 	if err := chownVolumes(ctx, c, env.Image, env.User, []string{name}, id); err != nil {
-		c.API.VolumeRemove(context.WithoutCancel(ctx), name, true)
+		_ = c.API.VolumeRemove(context.WithoutCancel(ctx), name, true) // best effort cleanup
 		return false, err
 	}
 	return true, nil

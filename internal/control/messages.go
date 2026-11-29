@@ -220,7 +220,7 @@ func (s *store) index(event Event) {
 				Attempt    int   `json:"attempt"`
 				DeadlineMs int64 `json:"deadline_ms"`
 			}
-			json.Unmarshal(event.Data, &data)
+			_ = json.Unmarshal(event.Data, &data) // our own log: a field it lacks stays zero
 			s.setState(m, stateAnnounced)
 			m.Attempts = data.Attempt
 			m.Deadline = time.UnixMilli(data.DeadlineMs)
@@ -244,7 +244,7 @@ func (s *store) index(event Event) {
 				Outcome    string `json:"outcome"`
 				Resolution string `json:"resolution"`
 			}
-			json.Unmarshal(event.Data, &data)
+			_ = json.Unmarshal(event.Data, &data) // our own log: a field it lacks stays empty
 			m.Outcome, m.ResolvedBy, m.Resolution = data.Outcome, event.Actor, data.Resolution
 		}
 	}

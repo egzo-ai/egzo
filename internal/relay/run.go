@@ -36,7 +36,7 @@ func ControlGate(client *http.Client, base, agent, token string) Gate {
 		if err != nil {
 			return false, err
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }() // read only
 		if response.StatusCode != http.StatusOK {
 			return false, fmt.Errorf("the control sidecar answered %s", response.Status)
 		}

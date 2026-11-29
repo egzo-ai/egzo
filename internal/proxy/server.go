@@ -334,7 +334,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
-		client.Close()
+		_ = client.Close() // best effort: a failed close changes nothing
 		return
 	}
 	// A client may send its first TLS bytes without waiting for the 200: the HTTP server may already
@@ -368,7 +368,7 @@ func proxyCredentials(r *http.Request) (agent, token string, ok bool) {
 
 // tunnel connects the agent straight to the host: the proxy sees the host name, never the traffic.
 func (s *Server) tunnel(client net.Conn, c *conn) {
-	defer client.Close()
+	defer func() { _ = client.Close() }() // done with it: a failed close changes nothing
 
 	// The tunnel was approved for host: the TLS server name must say the same, or an allowed name
 	// could be used to reach a different server (domain fronting).
@@ -401,7 +401,7 @@ func (s *Server) tunnel(client net.Conn, c *conn) {
 		c.decide(KindConnect, OutcomeError, because(CodeDial, "dial: "+err.Error()))
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }() // done with it: a failed close changes nothing
 	if _, err := upstream.Write(hello); err != nil {
 		c.decide(KindConnect, OutcomeError, because(CodeDial, "write: "+err.Error()))
 		return
@@ -415,7 +415,7 @@ func (s *Server) tunnel(client net.Conn, c *conn) {
 		defer wg.Done()
 		*counted = copyIdle(dst, src, s.idleTimeout())
 		if closer, ok := dst.(interface{ CloseWrite() error }); ok {
-			closer.CloseWrite()
+			_ = closer.CloseWrite() // best effort: a failed half-close changes nothing
 		}
 	}
 	up = int64(len(hello))
@@ -504,7 +504,7 @@ func (s *Server) terminate(client net.Conn, c *conn, decision Decision, ech bool
 			return s.minter.Certificate(c.host)
 		},
 	})
-	idle.SetDeadline(time.Now().Add(s.handshakeTimeout()))
+	_ = idle.SetDeadline(time.Now().Add(s.handshakeTimeout())) // fails only once closed, which the next read or write reports
 	if err := tlsConn.Handshake(); err != nil {
 		// Clients such as Claude Code open connections ahead of time and drop them: not a denial.
 		code := CodeTLSHandshake
@@ -516,10 +516,10 @@ func (s *Server) terminate(client net.Conn, c *conn, decision Decision, ech bool
 			reason = "the client sent Encrypted Client Hello, so egzo had to terminate TLS, and it probably does not trust the project CA (" + reason + "): the client must trust the project CA (the harness images do it with certutil, see docs/browser.md)"
 		}
 		c.decide(KindHandshake, OutcomeError, because(code, reason))
-		client.Close()
+		_ = client.Close() // best effort: a failed close changes nothing
 		return
 	}
-	idle.SetDeadline(time.Time{})
+	_ = idle.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 
 	listener := newConnListener(tlsConn)
 	server := &http.Server{
@@ -528,7 +528,7 @@ func (s *Server) terminate(client net.Conn, c *conn, decision Decision, ech bool
 		IdleTimeout:       s.idleTimeout(),
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
-	server.Serve(listener)
+	_ = server.Serve(listener) // ends with the connection, which is all it serves
 }
 
 func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, quiet bool) http.Handler {

@@ -282,7 +282,7 @@ func runAgent(args []string) error {
 		holder.Terminate()
 		return err
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }() // done with it: a failed close changes nothing
 	api, apiErr := agentclient.FromEnv()
 	if apiErr == nil {
 		holder.HoldAttach() // until control says whether a task waits, and the task is typed if one does
@@ -323,7 +323,7 @@ func runAgent(args []string) error {
 		if len(tail) > 4096 {
 			tail = tail[len(tail)-4096:]
 		}
-		os.Stderr.Write(append(tail, '\n'))
+		_, _ = os.Stderr.Write(append(tail, '\n')) // nowhere else to say it
 	}
 	if code := holder.ExitCode(); code != 0 {
 		return ExitError{Code: code}
@@ -411,7 +411,7 @@ func newStateCommand() *cobra.Command {
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
 			defer cancel()
-			postState(ctx, api, payload)
+			_ = postState(ctx, api, payload) // a report is best effort: the harness must not fail for it
 			return nil
 		},
 	}

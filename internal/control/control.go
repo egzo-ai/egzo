@@ -50,7 +50,7 @@ func Run() error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		agents.Shutdown(shutdown)
+		_ = agents.Shutdown(shutdown) // stopping: whatever is left open ends with the process
 	}()
 	go func() {
 		if err := agents.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

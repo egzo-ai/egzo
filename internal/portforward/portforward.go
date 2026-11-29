@@ -107,7 +107,7 @@ func Forward(port int, in io.Reader, out io.Writer, options Options) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 	if options.Connected != nil {
 		options.Connected()
 	}

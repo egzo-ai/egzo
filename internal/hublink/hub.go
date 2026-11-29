@@ -84,7 +84,7 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	if !limited {
 		deadline = time.Now().Add(30 * time.Second)
 	}
-	stream.SetDeadline(deadline)
+	_ = stream.SetDeadline(deadline) // fails only once closed, which the next read or write reports
 	control := NewLines(stream)
 	control.limit = maxHello
 	var hello Hello
@@ -120,7 +120,7 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	case proof.Refused != "":
 		return nil, &Refusal{Hello: hello, Reason: proof.Refused, ByLink: true, Proved: true}
 	}
-	stream.SetDeadline(time.Time{})
+	_ = stream.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	control.limit = maxControl
 	return &Peer{Hello: hello, Code: proof.Code, session: session, control: control}, nil
 }
@@ -188,12 +188,12 @@ func (p *Peer) Run(ctx context.Context, h Handlers) error {
 		select {
 		case slots <- struct{}{}:
 		default:
-			stream.Close()
+			_ = stream.Close() // best effort: a failed close changes nothing
 			continue
 		}
 		go func() {
 			defer func() { <-slots }()
-			defer stream.Close()
+			defer func() { _ = stream.Close() }() // done with it: a failed close changes nothing
 			if err := p.feed(stream, h); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, yamux.ErrStreamClosed) && !errors.Is(err, yamux.ErrSessionShutdown) {
 				_ = stream.Close()
 			}
@@ -207,7 +207,7 @@ var controlPause = 100 * time.Millisecond
 // readControl reads the control stream, for as long as the connection is worth keeping: the stream ending, a line over its limit, and
 // the answer to an Unlink all end the connection. The answer goes first: closing inside h.Unlink would lose it.
 func (p *Peer) readControl(h Handlers) {
-	defer p.Close()
+	defer func() { _ = p.Close() }() // done with it: a failed close changes nothing
 	for {
 		var message Unlink
 		if err := p.control.Read(&message); err != nil {
@@ -297,13 +297,13 @@ func (p *Peer) call(ctx context.Context, request Request, progress func(string),
 	var once sync.Once
 	end := func() {
 		once.Do(func() { close(finished) })
-		stream.Close()
+		_ = stream.Close() // best effort: a failed close changes nothing
 	}
 	// Reads and writes on a stream know no context: a past deadline ends them.
 	go func() {
 		select {
 		case <-ctx.Done():
-			stream.SetDeadline(time.Now())
+			_ = stream.SetDeadline(time.Now()) // fails only once closed, which the next read or write reports
 		case <-finished:
 		}
 	}()
@@ -465,11 +465,11 @@ func (p *Peer) dial(ctx context.Context, request Request) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	stop := context.AfterFunc(ctx, func() { stream.SetDeadline(time.Now()) }) // reads and writes on a stream know no context
+	stop := context.AfterFunc(ctx, func() { _ = stream.SetDeadline(time.Now()) }) // reads and writes on a stream know no context
 	lines := NewLines(stream)
 	failed := func(err error) (net.Conn, error) {
 		stop()
-		stream.Close()
+		_ = stream.Close() // best effort: a failed close changes nothing
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -517,7 +517,7 @@ func (p *Peer) openStream(ctx context.Context) (*yamux.Stream, error) {
 	case <-ctx.Done():
 		go func() {
 			if o := <-done; o.err == nil {
-				o.stream.Close()
+				_ = o.stream.Close() // best effort: a failed close changes nothing
 			}
 		}()
 		return nil, ctx.Err()
@@ -538,7 +538,7 @@ func (c *portConn) CloseWrite() error { return c.Stream.Close() }
 // Close ends both ways here. The far side hears the end of its input, and goes by what the exposure's protocol says about that.
 func (c *portConn) Close() error {
 	err := c.Stream.Close()
-	c.Stream.SetDeadline(time.Now())
+	_ = c.Stream.SetDeadline(time.Now()) // fails only once closed, which the next read or write reports
 	return err
 }
 
@@ -565,7 +565,7 @@ func (p *Peer) Attach(ctx context.Context, agent string, term Terminal) error {
 				}
 			}
 			if err != nil {
-				stream.Close() // the end of input is the end of the stream's writing side
+				_ = stream.Close() // the end of input is the end of the stream's writing side
 				return
 			}
 		}

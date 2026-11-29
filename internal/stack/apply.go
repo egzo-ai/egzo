@@ -179,17 +179,17 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 	}
 	if spec.Identity.Kind == kindAgent {
 		if err := ensureUserEntry(ctx, c, created.ID, spec.Env); err != nil {
-			c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true})
+			_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 			return "", err
 		}
 	}
 	if err := chownVolumes(ctx, c, prepImage, spec.User, spec.OwnedVolumes, spec.Identity); err != nil {
-		c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true})
+		_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 		return "", err
 	}
 	if spec.ExtraNetwork != "" {
 		if err := c.API.NetworkConnect(ctx, spec.ExtraNetwork, created.ID, &network.EndpointSettings{}); err != nil {
-			c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true})
+			_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 			return "", err
 		}
 	}
@@ -281,7 +281,7 @@ func tail(ctx context.Context, c *engine.Client, id string) string {
 	if err != nil {
 		return ""
 	}
-	defer logs.Close()
+	defer func() { _ = logs.Close() }() // read only
 	data, _ := io.ReadAll(logs)
 	return strings.TrimSpace(string(data))
 }
@@ -303,7 +303,7 @@ func ensureImage(ctx context.Context, c *engine.Client, ref string) error {
 	}
 	reader, err := c.API.ImagePull(ctx, ref, options)
 	if err == nil {
-		defer reader.Close()
+		defer func() { _ = reader.Close() }() // read only
 		err = checkPullStream(reader)
 	}
 	if err != nil {
@@ -388,7 +388,7 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 		if r.Type == "container" && r.Kind == kindControl && r.State == "running" {
 			project := strings.TrimSuffix(r.Name, "-control-1")
 			for _, name := range observed.InstanceNames() {
-				unregisterControl(ctx, c, project, name)
+				_ = unregisterControl(ctx, c, project, name) // best effort: an agent that is gone
 			}
 		}
 	}
@@ -526,7 +526,7 @@ func WriteStatus(rows []Row, now time.Time, out io.Writer) {
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			row.Name, row.Service, row.State, row.Health, row.Activity, open, waiting, termsafe.Line(row.Actor), Age(now.Sub(row.Created)), stale, strings.Join(ports, ","), row.Status)
 	}
-	table.Flush()
+	_ = table.Flush() // the output: nowhere else to report it
 }
 
 // Age is a duration as ps shows it: the largest unit that fits, 5s, 7m, 3h, 2d.

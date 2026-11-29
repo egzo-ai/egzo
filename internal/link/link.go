@@ -396,8 +396,8 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 	if err != nil {
 		return err
 	}
-	defer session.Close()
-	defer context.AfterFunc(ctx, func() { session.Close() })() // what follows reads a stream, which knows no context
+	defer func() { _ = session.Close() }()                         // done with it: a failed close changes nothing
+	defer context.AfterFunc(ctx, func() { _ = session.Close() })() // what follows reads a stream, which knows no context
 	stream, err := session.OpenStream()
 	if err != nil {
 		return err
@@ -648,13 +648,13 @@ func (l *Link) serve(ctx context.Context, session *yamux.Session, approval *atom
 		}
 		serving := *approved
 		go func() {
-			defer stream.Close()
+			defer func() { _ = stream.Close() }() // done with it: a failed close changes nothing
 			finished := make(chan struct{})
 			defer close(finished)
 			go func() { // a verb running when the approval ends is cut
 				select {
 				case <-serving.Done():
-					stream.SetDeadline(time.Now())
+					_ = stream.SetDeadline(time.Now()) // fails only once closed, which the next read or write reports
 				case <-finished:
 				}
 			}()
@@ -665,8 +665,8 @@ func (l *Link) serve(ctx context.Context, session *yamux.Session, approval *atom
 
 // ignore says nothing to a stream and drops what comes on it: a project that is not approved does not answer, not even to refuse.
 func ignore(stream net.Conn) {
-	defer stream.Close()
-	stream.SetDeadline(time.Now().Add(ignoreFor))
+	defer func() { _ = stream.Close() }()             // done with it: a failed close changes nothing
+	_ = stream.SetDeadline(time.Now().Add(ignoreFor)) // fails only once closed, which the next read or write reports
 	_, _ = io.Copy(io.Discard, stream)
 }
 
@@ -908,8 +908,8 @@ func (l *Link) ahpChat(ctx context.Context, stream net.Conn, lines *hublink.Line
 				break
 			}
 		}
-		writer.Close()
-		cancel() // the hub's side is gone: the chat goes with it
+		_ = writer.Close() // best effort: a failed close changes nothing
+		cancel()           // the hub's side is gone: the chat goes with it
 	}()
 	out := &lineSplitter{each: func(line []byte) error {
 		if passed := filter.FromServer(line); passed != nil {
@@ -956,7 +956,7 @@ type limitedWriter struct {
 func (l *limitedWriter) Write(data []byte) (int, error) {
 	if l.room > 0 {
 		n := min(l.room, len(data))
-		l.w.Write(data[:n])
+		_, _ = l.w.Write(data[:n]) // what does not fit is dropped anyway: so is what cannot be written
 		l.room -= n
 	}
 	return len(data), nil

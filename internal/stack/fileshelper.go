@@ -156,7 +156,7 @@ func startFileHelper(ctx context.Context, c *engine.Client, env PrepEnv, project
 		return "", err
 	}
 	if err := c.API.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		c.API.ContainerRemove(context.WithoutCancel(ctx), created.ID, container.RemoveOptions{Force: true})
+		_ = c.API.ContainerRemove(context.WithoutCancel(ctx), created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 		return "", fmt.Errorf("start the file helper of %s: %w", volume, err)
 	}
 	return created.ID, nil

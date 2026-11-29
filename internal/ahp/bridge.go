@@ -58,7 +58,7 @@ func Bridge(ctx context.Context, url, token, mainFile string, in io.Reader, out 
 		return fmt.Errorf("the agent's AHP server does not answer (%s): %w", url, err)
 	}
 	conn.SetReadLimit(MaxMessage)
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 
 	var mu sync.Mutex
 	emit := func(line []byte) error {
@@ -102,7 +102,7 @@ func Bridge(ctx context.Context, url, token, mainFile string, in io.Reader, out 
 		}
 	}()
 	err = <-errs
-	conn.Close(websocket.StatusNormalClosure, "")
+	_ = conn.Close(websocket.StatusNormalClosure, "") // best effort: a failed close changes nothing
 	return err
 }
 
@@ -136,7 +136,7 @@ func watchOn(ctx context.Context, url, token, mainFile, said string, emit func([
 		return said, nil
 	}
 	conn.SetReadLimit(MaxMessage)
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }() // done with it: a failed close changes nothing
 	next := 0
 	// ask sends a request and waits for its answer, skipping what else the server says
 	ask := func(method string, params any) (json.RawMessage, bool) {

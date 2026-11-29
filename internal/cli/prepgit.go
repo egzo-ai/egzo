@@ -65,18 +65,18 @@ func newPrepGitCommand() *cobra.Command {
 		RunE:  func(cmd *cobra.Command, args []string) error { return gitprep.Forget(forgetBase, args) },
 	}
 	forget.Flags().StringVar(&forgetBase, "base", "", "the base clone")
-	forget.MarkFlagRequired("base")
+	_ = forget.MarkFlagRequired("base") // fails only for a flag that does not exist
 	for _, c := range []*cobra.Command{clone, worktree, fetch} {
 		c.Flags().StringVar(&url, "url", "", "the repository (https)")
 		c.Flags().StringVar(&branch, "branch", "", "the branch to start from")
-		c.MarkFlagRequired("url")
+		_ = c.MarkFlagRequired("url") // fails only for a flag that does not exist
 	}
 	worktree.Flags().StringVar(&options.Base, "base", "", "the base clone the worktree belongs to")
 	worktree.Flags().StringVar(&options.Agent, "agent", "", "the agent the worktree is for")
 	worktree.Flags().BoolVar(&options.NoFetch, "no-fetch", false, "do not fetch first")
 	worktree.Flags().BoolVar(&options.Reuse, "reuse", false, "continue an existing branch or worktree")
-	worktree.MarkFlagRequired("base")
-	worktree.MarkFlagRequired("agent")
+	_ = worktree.MarkFlagRequired("base")  // fails only for a flag that does not exist
+	_ = worktree.MarkFlagRequired("agent") // fails only for a flag that does not exist
 	cmd.AddCommand(clone, worktree, fetch, info, forget)
 	return cmd
 }

@@ -213,7 +213,7 @@ func (h *Holder) RunDelivery(ctx context.Context, api *agentclient.Client, cfg D
 				if cfg.IdleSignal == "state" {
 					// A harness that reports its first state only at its first prompt (Codex's SessionStart) is idle once its
 					// TUI takes input; one that already said so is left alone.
-					api.Do(ctx, "POST", "/v1/activity", map[string]string{"state": "idle", "if": "starting"})
+					_, _ = api.Do(ctx, "POST", "/v1/activity", map[string]string{"state": "idle", "if": "starting"}) // best effort: the next report corrects it
 				}
 			case h.Wrote() && time.Since(h.LastOutput()) >= cfg.Settle:
 				ready = true
@@ -235,7 +235,7 @@ func (h *Holder) RunDelivery(ctx context.Context, api *agentclient.Client, cfg D
 			continue
 		}
 		if work.Interrupt && cfg.InterruptKey != "" {
-			h.Send(cfg.InterruptKey)
+			_ = h.Send(cfg.InterruptKey) // best effort: the line follows either way
 		}
 		if work.Line == "" {
 			continue
@@ -249,7 +249,7 @@ func (h *Holder) RunDelivery(ctx context.Context, api *agentclient.Client, cfg D
 		if cfg.Submit != nil {
 			submit(ctx, cfg.Submit, work.Line)
 		} else {
-			h.Inject(Sanitize(work.Line))
+			_ = h.Inject(Sanitize(work.Line)) // unconfirmed lines are announced again
 		}
 		if taskPending {
 			taskPending = false

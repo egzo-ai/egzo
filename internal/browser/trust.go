@@ -127,7 +127,7 @@ func setAside(directory string) (string, error) {
 	old, _ := filepath.Glob(directory + ".broken-*")
 	sort.Strings(old)
 	for len(old) > keptBackups {
-		os.RemoveAll(old[0])
+		_ = os.RemoveAll(old[0]) // best effort: what is left is cleaned up next time
 		old = old[1:]
 	}
 	return backup, nil

@@ -76,12 +76,12 @@ func Dial(ctx context.Context, target Target) (*Client, error) {
 	api, err := client.NewClientWithOpts(client.WithHost(host), client.WithAPIVersionNegotiation(), client.WithScheme(scheme),
 		client.WithHTTPClient(&http.Client{Transport: boundedTransport{next: plain.Transport}}))
 	if err != nil {
-		attach.Close()
+		_ = attach.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	c, err := probe(ctx, api, "", false)
 	if err != nil {
-		attach.Close()
+		_ = attach.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	c.attach = attach
@@ -94,7 +94,7 @@ func probe(ctx context.Context, api *client.Client, hint string, remembered bool
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if _, err := api.Ping(check); err != nil {
-		api.Close()
+		_ = api.Close() // best effort: a failed close changes nothing
 		return nil, fmt.Errorf("no container engine reachable at %s: %w%s", host, err, hint)
 	}
 	key := ""

@@ -154,13 +154,13 @@ func (s *Server) dialSSH(ctx context.Context, server SSHServer) (*ssh.Client, *d
 			HostKeyAlgorithms: algorithms,
 			ClientVersion:     "SSH-2.0-egzo",
 		}
-		conn.SetDeadline(time.Now().Add(s.handshakeTimeout()))
+		_ = conn.SetDeadline(time.Now().Add(s.handshakeTimeout())) // fails only once closed, which the next read or write reports
 		client, channels, requests, err := ssh.NewClientConn(conn, address, config)
 		if err == nil {
-			conn.SetDeadline(time.Time{})
+			_ = conn.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 			return ssh.NewClient(client, channels, requests), nil
 		}
-		conn.Close()
+		_ = conn.Close() // best effort: a failed close changes nothing
 		last = err
 		var seen *hostKeyMismatch
 		if errors.As(err, &seen) {

@@ -93,8 +93,8 @@ func (f *forwarder) serve() {
 // the bytes go both ways untouched (the proxy's answer, the TLS). Anything else is refused as the egzo proxy refuses it: a web page
 // can reach a loopback port, but it can never send a CONNECT.
 func (f *forwarder) relay(client net.Conn) {
-	defer client.Close()
-	client.SetReadDeadline(time.Now().Add(headTimeout))
+	defer func() { _ = client.Close() }()                   // done with it: a failed close changes nothing
+	_ = client.SetReadDeadline(time.Now().Add(headTimeout)) // fails only once closed, which the next read or write reports
 	reader := bufio.NewReader(client)
 	request, err := http.ReadRequest(reader)
 	if err != nil {
@@ -109,7 +109,7 @@ func (f *forwarder) relay(client net.Conn) {
 		refuse(client, http.StatusBadGateway, "egzo: the proxy did not answer")
 		return
 	}
-	defer proxy.Close()
+	defer func() { _ = proxy.Close() }() // done with it: a failed close changes nothing
 	head := "CONNECT " + request.Host + " HTTP/1.1\r\nHost: " + request.Host + "\r\n"
 	if f.up.authorization != "" {
 		head += "Proxy-Authorization: " + f.up.authorization + "\r\n"
@@ -120,20 +120,20 @@ func (f *forwarder) relay(client net.Conn) {
 	if _, err := io.WriteString(proxy, head+"\r\n"); err != nil {
 		return
 	}
-	client.SetReadDeadline(time.Time{})
+	_ = client.SetReadDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 
 	// What the client sent behind its CONNECT is still in the reader: it goes first.
 	sent := make(chan struct{})
 	go func() {
 		defer close(sent)
-		io.Copy(proxy, reader)
+		_, _ = io.Copy(proxy, reader) // ends when either side does: the close below says the rest
 		if tcp, ok := proxy.(*net.TCPConn); ok {
-			tcp.CloseWrite()
+			_ = tcp.CloseWrite() // best effort: a failed half-close changes nothing
 		}
 	}()
-	io.Copy(client, proxy)
-	client.Close()
-	proxy.Close()
+	_, _ = io.Copy(client, proxy) // ends when either side does
+	_ = client.Close()            // best effort: a failed close changes nothing
+	_ = proxy.Close()             // best effort: a failed close changes nothing
 	<-sent
 }
 

@@ -48,7 +48,7 @@ func Attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 	// events, the keyboard protocol, a hidden cursor): leave the user's terminal as we found it. Only for
 	// a terminal; a pipe gets exactly the program's bytes.
 	if term.IsTerminal(int(in.Fd())) {
-		io.WriteString(out, resetTerminal)
+		_, _ = io.WriteString(out, resetTerminal) // best effort: the terminal may be gone
 	}
 	return code, err
 }
@@ -61,7 +61,7 @@ func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 	if err != nil {
 		return 0, fmt.Errorf("no session in this container (is the agent's harness running through `egzo agent run`?): %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 
 	rows, cols := 24, 80
 	if width, height, err := term.GetSize(int(in.Fd())); err == nil {
@@ -77,7 +77,7 @@ func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 		if err != nil {
 			return 0, err
 		}
-		defer term.Restore(int(in.Fd()), state)
+		defer func() { _ = term.Restore(int(in.Fd()), state) }() // best effort: nothing else to do with the terminal
 	}
 
 	winch := make(chan os.Signal, 1)
@@ -88,7 +88,7 @@ func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 		for range winch {
 			if width, height, err := term.GetSize(int(in.Fd())); err == nil {
 				body, _ := json.Marshal(size{Rows: height, Cols: width})
-				writeFrame(conn, frameResize, body)
+				_ = writeFrame(conn, frameResize, body) // the reader sees a broken connection
 			}
 		}
 	}()
@@ -101,7 +101,7 @@ func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 				for i, b := range chunk {
 					if b == detach {
 						if i > 0 {
-							writeFrame(conn, frameInput, chunk[:i])
+							_ = writeFrame(conn, frameInput, chunk[:i]) // detaching anyway
 						}
 						close(detached)
 						return
@@ -148,10 +148,12 @@ func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 			}
 			switch frame.kind {
 			case frameOutput:
-				out.Write(frame.payload)
+				_, _ = out.Write(frame.payload) // the user's terminal: nowhere else to show it
 			case frameExit:
 				var status exitStatus
-				json.Unmarshal(frame.payload, &status)
+				if err := json.Unmarshal(frame.payload, &status); err != nil {
+					return 0, fmt.Errorf("exit frame: %w", err)
+				}
 				return status.Code, nil
 			case frameError:
 				return 1, errors.New(string(frame.payload))

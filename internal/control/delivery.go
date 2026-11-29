@@ -219,11 +219,11 @@ func (a *agentAPI) claim(w http.ResponseWriter, r *http.Request, agent string) {
 	var body struct {
 		AckTimeoutMs int64 `json:"ack_timeout_ms"`
 	}
-	json.NewDecoder(r.Body).Decode(&body)
+	_ = json.NewDecoder(r.Body).Decode(&body) // optional: without one, the default timeout
 	result, err := a.server.claim(agent, time.Duration(body.AckTimeoutMs)*time.Millisecond)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	json.NewEncoder(w).Encode(result)
+	_ = json.NewEncoder(w).Encode(result) // the client went away: nothing to tell it
 }

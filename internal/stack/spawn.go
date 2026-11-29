@@ -256,7 +256,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	if err := do(Action{Verb: "create", Type: "network", Name: network.Name}); err != nil {
 		return err
 	}
-	undo.add(func(ctx context.Context) { c.API.NetworkRemove(ctx, network.Name) })
+	undo.add(func(ctx context.Context) { _ = c.API.NetworkRemove(ctx, network.Name) })
 	for _, volume := range p.resources.Volumes {
 		if p.homeExisted {
 			fmt.Fprintf(out, "reuse volume %s\n", volume.Name) // the instance's home, left by a removal that did not finish
@@ -265,22 +265,22 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		if err := do(Action{Verb: "create", Type: "volume", Name: volume.Name}); err != nil {
 			return err
 		}
-		undo.add(func(ctx context.Context) { c.API.VolumeRemove(ctx, volume.Name, true) })
+		undo.add(func(ctx context.Context) { _ = c.API.VolumeRemove(ctx, volume.Name, true) })
 	}
 	for _, attachment := range p.resources.Attachments {
 		if err := do(Action{Verb: "connect", Type: "network", Name: network.Name, Peer: attachment.Container, Alias: attachment.Alias}); err != nil {
 			return err
 		}
-		undo.add(func(ctx context.Context) { c.API.NetworkDisconnect(ctx, network.Name, attachment.Container, true) })
+		undo.add(func(ctx context.Context) { _ = c.API.NetworkDisconnect(ctx, network.Name, attachment.Container, true) })
 	}
 
 	// Registering makes the agent known and gives it a token of its own. Whatever an earlier agent of the
 	// name left in the control sidecar (it may have been stopped when that agent went away) goes first.
-	unregisterControl(ctx, c, p.project, p.name)
+	_ = unregisterControl(ctx, c, p.project, p.name) // there may be nothing to remove
 	if err := registerControl(ctx, c, p.project, p.name); err != nil {
 		return fmt.Errorf("register %s with the control sidecar: %w", p.name, err)
 	}
-	undo.add(func(ctx context.Context) { unregisterControl(ctx, c, p.project, p.name) })
+	undo.add(func(ctx context.Context) { _ = unregisterControl(ctx, c, p.project, p.name) })
 	tokens, err := fetchTokens(ctx, c, p.project+"-control-1", []string{p.name})
 	if err != nil {
 		return err
@@ -288,7 +288,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	if err := bindProxy(ctx, c, p.project, p.name, p.identity.ID, tokens[p.name], p.template.Agent.Egress); err != nil {
 		return err
 	}
-	undo.add(func(ctx context.Context) { unbindProxy(ctx, c, p.project, p.name) })
+	undo.add(func(ctx context.Context) { _ = unbindProxy(ctx, c, p.project, p.name) })
 	// What the agent may reach, for its `access`: a new agent is told nothing more, it asks.
 	if err := ControlPushAccess(ctx, c, p.project, p.name, p.template); err != nil {
 		return err
@@ -336,8 +336,8 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	if id != "" {
 		undo.add(func(ctx context.Context) {
 			timeout := stopTimeoutSeconds
-			c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
-			c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+			_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort cleanup
+			_ = c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})   // best effort cleanup
 		})
 	}
 	if err != nil {
@@ -436,7 +436,7 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 		if network != nil {
 			for _, sidecar := range []*Resource{control, proxy} {
 				if sidecar != nil {
-					c.API.NetworkDisconnect(ctx, network.ID, sidecar.ID, true)
+					_ = c.API.NetworkDisconnect(ctx, network.ID, sidecar.ID, true) // best effort cleanup
 				}
 			}
 			fmt.Fprintf(out, "remove network %s\n", network.Name)

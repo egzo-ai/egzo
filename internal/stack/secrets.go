@@ -145,7 +145,7 @@ func readDotenv(dir string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }() // read only
 	vars, err := dotenv.ParseWithLookup(file, os.LookupEnv)
 	if err == nil {
 		return vars, nil

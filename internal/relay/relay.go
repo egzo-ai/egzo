@@ -144,7 +144,7 @@ func Start(ctx context.Context, opts Options) (*Relay, error) {
 func (r *Relay) Close() {
 	r.cancel()
 	for _, l := range r.listeners {
-		l.Close()
+		_ = l.Close() // best effort: a failed close changes nothing
 	}
 	r.wg.Wait()
 }
@@ -212,7 +212,7 @@ func (r *Relay) startTCP(ctx context.Context, port Port, address string) error {
 			select {
 			case slots <- struct{}{}:
 			default:
-				conn.Close() // over the limit for this port
+				_ = conn.Close() // over the limit for this port
 				continue
 			}
 			r.wg.Add(1)
@@ -228,7 +228,7 @@ func (r *Relay) startTCP(ctx context.Context, port Port, address string) error {
 
 // carry is one TCP connection: let through by the gate, then bytes both ways until both are done.
 func (r *Relay) carry(ctx context.Context, port Port, client net.Conn) {
-	defer client.Close()
+	defer func() { _ = client.Close() }() // done with it: a failed close changes nothing
 	if !r.open(ctx, port, client.RemoteAddr()) {
 		return
 	}
@@ -238,9 +238,9 @@ func (r *Relay) carry(ctx context.Context, port Port, client net.Conn) {
 	if err != nil {
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }() // done with it: a failed close changes nothing
 	// Closing both when the relay stops ends a copy that waits on a quiet peer.
-	stop := context.AfterFunc(ctx, func() { client.Close(); upstream.Close() })
+	stop := context.AfterFunc(ctx, func() { _ = client.Close(); _ = upstream.Close() })
 	defer stop()
 	done := make(chan struct{}, 2)
 	go func() { halfCopy(upstream, client); done <- struct{}{} }()
@@ -256,7 +256,7 @@ func halfCopy(to, from net.Conn) {
 	if c, ok := to.(interface{ CloseWrite() error }); ok {
 		_ = c.CloseWrite()
 	} else {
-		to.Close()
+		_ = to.Close() // best effort: a failed close changes nothing
 	}
 }
 
@@ -334,7 +334,7 @@ func (r *Relay) serveUDP(ctx context.Context, port Port, listener net.PacketConn
 	if err != nil {
 		return
 	}
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }() // done with it: a failed close changes nothing
 	replies := make(chan struct{})
 	go func() {
 		defer close(replies)

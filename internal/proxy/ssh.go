@@ -176,7 +176,7 @@ func (s *Server) sshServerConfig() (*ssh.ServerConfig, error) {
 }
 
 func (s *Server) serveSSHConn(raw net.Conn) {
-	defer raw.Close()
+	defer func() { _ = raw.Close() }() // done with it: a failed close changes nothing
 	release, ok := s.handshakes.acquire(raw.RemoteAddr().String())
 	if !ok {
 		return
@@ -199,7 +199,7 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 		}
 		return ""
 	}
-	raw.SetDeadline(time.Now().Add(s.handshakeTimeout()))
+	_ = raw.SetDeadline(time.Now().Add(s.handshakeTimeout())) // fails only once closed, which the next read or write reports
 	sc, channels, requests, err := ssh.NewServerConn(raw, config)
 	release()
 	if err != nil {
@@ -211,7 +211,7 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "no valid identity for a server of a profile"))
 		return
 	}
-	raw.SetDeadline(time.Time{})
+	_ = raw.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	extensions := sc.Permissions.Extensions
 	agent, name := extensions["agent"], extensions["server"]
 	c.from(agent, extensions["instance"], extensions["profile"])
@@ -220,14 +220,14 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 	if !ok {
 		// the policy changed between the sign-in and now
 		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "the server is no longer in the agent's profile"))
-		sc.Close()
+		_ = sc.Close() // best effort: a failed close changes nothing
 		return
 	}
 	c.host = server.Host
 	release, reason := s.limits.acquire(agent, s.MaxPerAgent, s.MaxTotal)
 	if release == nil {
 		c.decide(KindConnect, OutcomeDeny, because(CodeLimit, reason))
-		sc.Close()
+		_ = sc.Close() // best effort: a failed close changes nothing
 		return
 	}
 	defer release()
@@ -237,7 +237,7 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 	conn.touch()
 	if !s.trackSSH(agent, conn) {
 		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "the agent is no longer bound to the proxy"))
-		sc.Close()
+		_ = sc.Close() // best effort: a failed close changes nothing
 		return
 	}
 	defer s.untrackSSH(agent, conn)
@@ -284,7 +284,7 @@ func (s *Server) closeSSH(agent string) {
 	}
 	s.sshMu.Unlock()
 	for _, conn := range open {
-		conn.client.Close()
+		_ = conn.client.Close() // best effort: a failed close changes nothing
 	}
 }
 
@@ -344,14 +344,14 @@ func (c *sshConn) connect() (*ssh.Client, *dialFailure) {
 		return nil, failed
 	}
 	c.upstream = client
-	go keepAlive(client, c.s.sshKeepAlive(), func() { client.Close() })
+	go keepAlive(client, c.s.sshKeepAlive(), func() { _ = client.Close() })
 	return client, nil
 }
 
 func (c *sshConn) run(channels <-chan ssh.NewChannel, requests <-chan *ssh.Request) {
 	done := make(chan struct{})
 	defer close(done)
-	go keepAlive(c.client, c.s.sshKeepAlive(), func() { c.client.Close() })
+	go keepAlive(c.client, c.s.sshKeepAlive(), func() { _ = c.client.Close() })
 	go c.watchIdle(done)
 
 	go func() {
@@ -365,7 +365,7 @@ func (c *sshConn) run(channels <-chan ssh.NewChannel, requests <-chan *ssh.Reque
 				c.decide(KindRequest, OutcomeDeny, because(CodeForwarding, "global request refused: "+request.Type))
 			}
 			if request.WantReply {
-				request.Reply(ok, nil)
+				_ = request.Reply(ok, nil) // the channel went away: nothing to answer
 			}
 		}
 	}()
@@ -376,13 +376,13 @@ func (c *sshConn) run(channels <-chan ssh.NewChannel, requests <-chan *ssh.Reque
 		if channel.ChannelType() != "session" {
 			// direct-tcpip, forwarded-tcpip, x11, streamlocal: the agent gets a shell or a command, never a way onward.
 			c.decide(KindChannel, OutcomeDeny, because(CodeChannel, "channel refused: "+channel.ChannelType()))
-			channel.Reject(ssh.Prohibited, "egzo only relays ssh sessions")
+			_ = channel.Reject(ssh.Prohibited, "egzo only relays ssh sessions") // the connection went away: nothing to refuse
 			continue
 		}
 		select {
 		case sessions <- struct{}{}:
 		default:
-			channel.Reject(ssh.ResourceShortage, "too many sessions")
+			_ = channel.Reject(ssh.ResourceShortage, "too many sessions") // the connection went away: nothing to refuse
 			continue
 		}
 		wg.Add(1)
@@ -395,7 +395,7 @@ func (c *sshConn) run(channels <-chan ssh.NewChannel, requests <-chan *ssh.Reque
 	wg.Wait()
 	c.mu.Lock()
 	if c.upstream != nil {
-		c.upstream.Close()
+		_ = c.upstream.Close() // best effort: a failed close changes nothing
 	}
 	c.mu.Unlock()
 	var reason *Reason
@@ -421,7 +421,7 @@ func (c *sshConn) watchIdle(done <-chan struct{}) {
 		case <-ticker.C:
 			if time.Since(time.Unix(0, c.last.Load())) > idle {
 				c.idled.Store(true)
-				c.client.Close()
+				_ = c.client.Close() // best effort: a failed close changes nothing
 				return
 			}
 		}
@@ -473,7 +473,7 @@ func (c *sshConn) session(newChannel ssh.NewChannel) {
 	}
 	local, localRequests, err := newChannel.Accept()
 	if err != nil {
-		remote.Close()
+		_ = remote.Close() // best effort: a failed close changes nothing
 		return
 	}
 
@@ -505,7 +505,7 @@ func (c *sshConn) session(newChannel ssh.NewChannel) {
 		for request := range remoteRequests {
 			ok, _ := local.SendRequest(request.Type, request.WantReply, request.Payload)
 			if request.WantReply {
-				request.Reply(ok, nil)
+				_ = request.Reply(ok, nil) // the channel went away: nothing to answer
 			}
 		}
 	}()
@@ -514,7 +514,7 @@ func (c *sshConn) session(newChannel ssh.NewChannel) {
 	fromAgent.Add(2)
 	go func() { // the agent's input, then end of input
 		copyData(&fromAgent, remote, local, &c.up)
-		remote.CloseWrite()
+		_ = remote.CloseWrite() // best effort: a failed half-close changes nothing
 	}()
 	go func() { // the agent's requests to the server
 		defer fromAgent.Done()
@@ -524,7 +524,7 @@ func (c *sshConn) session(newChannel ssh.NewChannel) {
 			forwarding.Unlock()
 		}
 		// The agent's channel is closed: so is the command it ran.
-		remote.Close()
+		_ = remote.Close() // best effort: a failed close changes nothing
 	}()
 	fromServer.Wait()
 	// The server may close the channel right after answering a request: the agent has that answer before the channel closes.
@@ -532,8 +532,8 @@ func (c *sshConn) session(newChannel ssh.NewChannel) {
 		forwarding.Lock()
 		defer forwarding.Unlock()
 	}()
-	local.Close()
-	remote.Close()
+	_ = local.Close()  // best effort: a failed close changes nothing
+	_ = remote.Close() // best effort: a failed close changes nothing
 	fromAgent.Wait()
 }
 
@@ -573,7 +573,7 @@ func (c *sshConn) forward(request *ssh.Request, remote ssh.Channel) {
 
 func (c *sshConn) reply(request *ssh.Request, ok bool) {
 	if request.WantReply {
-		request.Reply(ok, nil)
+		_ = request.Reply(ok, nil) // the channel went away: nothing to answer
 	}
 }
 
@@ -588,8 +588,8 @@ func (c *sshConn) refuse(newChannel ssh.NewChannel, reason string) {
 			c.reply(request, request.Type == "shell" || request.Type == "exec" || request.Type == "pty-req" || request.Type == "env")
 			if request.Type == "shell" || request.Type == "exec" {
 				fmt.Fprintf(channel.Stderr(), "egzo: %s\r\n", strings.TrimSpace(reason))
-				channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{255}))
-				channel.Close()
+				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{255})) // the channel closes next either way
+				_ = channel.Close()                                                                         // best effort: a failed close changes nothing
 				return
 			}
 		}

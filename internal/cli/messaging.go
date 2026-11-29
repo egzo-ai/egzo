@@ -84,7 +84,9 @@ func queueMessage(ctx context.Context, s *session, agent, subject, text string, 
 		return queued{}, err
 	}
 	var q queued
-	json.Unmarshal(reply, &q)
+	if err := json.Unmarshal(reply, &q); err != nil {
+		return queued{}, fmt.Errorf("the control sidecar's answer: %w", err)
+	}
 	return q, nil
 }
 

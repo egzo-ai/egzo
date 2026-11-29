@@ -157,7 +157,7 @@ func (h *Host) serve(ctx context.Context, ws *websocket.Conn) {
 		delete(h.conns, c)
 		h.mu.Unlock()
 		c.finish()
-		ws.CloseNow()
+		_ = ws.CloseNow() // best effort: a failed close changes nothing
 	}()
 	go func() {
 		for data := range c.out {

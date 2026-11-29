@@ -159,7 +159,7 @@ func readContainerFile(ctx context.Context, c *engine.Client, id, path string) (
 		}
 		return nil, false, fmt.Errorf("read %s of the container: %w", path, err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 	archive := tar.NewReader(reader)
 	if _, err := archive.Next(); err != nil {
 		return nil, false, fmt.Errorf("read %s of the container: %w", path, err)

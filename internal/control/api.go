@@ -75,7 +75,7 @@ func ensureState(dir string) error { return os.MkdirAll(dir, 0o755) }
 
 func (s *server) handler() http.Handler {
 	root := http.NewServeMux()
-	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") })
+	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	// Everything else is versioned: the hub and the CLI may be built from different releases.
 	mux := http.NewServeMux()
 	root.Handle("/v1/", http.StripPrefix("/v1", mux))
@@ -136,13 +136,13 @@ func (s *server) projectKey() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(temp.Name())
+	defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
 	if _, err := temp.Write(fresh); err != nil {
-		temp.Close()
+		_ = temp.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	if err := temp.Chmod(0o600); err != nil {
-		temp.Close()
+		_ = temp.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	if err := temp.Close(); err != nil {
@@ -201,7 +201,7 @@ func (s *server) token(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	io.WriteString(w, token)
+	_, _ = io.WriteString(w, token) // the client went away: nothing to tell it
 }
 
 func (s *server) specPath(hash string) (string, bool) {
@@ -245,7 +245,7 @@ func (s *server) putSpec(w http.ResponseWriter, r *http.Request) {
 	}
 	temp, err := os.CreateTemp(dir, "spec.*.tmp")
 	if err == nil {
-		defer os.Remove(temp.Name())
+		defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
 		_, err = temp.Write(body)
 		if closeErr := temp.Close(); err == nil {
 			err = closeErr
@@ -283,7 +283,7 @@ func retireSpecs(dir string, keep int) {
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].time.After(all[j].time) })
 	for i := keep; i < len(all); i++ {
-		os.Remove(filepath.Join(dir, all[i].name))
+		_ = os.Remove(filepath.Join(dir, all[i].name)) // best effort: what is left is cleaned up next time
 	}
 }
 
@@ -301,7 +301,7 @@ func (s *server) getSpec(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Write(data)
+	_, _ = w.Write(data) // the client went away: nothing to tell it
 }
 
 func (s *server) listSpecs(w http.ResponseWriter, r *http.Request) {
@@ -311,9 +311,9 @@ func (s *server) listSpecs(w http.ResponseWriter, r *http.Request) {
 		names = append(names, strings.TrimSuffix(entry.Name(), ".yaml"))
 	}
 	sort.Strings(names)
-	io.WriteString(w, strings.Join(names, "\n"))
+	_, _ = io.WriteString(w, strings.Join(names, "\n")) // the client went away: nothing to tell it
 	if len(names) > 0 {
-		io.WriteString(w, "\n")
+		_, _ = io.WriteString(w, "\n") // the client went away: nothing to tell it
 	}
 }
 
@@ -327,12 +327,12 @@ func (s *server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, _ := w.(http.Flusher)
 	encoder := json.NewEncoder(w)
 	if asked < 0 {
-		encoder.Encode(map[string]any{"type": "start", "seq": after})
+		_ = encoder.Encode(map[string]any{"type": "start", "seq": after}) // the client went away: the next write says so
 	}
 	for {
 		events, wake := s.events.since(after, agent)
 		for _, event := range events {
-			encoder.Encode(event)
+			_ = encoder.Encode(event) // the client went away: the next write says so
 			after = event.Seq
 		}
 		if flusher != nil {
@@ -379,7 +379,7 @@ func (s *server) enqueue(w http.ResponseWriter, r *http.Request) {
 	if event.Seq > 0 {
 		reply["seq"] = event.Seq
 	}
-	json.NewEncoder(w).Encode(reply)
+	_ = json.NewEncoder(w).Encode(reply) // the client went away: nothing to tell it
 }
 
 // listMessages is `egzo message ls`: the open requests and questions, or with all=1 everything. agent=
@@ -399,7 +399,7 @@ func (s *server) listMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		return (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
 	})
-	json.NewEncoder(w).Encode(messages)
+	_ = json.NewEncoder(w).Encode(messages) // the client went away: nothing to tell it
 }
 
 func (s *server) getMessage(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +408,7 @@ func (s *server) getMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errNoSuchMessage.Text, http.StatusNotFound)
 		return
 	}
-	json.NewEncoder(w).Encode(message)
+	_ = json.NewEncoder(w).Encode(message) // the client went away: nothing to tell it
 }
 
 // resolveForOperator is a person answering a question or closing a request addressed to them. It answers the resolution's id, and
@@ -443,7 +443,7 @@ func (s *server) resolveForOperator(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) agents(w http.ResponseWriter, r *http.Request) {
-	json.NewEncoder(w).Encode(s.agentStatuses())
+	_ = json.NewEncoder(w).Encode(s.agentStatuses()) // the client went away: nothing to tell it
 }
 
 // agentFile is the registration of one agent: a file of its own, so adding and removing agents never
@@ -577,7 +577,7 @@ func (s *server) putTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	temp, err := os.CreateTemp(s.dir, "templates.*.tmp")
 	if err == nil {
-		defer os.Remove(temp.Name())
+		defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
 		_, err = temp.Write(body)
 		if closeErr := temp.Close(); err == nil {
 			err = closeErr
@@ -605,7 +605,7 @@ func (s *server) getTemplates(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Write(data)
+	_, _ = w.Write(data) // the client went away: nothing to tell it
 }
 
 // placeholdersFile keeps the placeholders: one random stand-in per secret reference, made once and kept
@@ -639,7 +639,7 @@ func (s *server) getPlaceholders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(all)
+	_ = json.NewEncoder(w).Encode(all) // the client went away: nothing to tell it
 }
 
 // postPlaceholders takes a JSON list of secret references and returns the placeholder of each, making
@@ -680,7 +680,7 @@ func (s *server) postPlaceholders(w http.ResponseWriter, r *http.Request) {
 		data, _ := json.Marshal(all)
 		temp, err := os.CreateTemp(s.dir, "placeholders.*.tmp")
 		if err == nil {
-			defer os.Remove(temp.Name())
+			defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
 			_, err = temp.Write(data)
 			if err == nil {
 				err = temp.Sync() // a crash must not leave an empty file behind the rename
@@ -697,8 +697,8 @@ func (s *server) postPlaceholders(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil {
 			if dir, openErr := os.Open(s.dir); openErr == nil {
-				dir.Sync()
-				dir.Close()
+				_ = dir.Sync()  // best effort: the rename is done; this only hastens it to the disk
+				_ = dir.Close() // read only
 			}
 		}
 		if err != nil {
@@ -711,5 +711,5 @@ func (s *server) postPlaceholders(w http.ResponseWriter, r *http.Request) {
 		out[ref] = all[ref]
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(out)
+	_ = json.NewEncoder(w).Encode(out) // the client went away: nothing to tell it
 }

@@ -128,7 +128,9 @@ func newLinkCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			body, err := operator.Request(linkOperatorSocket, args[0], args[1], cmd.InOrStdin())
-			os.Stdout.Write(body)
+			if _, werr := os.Stdout.Write(body); err == nil {
+				err = werr
+			}
 			return err
 		},
 	}, &cobra.Command{
@@ -157,7 +159,7 @@ func runLink() error {
 	client, err := engine.Dial(ctx, engine.Target{Host: "unix://" + stack.LinkEngineSocket})
 	if err == nil {
 		options.Engine = link.NewEngine(client)
-		defer client.Close()
+		defer func() { _ = client.Close() }() // done with it: a failed close changes nothing
 	}
 	l := link.New(options)
 	if err != nil {

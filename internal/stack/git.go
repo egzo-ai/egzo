@@ -246,7 +246,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 	var made []string // the volumes this call created, removed again when it fails: they hold no work yet
 	fail := func(err error) error {
 		for _, name := range made {
-			c.API.VolumeRemove(context.WithoutCancel(ctx), name, true)
+			_ = c.API.VolumeRemove(context.WithoutCancel(ctx), name, true) // best effort cleanup
 		}
 		return err
 	}
@@ -267,7 +267,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 		}
 		if err != nil {
 			if madeBase {
-				c.API.VolumeRemove(context.WithoutCancel(ctx), worktree.Base, true)
+				_ = c.API.VolumeRemove(context.WithoutCancel(ctx), worktree.Base, true) // best effort cleanup
 			}
 			return fail(err)
 		}
@@ -287,7 +287,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 			InstanceNetwork(project.Name, worktree.Instance), cmd, worktreeMounts(project.Name, worktree.Workspace, worktree.Instance))
 		if err != nil {
 			if madeBase {
-				c.API.VolumeRemove(context.WithoutCancel(ctx), worktree.Base, true)
+				_ = c.API.VolumeRemove(context.WithoutCancel(ctx), worktree.Base, true) // best effort cleanup
 			}
 			return fail(gitFailure(project, worktree.Instance, worktree.Workspace, worktree.URL, err))
 		}
@@ -382,7 +382,7 @@ func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, 
 	})
 	if err != nil {
 		if made {
-			c.API.VolumeRemove(context.WithoutCancel(ctx), volume, true)
+			_ = c.API.VolumeRemove(context.WithoutCancel(ctx), volume, true) // best effort cleanup
 		}
 		return gitFailure(project, agent, name, ws.Git.URL, err)
 	}
@@ -442,18 +442,18 @@ func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Res
 	}
 	cleanup := context.WithoutCancel(ctx)
 	defer func() {
-		unbindProxy(cleanup, c, project.Name, prepIdentity)
-		unregisterControl(cleanup, c, project.Name, prepIdentity)
-		c.API.NetworkDisconnect(cleanup, net, control, true)
-		c.API.NetworkDisconnect(cleanup, net, proxy, true)
-		c.API.NetworkRemove(cleanup, net)
+		_ = unbindProxy(cleanup, c, project.Name, prepIdentity)       // best effort cleanup
+		_ = unregisterControl(cleanup, c, project.Name, prepIdentity) // best effort cleanup
+		_ = c.API.NetworkDisconnect(cleanup, net, control, true)      // best effort cleanup
+		_ = c.API.NetworkDisconnect(cleanup, net, proxy, true)        // best effort cleanup
+		_ = c.API.NetworkRemove(cleanup, net)                         // best effort cleanup
 	}()
 	for _, peer := range []struct{ container, alias string }{{control, "control"}, {proxy, "proxy"}} {
 		if err := c.API.NetworkConnect(ctx, net, peer.container, &network.EndpointSettings{Aliases: []string{peer.alias}}); err != nil {
 			return fmt.Errorf("connect %s to %s: %w", peer.container, net, err)
 		}
 	}
-	unregisterControl(ctx, c, project.Name, prepIdentity)
+	_ = unregisterControl(ctx, c, project.Name, prepIdentity) // what an earlier one left, if anything
 	if err := registerControl(ctx, c, project.Name, prepIdentity); err != nil {
 		return fmt.Errorf("register %s with the control sidecar: %w", prepIdentity, err)
 	}

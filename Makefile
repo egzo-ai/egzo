@@ -30,6 +30,7 @@ test:
 lint:
 	scripts/check-core-independent.sh
 	staticcheck ./...
+	errcheck -ignoretests -exclude scripts/errcheck-excludes.txt ./...
 	scripts/govulncheck.sh
 
 # ENGINE is one of: docker, docker-gvisor, podman, podman-rootless; empty chooses from this machine

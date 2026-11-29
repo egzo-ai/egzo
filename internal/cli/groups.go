@@ -58,7 +58,7 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 				printWarnings(append(p.Warnings, p.Resolved.UnusedVaults()...))
 				encoder := yaml.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent(2)
-				defer encoder.Close()
+				defer func() { _ = encoder.Close() }() // done with it: a failed close changes nothing
 				return encoder.Encode(p.Resolved)
 			}
 			return checkProject(cmd, opts)
