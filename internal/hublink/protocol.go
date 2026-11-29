@@ -43,14 +43,10 @@ func HubRefuses(hub, link int) string {
 	return fmt.Sprintf("this hub speaks protocol %d and the link speaks %d: upgrade %s", hub, link, upgradeSide(hub, link))
 }
 
-// LinkRefuses is what a link says of a hub of a protocol it does not support. The hub's release is what the hub said: untrusted, and only
-// shown.
-func LinkRefuses(hub int, hubRelease string) string {
-	release := ""
-	if hubRelease != "" {
-		release = " (egzo " + hubRelease + ")"
-	}
-	return fmt.Sprintf("the hub speaks protocol %d%s and this link speaks %d: upgrade %s", hub, release, Version, upgradeSide(hub, Version))
+// LinkRefuses is what a link says of a hub of a protocol it does not support. It names no release of the hub's: a hub tells its release
+// only to a link it approved.
+func LinkRefuses(hub int) string {
+	return fmt.Sprintf("the hub speaks protocol %d and this link speaks %d: upgrade %s", hub, Version, upgradeSide(hub, Version))
 }
 
 // Path is where a hub takes links.
@@ -96,7 +92,7 @@ type Status struct {
 	Project string `json:",omitempty"` // the hub's id
 	Owner   string `json:",omitempty"`
 	Error   string `json:",omitempty"`
-	// HubRelease is the egzo release the hub said it runs, at the last handshake.
+	// HubRelease is the egzo release the hub said it runs, in the verdict that approved the project: only an approved link hears it.
 	HubRelease string `json:",omitempty"`
 }
 
@@ -108,7 +104,7 @@ func (s Status) text() string {
 	case StateApproved:
 		return fmt.Sprintf("linked to %s%s as %s, owned by %s", s.Hub, s.hubRelease(), s.Project, s.Owner)
 	case StateIncompatible:
-		return fmt.Sprintf("incompatible with %s%s: %s", s.Hub, s.hubRelease(), s.Error)
+		return fmt.Sprintf("incompatible with %s: %s", s.Hub, s.Error)
 	case StateUnregistered:
 		return "not registered: run `egzo project register`"
 	case StateRevoked:
@@ -192,12 +188,13 @@ type Hello struct {
 
 // Greeting answers a Hello: a challenge, and why the hub will not talk to this link if it will not. A hub that refuses a link still
 // challenges it, so that the link can prove its key and the hub can tell its operator which project it refused. The handshake (Hello,
-// Greeting, Proof) keeps its shape from one protocol version to the next: it is how two versions find out that they differ.
+// Greeting, Proof) keeps its shape from one protocol version to the next: it is how two versions find out that they differ. Anyone who
+// reaches the endpoint reads a Greeting, so it says the hub's protocol version and nothing of its release: that comes in the Verdict
+// that approves a project.
 type Greeting struct {
 	Protocol int
 	Nonce    []byte `json:",omitempty"`
 	Refused  string `json:",omitempty"`
-	Release  string `json:",omitempty"` // the hub's egzo version, for people
 }
 
 // Proof is the link's signature over the challenge. Code is a link code, for a key the hub does not know yet: it comes after the
@@ -219,6 +216,9 @@ type Verdict struct {
 	// Preview is the template of a preview's address, with %s for an exposure's id, when the hub serves previews of this project. It holds
 	// what only the hub knows: the scheme, the domain, the project.
 	Preview string `json:",omitempty"`
+	// Release is the hub's egzo version, for people, in a verdict that approves the project and in no other: a link that has not proved
+	// its key, or that the hub turned away, does not learn it.
+	Release string `json:",omitempty"`
 }
 
 const (

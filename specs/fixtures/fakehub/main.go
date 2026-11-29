@@ -80,7 +80,7 @@ type hub struct {
 func (h *hub) greeter() hublink.Greeter {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	g := hublink.Greeter{Hub: h.origin, Release: h.release, Protocol: h.protocol}
+	g := hublink.Greeter{Hub: h.origin, Protocol: h.protocol}
 	if h.lenient {
 		g.Supports = func(int) bool { return true }
 	}
@@ -90,7 +90,7 @@ func (h *hub) greeter() hublink.Greeter {
 func (h *hub) verdict(r *registration) hublink.Verdict {
 	verdict := hublink.Verdict{State: r.State, Project: r.ID, Owner: r.Owner}
 	if r.State == hublink.StateApproved {
-		verdict.Preview = h.preview
+		verdict.Preview, verdict.Release = h.preview, h.release // the release goes to an approved link only
 	}
 	return verdict
 }

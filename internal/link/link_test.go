@@ -350,10 +350,10 @@ func TestAStreamLeftWithoutAnApprovalIsClosed(t *testing.T) {
 
 func TestALinkRefusesAHubOfAProtocolItDoesNotSpeakByTheHubsRule(t *testing.T) {
 	l := New(Options{Project: "web", Hub: "https://hub"})
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version, Release: "1.0.0"}); got != "" {
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version}); got != "" {
 		t.Errorf("a hub of this protocol: %q", got)
 	}
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1, Release: "9.0.0"}); !strings.Contains(got, "upgrade the project") || !strings.Contains(got, "egzo 9.0.0") {
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1}); got != "the hub speaks protocol 2 and this link speaks 1: upgrade the project (a newer egzo, then `egzo project up`)" {
 		t.Errorf("a newer hub: %q", got)
 	}
 	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version - 1}); !strings.Contains(got, "upgrade the hub") {
@@ -364,17 +364,24 @@ func TestALinkRefusesAHubOfAProtocolItDoesNotSpeakByTheHubsRule(t *testing.T) {
 	}
 }
 
-func TestTheHubsReleaseStaysInTheStatusAndCannotDriveATerminal(t *testing.T) {
+func TestTheHubsReleaseComesWithAnApprovalAndCannotDriveATerminal(t *testing.T) {
 	l := New(Options{Project: "web", Hub: "https://hub"})
-	l.heard(hublink.Greeting{Protocol: hublink.Version, Release: "1.2.3\x1b[2J" + strings.Repeat("x", 200)})
-	l.record(hublink.Verdict{State: hublink.StateApproved, Project: "p-1", Owner: "alice"})
+	l.record(hublink.Verdict{State: hublink.StateApproved, Project: "p-1", Owner: "alice", Release: "1.2.3\x1b[2J" + strings.Repeat("x", 200)})
 	status := l.Status()
 	if !strings.HasPrefix(status.HubRelease, "1.2.3") || strings.Contains(status.HubRelease, "\x1b") || len([]rune(status.HubRelease)) > maxRelease {
 		t.Errorf("release %q", status.HubRelease)
 	}
-	l.setState(hublink.StateIncompatible, "upgrade the hub")
-	if l.Status().HubRelease != status.HubRelease || !strings.Contains(l.Status().Text(), "incompatible with https://hub (egzo 1.2.3") {
-		t.Errorf("status %+v says %q", l.Status(), l.Status().Text())
+	l.setState(hublink.StateUnreachable, "gone")
+	if l.Status().HubRelease != status.HubRelease {
+		t.Errorf("a hub away keeps what it said: %+v", l.Status())
+	}
+	l.incompatible("this hub speaks protocol 2 and the link speaks 1: upgrade the project")
+	if got := l.Status(); got.HubRelease != "" || got.Text() != "incompatible with https://hub: this hub speaks protocol 2 and the link speaks 1: upgrade the project" {
+		t.Errorf("status %+v says %q", got, got.Text())
+	}
+	l.record(hublink.Verdict{State: hublink.StateRevoked, Release: "1.2.3"})
+	if got := l.Status().HubRelease; got != "" {
+		t.Errorf("a verdict that does not approve says no release: %q", got)
 	}
 }
 
@@ -382,7 +389,7 @@ func TestUnlinkOfAnIncompatibleLinkSaysWhyAtOnce(t *testing.T) {
 	defer func(wait time.Duration) { unlinkWait = wait }(unlinkWait)
 	unlinkWait = time.Minute
 	l := New(Options{Project: "web", Hub: "https://hub"})
-	l.setState(hublink.StateIncompatible, "upgrade the hub")
+	l.incompatible("upgrade the hub")
 	began := time.Now()
 	if _, err := l.Unlink(context.Background()); err == nil || !strings.Contains(err.Error(), "upgrade the hub") || time.Since(began) > time.Second {
 		t.Errorf("err %v after %v", err, time.Since(began))

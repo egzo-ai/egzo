@@ -684,7 +684,8 @@ def test_a_hub_of_another_protocol_refuses_the_link_which_says_which_side_to_upg
     own_hub.drop(live_project.name)
     assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
     status = row(live_project, "link")["status"]
-    assert "protocol 2" in status and "upgrade the project" in status and "(egzo 9.0.0)" in status
+    assert "protocol 2" in status and "upgrade the project" in status
+    assert "9.0.0" not in status and "0.0.0-fakehub" not in status, "a hub tells its release to an approved link only"
     result = check(live_project)
     assert result.returncode != 0 and "upgrade the project" in result.stdout, "it takes a person to upgrade"
     registration = own_hub.registration(live_project.name)
@@ -704,7 +705,8 @@ def test_the_link_refuses_a_hub_of_a_protocol_it_does_not_speak_even_one_that_ta
     own_hub.pretend(protocol=2, lenient=True)
     own_hub.drop(live_project.name)
     assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
-    assert "upgrade the project" in row(live_project, "link")["status"]
+    status = row(live_project, "link")["status"]
+    assert "the hub speaks protocol 2 and this link speaks 1: upgrade the project" in status and "egzo 0.0.0" not in status
     registration = own_hub.registration(live_project.name)
     assert registration["RefusedBy"] == "link" and "protocol 2" in registration["Refused"], "the link tells the hub why, after proving its key"
     assert registration["Online"] is False, "a link that refused its hub does nothing it asks"

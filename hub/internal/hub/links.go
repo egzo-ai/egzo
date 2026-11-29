@@ -17,6 +17,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/hublink"
 	corenames "github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
+	"github.com/egzo-ai/egzo/internal/version"
 )
 
 // A project is a registration: a person with quota makes a link code, and a link dials the hub, proves a key and presents the code. The key is how
@@ -228,6 +229,7 @@ func (h *Hub) verdict(ctx context.Context, reg store.Registration) links.Verdict
 			v.Owner = owner.Username
 		}
 		v.Preview = h.previewTemplate(reg.ID)
+		v.Release = version.Version // only an approved link, which proved its key, hears what the hub runs
 	}
 	return v
 }

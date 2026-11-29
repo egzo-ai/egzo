@@ -573,7 +573,7 @@ func TestAProjectOfAnotherProtocolIsRefusedAndListedWithWhyUntilItComesBack(t *t
 	_, key, _ := ed25519.GenerateKey(nil)
 	session, control, _ := greet(t, r.linkURL, hublink.Version, key, r.code(), "0.3.0")
 	var verdict hublink.Verdict
-	if err := control.Read(&verdict); err != nil || verdict.State != hublink.StateApproved {
+	if err := control.Read(&verdict); err != nil || verdict.State != hublink.StateApproved || verdict.Release != version.Version {
 		t.Fatalf("verdict %+v, %v", verdict, err)
 	}
 	id := verdict.Project
@@ -581,7 +581,7 @@ func TestAProjectOfAnotherProtocolIsRefusedAndListedWithWhyUntilItComesBack(t *t
 	r.waitFor("the project to be offline", func() bool { got, _ := r.store.Registration(ctx, id); return !got.Online() })
 
 	_, _, greeting := greet(t, r.linkURL, hublink.Version+1, key, "", "0.9.0")
-	if !strings.Contains(greeting.Refused, "upgrade the hub") || greeting.Release != version.Version || len(greeting.Nonce) == 0 {
+	if !strings.Contains(greeting.Refused, "upgrade the hub") || len(greeting.Nonce) == 0 {
 		t.Fatalf("greeting %+v", greeting)
 	}
 	b := r.browser()

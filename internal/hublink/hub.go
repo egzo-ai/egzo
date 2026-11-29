@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
-
-	"github.com/egzo-ai/egzo/internal/version"
 )
 
 // Peer is a link, seen from the hub, once it has proved its key. It is the hub's way to everything on the project: its verbs are
@@ -51,8 +49,7 @@ func (r *Refusal) Error() string {
 
 // Greeter is the hub's side of the handshake, and what the hub says of itself in it.
 type Greeter struct {
-	Hub     string // the address links name for this hub
-	Release string // this hub's egzo version, for people
+	Hub string // the address links name for this hub
 	// Protocol is the version the hub says it speaks, and Supports the versions it takes: zero and nil are Version and Supported, and a
 	// Protocol alone takes that version only. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
 	Protocol int
@@ -63,7 +60,7 @@ type Greeter struct {
 // of another protocol version is told which side to upgrade, and the error says so too. The deadline of ctx is how long it gets: reads on
 // a stream know no context.
 func Handshake(ctx context.Context, session *yamux.Session, hub string) (*Peer, error) {
-	return Greeter{Hub: hub, Release: version.Version}.Handshake(ctx, session)
+	return Greeter{Hub: hub}.Handshake(ctx, session)
 }
 
 // Handshake takes the control stream of a session and checks the link's key. A link of a protocol the hub does not support is told why
@@ -100,14 +97,14 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	}
 	if len(hello.Key) != ed25519.PublicKeySize {
 		if refused != "" {
-			_ = control.Write(Greeting{Protocol: protocol, Release: g.Release, Refused: refused})
+			_ = control.Write(Greeting{Protocol: protocol, Refused: refused})
 			return nil, &Refusal{Hello: hello, Reason: refused}
 		}
 		return nil, errors.New("the link's key is not an Ed25519 public key")
 	}
 	nonce := make([]byte, 32)
 	rand.Read(nonce)
-	if err := control.Write(Greeting{Protocol: protocol, Release: g.Release, Nonce: nonce, Refused: refused}); err != nil {
+	if err := control.Write(Greeting{Protocol: protocol, Nonce: nonce, Refused: refused}); err != nil {
 		return nil, err
 	}
 	var proof Proof
