@@ -13,6 +13,34 @@ $ systemctl --user enable --now podman.socket
 $ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 ```
 
+### Who owns an agent's files
+
+A rootless engine runs in a user namespace of yours: uid 0 in a container is you on the host, and the container's other uids are
+your subordinate ids (`/etc/subuid`, from 100000 up on a default Ubuntu). egzo does not set a user namespace mode (no `--userns`,
+no `keep-id`) and keeps the image's user, where on a rootful engine it runs agents as your uid and gid. egzo's harness images set no
+`USER`, so on a rootless engine:
+
+| | in the container | on the host |
+|---|---|---|
+| the agent, its prep containers (clone, worktree) | `0:0`, with no capabilities and `no-new-privileges` | you |
+| what the agent writes in a directory workspace or a git worktree | `0:0` | you |
+| what `egzo workspace put` copies in | `0:0` | you |
+
+So you can read and edit a workspace's files on the host, and an agent can edit what you put there: both are the same uid. The volumes are
+under `~/.local/share/containers/storage/volumes/<volume>/_data` (`podman volume inspect --format '{{.Mountpoint}}'`), though
+`egzo workspace get` and `put` are the way that also works with a remote engine. egzo mounts nothing of your machine into an agent.
+
+Root in the container is only you, and only while it holds no capability, so it can do nothing to your files that you could not.
+What it can do that a rootful agent cannot is write the image's own root-owned files (`/etc`, `/usr`) in its container, which a
+new container undoes.
+
+**An image with a `USER` breaks workspaces on a rootless engine.** egzo keeps that user (say uid 1000) and does not hand the workspace
+volumes to it, so they belong to container root and the agent cannot write them. Rootless Docker refuses every write; rootless Podman
+gives an *empty* volume to the user of each container that mounts it, so the first agent to start on an empty directory workspace takes it
+and an agent of another user cannot write it afterwards. What such an agent writes is owned on the host by a subordinate uid (100999 for
+uid 1000), which you cannot edit without `podman unshare`. A [derived image](images.md) for a rootless engine must not set `USER`, or must
+set `USER root`. This is tracked in [#119](https://github.com/egzo-ai/egzo/issues/119).
+
 gVisor on rootless Podman is untested. Sysbox does not apply to Podman at all: it is a runtime registered with rootful Docker
 ([Using sysbox](sysbox.md)).
 

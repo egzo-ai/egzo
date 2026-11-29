@@ -43,7 +43,9 @@ Rules for a derived image:
 - **Keep the entrypoint.** Do not set your own `ENTRYPOINT`. It starts the session holder, which is what makes
   `agent attach`, messages and status work. Do not set `CMD` either.
 - **Install as root, run as nobody in particular.** Egzo runs the agent as your uid and gid, whatever `USER` says,
-  so tools must be world-readable and executable, and anything the agent writes must go to the workspace, `/tmp` or
+  on a rootful engine. On a rootless engine it keeps the image's user, so do not set `USER` there: the agent could not write
+  its workspaces ([who owns an agent's files](podman.md#who-owns-an-agents-files)). Tools
+  must be world-readable and executable, and anything the agent writes must go to the workspace, `/tmp` or
   its home. `/home/agent` and `/workspace` are writable by everyone.
 - **Do not bake secrets in.** Credentials come from the proxy. An image is not a place for a token, and nothing
   in it can be injected.
