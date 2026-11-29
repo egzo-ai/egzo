@@ -98,7 +98,9 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     # the project that linked is the admin's: it made the code
     page.get_by_test_id("projects").get_by_role("link", name=PROJECT).click()
     expect(page.get_by_role("navigation", name="Breadcrumb")).to_contain_text(PROJECT)
-    expect(page.get_by_role("heading", name="No agent yet")).to_be_visible()
+    # the Agents page is by template: the project's templates, none with an agent yet
+    expect(page.get_by_test_id("template").first).to_contain_text("none made from it yet")
+    expect(page.get_by_test_id("agents")).to_have_count(0)
 
     page.get_by_role("button", name="Spawn agent").click()
     agent = page.get_by_role("dialog").get_by_label("Name").input_value()  # the name it suggests
@@ -120,7 +122,8 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     expect(page.get_by_test_id("activity")).to_have_text("stopped", timeout=20000)
     page.get_by_role("button", name="Remove", exact=True).click()
     page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
-    expect(page.get_by_role("heading", name="No agent yet")).to_be_visible(timeout=60000)
+    expect(page.get_by_test_id("agents")).to_have_count(0, timeout=60000)
+    expect(page.get_by_test_id("template").first).to_contain_text("none made from it yet")
     # the agent is gone with its Activity tab: what was done on it is in the project's Audit log, a tab of Advanced
     section(page, "Advanced").click()
     page.get_by_role("tab", name="Audit log").click()
