@@ -186,7 +186,8 @@ container, on its loopback. The link carries it to the hub; AHP carries chat onl
   `fetchTurns` of the main chat, and `dispatchAction` in the main chat of a prompt (`chat/turnStarted`), a cancel (`chat/turnCancelled`),
   a pending message, an approval of a tool call (`chat/toolCallConfirmed`) or an answer to what the agent asks (`chat/inputCompleted`). Anything else (`resource*`, which reads files, terminals, changesets, creating or disposing sessions and chats) is
   answered by the link with an `egzo:` error and never reaches the agent. With `ReadOnly`, nothing is dispatched. What the server says
-  about another session does not reach the hub.
+  about another session does not reach the hub, nor does an answer whose id matches no request the hub has pending (never asked, or
+  answered already), which the link drops and logs.
 - **The version** stays 1: the change is additive. An older link sends no `AHP` in `published`, so a hub never offers it.
 
 ## Versions

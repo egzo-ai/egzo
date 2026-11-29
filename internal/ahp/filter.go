@@ -6,7 +6,9 @@ package ahp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 )
 
@@ -18,6 +20,8 @@ const RootChannel = "ahp-root://"
 // keeps the client from acting in the chat: it watches. One Filter serves one connection.
 type Filter struct {
 	ReadOnly bool
+	// Log, when set, is told of what the server said that the filter dropped because nothing explains it (an answer to no pending request).
+	Log func(line string)
 
 	mu   sync.Mutex
 	main MainSession
@@ -196,12 +200,25 @@ func (f *Filter) FromServer(line []byte) []byte {
 		return nil
 	}
 	if m.Method == "" {
-		// an answer: a listSessions the client asked is cut down to the main session
+		// an answer goes to the request it answers, and only to one the client has pending: an id written another way than the request's,
+		// or one answered already, would pass an answer the filter cannot cut. A listSessions the client asked is cut down to the main session.
+		_, isAnswer := m.fields["result"]
+		if _, isError := m.fields["error"]; isError {
+			isAnswer = true
+		}
 		key, _ := idKey(m.ID)
 		f.mu.Lock()
-		method := f.pending[key]
-		delete(f.pending, key)
+		method, pending := f.pending[key]
+		if pending {
+			delete(f.pending, key)
+		}
 		f.mu.Unlock()
+		if isAnswer && (!pending || key == "") {
+			if f.Log != nil {
+				f.Log(fmt.Sprintf("dropped an answer from the agent's AHP server to no pending request (id %.64s)", strings.TrimSpace(string(m.ID))))
+			}
+			return nil
+		}
 		if method == "listSessions" && len(m.Result) > 0 {
 			return f.cutList(m)
 		}
