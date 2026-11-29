@@ -175,6 +175,11 @@ egress:
 - **When it ends** (`egzo proxy logout chatgpt`, or a revoked token), the proxy revokes the real token when the service
   has a `revoke_url`, and a stand-in then gets a 401 that says to sign in again. A refresh the provider refuses ends the
   sign-in the same way; `egzo project check` fails until someone signs in again, from any agent.
+- **The first sign-in is anyone's.** While a service has no sign-in (a new project, or right after a logout or a sign-in that
+  ended), the first agent that signs in through the proxy sets it, with whatever account it chooses, and every agent of the project then
+  uses that account. An untrusted agent could take that place with an account of its own, and read what the other agents send the
+  provider. Sign in from an agent you trust before you spawn untrusted ones, and again after a logout before they run. This is a known
+  limit for 1.0.
 
 A service of your own takes the same credential, with its token URL. The token URL's host is reached through the service:
 the proxy answers the token and revoke URLs, and passes the rest of that host without any token.
