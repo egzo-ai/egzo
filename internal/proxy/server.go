@@ -68,7 +68,7 @@ type Server struct {
 	SSHKeepAlive   time.Duration
 	SSHIdleTimeout time.Duration
 	sshHostKey     atomic.Pointer[ssh.Signer]
-	handshakes     atomic.Int64
+	handshakes     handshakeGate
 	sshMu          sync.Mutex
 	sshConns       map[string]map[*sshConn]struct{}
 }

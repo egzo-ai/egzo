@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -832,5 +833,47 @@ func TestSSHIdentityIsDerivedFromTheTokenAlone(t *testing.T) {
 	}
 	if err := checkIdentityKey(line); err != nil {
 		t.Fatalf("the proxy refuses what it derives: %v", err)
+	}
+}
+
+// The handshakes in progress are counted before anyone is known, so they are bounded per source address (each agent has a
+// network of its own): one agent that opens connections and never signs in cannot keep the others from signing in.
+func TestOneSourceCannotTakeEveryHandshakeSlot(t *testing.T) {
+	var gate handshakeGate
+	var held []func()
+	for range maxSSHHandshakesPerSource {
+		release, ok := gate.acquire("172.30.0.5:40000")
+		if !ok {
+			t.Fatalf("refused after %d handshakes", len(held))
+		}
+		held = append(held, release)
+	}
+	if _, ok := gate.acquire("172.30.0.5:40001"); ok {
+		t.Fatal("one source went over its limit")
+	}
+	release, ok := gate.acquire("172.31.0.9:50000")
+	if !ok {
+		t.Fatal("a source at its limit kept another one out")
+	}
+	release()
+	held[0]()
+	if again, ok := gate.acquire("172.30.0.5:40002"); !ok {
+		t.Fatal("a released slot was not given back")
+	} else {
+		again()
+	}
+
+	// Many sources together still stop at the global ceiling.
+	var gate2 handshakeGate
+	for i := range maxSSHHandshakes {
+		if _, ok := gate2.acquire(fmt.Sprintf("10.0.%d.%d:1", i/200, i%200)); !ok {
+			t.Fatalf("refused at %d, under the ceiling", i)
+		}
+	}
+	if _, ok := gate2.acquire("10.9.9.9:1"); ok {
+		t.Fatal("over the global ceiling")
+	}
+	if maxSSHHandshakes <= maxSSHHandshakesPerSource {
+		t.Fatal("the global ceiling must be higher than the per-source limit")
 	}
 }
