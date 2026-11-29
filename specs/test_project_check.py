@@ -63,7 +63,7 @@ REPO = {"git": {"url": "https://github.com/acme/shop.git"}}
 
 
 def remote_warnings(result):
-    return [line for line in result.stdout.splitlines() if line.startswith("warn") and "github.com" in line]
+    return [line for line in result.stdout.splitlines() if line.startswith("warn") and "git remote" in line]
 
 
 def test_check_warns_when_an_agent_cannot_reach_the_git_remote_of_its_workspace(project):
@@ -76,6 +76,7 @@ def test_check_warns_when_an_agent_cannot_reach_the_git_remote_of_its_workspace(
     assert result.returncode == 0, result.stdout + result.stderr
     [line] = remote_warnings(result)
     assert "coder" in line and "shop" in line and "default" in line, line
+    assert "cannot reach github.com," in line, line
 
 
 @pytest.mark.parametrize("profile, env", [
