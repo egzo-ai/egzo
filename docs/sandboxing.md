@@ -502,7 +502,7 @@ Give the credential the least privilege it can work with. egzo cannot narrow it,
 ## What the sandbox does not allow
 
 - **Raw TCP, UDP, ping, DNS to other servers; ssh anywhere else.** Only HTTPS through the proxy, and ssh to the servers a profile names
-  ([above](#ssh-to-servers)). A git remote of a workspace must be HTTPS: the base clone (`egzo project up`) and the fetch before each worktree (`egzo agent spawn`) run in short-lived prep containers on a network the proxy serves, so they need the git host in `allow` and, for a private repository, the `github` service.
+  ([above](#ssh-to-servers)). A git remote of a workspace must be HTTPS: the base clone (`egzo project up`) and the fetch before each worktree (`egzo agent spawn`) run in short-lived prep containers on a network the proxy serves, so they need the git host in `allow` and, for a private repository, the `github` service; `egzo project check` warns about a template whose profile does not reach the git host.
 - **Pinned-certificate clients.** A host with an injected credential is intercepted with the project CA; a client that
   pins certificates will fail on it.
 - **Agent-to-agent traffic.** Agents never share a network. They talk only through the control sidecar (`egzo message send`,

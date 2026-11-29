@@ -66,6 +66,8 @@ workspace) and the base at `/workspace/shop/.base`, never another agent's worktr
   workspace. A clone that fails (the host is not allowed, the repository is private and no service has its token) is
   a warning, not an error: `up` finishes, and `agent spawn` or `egzo workspace fetch` tries again. A base that is already
   there is left as it is, with a warning when its url is not the one in the file.
+  `egzo project check` warns, before that, about each template whose egress profile does not reach the remote's host (in `allow` or
+  a service's hosts), and about a remote on a port other than 443, which the proxy never lets through.
 - **`egzo agent spawn`** fetches the configured branch into the base through the proxy, as the new instance, and makes the
   worktree on a branch of its own, `egzo/<instance>`, starting at what was fetched. A fetch that fails only warns and
   the worktree starts from the base as it is; `--no-fetch` skips it. A base that is missing is cloned first.
