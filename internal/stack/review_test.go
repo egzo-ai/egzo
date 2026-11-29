@@ -175,8 +175,9 @@ func TestWhoAgentsRunAs(t *testing.T) {
 		{"an ordinary user", engine.Client{}, 1000, 1000, "1000:1000"},
 		{"root is never an agent's user", engine.Client{}, 0, 0, "1000:1000"},
 		{"rootful podman keeps the host ids like docker", engine.Client{Podman: true}, 1000, 1000, "1000:1000"},
-		{"rootless podman maps users itself", engine.Client{Podman: true, Rootless: true}, 1000, 1000, ""},
-		{"rootless docker maps users itself", engine.Client{Rootless: true}, 1000, 1000, ""},
+		{"rootless podman: container root, the invoking user on the host", engine.Client{Podman: true, Rootless: true}, 1000, 1000, "0:0"},
+		{"rootless docker: container root, the invoking user on the host", engine.Client{Rootless: true}, 1000, 1000, "0:0"},
+		{"rootless engine run by root", engine.Client{Rootless: true}, 0, 0, "0:0"},
 		{"no uid on this platform", engine.Client{}, -1, -1, ""},
 	}
 	for _, c := range cases {

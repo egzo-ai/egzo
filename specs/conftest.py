@@ -328,6 +328,17 @@ class Engine:
         assert built.returncode == 0, f"could not build the agent image with {self.cli}:\n{built.stderr}"
         return tag
 
+    def user_image(self):
+        """The agent image with a USER of its own (uid 1000), as many published images have: egzo picks the agent's user anyway."""
+        tag = "egzo-spec-agent-user:1"
+        if self.run("image", "inspect", tag).returncode == 0:
+            return tag
+        with tempfile.TemporaryDirectory() as context:
+            (Path(context) / "Dockerfile").write_text(f"FROM {self.agent_image()}\nRUN adduser -D -u 1000 dev\nUSER dev\n")
+            built = self.run("build", "-t", tag, context)
+        assert built.returncode == 0, f"could not build the agent image with a user with {self.cli}:\n{built.stderr}"
+        return tag
+
     def session_image(self, binary):
         """An agent image whose entrypoint is the egzo session holder, running the fake TUI of the specs."""
         script = Path(__file__).parent / "fixtures" / "fake-tui.sh"
