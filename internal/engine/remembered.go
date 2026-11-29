@@ -86,12 +86,12 @@ func remember(key, fact string, value bool) {
 	if err != nil {
 		return
 	}
-	defer os.Remove(temporary.Name())
+	defer func() { _ = os.Remove(temporary.Name()) }() // best effort: gone already when it worked
 	if _, err := temporary.Write(data); err != nil {
-		temporary.Close()
+		_ = temporary.Close() // best effort: a failed close changes nothing
 		return
 	}
 	if temporary.Close() == nil {
-		os.Rename(temporary.Name(), file)
+		_ = os.Rename(temporary.Name(), file) // a cache: without it, the next command asks the engine again
 	}
 }

@@ -86,14 +86,14 @@ func (c *idleConn) deadline(limit int64) time.Time {
 
 func (c *idleConn) Read(p []byte) (int, error) {
 	c.mu.Lock()
-	c.Conn.SetReadDeadline(c.deadline(c.readLimit))
+	_ = c.Conn.SetReadDeadline(c.deadline(c.readLimit)) // fails only once closed, which the next read or write reports
 	c.mu.Unlock()
 	return c.Conn.Read(p)
 }
 
 func (c *idleConn) Write(p []byte) (int, error) {
 	c.mu.Lock()
-	c.Conn.SetWriteDeadline(c.deadline(c.writeLimit))
+	_ = c.Conn.SetWriteDeadline(c.deadline(c.writeLimit)) // fails only once closed, which the next read or write reports
 	c.mu.Unlock()
 	return c.Conn.Write(p)
 }

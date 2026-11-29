@@ -118,13 +118,13 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(temp.Name())
+	defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
 	if _, err := temp.Write(data); err != nil {
-		temp.Close()
+		_ = temp.Close() // best effort: a failed close changes nothing
 		return err
 	}
 	if err := temp.Chmod(mode); err != nil {
-		temp.Close()
+		_ = temp.Close() // best effort: a failed close changes nothing
 		return err
 	}
 	if err := temp.Close(); err != nil {

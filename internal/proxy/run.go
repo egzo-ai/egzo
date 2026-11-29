@@ -61,13 +61,13 @@ func Run(cfg Config, audit io.Writer) error {
 	go server.RenewSignIns(ctx)
 
 	listener := &http.Server{Addr: cfg.Listen, Handler: server, ReadHeaderTimeout: 10 * time.Second}
-	failed := make(chan error, 1)
+	failed := make(chan error, 2)
 	go func() { failed <- listener.ListenAndServe() }()
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		listener.Shutdown(shutdown)
+		_ = listener.Shutdown(shutdown) // stopping: whatever is left open ends with the process
 	}()
 
 	sshListener, err := net.Listen("tcp", cfg.SSHListen)
@@ -76,9 +76,13 @@ func Run(cfg Config, audit io.Writer) error {
 	}
 	go func() {
 		<-ctx.Done()
-		sshListener.Close()
+		_ = sshListener.Close() // best effort: a failed close changes nothing
 	}()
-	go server.ServeSSH(sshListener)
+	go func() {
+		if err := server.ServeSSH(sshListener); err != nil {
+			failed <- fmt.Errorf("ssh listener: %w", err)
+		}
+	}()
 
 	operatorDone := make(chan error, 1)
 	go func() { operatorDone <- operator.Serve(cfg.Socket, operatorHandler(server, store, cfg)) }()
@@ -130,13 +134,13 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	var mu sync.Mutex // loading a policy and rotating the CA, which both change the store
 	var loaded *Policy
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET /policy", func(w http.ResponseWriter, r *http.Request) {
 		fingerprint := ""
 		if ca := store.CA(); ca != nil {
 			fingerprint = ca.Fingerprint()
 		}
-		json.NewEncoder(w).Encode(map[string]string{"hash": server.PolicyHash(), "ca": fingerprint})
+		_ = json.NewEncoder(w).Encode(map[string]string{"hash": server.PolicyHash(), "ca": fingerprint}) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("POST /ca/rotate", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
@@ -167,14 +171,14 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 			http.Error(w, "open the sign-ins: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]string{"ca": rotated.Fingerprint()})
+		_ = json.NewEncoder(w).Encode(map[string]string{"ca": rotated.Fingerprint()}) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("GET /oauth", func(w http.ResponseWriter, r *http.Request) {
 		statuses := map[string]SignInStatus{}
 		for name := range server.oauthServices() {
 			statuses[name] = server.signIns.status(name)
 		}
-		json.NewEncoder(w).Encode(statuses)
+		_ = json.NewEncoder(w).Encode(statuses) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("GET /oauth/{service}/stand-ins", func(w http.ResponseWriter, r *http.Request) {
 		standIns, ok := server.signIns.standIns(r.PathValue("service"))
@@ -182,7 +186,7 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 			http.Error(w, "service "+r.PathValue("service")+" has no sign-in", http.StatusNotFound)
 			return
 		}
-		json.NewEncoder(w).Encode(standIns)
+		_ = json.NewEncoder(w).Encode(standIns) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("POST /oauth/{service}/logout", func(w http.ResponseWriter, r *http.Request) {
 		service := r.PathValue("service")
@@ -198,7 +202,7 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /agents", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(server.BoundAgents())
+		_ = json.NewEncoder(w).Encode(server.BoundAgents()) // the client went away: nothing to tell it
 	})
 	mux.HandleFunc("PUT /agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")

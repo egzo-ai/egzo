@@ -54,7 +54,7 @@ func newSystemCommand() *cobra.Command {
 			if err != nil {
 				report("fail", "engine: %s", firstLine(err.Error()))
 			} else {
-				defer c.Close()
+				defer func() { _ = c.Close() }() // done with it: a failed close changes nothing
 				checkEngine(ctx, c, report)
 				checkLogs(ctx, c, report)
 				checkImageGit(ctx, c, report)
@@ -303,7 +303,7 @@ func instanceTemplate(ctx context.Context, project, name string) (string, bool) 
 	if err != nil {
 		return "", false
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }() // done with it: a failed close changes nothing
 	observed, err := stack.Observe(ctx, c, project)
 	if err != nil {
 		return "", false
@@ -338,7 +338,9 @@ func (w *agentLines) Write(p []byte) (int, error) {
 		line := w.buffer[:end]
 		var event struct{ Agent string }
 		if json.Unmarshal(line, &event) == nil && event.Agent == w.agent {
-			w.out.Write(append(append([]byte{}, line...), '\n'))
+			if _, err := w.out.Write(append(append([]byte{}, line...), '\n')); err != nil {
+				return 0, err
+			}
 		}
 		w.buffer = w.buffer[end+1:]
 	}
@@ -354,7 +356,7 @@ func checkInternalNetworks(ctx context.Context, c *engine.Client, report func(le
 		report("fail", "network: the engine cannot create an internal network, which agents' isolation needs: %s", firstLine(err.Error()))
 		return
 	}
-	defer c.API.NetworkRemove(context.WithoutCancel(ctx), created.ID)
+	defer func() { _ = c.API.NetworkRemove(context.WithoutCancel(ctx), created.ID) }() // best effort cleanup
 	inspected, err := c.API.NetworkInspect(ctx, created.ID, network.InspectOptions{})
 	if err != nil || !inspected.Internal {
 		report("fail", "network: the engine made a network that is not internal: agents would have a route out")

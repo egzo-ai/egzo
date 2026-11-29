@@ -128,7 +128,7 @@ func appendLine(path, text string, mode os.FileMode) error {
 		return err
 	}
 	if _, err := file.WriteString(text); err != nil {
-		file.Close()
+		_ = file.Close() // best effort: a failed close changes nothing
 		return err
 	}
 	return file.Close()

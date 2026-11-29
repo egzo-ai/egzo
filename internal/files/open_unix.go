@@ -25,7 +25,7 @@ func walk(root *os.File, name string) (*os.File, string, error) {
 	parts := strings.Split(name, "/")
 	for _, part := range parts {
 		if part == "" || part == ".." {
-			unix.Close(fd)
+			_ = unix.Close(fd) // best effort: a failed close changes nothing
 			return nil, "", &fs.PathError{Op: "open", Path: name, Err: errOutside}
 		}
 	}
@@ -35,15 +35,15 @@ func walk(root *os.File, name string) (*os.File, string, error) {
 		}
 		var st unix.Stat_t
 		if err := unix.Fstatat(fd, part, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-			unix.Close(fd)
+			_ = unix.Close(fd) // best effort: a failed close changes nothing
 			return nil, "", &fs.PathError{Op: "open", Path: name, Err: err}
 		}
 		if st.Mode&unix.S_IFMT == unix.S_IFLNK {
-			unix.Close(fd)
+			_ = unix.Close(fd) // best effort: a failed close changes nothing
 			return nil, "", &fs.PathError{Op: "open", Path: name, Err: errLink}
 		}
 		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		unix.Close(fd)
+		_ = unix.Close(fd) // best effort: a failed close changes nothing
 		if err != nil {
 			return nil, "", &fs.PathError{Op: "open", Path: name, Err: err}
 		}

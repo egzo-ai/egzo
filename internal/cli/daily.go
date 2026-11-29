@@ -94,7 +94,7 @@ func streamLogs(ctx context.Context, s *session, name string, follow bool, tail 
 	if err != nil {
 		return err
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 	_, err = engine.Demux(cmd.OutOrStdout(), cmd.ErrOrStderr(), reader)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
@@ -145,7 +145,7 @@ func runIn(ctx context.Context, c *engine.Client, id string, command []string) e
 		if err != nil {
 			return err
 		}
-		defer term.Restore(int(os.Stdin.Fd()), state)
+		defer func() { _ = term.Restore(int(os.Stdin.Fd()), state) }() // best effort: nothing else to do with the terminal
 
 		resized = make(chan struct{}, 1)
 		winch := make(chan os.Signal, 1)

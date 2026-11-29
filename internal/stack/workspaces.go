@@ -171,7 +171,7 @@ func volumeHelper(ctx context.Context, c *engine.Client, env PrepEnv, project, v
 	return created.ID, func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		c.API.ContainerRemove(cleanup, created.ID, container.RemoveOptions{Force: true})
+		_ = c.API.ContainerRemove(cleanup, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 	}, nil
 }
 
@@ -220,7 +220,7 @@ func PutFiles(ctx context.Context, c *engine.Client, env PrepEnv, project, dir, 
 	uid, gid := ownerOf(env.User)
 	go func() { writer.CloseWithError(archiveTo(writer, src, info, dest, uid, gid)) }()
 	copyErr := c.API.CopyToContainer(ctx, id, "/w", reader, container.CopyToContainerOptions{CopyUIDGID: true})
-	reader.Close()
+	_ = reader.Close() // best effort: a failed close changes nothing
 	if copyErr != nil {
 		return fmt.Errorf("copy %s into workspace %q: %w", src, workspace, copyErr)
 	}
@@ -235,7 +235,7 @@ func PutFiles(ctx context.Context, c *engine.Client, env PrepEnv, project, dir, 
 // archiveTo writes src, a file or a directory, as a tar stream rooted at dest, owned by uid:gid.
 func archiveTo(w io.Writer, src string, info fs.FileInfo, dest string, uid, gid int) error {
 	archive := tar.NewWriter(w)
-	defer archive.Close() // the trailer: a stricter reader than Go's needs it
+	defer func() { _ = archive.Close() }() // the trailer: a stricter reader than Go's needs it. The paths that work close it and check
 	header := func(name string, info fs.FileInfo, link string) (*tar.Header, error) {
 		h, err := tar.FileInfoHeader(info, link)
 		if err != nil {
@@ -317,7 +317,7 @@ func writeEntry(archive *tar.Writer, header func(string, fs.FileInfo, string) (*
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read only
 	_, err = io.Copy(archive, f)
 	return err
 }
@@ -357,7 +357,7 @@ func GetFiles(ctx context.Context, c *engine.Client, env PrepEnv, project, volum
 	if err != nil {
 		return fmt.Errorf("copy %q out of %s: %w", displayPath(src), volume, err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 	if err := extractTo(reader, dest, stat.Mode.IsDir()); err != nil {
 		return err
 	}
@@ -415,7 +415,7 @@ func extractTo(r io.Reader, dest string, directory bool) error {
 				fmt.Fprintf(os.Stderr, "warning: not copying the link %s -> %s: it leads out of the copy\n", name, h.Linkname)
 				continue
 			}
-			os.Remove(target)
+			_ = os.Remove(target) // best effort: what is left is cleaned up next time
 			err = os.Symlink(h.Linkname, target)
 		case tar.TypeReg:
 			if err = os.MkdirAll(filepath.Dir(target), 0o755); err == nil {

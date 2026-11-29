@@ -275,7 +275,7 @@ func (a *Audit) Log(event Event) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.out.Write(append(line, '\n'))
+	_, _ = a.out.Write(append(line, '\n')) // the log is the container's output: nowhere else to report it
 }
 
 // conn is one connection as the audit sees it: what every event of it carries. The fields after client are filled in as

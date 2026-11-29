@@ -59,12 +59,12 @@ func openFeed(ctx context.Context, session *yamux.Session, feed string, push pus
 	if err != nil {
 		return err
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }() // done with it: a failed close changes nothing
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
 		<-ctx.Done()
-		stream.SetDeadline(time.Now())
+		_ = stream.SetDeadline(time.Now()) // fails only once closed, which the next read or write reports
 	}()
 	lines := hublink.NewLines(stream)
 	if err := lines.Write(hublink.FeedOpen{Feed: feed}); err != nil {

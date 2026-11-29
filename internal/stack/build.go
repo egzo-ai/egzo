@@ -106,7 +106,7 @@ func hashFile(h io.Writer, f contextFile) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }() // read only
 	fmt.Fprintf(h, "%d:", f.info.Size())
 	_, err = io.Copy(h, file)
 	return err
@@ -132,7 +132,7 @@ func readContext(root, dockerfile string) ([]contextFile, error) {
 	var patterns []string
 	if f, err := os.Open(filepath.Join(root, ".dockerignore")); err == nil {
 		patterns, err = ignorefile.ReadAll(f)
-		f.Close()
+		_ = f.Close() // best effort: a failed close changes nothing
 		if err != nil {
 			return nil, fmt.Errorf(".dockerignore: %w", err)
 		}
@@ -208,7 +208,7 @@ func writeContext(w io.Writer, files []contextFile) error {
 				return err
 			}
 			_, err = io.CopyN(tw, file, f.info.Size())
-			file.Close()
+			_ = file.Close() // best effort: a failed close changes nothing
 			if err != nil {
 				return fmt.Errorf("%s changed while it was sent: %w", f.rel, err)
 			}
@@ -267,7 +267,7 @@ func errorText(err error) string {
 func runBuild(ctx context.Context, c *engine.Client, plan *buildPlan, out io.Writer) error {
 	reader, writer := io.Pipe()
 	go func() { writer.CloseWithError(writeContext(writer, plan.files)) }()
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 	args := map[string]*string{}
 	for key, value := range plan.args {
 		args[key] = &value
@@ -288,7 +288,7 @@ func runBuild(ctx context.Context, c *engine.Client, plan *buildPlan, out io.Wri
 	if err != nil {
 		return fmt.Errorf("agent %q: build: %w", plan.agent, err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	if err := readBuild(response.Body, &indented{w: out}); err != nil {
 		return fmt.Errorf("agent %q: build: %w", plan.agent, err)
 	}
@@ -323,7 +323,7 @@ func readBuild(r io.Reader, out io.Writer) error {
 			}
 			return errors.New(strings.TrimSpace(text))
 		case message.Stream != "":
-			io.WriteString(out, termsafe.Block(message.Stream))
+			_, _ = io.WriteString(out, termsafe.Block(message.Stream)) // progress: nowhere else to report it
 		case message.ID == "moby.buildkit.trace":
 			var encoded string
 			if json.Unmarshal(message.Aux, &encoded) == nil {
@@ -346,7 +346,7 @@ func printTrace(data []byte, seen map[string]bool, out io.Writer) {
 		}
 	}
 	for _, log := range protoFields(data, 3) {
-		io.WriteString(out, termsafe.Block(string(first(protoFields(log, 4)))))
+		_, _ = io.WriteString(out, termsafe.Block(string(first(protoFields(log, 4))))) // progress: nowhere else to report it
 	}
 }
 

@@ -128,11 +128,11 @@ func followLines(ctx context.Context, d *Engine, id string, options container.Lo
 	go func() {
 		select {
 		case <-ctx.Done():
-			reader.Close()
+			_ = reader.Close() // best effort: a failed close changes nothing
 		case <-stopped:
 		}
 	}()
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 
 	lines, writer := io.Pipe()
 	go func() {

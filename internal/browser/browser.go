@@ -95,7 +95,7 @@ func run(program string, environ []string, stdin, stdout, stderr *os.File) (int,
 	if err != nil {
 		return 0, fmt.Errorf("make a directory for the browser's configuration: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }() // best effort: gone already when it worked
 	output := filepath.Join(dir, "output")
 	if err := os.Mkdir(output, 0o700); err != nil {
 		return 0, err
@@ -114,7 +114,7 @@ func run(program string, environ []string, stdin, stdout, stderr *os.File) (int,
 		if err != nil {
 			return 0, err
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }() // done with it: a failed close changes nothing
 		go f.serve()
 		proxyServer = f.URL()
 	}
@@ -141,7 +141,7 @@ func run(program string, environ []string, stdin, stdout, stderr *os.File) (int,
 		for {
 			select {
 			case sig := <-signals:
-				cmd.Process.Signal(sig)
+				_ = cmd.Process.Signal(sig) // it may have exited already
 			case <-done:
 				return
 			}

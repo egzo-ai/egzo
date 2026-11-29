@@ -45,8 +45,8 @@ var echExtensions = map[uint16]string{
 // replayed to whoever serves the connection, the server name the client asks for ("" when it sends none)
 // and whether it carries an Encrypted Client Hello extension.
 func readClientHello(conn net.Conn) (raw []byte, serverName string, ech bool, err error) {
-	conn.SetReadDeadline(time.Now().Add(clientHelloReadWindow))
-	defer conn.SetReadDeadline(time.Time{})
+	_ = conn.SetReadDeadline(time.Now().Add(clientHelloReadWindow)) // fails only once closed, which the next read or write reports
+	defer func() { _ = conn.SetReadDeadline(time.Time{}) }()        // fails only once closed, which the next read reports
 
 	header := make([]byte, 5)
 	if _, err := io.ReadFull(conn, header); err != nil {

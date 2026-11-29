@@ -124,7 +124,7 @@ func fail(w http.ResponseWriter, err error) {
 func reply(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(value)
+	_ = json.NewEncoder(w).Encode(value) // the client went away: nothing to tell it
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, into any) bool {

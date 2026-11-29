@@ -33,7 +33,9 @@ func newControlCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			body, err := control.Request(args[0], args[1], cmd.InOrStdin())
-			os.Stdout.Write(body)
+			if _, werr := os.Stdout.Write(body); err == nil {
+				err = werr
+			}
 			return err
 		},
 	})

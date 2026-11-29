@@ -33,7 +33,7 @@ func DialRemote(socket string, timeout time.Duration) (*Remote, error) {
 	}
 	greeting, _ := json.Marshal(hello{ReadOnly: false})
 	if err := writeFrame(conn, frameHello, greeting); err != nil {
-		conn.Close()
+		_ = conn.Close() // best effort: a failed close changes nothing
 		return nil, err
 	}
 	r := &Remote{conn: conn, done: make(chan struct{})}
@@ -92,7 +92,7 @@ func (r *Remote) Write(data []byte) error {
 		defer r.mu.Unlock()
 		return r.err
 	}
-	r.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_ = r.conn.SetWriteDeadline(time.Now().Add(10 * time.Second)) // fails only once closed, which the next read or write reports
 	return writeFrame(r.conn, frameInput, data)
 }
 

@@ -182,7 +182,7 @@ func (s *Store) Rotate(keys *seal.Keys, publish func(*CA) error) (*CA, ssh.Signe
 	}
 	restore := func() {
 		if s.ca != nil {
-			publish(s.ca)
+			_ = publish(s.ca) // best effort: the error that led here is the one reported
 		}
 	}
 	if err := publish(ca); err != nil {
@@ -280,7 +280,7 @@ func (s *Store) SignIns() ([][]byte, error) {
 		}
 		data, err := s.keys.Open(seal.UseOAuth, sealed)
 		if err != nil {
-			os.Remove(filepath.Join(s.dir, name))
+			_ = os.Remove(filepath.Join(s.dir, name)) // best effort: what is left is cleaned up next time
 			continue
 		}
 		records = append(records, data)
@@ -307,7 +307,7 @@ func (s *Store) dropSignIns() {
 	entries, _ := os.ReadDir(s.dir)
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), signInPrefix) {
-			os.Remove(filepath.Join(s.dir, entry.Name()))
+			_ = os.Remove(filepath.Join(s.dir, entry.Name())) // best effort: what is left is cleaned up next time
 		}
 	}
 }

@@ -325,7 +325,7 @@ func (s *signIns) renew(ctx context.Context, record *signIn, oauth OAuth) {
 	if err != nil {
 		return
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	body, _ := io.ReadAll(io.LimitReader(response.Body, maxTokenBody))
 	var issued tokens
 	var whole map[string]any
@@ -366,7 +366,7 @@ func (s *signIns) renew(ctx context.Context, record *signIn, oauth OAuth) {
 // end marks a sign-in ended: its real tokens are dropped, its stand-ins are kept to answer "sign in again".
 func (s *signIns) end(record *signIn, why string) {
 	record.Ended, record.Access, record.Refresh, record.ID = why, "", "", ""
-	s.save(record)
+	_ = s.save(record) // ended in memory either way: the proxy no longer uses its tokens
 }
 
 // due reports whether a sign-in's access token should be renewed now.
@@ -417,7 +417,7 @@ func (s *signIns) logout(ctx context.Context, service string, oauth OAuth, send 
 		if request, err := http.NewRequestWithContext(ctx, http.MethodPost, oauth.RevokeURL, strings.NewReader(form.Encode())); err == nil {
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if response, err := send(request); err == nil {
-				response.Body.Close()
+				_ = response.Body.Close() // read only
 			}
 		}
 	}
@@ -498,7 +498,7 @@ func readTokenBody(r *http.Request) (*tokenBody, error) {
 func oauthError(w http.ResponseWriter, status int, code, description string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": description})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": description}) // the client went away: nothing to tell it
 }
 
 // serveToken answers a request to the token URL of an OAuth service. A refresh with a stand-in is answered here. Any
@@ -545,7 +545,7 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request, service stri
 		oauthError(w, http.StatusBadGateway, "temporarily_unavailable", "egzo: upstream error")
 		return http.StatusBadGateway, nil
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	data, _ := io.ReadAll(io.LimitReader(response.Body, maxTokenBody))
 	var issued tokens
 	var whole map[string]any
@@ -558,7 +558,7 @@ func (s *Server) serveToken(w http.ResponseWriter, r *http.Request, service stri
 	if !understood || (issued.Access == "" && issued.Refresh == "" && issued.ID == "") {
 		copyHeaders(w, response)
 		w.WriteHeader(response.StatusCode)
-		w.Write(data)
+		_, _ = w.Write(data) // the client went away: nothing to tell it
 		return response.StatusCode, nil
 	}
 	issued.Extra = extras(whole)
@@ -599,7 +599,7 @@ func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request, service str
 	for _, value := range body.values {
 		if isStandIn(value) {
 			w.Header().Set("Content-Type", "application/json")
-			io.WriteString(w, "{}")
+			_, _ = io.WriteString(w, "{}") // the client went away: nothing to tell it
 			return http.StatusOK, because(CodeSignIn, "a revoke from an agent does not end the sign-in of service "+quoteName(service)+
 				": `egzo proxy logout` does")
 		}
@@ -609,10 +609,10 @@ func (s *Server) serveRevoke(w http.ResponseWriter, r *http.Request, service str
 		http.Error(w, "egzo: upstream error", http.StatusBadGateway)
 		return http.StatusBadGateway, nil
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }() // read only
 	copyHeaders(w, response)
 	w.WriteHeader(response.StatusCode)
-	io.Copy(w, io.LimitReader(response.Body, maxTokenBody))
+	_, _ = io.Copy(w, io.LimitReader(response.Body, maxTokenBody)) // the status is sent: nothing more to tell the client
 	return response.StatusCode, nil
 }
 
@@ -633,7 +633,7 @@ func writeTokens(w http.ResponseWriter, answer tokens) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(whole)
+	_ = json.NewEncoder(w).Encode(whole) // the client went away: nothing to tell it
 }
 
 // forward sends a request the proxy read the body of to the upstream it was meant for. The client's Accept-Encoding is
@@ -721,5 +721,5 @@ func signInError(w http.ResponseWriter, service string, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message, "type": "invalid_request_error", "code": "token_expired"}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message, "type": "invalid_request_error", "code": "token_expired"}}) // the client went away: nothing to tell it
 }

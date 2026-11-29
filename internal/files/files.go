@@ -92,7 +92,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		missing(w, err)
 		return
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }() // read only
 	info, err := statAt(dir, base)
 	if err != nil {
 		missing(w, err)
@@ -124,7 +124,7 @@ func (h Handler) list(w http.ResponseWriter, r *http.Request, parent *os.File, n
 		missing(w, err)
 		return
 	}
-	defer dir.Close()
+	defer func() { _ = dir.Close() }() // read only
 	max := h.Max
 	if max <= 0 {
 		max = MaxEntries
@@ -172,7 +172,7 @@ func (h Handler) send(w http.ResponseWriter, r *http.Request, dir *os.File, name
 		missing(w, err)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read only
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		fail(w, http.StatusForbidden, "not a regular file")

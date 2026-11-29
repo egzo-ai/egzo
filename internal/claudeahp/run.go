@@ -55,7 +55,7 @@ func Run(ctx context.Context, o Options) error {
 	_ = os.Chmod(o.ModSocket, 0o600)
 	listener, err := net.Listen("tcp", o.Listen)
 	if err != nil {
-		modListener.Close()
+		_ = modListener.Close() // best effort: a failed close changes nothing
 		return fmt.Errorf("listen on %s: %w", o.Listen, err)
 	}
 	server := &http.Server{Handler: host.Handler(o.Token, o.Path), ReadHeaderTimeout: 10 * time.Second}
@@ -68,8 +68,8 @@ func Run(ctx context.Context, o Options) error {
 		for {
 			select {
 			case <-ctx.Done():
-				server.Close()
-				modServer.Close()
+				_ = server.Close()    // best effort: a failed close changes nothing
+				_ = modServer.Close() // best effort: a failed close changes nothing
 				return
 			case <-ticker.C:
 				follow.Drain()
@@ -100,7 +100,7 @@ func (t *Tail) Drain() {
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }() // read only
 	if info, err := f.Stat(); err == nil && info.Size() < t.offset {
 		// replaced or cut: start over (the chat keeps what it had, and the turns it reads again are new ones)
 		t.offset, t.partial = 0, nil
@@ -142,7 +142,7 @@ func (t *TUI) dial() (*session.Remote, error) {
 		return t.remote, nil
 	}
 	if t.remote != nil {
-		t.remote.Close()
+		_ = t.remote.Close() // best effort: a failed close changes nothing
 	}
 	r, err := session.DialRemote(t.Socket, 5*time.Second)
 	if err != nil {
@@ -179,6 +179,6 @@ func (t *TUI) Close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.remote != nil {
-		t.remote.Close()
+		_ = t.remote.Close() // best effort: a failed close changes nothing
 	}
 }

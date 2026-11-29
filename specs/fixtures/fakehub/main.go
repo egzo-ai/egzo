@@ -100,7 +100,7 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer session.Close()
+	defer func() { _ = session.Close() }() // done with it: a failed close changes nothing
 	peer, err := h.greeter().Handshake(r.Context(), session)
 	var refusal *hublink.Refusal
 	if errors.As(err, &refusal) && refusal.Proved {
@@ -256,7 +256,7 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		if err != nil {
 			return nil, steps, err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 		if _, err := io.WriteString(conn, q.Input); err != nil {
 			return nil, steps, err
 		}
@@ -285,7 +285,7 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		if err != nil {
 			return nil, steps, err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 		if _, err := io.WriteString(conn, q.Input); err != nil {
 			return nil, steps, err
 		}
@@ -300,7 +300,7 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		if err != nil {
 			return nil, steps, err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }() // done with it: a failed close changes nothing
 		go func() {
 			for _, line := range strings.Split(strings.TrimSpace(q.Input), "\n") {
 				if line == "" {
@@ -321,7 +321,7 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		input, writer := io.Pipe()
 		attached, cancel := context.WithTimeout(ctx, time.Duration(q.Seconds*float64(time.Second)))
 		defer cancel()
-		go func() { _, _ = writer.Write([]byte(q.Input)); <-attached.Done(); writer.Close() }()
+		go func() { _, _ = writer.Write([]byte(q.Input)); <-attached.Done(); _ = writer.Close() }()
 		err := peer.Attach(attached, q.Agent, hublink.Terminal{In: input, Out: &out, Size: hublink.Size{Cols: 80, Rows: 24}})
 		return out.String(), steps, err
 	}
@@ -439,7 +439,7 @@ func (h *hub) control() http.Handler {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if reg != nil && reg.peer != nil {
-			reg.peer.Close()
+			_ = reg.peer.Close() // best effort: a failed close changes nothing
 		}
 	})
 	return mux

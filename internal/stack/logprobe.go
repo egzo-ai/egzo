@@ -95,7 +95,7 @@ func ProbeLogs(ctx context.Context, c *engine.Client, image string) (LogProbe, e
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stop()
-		c.API.ContainerRemove(cleanup, created.ID, container.RemoveOptions{Force: true})
+		_ = c.API.ContainerRemove(cleanup, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 	}()
 
 	var probe LogProbe
@@ -111,7 +111,7 @@ func ProbeLogs(ctx context.Context, c *engine.Client, image string) (LogProbe, e
 		probe.ReadError = firstLineOf(err.Error())
 		return probe, nil
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }() // read only
 	out, errs := newStamped("egzo-probe-out", "egzo-probe-late"), newStamped("egzo-probe-err")
 	if _, copyErr := engine.Demux(out, errs, reader); copyErr != nil && copyErr != io.EOF && ctx.Err() == nil {
 		probe.ReadError = firstLineOf(copyErr.Error())

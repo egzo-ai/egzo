@@ -74,7 +74,7 @@ func lock(ctx context.Context, c *engine.Client, project, image string, wait tim
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 				defer cancel()
 				// by id: a lease that expired and was taken over is somebody else's now, and is not ours to remove
-				c.API.ContainerRemove(cleanup, id, container.RemoveOptions{Force: true})
+				_ = c.API.ContainerRemove(cleanup, id, container.RemoveOptions{Force: true}) // best effort cleanup
 			}, nil
 		}
 		var locked *LockedError

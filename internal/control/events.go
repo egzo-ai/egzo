@@ -88,7 +88,7 @@ func openStore(dir string) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }() // read only
 	reader := bufio.NewReaderSize(file, 1<<20)
 	endsWithNewline := true
 	for {
@@ -236,7 +236,7 @@ func (s *store) compact() error {
 		return err
 	}
 	if s.file != nil {
-		s.file.Close()
+		_ = s.file.Close() // the old file, replaced by the rename
 		s.file = nil
 	}
 	s.events, s.size, s.floor = kept, int64(out.Len()), int64(out.Len())

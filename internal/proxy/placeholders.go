@@ -38,7 +38,7 @@ func jsonEscape(text string) string {
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
-	encoder.Encode(text)
+	_ = encoder.Encode(text) // the client went away: the next write says so
 	encoded := strings.TrimSuffix(out.String(), "\n")
 	return encoded[1 : len(encoded)-1]
 }
@@ -162,7 +162,7 @@ func (s *swapper) apply(r *http.Request) (swapped, outside []string, status int,
 		}
 		var err error
 		data, err = io.ReadAll(io.LimitReader(r.Body, maxScannedBody+1))
-		r.Body.Close()
+		_ = r.Body.Close() // read only
 		if len(data) > maxScannedBody {
 			return nil, nil, http.StatusRequestEntityTooLarge, tooLarge
 		}

@@ -119,13 +119,13 @@ func (c *client) finish() {
 // kill closes the connection at once, discarding what is queued.
 func (c *client) kill() {
 	c.finish()
-	c.conn.Close()
+	_ = c.conn.Close() // best effort: a failed close changes nothing
 }
 
 func (c *client) writer() {
-	defer c.conn.Close()
+	defer func() { _ = c.conn.Close() }() // done with it: a failed close changes nothing
 	for f := range c.out {
-		c.conn.SetWriteDeadline(time.Now().Add(clientWriteTimeout))
+		_ = c.conn.SetWriteDeadline(time.Now().Add(clientWriteTimeout)) // fails only once closed, which the next read or write reports
 		if writeFrame(c.conn, f.kind, f.payload) != nil {
 			c.kill()
 			for range c.out { // let the queue drain so nothing waits on it
@@ -179,7 +179,7 @@ func (h *Holder) wait() {
 	case <-h.pumped:
 	case <-time.After(2 * time.Second):
 	}
-	h.master.Close()
+	_ = h.master.Close() // best effort: a failed close changes nothing
 	body, _ := json.Marshal(exitStatus{Code: h.code})
 	h.mu.Lock()
 	for c := range h.clients {
@@ -246,14 +246,14 @@ func (h *Holder) Serve(listener net.Listener) {
 }
 
 func (h *Holder) handle(conn net.Conn) {
-	conn.SetReadDeadline(time.Now().Add(time.Duration(h.helloTimeout.Load())))
+	_ = conn.SetReadDeadline(time.Now().Add(time.Duration(h.helloTimeout.Load()))) // fails only once closed, which the next read or write reports
 	kind, payload, err := readFrame(conn)
 	var greeting hello
 	if err != nil || kind != frameHello || json.Unmarshal(payload, &greeting) != nil {
-		conn.Close()
+		_ = conn.Close() // best effort: a failed close changes nothing
 		return
 	}
-	conn.SetReadDeadline(time.Time{})
+	_ = conn.SetReadDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	c := newClient(conn, greeting.ReadOnly)
 	if !greeting.ReadOnly && h.AttachHeld() {
 		// The agent's task is typed first, as its first prompt: nobody types before it, and nothing waits for a quiet terminal.
@@ -313,7 +313,7 @@ func (h *Holder) handle(conn net.Conn) {
 				h.mu.Unlock()
 			}
 			h.inputMu.Lock()
-			h.master.Write(payload)
+			_, _ = h.master.Write(payload) // the program is gone: its exit is reported
 			h.inputMu.Unlock()
 		case frameResize:
 			var s size
@@ -331,8 +331,9 @@ func (h *Holder) setsize(rows, cols int) {
 	if err != nil {
 		return
 	}
-	conn.Control(func(fd uintptr) {
-		unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Row: uint16(rows), Col: uint16(cols)})
+	// best effort: a terminal that cannot be resized keeps its size
+	_ = conn.Control(func(fd uintptr) {
+		_ = unix.IoctlSetWinsize(int(fd), unix.TIOCSWINSZ, &unix.Winsize{Row: uint16(rows), Col: uint16(cols)})
 	})
 }
 
@@ -402,7 +403,7 @@ func (h *Holder) Raw() bool {
 		return false
 	}
 	raw := false
-	conn.Control(func(fd uintptr) {
+	_ = conn.Control(func(fd uintptr) { // fails only once closed: then it is not raw
 		if termios, err := unix.IoctlGetTermios(int(fd), unix.TCGETS); err == nil {
 			raw = termios.Lflag&unix.ICANON == 0
 		}
@@ -445,12 +446,12 @@ func (h *Holder) Terminate() {
 	if h.cmd.Process == nil {
 		return
 	}
-	h.cmd.Process.Signal(syscall.SIGHUP)
-	h.cmd.Process.Signal(syscall.SIGTERM)
+	_ = h.cmd.Process.Signal(syscall.SIGHUP)  // it may have exited already
+	_ = h.cmd.Process.Signal(syscall.SIGTERM) // it may have exited already
 	select {
 	case <-h.done:
 	case <-time.After(3 * time.Second):
-		h.cmd.Process.Kill()
+		_ = h.cmd.Process.Kill() // it may have exited already
 		<-h.done
 	}
 }
@@ -460,7 +461,7 @@ func Listen(path string) (net.Listener, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	os.Remove(path)
+	_ = os.Remove(path) // best effort: what is left is cleaned up next time
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, err
