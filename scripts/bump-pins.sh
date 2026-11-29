@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The versions pinned in ARG lines of the Dockerfiles (Dependabot cannot see them), and where their releases come from. Without
-# arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin on a branch bump/<pin>, from
-# origin/main. .github/workflows/bump.yml runs it weekly with --pr.
+# The versions pinned in ARG lines of the Dockerfiles or NAME=version lines of the scripts (Dependabot cannot see them), and where
+# their releases come from. Without arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin
+# on a branch bump/<pin>, from origin/main. .github/workflows/bump.yml runs it weekly with --pr.
 #
 # A release is only taken once it is COOLDOWN_DAYS old, so one that is pulled soon after it is published (a hijacked package) is
 # not proposed. A version that does not look like one (digits and dots) is never written into a file.
@@ -21,6 +21,7 @@ CODEX_VERSION|harness/codex/Dockerfile|npm:@openai/codex|Codex
 PLAYWRIGHT_MCP_VERSION|harness/base/Dockerfile|npm:@playwright/mcp|Playwright MCP (and its Chromium)
 NODE_VERSION|harness/base/Dockerfile|node|Node
 GO_VERSION|Dockerfile hub/Dockerfile go.mod hub/go.mod|go|Go
+GVISOR_VERSION|scripts/ci-engine.sh|gvisor|gVisor (the docker-gvisor platform of the CI)
 '
 
 # The newest stable version of an npm package published before the cutoff.
@@ -65,15 +66,30 @@ latest_go() {
 	done
 }
 
+# The newest gVisor release published before the cutoff, as its archive is named (release-20261123.0 is 20261123.0), and only if
+# the archive of both architectures is in gVisor's bucket, where scripts/ci-engine.sh takes it from.
+latest_gvisor() {
+	local version arch
+	version=$(gh api 'repos/google/gvisor/releases?per_page=30' | jq -r --argjson cutoff "$cutoff" '
+		.[] | select(.draft == false and .prerelease == false)
+		| select(.published_at | fromdateiso8601 <= $cutoff)
+		| .tag_name | select(test("^release-[0-9]+\\.[0-9]+$")) | ltrimstr("release-")' | sort -V | tail -1)
+	for arch in x86_64 aarch64; do
+		curl -fsS -o /dev/null "https://storage.googleapis.com/gvisor/releases/release/$version/$arch/gvisor.tar.bz2.sha512" || return 1
+	done
+	echo "$version"
+}
+
 latest() {
 	case "$1" in
 	npm:*) latest_npm "${1#npm:}" ;;
 	node) latest_node ;;
 	go) latest_go ;;
+	gvisor) latest_gvisor ;;
 	esac
 }
 
-current() { sed -n "s/^ARG $1=//p" "$2" | head -1; }
+current() { sed -nE "s/^(ARG )?$1=//p" "$2" | head -1; }
 
 pr=false
 [ "${1:-}" = --pr ] && pr=true
@@ -101,11 +117,11 @@ while IFS='|' read -r arg files source label; do
 
 	branch=bump/$(echo "$arg" | tr 'A-Z_' 'a-z-')
 	if git rev-parse -q --verify "origin/$branch" >/dev/null &&
-		[ "$(git show "origin/$branch:${paths[0]}" | sed -n "s/^ARG $arg=//p" | head -1)" = "$want" ]; then
+		[ "$(current "$arg" <(git show "origin/$branch:${paths[0]}"))" = "$want" ]; then
 		echo "  $branch already proposes $want"
 		continue
 	fi
-	edits=("s/^ARG $arg=.*/ARG $arg=$want/")
+	edits=("s/^(ARG )?$arg=.*/\\1$arg=$want/")
 	if [ "$source" = node ]; then
 		amd64=$(node_sha256 "$want" x64) && arm64=$(node_sha256 "$want" arm64) && [ -n "$amd64" ] && [ -n "$arm64" ] || {
 			echo "  Node $want: no verified hashes, not proposed" >&2
@@ -118,7 +134,7 @@ while IFS='|' read -r arg files source label; do
 	# would otherwise still fail govulncheck in the CI after the images took it.
 	[ "$source" = go ] && edits+=("s/^go [0-9.]*$/go $want/")
 	git switch -q -C "$branch" origin/main
-	for edit in "${edits[@]}"; do sed -i "$edit" "${paths[@]}"; done
+	for edit in "${edits[@]}"; do sed -i -E "$edit" "${paths[@]}"; done
 	title="$label $want"
 	git commit -q -m "$title" -m "Bumped by scripts/bump-pins.sh: $arg from $have to $want." -- "${paths[@]}"
 	git push -q -f origin "$branch"
