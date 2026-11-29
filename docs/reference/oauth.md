@@ -100,7 +100,8 @@ stand-ins. It is a second user of the mechanism, next to `claude setup-token`, w
 - Answers from the token and revoke URLs are decoded: the client's `Accept-Encoding` is not forwarded, and an answer the proxy
   cannot read is refused, never passed on. A compressed request body there is refused (`415`, `Accept-Encoding: identity`).
 - Every answer the proxy gives repeats what the provider's last answer said besides the tokens (`scope`, the account), kept
-  with the sign-in; a renewal that leaves the scope out keeps the old one.
+  with the sign-in; a renewal that leaves the scope out keeps the old one. Any field whose name ends in `token`, at any depth,
+  is dropped (`token_type` stays): a provider that nests a token never hands a real one to the client.
 - The proxy renews in the client's encoding (JSON here).
 
 ### Not seen yet ([#153](https://github.com/egzo-ai/egzo/issues/153))
