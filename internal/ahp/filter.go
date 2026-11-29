@@ -71,7 +71,8 @@ func field(raw json.RawMessage, name string) json.RawMessage {
 }
 
 // canonicalInteger is how JSON.stringify writes a safe integer: what a number id must look like to come back from the server as it went.
-var canonicalInteger = regexp.MustCompile(`^-?(0|[1-9][0-9]{0,14})$`)
+// -0 is not one: JSON.parse reads it as -0, which JSON.stringify writes 0.
+var canonicalInteger = regexp.MustCompile(`^(0|-?[1-9][0-9]{0,14})$`)
 
 // idKey is a request's id as the server will echo it: a string by its value (escapes do not count), an integer as JSON.stringify writes
 // it. ok is false for an id the filter cannot match its answer to (1.0, 1e3, an object), which it refuses; a notification has the key "".

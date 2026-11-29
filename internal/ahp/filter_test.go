@@ -187,6 +187,24 @@ func TestTheAnswerToAListSessionsCannotSlipPastItsCut(t *testing.T) {
 			t.Errorf("an id written 1.0 let the whole list through: %s", out)
 		}
 	}
+	// -0 is 0 to JSON.parse, and JSON.stringify writes it 0
+	f = &Filter{}
+	mainKnown(f)
+	if fwd, _ := f.FromClient([]byte(`{"jsonrpc":"2.0","id":-0,"method":"listSessions","params":{}}`)); fwd != nil {
+		if out := f.FromServer([]byte(strings.Replace(list, "%s", "0", 1))); strings.Contains(string(out), "ses_other") {
+			t.Errorf("an id written -0 let the whole list through: %s", out)
+		}
+	}
+	for _, id := range []string{"0", "-1", "123456789012345", "-123456789012345"} {
+		if key, ok := idKey([]byte(id)); !ok || key != "n:"+id {
+			t.Errorf("id %s: %q %v", id, key, ok)
+		}
+	}
+	for _, id := range []string{"-0", "00", "01", "1.0", "1e3", "1234567890123456", "+1"} {
+		if _, ok := idKey([]byte(id)); ok {
+			t.Errorf("id %s is not written back as it came: it must be refused", id)
+		}
+	}
 	f = &Filter{}
 	mainKnown(f)
 	if fwd, reply := f.FromClient([]byte(`{"jsonrpc":"2.0","id":7,"method":"listSessions","params":{}}`)); fwd == nil {
