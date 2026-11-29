@@ -350,16 +350,19 @@ func TestAStreamLeftWithoutAnApprovalIsClosed(t *testing.T) {
 
 func TestALinkRefusesAHubOfAProtocolItDoesNotSpeakByTheHubsRule(t *testing.T) {
 	l := New(Options{Project: "web", Hub: "https://hub"})
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version}); got != "" {
-		t.Errorf("a hub of this protocol: %q", got)
+	for _, protocol := range []int{hublink.Version, hublink.Version + 1} {
+		if got := l.refusal(hublink.Greeting{Protocol: protocol}); got != "" {
+			t.Errorf("a hub of protocol %d, one version apart at most: %q", protocol, got)
+		}
 	}
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1}); got != "the hub speaks protocol 2 and this link speaks 1: upgrade the project (a newer egzo, then `egzo project up`)" {
-		t.Errorf("a newer hub: %q", got)
+	want := fmt.Sprintf("the hub speaks protocol %d and this link speaks %d: upgrade the project (a newer egzo, then `egzo project up`)", hublink.Version+2, hublink.Version)
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 2}); got != want {
+		t.Errorf("a hub two versions newer: %q", got)
 	}
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version - 1}); !strings.Contains(got, "upgrade the hub") {
-		t.Errorf("an older hub: %q", got)
+	if got := l.refusal(hublink.Greeting{Protocol: 0}); !strings.Contains(got, "upgrade the hub") {
+		t.Errorf("a hub of no version: %q", got)
 	}
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1, Refused: "this hub speaks protocol 2"}); got != "this hub speaks protocol 2" {
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 2, Refused: "this hub speaks protocol 3"}); got != "this hub speaks protocol 3" {
 		t.Errorf("what a hub that refused said is what the link says: %q", got)
 	}
 }
@@ -375,8 +378,8 @@ func TestTheHubsReleaseComesWithAnApprovalAndCannotDriveATerminal(t *testing.T) 
 	if l.Status().HubRelease != status.HubRelease {
 		t.Errorf("a hub away keeps what it said: %+v", l.Status())
 	}
-	l.incompatible("this hub speaks protocol 2 and the link speaks 1: upgrade the project")
-	if got := l.Status(); got.HubRelease != "" || got.Text() != "incompatible with https://hub: this hub speaks protocol 2 and the link speaks 1: upgrade the project" {
+	l.incompatible("this hub speaks protocol 3 and the link speaks 1: upgrade the project")
+	if got := l.Status(); got.HubRelease != "" || got.Text() != "incompatible with https://hub: this hub speaks protocol 3 and the link speaks 1: upgrade the project" {
 		t.Errorf("status %+v says %q", got, got.Text())
 	}
 	l.record(hublink.Verdict{State: hublink.StateRevoked, Release: "1.2.3"})

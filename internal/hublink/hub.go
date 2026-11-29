@@ -23,9 +23,12 @@ import (
 type Peer struct {
 	Hello Hello
 	// Code is the link code the link presented, verified as signed by its key. It is a secret, and says nothing until the hub looks it up.
-	Code    string
-	session *yamux.Session
-	control *Lines
+	Code string
+	// Protocol is the version this connection speaks: the older of the hub's and the link's (Agreed). What a version after it changed is
+	// spoken as it was in this one.
+	Protocol int
+	session  *yamux.Session
+	control  *Lines
 
 	mu sync.Mutex // one writer on the control stream
 }
@@ -51,7 +54,7 @@ func (r *Refusal) Error() string {
 type Greeter struct {
 	Hub string // the address links name for this hub
 	// Protocol is the version the hub says it speaks, and Supports the versions it takes: zero and nil are Version and Supported, and a
-	// Protocol alone takes that version only. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
+	// Protocol alone takes what is Compatible with it. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
 	Protocol int
 	Supports func(int) bool
 }
@@ -74,7 +77,7 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	case protocol == 0:
 		protocol = Version
 	case supports == nil:
-		supports = func(p int) bool { return p == protocol }
+		supports = func(p int) bool { return Compatible(protocol, p) }
 	}
 	stream, err := session.AcceptStreamWithContext(ctx)
 	if err != nil {
@@ -122,7 +125,7 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	}
 	_ = stream.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	control.limit = maxControl
-	return &Peer{Hello: hello, Code: proof.Code, session: session, control: control}, nil
+	return &Peer{Hello: hello, Code: proof.Code, Protocol: min(protocol, hello.Protocol), session: session, control: control}, nil
 }
 
 // Send tells the link where its registration stands.

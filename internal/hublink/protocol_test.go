@@ -328,12 +328,63 @@ func TestASignatureForAnotherHubIsRefused(t *testing.T) {
 	}
 }
 
-func TestAnotherVersionIsToldWhichSideToUpgrade(t *testing.T) {
-	for protocol, want := range map[int]string{Version + 1: "upgrade the hub", Version - 1: "upgrade the project"} {
-		_, greeting, err := handshake{protocol: protocol, hub: address, key: newKey(t)}.run(t)
-		if err == nil || !strings.Contains(greeting.Refused, want) {
-			t.Errorf("protocol %d: greeting %+v, err %v", protocol, greeting, err)
+func TestAVersionTwoApartIsToldWhichSideToUpgrade(t *testing.T) {
+	_, greeting, err := handshake{protocol: Version + 2, hub: address, key: newKey(t)}.run(t)
+	if err == nil || !strings.Contains(greeting.Refused, "upgrade the hub") {
+		t.Errorf("a link two versions newer: greeting %+v, err %v", greeting, err)
+	}
+	newer := &Greeter{Hub: address, Protocol: Version + 2}
+	_, greeting, err = handshake{protocol: Version, hub: address, key: newKey(t), greeter: newer}.run(t)
+	if err == nil || !strings.Contains(greeting.Refused, "upgrade the project") {
+		t.Errorf("a hub two versions newer: greeting %+v, err %v", greeting, err)
+	}
+}
+
+// The compatibility window, N and N-1, on the wire: the hub's side of a real handshake, with the hub (through the Greeter) and the link at
+// versions one and two apart, both ways.
+func TestOneVersionApartConnectsAndTwoApartIsRefused(t *testing.T) {
+	const n = Version + 5 // a version far enough from the first that N-2 exists
+	cases := []struct {
+		hub, link int
+		connects  bool
+	}{
+		{n, n, true},
+		{n, n - 1, true}, // the hub was upgraded first: it speaks the link's version
+		{n - 1, n, true}, // the project was upgraded first: the link speaks the hub's
+		{n, n - 2, false},
+		{n - 2, n, false},
+	}
+	for _, c := range cases {
+		peer, greeting, err := handshake{protocol: c.link, hub: address, key: newKey(t), greeter: &Greeter{Hub: address, Protocol: c.hub}}.run(t)
+		if c.connects {
+			if err != nil || peer == nil || peer.Protocol != min(c.hub, c.link) {
+				t.Errorf("hub %d, link %d: peer %+v, greeting %+v, err %v", c.hub, c.link, peer, greeting, err)
+			}
+			continue
 		}
+		var refusal *Refusal
+		if !errors.As(err, &refusal) || greeting.Refused == "" {
+			t.Errorf("hub %d, link %d: greeting %+v, err %v", c.hub, c.link, greeting, err)
+		}
+	}
+}
+
+// The link applies the same rule to the hub's Greeting.
+func TestBothSidesApplyTheSameWindow(t *testing.T) {
+	const n = 10
+	for theirs, want := range map[int]bool{n + 2: false, n + 1: true, n: true, n - 1: true, n - 2: false} {
+		if Compatible(n, theirs) != want || Compatible(theirs, n) != want {
+			t.Errorf("%d and %d: compatible %v, want %v", n, theirs, Compatible(n, theirs), want)
+		}
+	}
+	if Compatible(1, 0) || Supported(0) {
+		t.Error("there was no version 0: a Hello without a version is no link's")
+	}
+	if !Supported(Version) || !Supported(Version+1) || Supported(Version+2) {
+		t.Error("this egzo speaks Version and the one before")
+	}
+	if Agreed(Version+1) != Version || Agreed(Version) != Version {
+		t.Error("a connection speaks the older of the two")
 	}
 }
 
@@ -364,7 +415,7 @@ func greetingLine(t *testing.T, hello Hello) map[string]json.RawMessage {
 
 func TestAStrangerLearnsTheHubsProtocolAndNotItsRelease(t *testing.T) {
 	public := newKey(t).Public().(ed25519.PublicKey)
-	for _, protocol := range []int{Version, Version + 1} {
+	for _, protocol := range []int{Version, Version + 2} {
 		line := greetingLine(t, Hello{Protocol: protocol, Project: "web", Key: public})
 		for field := range line {
 			if field != "Protocol" && field != "Nonce" && field != "Refused" {
@@ -379,7 +430,7 @@ func TestAStrangerLearnsTheHubsProtocolAndNotItsRelease(t *testing.T) {
 
 func TestARefusedLinkThatProvesItsKeyIsKnownToTheHub(t *testing.T) {
 	key := newKey(t)
-	_, greeting, err := handshake{protocol: Version + 1, hub: address, key: key, prove: true}.run(t)
+	_, greeting, err := handshake{protocol: Version + 2, hub: address, key: key, prove: true}.run(t)
 	var refusal *Refusal
 	if !errors.As(err, &refusal) || !refusal.Proved || refusal.ByLink || !bytes.Equal(refusal.Hello.Key, key.Public().(ed25519.PublicKey)) {
 		t.Fatalf("err %v (%+v)", err, refusal)
@@ -391,7 +442,7 @@ func TestARefusedLinkThatProvesItsKeyIsKnownToTheHub(t *testing.T) {
 
 func TestARefusedLinkThatHangsUpIsRefusedAtOnceAndProvesNothing(t *testing.T) {
 	began := time.Now()
-	_, _, err := handshake{protocol: Version + 1, hub: address, key: newKey(t)}.run(t)
+	_, _, err := handshake{protocol: Version + 2, hub: address, key: newKey(t)}.run(t)
 	var refusal *Refusal
 	if !errors.As(err, &refusal) || refusal.Proved {
 		t.Fatalf("err %v (%+v)", err, refusal)
@@ -399,7 +450,7 @@ func TestARefusedLinkThatHangsUpIsRefusedAtOnceAndProvesNothing(t *testing.T) {
 	if time.Since(began) > 2*time.Second {
 		t.Errorf("a link of an older egzo hangs up at the refusal, and is not waited for: %v", time.Since(began))
 	}
-	if _, _, err := (handshake{protocol: Version + 1, hub: address, key: newKey(t), prove: true, signer: newKey(t)}).run(t); !errors.As(err, &refusal) || refusal.Proved {
+	if _, _, err := (handshake{protocol: Version + 2, hub: address, key: newKey(t), prove: true, signer: newKey(t)}).run(t); !errors.As(err, &refusal) || refusal.Proved {
 		t.Errorf("a proof that does not verify proves nothing: %v (%+v)", err, refusal)
 	}
 }
@@ -416,21 +467,18 @@ func TestALinkThatRefusesTheHubSaysWhyInItsProof(t *testing.T) {
 }
 
 func TestAHubTakesTheVersionsItSupports(t *testing.T) {
-	lenient := &Greeter{Hub: address, Protocol: Version + 1, Supports: func(p int) bool { return p == Version || p == Version+1 }}
+	lenient := &Greeter{Hub: address, Protocol: Version + 3, Supports: func(int) bool { return true }}
 	peer, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t), greeter: lenient}.run(t)
-	if err != nil || peer == nil || greeting.Protocol != Version+1 {
+	if err != nil || peer == nil || greeting.Protocol != Version+3 {
 		t.Fatalf("peer %v, greeting %+v, err %v", peer, greeting, err)
 	}
 }
 
 func TestBothSidesSayWhichSideToUpgradeByOneRule(t *testing.T) {
-	if Supported(Version+1) || Supported(Version-1) || !Supported(Version) {
-		t.Errorf("before 1.0 a peer speaks Version or nothing")
-	}
-	if got := HubRefuses(Version, Version+1); !strings.Contains(got, "upgrade the hub") {
+	if got := HubRefuses(Version, Version+2); !strings.Contains(got, "upgrade the hub") {
 		t.Errorf("a hub older than its link: %q", got)
 	}
-	if got := LinkRefuses(Version + 1); !strings.Contains(got, "protocol 2 and this link speaks 1") || !strings.Contains(got, "upgrade the project") {
+	if got := LinkRefuses(Version + 2); !strings.Contains(got, fmt.Sprintf("protocol %d and this link speaks %d", Version+2, Version)) || !strings.Contains(got, "upgrade the project") {
 		t.Errorf("a link older than its hub: %q", got)
 	}
 	if got := LinkRefuses(Version - 1); !strings.Contains(got, "upgrade the hub") {
@@ -787,9 +835,9 @@ func TestAHubWithNoWordOnTheEventsFeedGetsOnlyWhatComes(t *testing.T) {
 }
 
 func TestAHubOfAnotherVersionRefusesThisOne(t *testing.T) {
-	other := &Greeter{Hub: address, Protocol: Version + 1}
+	other := &Greeter{Hub: address, Protocol: Version + 2}
 	_, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t), greeter: other}.run(t)
-	if err == nil || greeting.Protocol != Version+1 || !strings.Contains(greeting.Refused, "upgrade the project") {
+	if err == nil || greeting.Protocol != Version+2 || !strings.Contains(greeting.Refused, "upgrade the project") {
 		t.Errorf("greeting %+v, err %v", greeting, err)
 	}
 }

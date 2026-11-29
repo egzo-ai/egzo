@@ -580,7 +580,7 @@ func TestAProjectOfAnotherProtocolIsRefusedAndListedWithWhyUntilItComesBack(t *t
 	session.Close()
 	r.waitFor("the project to be offline", func() bool { got, _ := r.store.Registration(ctx, id); return !got.Online() })
 
-	_, _, greeting := greet(t, r.linkURL, hublink.Version+1, key, "", "0.9.0")
+	_, _, greeting := greet(t, r.linkURL, hublink.Version+2, key, "", "0.9.0")
 	if !strings.Contains(greeting.Refused, "upgrade the hub") || len(greeting.Nonce) == 0 {
 		t.Fatalf("greeting %+v", greeting)
 	}
@@ -589,7 +589,7 @@ func TestAProjectOfAnotherProtocolIsRefusedAndListedWithWhyUntilItComesBack(t *t
 	var page json_
 	r.waitFor("the refusal to be shown", func() bool { _, page = b.get("/p/" + id); return page["refused"] != nil })
 	if page["release"] != "0.9.0" || at(page, "refused", "by") != "hub" || !strings.Contains(fmt.Sprint(at(page, "refused", "reason")), "upgrade the hub") ||
-		at(page, "refused", "protocol") != float64(hublink.Version+1) {
+		at(page, "refused", "protocol") != float64(hublink.Version+2) {
 		t.Errorf("project = release %v, refused %v", page["release"], page["refused"])
 	}
 	_, projects := b.get("/projects")
@@ -611,12 +611,26 @@ func TestAProjectOfAnotherProtocolIsRefusedAndListedWithWhyUntilItComesBack(t *t
 func TestAStrangerOfAnotherProtocolLeavesNothing(t *testing.T) {
 	r := newRig(t)
 	_, key, _ := ed25519.GenerateKey(nil)
-	_, _, greeting := greet(t, r.linkURL, hublink.Version+1, key, "", "0.9.0")
+	_, _, greeting := greet(t, r.linkURL, hublink.Version+2, key, "", "0.9.0")
 	if greeting.Refused == "" {
 		t.Fatalf("greeting %+v", greeting)
 	}
 	time.Sleep(100 * time.Millisecond)
 	if regs, _ := r.store.Registrations(ctx); len(regs) != 0 {
 		t.Errorf("registrations = %+v", regs)
+	}
+}
+
+func TestALinkOneVersionNewerIsTakenAndOneTwoVersionsNewerIsRefused(t *testing.T) {
+	r := newRig(t)
+	_, key, _ := ed25519.GenerateKey(nil)
+	_, control, greeting := greet(t, r.linkURL, hublink.Version+1, key, r.code(), "9.0.0")
+	var verdict hublink.Verdict
+	if err := control.Read(&verdict); err != nil || greeting.Refused != "" || verdict.State != hublink.StateApproved {
+		t.Fatalf("a link one version newer, which speaks this hub's: greeting %+v, verdict %+v, %v", greeting, verdict, err)
+	}
+	_, other, _ := ed25519.GenerateKey(nil)
+	if _, _, greeting := greet(t, r.linkURL, hublink.Version+2, other, r.code(), "9.0.0"); !strings.Contains(greeting.Refused, "upgrade the hub") {
+		t.Errorf("a link two versions newer: %+v", greeting)
 	}
 }

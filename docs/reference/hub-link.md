@@ -207,8 +207,21 @@ container, on its loopback. The link carries it to the hub; AHP carries chat onl
 
 ## Versions
 
-Link and hub are released apart and run on different machines, so what each speaks has to be said out loud. Before 1.0 there is one version at a time: no ranges,
-no compatibility shims.
+Link and hub are released apart and run on different machines, so what each speaks has to be said out loud.
+
+**The rule** (`hublink.Version`, `hublink.Compatible`):
+
+- **Adding is free.** A new verb, feed, field or state does not change the version: a peer ignores a field it does not know, and a hub asks a
+  link for something new only when the link said it has it (as `AHP` in `published`, above).
+- **Changing or removing bumps the version.** A field that means something else, changes type or goes away, a verb that answers differently, or
+  a message in another order: `hublink.Version` goes up by one.
+- **The window is N and N-1.** Every hub and every link speaks its own version, N, and the one before, N-1: the code that a bump changed keeps
+  its N-1 behaviour until the next bump removes it. A hub and a link whose versions are at most one apart connect, at the older of the two
+  (`hublink.Agreed`, `Peer.Protocol` on the hub): the newer side speaks down. Two apart have no version in common, and each side refuses the
+  other. So a hub can be upgraded before its projects, or projects before their hub, one version at a time.
+- `TestOneVersionApartConnectsAndTwoApartIsRefused` (`internal/hublink`) checks it on a real handshake, both ways, and the specs check it with a
+  real link against a hub one and two versions newer (`specs/project/test_project_link.py`).
+- There was no version 0: a Hello without a version is refused.
 
 **Built.**
 
@@ -217,16 +230,16 @@ no compatibility shims.
   - The hub says its own in `Verdict.Release`, only in a verdict that approves the project: after the link proved its key, and never to a link it
     turned away or refused. Anyone who opens `/link/v1` reads a `Greeting`, so it says the hub's protocol version and not its release. The link
     keeps the release in its status, `linked to https://hub (egzo 0.5.0) as …`, and logs it when it changes.
-- **Both sides refuse a peer by one rule**, `hublink.Supported`: before 1.0, the same `Version` and nothing else. A hub refuses a link it does not
-  support and says which side to upgrade: "this hub speaks protocol 2 and the link speaks 1: upgrade the project (a newer egzo, then `egzo project
-  up`)". A link refuses a hub it does not support even if the hub would take it: "the hub speaks protocol 2 and this link speaks 1:
-  upgrade the project …", and says so in its proof (`Proof.Refused`).
+- **Both sides refuse a peer by one rule**, `hublink.Supported`: the window above. A hub refuses a link it does not support and says which side
+  to upgrade: "this hub speaks protocol 3 and the link speaks 1: upgrade the project (a newer egzo, then `egzo project up`)". A link refuses a hub
+  it does not support even if the hub would take it: "the hub speaks protocol 3 and this link speaks 1: upgrade the project …", and says so in
+  its proof (`Proof.Refused`).
 - **The handshake keeps its shape** from one protocol version to the next (Hello, Greeting, Proof): it is how two versions find out that they differ.
   A hub that refuses a link still sends its challenge, and a link that refuses, or is refused, proves its key without a code. The hub then knows
   which project it is: it lists it as **incompatible**, with the reason and the release it said it runs, until one of its connections is held. A
   stranger's refusal leaves nothing, and a link of an older egzo that hangs up at the refusal is only refused.
 - A refused link is `incompatible` in `egzo ps` and `egzo project check` (which fails), with the reason and no release of the hub's:
-  `incompatible with https://hub: this hub speaks protocol 2 and the link speaks 1: upgrade the project …`. It dials again once a minute, so that an
+  `incompatible with https://hub: this hub speaks protocol 3 and the link speaks 1: upgrade the project …`. It dials again once a minute, so that an
   upgraded hub is found by itself; `egzo project up` makes it dial at once. Nothing it asks runs, and it pushes nothing.
 - All of it is additive to protocol 1: an older link ignores `Verdict.Release` and hangs up at a refusal, an older hub ignores `Proof.Refused`.
 - A status line carries its format, `v`. A line of another format is an error that says to update the hub.
@@ -236,9 +249,6 @@ no compatibility shims.
 The hub no longer talks to a control sidecar. The link does, and `up` makes both from one image, so they are one release. That removes the need for a
 control API version the hub can compare, and for a typed result from every control call: what the hub sees is the protocol above.
 
-**Still to decide for 1.0**: the rule for changing the protocol (what `hublink.Supported` takes after 1.0, checked by a test that a hub and a link one
-version apart connect and two apart are refused on both sides), and the rest of telling an old release from a broken one:
-[#130](https://github.com/egzo-ai/egzo/issues/130).
 
 ## Roles and invites
 

@@ -793,13 +793,13 @@ func TestARefusedProjectIsShownWithWhyAndWhatItRunsUntilItConnectsAgain(t *testi
 
 	f.SetRelease("0.3.0")
 	hello := f.Hello()
-	hello.Protocol = hublink.Version + 1
+	hello.Protocol = hublink.Version + 2
 	why := hublink.HubRefuses(hublink.Version, hello.Protocol) + "\x1b[2J"
 	if err := r.hub.Refused(ctx, hello, why, false); err != nil {
 		t.Fatal(err)
 	}
 	view, err := r.hub.Project(ctx, op, id)
-	if err != nil || view.Release != "0.3.0" || view.Refused == nil || view.Refused.Protocol != hublink.Version+1 || view.Refused.ByLink {
+	if err != nil || view.Release != "0.3.0" || view.Refused == nil || view.Refused.Protocol != hublink.Version+2 || view.Refused.ByLink {
 		t.Fatalf("refused project = %+v, %v", view, err)
 	}
 	if !strings.Contains(view.Refused.Reason, "upgrade the hub") || strings.Contains(view.Refused.Reason, "\x1b") {
@@ -830,7 +830,7 @@ func TestARefusedProjectIsShownWithWhyAndWhatItRunsUntilItConnectsAgain(t *testi
 func TestAStrangerThatIsRefusedLeavesNothing(t *testing.T) {
 	r := newRig(t)
 	hello := fake.New("web", "laptop").Hello()
-	hello.Protocol = hublink.Version + 1
+	hello.Protocol = hublink.Version + 2
 	if err := r.hub.Refused(ctx, hello, "upgrade the hub", false); !errors.Is(err, ErrUnregistered) {
 		t.Errorf("Refused = %v", err)
 	}
