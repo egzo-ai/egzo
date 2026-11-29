@@ -74,6 +74,10 @@ Every cell is Ubuntu 26.04, so a green cell reads as "works on Ubuntu 26.04 for 
 for other distributions). Still open: red specs for unbuilt features against the required check
 ([#135](https://github.com/egzo-ai/egzo/issues/135)), and the other cells becoming required ([#136](https://github.com/egzo-ai/egzo/issues/136)).
 
+The README shows one badge per cell (podman left out, as it is not supported) from the last run on `main`. GitHub's own badge is per
+workflow, and an experimental cell that fails does not fail the run, so the `badges` job of specs.yml reads each `specs (<cell>)`
+job's conclusion from the API and writes a shields.io endpoint file per cell to the `badges` branch (`scripts/ci-badges.sh`).
+
 ### Decided
 
 - **GitHub Actions, hosted runners.** A matrix cell is a job, a job is a fresh VM, so a cell never shares a kernel, a daemon or

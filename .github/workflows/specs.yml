@@ -126,3 +126,21 @@ jobs:
             engine-${{ matrix.name }}.log
             netstate-${{ matrix.name }}.log
           if-no-files-found: warn
+
+  # The README's badges per platform (scripts/ci-badges.sh): GitHub's badge is per workflow, and an experimental cell that fails
+  # does not fail the run. Written from main's runs only (push, nightly, dispatch on main), never from a pull request's.
+  badges:
+    needs: specs
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: specs-badges
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-badges.sh ${{ github.run_id }} ${{ github.run_attempt }}
