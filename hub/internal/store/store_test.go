@@ -396,6 +396,30 @@ func TestRolesAreGrantedReplacedAndRemoved(t *testing.T) {
 	}
 }
 
+func TestHeldRolesListEachPersonsRolesOnConnectedProjectsByName(t *testing.T) {
+	s := open(t)
+	u := login(t, s, "a")
+	web, api, gone := registered(t, s, "web"), registered(t, s, "api"), registered(t, s, "gone")
+	s.SetRole(ctx, web, u.ID, rbac.Viewer)
+	s.SetRole(ctx, api, u.ID, rbac.Admin)
+	s.SetRole(ctx, gone, u.ID, rbac.Owner)
+	if _, err := s.Revoke(ctx, gone, "stolen"); err != nil {
+		t.Fatal(err)
+	}
+	held, err := s.HeldRoles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := held[u.ID]
+	if len(mine) != 2 || mine[0] != (HeldRole{Project: api, Name: "api", Host: "laptop", Role: rbac.Admin}) || mine[1] != (HeldRole{Project: web, Name: "web", Host: "laptop", Role: rbac.Viewer}) {
+		t.Errorf("held = %+v", mine)
+	}
+	registrar, _ := s.UserByName(ctx, "registrar")
+	if len(held[registrar.ID]) != 2 {
+		t.Errorf("the registrar owns what it connected: %+v", held[registrar.ID])
+	}
+}
+
 func TestSessionsExpireAndStoreOnlyAHash(t *testing.T) {
 	s := open(t)
 	u := login(t, s, "a")

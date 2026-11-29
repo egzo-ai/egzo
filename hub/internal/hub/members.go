@@ -137,13 +137,17 @@ func (h *Hub) Users(ctx context.Context, user store.User) ([]UserRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	held, err := h.store.HeldRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows := make([]UserRow, 0, len(users))
 	for _, u := range users {
 		n, err := h.store.ConnectedProjects(ctx, u.ID)
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, UserRow{User: u, Projects: n})
+		rows = append(rows, UserRow{User: u, Projects: n, Roles: held[u.ID]})
 	}
 	return rows, nil
 }
@@ -151,7 +155,8 @@ func (h *Hub) Users(ctx context.Context, user store.User) ([]UserRow, error) {
 // UserRow is a person with what their quota is measured against.
 type UserRow struct {
 	store.User
-	Projects int // the projects they connected
+	Projects int              // the projects they connected
+	Roles    []store.HeldRole // the roles they hold, on the projects that are connected, by project name
 }
 
 // SetProjectQuota says how many projects a user may connect. Only an operator may. Lowering it under what they have removes nothing: it stops

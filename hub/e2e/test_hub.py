@@ -666,6 +666,43 @@ def test_an_operator_makes_another_person_an_operator_and_the_last_one_stays(hub
     expect(last.get_by_role("button", name="Remove operator from alice")).to_be_disabled()
 
 
+def test_the_users_list_shows_each_persons_roles_and_searches_by_name(hub, page, new_person):
+    sign_in(page, hub, "admin")
+    new_person("alice")
+    new_person("bob")
+    hub.world("grant", project="web", user="alice", role="user")
+    hub.world("grant", project="web", machine="lab", user="alice", role="viewer")
+
+    page.goto(hub.url + "/settings/users")
+    users = page.get_by_test_id("users")
+    expect(users.locator("tr[data-user]")).to_have_count(3)
+    alice_row = users.locator("tr[data-user]").filter(has_text="alice@example.com")
+    bob_row = users.locator("tr[data-user]").filter(has_text="bob@example.com")
+    root_row = users.locator("tr[data-user]").filter(has=page.locator("b", has_text=re.compile("^admin$")))
+    # by project name; the host tells two projects of one name apart
+    expect(alice_row.get_by_test_id("held-role")).to_have_text([re.compile(r"web\s+viewer"), re.compile(r"web\s+user")])
+    expect(alice_row.get_by_test_id("held-role").first).to_have_attribute("title", "web on lab")
+    expect(alice_row.get_by_test_id("held-role").last).to_have_attribute("title", "web on local")
+    expect(bob_row.get_by_test_id("access")).to_have_text("no role on a project")
+    # admin connected every project, so owns each, and oversees them as an operator besides
+    expect(root_row.get_by_test_id("held-role")).to_have_count(4)
+    expect(root_row.get_by_test_id("access")).to_contain_text("oversees every project")
+    # a role links to the project's members
+    alice_row.get_by_test_id("held-role").last.get_by_role("link", name="web").click()
+    expect(page).to_have_url(re.compile(re.escape(hub.p("web")) + "/members$"))
+
+    page.goto(hub.url + "/settings/users")
+    search = page.get_by_test_id("user-search")
+    search.fill("ALI")
+    expect(users.locator("tr[data-user]")).to_have_count(1)
+    expect(users.locator("tr[data-user]")).to_contain_text("alice@example.com")
+    search.fill("nobody-here")
+    expect(users.locator("tr[data-user]")).to_have_count(0)
+    expect(users).to_contain_text("Nobody matches")
+    search.fill("")
+    expect(users.locator("tr[data-user]")).to_have_count(3)
+
+
 def test_the_audit_log_shows_who_did_what_and_what_was_refused(hub, page, new_person):
     sign_in(page, hub, "admin")
     alice = new_person("alice")
