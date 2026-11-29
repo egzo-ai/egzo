@@ -168,9 +168,13 @@ egress:
 - **At rest** the tokens are sealed with the [project secret key](project-file.md#the-secret-key) in the proxy's private
   volume. A restarted proxy opens them at the next `egzo project up`. With another key (after `egzo project rotate-ca`)
   they cannot be opened, and the project signs in again; `egzo project down` ends them too.
-- **When it ends** (the client's logout, a revoked token, `egzo proxy logout chatgpt`), the proxy revokes the real token
-  when the service has a `revoke_url`, and a stand-in then gets a 401 that says to sign in again. A refresh the provider
-  refuses ends the sign-in the same way; `egzo project check` fails until someone signs in again.
+- **No agent can replace or end it.** While the sign-in is live, an agent refreshes only with its stand-ins: another
+  sign-in, or a refresh token that did not come from the proxy, is refused with `invalid_grant` before it reaches the
+  provider, and audited as denied (code `sign-in`). A client's logout (a revoke with a stand-in) only makes that client
+  forget its stand-ins: the project stays signed in.
+- **When it ends** (`egzo proxy logout chatgpt`, or a revoked token), the proxy revokes the real token when the service
+  has a `revoke_url`, and a stand-in then gets a 401 that says to sign in again. A refresh the provider refuses ends the
+  sign-in the same way; `egzo project check` fails until someone signs in again, from any agent.
 
 A service of your own takes the same credential, with its token URL. The token URL's host is reached through the service:
 the proxy answers the token and revoke URLs, and passes the rest of that host without any token.
@@ -550,6 +554,7 @@ then the proxy answers 503. `egzo project rotate-ca` issues a new project CA and
 | `host-mismatch` | deny | a request names another host than its connection |
 | `placeholder` | deny | a placeholder could not be swapped (a compressed or too large body, a secret that cannot go in a header) |
 | `path` | deny | a request under a service's `paths` whose path the server could read as another one: a dot segment, a backslash, a needless or double escape, an escaped control character or byte outside ASCII |
+| `sign-in` | deny | an OAuth stand-in the proxy cannot serve (the sign-in ended), or a grant that would replace or go around a live sign-in; on an allowed request, a revoke from an agent, which ends nothing |
 | `outside-paths` | allow | why a request to an injecting service's host went without its credential: outside the service's `paths` (the text says when the agent sent the header itself) |
 | `aborted` | error | the client left before the handshake (clients open connections ahead of time); for ssh, before it tried to sign in |
 | `dial` | error | the upstream did not answer (for ssh too, a cloud metadata address included) |

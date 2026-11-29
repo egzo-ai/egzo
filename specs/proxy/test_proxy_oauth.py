@@ -127,21 +127,32 @@ def test_a_sign_in_in_an_agent_is_captured_and_the_agent_only_ever_holds_stand_i
     assert "ok" in [line.split()[0] for line in p.sh("project check", timeout=120).stdout.splitlines() if "idp" in line]
 
 
-def test_a_sign_in_ends_with_a_revoke_a_dead_chain_a_logout_or_another_secret_key(oauth_project, engine, agent_image):
+def test_a_live_sign_in_is_never_replaced_or_ended_by_an_agent(oauth_project, engine, agent_image):
+    """One sign-in per service: while it is live, an agent refreshes only with its stand-ins. Another code exchange, a raw refresh token
+    or a revoke from an agent neither replaces it nor signs the project out; only the operator's logout, a refused refresh or another
+    secret key ends it, and a new sign-in is then captured."""
     p, stub = oauth_project
     coder = p.spawn("coder")
-
-    # A client's logout revokes the real token and signs the project out
     held = sign_in(engine, p, coder)
+
+    # Another sign-in, or a refresh token that did not come from the proxy, is refused before it reaches the provider, and audited
+    status, body = curl(engine, p, coder, "-X", "POST", f"https://{IDP}/oauth/token", "-d", "grant_type=authorization_code",
+                        "-d", "code=spec-code", "-d", "client_id=app_spec")
+    assert status == 400 and json.loads(body)["error"] == "invalid_grant" and "egzo proxy logout idp" in body, body
+    status, body = curl(engine, p, coder, "-X", "POST", f"https://{IDP}/oauth/token", "-d", "grant_type=refresh_token", "-d", "refresh_token=rt-raw")
+    assert status == 400 and json.loads(body)["error"] == "invalid_grant", body
+    assert len(stub.grants("authorization_code")) == 1 and not any("rt-raw" in json.dumps(r) for r in stub.requests())
+    refused = [e for e in p.ok("proxy log").stdout.splitlines() if e.startswith("{") and '"sign-in"' in e and '"deny"' in e]
+    assert len(refused) == 2, refused
+    assert api_saw(engine, p, coder, stub, held["access_token"])[0] == 200, "the first sign-in is still the project's"
+
+    # A client's logout forgets its stand-ins: the proxy answers it, the provider never hears of it, the project stays signed in
     status, _ = curl(engine, p, coder, "-X", "POST", f"https://{IDP}/oauth/revoke", "-d", f"token={held['refresh_token']}")
     assert status == 200
-    (revoked,) = [r for r in stub.requests() if r["path"] == "/oauth/revoke"]
-    assert revoked["body"]["token"] != held["refresh_token"], "the provider got the real token"
-    status, _, body = api_saw(engine, p, coder, stub, held["access_token"])
-    assert status == 401 and "sign in" in body.lower()
+    assert not [r for r in stub.requests() if r["path"] == "/oauth/revoke"]
+    assert api_saw(engine, p, coder, stub, held["access_token"])[0] == 200
 
     # A chain the provider ended: the proxy's renewal fails, the client's refresh gets invalid_grant, project check says so
-    held = sign_in(engine, p, coder)
     stub.end_chain()
     wait_until(lambda: "invalid_grant" in curl(engine, p, coder, "-X", "POST", f"https://{IDP}/oauth/token",
                                                "-d", "grant_type=refresh_token", "-d", f"refresh_token={held['refresh_token']}")[1],
@@ -150,11 +161,14 @@ def test_a_sign_in_ends_with_a_revoke_a_dead_chain_a_logout_or_another_secret_ke
     assert check.returncode == 1 and any(line.startswith("fail") and "idp" in line and "sign in" in line for line in check.stdout.splitlines()), check.stdout
     assert api_saw(engine, p, coder, stub, held["access_token"])[0] == 401
 
-    # A new sign-in is captured; `egzo proxy logout` ends it
+    # A new sign-in is captured; `egzo proxy logout` ends it and revokes the real token at the provider
     held = sign_in(engine, p, coder)
     assert api_saw(engine, p, coder, stub, held["access_token"])[0] == 200
     p.ok("proxy logout idp", timeout=120)
-    assert api_saw(engine, p, coder, stub, held["access_token"])[0] == 401
+    (revoked,) = [r for r in stub.requests() if r["path"] == "/oauth/revoke"]
+    assert revoked["body"]["token"] != held["refresh_token"], "the provider got the real token"
+    status, _, body = api_saw(engine, p, coder, stub, held["access_token"])
+    assert status == 401 and "sign in" in body.lower()
 
     # Sealed with another secret key, a sign-in cannot be opened: moving to another key signs the project out
     held = sign_in(engine, p, coder)

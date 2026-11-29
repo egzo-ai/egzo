@@ -59,7 +59,10 @@ Read from the source, not run against a real account.
 
 - On `auth.openai.com`: `/api/accounts/deviceauth/*` passes without injection; `/oauth/token` and `/oauth/revoke` are answered
   by the proxy; nothing else there is injected.
-- `/oauth/revoke` with a stand-in revokes the real token and discards the sign-in: a logout signs the project out.
+- `/oauth/revoke` with a stand-in is answered `200` and ends nothing: `codex logout` forgets that agent's stand-ins, and the
+  project stays signed in. `egzo proxy logout chatgpt` ends the sign-in and revokes the real token.
+- While the sign-in is live, another code exchange (a *Sign in with Device Code* in a second agent) is refused with `invalid_grant`
+  that says to run `egzo proxy logout chatgpt` first.
 - A refresh the proxy cannot serve (a dead chain) is answered with OAuth's `invalid_grant`, which Codex treats as permanent and
   asks for a new sign-in; that sign-in is captured.
 

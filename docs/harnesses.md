@@ -58,8 +58,9 @@ agents:
   the code back. The proxy keeps the sign-in, renews it, and answers Claude Code's own refreshes. An agent spawned after
   that runs `claude auth login` with the sign-in's stand-in refresh token (`CLAUDE_CODE_OAUTH_REFRESH_TOKEN`) before its
   TUI starts, so it starts signed in. No agent holds a token that works without the proxy.
-  - Sign in before spawning more agents: the stand-in reaches an agent when it is spawned. A `/login` in another agent
-    starts a new sign-in, which replaces the first and signs its agents out.
+  - Sign in before spawning more agents: the stand-in reaches an agent when it is spawned. While the project is signed
+    in, a `/login` in another agent is refused (no agent can replace the project's sign-in): run `egzo proxy logout
+    claude` first to sign in with another account.
   - `egzo proxy logout claude` ends the project's sign-in. Claude Code's own `/logout` only forgets its stand-ins.
 - **`anthropic-oauth`, a subscription token.** Run `claude setup-token` on your own machine: it signs in in your browser
   and prints a token valid for a year, which goes in a vault. The agent gets `CLAUDE_CODE_OAUTH_TOKEN` as a placeholder.

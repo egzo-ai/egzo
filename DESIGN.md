@@ -553,10 +553,14 @@ egress:
   are refused, and only a built-in can be extended (a service of the profile already is in it). Its own name gives it its
   own sign-in: one Claude subscription per person, in a profile each.
 - **OAuth services** (`credential: { method: oauth, token_url, revoke_url }`; built in: `chatgpt`). The proxy
-  terminates TLS for the token URL's host: a code exchange goes to the provider and the tokens of its answer are kept
-  (sealed with the project secret key, `egzo/v1/oauth`, in the private volume) and replaced by stand-ins; a refresh
-  with a stand-in is answered by the proxy; a stand-in in any other grant is refused; a revoke with a stand-in revokes
-  the real refresh token and ends the sign-in. On the service's hosts and paths, `Authorization: Bearer <stand-in>`
+  terminates TLS for the token URL's host: while the service has no live sign-in (none yet, or one that ended), a code
+  exchange goes to the provider and the tokens of its answer are kept (sealed with the project secret key,
+  `egzo/v1/oauth`, in the private volume) and replaced by stand-ins; a refresh with a stand-in is answered by the proxy;
+  a stand-in in any other grant is refused. **While a sign-in is live, no agent can replace it or go around it**: any
+  other grant (a code exchange, a raw refresh token) is refused with `invalid_grant` before it reaches the provider and
+  audited as denied (code `sign-in`); a capture that loses a race to another is refused the same way. A revoke with a
+  stand-in ends nothing: the stand-ins are shared by the project's agents, so the client is answered `200` (it forgets
+  its tokens) and the audit says so; only `egzo proxy logout` revokes the real refresh token and ends the sign-in. On the service's hosts and paths, `Authorization: Bearer <stand-in>`
   becomes the real access token; any other token is untouched. Stand-ins are recognizable (an `egzo-` signature or
   prefix), so a stale one gets a 401 "sign in again" instead of reaching the provider. The proxy renews ahead of
   expiry (5 minutes, at least every 8 days, no more than every 30 seconds), saving the rotated refresh token first;

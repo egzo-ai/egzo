@@ -266,6 +266,7 @@ func TestACompressedAnswerIsReadAndOneThatCannotBeReadNeverReachesTheClient(t *t
 	}
 
 	garbled = true
+	server.signIns = openSignIns(t, t.TempDir(), &provider{answer: func(url.Values) (int, string) { return 500, "" }}) // not signed in
 	if w = exchange(); w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "real") {
 		t.Errorf("an answer the proxy cannot read: %d %q", w.Code, w.Body.String())
 	}
@@ -279,13 +280,13 @@ func TestACompressedTokenRequestIsRefusedWith415AndTheCodingsAccepted(t *testing
 	server.Transport = rewriteTo(backend.URL)
 	server.signIns = openSignIns(t, t.TempDir(), &provider{answer: func(url.Values) (int, string) { return 500, "" }})
 	oauth := OAuth{TokenURL: "https://idp.example/oauth/token", RevokeURL: "https://idp.example/oauth/revoke"}
-	for _, serve := range []func(http.ResponseWriter, *http.Request, string, OAuth) int{server.serveToken, server.serveRevoke} {
+	for _, serve := range []func(http.ResponseWriter, *http.Request, string, OAuth) (int, *Reason){server.serveToken, server.serveRevoke} {
 		// The proxy cannot see a stand-in in a body it cannot read, so it does not pass the body on either.
 		r := httptest.NewRequest("POST", oauth.TokenURL, strings.NewReader("\x1f\x8b compressed "+standIn("rt")))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Content-Encoding", "gzip")
 		w := httptest.NewRecorder()
-		if status := serve(w, r, "idp", oauth); status != http.StatusUnsupportedMediaType || w.Code != status || w.Header().Get("Accept-Encoding") != "identity" {
+		if status, _ := serve(w, r, "idp", oauth); status != http.StatusUnsupportedMediaType || w.Code != status || w.Header().Get("Accept-Encoding") != "identity" {
 			t.Errorf("status %d %d, Accept-Encoding %q: %s", status, w.Code, w.Header().Get("Accept-Encoding"), w.Body.String())
 		}
 	}
@@ -318,4 +319,92 @@ func mustReadDir(t *testing.T, dir string) []string {
 		names = append(names, entry.Name())
 	}
 	return names
+}
+
+// One sign-in per service: while it is live, an agent can only refresh with its stand-ins. Another code exchange, a raw
+// refresh token or a revoke from an agent never replaces or ends it; the operator's logout does, and then a new sign-in is
+// captured.
+func TestWhileASignInIsLiveAnAgentCanNeitherReplaceItNorSignTheProjectOut(t *testing.T) {
+	var exchanges, revokes []string
+	n := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		if strings.HasSuffix(r.URL.Path, "/revoke") {
+			revokes = append(revokes, string(data))
+			return
+		}
+		exchanges = append(exchanges, string(data))
+		n++
+		fmt.Fprintf(w, `{"access_token":"at-real-%d","refresh_token":"rt-real-%d","expires_in":3600}`, n, n)
+	}))
+	defer backend.Close()
+	server := NewServer(mustCA(t), NewAudit(io.Discard))
+	server.Transport = rewriteTo(backend.URL)
+	server.signIns = openSignIns(t, t.TempDir(), &provider{answer: func(url.Values) (int, string) { return 500, "" }})
+	oauth := OAuth{TokenURL: "https://idp.example/oauth/token", RevokeURL: "https://idp.example/oauth/revoke"}
+	post := func(serve func(http.ResponseWriter, *http.Request, string, OAuth) (int, *Reason), body string) (int, map[string]any, *Reason) {
+		r := httptest.NewRequest("POST", oauth.TokenURL, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		status, reason := serve(w, r, "idp", oauth)
+		var answer map[string]any
+		json.Unmarshal(w.Body.Bytes(), &answer)
+		return status, answer, reason
+	}
+
+	_, first, reason := post(server.serveToken, "grant_type=authorization_code&code=c1")
+	if len(exchanges) != 1 || !isStandIn(fmt.Sprint(first["access_token"])) || reason != nil {
+		t.Fatalf("the first sign-in: %v, %v", first, reason)
+	}
+	for _, body := range []string{"grant_type=authorization_code&code=c2", "grant_type=refresh_token&refresh_token=rt-stolen",
+		"grant_type=urn:ietf:params:oauth:grant-type:device_code&device_code=d"} {
+		status, answer, reason := post(server.serveToken, body)
+		if status != http.StatusBadRequest || answer["error"] != "invalid_grant" || !strings.Contains(fmt.Sprint(answer["error_description"]), "egzo proxy logout idp") {
+			t.Errorf("%s while signed in: %d %v", body, status, answer)
+		}
+		if reason == nil || reason.Code != CodeSignIn {
+			t.Errorf("%s while signed in is not audited as refused: %v", body, reason)
+		}
+	}
+	if len(exchanges) != 1 {
+		t.Fatalf("an exchange went to the provider while the project was signed in: %v", exchanges)
+	}
+	if real, err := server.signIns.access(context.Background(), "idp", oauth, fmt.Sprint(first["access_token"])); err != nil || real != "at-real-1" {
+		t.Fatalf("the first sign-in was replaced: %q, %v", real, err)
+	}
+	if status, refreshed, _ := post(server.serveToken, "grant_type=refresh_token&refresh_token="+fmt.Sprint(first["refresh_token"])); status != 200 || refreshed["access_token"] != first["access_token"] {
+		t.Errorf("a refresh with the stand-in: %d %v", status, refreshed)
+	}
+
+	// An agent's revoke with a stand-in ends nothing: the client forgets its tokens, the project stays signed in.
+	status, _, reason := post(server.serveRevoke, "token="+fmt.Sprint(first["refresh_token"]))
+	if status != http.StatusOK || reason == nil || len(revokes) != 0 || server.signIns.status("idp").State != "live" {
+		t.Fatalf("an agent's revoke: %d %v, revokes %v, %v", status, reason, revokes, server.signIns.status("idp"))
+	}
+
+	// The operator's logout ends it, revoking the real token; the next sign-in is captured.
+	if !server.signIns.logout(context.Background(), "idp", oauth, server.transport().RoundTrip) {
+		t.Fatal("logout")
+	}
+	if len(revokes) != 1 || !strings.Contains(revokes[0], "rt-real-1") || server.signIns.status("idp").State != "ended" {
+		t.Fatalf("logout: %v, %v", revokes, server.signIns.status("idp"))
+	}
+	if _, again, reason := post(server.serveToken, "grant_type=authorization_code&code=c3"); len(exchanges) != 2 || !isStandIn(fmt.Sprint(again["access_token"])) || reason != nil {
+		t.Errorf("a sign-in after the logout: %v, %v", again, reason)
+	}
+}
+
+// Two exchanges that both started while there was no sign-in: the first is kept, the second cannot replace it.
+func TestACaptureNeverReplacesALiveSignIn(t *testing.T) {
+	s := openSignIns(t, t.TempDir(), &provider{answer: func(url.Values) (int, string) { return 500, "" }})
+	first, err := s.capture("idp", "", false, tokens{Access: "at-1", Refresh: "rt-1", ExpiresIn: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.capture("idp", "", false, tokens{Access: "at-2", Refresh: "rt-2", ExpiresIn: 3600}); !errors.Is(err, errSignedIn) {
+		t.Fatalf("a second capture: %v", err)
+	}
+	if real, _ := s.access(context.Background(), "idp", OAuth{}, first.Access); real != "at-1" {
+		t.Errorf("the live sign-in was replaced: %q", real)
+	}
 }
