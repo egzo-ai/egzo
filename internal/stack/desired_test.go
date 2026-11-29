@@ -172,6 +172,9 @@ func TestDesireSidecarsAreHardened(t *testing.T) {
 		if c.Init {
 			t.Errorf("%s runs under init; only agents do", name)
 		}
+		if c.Sysctls["net.ipv4.ip_forward"] != "0" {
+			t.Errorf("%s forwards IP packets: sysctls %v", name, c.Sysctls)
+		}
 	}
 	if c := findContainer(t, d, "proj-coder"); c.ReadonlyRootfs || !c.Init {
 		t.Errorf("agent: readonly=%v init=%v, want a writable rootfs under init", c.ReadonlyRootfs, c.Init)
@@ -500,7 +503,7 @@ func TestTheLinkIsDesiredOnlyForAProjectThatNamesAHub(t *testing.T) {
 		t.Fatalf("link %q, err %v", with.Link, err)
 	}
 	link := findContainer(t, with, "web-link-1")
-	if link.User != "65532:109" || !link.ReadonlyRootfs || link.Network != "web_link" {
+	if link.User != "65532:109" || !link.ReadonlyRootfs || link.Network != "web_link" || link.Sysctls["net.ipv4.ip_forward"] != "0" {
 		t.Errorf("link %+v", link)
 	}
 	for _, network := range with.Networks {

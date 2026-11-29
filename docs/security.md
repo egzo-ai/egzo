@@ -23,10 +23,12 @@ and [messaging](messaging.md).
 - **ssh without the key.** An agent can ssh only to the servers its egress profile names, through the proxy, which holds the key and checks a pinned
   host key; forwarding is refused and every session and command is audited ([ssh to servers](sandboxing.md#ssh-to-servers)).
 - **Hardened containers:** all capabilities dropped, `no-new-privileges`, a process limit, sidecars as a non-root uid with a read-only
-  root. Memory and CPU are limited only when the template sets `resources.memory` and `resources.cpus` ([project file](project-file.md)):
-  without them, one agent can use all of the host's memory. Default limits per template are planned after 1.0
-  ([#260](https://github.com/egzo-ai/egzo/issues/260)). Agents run as your uid and gid, not as root, whatever the image's `USER` says; on a
-  rootless engine they run as container root, which is your uid on the host ([who owns an agent's files](podman.md#who-owns-an-agents-files)). The engine socket is
+  root and IP forwarding off (`net.ipv4.ip_forward=0`): a sidecar on an agent's network and on one of its own does not route an agent's
+  packets to the other side, even from an agent that may send raw frames. Memory and CPU are limited only when the template sets
+  `resources.memory` and `resources.cpus` ([project file](project-file.md)): without them, one agent can use all of the host's memory.
+  Default limits per template are planned after 1.0 ([#260](https://github.com/egzo-ai/egzo/issues/260)). Agents run as your uid and
+  gid, not as root, whatever the image's `USER` says; on a rootless engine they run as container root, which is your uid on the host
+  ([who owns an agent's files](podman.md#who-owns-an-agents-files)). The engine socket is
   never mounted into an agent. A template with `drop_capabilities: false` keeps the engine's capabilities and runs without
   `no-new-privileges`, so a setuid program in its image (sudo) makes it root in its container: on a rootful engine without
   sysbox, that root is root on the host. It is how an agent runs Docker inside its sandbox on a sysbox engine ([sysbox](sysbox.md#what-an-egzo-agent-gets-and-what-it-does-not)).

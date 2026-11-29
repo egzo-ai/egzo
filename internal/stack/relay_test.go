@@ -97,6 +97,7 @@ func TestTheRelayIsHardenedOnTheLocalPortsNetworkAndJoinsTheAgentsBeforeItStarts
 		t.Errorf("%+v", relay.Identity)
 	}
 	if relay.Network != "proj_local_ports" || relay.ExtraNetwork != "proj_coder" || relay.User != sidecarUser || !relay.ReadonlyRootfs ||
+		relay.Sysctls["net.ipv4.ip_forward"] != "0" ||
 		relay.Restart != "unless-stopped" || relay.Memory != 64<<20 || relay.PidsLimit != 64 || len(relay.Mounts) != 0 {
 		t.Errorf("%+v", relay)
 	}
