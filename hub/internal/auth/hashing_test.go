@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,5 +28,18 @@ func TestOnlyAFewHashesAreComputedAtOnce(t *testing.T) {
 	}
 	for range cap(hashing) - 1 {
 		<-hashing
+	}
+}
+
+func TestCheapHashesInTestsStillCheck(t *testing.T) {
+	saved := params
+	t.Cleanup(func() { params = saved })
+	UseCheapHashesInTests()
+	hash, err := HashPassword("pw")
+	if err != nil || !strings.HasPrefix(hash, "$argon2id$v=19$m=64,t=1,p=1$") {
+		t.Fatalf("hash = %q, %v", hash, err)
+	}
+	if ok, err := CheckPassword(hash, "pw"); !ok || err != nil {
+		t.Errorf("the right password: %v %v", ok, err)
 	}
 }
