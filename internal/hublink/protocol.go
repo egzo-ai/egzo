@@ -23,12 +23,30 @@ import (
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
-// Version is the protocol's version. Before 1.0 a hub speaks one version and a link speaks one: there are no ranges.
+// Version is the protocol's version: the newest this egzo speaks. The rule for changing it (docs/reference/hub-link.md, "Versions"):
+//
+//   - Adding a verb, a feed, a field or a state is free: an older peer ignores what it does not know. Version stays.
+//   - Changing or removing one bumps Version, and the code keeps speaking the version before it, Version-1, for as long as Version
+//     stands: that is the compatibility window, N and N-1. Code for N-2 is removed at the next bump.
+//
+// A hub and a link each speak N and N-1, so they talk when their versions are at most one apart, at the older of the two (Agreed):
+// the newer side speaks down. Two apart have no version in common, and each side refuses the other.
 const Version = 1
 
-// Supported says whether this egzo talks to a peer of a protocol version. Both sides apply it: the hub to a link's Hello, the link to the
-// hub's Greeting. Before 1.0 it is Version alone; the rule after 1.0 (#130) widens it here, for both sides at once.
-func Supported(protocol int) bool { return protocol == Version }
+// firstVersion is the first version there was: nothing speaks a version before it, and a Hello without one is not a link of version 0.
+const firstVersion = 1
+
+// Compatible says whether peers whose newest versions are ours and theirs have a version in common: each speaks its own and the one before.
+func Compatible(ours, theirs int) bool {
+	return theirs >= firstVersion && ours >= firstVersion && theirs >= ours-1 && theirs <= ours+1
+}
+
+// Supported says whether this egzo talks to a peer whose newest protocol version is this. Both sides apply it: the hub to a link's Hello,
+// the link to the hub's Greeting.
+func Supported(protocol int) bool { return Compatible(Version, protocol) }
+
+// Agreed is the version a connection between this egzo and a supported peer speaks: the older of the two newest.
+func Agreed(protocol int) int { return min(Version, protocol) }
 
 // upgradeSide is which side of a hub and a link of these protocol versions has to be upgraded, and how.
 func upgradeSide(hub, link int) string {
