@@ -238,6 +238,12 @@ type SignsIn interface {
 	SignInEnv(SignIn) map[string]string
 }
 
+// Models is an integration that calls its model on hosts egzo knows: the services of the agent's profile that cover them hold the
+// credential it uses for the model (stack.ModelServices), which the hub shows on the template.
+type Models interface {
+	ModelHosts() []string
+}
+
 // Integration is one harness.
 type Integration interface {
 	Name() string

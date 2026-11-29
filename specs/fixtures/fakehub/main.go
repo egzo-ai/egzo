@@ -251,6 +251,9 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 	case hublink.VerbSpec:
 		result, err := peer.Spec(ctx)
 		return string(result), steps, err
+	case hublink.VerbServices:
+		result, err := peer.Services(ctx)
+		return result, steps, err
 	case hublink.VerbForward:
 		conn, err := peer.DialPort(ctx, q.Agent, q.Port)
 		if err != nil {

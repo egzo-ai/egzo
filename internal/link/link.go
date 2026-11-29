@@ -707,6 +707,8 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		result, err = engine.Logs(ctx, project, request.Container, request.Tail)
 	case hublink.VerbSpec:
 		result, err = engine.Spec(ctx, project)
+	case hublink.VerbServices:
+		result, err = engine.Services(ctx, project)
 	case hublink.VerbForward:
 		protocol, ok := l.exposure(request.Agent, request.Port)
 		if !ok {

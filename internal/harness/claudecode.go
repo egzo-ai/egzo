@@ -43,6 +43,9 @@ const (
 
 func (claudeCode) SignInHost() string { return "api.anthropic.com" }
 
+// ModelHosts is where Claude Code calls the model, with a sign-in, an API key or a subscription token.
+func (claudeCode) ModelHosts() []string { return []string{"api.anthropic.com"} }
+
 // SignInEnv carries the sign-in for `claude auth login`, which `egzo agent run` runs when Claude Code has none (Plan).
 // Claude Code refuses a refresh token without its scope.
 func (claudeCode) SignInEnv(s SignIn) map[string]string {

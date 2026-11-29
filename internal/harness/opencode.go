@@ -23,6 +23,9 @@ func (openCode) ReadyMarkers() []string { return []string{"Ask anything"} }
 // openCodeKey is the placeholder OpenCode is given as its OpenCode Go or Console key. It is not a credential either.
 const openCodeKey = "oc_s_egzo-placeholder-0000000000000000000000000000000000"
 
+// ModelHosts are where OpenCode calls its models: Anthropic's API, and OpenCode Go or Console.
+func (openCode) ModelHosts() []string { return []string{"api.anthropic.com", "opencode.ai"} }
+
 func (openCode) ContainerEnv(bool, Providers) map[string]string {
 	// The proxy replaces the credential of every request to api.anthropic.com and to opencode.ai.
 	return map[string]string{"ANTHROPIC_API_KEY": claudeKey, "OPENCODE_API_KEY": openCodeKey}

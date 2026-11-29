@@ -56,3 +56,39 @@ func TestSignInWarningsNameTheTemplatesThatGetNoSignIn(t *testing.T) {
 		t.Errorf("SignInWarnings = %q, want %q", got, want)
 	}
 }
+
+func TestModelServicesAreTheSignInOrTheServiceThatHoldsTheKey(t *testing.T) {
+	oauth := &config.Credential{Method: config.MethodOAuth}
+	secret := func(ref string) *config.Credential {
+		return &config.Credential{Method: config.MethodSecret, Secret: ref}
+	}
+	keys := &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
+		"anthropic": {Hosts: []string{"api.anthropic.com"}, Inject: &config.Inject{Header: "x-api-key"}, Credential: secret("env/A")},
+		"openai":    {Hosts: []string{"api.openai.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/O")},
+		"opencode":  {Hosts: []string{"opencode.ai"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/C")},
+		"github":    {Hosts: []string{"github.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/G")},
+		"unbound":   {Hosts: []string{"api.openai.com"}}, // no credential: an allow entry holds no key
+	}}
+	signIns := &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
+		"chatgpt": {Hosts: []string{"chatgpt.com"}, Credential: oauth},
+		"claude":  {Hosts: []string{"api.anthropic.com"}, Credential: oauth},
+		"openai":  {Hosts: []string{"api.openai.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/O")},
+	}}
+	for _, c := range []struct {
+		profile *config.ResolvedProfile
+		harness string
+		want    []string
+	}{
+		{keys, "claude-code", []string{"anthropic"}},
+		{keys, "codex", []string{"openai"}},
+		{keys, "opencode", []string{"anthropic", "opencode"}},
+		{keys, "custom", nil},
+		{signIns, "codex", []string{"chatgpt"}}, // the sign-in, which Codex uses before a key
+		{signIns, "claude-code", []string{"claude"}},
+		{nil, "codex", nil},
+	} {
+		if got := ModelServices(c.profile, c.harness); !slices.Equal(got, c.want) {
+			t.Errorf("%s: ModelServices = %v, want %v", c.harness, got, c.want)
+		}
+	}
+}

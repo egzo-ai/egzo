@@ -165,6 +165,9 @@ const (
 	// VerbPeople is the hub saying what it knows now of the users who started the project's agents: People, every one of them. An agent
 	// whose starter became reachable, or unreachable, is told.
 	VerbPeople = "people"
+	// VerbServices lists the services of the project's egress profiles, the credential each uses and the state of each sign-in, and by
+	// template the services of its profile and the one its harness uses for the model (Services). Names and states, never a secret's value.
+	VerbServices = "services"
 )
 
 // The feeds a link pushes.
