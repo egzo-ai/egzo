@@ -27,13 +27,53 @@ import (
 // agent forwarding, no X11.
 
 const (
-	defaultSSHKeepAlive    = 30 * time.Second
-	defaultSSHIdleTimeout  = time.Hour
-	maxSSHSessions         = 10
-	maxSSHHandshakes       = 64
-	keepAliveRequest       = "keepalive@openssh.com"
-	keepAliveFailuresLimit = 3
+	defaultSSHKeepAlive   = 30 * time.Second
+	defaultSSHIdleTimeout = time.Hour
+	maxSSHSessions        = 10
+	// maxSSHHandshakesPerSource bounds the handshakes in progress from one address (an agent has a network of its own);
+	// maxSSHHandshakes bounds them all. They are counted before anyone is known.
+	maxSSHHandshakesPerSource = 16
+	maxSSHHandshakes          = 256
+	keepAliveRequest          = "keepalive@openssh.com"
+	keepAliveFailuresLimit    = 3
 )
+
+// handshakeGate counts the ssh handshakes in progress, by source address and in all.
+type handshakeGate struct {
+	mu       sync.Mutex
+	total    int
+	bySource map[string]int
+}
+
+// acquire takes a handshake slot for a connection from remote (host:port), or reports false when its source or the
+// proxy has none left. release gives it back, once.
+func (g *handshakeGate) acquire(remote string) (release func(), ok bool) {
+	source := remote
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		source = host
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.total >= maxSSHHandshakes || g.bySource[source] >= maxSSHHandshakesPerSource {
+		return nil, false
+	}
+	if g.bySource == nil {
+		g.bySource = map[string]int{}
+	}
+	g.total++
+	g.bySource[source]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.total--
+			if g.bySource[source]--; g.bySource[source] == 0 {
+				delete(g.bySource, source)
+			}
+		})
+	}, true
+}
 
 // SetSSHHostKey sets the key the ssh listener identifies itself with.
 func (s *Server) SetSSHHostKey(key ssh.Signer) { s.sshHostKey.Store(&key) }
@@ -137,14 +177,14 @@ func (s *Server) sshServerConfig() (*ssh.ServerConfig, error) {
 
 func (s *Server) serveSSHConn(raw net.Conn) {
 	defer raw.Close()
-	if s.handshakes.Add(1) > maxSSHHandshakes {
-		s.handshakes.Add(-1)
+	release, ok := s.handshakes.acquire(raw.RemoteAddr().String())
+	if !ok {
 		return
 	}
 	c := newConn(s.audit, SSH, raw.RemoteAddr().String())
 	config, err := s.sshServerConfig()
 	if err != nil {
-		s.handshakes.Add(-1)
+		release()
 		c.decide(KindConnect, OutcomeError, because(CodeConfig, err.Error()))
 		return
 	}
@@ -161,7 +201,7 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 	}
 	raw.SetDeadline(time.Now().Add(s.handshakeTimeout()))
 	sc, channels, requests, err := ssh.NewServerConn(raw, config)
-	s.handshakes.Add(-1)
+	release()
 	if err != nil {
 		if !signingIn {
 			c.decide(KindConnect, OutcomeError, because(CodeAborted, "the client left before it signed in"))
