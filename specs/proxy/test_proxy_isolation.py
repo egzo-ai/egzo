@@ -5,6 +5,11 @@
 how it answers Encrypted Client Hello. None of it needs the internet (the hosts that matter are private addresses and a name that never
 resolves). One project is up for the whole module; the profiles are in proxykit.py and a spec spawns the one it is about."""
 
+import ipaddress
+import json
+import socket
+import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -101,6 +106,73 @@ def test_the_proxy_never_connects_to_a_private_address_or_another_agent_even_whe
     address = probe.container(other).raw["NetworkSettings"]["Networks"][f"{sandbox.name}_{other}"]["IPAddress"]
     through = probe.status(name, address)
     assert through.returncode != 0 and "403" in through.stderr, "an agent cannot reach another agent through the proxy"
+
+
+# Connects from inside an agent to each address on argv[2:] at port argv[1] and prints one line per address: "open" or why not.
+DIAL = """
+import socket, sys
+for address in sys.argv[2:]:
+    try:
+        with socket.create_connection((address, int(sys.argv[1])), timeout=3) as s:
+            print(address, "open")
+    except OSError as e:
+        print(address, type(e).__name__)
+"""
+
+
+def host_addresses():
+    """Every address this machine holds, IPv6 link-local ones scoped to the agent's interface (the only one it has)."""
+    found = []
+    for link in json.loads(subprocess.run(["ip", "-j", "addr"], capture_output=True, text=True, check=True).stdout):
+        for a in link.get("addr_info", []):
+            address = ipaddress.ip_address(a["local"])
+            if address.is_loopback:
+                continue
+            found.append(f"{address}%eth0" if address.is_link_local and address.version == 6 else str(address))
+    return found
+
+
+def gateways(engine, network):
+    """The gateways the engine reports for a network, in Docker's form or Podman's."""
+    (inspected,) = json.loads(engine.run("network", "inspect", network).stdout)
+    configs = (inspected.get("IPAM") or {}).get("Config") or inspected.get("subnets") or []
+    return [g for c in configs if (g := c.get("Gateway") or c.get("gateway"))]
+
+
+def test_an_agent_cannot_reach_a_service_on_the_host_through_its_network(sandbox, engine, probe):
+    """The host is not a peer of the agent's network: a server on it that listens on every address (sshd, a dev server, an engine's TCP
+    socket) does not answer the agent, at the network's gateway or at any other address of the host."""
+    name = sandbox.spawn("open")
+    network = f"{sandbox.name}_{name}"
+    listener = socket.socket(socket.AF_INET6)
+    listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    listener.bind(("::", 0))
+    listener.listen(16)
+    listener.settimeout(0.5)
+    port = listener.getsockname()[1]
+    accepted, stop = [], threading.Event()
+
+    def serve():
+        while not stop.is_set():
+            try:
+                connection, peer = listener.accept()
+            except OSError:
+                continue
+            accepted.append(peer[0])
+            connection.close()
+
+    server = threading.Thread(target=serve, daemon=True)
+    server.start()
+    try:
+        targets = list(dict.fromkeys(gateways(engine, network) + host_addresses()))
+        dialed = probe.engine.exec(probe.container(name).name, "python3", "-c", DIAL, str(port), *targets)
+    finally:
+        stop.set()
+        server.join()
+        listener.close()
+    assert dialed.returncode == 0, dialed.stderr
+    reached = [line.split()[0] for line in dialed.stdout.splitlines() if line.endswith(" open")]
+    assert not reached and not accepted, f"the agent reached the host at {reached} ({accepted}) on {network}, gateway {gateways(engine, network)}"
 
 
 def test_an_encrypted_client_hello_is_terminated_and_never_tunneled_nor_widens_what_a_profile_allows(sandbox, probe):

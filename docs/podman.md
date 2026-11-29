@@ -16,6 +16,11 @@ $ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 gVisor on rootless Podman is untested. Sysbox does not apply to Podman at all: it is a runtime registered with rootful Docker
 ([Using sysbox](sysbox.md)).
 
+An agent cannot reach the host through its network: the gateway of a rootless network is an address in Podman's own network
+namespace, where nothing of the host listens, and Podman's internal networks forward nothing out of their subnet, even to a container
+that adds a route of its own. The Docker option egzo sets so that the host has no address on an internal network
+(`com.docker.network.bridge.gateway_mode_ipv4`, see [the security model](security.md)) is unknown to Podman, which ignores it.
+
 Rootless Podman forwards a published port to one of a container's networks, chosen at random at each start. egzo's relay for
 [local ports](project-file.md#local-ports) handles it: it listens on both its networks and checks the agent's address, never the network.
 

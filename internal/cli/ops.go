@@ -347,7 +347,7 @@ func (w *agentLines) Write(p []byte) (int, error) {
 // of every agent stands on: no route out except through the proxy.
 func checkInternalNetworks(ctx context.Context, c *engine.Client, report func(level, format string, a ...any)) {
 	name := fmt.Sprintf("egzo-doctor-%d", os.Getpid())
-	created, err := c.API.NetworkCreate(ctx, name, network.CreateOptions{Driver: "bridge", Internal: true})
+	created, err := c.API.NetworkCreate(ctx, name, engine.NetworkOptions(true, nil))
 	if err != nil {
 		report("fail", "network: the engine cannot create an internal network, which agents' isolation needs: %s", firstLine(err.Error()))
 		return
@@ -358,5 +358,16 @@ func checkInternalNetworks(ctx context.Context, c *engine.Client, report func(le
 		report("fail", "network: the engine made a network that is not internal: agents would have a route out")
 		return
 	}
-	report("ok", "network: internal networks work (no route out except the proxy)")
+	// On Docker the host is the gateway of a bridge unless the bridge has no address (engine.GatewayModeIPv4); an engine older than
+	// Docker 28 ignores the option. Podman ignores it too, and needs it not: see engine.GatewayModeIPv4.
+	if !c.IsPodman() {
+		for _, config := range inspected.IPAM.Config {
+			if config.Gateway != "" {
+				report("fail", "network: the host has an address (%s) on internal networks, so agents can reach what listens on the host: "+
+					"Docker 28 or later is needed", config.Gateway)
+				return
+			}
+		}
+	}
+	report("ok", "network: internal networks work (no route out except the proxy, and the host is not on them)")
 }

@@ -104,7 +104,7 @@ $ egzo system check
 ```
 
 It tells you whether the engine answers, whether it is rootless, which OCI runtime the engine's containers run under (`runsc` is gVisor, `sysbox-runc` is sysbox), whether the engine
-creates internal networks (the sandbox depends on it), whether the engine's default log driver can be read back and
+creates internal networks that the host is not on (the sandbox depends on it; on Docker it takes Docker 28 or later), whether the engine's default log driver can be read back and
 followed, and whether the egzo image can run git. Each line is ok, warn or fail, and the exit code is non-zero if any check fails.
 
 ### Logging

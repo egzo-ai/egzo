@@ -20,6 +20,7 @@ def test_system_check_reports_the_engine_its_isolation_its_log_and_git_and_needs
     assert all(re.match(r"(ok|warn|fail)\s", line) for line in lines), result.stdout
     assert any(line.startswith("ok") and "engine" in line for line in lines)
     assert "internal networks work" in result.stdout, "the engine can make the internal networks isolation needs"
+    assert "the host is not on them" in result.stdout, "agents cannot reach what listens on the host"
     assert re.search(r"(ok|warn)\s+.*(rootless|rootful)", result.stdout)
     isolation = next(line for line in lines if re.search(r"(ok|warn)\s+.*(rootless|rootful)", line))
     if "rootful" in isolation:
