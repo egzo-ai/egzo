@@ -139,7 +139,7 @@ operator cannot be removed.
 
 - **An operator oversees.** They see every project, its owners, its agents and their state, and the links. They manage the users, the invites and the
   quotas, and can revoke any project.
-- **To go further they give themselves a role.** A terminal, logs, a project's network, its timeline and its Audit log tab take a role on the project,
+- **To go further they give themselves a role.** A terminal, logs, a project's network, its timeline and its Audit log (under Advanced) take a role on the project,
   as they do for anybody. An operator grants it on the project's Members tab: it is written to the project's audit log and listed there like any
   grant, so the owners can see it. An owner can remove it. An operator can take their own role back, even an owner's, as long as the project has another
   owner.
