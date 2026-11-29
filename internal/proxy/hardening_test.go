@@ -69,6 +69,8 @@ func TestPublicAddresses(t *testing.T) {
 		"64:ff9b::a9fe:a9fe": false, "64:ff9b::7f00:1": false, "64:ff9b:1::a00:1": false, "2002:a9fe:a9fe::1": false,
 		"2002:808:808::1": false, "2001:0:4136:e378:8000:63bf:3fff:fdd2": false, "::7f00:1": false, "::a9fe:a9fe": false,
 		"2001:4860:4860::8888": true, "2003::1": true,
+		// IPv4-translated addresses (::ffff:0:0:0/96, RFC 2765): a translator turns one into the IPv4 address it holds
+		"::ffff:0:a9fe:a9fe": false, "::ffff:0:7f00:1": false, "::ffff:0:a00:1": false, "::ffff:0:808:808": false,
 	} {
 		if got := isPublic(net.ParseIP(ip)); got != want {
 			t.Errorf("isPublic(%s) = %v, want %v", ip, got, want)

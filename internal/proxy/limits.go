@@ -133,12 +133,12 @@ func copyIdle(dst, src net.Conn, idle time.Duration) int64 {
 }
 
 // publicRanges are the address blocks that are not part of the public internet and not caught by the
-// net.IP predicates. The IPv6 prefixes that carry an IPv4 address (NAT64, 6to4, Teredo, IPv4-compatible) are refused
+// net.IP predicates. The IPv6 prefixes that carry an IPv4 address (NAT64, 6to4, Teredo, IPv4-compatible, IPv4-translated) are refused
 // whole: a gateway on the way may turn one into the IPv4 address it holds, a private one included.
 var publicRanges = func() []*net.IPNet {
 	var blocks []*net.IPNet
 	for _, cidr := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16", "2001:db8::/32"} {
+		"::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16", "2001:db8::/32"} {
 		_, block, _ := net.ParseCIDR(cidr)
 		blocks = append(blocks, block)
 	}
@@ -146,8 +146,9 @@ var publicRanges = func() []*net.IPNet {
 }()
 
 // embeddedIPv4 is the IPv4 address an IPv6 address carries for a transition mechanism a gateway on the way may apply:
-// NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16), Teredo (2001::/32, the client's address inverted) or an
-// IPv4-compatible address (::/96). Nil for any other address.
+// NAT64 (64:ff9b::/96, 64:ff9b:1::/48), 6to4 (2002::/16), Teredo (2001::/32, the client's address inverted), an
+// IPv4-compatible address (::/96) or an IPv4-translated one (::ffff:0:0:0/96, SIIT). Nil for any other address; an IPv4-mapped
+// address (::ffff:0:0/96) is an IPv4 address to net.IP already.
 func embeddedIPv4(ip net.IP) net.IP {
 	if ip.To4() != nil || len(ip) != net.IPv6len {
 		return nil
@@ -159,6 +160,8 @@ func embeddedIPv4(ip net.IP) net.IP {
 		return net.IPv4(ip[2], ip[3], ip[4], ip[5])
 	case ip[0] == 0x20 && ip[1] == 0x01 && ip[2] == 0 && ip[3] == 0:
 		return net.IPv4(^ip[12], ^ip[13], ^ip[14], ^ip[15])
+	case net.IP(ip[:8]).Equal(make(net.IP, 8)) && ip[8] == 0xff && ip[9] == 0xff && ip[10] == 0 && ip[11] == 0:
+		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
 	case !ip.IsUnspecified() && !ip.IsLoopback() && net.IP(ip[:12]).Equal(make(net.IP, 12)):
 		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
 	}
