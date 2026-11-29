@@ -15,16 +15,30 @@ import (
 // Passwords are hashed with argon2id, with the parameters RFC 9106 recommends for a memory-constrained setting, in the usual
 // encoded form ($argon2id$v=19$m=...,t=...,p=...$salt$hash) so stronger parameters can be chosen later without breaking old hashes.
 const (
-	argonMemory  = 64 * 1024 // KiB
-	argonTime    = 3
-	argonThreads = 4
 	argonKeyLen  = 32
 	argonSaltLen = 16
 )
 
+// argonParams are what a new hash costs.
+type argonParams struct {
+	memory  uint32 // KiB
+	time    uint32
+	threads uint8
+}
+
+// params are the parameters of new hashes. Only tests change them, with UseCheapHashesInTests.
+var params = argonParams{memory: 64 * 1024, time: 3, threads: 4}
+
+// UseCheapHashesInTests makes new password hashes take 64 KiB and one pass instead of 64 MiB and three, for test binaries
+// that hash many passwords: call it from TestMain, before any test runs. The hub never calls it. Hashes made before or after
+// still check either way, because CheckPassword reads the parameters from the hash.
+func UseCheapHashesInTests() {
+	params = argonParams{memory: 64, time: 1, threads: 1}
+}
+
 var b64 = base64.RawStdEncoding
 
-// hashing bounds the hashes computed at once, each of which takes argonMemory: password sign-ins need no session, so without a
+// hashing bounds the hashes computed at once, each of which takes params.memory: password sign-ins need no session, so without a
 // bound a burst of them would take as much memory as it likes. The others wait their turn.
 var hashing = make(chan struct{}, 2)
 
@@ -40,8 +54,9 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := idKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, argonMemory, argonTime, argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
+	p := params
+	key := idKey([]byte(password), salt, p.time, p.memory, p.threads, argonKeyLen)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s", argon2.Version, p.memory, p.time, p.threads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
 // CheckPassword reports whether password matches an encoded hash, with the parameters the hash names.
