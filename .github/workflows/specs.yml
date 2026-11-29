@@ -5,9 +5,9 @@ name: specs
 #   push           every platform, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       every platform, nightly, to catch what no push touched (runner images, new engine releases, online services);
 #   dispatch       every platform, by hand.
-# release.yml does not run them again: it requires that the push to main of the tagged commit passed here.
-# Only the cells that are not `experimental` can fail the run. A platform becomes required (in the branch rules, by the name
-# `specs (<platform>)`) and loses its `experimental` mark after a clean history; see specs/README.md, "In CI".
+# release.yml does not run them again: it requires that the push run of the tagged commit succeeded here.
+# Only the cells that are not `experimental` can fail the run, so every one of them holds a release. A platform loses its
+# `experimental` mark after a clean history; only `specs (docker)` is required on pull requests (#136). See specs/README.md, "In CI".
 on:
   pull_request:
   push:

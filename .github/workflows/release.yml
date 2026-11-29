@@ -28,9 +28,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Nothing is built or pushed unless the tagged commit is on main and the specs passed there, on the platforms that are
-  # required (specs.yml runs every platform on each push to main). The specs are not run again: a tag cannot publish a build
-  # the specs reject, and the experimental platforms do not hold a release.
+  # Nothing is built or pushed unless the tagged commit is on main and the specs passed there on every platform that is not
+  # experimental (specs.yml runs every platform on each push to main, but only `specs (docker)` on a pull request: #136). The
+  # specs are not run again: a tag cannot publish a build the specs reject, and the experimental platforms do not hold a release.
   gate:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -40,7 +40,8 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
-      # The cells of specs.yml that are not experimental.
+      # Cells that must have run and passed. The rule itself is the run's conclusion (see below); this list only makes sure a
+      # cell was not skipped, which does not fail a run.
       REQUIRED: specs (docker)
     steps:
       # The token of this job cannot see drafts, so this only finds a published release: a draft from an earlier attempt is
@@ -61,7 +62,10 @@ jobs:
             exit 1 ;;
           esac
       # The specs of the push to main may still be running when the tag is pushed right after the merge: wait for them.
-      - name: The specs passed on main
+      # A run of specs.yml succeeds only when every cell that is not experimental passed: the experimental cells are
+      # continue-on-error, so they show red and do not fail the run. The run's conclusion is therefore the release rule, and it
+      # stays right when a platform loses its `experimental` mark, with nothing to update here.
+      - name: The specs passed on main, on every platform that is not experimental
         run: |
           for _ in $(seq 1 50); do
             runs=$(gh api "repos/$GH_REPO/actions/workflows/specs.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" -q '.workflow_runs')
@@ -69,18 +73,29 @@ jobs:
               echo "::error::no run of specs for $GITHUB_SHA on main"
               exit 1
             fi
-            run=$(echo "$runs" | jq -r '[.[] | select(.status == "completed")][0].id // empty')
+            run=$(echo "$runs" | jq -c '[.[] | select(.status == "completed")][0] // empty')
             if [ -n "$run" ]; then
+              id=$(echo "$run" | jq -r .id)
+              url=$(echo "$run" | jq -r .html_url)
+              conclusion=$(echo "$run" | jq -r .conclusion)
+              cells=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100" \
+                -q '.jobs[] | select(.name | startswith("specs (")) | "\(.name): \(.conclusion)"')
+              echo "run $url: $conclusion (an experimental cell can fail without failing the run)"
+              echo "$cells"
               failed=0
               while IFS= read -r cell; do
-                conclusion=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?filter=latest&per_page=100" \
-                  -q "[.jobs[] | select(.name == \"$cell\")][0].conclusion // \"missing\"")
-                echo "$cell: $conclusion (run $run)"
-                [ "$conclusion" = success ] || failed=1
+                if ! grep -qxF "$cell: success" <<< "$cells"; then
+                  echo "::error::$cell did not run and pass for $GITHUB_SHA: $url"
+                  failed=1
+                fi
               done <<< "$(echo "$REQUIRED" | tr ',' '\n')"
-              if [ "$failed" = 0 ]; then exit 0; fi
-              echo "::error::a required platform did not pass for $GITHUB_SHA: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run"
-              exit 1
+              case "$conclusion" in
+                success) ;;
+                # specs.yml keeps one pending run per branch: a newer push to main cancels this one before it starts.
+                cancelled) echo "::error::the specs of $GITHUB_SHA were cancelled: re-run them ($url), then this job"; failed=1 ;;
+                *) echo "::error::the specs of $GITHUB_SHA failed on a platform that is not experimental ($conclusion): $url"; failed=1 ;;
+              esac
+              exit "$failed"
             fi
             echo "the specs of $GITHUB_SHA are still running; waiting"
             sleep 60

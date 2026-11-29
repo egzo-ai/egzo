@@ -85,9 +85,9 @@ for other distributions). Still open: red specs for unbuilt features against the
   | Event | Platforms | Blocks? |
   |---|---|---|
   | `pull_request` | `docker` | yes: `specs (docker)` is the required check for merging into `main` |
-  | a push to `main` | all | no; a release tag requires its required cells to have passed |
+  | a push to `main` | all | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
-  | a release tag | none | `release.yml` does not run them again: it builds nothing unless the tagged commit is on `main` and its push passed the required cells |
+  | a release tag | none | `release.yml` does not run them again: it builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed |
 
   A pull request gets the Docker cell, and merges once it passes: `main` is linear (rebase merges only, no merge queue), and a
   pull request need not be up to date with `main` to merge, as "Rebase and merge" rebases it then. The whole matrix runs on
@@ -95,8 +95,10 @@ for other distributions). Still open: red specs for unbuilt features against the
   shows there. The nightly run catches what no push touched: a new runner image
   (an engine version), a new engine release, an online service the specs reach going away.
 - **Cells that are not proven are `experimental`**: they run and show, and cannot fail the run. `docker` is required from the
-  start. `docker-gvisor`, `docker-sysbox`, `podman-rootless` and `docker-arm64` become required, one by one, after a clean history ([#136](https://github.com/egzo-ai/egzo/issues/136)), by
-  removing the flag in `specs.yml` and adding the check to the branch rules. Docker and rootless Podman are supported platforms.
+  start. `docker-gvisor`, `docker-sysbox`, `podman-rootless` and `docker-arm64` lose the flag in `specs.yml`, one by one, after a clean history
+  ([#136](https://github.com/egzo-ai/egzo/issues/136)). A cell that is not experimental holds every release (the release gate
+  reads the run's conclusion, so nothing else changes); only `specs (docker)` is a required check on pull requests, to keep them
+  fast. Docker and rootless Podman are supported platforms.
   Rootful Podman (`podman`) is not supported for now: it has a diagnosed intermittent failure
   ([docs/podman.md](../docs/podman.md), netavark leaves a stale per-bridge sysctl file that switches forwarding off
   on a reused bridge name, containers/netavark#1497). Its cell stays `experimental` and its specs stay red, as they say what is true.
