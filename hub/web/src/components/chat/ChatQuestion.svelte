@@ -3,6 +3,7 @@
   // choice answers with one click; otherwise each question has its control, and Submit sends them all. Once answered it says what was
   // answered. Someone who may only watch sees the question, not the controls.
   import type { QuestionRequest, QuestionView } from "../../lib/richchat";
+  import { webHref } from "../../lib/links";
   import Markdown from "./Markdown.svelte";
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,7 +151,11 @@
         {/if}
       </fieldset>
     {/each}
-    {#if request.url}<p class="link"><a href={request.url} target="_blank" rel="noopener noreferrer">Open the page it asks you to visit</a></p>{/if}
+    {#if request.url}
+      {@const page = webHref(request.url)}
+      {#if page}<p class="link"><a href={page} target="_blank" rel="noopener noreferrer">Open the page it asks you to visit</a></p>
+      {:else}<p class="link muted">It asks you to visit an address that is not a web page, not opened: <code>{request.url}</code></p>{/if}
+    {/if}
     {#if readOnly}
       <p class="muted">Waiting for the person operating the agent to answer.</p>
     {:else}

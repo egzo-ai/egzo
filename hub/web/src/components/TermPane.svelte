@@ -9,6 +9,7 @@
   import { app, projectName, setRenderer, toast } from "../lib/app.svelte";
   import { href, navigate } from "../lib/router.svelte";
   import { copyText, osc52Text } from "../lib/clipboard";
+  import { terminalLinkHandler } from "../lib/links";
   import { registerSender } from "../lib/registry";
   import { TermSession, type TermState } from "../lib/termsession";
   import { closeTerm, cycleLayout, focusPane, noteOutput, reconnect, setTermState, workspace, type Term } from "../lib/workspace.svelte";
@@ -98,6 +99,8 @@
     xterm = new Terminal({
       cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
       fontFamily: v("--font-term"), fontSize: 13, lineHeight: 1.2, scrollback: 3000, theme: cssTheme(),
+      // an OSC 8 hyperlink is the agent's to write: only an http or https one opens
+      linkHandler: terminalLinkHandler(),
     });
     fit = new FitAddon();
     xterm.loadAddon(fit);
