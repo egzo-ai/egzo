@@ -214,8 +214,30 @@ func TestMessagesBetweenAgentsNeedARealRecipientAndAnAddress(t *testing.T) {
 	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "report", ""); err != nil {
 		t.Errorf("a message to the operator: %v", err)
 	}
+	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", ""); statusOf(t, err) != http.StatusNotFound || !strings.Contains(err.Error(), "user:alice") {
+		t.Errorf("a person the project does not know: %v", err)
+	}
+	if r.put("/v1/people", `{"user:alice":{"name":"Alice","reachable":true}}`) != http.StatusNoContent {
+		t.Fatal("people")
+	}
 	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", ""); err != nil {
-		t.Errorf("a message to a user: %v", err)
+		t.Errorf("a person the hub lists: %v", err)
+	}
+}
+
+func TestAnAgentReachesWhoStartedItAndWhoWroteToItWithoutTheHubListingThem(t *testing.T) {
+	r := newRig(t)
+	r.project("coder", "reviewer")
+	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:8"}}`)
+	if _, err := r.srv.sendFromAgent("reviewer", "user:8", "A subject", "hello", ""); err != nil {
+		t.Errorf("the starter of an agent: %v", err)
+	}
+	asked := r.fromUser("from a person") // user:7
+	if _, err := r.srv.ask("coder", asked, "which one?", nil); err != nil {
+		t.Errorf("a question back to the person who asked: %v", err)
+	}
+	if _, err := r.srv.sendFromAgent("coder", "user:9", "A subject", "hello", ""); statusOf(t, err) != http.StatusNotFound {
+		t.Errorf("anyone else: %v", err)
 	}
 }
 
@@ -307,10 +329,11 @@ func (r *rig) firstOpen(to string) string {
 
 func TestAnAgentMayNotSendMoreThanThirtyMessagesAMinuteButAPersonMay(t *testing.T) {
 	r := newRig(t)
-	r.project("coder")
+	r.project("coder", "reviewer")
 	for n := 0; n < maxSendsPerMinute; n++ {
-		if _, err := r.srv.sendFromAgent("coder", fmt.Sprintf("user:u%d", n%10), "A note", "note", ""); err != nil {
-			t.Fatalf("message %d: %v", n, err)
+		_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A note", "note", "")
+		if n < maxOpenPerSender && err != nil || n >= maxOpenPerSender && statusOf(t, err) != http.StatusConflict {
+			t.Fatalf("message %d: %v", n, err) // past the sender's share the recipient is full, and each retry still counts
 		}
 	}
 	_, err := r.srv.sendFromAgent("coder", "operator", "A subject", "one too many", "")

@@ -55,9 +55,12 @@ def test_an_agent_sends_to_another_agent_and_the_resolution_comes_back_to_it(tea
 
 def test_a_message_to_an_unknown_agent_to_oneself_or_with_a_bad_address_is_refused(pair, team):
     a, b = pair
-    for to in ("agent:ghost", a.address, b.name, "nobody", ""):
+    for to in ("agent:ghost", a.address, b.name, "nobody", "", "user:ghost"):
         code, text = a.send(to, "x")
         assert code in (400, 404), (to, code, text)
+    # a person must be one the project knows: an agent cannot fill the log with messages nobody will ever read
+    code, text = a.send("user:ghost", "x")
+    assert "user:ghost" in json.dumps(text) and "operator" in json.dumps(text), text
     assert a.send(b.address, "  ")[0] == 400
     assert not [e for e in team.events() if e["type"] == "message" and e["actor"] == a.address]
 
@@ -101,8 +104,9 @@ def test_nothing_can_bury_a_person_or_an_agent_or_flood_the_status_line(pair, te
     assert code in (409, 429) and "open" in json.dumps(text) and "5" in json.dumps(text) and "sender" in json.dumps(text), text
     assert team.send(a.name, "from a person, while b holds its five")
 
-    # a sender: at most 30 messages a minute, to whoever (here ten different people), counted on the sender
-    results = b.calls(*[("POST", "/v1/messages", {"subject": "A request", "to": f"user:u{n % 10}", "text": f"note {n}"}) for n in range(26)])
+    # a sender: at most 30 messages a minute, counted on the sender; a send refused because its recipient is full counts too, or a
+    # loop retrying it would never slow down (here b retries a, which already holds its five)
+    results = b.calls(*[("POST", "/v1/messages", {"subject": "A request", "to": a.address, "text": f"note {n}"}) for n in range(26)])
     code, text = results[-1]
     assert code == 429 and "minute" in json.dumps(text), [code for code, _ in results]
 

@@ -405,6 +405,13 @@ def test_an_agent_knows_who_started_it_and_is_told_when_they_can_and_cannot_be_r
     hub.must(p, "people", People={"user:7": {"Name": "Joe Smith", "Reachable": True}})
     assert eventually(lambda: you(agent)["started_by"]["name"] == "Joe Smith"), "the name the hub says now"
     assert hub.verb(p, "people", People={"operator": {"Name": "x", "Reachable": True}})["error"], "the hub speaks of its users only"
+
+    # an agent reaches the people the hub said, and nobody else
+    code, text = agent.send("user:8", "a word")
+    assert code == 404 and "user:8" in json.dumps(text), (code, text)
+    hub.must(p, "people", People={"user:7": {"Name": "Joe Smith", "Reachable": True}, "user:8": {"Name": "Ann", "Reachable": True}})
+    assert agent.send("user:8", "a word")[0] == 201
+    assert agent.send("user:7", "a word")[0] == 201
     hub.must(p, "remove", Agent="started")
 
 

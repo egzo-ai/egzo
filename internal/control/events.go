@@ -38,6 +38,7 @@ type store struct {
 	file        *os.File // the log, open for appending
 	size        int64
 	maxLogBytes int64 // the log is compacted past this size
+	floor       int64 // the size the last compaction left: what it could not drop does not make the next one come sooner
 	skipped     int   // lines of the log that could not be read when it was opened
 	events      []Event
 	lastSeq     int
@@ -55,18 +56,26 @@ type store struct {
 }
 
 // defaultMaxLogBytes is when the log is compacted: state events, which are the bulk of it, and superseded
-// status and activity lines are dropped; messages and everything that defines their state are kept.
+// status and activity lines are dropped, and so are the messages nobody owes anything for any more (see compact).
 const defaultMaxLogBytes = 64 << 20
+
+// messageRetention is how long a closed message stays in the log: a request or question once resolved, a reply or an update once sent.
+// The hub keeps its own record of what reached people. A log that fills faster than that drops the oldest closed messages sooner.
+const messageRetention = 7 * 24 * time.Hour
 
 // maxLogLine is the longest line read back; a longer one is skipped, never fatal.
 const maxLogLine = 8 << 20
 
 func newStore(path string) *store {
-	return &store{
-		path: path, wake: make(chan struct{}), maxLogBytes: defaultMaxLogBytes,
-		messages: map[string]*Message{}, byAddress: map[string][]string{}, announced: map[string]bool{},
-		latest: map[string]AgentStatus{}, pending: map[string]bool{}, open: map[string]int{}, waiting: map[string]int{}, keys: map[string]string{},
-	}
+	s := &store{path: path, wake: make(chan struct{}), maxLogBytes: defaultMaxLogBytes}
+	s.resetIndex()
+	return s
+}
+
+// resetIndex forgets the live view, for index to build it again.
+func (s *store) resetIndex() {
+	s.messages, s.order, s.byAddress, s.announced = map[string]*Message{}, nil, map[string][]string{}, map[string]bool{}
+	s.latest, s.pending, s.open, s.waiting, s.keys = map[string]AgentStatus{}, map[string]bool{}, map[string]int{}, map[string]int{}, map[string]string{}
 }
 
 func openStore(dir string) (*store, error) {
@@ -149,7 +158,7 @@ func (s *store) append(event Event) (Event, error) {
 		return event, err
 	}
 	s.add(event)
-	if s.maxLogBytes > 0 && s.size > s.maxLogBytes {
+	if s.maxLogBytes > 0 && s.size > s.maxLogBytes && s.size-s.floor > s.maxLogBytes/2 {
 		if err := s.compact(); err != nil {
 			logger.Error("compacting the event log", "err", err)
 		}
@@ -166,7 +175,12 @@ func (s *store) add(event Event) {
 	s.wake = make(chan struct{})
 }
 
-// compact rewrites the log without what nothing needs any more. It runs under the lock.
+// compact rewrites the log without what nothing needs any more, and the live view with it, so memory is bounded like the log. It
+// runs under the lock.
+//
+// A message nobody owes anything for any more (all but a request or question still open) goes with its events once it is older than
+// messageRetention. If the log would still be over half its budget, the oldest of them go sooner. What is left is bounded by the
+// open limits.
 func (s *store) compact() error {
 	lastOf := map[string]int{} // agent and type -> index of the newest such event
 	for i, event := range s.events {
@@ -177,21 +191,23 @@ func (s *store) compact() error {
 			lastOf[event.Agent+"\x00interrupt"] = i
 		}
 	}
-	var kept []Event
-	for i, event := range s.events {
+	superseded := func(i int, event Event) bool {
 		switch event.Type {
 		case "state":
-			continue
+			return true
 		case "status", "activity":
-			if lastOf[event.Agent+"\x00"+event.Type] != i {
-				continue
-			}
+			return lastOf[event.Agent+"\x00"+event.Type] != i
 		case "interrupt", "interrupted":
-			if lastOf[event.Agent+"\x00interrupt"] != i {
-				continue
-			}
+			return lastOf[event.Agent+"\x00interrupt"] != i
 		}
-		kept = append(kept, event)
+		return false
+	}
+	dropped := s.closedToDrop(time.Now(), superseded)
+	var kept []Event
+	for i, event := range s.events {
+		if !superseded(i, event) && (event.ID == "" || !dropped[event.ID]) {
+			kept = append(kept, event)
+		}
 	}
 	var out bytes.Buffer
 	for _, event := range kept {
@@ -213,8 +229,76 @@ func (s *store) compact() error {
 		s.file.Close()
 		s.file = nil
 	}
-	s.events, s.size = kept, int64(out.Len())
+	s.events, s.size, s.floor = kept, int64(out.Len()), int64(out.Len())
+	if len(dropped) > 0 {
+		s.resetIndex()
+		for _, event := range kept {
+			s.index(event)
+		}
+	}
 	return nil
+}
+
+// closedToDrop is the ids of the messages compact drops. A reply goes with what it answers: they are one unit, as old as its newest
+// event. It runs under the lock.
+func (s *store) closedToDrop(now time.Time, superseded func(int, Event) bool) map[string]bool {
+	unitOf := func(m *Message) string {
+		if parent := s.messages[m.Re]; m.Kind == kindResolution && parent != nil && parent.Resolution == m.ID {
+			return parent.ID
+		}
+		return m.ID
+	}
+	type unit struct {
+		ids    []string
+		newest time.Time
+		bytes  int64
+		open   bool
+	}
+	units := map[string]*unit{}
+	var total int64
+	for i, event := range s.events {
+		if superseded(i, event) {
+			continue
+		}
+		size := int64(len(event.Text) + len(event.Data) + 200) // about its line in the log
+		total += size
+		m := s.messages[event.ID]
+		if event.ID == "" || m == nil {
+			continue
+		}
+		key := unitOf(m)
+		u := units[key]
+		if u == nil {
+			u = &unit{}
+			units[key] = u
+		}
+		if event.Type == "message" {
+			u.ids = append(u.ids, event.ID)
+			u.open = u.open || (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
+		}
+		u.bytes += size
+		if event.Time.After(u.newest) {
+			u.newest = event.Time
+		}
+	}
+	var closed []*unit
+	for _, u := range units {
+		if !u.open && len(u.ids) > 0 {
+			closed = append(closed, u)
+		}
+	}
+	sort.Slice(closed, func(i, j int) bool { return closed[i].newest.Before(closed[j].newest) })
+	dropped := map[string]bool{}
+	for _, u := range closed {
+		if now.Sub(u.newest) <= messageRetention && (s.maxLogBytes <= 0 || total <= s.maxLogBytes/2) {
+			break
+		}
+		for _, id := range u.ids {
+			dropped[id] = true
+		}
+		total -= u.bytes
+	}
+	return dropped
 }
 
 // since returns the events after seq, filtered by agent when one is given, and a channel that

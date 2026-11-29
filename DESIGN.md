@@ -757,7 +757,9 @@ The holder asks the control sidecar when the terminal is ready; control answers 
   still found by `list_messages`. Reporting `working` no longer acknowledges anything.
 - **Interrupt:** `egzo message send --interrupt` makes the holder send the harness's interrupt key first, as before.
 - **Limits** (a loop between agents is easy to start): at most 20 open requests per recipient (one sender holds at most 5 of an agent's), a thread is
-  at most 8 messages deep (`re` adds one hop), and a sender may send at most 30 messages a minute.
+  at most 8 messages deep (`re` adds one hop), and a sender may send at most 30 messages a minute
+  (a refused send counts). A person must be one the project knows (`operator`, the hub's people, a starter, the thread's other party).
+  Compaction drops closed messages after 7 days, sooner when the log is full, so the log and the sidecar's memory stay bounded.
   Past a limit the tool answers with an error that says which.
 
 ### Agent status: what the harness does, and what the agent owes
