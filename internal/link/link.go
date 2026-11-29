@@ -487,7 +487,7 @@ func (l *Link) refusal(greeting hublink.Greeting) string {
 		return greeting.Refused
 	}
 	if !hublink.Supported(greeting.Protocol) {
-		return hublink.LinkRefuses(greeting.Protocol, termsafe.Line(greeting.Release))
+		return hublink.LinkRefuses(greeting.Protocol, termsafe.Truncate(termsafe.Line(greeting.Release), maxRelease))
 	}
 	return ""
 }
