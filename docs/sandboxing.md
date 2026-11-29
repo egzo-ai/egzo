@@ -552,6 +552,7 @@ then the proxy answers 503. `egzo project rotate-ca` issues a new project CA and
 | `sni-mismatch` | deny | the TLS server name differs from the CONNECT host |
 | `host-header` | deny | a request's `Host` header is malformed |
 | `host-mismatch` | deny | a request names another host than its connection |
+| `method` | deny | `TRACE` (an upstream that echoes it would send back an injected credential) or `CONNECT` inside a terminated connection, answered `405` |
 | `placeholder` | deny | a placeholder could not be swapped (a compressed or too large body, a secret that cannot go in a header) |
 | `path` | deny | a request under a service's `paths` whose path the server could read as another one: a dot segment, a backslash, a needless or double escape, an escaped control character or byte outside ASCII |
 | `sign-in` | deny | an OAuth stand-in the proxy cannot serve (the sign-in ended), or a grant that would replace or go around a live sign-in; on an allowed request, a revoke from an agent, which ends nothing |

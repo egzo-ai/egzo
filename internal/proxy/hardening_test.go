@@ -924,3 +924,31 @@ func TestTheOperatorBindsAndUnbindsAgentsByName(t *testing.T) {
 		t.Errorf("still bound: %v", server.BoundAgents())
 	}
 }
+
+// An upstream that echoes TRACE would send back the headers the proxy added, an injected credential among them; CONNECT has
+// no meaning inside a connection to one host. Both are refused, and audited, before anything reaches the upstream.
+func TestTRACEAndCONNECTInsideATerminatedConnectionAreRefused(t *testing.T) {
+	for _, request := range []string{"TRACE / HTTP/1.1\r\nHost: example.com\r\n\r\n", "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com\r\n\r\n",
+		"trace / HTTP/1.1\r\nHost: example.com\r\n\r\n"} {
+		r := newRig(t, nil)
+		client, done := terminated(t, r, "example.com")
+		client.SetDeadline(time.Now().Add(5 * time.Second))
+		conn := tls.Client(client, &tls.Config{ServerName: "example.com", RootCAs: certPool(r.ca)})
+		io.WriteString(conn, request)
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != http.StatusMethodNotAllowed {
+			t.Errorf("%q: status = %d", request, response.StatusCode)
+		}
+		if r.requests() != 0 {
+			t.Errorf("%q: the upstream was contacted", request)
+		}
+		client.Close()
+		<-done
+		if !strings.Contains(r.audit.String(), `"code":"method"`) {
+			t.Errorf("%q: not audited:\n%s", request, r.audit.String())
+		}
+	}
+}

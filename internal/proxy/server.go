@@ -561,6 +561,15 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// TRACE would have an upstream that echoes it send back what the proxy added, an injected credential among them;
+		// CONNECT means nothing inside a connection to one host. Some servers read methods without case.
+		if strings.EqualFold(r.Method, http.MethodTrace) || strings.EqualFold(r.Method, http.MethodConnect) {
+			c.log(Event{Kind: KindRequest, Decision: OutcomeDeny, Method: clip(r.Method), Path: r.URL.Path,
+				Reason: because(CodeMethod, "the "+strings.ToUpper(r.Method)+" method is refused on a terminated connection")})
+			w.Header().Set("Allow", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+			http.Error(w, "egzo: the "+strings.ToUpper(r.Method)+" method is refused", http.StatusMethodNotAllowed)
+			return
+		}
 		// Requests inside the tunnel may only go to the host the tunnel was approved for.
 		requested, ok := names.HostHeader(r.Host)
 		if !ok {

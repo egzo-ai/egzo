@@ -12,7 +12,7 @@ describe("the network view", () => {
 
   it("explains every reason code of the proxy, and falls back on the text for one it does not know", () => {
     const codes = ["no-policy", "credentials", "port", "not-in-profile", "private-address", "limit", "client-hello", "sni-mismatch", "host-header",
-      "host-mismatch", "placeholder", "path", "dial", "tls-handshake", "upstream", "identity", "channel", "forwarding", "request", "host-key", "key", "auth", "session"];
+      "host-mismatch", "method", "sign-in", "placeholder", "path", "dial", "tls-handshake", "upstream", "identity", "channel", "forwarding", "request", "host-key", "key", "auth", "session"];
     for (const code of codes) {
       const e = explain({ code, host: "h.example", profile: "p", protocol: "https", text: "t" });
       expect(e.fix, code).not.toBe("");
