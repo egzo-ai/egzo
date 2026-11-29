@@ -335,7 +335,7 @@ proxy:
 - `ca` is read at `egzo project up` and sent to the proxy with the policy. It holds certificates and nothing else; a
   private key in it is an error.
 - A private host may resolve to a private address, never to loopback or a link-local address (a cloud metadata
-  endpoint). Reaching it still takes a profile that allows it.
+  endpoint), nor to an IPv6 address that carries one (NAT64, 6to4, Teredo). Reaching it still takes a profile that allows it.
 - Names only: no wildcard, address, port or scheme.
 
 ## Full internet
@@ -546,7 +546,7 @@ then the proxy answers 503. `egzo project rotate-ca` issues a new project CA and
 | `host` | deny | the CONNECT target is not a host name or address; it is said in the text, and the event has no `host` |
 | `port` | deny | only port 443 is allowed |
 | `not-in-profile` | deny | the host is not in the agent's profile |
-| `private-address` | deny | the host is a private address |
+| `private-address` | deny | the host is a private address, or an IPv6 address that carries an IPv4 one (NAT64, 6to4, Teredo, IPv4-compatible) |
 | `limit` | deny | too many connections, the agent's or the proxy's |
 | `client-hello` | deny | the client's TLS hello could not be read |
 | `sni-mismatch` | deny | the TLS server name differs from the CONNECT host |

@@ -65,6 +65,10 @@ func TestPublicAddresses(t *testing.T) {
 		"169.254.169.254": false, "fe80::1": false, "fc00::1": false, "0.0.0.0": false, "::": false, "100.64.0.1": false,
 		"224.0.0.1": false, "ff02::1": false, "198.18.0.1": false, "240.0.0.1": false, "::ffff:10.0.0.1": false, "::ffff:127.0.0.1": false,
 		"172.15.0.1": true, "172.32.0.1": true, "100.63.255.255": true,
+		// IPv6 prefixes that carry an IPv4 address a gateway may reach (NAT64, 6to4, Teredo), and IPv4-compatible addresses.
+		"64:ff9b::a9fe:a9fe": false, "64:ff9b::7f00:1": false, "64:ff9b:1::a00:1": false, "2002:a9fe:a9fe::1": false,
+		"2002:808:808::1": false, "2001:0:4136:e378:8000:63bf:3fff:fdd2": false, "::7f00:1": false, "::a9fe:a9fe": false,
+		"2001:4860:4860::8888": true, "2003::1": true,
 	} {
 		if got := isPublic(net.ParseIP(ip)); got != want {
 			t.Errorf("isPublic(%s) = %v, want %v", ip, got, want)
