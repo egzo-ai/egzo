@@ -54,6 +54,49 @@ func (r *Resolved) UnusedVaults() []string {
 	return warnings
 }
 
+// UnreachableRemotes are the warnings `project check` gives about the git workspaces an agent template cannot fetch: the base
+// clone and the fetch before each worktree go through the proxy as the egress profile of a template that lists the workspace,
+// so the remote's host must be one the profile reaches, on port 443, the only one the proxy serves. A private repository also
+// needs a service with its token, which cannot be told from the file. Like UnusedVaults, they are not warnings of Resolve.
+func (r *Resolved) UnreachableRemotes() []string {
+	var warnings []string
+	for _, name := range slices.Sorted(maps.Keys(r.Workspaces)) {
+		git := r.Workspaces[name].Git
+		if git == nil {
+			continue
+		}
+		remote, err := url.Parse(git.URL)
+		if err != nil || remote.Hostname() == "" {
+			continue // the file's validation says why
+		}
+		host := strings.ToLower(remote.Hostname())
+		if port := remote.Port(); port != "" && port != "443" {
+			warnings = append(warnings, fmt.Sprintf(
+				"warning: workspace %q: its git remote is on port %s; the proxy lets agents reach HTTPS on port 443 only, so it cannot be cloned or fetched",
+				name, port))
+			continue
+		}
+		for _, agentName := range slices.Sorted(maps.Keys(r.Agents)) {
+			agent := r.Agents[agentName]
+			if !slices.ContainsFunc(agent.Workspaces, func(m Mount) bool { return m.Name == name }) {
+				continue
+			}
+			profileName := agent.Egress
+			if profileName == "" {
+				profileName = defaultProfile
+			}
+			profile := r.Egress[profileName]
+			if profile == nil || profile.reaches(host) {
+				continue
+			}
+			warnings = append(warnings, fmt.Sprintf(
+				"warning: agent %q cannot reach %s, the git remote of workspace %q, with egress profile %q: add it to the profile's allow, or a service for it (github for github.com)",
+				agentName, host, name, profileName))
+		}
+	}
+	return warnings
+}
+
 // ResolvedVault is a vault and the names of the secrets the file refers to in it, sorted.
 type ResolvedVault struct {
 	Backend string   `yaml:"backend"`

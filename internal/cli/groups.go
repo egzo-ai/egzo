@@ -55,7 +55,7 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 				if missing := p.Resolved.MissingSecretKey(); missing != "" {
 					return errors.New(missing)
 				}
-				printWarnings(append(p.Warnings, p.Resolved.UnusedVaults()...))
+				printWarnings(slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes()))
 				encoder := yaml.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent(2)
 				defer encoder.Close()
@@ -98,7 +98,7 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 		return ExitError{Code: 1}
 	}
 	report("ok", "%s is valid (project %s, %d template(s))", filepath.Base(path), p.Resolved.Name, len(p.Resolved.Agents))
-	for _, warning := range append(p.Warnings, p.Resolved.UnusedVaults()...) {
+	for _, warning := range slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes()) {
 		report("warn", "%s", strings.TrimPrefix(warning, "warning: "))
 	}
 	for _, ref := range sortedSecretRefs(p) {
