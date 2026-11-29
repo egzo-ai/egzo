@@ -100,8 +100,11 @@ def listener(project, engine):
 
 def test_no_sidecar_forwards_ip_packets(project, engine):
     for kind, container in sidecars(engine, project).items():
+        # each interface's own setting too: proxy and control join an instance's network after they start, and an interface takes
+        # its setting when it is added
         read = engine.exec(container.name, "sh", "-c",
-                           "cat /proc/sys/net/ipv4/ip_forward; cat /proc/sys/net/ipv6/conf/all/forwarding 2>/dev/null || true")
+                           "cat /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv4/conf/*/forwarding;"
+                           " cat /proc/sys/net/ipv6/conf/*/forwarding 2>/dev/null || true")
         assert read.returncode == 0, read.stderr
         assert read.stdout.split() and set(read.stdout.split()) == {"0"}, f"{kind} forwards IP packets: {read.stdout!r}"
 
