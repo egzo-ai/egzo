@@ -36,6 +36,10 @@ const closeResume websocket.StatusCode = 4900
 // maxPayload is the largest event read: a big guild's GUILD_CREATE, uncompressed.
 const maxPayload = 32 << 20
 
+// maxQueued is how many events read wait for Handler at most. Past that the reader waits too: acks go unread, the connection is
+// closed as a zombie after a heartbeat interval or two, and the client resumes from the last event queued, so none is lost.
+const maxQueued = 4096
+
 // FatalError is a close that trying again cannot fix: a wrong token, intents the bot may not have.
 type FatalError struct {
 	Code   int
@@ -73,8 +77,9 @@ type Gateway struct {
 	Intents int
 	// URL is where the gateway is, from GatewayBot; the session's resume URL replaces it while there is a session.
 	URL string
-	// Handler is called for every event, in order, from the goroutine that reads the connection. It must not block: while it runs,
-	// heartbeat acks go unread, and a call longer than a heartbeat interval (about 41 seconds) closes the connection as a zombie.
+	// Handler is called for every event, in order, from a goroutine of its own: the connection is read meanwhile, so a slow call
+	// delays the events after it but not the heartbeats. Up to maxQueued events wait for it, across reconnections.
+	// When Run returns, no call starts any more; one in progress may still be running.
 	Handler func(Event)
 	Log     *slog.Logger
 	// Sessions says how many sessions the bot may still start, and when that renews: REST.GatewayBot. Before identifying (never before a
@@ -87,6 +92,7 @@ type Gateway struct {
 	seq       int64
 	stats     Stats
 	conn      *websocket.Conn // the connection now, for drop
+	queue     chan Event      // the events read that wait for Handler; made by Run
 }
 
 // Stats counts what the connection went through.
@@ -106,6 +112,10 @@ func (g *Gateway) Run(ctx context.Context) error {
 	if g.Log == nil {
 		g.Log = slog.New(slog.DiscardHandler)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	g.queue = make(chan Event, maxQueued)
+	go g.deliver(ctx)
 	delay := time.Second
 	for {
 		began := time.Now()
@@ -190,7 +200,8 @@ func (g *Gateway) connect(ctx context.Context) error {
 	beatNow := make(chan struct{}, 1)
 	stop := make(chan struct{})
 	defer close(stop)
-	go g.heartbeat(ctx, conn, time.Duration(hello.HeartbeatInterval)*time.Millisecond, acked, beatNow, stop)
+	dead := make(chan struct{}) // closed by heartbeat when it closes a zombie
+	go g.heartbeat(ctx, conn, time.Duration(hello.HeartbeatInterval)*time.Millisecond, acked, beatNow, stop, dead)
 
 	for {
 		p, err := read(ctx, conn)
@@ -199,7 +210,9 @@ func (g *Gateway) connect(ctx context.Context) error {
 		}
 		switch p.Op {
 		case opDispatch:
-			g.dispatch(p)
+			if err := g.dispatch(ctx, p, dead); err != nil {
+				return err
+			}
 		case opHeartbeat:
 			select {
 			case beatNow <- struct{}{}:
@@ -249,12 +262,10 @@ func (g *Gateway) budget(ctx context.Context) error {
 	return sleep(ctx, wait)
 }
 
-// dispatch keeps the sequence number and what READY says of the session, and hands the event on.
-func (g *Gateway) dispatch(p payload) {
+// dispatch keeps what READY says of the session, queues the event for Handler, and only then takes its sequence number: an event
+// that could not be queued (the queue full until the connection died) is sent again by the resume.
+func (g *Gateway) dispatch(ctx context.Context, p payload, dead <-chan struct{}) error {
 	g.mu.Lock()
-	if p.S != nil {
-		g.seq = *p.S
-	}
 	if p.T == "READY" {
 		var ready struct {
 			SessionID        string `json:"session_id"`
@@ -264,15 +275,40 @@ func (g *Gateway) dispatch(p payload) {
 		g.sessionID, g.resumeURL = ready.SessionID, ready.ResumeGatewayURL
 	}
 	seq := g.seq
+	if p.S != nil {
+		seq = *p.S
+	}
 	g.mu.Unlock()
 	if g.Handler != nil {
-		g.Handler(Event{Type: p.T, Seq: seq, Data: p.D})
+		select {
+		case g.queue <- Event{Type: p.T, Seq: seq, Data: p.D}:
+		case <-dead:
+			return errors.New("discord gateway: no heartbeat ack while the handler was behind")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	g.mu.Lock()
+	g.seq = seq
+	g.mu.Unlock()
+	return nil
+}
+
+// deliver hands the queued events to Handler, in order, until ctx ends.
+func (g *Gateway) deliver(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-g.queue:
+			g.Handler(e)
+		}
 	}
 }
 
 // heartbeat beats at the interval, the first after a random part of it, and closes a connection whose last beat was not acknowledged: a
 // zombie, which hears nothing and would never say so.
-func (g *Gateway) heartbeat(ctx context.Context, conn *websocket.Conn, interval time.Duration, acked, beatNow <-chan struct{}, stop <-chan struct{}) {
+func (g *Gateway) heartbeat(ctx context.Context, conn *websocket.Conn, interval time.Duration, acked, beatNow <-chan struct{}, stop <-chan struct{}, dead chan<- struct{}) {
 	timer := time.NewTimer(time.Duration(rand.Float64() * float64(interval)))
 	defer timer.Stop()
 	waiting := false
@@ -292,6 +328,7 @@ func (g *Gateway) heartbeat(ctx context.Context, conn *websocket.Conn, interval 
 				g.stats.Zombies++
 				g.mu.Unlock()
 				conn.CloseNow() // at once: a zombie would never answer a close, and no 1000 keeps the session
+				close(dead)
 				return
 			}
 			timer.Reset(interval)
