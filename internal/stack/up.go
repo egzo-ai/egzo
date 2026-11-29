@@ -34,13 +34,13 @@ type Options struct {
 // AgentUser is who agents run as, whatever the image's USER says: the invoking user, so files they write on the host are theirs.
 func AgentUser(c *engine.Client) string { return agentUser(c, os.Getuid(), os.Getgid()) }
 
+// rootlessAgentUser is who agents run as on a rootless engine: container root, the invoking user on the host.
+const rootlessAgentUser = "0:0"
+
 // agentUser is the "uid:gid" agents run as. A rootless engine maps the invoking user to root of the container's user
 // namespace, so there it is 0:0 (with no capabilities), which is the invoking user on the host; an image's user would be a
 // subordinate uid that owns nothing of the user's and cannot write the workspaces. Root is never an agent's user on a rootful
 // engine: someone running egzo as root (sudo) still gets agents that run unprivileged.
-// rootlessAgentUser is who agents run as on a rootless engine: container root, the invoking user on the host.
-const rootlessAgentUser = "0:0"
-
 func agentUser(c *engine.Client, uid, gid int) string {
 	switch {
 	case c.IsRootless():
