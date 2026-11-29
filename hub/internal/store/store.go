@@ -15,6 +15,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // Store is the hub database.
@@ -911,6 +912,34 @@ func (s *Store) ValidOwners(ctx context.Context) (map[string][]string, error) {
 		owners[project] = append(owners[project], username)
 	}
 	return owners, rows.Err()
+}
+
+// HeldRole is a grant with the name of its project, as the users list shows it.
+type HeldRole struct {
+	Project, Name, Host string
+	Role                rbac.Role
+}
+
+// HeldRoles lists the roles of every user on the projects that are connected, by user ID and in the order of the projects' names. A
+// revoked project, which nobody reaches, is left out.
+func (s *Store) HeldRoles(ctx context.Context) (map[string][]HeldRole, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT g.user_id, p.id, p.name, p.host, g.role FROM grants g JOIN projects p ON p.id = g.project
+		WHERE p.state = ? ORDER BY p.name, p.host, p.id`, hublink.StateApproved)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	held := map[string][]HeldRole{}
+	for rows.Next() {
+		var userID, role string
+		var h HeldRole
+		if err := rows.Scan(&userID, &h.Project, &h.Name, &h.Host, &role); err != nil {
+			return nil, err
+		}
+		h.Role = rbac.Role(role)
+		held[userID] = append(held[userID], h)
+	}
+	return held, rows.Err()
 }
 
 func (s *Store) grants(ctx context.Context, query string, args ...any) ([]Grant, error) {

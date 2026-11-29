@@ -226,6 +226,16 @@ export interface UserRow extends User {
   chatAccounts: ChatAccount[];
   /** The projects they connected, which their quota is measured against. */
   projects: number;
+  /** The role they hold on each connected project, by project name. An operator oversees every project besides. */
+  roles: HeldRole[];
+}
+
+/** A role a person holds on a project, as the Users page lists it. Two projects may have the same name: the host tells them apart. */
+export interface HeldRole {
+  project: string;
+  name: string;
+  host: string;
+  role: Role;
 }
 
 export interface Members {

@@ -3,6 +3,8 @@
   import { errorText, refreshProjects, refreshSession, toast } from "../lib/app.svelte";
   import { ask } from "../lib/confirm.svelte";
   import { poll } from "../lib/live";
+  import { href } from "../lib/router.svelte";
+  import { matchesUser } from "../lib/users";
   import type { Identity, UserRow } from "../lib/types";
   import PersonCell from "../components/PersonCell.svelte";
   import ErrorPage from "./ErrorPage.svelte";
@@ -12,12 +14,13 @@
   let failure = $state<unknown>(null);
   let busy = $state("");
   let showDisabled = $state(false);
+  let query = $state("");
   /** What is being typed in a quota box, by user: it stays while the page polls. */
   let quotas = $state<Record<string, number>>({});
 
   const operators = $derived((users ?? []).filter((u) => u.isOperator).length);
   const disabled = $derived((users ?? []).filter((u) => u.disabled).length);
-  const shown = $derived((users ?? []).filter((u) => showDisabled || !u.disabled));
+  const shown = $derived((users ?? []).filter((u) => (showDisabled || !u.disabled) && matchesUser(u, query)));
 
   async function load() {
     try {
@@ -107,10 +110,13 @@
   <ErrorPage error={failure} />
 {:else}
   <div style="display:grid;gap:var(--space-4)">
-    <p class="dim" style="margin:0">Everyone with an account on this hub. <b>Projects</b> is how many projects each person may connect: 0 means none. Operators have no limit.</p>
-    {#if disabled}
-      <label class="check"><input type="checkbox" bind:checked={showDisabled} /> Show disabled users ({disabled})</label>
-    {/if}
+    <p class="dim" style="margin:0">Everyone with an account on this hub. <b>Access</b> is what each person can see: the role they hold on each project. <b>Projects</b> is how many projects each person may connect: 0 means none. Operators have no limit.</p>
+    <div class="btn-group">
+      <input class="input" type="search" placeholder="Search by username or name" aria-label="Search users" bind:value={query} data-testid="user-search" />
+      {#if disabled}
+        <label class="check"><input type="checkbox" bind:checked={showDisabled} /> Show disabled users ({disabled})</label>
+      {/if}
+    </div>
     <div class="table-wrap">
       <table class="table" data-testid="users">
         <thead><tr><th>Person</th><th>Accounts</th><th>Last signed in</th><th>Access</th><th>Projects</th><th></th></tr></thead>
@@ -130,7 +136,14 @@
                 {/each}
               </td>
               <td class="muted">{u.lastLoginAt ? day(u.lastLoginAt) : "never"}</td>
-              <td>{#if u.isOperator}<span class="badge" data-testid="operator-badge">operator</span>{:else}<span class="muted">roles on projects</span>{/if}</td>
+              <td data-testid="access">
+                {#if u.isOperator}<div><span class="badge" data-testid="operator-badge">operator</span> <span class="muted">oversees every project</span></div>{/if}
+                {#each u.roles as h (h.project)}
+                  <div data-testid="held-role" title="{h.name} on {h.host}"><a href={href.project(h.project, "members")}>{h.name}</a> <span class="muted">{h.role}</span></div>
+                {:else}
+                  {#if !u.isOperator}<span class="muted">no role on a project</span>{/if}
+                {/each}
+              </td>
               <td>
                 <form class="btn-group" onsubmit={(e) => saveQuota(u, e)}>
                   <span class="muted" data-testid="connected">{u.projects} of</span>
@@ -153,6 +166,9 @@
               </td>
             </tr>
           {/each}
+          {#if users && users.length && !shown.length}
+            <tr><td colspan="6" class="muted">{query.trim() ? `Nobody matches “${query.trim()}”.` : "Nobody to show."}</td></tr>
+          {/if}
         </tbody>
       </table>
     </div>

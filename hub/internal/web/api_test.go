@@ -393,6 +393,17 @@ func TestOnlyAnOperatorListsUsersAndMakesOperators(t *testing.T) {
 	if rows[1]["identity"] != nil {
 		t.Errorf("the identity is shown: %v", rows[1])
 	}
+	if roles := list(rows[0], "roles"); len(roles) != 1 || roles[0]["project"] != r.id("web") || roles[0]["name"] != "web" || roles[0]["host"] != "laptop" || roles[0]["role"] != "owner" {
+		t.Errorf("the roles of the one who connected web = %v", rows[0]["roles"])
+	}
+	if roles, ok := rows[1]["roles"].([]any); !ok || len(roles) != 0 {
+		t.Errorf("a user with no role has roles %v", rows[1]["roles"])
+	}
+	r.store.SetRole(ctx, r.id("web"), uid, rbac.Viewer)
+	_, out = root.get("/users")
+	if roles := list(list(out, "users")[1], "roles"); len(roles) != 1 || roles[0]["role"] != "viewer" {
+		t.Errorf("alice's roles = %v", roles)
+	}
 	if code, out := root.put("/users/"+uid, json_{}); code != 400 {
 		t.Errorf("no value = %d %v", code, out)
 	}

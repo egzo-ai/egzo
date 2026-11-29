@@ -802,6 +802,15 @@ type userRowJSON struct {
 	Identities  []identityJSON    `json:"identities"`
 	Chats       []chatAccountJSON `json:"chatAccounts"` // the chat accounts they linked, through a bridge
 	Projects    int               `json:"projects"`     // the projects they connected, which their quota is measured against
+	Roles       []heldRoleJSON    `json:"roles"`        // the role they hold on each connected project, by project name
+}
+
+// heldRoleJSON is one role a person holds, with the project's name: two projects may have the same name, so the host goes with it.
+type heldRoleJSON struct {
+	Project string    `json:"project"`
+	Name    string    `json:"name"`
+	Host    string    `json:"host"`
+	Role    rbac.Role `json:"role"`
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user store.User) {
@@ -832,6 +841,10 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user store.Us
 	rows := make([]userRowJSON, 0, len(users))
 	for _, u := range users {
 		row := userRowJSON{userJSON: userOf(u.User), CreatedAt: u.CreatedAt, HasPassword: u.HasPassword && local, Identities: s.identitiesOf(byUser[u.ID]), Projects: u.Projects}
+		row.Roles = make([]heldRoleJSON, 0, len(u.Roles))
+		for _, h := range u.Roles {
+			row.Roles = append(row.Roles, heldRoleJSON{Project: h.Project, Name: h.Name, Host: h.Host, Role: h.Role})
+		}
 		row.Chats = chatsOf[u.ID]
 		if row.Chats == nil {
 			row.Chats = []chatAccountJSON{}

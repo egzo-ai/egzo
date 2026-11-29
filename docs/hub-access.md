@@ -89,6 +89,10 @@ Whoever opens the link sees what it grants and who sent it, then, depending on h
 - **Disabling** (Settings, Users) signs a person out, closes their terminals and refuses their sign-in, by password and by SSO alike.
   Their roles stay, unused, until they are enabled again; their agents keep running, and their projects stay linked. People are never deleted:
   the audit log and the agents' labels keep naming them. An operator cannot be disabled; remove operator first.
+- **Settings, Users** answers "what can this person see?": next to each person, the role they hold on each connected project, by project
+  name (hover for the machine, which tells two projects of one name apart; the name opens the project's Members tab), and whether they are an
+  operator, who oversees every project besides. A revoked project is not listed. Only operators see the list. The search box narrows it to
+  the people whose username or display name holds every word typed, in any case.
 - A person who signed in with SSO before linking it to `admin` is a second user: disable that user, use **Remove** on its account
   under Settings, Users, then link again.
 
