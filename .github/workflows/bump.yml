@@ -1,7 +1,7 @@
 name: bump
 
 # One pull request per version pinned in an ARG line that is behind (scripts/bump-pins.sh): the harness TUIs, Playwright MCP,
-# git and Go. Dependabot does the actions and the base images (.github/dependabot.yml).
+# git, Go, and the gVisor release of the CI's docker-gvisor platform. Dependabot does the actions and the base images (.github/dependabot.yml).
 #
 # The pull requests are opened with a token of the repository's GitHub App (secrets BUMP_APP_CLIENT_ID and BUMP_APP_PRIVATE_KEY;
 # Contents and Pull requests, read and write, on this repository only): a pull request opened with the workflow's own

@@ -5,6 +5,8 @@
 **Linux** with Docker or rootless Podman is the supported host today. Rootful Podman is not supported for now (see the table below). The specs run on a set of reference platforms in CI; only Docker is a required check so far, and the others are
 reported but cannot fail the run yet ([#136](https://github.com/egzo-ai/egzo/issues/136)).
 
+**Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
+
 **Planned:** Windows through WSL2 (the Linux binary inside a WSL2 distro, with Docker Desktop) and macOS (with Docker
 Desktop, Colima or OrbStack). Neither is supported yet; see
 [#147](https://github.com/egzo-ai/egzo/issues/147). There is no plan for a native Windows binary.

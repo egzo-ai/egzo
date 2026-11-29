@@ -8,6 +8,11 @@
 # the Podman API socket the platform names. For podman-rootless the socket's directory is exported through $GITHUB_ENV, as the specs look for it there.
 set -eu
 
+# The gVisor release docker-gvisor installs: a dated release of https://github.com/google/gvisor/releases, without its "release-"
+# prefix. scripts/bump-pins.sh proposes the newest one weekly, so a gVisor release that breaks the platform fails its bump pull
+# request instead of every run on main.
+GVISOR_VERSION=20261123.0
+
 # The specs' test registry on localhost:5000 speaks plain HTTP. Docker trusts localhost for that, Podman does not.
 insecure_test_registry() {
 	sudo mkdir -p /etc/containers/registries.conf.d
@@ -24,7 +29,7 @@ docker-gvisor)
 	# https://gvisor.dev/docs/user_guide/install/ : one archive per architecture, checked against its published sum, with
 	# runsc and its containerd shim somewhere inside
 	case $(uname -m) in aarch64 | arm64) arch=aarch64 ;; *) arch=x86_64 ;; esac
-	url=https://storage.googleapis.com/gvisor/releases/release/latest/$arch
+	url=https://storage.googleapis.com/gvisor/releases/release/$GVISOR_VERSION/$arch
 	tmp=$(mktemp -d)
 	(
 		cd "$tmp"
@@ -38,6 +43,14 @@ docker-gvisor)
 			[ -n "$found" ] || { echo "$binary is not in the gVisor archive" >&2; exit 1; }
 			sudo install -m 0755 "$found" /usr/local/bin/"$binary"
 		done
+		# runsc looks for its sidecar binaries in gvisor-bin/ next to itself; without them `runsc install` downloads them, which
+		# gVisor says will stop working (gvisor.dev/issue/13718). Releases before late 2026 have no gvisor-bin/.
+		sidecars=$(dirname "$(find x -type f -name runsc | head -1)")/gvisor-bin
+		if [ -d "$sidecars" ]; then
+			sudo rm -rf /usr/local/bin/gvisor-bin
+			sudo cp -r "$sidecars" /usr/local/bin/gvisor-bin
+			sudo chmod -R 0755 /usr/local/bin/gvisor-bin
+		fi
 	)
 	rm -rf "$tmp"
 	# registers the runtime `runsc` in /etc/docker/daemon.json and makes it the engine's default: egzo never chooses a runtime,
@@ -51,9 +64,16 @@ docker-gvisor)
 	sudo systemctl restart docker
 	runsc --version
 	docker info --format '{{.DefaultRuntime}} {{json .Runtimes}}'
-	# not piped straight into head: a container that does not start must fail this step
-	started=$(docker run --rm alpine:3 dmesg)
-	echo "$started" | head -3
+	[ "$(docker info --format '{{.DefaultRuntime}}')" = runsc ] || { echo "Docker's default runtime is not runsc" >&2; exit 1; }
+	# a container starts, and under gVisor: its kernel is gVisor's own (4.19.0-gvisor), not the host's. dmesg showed this until
+	# release-20261123.1, where an unprivileged container may no longer read the kernel log.
+	# not piped straight into a check: a container that does not start must fail this step
+	started=$(docker run --rm alpine:3 uname -r)
+	echo "container kernel: $started (host: $(uname -r))"
+	case "$started" in
+	*gvisor*) ;;
+	*) echo "the container does not run under gVisor" >&2; exit 1 ;;
+	esac
 	;;
 docker-sysbox)
 	# sysbox from its published package: an OCI runtime, a fork of runc, that puts every container in a Linux user

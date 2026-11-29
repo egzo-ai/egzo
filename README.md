@@ -170,6 +170,8 @@ The following platforms are tested for each new release and using nightly GitHub
 - Docker with [gVisor](docs/install.md#using-gvisor)
 - Docker with [sysbox](docs/install.md#using-sysbox)
 
+All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
+
 Work in progress:
 
 - Rootful Podman has a minor issue: [Using Podman](docs/podman.md).

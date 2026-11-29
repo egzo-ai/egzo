@@ -83,7 +83,7 @@ egzo runs a harness's TUI on a pty it creates inside the container (the session 
 On release-20260921 OpenCode wrote a burst of terminal palette queries and drew nothing more, on any pty made inside the sandbox (even
 `script -qfc opencode /dev/null`); on a pty made by the engine (`docker exec -it`) it drew. On **release-20261012** it draws on both, and
 the specs pass. So a gVisor older than that cannot run OpenCode under egzo; Claude Code worked on both. Nothing is marked in the specs: the
-CI installs the latest release.
+CI installs the release pinned in `scripts/ci-engine.sh` (`GVISOR_VERSION`), and the weekly bump workflow proposes the newest one.
 
 ### Ctrl-D at the start of a line does not end a program's input
 
