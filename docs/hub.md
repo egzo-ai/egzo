@@ -13,8 +13,13 @@ and the dialog suggests one such as `coder-sunnycar2332`; the agent is in the li
 opens its terminal when it is ready. A **task** is optional: it is typed as the agent's first prompt, as if you typed it. **Unattended**
 needs one, and a chat account linked to yours: the agent gets the task as a request from you, answers you there, and says on its status
 line what it waits for ([who started an agent](messaging.md#who-started-an-agent)). A task that failed stays on its agent with why (a git branch left by an earlier agent of that
-name, for instance) until whoever may operate the agent dismisses it, and the project's **Activity** tab lists every task, who
-asked and how it went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed.
+name, for instance) until whoever may operate the agent dismisses it, and the agent's **Activity** tab lists its tasks, who
+asked and how they went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed. Every task of the
+project, with all else done on it, is in its **Audit log** (under **Advanced**, for admins and owners).
+
+What is rarely needed is under **Advanced**, the last entry of the project's menu: the project's health, the **Spec** it last applied
+and, for admins and owners, its **Audit log** of who did what on the project, allowed or refused (at `/p/{project}/audit`). The
+project has no Activity page any more; its old address, `/p/{project}/activity`, opens the agents.
 
 ![Two agents' terminals side by side in the hub: one waiting on a question, one answering](../assets/hub-terminals.png)
 

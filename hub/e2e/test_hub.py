@@ -289,7 +289,9 @@ def test_a_newcomer_sees_nothing_until_an_owner_adds_them(hub, page, new_person)
     projects_table(alice).get_by_role("link", name="web").click()
     # a user does not see the other projects, nor the owner's tools
     expect(section(alice, "Members")).to_have_count(0)
-    expect(section(alice, "Audit log")).to_have_count(0)
+    section(alice, "Advanced").click()
+    expect(alice.get_by_role("tab", name="Spec")).to_be_visible()
+    expect(alice.get_by_role("tab", name="Audit log")).to_have_count(0)
 
 
 def test_an_owner_cannot_remove_themselves(hub, page, new_person):
@@ -430,7 +432,12 @@ def test_a_task_away_from_its_agent_has_a_toast_and_a_failure_stays_on_the_agent
     expect(page.get_by_role("alert").filter(has_text="Could not start coder-1: no room on the machine")).to_be_visible()
     row.get_by_role("button", name="Dismiss the failure on coder-1").click()
     expect(row.get_by_test_id("task")).to_have_count(0)
-    section(page, "Activity").click()
+    # the project has no Activity page any more: its old address lands on the agents, and the agent's Activity tab keeps its tasks
+    expect(section(page, "Activity")).to_have_count(0)
+    page.goto(single_hub.url + single_hub.p("web") + "/activity")
+    expect(page).to_have_url(re.compile(re.escape(single_hub.p("web")) + "$"))
+    expect(section(page, "Agents")).to_have_attribute("aria-current", "page")
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1/activity")
     activity = page.get_by_test_id("tasks")
     expect(activity.locator("tr").nth(1)).to_contain_text("start failed")
     expect(activity.locator("tr").nth(2)).to_contain_text("done")
@@ -657,7 +664,13 @@ def test_the_audit_log_shows_who_did_what_and_what_was_refused(hub, page, new_pe
     spawn(alice, "alices")
     expect(alice.get_by_test_id("activity")).to_have_text("idle")  # made
     alice.request.post(hub.url + "/api/v1" + hub.p("web") + "/a/coder-1/rm", data={}, headers={"Origin": hub.url})  # refused: not alice's
-    page.goto(hub.url + hub.p("web") + "/audit")
+    # the project's Audit log is a tab of Advanced, and keeps its address
+    page.goto(hub.url + hub.p("web"))
+    expect(section(page, "Audit log")).to_have_count(0)
+    section(page, "Advanced").click()
+    page.get_by_role("tab", name="Audit log").click()
+    expect(page).to_have_url(re.compile(re.escape(hub.p("web")) + "/audit$"))
+    expect(section(page, "Advanced")).to_have_attribute("aria-current", "page")
     audit = page.get_by_test_id("audit")
     expect(audit).to_contain_text("agent.spawn")
     expect(audit.locator("tr.refused")).to_contain_text("agent.rm")

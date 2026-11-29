@@ -18,7 +18,6 @@
   import NetworkView from "../components/NetworkView.svelte";
   import Pill from "../components/Pill.svelte";
   import SpecView from "../components/SpecView.svelte";
-  import TaskTable from "../components/TaskTable.svelte";
   import ErrorPage from "./ErrorPage.svelte";
   import FilesView from "../components/FilesView.svelte";
 
@@ -31,7 +30,6 @@
   let audit = $state<AuditEntry[] | null>(null);
   let members = $state<Members | null>(null);
   let invites = $state<Invite[]>([]);
-  let activity = $state<Task[] | null>(null);
   let spawning = $state(false);
   let spawnForm = $state({ template: "", name: "", suggested: "", task: "", unattended: false, richUI: false });
   let spawnError = $state("");
@@ -59,18 +57,15 @@
     if (templateKey === null) return;
     api.templates(id).then((t) => { templates = t; templatesError = ""; }).catch((e) => (templatesError = errorText(e)));
   });
+  const readsAudit = $derived(tab === "audit" && !!project?.canAudit);
   async function loadAudit() {
     audit = await api.audit(id);
   }
   async function loadMembers() {
     [members, invites] = await Promise.all([api.members(id), project?.canManage ? api.projectInvites(id) : Promise.resolve([])]);
   }
-  async function loadActivity() {
-    activity = await api.tasks(id);
-  }
   $effect(() => {
-    if (tab === "activity") return poll(loadActivity, 5000);
-    if (tab === "audit") return poll(loadAudit, 5000);
+    if (readsAudit) return poll(loadAudit, 5000);
     if (tab === "members") return poll(loadMembers, 5000);
   });
 
@@ -80,8 +75,7 @@
   // the sections are in the left nav; the page only says which one it is
   const tabs = $derived.by(() => {
     const list: [ProjectTab, string, number | null][] = [["agents", "Agents", agents.length], ["templates", "Templates", project?.templates.length ?? null]];
-    if (project?.role !== "overseer") list.push(["files", "Files", null], ["activity", "Activity", null], ["network", "Network", null]);
-    if (project?.canAudit) list.push(["audit", "Audit log", null]);
+    if (project?.role !== "overseer") list.push(["files", "Files", null], ["network", "Network", null]);
     if (project?.canMembers) list.push(["members", "Members", null]);
     list.push(["advanced", "Advanced", null]);
     return list;
@@ -220,7 +214,7 @@
   <div class="page">
     <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a> <span class="muted">on <span data-testid="host">{project.host}</span></span></nav>
     <div class="phead">
-      <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" ? "advanced" : tab))?.[1] ?? project.name}</h1>
+      <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab))?.[1] ?? project.name}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
       {#if project.canSpawn && (tab === "agents" || tab === "templates")}<button class="btn" data-variant="primary" onclick={() => openSpawn()} disabled={!project.up}>Spawn agent</button>{/if}
@@ -306,21 +300,21 @@
       {/if}
     {:else if tab === "files"}
       <FilesView project={id} />
-    {:else if tab === "activity"}
-      {#if activity}<TaskTable project={id} tasks={activity} />{:else}<p class="muted">Loading…</p>{/if}
     {:else if tab === "network"}
       <NetworkView project={id} />
-    {:else if tab === "audit"}
-      {#if audit}<AuditTable entries={audit} />{:else}<p class="muted">Loading…</p>{/if}
-    {:else if tab === "advanced" || tab === "spec"}
-      <!-- what is rarely needed: the project's health, and the spec it runs under -->
-      {#if project.role !== "overseer"}
+    {:else if tab === "advanced" || tab === "spec" || tab === "audit"}
+      <!-- what is rarely needed: the project's health, the spec it runs under, and who did what on it -->
+      {#if project.role !== "overseer" || project.canAudit}
         <div class="tabs" role="tablist" aria-label="Advanced sections">
           <a class="tab" role="tab" href={href.project(id, "advanced")} aria-selected={tab === "advanced"}>Health</a>
-          <a class="tab" role="tab" href={href.project(id, "spec")} aria-selected={tab === "spec"}>Spec</a>
+          {#if project.role !== "overseer"}<a class="tab" role="tab" href={href.project(id, "spec")} aria-selected={tab === "spec"}>Spec</a>{/if}
+          {#if project.canAudit}<a class="tab" role="tab" href={href.project(id, "audit")} aria-selected={tab === "audit"}>Audit log</a>{/if}
         </div>
       {/if}
-      {#if tab === "spec"}
+      {#if tab === "audit"}
+        {#if !project.canAudit}<p class="muted">The audit log takes the admin role on the project.</p>
+        {:else if audit}<AuditTable entries={audit} />{:else}<p class="muted">Loading…</p>{/if}
+      {:else if tab === "spec"}
         {#if project.role === "overseer"}<p class="muted">The spec takes a role on the project.</p>
         {:else if spec === null}<p class="muted">Loading…</p>{:else}<p class="muted" style="margin:0">The project file as the project last applied it, with references to secrets, never their values.</p><SpecView text={spec} />{/if}
       {:else}

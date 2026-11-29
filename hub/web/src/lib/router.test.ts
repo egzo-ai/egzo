@@ -18,7 +18,7 @@ describe("the router", () => {
     expect(parse("/p/p1/network")).toEqual({ name: "project", project: "p1", tab: "network" });
     expect(parse("/p/p1/a/coder-1/network")).toEqual({ name: "agent", project: "p1", agent: "coder-1", tab: "network" });
     expect(href.agent("p1", "coder-1", "network")).toBe("/p/p1/a/coder-1/network");
-    expect(parse("/p/p1/activity")).toEqual({ name: "project", project: "p1", tab: "activity" });
+    expect(parse("/p/p1/audit")).toEqual({ name: "project", project: "p1", tab: "audit" });
     expect(parse("/p/p1/a/coder-1/activity")).toEqual({ name: "agent", project: "p1", agent: "coder-1", tab: "activity" });
   });
 
@@ -36,6 +36,19 @@ describe("the router", () => {
     expect(canonical(parse("/"))).toBeNull();
     expect(href.links()).toBe("/settings/links");
     expect(href.users()).toBe("/settings/users");
+  });
+
+  it("sends the project's old Activity page to its agents", () => {
+    for (const path of ["/p/p1/activity", "/p/p1/activity/"]) {
+      const route = parse(path);
+      expect(route).toEqual({ name: "project", project: "p1", tab: "agents" });
+      expect(canonical(route, path)).toBe("/p/p1");
+    }
+    expect(canonical(parse("/p/fix%2Fbug/activity"), "/p/fix%2Fbug/activity")).toBe("/p/fix%2Fbug");
+    expect(canonical(parse("/p/p1"), "/p/p1")).toBeNull();
+    expect(canonical(parse("/p/p1/audit"), "/p/p1/audit")).toBeNull();
+    // the agent's Activity tab stays
+    expect(canonical(parse("/p/p1/a/coder-1/activity"), "/p/p1/a/coder-1/activity")).toBeNull();
   });
 
   it("decodes names and builds addresses that parse back", () => {

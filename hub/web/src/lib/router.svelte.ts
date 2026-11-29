@@ -1,7 +1,7 @@
 // A small router over the History API. The hub serves index.html for every address, so these paths survive a reload.
 
-export type ProjectTab = "agents" | "templates" | "files" | "activity" | "network" | "spec" | "audit" | "members" | "advanced";
-export const projectTabs: ProjectTab[] = ["agents", "templates", "files", "activity", "network", "spec", "audit", "members", "advanced"];
+export type ProjectTab = "agents" | "templates" | "files" | "network" | "spec" | "audit" | "members" | "advanced";
+export const projectTabs: ProjectTab[] = ["agents", "templates", "files", "network", "spec", "audit", "members", "advanced"];
 
 export type AgentTab = "overview" | "activity" | "chat" | "network" | "logs";
 
@@ -37,7 +37,8 @@ export function parse(pathname: string): Route {
   if (parts[0] === "settings" && parts.length === 2 && (settingsTabs as string[]).includes(parts[1]!)) return { name: "settings", tab: parts[1] as SettingsTab };
   if (parts[0] === "p" && parts[1]) {
     const [, project, ...rest] = parts as [string, string, ...string[]];
-    if (rest.length === 0) return { name: "project", project, tab: "agents" };
+    // the project's Activity page is gone: what the hub did is on each agent, and in the Audit log
+    if (rest.length === 0 || (rest.length === 1 && rest[0] === "activity")) return { name: "project", project, tab: "agents" };
     if (rest.length === 1 && (projectTabs as string[]).includes(rest[0]!) && rest[0] !== "agents") {
       return { name: "project", project, tab: rest[0] as ProjectTab };
     }
@@ -65,13 +66,15 @@ export const href = {
 export const nav = $state({ path: "/", route: { name: "home" } as Route, previous: "/" });
 
 /** The address a route is known by, for the ones that have shorter ones. */
-export function canonical(route: Route): string | null {
-  return route.name === "settings" ? href.settings(route.tab) : null;
+export function canonical(route: Route, pathname = ""): string | null {
+  if (route.name === "settings") return href.settings(route.tab);
+  if (route.name === "project" && /\/activity\/?$/.test(pathname)) return href.project(route.project);
+  return null;
 }
 
 function sync() {
   const route = parse(location.pathname);
-  const canon = canonical(route);
+  const canon = canonical(route, location.pathname);
   if (canon && location.pathname !== canon) history.replaceState(null, "", canon + location.search);
   nav.path = location.pathname + location.search;
   nav.route = route;
