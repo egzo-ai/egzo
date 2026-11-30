@@ -11,7 +11,7 @@ set -eu
 # The gVisor release docker-gvisor installs: a dated release of https://github.com/google/gvisor/releases, without its "release-"
 # prefix. scripts/bump-pins.sh proposes the newest one weekly, so a gVisor release that breaks the platform fails its bump pull
 # request instead of every run on main.
-GVISOR_VERSION=20261123.0
+GVISOR_VERSION=20261123.1
 
 # The specs' test registry on localhost:5000 speaks plain HTTP. Docker trusts localhost for that, Podman does not.
 insecure_test_registry() {
