@@ -808,8 +808,9 @@ The holder asks the control sidecar when the terminal is ready; control answers 
 - Labels stay small, flat, readable (see Reconciliation model); observed state (image, env, mounts,
   networks, resources, health) comes from `inspect`: the engine is the truth.
 - The full resolved spec is a redacted snapshot, not a label: `up` writes `specs/<hash>.json` to the
-  control volume (history, keyed by hash), read via the operator socket; `up` also records which one is current. It includes per-service
-  hashes, so staleness vs container labels is detectable (display problem only).
+  control volume (history, keyed by hash), read via the operator socket; `up` also records which one
+  is current, and publishes its hash with the templates. It includes per-service hashes, so
+  staleness vs container labels is detectable (display problem only).
 - Redaction: vault refs stored as refs; values from `${VAR}` interpolation stored as the original
   `${VAR}` text (the config hash covers the expanded value, so a changed var still recreates); the
   per-agent token never goes in a label or the snapshot.

@@ -50,11 +50,7 @@ func newSnapshot(project *config.Resolved, desired Desired) ([]byte, string, err
 
 // pushSnapshot stores the snapshot on the control volume unless it is already there, and records it as the current one either way: the
 // project may go back to a configuration whose snapshot is stored already. Storing one records it as current too.
-func pushSnapshot(ctx context.Context, c *engine.Client, project *config.Resolved, desired Desired, fresh bool, out io.Writer) (bool, error) {
-	data, hash, err := newSnapshot(project, desired)
-	if err != nil {
-		return false, err
-	}
+func pushSnapshot(ctx context.Context, c *engine.Client, data []byte, hash string, desired Desired, fresh bool, out io.Writer) (bool, error) {
 	// A control volume this run just created holds no snapshot yet.
 	if !fresh {
 		probe, err := c.Exec(ctx, desired.Control, []string{"/egzo", "control", "request", "GET", "/v1/specs/" + hash}, nil)

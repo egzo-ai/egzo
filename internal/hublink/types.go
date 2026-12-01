@@ -30,9 +30,8 @@ type Project struct {
 	CreatedBy string
 	// AHP is the templates that have an AHP mode, as Published says: the hub fills it in from what the link pushed with the project.
 	AHP map[string]AHPMode `json:",omitempty"`
-	// TemplateHashes is the hash of each template, as Published says: the hub fills it in from what the link pushed with the project, so
-	// that what it shows of a template is read again when the template changes.
-	TemplateHashes map[string]string `json:",omitempty"`
+	// Spec is the hash of the spec snapshot, as Published says: the hub fills it in from what the link pushed with the project.
+	Spec string `json:",omitempty"`
 	// Ignored is what carries the project's label with labels egzo never writes (engine.IdentityOf): not the project's, and not
 	// shown as part of it. Each says what and why.
 	Ignored []string `json:",omitempty"`
@@ -44,6 +43,9 @@ type Published struct {
 	Templates map[string]string // name -> hash
 	// AHP is the templates whose harness has an AHP mode, and what that mode keeps: a spawn may ask for it (Request.AHP) for these only.
 	AHP map[string]AHPMode `json:",omitempty"`
+	// Spec is the hash of the spec snapshot `egzo project up` stored with the templates: it changes with any change to the project, so
+	// what is shown from the snapshot (what each template gives an agent) is read again. Empty from a link that does not say.
+	Spec string `json:",omitempty"`
 }
 
 // AHPMode is what a template's AHP mode keeps of the agent.

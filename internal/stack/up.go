@@ -140,11 +140,17 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 		}
 	}
 
+	snapshot, specHash, err := newSnapshot(project, desired)
+	if err != nil {
+		return err
+	}
+	published.Spec = specHash
+
 	out = &lockedWriter{w: out}
 	var pushed, stored, published2 bool
 	var pushErr, storeErr, publishErr error
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		pushed, pushErr = pushPolicy(ctx, c, project, desired, secrets, placeholders, opts, fresh[desired.Proxy], out)
@@ -156,14 +162,12 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	}()
 	go func() {
 		defer wg.Done()
-		if !opts.DryRun {
-			stored, storeErr = pushSnapshot(ctx, c, project, desired, fresh[project.Name+"_control"], out)
-		}
-	}()
-	go func() {
-		defer wg.Done()
 		if opts.DryRun {
 			published2 = dryRunTemplates(ctx, c, desired.Control, published, out)
+			return
+		}
+		// The snapshot first, and recorded as current: a hub told the templates changed reads it at once.
+		if stored, storeErr = pushSnapshot(ctx, c, snapshot, specHash, desired, fresh[project.Name+"_control"], out); storeErr != nil {
 			return
 		}
 		published2, publishErr = publishTemplates(ctx, c, published, desired.Control, fresh[desired.Control], out)

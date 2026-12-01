@@ -246,8 +246,8 @@ type projectJSON struct {
 	Feed      feedJSON     `json:"feed"`
 	Up        bool         `json:"up"`
 	Templates []string     `json:"templates"`
-	// TemplateHashes is the hash of each template: one that changes is a template whose details are to be read again.
-	TemplateHashes map[string]string `json:"templateHashes"`
+	// SpecHash is the hash of the spec snapshot the latest `egzo project up` stored: when it changes, what is read from it is read again.
+	SpecHash string `json:"specHash"`
 	// RichUI is the templates that can be spawned with the Rich UI, and whether their agents keep a terminal then.
 	RichUI     map[string]richUIJSON `json:"richUI"`
 	Services   []serviceJSON         `json:"services"`
@@ -329,14 +329,10 @@ func offlineOf(at time.Time) *time.Time {
 }
 
 func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
-	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates,
+	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates, SpecHash: v.Project.Spec,
 		Services: []serviceJSON{}, Agents: []agentJSON{}, Denied: v.Denied, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
 	if p.Templates == nil {
 		p.Templates = []string{}
-	}
-	p.TemplateHashes = map[string]string{}
-	for name, hash := range v.Project.TemplateHashes {
-		p.TemplateHashes[name] = hash
 	}
 	p.RichUI = map[string]richUIJSON{}
 	for name, mode := range v.Project.AHP {

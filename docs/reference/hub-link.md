@@ -133,6 +133,9 @@ link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned 
   and links that present a code only. The UI stays where it is.
 - **What a link says is untrusted.** A linked project speaks for itself only; its names, status lines and audit events are data,
   shown escaped, limited in size and rate.
+- **The project feed** pushes the project with what its control sidecar publishes: the templates by name and hash, and `Spec`, the hash
+  of the spec snapshot the latest `up` stored with them. Any change to the project changes `Spec`, also one no template hash covers (a
+  profile's allow list), so the hub reads what it shows from the snapshot again. The field is additive: from an older link it is empty.
 
 ## Messages
 

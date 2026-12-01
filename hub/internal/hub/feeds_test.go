@@ -179,24 +179,23 @@ func TestWhatTheLinkPushesSaysWhichTemplatesThereAreAndWhichAgentsAreStale(t *te
 	}
 }
 
-func TestTheProjectCarriesEachTemplatesHashSoAChangedTemplateIsSeen(t *testing.T) {
+func TestTheProjectCarriesItsSpecHashSoAnyChangeIsSeen(t *testing.T) {
 	r := newRig(t)
 	f := r.link("web", "coder")
-	f.SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1", "reviewer": "hash-r"}})
+	f.SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}, Spec: "spec-1"})
 	op, id := r.operator(), r.id("web")
 	view, err := r.hub.Project(ctx, op, id)
-	if err != nil || view.Project.TemplateHashes["coder"] != "hash-1" || view.Project.TemplateHashes["reviewer"] != "hash-r" {
-		t.Fatalf("hashes = %+v, %v", view.Project.TemplateHashes, err)
+	if err != nil || view.Project.Spec != "spec-1" {
+		t.Fatalf("spec = %q, %v", view.Project.Spec, err)
 	}
-	// `egzo project up` changed coder's harness: same names, another hash
-	f.SetPublished(links.Published{Templates: map[string]string{"coder": "hash-2", "reviewer": "hash-r"}})
-	if view, _ = r.hub.Project(ctx, op, id); view.Project.TemplateHashes["coder"] != "hash-2" {
-		t.Errorf("hashes after the template changed = %+v", view.Project.TemplateHashes)
+	// `egzo project up` changed only a profile's allow list: every template hash is the same, the spec is another
+	f.SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}, Spec: "spec-2"})
+	if view, _ = r.hub.Project(ctx, op, id); view.Project.Spec != "spec-2" {
+		t.Errorf("spec after the change = %q", view.Project.Spec)
 	}
-	long := strings.Repeat("x", maxTemplateHash+1)
-	f.SetPublished(links.Published{Templates: map[string]string{"coder": long}})
-	if view, _ = r.hub.Project(ctx, op, id); len(view.Project.TemplateHashes) != 0 {
-		t.Errorf("a hash past the bound is kept: %+v", view.Project.TemplateHashes)
+	f.SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}, Spec: strings.Repeat("x", 500) + "\x1b[2J"})
+	if view, _ = r.hub.Project(ctx, op, id); len(view.Project.Spec) > maxWord || strings.ContainsRune(view.Project.Spec, 0x1b) {
+		t.Errorf("a spec hash is kept as the link said it: %q", view.Project.Spec)
 	}
 }
 

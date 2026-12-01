@@ -54,8 +54,8 @@
     if (readsSpec) void api.spec(id).then((t) => (spec = t)).catch((e) => toast(errorText(e), "error"));
   });
   // what each template gives an agent comes from the project's spec snapshot: read again when the project publishes other templates, or
-  // changes one (`egzo project up` with another harness or model keeps its name and changes its hash)
-  const templateKey = $derived(project && project.role !== "overseer" && !offline ? templatesKey(project.templates, project.templateHashes) : null);
+  // `egzo project up` stores another snapshot (another harness or model, another allow list: the names stay, the spec hash changes)
+  const templateKey = $derived(project && project.role !== "overseer" && !offline ? templatesKey(project.templates, project.specHash) : null);
   $effect(() => {
     if (templateKey === null) return;
     api.templates(id).then((t) => { templates = t; templatesError = ""; }).catch((e) => (templatesError = errorText(e)));

@@ -653,23 +653,22 @@ func TestSpecAndLogsAreReadOnlyText(t *testing.T) {
 	}
 }
 
-func TestTheProjectSaysEachTemplatesHashSoThePageReadsAChangedOneAgain(t *testing.T) {
+func TestTheProjectSaysItsSpecHashSoThePageReadsTheTemplatesAgain(t *testing.T) {
 	r := newRig(t)
 	r.link("web", "coder")
 	b := r.browser()
 	b.signIn("admin")
-	hashes := func() map[string]any {
+	spec := func() any {
 		_, v := b.get("/p/" + r.id("web"))
-		m, _ := v["templateHashes"].(map[string]any)
-		return m
+		return v["specHash"]
 	}
-	r.fakes["web"].SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}})
-	if got := hashes(); got["coder"] != "hash-1" {
-		t.Fatalf("templateHashes = %v", got)
+	r.fakes["web"].SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}, Spec: "spec-1"})
+	if got := spec(); got != "spec-1" {
+		t.Fatalf("specHash = %v", got)
 	}
-	r.fakes["web"].SetPublished(links.Published{Templates: map[string]string{"coder": "hash-2"}})
-	if got := hashes(); got["coder"] != "hash-2" {
-		t.Errorf("templateHashes after the template changed = %v", got)
+	r.fakes["web"].SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}, Spec: "spec-2"})
+	if got := spec(); got != "spec-2" {
+		t.Errorf("specHash after an egress change = %v", got)
 	}
 }
 
