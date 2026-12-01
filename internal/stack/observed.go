@@ -199,7 +199,8 @@ func CheckOwnership(observed Observed, project, dir string) error {
 		if r.ProjectDir != "" && r.ProjectDir != dir {
 			hint := "run `egzo project down` from that directory"
 			if keptByDown(r) {
-				hint = "run `egzo project down` and `egzo workspace rm --all` from that directory, which removes the workspace volumes `down` keeps"
+				hint = fmt.Sprintf("run `egzo project down` from that directory and delete the workspace volumes `down` keeps "+
+					"(`docker volume ls --filter label=%s=%s --filter label=%s=%s` lists them)", engine.LabelProject, project, engine.LabelKind, kindWorkspace)
 			}
 			return fmt.Errorf("project %q already exists from another directory (%s); "+
 				"rename this project (-p, EGZO_PROJECT_NAME or name:) or %s",

@@ -197,7 +197,7 @@ agents:
 ```
 
 - Every workspace is an engine volume: nothing of it is on your machine, and there is no `path:`. Files go in and out
-  with `egzo workspace put` and `get`.
+  through the engine's own tools ([workspaces](workspaces.md)), and [the hub](hub.md#files) shows them.
 - A **directory** workspace is shared by every agent that lists it. `egzo project up` creates it, empty, and egzo never
   deletes it on its own. `:ro` makes it read-only for an agent.
 - A **git** workspace holds a base clone made by `egzo project up` and a worktree per instance, made by `egzo agent spawn`

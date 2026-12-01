@@ -420,9 +420,9 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 			}
 			if keptByDown(r) {
 				if r.Instance != "" {
-					fmt.Fprintf(out, "keep volume %s (worktree of %s in workspace %s): `egzo workspace rm %s --worktree %s` deletes it\n", r.Name, r.Instance, r.Workspace, r.Workspace, r.Instance)
+					fmt.Fprintf(out, "keep volume %s (worktree of %s in workspace %s): `docker volume rm %s` deletes it\n", r.Name, r.Instance, r.Workspace, r.Name)
 				} else {
-					fmt.Fprintf(out, "keep volume %s (workspace %s): `egzo workspace rm %s` deletes it\n", r.Name, r.Workspace, r.Workspace)
+					fmt.Fprintf(out, "keep volume %s (workspace %s): `docker volume rm %s` deletes it\n", r.Name, r.Workspace, r.Name)
 				}
 				continue
 			}
@@ -446,7 +446,7 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 
 // keptByDown says whether `down` leaves a resource: the volumes that hold a workspace's data, the directory, the
 // base clone and the worktrees, with what agents left uncommitted in them. They are the user's work, not egzo's
-// infrastructure; `egzo workspace rm` deletes them. A worktree that is kept stays a worktree of its base.
+// infrastructure; the engine deletes them (`docker volume rm`). A worktree that is kept stays a worktree of its base.
 func keptByDown(r Resource) bool {
 	return r.Type == "volume" && r.Kind == kindWorkspace
 }

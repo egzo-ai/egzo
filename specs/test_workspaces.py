@@ -6,7 +6,7 @@
 A workspace is declared once, at the top of the project file, and belongs to the project. It lives in an engine
 volume, never on the host: it is an empty directory (`{}`) or a git repository (`git`, a base clone and one worktree
 per instance). An agent lists declared names only. The volumes themselves are specified in `agent/test_agent_containers.py` and
-`workspace/test_git_workspaces.py`, and the commands that fill them in `workspace/test_workspace_commands.py`.
+`workspace/test_git_workspaces.py`; egzo has no command to fill them: the engine's own tools do (docs/workspaces.md).
 """
 
 import pytest
@@ -61,7 +61,7 @@ def test_path_is_not_a_workspace_key_and_the_error_says_what_to_do(project):
     result = project.sh("project check --resolved")
     assert result.returncode != 0
     assert 'egzo.yaml:4:5: workspaces.docs: unknown key "path"' in result.stderr
-    assert "egzo workspace put" in result.stderr
+    assert "the volume PROJECT_ws.docs" in result.stderr
 
 
 def test_path_is_refused_on_a_git_workspace_too(project):

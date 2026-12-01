@@ -51,7 +51,7 @@ func TestParseRejects(t *testing.T) {
 		{"unknown workspace key", "workspaces:\n  w: { mode: shared }\n", `workspaces.w: unknown key "mode" (valid keys: git)`},
 		{"typo", "agents:\n  a:\n    harness: custom\n    imge: x\n", `agents.a: unknown key "imge", did you mean "image"?`},
 		{"position", "name: x\nworkspaces:\n  w:\n    gti: x\n", `egzo.yaml:4:5: workspaces.w: unknown key "gti", did you mean "git"?`},
-		{"a removed key says what to do", "workspaces:\n  w:\n    path: x\n", "egzo workspace put w SRC"},
+		{"a removed key says what to do", "workspaces:\n  w:\n    path: x\n", "the volume PROJECT_ws.w"},
 		{"wrong type", "agents:\n  a:\n    harness: custom\n    workspaces: x\n", "egzo.yaml:4"},
 		{"unknown service key", "egress:\n  default:\n    services:\n      x: { hosts: [a.com], bogus: 1 }\n", "unknown key"},
 	}

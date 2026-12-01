@@ -162,7 +162,7 @@ func CheckWorktrees(ctx context.Context, c *engine.Client, env PrepEnv, project,
 		}
 		if exists {
 			return fmt.Errorf("the volume %s already exists: it is the worktree of %q in workspace %q; pass --reuse to continue with it, "+
-				"or remove it with `egzo workspace rm %s --worktree %s`", worktree.Volume, worktree.Instance, worktree.Workspace, worktree.Workspace, worktree.Instance)
+				"or delete it with `docker volume rm %s`", worktree.Volume, worktree.Instance, worktree.Workspace, worktree.Volume)
 		}
 		info, err := baseInfo(ctx, c, env, project, dir, worktree.Workspace)
 		if err != nil {
@@ -327,7 +327,7 @@ func gitFailure(project *config.Resolved, agent, workspace, rawURL string, err e
 }
 
 // CloneBases makes the base clone of every git workspace an agent lists and that has none yet, as `up`'s last
-// step. A failure is not fatal: it is written to warn, and the next `spawn` (or `egzo workspace fetch`) tries again.
+// step. A failure is not fatal: it is written to warn, and the next `spawn` tries again.
 // The clone goes through the proxy under the egress profile of the first template that lists the workspace.
 func CloneBases(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, out, warn io.Writer) {
 	for _, name := range sortedKeys(project.Workspaces) {
@@ -344,7 +344,7 @@ func CloneBases(ctx context.Context, c *engine.Client, project *config.Resolved,
 		if info.Cloned {
 			if info.URL != "" && info.URL != ws.Git.URL {
 				fmt.Fprintf(warn, "warning: workspace %q: the base clone %s has the url %s, but egzo.yaml says %s: it is left as it is "+
-					"(`egzo workspace rm %s` removes it, and the next `up` clones again)\n", name, BaseVolume(project.Name, name), info.URL, ws.Git.URL, name)
+					"(`docker volume rm %s` deletes it, and the next `up` clones again)\n", name, BaseVolume(project.Name, name), info.URL, ws.Git.URL, BaseVolume(project.Name, name))
 			}
 			continue
 		}
@@ -385,46 +385,6 @@ func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, 
 			_ = c.API.VolumeRemove(context.WithoutCancel(ctx), volume, true) // best effort cleanup
 		}
 		return gitFailure(project, agent, name, ws.Git.URL, err)
-	}
-	return nil
-}
-
-// FetchBase makes the base clone of a git workspace when it is missing and fetches into it when it is there, through
-// the proxy under the egress profile of the first template that lists the workspace. It is `workspace fetch`.
-func FetchBase(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, name string, out io.Writer) error {
-	ws, ok := project.Workspaces[name]
-	if !ok || ws.Git == nil {
-		return fmt.Errorf("workspace %q is not a git workspace", name)
-	}
-	agents := listing(project, name)
-	if len(agents) == 0 {
-		return fmt.Errorf("no agent lists workspace %q: nothing says which egress profile may reach %s", name, ws.Git.URL)
-	}
-	info, err := baseInfo(ctx, c, env, project.Name, dir, name)
-	if err != nil {
-		return err
-	}
-	volume := BaseVolume(project.Name, name)
-	if !info.Cloned {
-		fmt.Fprintf(out, "clone workspace %s into %s\n", name, volume)
-		return cloneBase(ctx, c, project, dir, env, name, ws, agents[0])
-	}
-	fmt.Fprintf(out, "fetch workspace %s into %s\n", name, volume)
-	if err := ensureImage(ctx, c, env.Image); err != nil {
-		return err
-	}
-	cmd := []string{"/egzo", "prep", "git", "fetch", "--url", ws.Git.URL}
-	if ws.Git.Branch != "" {
-		cmd = append(cmd, "--branch", ws.Git.Branch)
-	}
-	cmd = append(cmd, containerBase(name))
-	err = withPrepIdentity(ctx, c, project, dir, project.Agents[agents[0]].Egress, func(network, token string) error {
-		_, err := runGit(ctx, c, project, dir, env, prepIdentity, token, network, cmd,
-			[]MountSpec{{Source: volume, Target: containerBase(name)}})
-		return err
-	})
-	if err != nil {
-		return gitFailure(project, agents[0], name, ws.Git.URL, err)
 	}
 	return nil
 }

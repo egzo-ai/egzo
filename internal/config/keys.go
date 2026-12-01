@@ -115,7 +115,8 @@ func unknownKeyMessage(path, key string, valid map[string]reflect.Type) string {
 func removedKeyHint(path, key string) string {
 	if key == "path" && strings.HasPrefix(path, "workspaces.") && strings.Count(path, ".") == 1 {
 		name := strings.TrimPrefix(path, "workspaces.")
-		return fmt.Sprintf("workspaces live in engine volumes, not in a directory of the host: copy files in with `egzo workspace put %s SRC`", name)
+		return fmt.Sprintf("workspaces live in engine volumes, not in a directory of the host: `egzo project up` makes the volume "+
+			"PROJECT_ws.%s, and the engine's own tools copy files into it (docs/workspaces.md)", name)
 	}
 	return ""
 }

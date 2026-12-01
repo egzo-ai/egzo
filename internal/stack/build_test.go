@@ -4,9 +4,11 @@
 package stack
 
 import (
+	"archive/tar"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,6 +20,22 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 )
+
+func readArchive(t *testing.T, data []byte) map[string]*tar.Header {
+	t.Helper()
+	found := map[string]*tar.Header{}
+	reader := tar.NewReader(bytes.NewReader(data))
+	for {
+		h, err := reader.Next()
+		if err == io.EOF {
+			return found
+		}
+		if err != nil {
+			t.Fatalf("the archive is not a whole tar stream: %v", err)
+		}
+		found[h.Name] = h
+	}
+}
 
 func writeTree(t *testing.T, root string, files map[string]string) {
 	t.Helper()

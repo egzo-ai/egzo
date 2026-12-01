@@ -127,28 +127,6 @@ func TestDirectoryWorkspacesOfAnAgentAreTheOnesWithoutGit(t *testing.T) {
 	}
 }
 
-func TestWorkspaceRowsSayWhatTheEngineHolds(t *testing.T) {
-	project := gitProject()
-	observed := Observed{Resources: []Resource{
-		{Type: "volume", Name: "proj_ws.repo.base", Kind: kindWorkspace, Workspace: "repo"},
-		{Type: "volume", Name: "proj_ws.repo.wt.b", Kind: kindWorkspace, Workspace: "repo", Instance: "b"},
-		{Type: "volume", Name: "proj_ws.repo.wt.a", Kind: kindWorkspace, Workspace: "repo", Instance: "a"},
-	}}
-	rows := WorkspaceRows(project, observed)
-	if len(rows) != 2 || rows[0].Name != "data" || rows[1].Name != "repo" {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if rows[0].State != "missing" || rows[0].Kind != "directory" || rows[0].Volume != "proj_ws.data" {
-		t.Errorf("data = %+v", rows[0])
-	}
-	if rows[1].State != "cloned" || rows[1].Kind != "git" || !slices.Equal(rows[1].Worktrees, []string{"a", "b"}) {
-		t.Errorf("repo = %+v", rows[1])
-	}
-	if rows := WorkspaceRows(project, Observed{}); rows[1].State != "not cloned" {
-		t.Errorf("with nothing observed: %+v", rows[1])
-	}
-}
-
 func TestOnlyBaseVolumesAreBasesAndDownKeepsEveryWorkspaceVolume(t *testing.T) {
 	observed := Observed{Resources: []Resource{
 		{Type: "volume", Name: "proj_ws.repo.base", Kind: kindWorkspace, Workspace: "repo"},
@@ -170,19 +148,6 @@ func TestOnlyBaseVolumesAreBasesAndDownKeepsEveryWorkspaceVolume(t *testing.T) {
 	}
 	if !slices.Equal(kept, []string{"proj_ws.repo.base", "proj_ws.data", "proj_ws.repo.wt.a", "proj_ws.repo.wt.gone"}) {
 		t.Errorf("down keeps %v: the bases, the directories and every worktree, an instance's or not", kept)
-	}
-}
-
-func TestPathsInsideAWorkspaceNeverLeaveIt(t *testing.T) {
-	for in, want := range map[string]string{"a.txt": "a.txt", "./a/../b": "b", "a/b/": "a/b", ".": "", "": ""} {
-		if got, err := InsidePath(in); err != nil || got != want {
-			t.Errorf("%q = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	for _, bad := range []string{"..", "../x", "/etc/passwd", "a/../../x"} {
-		if _, err := InsidePath(bad); err == nil || !strings.Contains(err.Error(), "outside the workspace") {
-			t.Errorf("%q: err = %v", bad, err)
-		}
 	}
 }
 
