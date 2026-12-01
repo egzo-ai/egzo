@@ -211,9 +211,10 @@ pages, `:` or Ctrl+K opens the command menu; single-key shortcuts can be turned 
 
 ## Rich UI
 
-An agent spawned with **Rich UI** (a checkbox of the spawn form, offered only for a template whose harness has an AHP mode: OpenCode
-and Claude Code) has a **Chat** tab, its first section: the conversation of its main session, live, the agent's answers as it writes them. The
-choice is made at spawn and kept for the agent's life. It works at a phone's width.
+An agent spawned with **Rich UI** (a checkbox of the spawn form, enabled only for a template whose harness has an AHP mode: OpenCode
+and Claude Code; for any other the box is disabled and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
+its first section: the conversation of its main session, live, the agent's answers as it writes them. The choice is made at spawn and
+kept for the agent's life. It works at a phone's width.
 
 - **What it shows.** The session's title; each prompt; the agent's answers, in Markdown (raw HTML is never rendered, images an answer
   names are links, not fetched); its reasoning, folded; its tool calls, one line each, which open on what the tool was called with (a

@@ -30,18 +30,27 @@ def open_chat(page, hub, agent):
     expect(chat(page)).to_be_visible()
 
 
-def test_the_spawn_form_offers_the_rich_ui_only_for_a_template_that_has_it_and_the_agent_opens_on_its_chat(single_hub, page):
+def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_the_agent_opens_on_its_chat(single_hub, page):
     hub = single_hub
     sign_in(page, hub, "admin")
     hub.world("rich-ui", project="web", text="coder")
     page.goto(hub.url + hub.p("web"))
     page.get_by_role("button", name="Spawn agent").click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_label("Template").select_option("reviewer")
-    expect(dialog.get_by_test_id("rich-ui")).to_have_count(0)
+    box = dialog.get_by_test_id("rich-ui")
+    unsupported = "Agent Host Protocol is required for this feature. Currently unsupported for opencode."
     dialog.get_by_label("Template").select_option("coder")
-    dialog.get_by_test_id("rich-ui").check()
-    expect(dialog.get_by_text("Its terminal stays: open either one.")).to_be_visible()
+    box.check()
+    expect(dialog.get_by_text(unsupported)).to_have_count(0)
+    # a template whose harness has no AHP mode shows the box disabled and cleared, with why (the fake's reviewer runs opencode)
+    dialog.get_by_label("Template").select_option("reviewer")
+    expect(box).to_be_disabled()
+    expect(box).not_to_be_checked()
+    expect(dialog.get_by_text(unsupported)).to_be_visible()
+    expect(dialog.get_by_text("Enable Rich UI: control the agent without opening its terminal.")).to_be_visible()
+    dialog.get_by_label("Template").select_option("coder")
+    expect(box).to_be_enabled()
+    box.check()
     dialog.get_by_label("Name").fill("rich")
     dialog.get_by_role("button", name="Spawn", exact=True).click()
     expect(page.get_by_role("heading", name="rich")).to_be_visible()
