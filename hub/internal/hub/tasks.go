@@ -16,6 +16,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	corenames "github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
@@ -154,8 +155,12 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	if _, err := h.access(ctx, user, project); err != nil {
 		return Task{}, err
 	}
-	if c := h.connected(project); c == nil || !c.served.Load() {
+	c := h.connected(project)
+	if c == nil || !c.served.Load() {
 		return Task{}, h.offline(ctx, project)
+	}
+	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{Task: s.Task, Unattended: s.Unattended})...); err != nil {
+		return Task{}, err // said at once, not as a task that failed
 	}
 	if p, ok := h.knownProject(project); ok {
 		for _, a := range p.Agents {

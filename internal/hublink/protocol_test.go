@@ -198,7 +198,7 @@ func proved(t *testing.T) (*Peer, *yamux.Session, *Lines) {
 		t.Fatal(err)
 	}
 	control.limit = maxControl
-	return &Peer{Hello: Hello{Key: public}, Features: Features, session: hub, control: control}, link, lines
+	return &Peer{Hello: Hello{Key: public}, features: Features, session: hub, control: control}, link, lines
 }
 
 func TestALineOverTheControlLimitEndsTheConnection(t *testing.T) {
@@ -284,7 +284,7 @@ func TestALinkThatDoesNotHangUpIsClosed(t *testing.T) {
 
 func TestAFeedIsPacedInBytesBeforeItIsDecoded(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub, control: NewLines(silence{})}
+	peer := &Peer{features: Features, session: hub, control: NewLines(silence{})}
 	var paced atomic.Int64
 	decoded := make(chan int64, 1)
 	go peer.Run(context.Background(), Handlers{
@@ -516,7 +516,7 @@ func answering(t *testing.T, link *yamux.Session, answer func(Request, *Lines, *
 
 func TestAVerbGivesItsStepsAndItsResultAndItsError(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Hello: Hello{Project: "web"}, Features: Features, session: hub}
+	peer := &Peer{Hello: Hello{Project: "web"}, features: Features, session: hub}
 	answering(t, link, func(q Request, lines *Lines, _ *yamux.Stream) {
 		if q.Verb != VerbSpawn || q.Template != "coder" || q.Actor != "user:7" {
 			t.Errorf("request %+v", q)
@@ -544,7 +544,7 @@ func TestAVerbGivesItsStepsAndItsResultAndItsError(t *testing.T) {
 
 func TestWorkspacesAndFilesAskForWhatTheyName(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub}
+	peer := &Peer{features: Features, session: hub}
 	answering(t, link, func(q Request, lines *Lines, _ *yamux.Stream) {
 		if q.Verb != VerbWorkspaces {
 			t.Errorf("request %+v", q)
@@ -585,7 +585,7 @@ func TestWorkspacesAndFilesAskForWhatTheyName(t *testing.T) {
 
 func TestAVerbEndsWithItsContext(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub}
+	peer := &Peer{features: Features, session: hub}
 	answering(t, link, func(Request, *Lines, *yamux.Stream) { time.Sleep(time.Minute) })
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -596,7 +596,7 @@ func TestAVerbEndsWithItsContext(t *testing.T) {
 
 func TestATerminalCarriesOutputInputAndSizes(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub}
+	peer := &Peer{features: Features, session: hub}
 	got := make(chan string, 1)
 	sizes := make(chan Size, 1)
 	answering(t, link, func(q Request, lines *Lines, stream *yamux.Stream) {
@@ -678,7 +678,7 @@ func TestWhatAHubSaysCannotDriveATerminal(t *testing.T) {
 
 func TestALinkHoldsFewStreamsOpenTowardsTheHub(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub}
+	peer := &Peer{features: Features, session: hub}
 	peer.control = NewLines(silence{})
 	go peer.Run(context.Background(), Handlers{})
 	var open []*yamux.Stream
@@ -730,7 +730,7 @@ func TestALinkHoldsFewStreamsOpenTowardsTheHub(t *testing.T) {
 
 func TestClosedSaysTheConnectionEnded(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub}
+	peer := &Peer{features: Features, session: hub}
 	select {
 	case <-peer.Closed():
 		t.Fatal("closed while it runs")
@@ -765,7 +765,7 @@ func TestPreviewTemplates(t *testing.T) {
 
 func TestTheEventsFeedStartsWhereTheHubSaysAndCarriesEvents(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub, control: NewLines(silence{})}
+	peer := &Peer{features: Features, session: hub, control: NewLines(silence{})}
 	got := make(chan Event, 1)
 	go peer.Run(context.Background(), Handlers{
 		After:  func() (int, error) { return 41, nil },
@@ -800,7 +800,7 @@ func TestTheEventsFeedStartsWhereTheHubSaysAndCarriesEvents(t *testing.T) {
 
 func TestAHubThatCannotTellWhereItIsEndsTheEventsFeed(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub, control: NewLines(silence{})}
+	peer := &Peer{features: Features, session: hub, control: NewLines(silence{})}
 	go peer.Run(context.Background(), Handlers{After: func() (int, error) { return 0, errors.New("the database is away") }})
 	stream, err := link.OpenStream()
 	if err != nil {
@@ -818,7 +818,7 @@ func TestAHubThatCannotTellWhereItIsEndsTheEventsFeed(t *testing.T) {
 
 func TestAHubWithNoWordOnTheEventsFeedGetsOnlyWhatComes(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: Features, session: hub, control: NewLines(silence{})}
+	peer := &Peer{features: Features, session: hub, control: NewLines(silence{})}
 	go peer.Run(context.Background(), Handlers{})
 	stream, err := link.OpenStream()
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -128,8 +129,13 @@ func checkControls(ctx context.Context, c *engine.Client, report func(level, for
 			continue
 		}
 		asking, cancel := context.WithTimeout(ctx, 10*time.Second) // one sidecar that does not answer holds up no other
-		lag := stack.ControlLag(stack.ControlAbout(asking, c, project))
+		about, err := stack.ControlAbout(asking, c, project)
 		cancel()
+		if err != nil && !errors.Is(err, stack.ErrNoAbout) {
+			report("warn", "project %s (%s): the control sidecar could not be asked what it is: %s", termsafe.Line(project), termsafe.Line(dir), firstLine(err.Error()))
+			continue
+		}
+		lag := stack.ControlLag(about, err)
 		if lag == "" {
 			current++
 			continue

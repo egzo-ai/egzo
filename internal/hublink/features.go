@@ -33,7 +33,8 @@ const (
 	FeatureMessages = "messages"
 	// FeaturePeople is people.
 	FeaturePeople = "people"
-	// FeatureTasks is a spawn's Task, StarterName and Unattended: a link without it would spawn without the task.
+	// FeatureTasks is a spawn's Task and Unattended: a link without it would spawn without the task. StarterName rides along with agents:
+	// a link that ignores it only tells the agent less.
 	FeatureTasks = "tasks"
 	// FeatureAHP is ahp, a spawn's AHP, and Published.AHP.
 	FeatureAHP = "ahp"
@@ -90,22 +91,36 @@ type FeatureOff struct {
 	Reason  string
 }
 
-// Off is what is off between a hub with the features hub and a link with link: what one has and the other lacks, sorted by name.
+// Off is what is off between a hub with the features hub and a link with link: what one has and the other lacks, sorted by name. A
+// newer version of a feature (files.2) that one side lacks is not off when both still have a version of it (files): that one is used,
+// and nothing is missing.
 func Off(hub, link []string) []FeatureOff {
 	hub, link = CleanFeatures(hub), CleanFeatures(link)
+	common := Common(hub, link)
 	var off []FeatureOff
 	for _, name := range hub {
-		if !slices.Contains(link, name) {
+		if !slices.Contains(link, name) && !covered(name, common) {
 			off = append(off, FeatureOff{Feature: name, Side: SideLink, Reason: Lacks(name, SideLink)})
 		}
 	}
 	for _, name := range link {
-		if !slices.Contains(hub, name) {
+		if !slices.Contains(hub, name) && !covered(name, common) {
 			off = append(off, FeatureOff{Feature: name, Side: SideHub, Reason: Lacks(name, SideHub)})
 		}
 	}
 	slices.SortFunc(off, func(a, b FeatureOff) int { return strings.Compare(a.Feature, b.Feature) })
 	return off
+}
+
+// covered says whether another version of a feature is in use: files.2 is covered by files, or by files.3.
+func covered(name string, common []string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	for _, other := range common {
+		if o, _, _ := strings.Cut(other, "."); o == base {
+			return true
+		}
+	}
+	return false
 }
 
 // Lacks says that a side lacks a feature, and which to upgrade.
@@ -123,6 +138,41 @@ type Unsupported struct {
 }
 
 func (e *Unsupported) Error() string { return Lacks(e.Feature, e.Side) }
+
+// VerbFeature is the feature a verb belongs to; "" for what is no verb of a feature.
+func VerbFeature(verb string) string {
+	switch verb {
+	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove:
+		return FeatureAgents
+	case VerbAttach:
+		return FeatureTerminal
+	case VerbEvents:
+		return FeatureEvents
+	case VerbForward:
+		return FeaturePreviews
+	case VerbWorkspaces, VerbFiles:
+		return FeatureFiles
+	case VerbSend, VerbResolve, VerbUndelivered:
+		return FeatureMessages
+	case VerbPeople:
+		return FeaturePeople
+	case VerbAHP:
+		return FeatureAHP
+	}
+	return ""
+}
+
+// SpawnNeeds is what a spawn needs beyond agents: tasks for a task or an unattended agent, ahp for AHP mode.
+func SpawnNeeds(s SpawnRequest) []string {
+	var needs []string
+	if s.Task != "" || s.Unattended {
+		needs = append(needs, FeatureTasks)
+	}
+	if s.AHP {
+		needs = append(needs, FeatureAHP)
+	}
+	return needs
+}
 
 // HasFeature says whether a list of features has this one.
 func HasFeature(features []string, feature string) bool { return slices.Contains(features, feature) }

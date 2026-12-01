@@ -70,6 +70,11 @@ type Conn interface {
 	Close() error
 	// Finish ends the connection after its last verdict: it lets the link hang up, and closes it if it does not.
 	Finish() error
+	// Features is what the connection uses: the features both the hub and the link have. A verb of another fails with
+	// *hublink.Unsupported and asks the link nothing.
+	Features() []string
+	// FeaturesOff is what one side has and the other lacks, with the side to upgrade.
+	FeaturesOff() []hublink.FeatureOff
 }
 
 // What a link says: the same types, in core.

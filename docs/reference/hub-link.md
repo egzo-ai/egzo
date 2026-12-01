@@ -220,13 +220,17 @@ the project and every other feature go on.
 
 - **Who says what.** The link says its features in its `Hello` (`Hello.Features`). The hub says its own in the verdict that approves the
   project (`Verdict.Features`), like its release, and in no other: a stranger, or a link the hub turned away, does not learn them.
-- **What is in use** is the features both have (`hublink.Common`): `Peer.Features` on the hub, and on the link what it heard in the verdict.
+- **What is in use** is the features both have (`hublink.Common`): `Peer.Features()` on the hub, which the hub decides by (with
+  `Peer.FeaturesOff()`, and nothing it works out again from the Hello), and on the link what it heard in the verdict.
 - **The hub** asks a verb only of a feature in use: a `Peer` method of a feature that is not fails at once with `hublink.Unsupported`, and
   opens no stream. The hub keeps what is off for each connected project (`hublink.Off`): the project's page shows a banner, the API gives
-  it as `featuresOff` (`[{"feature", "side", "reason"}]`) on the project and on Settings, Links, and what needs a feature that is off says
-  so (the Rich UI is not offered without `ahp`; a spawn with a task is refused without `tasks`, and so on).
-- **The link** pushes only the feeds in use, and keeps what is off in its status: `egzo ps` and `egzo project check` say `linked to
-  https://hub (egzo 1.1.0) as …; off: files (the hub lacks it: upgrade the hub)`. A link answers whatever it knows; a hub that asks for a
+  it as `featuresOff` (`[{"feature", "side", "reason"}]`) and the features in use as `features` on the project and on Settings, Links.
+  The web app disables what needs a feature that is off and says why in its tooltip (the Rich UI without `ahp`, a task without `tasks`,
+  the files without `files`, the terminal without `terminal`); the API answers 409 `feature_off` for it all the same. A link without
+  `status` is `unavailable` at once, with that reason.
+- **The link** pushes only the feeds in use, and keeps what the hub lacks in its status: `egzo ps` and `egzo project check` say `linked to
+  https://hub (egzo 1.1.0) as …; off: files (the hub does not have it: upgrade the hub)`, or `off: events, files (the hub does not have
+  them: upgrade the hub)`. What the link lacks (a newer hub's feature) is shown on the hub only. A link answers whatever it knows; a hub that asks for a
   verb of a feature not in use is a hub that breaks the rule, and gets `no verb`.
 - **Names** are lower case, `[a-z][a-z0-9-]*`, with an optional `.N` for a new version of one feature (`files.2`). A peer's list is
   untrusted: at most 64 names of at most 32 bytes are taken, and a name that is not one is dropped.
@@ -237,7 +241,9 @@ the project and every other feature go on.
   `Task`: an older link would spawn without it) gets a new name. A field an older peer can ignore and lose nothing that matters (a hint,
   something only shown) rides along with the feature it belongs to.
 - **Changing a feature is a new name** (`files.2`). Each side announces both for as long as it keeps both, and uses the newest both have;
-  the old one goes at a later release, which is a removal.
+  the old one goes at a later release, which is a removal. A newer version that one side lacks is **not off** while both still have an
+  older one (a hub with `files` and `files.2`, a link with `files`): `files` is used, and nothing shows. Once no version is common, each
+  name is off.
 - **Removing a feature** is no longer announcing it: a peer that still has it sees it off, with the reason.
 - **The version is for what every feature stands on**: the transport (a WebSocket carrying yamux), lines of JSON, the terminal's frames,
   the envelope of a request and its replies (`Request`, `Reply`), and the handshake (`Hello`, `Greeting`, `Proof`, `Verdict`). A change
@@ -270,11 +276,12 @@ The CLI talks to a project's control sidecar, which `egzo project up` made, perh
 come from one image, made by one `up`.
 
 - **The control sidecar says what it is**: `GET /v1/about` on its operator API answers `{"Release", "Features"}`, its egzo release and its
-  features (`control.Features`): `agents`, `status`, `events`, `messages`, `people`, `tasks`, `exposures`, `specs`. A sidecar that answers
+  features (`internal/control/about`): `agents`, `status`, `events`, `messages`, `people`, `tasks`, `exposures`, `specs`. A sidecar that answers
   `404` is of a release from before it said so.
-- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: `egzo 0.9.0, older than this egzo (1.0.0); lacks
-  tasks: run egzo project up`. **`egzo system check`** looks at the control sidecar of every project on the engine and warns for each one
-  that is older or lacks a feature, with the project's directory and the fix.
+- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: ``egzo 0.9.0, older than this egzo (1.0.0); lacks
+  tasks: run `egzo project up` ``. **`egzo system check`** looks at the control sidecar of every project on the engine and warns for each
+  one that is older or lacks a feature, with the project's directory and the fix, and for one it could not ask (not answering in 10
+  seconds).
 - **The link** asks the control sidecar the same, once per sidecar, and says it with the project: the control service's `Release` and
   `Features` (`Told` false when it does not say). The hub uses it to tell an **outdated control sidecar** from a broken log: a project
   whose control sidecar writes no status is `unavailable` after 90 seconds, with why: the sidecar does not have `status` (or does not say

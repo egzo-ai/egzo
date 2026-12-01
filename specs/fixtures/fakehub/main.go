@@ -146,7 +146,7 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 		h.regs[key] = reg
 	}
 	reg.Host, reg.Release, reg.Templates, reg.Connections = peer.Hello.Host, peer.Hello.Release, peer.Hello.Templates, reg.Connections+1
-	reg.Features, reg.Off = hublink.CleanFeatures(peer.Hello.Features), hublink.Off(h.hubFeatures(), peer.Hello.Features)
+	reg.Features, reg.Off = hublink.CleanFeatures(peer.Hello.Features), peer.FeaturesOff()
 	if reg.Off == nil {
 		reg.Off = []hublink.FeatureOff{}
 	}

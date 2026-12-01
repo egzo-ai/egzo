@@ -74,7 +74,8 @@ hub last heard, and `offlineSince` says since when.
 
 **`featuresOff`.** A connected project, and its row in `GET /links`, say what is off between the hub and its link
 ([Features](reference/hub-link.md#features)): `[{feature, side, reason}]`, where `side` is the one that lacks it (`hub` or `link`) and
-`reason` says which to upgrade. It is `[]` when nothing is. What needs a feature that is off answers 409 `feature_off`, with the reason, and
+`reason` says which to upgrade. It is `[]` when nothing is. `features` is the list in use, for the app to disable what needs one that is
+not. What needs a feature that is off answers 409 `feature_off`, with the reason, and
 asks the link nothing.
 
 **`activity` and `feed`.** An agent's `activity` is `starting`, `idle`, `working`, `blocked`, `stopped` (its container is not running), or

@@ -1,0 +1,12 @@
+import { describe, expect, it } from "vitest";
+import { featureOff } from "./features";
+
+describe("featureOff", () => {
+  it("says why a feature the link lacks is off, and nothing of one in use or of an offline project", () => {
+    const p = { features: ["agents"], featuresOff: [{ feature: "files", side: "link" as const, reason: "the project's link does not have files: upgrade the project" }] };
+    expect(featureOff(p, "files")).toBe("The project's link does not have files: upgrade the project.");
+    expect(featureOff(p, "agents")).toBe("");
+    expect(featureOff({ features: null }, "files")).toBe("");
+    expect(featureOff(p, "tasks")).toContain("do not both have tasks");
+  });
+});
