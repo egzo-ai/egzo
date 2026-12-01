@@ -230,11 +230,9 @@ func TestAnOutdatedControlSidecarIsToldApartFromALogThatCannotBeRead(t *testing.
 		control links.Service
 		want    string
 	}{
-		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true}, "does not say what it supports: it is older than the project's link: run egzo project up"},
-		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true, Told: true, Release: "0.9.0", Features: []string{"agents"}},
-			"it runs egzo 0.9.0, which does not have status: run egzo project up"},
-		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true, Told: true, Release: "1.0.0", Features: []string{"agents", "status"}},
-			"writes status, and its log cannot be read: check the engine's log driver"},
+		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true}, "does not say what it is: it is older than the project's link: run egzo project up"},
+		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true, Told: true, Release: "1.0.0", Core: 1},
+			"the control sidecar (egzo 1.0.0) writes status, and its log cannot be read: check the engine's log driver"},
 		{links.Service{Name: "control", State: "running", ID: "c1"}, "older than this hub (run egzo project up again), or its log cannot be read"},
 	} {
 		r := newRig(t)

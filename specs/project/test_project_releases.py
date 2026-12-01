@@ -16,9 +16,6 @@ from pathlib import Path
 
 from support import custom, spec
 
-# The features of a control sidecar of 1.0 (control.Features).
-CONTROL_FEATURES = {"agents", "events", "exposures", "messages", "people", "specs", "status", "tasks"}
-
 SHIM = """#!/bin/sh
 if [ "$1" = control ] && [ "$2" = request ] && [ "$3" = GET ] && [ "$4" = /v1/about ]; then
 {answer}
@@ -28,8 +25,8 @@ exec /egzo.real "$@"
 
 # A release from before /v1/about: the operator API answers what it does not know with a 404.
 NO_ABOUT = "  echo 'GET /v1/about: 404 Not Found: 404 page not found' >&2\n  exit 1"
-# An older release that has fewer features.
-OLDER = """  echo '{"Release":"0.0.1","Features":["agents","specs","status"]}'\n  exit 0"""
+# An older release, of this core.
+OLDER = """  echo '{"Release":"0.0.1","Core":1}'\n  exit 0"""
 
 
 def older_image(engine, egzo, answer):
@@ -59,22 +56,22 @@ def project_file(engine):
     return spec(agents={"web": custom(engine.agent_image())})
 
 
-def test_the_control_sidecar_says_its_release_and_its_features(live_project, engine):
+def test_the_control_sidecar_says_its_release_and_its_core(live_project, engine):
     live_project.up(project_file(engine))
     reply = engine.exec(f"{live_project.name}-control-1", "/egzo", "control", "request", "GET", "/v1/about")
     assert reply.returncode == 0, reply.stderr
     about = json.loads(reply.stdout)
     assert about["Release"] == version(live_project)
-    assert CONTROL_FEATURES <= set(about["Features"])
+    assert about["Core"] == 1 and "Features" not in about, "the version of what every client of it stands on, and no feature list"
     assert rows(live_project)["control"]["status"] == "", "a control sidecar of this egzo is nothing to say"
 
 
-def test_ps_and_system_check_say_the_control_sidecar_is_older_and_what_it_lacks(live_project, engine, egzo):
+def test_ps_and_system_check_say_the_control_sidecar_is_of_another_release(live_project, engine, egzo):
     live_project.env["EGZO_IMAGE"] = older_image(engine, egzo, OLDER)
     live_project.up(project_file(engine))
     status = rows(live_project)["control"]["status"]
     assert "egzo 0.0.1" in status and f"this egzo ({version(live_project)})" in status
-    assert "lacks events, exposures, messages, people, tasks" in status and "egzo project up" in status
+    assert "egzo project up" in status
     assert "egzo 0.0.1" in live_project.ok("ps").stdout, "the table says it too"
 
     check = live_project.ok("system check").stdout

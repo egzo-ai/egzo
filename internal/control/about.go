@@ -12,5 +12,5 @@ import (
 )
 
 func (s *server) about(w http.ResponseWriter, _ *http.Request) {
-	_ = json.NewEncoder(w).Encode(about.About{Release: version.Version, Features: about.Features}) // the client went away: nothing to tell it
+	_ = json.NewEncoder(w).Encode(about.About{Release: version.Version, Core: about.Core}) // the client went away: nothing to tell it
 }

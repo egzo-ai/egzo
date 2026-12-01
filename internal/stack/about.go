@@ -8,12 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	controlabout "github.com/egzo-ai/egzo/internal/control/about"
 	"github.com/egzo-ai/egzo/internal/engine"
-	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 	"github.com/egzo-ai/egzo/internal/version"
 )
@@ -24,7 +22,7 @@ const ControlReport = "the control sidecar"
 // ErrNoAbout is a control sidecar that does not say what it is: of a release from before it said so.
 var ErrNoAbout = errors.New("the control sidecar does not say what it supports")
 
-// ControlAbout asks a project's control sidecar for its release and its features (GET /v1/about). ErrNoAbout when it does not know the
+// ControlAbout asks a project's control sidecar for its release and the version of its core (GET /v1/about). ErrNoAbout when it does not know the
 // question; any other error when it could not be asked (it is not running).
 func ControlAbout(ctx context.Context, c *engine.Client, project string) (controlabout.About, error) {
 	reply, err := ControlRequest(ctx, c, project, "GET", "/v1/about", nil)
@@ -39,7 +37,6 @@ func ControlAbout(ctx context.Context, c *engine.Client, project string) (contro
 		return controlabout.About{}, fmt.Errorf("the control sidecar's answer to /v1/about: %w", err)
 	}
 	about.Release = termsafe.Truncate(termsafe.Line(about.Release), 64)
-	about.Features = hublink.CleanFeatures(about.Features)
 	return about, nil
 }
 
@@ -73,8 +70,9 @@ func ImageHint(release string) string {
 	return fmt.Sprintf("image of egzo %s; this egzo is %s", release, version.Version)
 }
 
-// ControlLag says how a control sidecar stands against this egzo, from what ControlAbout answered: "" when it is this egzo's release
-// with every feature, or could not be asked. It names what it lacks and the fix.
+// ControlLag says how a control sidecar stands against this egzo, from what ControlAbout answered: "" when it is this egzo's release, or
+// could not be asked. Another core is what matters: this egzo cannot count on what the sidecar answers. Another release of the same core is
+// said too, with the fix.
 func ControlLag(about controlabout.About, err error) string {
 	this := version.Version
 	switch {
@@ -83,13 +81,7 @@ func ControlLag(about controlabout.About, err error) string {
 	case err != nil:
 		return ""
 	}
-	var lacks []string
-	for _, feature := range controlabout.Features {
-		if !slices.Contains(about.Features, feature) {
-			lacks = append(lacks, feature)
-		}
-	}
-	if about.Release == this && len(lacks) == 0 {
+	if about.Release == this && about.Core == controlabout.Core {
 		return ""
 	}
 	release := "egzo " + about.Release
@@ -97,15 +89,20 @@ func ControlLag(about controlabout.About, err error) string {
 		release = "an egzo that does not say its release"
 	}
 	order, comparable := version.Compare(about.Release, this)
-	lacking := ""
-	if len(lacks) > 0 {
-		lacking = "; lacks " + strings.Join(lacks, ", ")
+	core := ""
+	switch {
+	case about.Core < controlabout.Core:
+		core = fmt.Sprintf("; its core is version %d, this egzo's %d", about.Core, controlabout.Core)
+		order, comparable = -1, true // an older core is older, whatever the release is called
+	case about.Core > controlabout.Core:
+		core = fmt.Sprintf("; its core is version %d, this egzo's %d", about.Core, controlabout.Core)
+		order, comparable = 1, true
 	}
 	switch {
 	case comparable && order > 0:
-		return fmt.Sprintf("%s, newer than this egzo (%s)%s: upgrade egzo on this machine", release, this, lacking)
-	case comparable || len(lacks) > 0: // what lacks a feature of this egzo's is older, whatever it is called
-		return fmt.Sprintf("%s, older than this egzo (%s)%s: run `egzo project up`", release, this, lacking)
+		return fmt.Sprintf("%s, newer than this egzo (%s)%s: upgrade egzo on this machine", release, this, core)
+	case comparable:
+		return fmt.Sprintf("%s, older than this egzo (%s)%s: run `egzo project up`", release, this, core)
 	}
 	return fmt.Sprintf("%s, not this egzo (%s): `egzo project up` brings it to this one", release, this)
 }
