@@ -30,7 +30,7 @@ egress:
       chatgpt: { credential: { method: oauth } }
   own:
     services:
-      own: { hosts: [api.own.test], placeholder: OWN_KEY, credential: env/OWN_KEY }
+      own: { hosts: [api.own.test], placeholder: OWN_KEY, headers: [X-Api-Key], credential: env/OWN_KEY }
       docs: { hosts: [docs.own.test] }
 agents:
   coder: { harness: codex, egress: keys }

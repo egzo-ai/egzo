@@ -31,7 +31,7 @@ def linked(shared_project, engine, fake_hub):
         egress={
             "keys": {"allow": ["example.com"], "services": {"openai": "env/OPENAI_API_KEY", "github": "env/GITHUB_TOKEN"}},
             "signin": {"services": {"chatgpt": {"credential": {"method": "oauth"}}, "claude": {"credential": {"method": "oauth"}}}},
-            "own": {"services": {"own": {"hosts": ["api.own.test"], "placeholder": "OWN_KEY", "credential": "env/OWN_KEY"},
+            "own": {"services": {"own": {"hosts": ["api.own.test"], "placeholder": "OWN_KEY", "headers": ["X-Api-Key"], "credential": "env/OWN_KEY"},
                                  "docs": {"hosts": ["docs.own.test"]}}},
         },
         agents={
