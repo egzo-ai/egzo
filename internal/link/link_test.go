@@ -351,14 +351,12 @@ func TestAStreamLeftWithoutAnApprovalIsClosed(t *testing.T) {
 
 func TestALinkRefusesAHubOfAProtocolItDoesNotSpeakByTheHubsRule(t *testing.T) {
 	l := New(Options{Project: "web", Hub: "https://hub"})
-	for _, protocol := range []int{hublink.Version, hublink.Version + 1} {
-		if got := l.refusal(hublink.Greeting{Protocol: protocol}); got != "" {
-			t.Errorf("a hub of protocol %d, one version apart at most: %q", protocol, got)
-		}
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version}); got != "" {
+		t.Errorf("a hub of this protocol: %q", got)
 	}
-	want := fmt.Sprintf("the hub speaks protocol %d and this link speaks %d: upgrade the project (a newer egzo, then `egzo project up`)", hublink.Version+2, hublink.Version)
-	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 2}); got != want {
-		t.Errorf("a hub two versions newer: %q", got)
+	want := fmt.Sprintf("the hub speaks protocol %d and this link speaks %d: upgrade the project (a newer egzo, then `egzo project up`)", hublink.Version+1, hublink.Version)
+	if got := l.refusal(hublink.Greeting{Protocol: hublink.Version + 1}); got != want {
+		t.Errorf("a hub of the next protocol: %q", got)
 	}
 	if got := l.refusal(hublink.Greeting{Protocol: 0}); !strings.Contains(got, "upgrade the hub") {
 		t.Errorf("a hub of no version: %q", got)
@@ -401,15 +399,35 @@ func TestUnlinkOfAnIncompatibleLinkSaysWhyAtOnce(t *testing.T) {
 }
 
 func TestTheLinkUsesWhatTheHubHasAndSaysWhatItLacks(t *testing.T) {
-	approved := hublink.Verdict{State: hublink.StateApproved, Features: []string{hublink.FeatureAgents, hublink.FeatureStatus, "newer"}}
-	if got := inUse(approved); !slices.Equal(got, []string{hublink.FeatureAgents, hublink.FeatureStatus}) {
+	l := New(Options{Project: "web", Hub: "https://hub", FeaturesOff: []string{hublink.FeatureFiles}})
+	offers := l.offers()
+	if slices.Contains(offers, hublink.FeatureFiles) || !slices.Contains(offers, hublink.FeatureCore) {
+		t.Errorf("offers %q", offers)
+	}
+	approved := hublink.Verdict{State: hublink.StateApproved, Features: []string{hublink.FeatureCore, hublink.FeatureMessages, "newer"}}
+	if got := inUse(approved, offers); !slices.Equal(got, []string{hublink.FeatureCore, hublink.FeatureMessages}) {
 		t.Errorf("in use %q", got)
 	}
-	lacks := hubLacks(approved)
-	if slices.Contains(lacks, "newer") || !slices.Contains(lacks, hublink.FeatureEvents) || slices.Contains(lacks, hublink.FeatureStatus) {
-		t.Errorf("the hub lacks %q", lacks)
+	lacks := hubLacks(approved, offers)
+	if slices.Contains(lacks, "newer") || !slices.Contains(lacks, hublink.FeatureTerminal) || slices.Contains(lacks, hublink.FeatureFiles) {
+		t.Errorf("the hub lacks %q: not files, which the project turned off", lacks)
 	}
-	if hubLacks(hublink.Verdict{State: hublink.StateRevoked}) != nil {
+	if hubLacks(hublink.Verdict{State: hublink.StateRevoked}, offers) != nil {
 		t.Error("a verdict that does not approve says nothing of features")
+	}
+}
+
+func TestAFeatureTheProjectTurnedOffIsRefusedWhateverTheHubAsks(t *testing.T) {
+	hub, session := sessions(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var approval atomic.Pointer[context.Context]
+	approval.Store(&ctx)
+	go New(Options{Project: "web", Hub: "https://hub", FeaturesOff: []string{hublink.FeatureFiles}}).serve(ctx, session, &approval)
+	stream, lines := ask(t, hub, hublink.VerbWorkspaces)
+	stream.SetDeadline(time.Now().Add(5 * time.Second))
+	var reply hublink.Reply
+	if err := lines.Read(&reply); err != nil || !reply.Done || !strings.Contains(reply.Error, "files is turned off by this project") {
+		t.Fatalf("workspaces said %+v, %v", reply, err)
 	}
 }

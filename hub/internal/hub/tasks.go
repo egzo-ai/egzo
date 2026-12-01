@@ -159,7 +159,7 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	if c == nil || !c.served.Load() {
 		return Task{}, h.offline(ctx, project)
 	}
-	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{Task: s.Task, Unattended: s.Unattended})...); err != nil {
+	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{AHP: s.RichUI})...); err != nil {
 		return Task{}, err // said at once, not as a task that failed
 	}
 	if p, ok := h.knownProject(project); ok {

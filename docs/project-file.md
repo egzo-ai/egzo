@@ -53,6 +53,15 @@ hub:
 An address is a scheme and a host, with an optional port. Plain `http://` works and `project check` warns: anyone on the way can then pose as the
 hub.
 
+A project can turn off what its link offers the hub, any feature but `core` ([features](reference/hub-link.md#a-project-turns-a-feature-off)):
+`messages`, `files`, `terminal`, `previews`, `ahp-preview`. The link refuses their verbs whatever the hub asks, and the hub says the project
+turned them off.
+
+```yaml
+features:
+  off: [files, previews]
+```
+
 ## Local ports
 
 `local_ports:` turns on ports that an agent opens on the machine that runs the project. Without it they are off: nothing is published.

@@ -163,7 +163,7 @@ release each project's link said it runs at its latest connection. One older tha
 the project's machine and run `egzo project up` there. A development build (`dev`) is never marked. The project, in turn, shows which release
 its hub runs: `egzo ps` and `egzo project check` say `linked to https://hub.example.org (egzo 0.5.0) as …`.
 
-**A project of an incompatible egzo.** A hub and a link that do not speak a protocol version both support refuse each other at the
+**A project of an incompatible egzo.** A hub and a link with no version of `core` in common, or of another protocol version, refuse each other at the
 handshake ([Versions and features](reference/hub-link.md#versions-and-features)). The project is then marked **incompatible**, with a banner on its page that says which
 side refused, why and which side to upgrade, until one of its connections is held again. The project's link says the same in `egzo ps` and
 `egzo project check` (which fails), and dials again once a minute, so that an upgraded hub is found by itself; after upgrading the project,
@@ -172,8 +172,9 @@ side refused, why and which side to upgrade, until one of its connections is hel
 **A feature that is off.** A hub and a link of different releases that do speak one protocol use the features both have, and only those
 ([Features](reference/hub-link.md#features)). A feature one side lacks is off, and nothing else is: the project's page shows a **Features
 off** banner that names each one and which side to upgrade, Settings, Links shows **N off**, and what needs it says so instead of asking the
-link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp`, no task without `tasks`, no files without
-`files`, no terminal without `terminal`). The project's link says what the hub lacks in `egzo ps`: `…; off: files (the hub does
+link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp-preview`, no files without `files`, no terminal
+without `terminal`, no preview link without `previews`). A project can turn features off itself (`features: {off: [files]}` in its
+file): those show as **turned off by this project**, which is its choice, and the banner leaves them out. The project's link says what the hub lacks in `egzo ps`: `…; off: files (the hub does
 not have it: upgrade the hub)`.
 
 ## Reaching it

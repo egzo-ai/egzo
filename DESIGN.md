@@ -1157,9 +1157,10 @@ What it shows is in [docs/hub.md](docs/hub.md). The decisions behind it:
 
 The protocol of `internal/hublink` ([reference](docs/reference/hub-link.md)): a link's verbs and feeds. Compatibility is by **features**, not
 release numbers: each side announces the named features it supports (the link in its Hello, the hub in the verdict that approves it), a feature
-is used only when both have it, and one that a side lacks is off with a reason, not the connection. A protocol version, with a window of N and
-N-1, covers only what every feature stands on (transport, framing, the handshake). The control sidecar says its release and features the same
-way (`GET /v1/about`), so the CLI and the link can tell an older one, and images carry the release that built them (`ai.egzo.release`). The link runs the shared
+is used only when both have it, and one that a side lacks is off with a reason, not the connection. `core` is required: no core in common, no
+connection. A breaking change bumps one feature (`messages_v2`), an extension someone may want off is a feature of its own (`files-write`), and a
+project can turn off any feature but core (`features.off`). The protocol version covers only the frame of the handshake. The control sidecar says
+its release and the version of its core (`GET /v1/about`), so the CLI and the link can tell an older one, and images carry the release that built them (`ai.egzo.release`). The link runs the shared
 Go packages (list, inspect, read-spec, start/stop, attach, send, spawn, rm, workspace put/get), which take an engine client and a `PrepEnv` and
 read no file of the host. Actors: spawn writes the `actor` label (the hub passes `user:<id>`), and messages and answers carry one. Start, stop, rm
 and attach leave no trace in core: the hub writes its own audit log for them, with the signed-in user.

@@ -203,8 +203,8 @@ container, on its loopback. The link carries it to the hub; AHP carries chat onl
   answered by the link with an `egzo:` error and never reaches the agent. With `ReadOnly`, nothing is dispatched. What the server says
   about another session does not reach the hub, nor does an answer whose id matches no request the hub has pending (never asked, or
   answered already), which the link drops and logs.
-- **The feature** is `ahp` ([Features](#features)): a hub offers AHP mode, and asks `ahp`, only of a link that has it, and `Published.AHP`
-  then says which templates have it.
+- **The feature** is `ahp-preview` ([Features](#features)), experimental: a hub offers AHP mode, and asks `ahp`, only of a link that has
+  it, and `Published.AHP` then says which templates have it.
 
 ## Versions and features
 
@@ -216,77 +216,96 @@ decided by a release number.
 
 **A feature is a named piece of the protocol.** Each side announces the features it supports, and a feature is used only when both sides
 have it. A feature one side lacks turns off that feature, with a reason that names the side to upgrade, and nothing else: the connection,
-the project and every other feature go on.
+the project and every other feature go on. **`core` is the one every connection needs**: a hub and a link with no version of `core` in
+common refuse each other at the handshake, and say which side to upgrade.
 
-- **Who says what.** The link says its features in its `Hello` (`Hello.Features`). The hub says its own in the verdict that approves the
-  project (`Verdict.Features`), like its release, and in no other: a stranger, or a link the hub turned away, does not learn them.
-- **What is in use** is the features both have (`hublink.Common`): `Peer.Features()` on the hub, which the hub decides by (with
-  `Peer.FeaturesOff()`, and nothing it works out again from the Hello), and on the link what it heard in the verdict.
+**The features of 1.0** (`hublink.Features`; a plain name is version 1):
+
+| Feature       | What it is                                                                                                       |
+|---------------|------------------------------------------------------------------------------------------------------------------|
+| `core`        | the `project`, `status`, `audit` and `events` feeds; `project`, `published`, `spec`, `logs`, `spawn` (with its task, `Unattended` and the starter's name), `start`, `stop`, `remove`, `events`. Required |
+| `messages`    | `send`, `resolve`, `undelivered`, and `people`                                                                   |
+| `files`       | `workspaces` and `files`                                                                                         |
+| `terminal`    | `attach`                                                                                                         |
+| `previews`    | `forward`, and the preview address in the verdict                                                                |
+| `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
+
+- **Who says what.** The link says its features in its `Hello` (`Hello.Features`), less what the project turned off, which it names in
+  `Hello.Off`. The hub says its own in the verdict that approves the project (`Verdict.Features`), like its release, and in no other: a
+  stranger, or a link the hub turned away, does not learn them.
+- **What is in use** is the features both have (`hublink.Common`), and of a feature with versions the newest both have
+  (`hublink.FeatureVersion`). The hub decides by `Peer.Features()` and `Peer.FeaturesOff()`, and by nothing it works out again from the
+  Hello; the link by what it heard in the verdict.
 - **The hub** asks a verb only of a feature in use: a `Peer` method of a feature that is not fails at once with `hublink.Unsupported`, and
-  opens no stream. The hub keeps what is off for each connected project (`hublink.Off`): the project's page shows a banner, the API gives
-  it as `featuresOff` (`[{"feature", "side", "reason"}]`) and the features in use as `features` on the project and on Settings, Links.
-  The web app disables what needs a feature that is off and says why in its tooltip (the Rich UI without `ahp`, a task without `tasks`,
-  the files without `files`, the terminal without `terminal`); the API answers 409 `feature_off` for it all the same. A link without
-  `status` is `unavailable` at once, with that reason.
-- **The link** pushes only the feeds in use, and keeps what the hub lacks in its status: `egzo ps` and `egzo project check` say `linked to
-  https://hub (egzo 1.1.0) as …; off: files (the hub does not have it: upgrade the hub)`, or `off: events, files (the hub does not have
-  them: upgrade the hub)`. What the link lacks (a newer hub's feature) is shown on the hub only. A link answers whatever it knows; a hub that asks for a
-  verb of a feature not in use is a hub that breaks the rule, and gets `no verb`.
-- **Names** are lower case, `[a-z][a-z0-9-]*`, with an optional `.N` for a new version of one feature (`files.2`). A peer's list is
+  opens no stream. The hub keeps what is off for each connected project (`hublink.Off`) and shows it: a **Features off** banner on the
+  project's page, **N off** on Settings, Links, `featuresOff` (`[{"feature", "side", "reason"}]`) and `features` (what is in use) in the
+  API, 409 `feature_off` for what needs one. The web app disables what needs a feature that is off, with the reason in its tooltip (no Rich
+  UI without `ahp-preview`, no files without `files`, no terminal without `terminal`, no preview link without `previews`). A link without
+  `messages` is not told who started its agents.
+- **The link** pushes only the feeds in use (all of them are `core`), and keeps what the hub lacks in its status: `egzo ps` and
+  `egzo project check` say `linked to https://hub (egzo 1.1.0) as …; off: files (the hub does not have it: upgrade the hub)`, or
+  `off: files, previews (the hub does not have them: upgrade the hub)`. What the link lacks (a newer hub's feature) is shown on the hub
+  only. A link answers whatever it knows; a hub that asks for a verb of a feature not in use breaks the rule, and gets `no verb`, or the
+  project's refusal (below).
+- **Names** are lower case, `[a-z][a-z0-9-]*`, with an optional `_vN` for the Nth version of one feature (`messages_v2`). A peer's list is
   untrusted: at most 64 names of at most 32 bytes are taken, and a name that is not one is dropped.
 
-**The rule for a change** (`hublink.Version` and `hublink.Features`):
+### A project turns a feature off
 
-- **Adding is a new feature.** A new verb, feed, state, or a field that an older peer would ignore and so do the wrong thing (a spawn's
-  `Task`: an older link would spawn without it) gets a new name. A field an older peer can ignore and lose nothing that matters (a hint,
-  something only shown) rides along with the feature it belongs to.
-- **Changing a feature is a new name** (`files.2`). Each side announces both for as long as it keeps both, and uses the newest both have;
-  the old one goes at a later release, which is a removal. A newer version that one side lacks is **not off** while both still have an
-  older one (a hub with `files` and `files.2`, a link with `files`): `files` is used, and nothing shows. Once no version is common, each
-  name is off.
+A project can turn off any feature but `core`, in its file:
+
+```yaml
+features:
+  off: [files, previews]
+```
+
+`egzo project check` refuses `core` and a name that is no feature. The link does not offer what is turned off (it names it in
+`Hello.Off`), and **refuses its verbs whatever the hub asks**: `files is turned off by this project (features.off in its egzo.yaml)`. The
+hub shows that reason, with the side `project`, on the controls it disables, and on Settings, Links as **files turned off**; it is the
+project's choice, so the **Features off** banner, which is about what an upgrade would bring, leaves it out, and so does the link's status.
+`egzo project up` passes the list to the link (it is part of the link's configuration, so a change recreates it).
+
+### The rule for a change
+
+- **A breaking change bumps that feature only**, with a `_vN` suffix: `messages_v2`, `core_v2`. Each side announces the versions it keeps
+  (a hub with `core` and `core_v2` takes links of either), and uses the newest both have. A version one side lacks is not off while both
+  have another version of the feature (`core_v2` is covered by the `core` both have); once no version is common, the feature is off, or for
+  `core`, the connection is refused. An old version goes at a later release, which is a removal.
+- **An extension someone may want off is a feature of its own**: `files-write`, `previews-share`. It can be off on one side, or turned off
+  by a project, and the base feature goes on.
+- **A field that is harmless when ignored needs no feature**: a hint, something only shown, rides along with the feature it belongs to.
 - **Removing a feature** is no longer announcing it: a peer that still has it sees it off, with the reason.
-- **The version is for what every feature stands on**: the transport (a WebSocket carrying yamux), lines of JSON, the terminal's frames,
-  the envelope of a request and its replies (`Request`, `Reply`), and the handshake (`Hello`, `Greeting`, `Proof`, `Verdict`). A change
-  there bumps `hublink.Version`. **The window is N and N-1**, the floor under the features: every hub and every link speaks its own version
-  and the one before, and the code that a bump changed keeps its N-1 behaviour until the next bump. A hub and a link whose versions are at
-  most one apart connect, at the older of the two (`hublink.Agreed`, `Peer.Protocol`): the newer side speaks down. Two apart have no
-  version in common, and each side refuses the other. `TestOneVersionApartConnectsAndTwoApartIsRefused` (`internal/hublink`) checks it on a
-  real handshake, and the specs with a real link against a hub one and two versions newer (`specs/project/test_project_link.py`). There
-  was no version 0: a Hello without a version is refused.
+- **The protocol version is only the frame of the handshake** (`Hello`, `Greeting`, `Proof`, `Verdict`): what two releases need to find
+  out what each supports. A hub and a link of another version do not talk (`hublink.Supported`), and say which side to upgrade. Which
+  releases talk is which have a `core` in common.
 
-**The features of 1.0** (`hublink.Features`):
-
-| Feature    | What it is                                                                                              |
-|------------|---------------------------------------------------------------------------------------------------------|
-| `agents`   | the `project` feed; `project`, `published`, `spec`, `logs`, `spawn`, `start`, `stop`, `remove`         |
-| `terminal` | `attach`                                                                                                |
-| `status`   | the `status` feed: what the agents are doing                                                            |
-| `network`  | the `audit` feed: the proxy's audit trail                                                               |
-| `events`   | the `events` verb and feed                                                                              |
-| `previews` | `forward`, and the preview address in the verdict                                                       |
-| `files`    | `workspaces` and `files`                                                                                |
-| `messages` | `send`, `resolve`, `undelivered`                                                                        |
-| `people`   | `people`                                                                                                |
-| `tasks`    | a spawn's `Task`, `StarterName` and `Unattended`                                                        |
-| `ahp`      | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode))                                     |
+| A change | What it takes |
+|---|---|
+| `resolve` answers differently (a resolution can be changed) | `messages_v2`; a hub keeps `messages` for older links |
+| writing files from the hub | `files-write`, a feature of its own a project may turn off |
+| paged listings of workspaces and files | `files_v2` |
+| a terminal with another frame format | `terminal_v2` |
+| events with another schema | `core_v2`; a hub keeps `core` until no link it takes is that old |
+| schedules, a new subsystem | `schedules`, a new feature |
+| approving a denied host from the hub | `network-approve`, a new feature |
+| AHP itself moves to a new upstream version | nothing: AHP agrees on its version in its own `initialize`, inside `ahp-preview` |
 
 ### The control sidecar and the CLI
 
 The CLI talks to a project's control sidecar, which `egzo project up` made, perhaps with an older egzo. The link and the control sidecar
 come from one image, made by one `up`.
 
-- **The control sidecar says what it is**: `GET /v1/about` on its operator API answers `{"Release", "Features"}`, its egzo release and its
-  features (`internal/control/about`): `agents`, `status`, `events`, `messages`, `people`, `tasks`, `exposures`, `specs`. A sidecar that answers
-  `404` is of a release from before it said so.
-- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: ``egzo 0.9.0, older than this egzo (1.0.0); lacks
-  tasks: run `egzo project up` ``. **`egzo system check`** looks at the control sidecar of every project on the engine and warns for each
-  one that is older or lacks a feature, with the project's directory and the fix, and for one it could not ask (not answering in 10
-  seconds).
-- **The link** asks the control sidecar the same, once per sidecar, and says it with the project: the control service's `Release` and
-  `Features` (`Told` false when it does not say). The hub uses it to tell an **outdated control sidecar** from a broken log: a project
-  whose control sidecar writes no status is `unavailable` after 90 seconds, with why: the sidecar does not have `status` (or does not say
-  what it has) and is older, so `egzo project up`; or it has `status` and its log cannot be read, so the engine's log driver
-  (`egzo system check` on the project's machine).
+- **The control sidecar says what it is**: `GET /v1/about` on its operator API answers `{"Release", "Core"}`, its egzo release and the
+  version of its core (`internal/control/about`): what every client of it stands on, its operator API and its status log, which a breaking
+  change bumps. It has no feature list. A sidecar that answers `404` is of a release from before it said so.
+- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: ``egzo 0.9.0, older than this egzo (1.0.0): run
+  `egzo project up` ``, with its core when that differs (``; its core is version 1, this egzo's 2``). **`egzo system check`** looks at the
+  control sidecar of every project on the engine and warns for each one that is not this egzo's, with the project's directory and the fix,
+  and for one it could not ask (not answering in 10 seconds).
+- **The link** asks the control sidecar the same, once per sidecar, and says it with the project: the control service's `Asked`, `Told`,
+  `Release` and `Core`. The hub uses it to tell an **outdated control sidecar** from a broken log: a project whose control sidecar writes
+  no status is `unavailable` after 90 seconds, with why: a sidecar that does not say what it is is older, so `egzo project up`; one that
+  says writes status, and its log cannot be read, so the engine's log driver (`egzo system check` on the project's machine).
 - A status line carries its format, `v`. A line of another format is an error that says to update the hub.
 
 ### Images
@@ -309,16 +328,17 @@ Each side's release is for people, and nothing is decided by it:
 
 ### Refusing
 
-- **Both sides refuse a peer by one rule**, `hublink.Supported`: the window above. A hub refuses a link it does not support and says which side
-  to upgrade: "this hub speaks protocol 3 and the link speaks 1: upgrade the project (a newer egzo, then `egzo project up`)". A link refuses a hub
-  it does not support even if the hub would take it: "the hub speaks protocol 3 and this link speaks 1: upgrade the project …", and says so in
-  its proof (`Proof.Refused`).
+- **A hub refuses a link with no `core` in common**, and says which side to upgrade: "the hub has core_v2 and the link core, and they have no
+  core in common: upgrade the project (a newer egzo, then `egzo project up`)"; the side whose newest core is the older is the one to upgrade.
+- **Both sides refuse a peer of another protocol version** (`hublink.Supported`): "this hub speaks protocol 2 and the link speaks 1: upgrade the
+  project …". A link refuses a hub of another version even if the hub would take it: "the hub speaks protocol 2 and this link speaks 1: upgrade
+  the project …", and says so in its proof (`Proof.Refused`). A link that hears an approving verdict with no `core` in common refuses too.
 - **The handshake keeps its shape** from one protocol version to the next (Hello, Greeting, Proof): it is how two versions find out that they differ.
   A hub that refuses a link still sends its challenge, and a link that refuses, or is refused, proves its key without a code. The hub then knows
   which project it is: it lists it as **incompatible**, with the reason and the release it said it runs, until one of its connections is held. A
   stranger's refusal leaves nothing, and a link of an older egzo that hangs up at the refusal is only refused.
 - A refused link is `incompatible` in `egzo ps` and `egzo project check` (which fails), with the reason and no release of the hub's:
-  `incompatible with https://hub: this hub speaks protocol 3 and the link speaks 1: upgrade the project …`. It dials again once a minute, so that an
+  `incompatible with https://hub: the hub has core_v2 and the link core, and they have no core in common: upgrade the project …`. It dials again once a minute, so that an
   upgraded hub is found by itself; `egzo project up` makes it dial at once. Nothing it asks runs, and it pushes nothing.
 - A project that writes no status is `unavailable` after 90 seconds, and its running agents show as running, never "starting". That covers the symptom that started
   this: the hub once showed an agent as **Starting** for ever, because an older control sidecar answered `404` and the error was swallowed.

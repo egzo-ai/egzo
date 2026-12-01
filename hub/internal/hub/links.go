@@ -347,7 +347,7 @@ type heldProject struct {
 // pushed keeps a project as its link says it is now.
 func (h *Hub) pushed(c *connection, update links.ProjectUpdate) {
 	project := withTemplates(cleanProject(update.Project), update.Published)
-	if !c.uses(hublink.FeatureAHP) {
+	if !c.uses(hublink.FeatureAHPPreview) {
 		project.AHP = nil // no Rich UI is offered of a link that does not have it
 	}
 	h.mu.Lock()

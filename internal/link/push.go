@@ -45,8 +45,8 @@ func (l *Link) pushFeeds(ctx context.Context, session *yamux.Session, features [
 }
 
 // feedFeature is the feature each feed is part of.
-var feedFeature = map[string]string{hublink.FeedProject: hublink.FeatureAgents, hublink.FeedStatus: hublink.FeatureStatus,
-	hublink.FeedAudit: hublink.FeatureNetwork, hublink.FeedEvents: hublink.FeatureEvents}
+var feedFeature = map[string]string{hublink.FeedProject: hublink.FeatureCore, hublink.FeedStatus: hublink.FeatureCore,
+	hublink.FeedAudit: hublink.FeatureCore, hublink.FeedEvents: hublink.FeatureCore}
 
 type pusher func(context.Context, *hublink.Lines, hublink.FeedStart) error
 

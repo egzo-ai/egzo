@@ -3,7 +3,8 @@
   import { toast } from "../lib/app.svelte";
   import type { Preview } from "../lib/types";
 
-  let { agent, previews = [], heading = true }: { agent: string; previews?: Preview[]; heading?: boolean } = $props();
+  // off is why the hub serves no preview (the previews feature is off): a port open for the hub is shown, with the reason, and no link
+  let { agent, previews = [], heading = true, off = "" }: { agent: string; previews?: Preview[]; heading?: boolean; off?: string } = $props();
 
   async function copy(text: string) {
     toast((await copyText(text)) ? "Copied" : "Copy it by hand: the browser refused", "ok");
@@ -23,6 +24,8 @@
               <code>{p.address}</code>
               <button class="btn" data-size="sm" aria-label="Copy the address" onclick={() => copy(p.address)}>Copy</button>
               <span class="muted">on the project's machine</span>
+            {:else if off}
+              <span class="muted" data-testid="previews-off" title={off}>{off}</span>
             {:else if p.address}
               <a class="btn" data-size="sm" data-external target="_blank" rel="noopener noreferrer" href={p.address}>Open</a>
               <button class="btn" data-size="sm" onclick={() => copy(p.address)}>Copy link</button>
