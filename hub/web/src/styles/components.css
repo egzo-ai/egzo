@@ -206,6 +206,11 @@ fieldset.group legend { padding: 0 var(--space-1); font-size: var(--text-xs); co
 img.avatar { object-fit: cover; padding: 0; }
 .check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-2); }
 .check:has(input:disabled) { color: var(--text-3); }
+/* a checkbox with a title and a line under it that says what it does */
+.check-row { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); color: var(--text); cursor: pointer; }
+.check-row input { margin-top: 2px; flex: none; }
+.check-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.check-row:has(input:disabled) { color: var(--text-3); cursor: default; }
 .avatar[data-me] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .presence[data-live] .avatar { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--status-running); }
 

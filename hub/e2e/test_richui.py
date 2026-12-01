@@ -47,7 +47,7 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     expect(box).to_be_disabled()
     expect(box).not_to_be_checked()
     expect(dialog.get_by_text(unsupported)).to_be_visible()
-    expect(dialog.get_by_text("Enable Rich UI: control the agent without opening its terminal.")).to_be_visible()
+    expect(dialog.get_by_text("Control the agent without opening its terminal.")).to_be_visible()
     dialog.get_by_label("Template").select_option("coder")
     expect(box).to_be_enabled()
     box.check()
