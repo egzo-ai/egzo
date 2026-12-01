@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 )
@@ -649,6 +650,26 @@ func TestSpecAndLogsAreReadOnlyText(t *testing.T) {
 	}
 	if _, v := b.get("/p/" + r.id("web") + "/a/coder-1/logs"); !strings.Contains(v["text"].(string), "log of coder-1") {
 		t.Errorf("logs: %v", v)
+	}
+}
+
+func TestTheProjectSaysEachTemplatesHashSoThePageReadsAChangedOneAgain(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	b := r.browser()
+	b.signIn("admin")
+	hashes := func() map[string]any {
+		_, v := b.get("/p/" + r.id("web"))
+		m, _ := v["templateHashes"].(map[string]any)
+		return m
+	}
+	r.fakes["web"].SetPublished(links.Published{Templates: map[string]string{"coder": "hash-1"}})
+	if got := hashes(); got["coder"] != "hash-1" {
+		t.Fatalf("templateHashes = %v", got)
+	}
+	r.fakes["web"].SetPublished(links.Published{Templates: map[string]string{"coder": "hash-2"}})
+	if got := hashes(); got["coder"] != "hash-2" {
+		t.Errorf("templateHashes after the template changed = %v", got)
 	}
 }
 

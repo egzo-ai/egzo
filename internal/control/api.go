@@ -80,6 +80,8 @@ func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	root.Handle("/v1/", http.StripPrefix("/v1", mux))
 	mux.HandleFunc("GET /tokens/{agent}", s.token)
+	mux.HandleFunc("PUT /specs/current", s.putCurrentSpec)
+	mux.HandleFunc("GET /specs/current", s.getCurrentSpec)
 	mux.HandleFunc("PUT /specs/{hash}", s.putSpec)
 	mux.HandleFunc("GET /specs/{hash}", s.getSpec)
 	mux.HandleFunc("GET /specs", s.listSpecs)
@@ -261,8 +263,79 @@ func (s *server) putSpec(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if err := s.setCurrentSpec(hash, path); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	retireSpecs(dir, maxSpecs)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// currentSpecPath holds the hash of the snapshot the latest `up` applied. Which one that is cannot be told from the snapshots: a change
+// that leaves the control sidecar as it is stores a snapshot that holds the same control config hash as the one before, and a project can
+// go back to a configuration it had before, whose snapshot is stored already.
+func (s *server) currentSpecPath() string { return filepath.Join(s.dir, "spec-current") }
+
+// setCurrentSpec records hash as the current snapshot, and makes it the newest, so that it is the last to be retired.
+func (s *server) setCurrentSpec(hash, path string) error {
+	now := time.Now()
+	if err := os.Chtimes(path, now, now); err != nil {
+		return err
+	}
+	return writeAtomic(s.currentSpecPath(), []byte(hash+"\n"))
+}
+
+// putCurrentSpec says which stored snapshot the project now runs: `up` sends it every time, also when the snapshot was stored before.
+func (s *server) putCurrentSpec(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 256))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	hash := strings.TrimSpace(string(body))
+	path, ok := s.specPath(hash)
+	if !ok {
+		http.Error(w, "invalid hash", http.StatusBadRequest)
+		return
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		http.Error(w, "no snapshot "+hash+" is stored", http.StatusNotFound)
+		return
+	}
+	if err := s.setCurrentSpec(hash, path); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// getCurrentSpec answers the hash of the snapshot the latest `up` applied: the one it recorded while that is still stored, else the newest.
+func (s *server) getCurrentSpec(w http.ResponseWriter, r *http.Request) {
+	if data, err := os.ReadFile(s.currentSpecPath()); err == nil {
+		hash := strings.TrimSpace(string(data))
+		if path, ok := s.specPath(hash); ok {
+			if _, err := os.Stat(path); err == nil {
+				_, _ = io.WriteString(w, hash+"\n") // the client went away: nothing to tell it
+				return
+			}
+		}
+	}
+	entries, _ := os.ReadDir(filepath.Join(s.dir, "specs"))
+	newest, newestTime := "", time.Time{}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil || !strings.HasSuffix(entry.Name(), ".yaml") {
+			continue
+		}
+		if newest == "" || info.ModTime().After(newestTime) {
+			newest, newestTime = strings.TrimSuffix(entry.Name(), ".yaml"), info.ModTime()
+		}
+	}
+	if newest == "" {
+		http.NotFound(w, r)
+		return
+	}
+	_, _ = io.WriteString(w, newest+"\n") // the client went away: nothing to tell it
 }
 
 // retireSpecs keeps the newest `keep` snapshots.

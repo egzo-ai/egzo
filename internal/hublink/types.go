@@ -30,6 +30,9 @@ type Project struct {
 	CreatedBy string
 	// AHP is the templates that have an AHP mode, as Published says: the hub fills it in from what the link pushed with the project.
 	AHP map[string]AHPMode `json:",omitempty"`
+	// TemplateHashes is the hash of each template, as Published says: the hub fills it in from what the link pushed with the project, so
+	// that what it shows of a template is read again when the template changes.
+	TemplateHashes map[string]string `json:",omitempty"`
 	// Ignored is what carries the project's label with labels egzo never writes (engine.IdentityOf): not the project's, and not
 	// shown as part of it. Each says what and why.
 	Ignored []string `json:",omitempty"`

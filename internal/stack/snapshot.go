@@ -48,7 +48,8 @@ func newSnapshot(project *config.Resolved, desired Desired) ([]byte, string, err
 	return data, hex.EncodeToString(sum[:]), nil
 }
 
-// pushSnapshot stores the snapshot on the control volume unless it is already there.
+// pushSnapshot stores the snapshot on the control volume unless it is already there, and records it as the current one either way: the
+// project may go back to a configuration whose snapshot is stored already. Storing one records it as current too.
 func pushSnapshot(ctx context.Context, c *engine.Client, project *config.Resolved, desired Desired, fresh bool, out io.Writer) (bool, error) {
 	data, hash, err := newSnapshot(project, desired)
 	if err != nil {
@@ -61,6 +62,13 @@ func pushSnapshot(ctx context.Context, c *engine.Client, project *config.Resolve
 			return false, fmt.Errorf("check spec snapshot: %w", err)
 		}
 		if probe.ExitCode == 0 {
+			current, err := c.Exec(ctx, desired.Control, []string{"/egzo", "control", "request", "PUT", "/v1/specs/current"}, strings.NewReader(hash))
+			if err != nil {
+				return false, fmt.Errorf("record the current spec snapshot: %w", err)
+			}
+			if current.ExitCode != 0 {
+				return false, fmt.Errorf("record the current spec snapshot: %s", strings.TrimSpace(string(current.Stderr)))
+			}
 			return false, nil
 		}
 	}
