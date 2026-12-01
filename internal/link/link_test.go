@@ -431,3 +431,27 @@ func TestAFeatureTheProjectTurnedOffIsRefusedWhateverTheHubAsks(t *testing.T) {
 		t.Fatalf("workspaces said %+v, %v", reply, err)
 	}
 }
+
+func TestAPreviewAddressIsHandedOnOnlyWhenPreviewsAreInUse(t *testing.T) {
+	v := hublink.Verdict{State: hublink.StateApproved, Features: hublink.Features, Preview: "https://%s.example.net/"}
+	if got := previewOf(v, New(Options{}).offers()); got != v.Preview {
+		t.Errorf("in use: %q", got)
+	}
+	if got := previewOf(v, New(Options{FeaturesOff: []string{hublink.FeaturePreviews}}).offers()); got != "" {
+		t.Errorf("a project that turned previews off is handed %q", got)
+	}
+	v.Features = []string{hublink.FeatureCore}
+	if got := previewOf(v, New(Options{}).offers()); got != "" {
+		t.Errorf("a hub without previews, which sends an address anyway: %q", got)
+	}
+}
+
+func TestAProjectWithoutAHPSaysNoTemplateHasIt(t *testing.T) {
+	published := Published{Templates: map[string]string{"oc": "h"}, AHP: map[string]hublink.AHPMode{"oc": {Terminal: true}}}
+	if got := New(Options{}).withoutAHP(published); got.AHP == nil {
+		t.Error("ahp-preview is offered")
+	}
+	if got := New(Options{FeaturesOff: []string{hublink.FeatureAHPPreview}}).withoutAHP(published); got.AHP != nil || got.Templates == nil {
+		t.Errorf("turned off: %+v", got)
+	}
+}

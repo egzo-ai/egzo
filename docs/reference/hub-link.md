@@ -180,8 +180,8 @@ and an OAuth service's `SignIn` as the proxy keeps it (`state` none, live or end
 differently is there once per definition. `Templates` says by template its `Profile`, the `Services` of that profile and `Model`, the
 service its harness uses for the model: the sign-in its client keeps (`stack.SignInServices`, the one spawn gives), or else the services
 that cover a host its harness calls its model on with a credential (`stack.ModelServices`). `SignInError` says why the proxy could not
-tell the sign-ins' states. Names and states only: nothing of a token or a secret's value crosses the link. The change is additive and the
-version stays; an older link answers `no verb "services"`.
+tell the sign-ins' states. Names and states only: nothing of a token or a secret's value crosses the link. It is part of `core`
+([Features](#features)).
 
 ## AHP mode
 
@@ -223,7 +223,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 
 | Feature       | What it is                                                                                                       |
 |---------------|------------------------------------------------------------------------------------------------------------------|
-| `core`        | the `project`, `status`, `audit` and `events` feeds; `project`, `published`, `spec`, `logs`, `spawn` (with its task, `Unattended` and the starter's name), `start`, `stop`, `remove`, `events`. Required |
+| `core`        | the `project`, `status`, `audit` and `events` feeds; `project`, `published`, `spec`, `logs`, `spawn` (with its task, `Unattended` and the starter's name), `start`, `stop`, `remove`, `events`, `services`. Required |
 | `messages`    | `send`, `resolve`, `undelivered`, and `people`                                                                   |
 | `files`       | `workspaces` and `files`                                                                                         |
 | `terminal`    | `attach`                                                                                                         |
@@ -267,7 +267,8 @@ project's choice, so the **Features off** banner, which is about what an upgrade
 
 ### The rule for a change
 
-- **A breaking change bumps that feature only**, with a `_vN` suffix: `messages_v2`, `core_v2`. Each side announces the versions it keeps
+- **A breaking change bumps that feature only**, with a `_vN` suffix: `messages_v2`, `core_v2`. Turning a feature off in `features.off`
+  turns off every version of it. Each side announces the versions it keeps
   (a hub with `core` and `core_v2` takes links of either), and uses the newest both have. A version one side lacks is not off while both
   have another version of the feature (`core_v2` is covered by the `core` both have); once no version is common, the feature is off, or for
   `core`, the connection is refused. An old version goes at a later release, which is a removal.

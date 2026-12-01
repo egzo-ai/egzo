@@ -413,8 +413,8 @@ func (p *Peer) ask(ctx context.Context, request Request, progress func(string), 
 	return err
 }
 
-// Ask sends a verb by its name, without a result, whatever the features in use: for a test that a link refuses what is not one of its
-// verbs, or what it does not offer.
+// Ask sends a verb by its name, without a result, whatever the features in use. It is the hook of tests and of the specs' fake hub
+// (specs/fixtures/fakehub), to see a link refuse what is not one of its verbs or what it does not offer; the hub never calls it.
 func (p *Peer) Ask(ctx context.Context, verb string) error {
 	_, _, end, err := p.exchange(ctx, Request{Verb: verb}, nil, nil)
 	if err == nil {

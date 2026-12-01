@@ -14,6 +14,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // Chat is what the hub does for the chat bridges (docs/hub-bridges.md): a user talks to an agent, and answers what the agent asks them,
@@ -151,6 +152,12 @@ const outboxRetention = 7 * 24 * time.Hour
 // each of them would.
 const cursorEvery = 10 * time.Second
 
+// usesMessages says whether a project's connection uses messages: what is not connected is taken to.
+func (h *Hub) usesMessages(project string) bool {
+	c := h.connected(project)
+	return c == nil || c.uses(hublink.FeatureMessages)
+}
+
 // handleEvent is one event of a project's events feed. What an agent and a user said to each other goes in the outbox for the bridges, and
 // the cursor moves past the event in the same step. A message to a user goes to one bridge: the one of the account they linked last. With
 // none, or to someone who may not hear from the project, it is not kept, and the agent is told. Every message, whoever sent it, is also
@@ -158,7 +165,9 @@ const cursorEvery = 10 * time.Second
 // not go past it.
 func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event) error {
 	var body []byte
-	keep := forUsers(event)
+	// a link without messages, or whose project turned them off, has no way back for an undelivered notice, and what its agents say goes
+	// to no bridge: it is kept as the record all the same
+	keep := forUsers(event) && h.usesMessages(project)
 	var bridge, account, why string
 	if keep {
 		var err error

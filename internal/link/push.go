@@ -157,6 +157,7 @@ func (l *Link) pushProject(ctx context.Context, lines *hublink.Lines, _ hublink.
 			return
 		}
 		published, err := engine.Published(ctx, name)
+		published = l.withoutAHP(published)
 		if err != nil && !errors.Is(err, stack.ErrNotPublished) && ctx.Err() == nil {
 			fmt.Fprintf(os.Stderr, "read the templates: %v\n", err)
 		}
