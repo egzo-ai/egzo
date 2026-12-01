@@ -105,6 +105,9 @@ func Worktree(o WorktreeOptions) (warnings []string, err error) {
 
 	branch := Branch(o.Agent)
 	if _, statErr := os.Stat(filepath.Join(o.Dir, ".git")); statErr == nil {
+		if gitdir, ok := orphaned(o.Dir); ok {
+			return warnings, fmt.Errorf("%s %s: its git directory %s is not there; the base clone was deleted and made again", o.Dir, Orphaned, gitdir)
+		}
 		if !o.Reuse {
 			return warnings, fmt.Errorf("%s is a worktree already: use --reuse to continue with it", o.Dir)
 		}
@@ -124,6 +127,29 @@ func Worktree(o WorktreeOptions) (warnings []string, err error) {
 		_, err = Git(o.Base, "worktree", "add", "--relative-paths", "--quiet", "-b", branch, o.Dir, o.startPoint())
 	}
 	return warnings, err
+}
+
+// Orphaned is what Worktree says of a worktree whose base clone is gone: the base was deleted while the worktree
+// volume stayed, and a new base does not know it. Git cannot repair it; the worktree volume has to go.
+const Orphaned = "is a worktree of a base clone that is gone"
+
+// orphaned says whether dir is a worktree whose git directory, in the base, does not exist, and names it.
+func orphaned(dir string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, ".git"))
+	if err != nil { // a directory: a repository of its own, not a worktree
+		return "", false
+	}
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
+	if !ok {
+		return "", false
+	}
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(dir, gitdir)
+	}
+	if _, err := os.Stat(gitdir); errors.Is(err, os.ErrNotExist) {
+		return gitdir, true
+	}
+	return "", false
 }
 
 // startPoint is the commit a new branch starts from: what was fetched, else what the clone saw.

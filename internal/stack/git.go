@@ -289,6 +289,11 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 			if madeBase {
 				_ = c.API.VolumeRemove(context.WithoutCancel(ctx), worktree.Base, true) // best effort cleanup
 			}
+			if strings.Contains(err.Error(), gitprep.Orphaned) {
+				return fail(fmt.Errorf("agent %q: the worktree volume %s %s (the base clone %s was deleted and made again): "+
+					"delete it with `docker volume rm %s` and spawn again; what it held that was not committed goes with it",
+					worktree.Instance, worktree.Volume, gitprep.Orphaned, worktree.Base, worktree.Volume))
+			}
 			return fail(gitFailure(project, worktree.Instance, worktree.Workspace, worktree.URL, err))
 		}
 		for _, line := range strings.Split(stdout, "\n") {
@@ -314,6 +319,12 @@ func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir
 		Network:  network,
 		Identity: engine.Identity{Project: project.Name, Service: "prep", Kind: "prep", ProjectDir: dir},
 	})
+}
+
+// worktreeVolumesCommand is the engine command that lists the worktree volumes of a git workspace.
+func worktreeVolumesCommand(project, workspace string) string {
+	return fmt.Sprintf("`docker volume ls -q --filter label=%s=%s --filter label=%s=%s --filter label=%s`",
+		engine.LabelProject, project, engine.LabelWorkspace, workspace, engine.LabelInstance)
 }
 
 func gitFailure(project *config.Resolved, agent, workspace, rawURL string, err error) error {
@@ -343,8 +354,10 @@ func CloneBases(ctx context.Context, c *engine.Client, project *config.Resolved,
 		}
 		if info.Cloned {
 			if info.URL != "" && info.URL != ws.Git.URL {
-				fmt.Fprintf(warn, "warning: workspace %q: the base clone %s has the url %s, but egzo.yaml says %s: it is left as it is "+
-					"(`docker volume rm %s` deletes it, and the next `up` clones again)\n", name, BaseVolume(project.Name, name), info.URL, ws.Git.URL, BaseVolume(project.Name, name))
+				fmt.Fprintf(warn, "warning: workspace %q: the base clone %s has the url %s, but egzo.yaml says %s: it is left as it is. "+
+					"To clone again, delete its worktree volumes first, which a new base would not know (%s lists them), "+
+					"then `docker volume rm %s`; the next `up` clones again\n",
+					name, BaseVolume(project.Name, name), info.URL, ws.Git.URL, worktreeVolumesCommand(project.Name, name), BaseVolume(project.Name, name))
 			}
 			continue
 		}

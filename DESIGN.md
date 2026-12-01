@@ -300,7 +300,9 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   `docker volume rm` deletes one later, and the base keeps listing it, harmlessly (`spawn --reuse` adds it again with
   `--force`). The branch `egzo/<name>` stays in the base, so
   what was committed outlives the worktree too. `project down` keeps the base clones, the worktrees and the directory
-  volumes and says so, with the `docker volume rm` that deletes each. `up` after `down`
+  volumes and says so, with the `docker volume rm` that deletes each. A base goes after its worktrees: a worktree
+  whose base was deleted and cloned again points at a git directory that is gone, and `spawn --reuse` refuses it
+  (`gitprep.Orphaned`) with the volume to delete, rather than hand the agent a broken worktree. `up` after `down`
   finds them again.
 - **The project lock** is an engine-side lease, not a file: a container `<project>.lock` created and never started
   (creating a container under a name is atomic), labelled with its holder and its expiry (30 minutes). The command
