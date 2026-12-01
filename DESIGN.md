@@ -172,7 +172,7 @@ egress:                        # named profiles; an agent links to one (omitted 
 workspaces:                    # project-scoped; referenced by name from agents
   repo:
     git: { url: https://github.com/me/repo.git, branch: main }   # https only: a base clone, a worktree per agent
-  scratch: {}                  # a directory, in an engine volume (egzo workspace put/get)
+  scratch: {}                  # a directory, in an engine volume (filled with the engine's own tools)
   docs: {}
 
 agents:                        # templates: nothing runs until `egzo agent spawn <name>`
@@ -217,11 +217,6 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo message send <agent> "message" [--wait]   # a request from the operator; --wait prints the resolution
     egzo message ls [--kind K] [--state S] [--to X] [--from X] [--all]    # `msg` is an alias of `message`
     egzo message reply <id> <text>                 # answer or close one addressed to a person
-    egzo workspace ls [--json]                     # the workspaces, their volumes and states
-    egzo workspace put NAME SRC [DEST]             # copy a file or directory of this machine into a directory workspace
-    egzo workspace get NAME[/INSTANCE] [SRC] DEST  # copy a path of a workspace (or an instance's worktree) out
-    egzo workspace fetch [NAME...]                 # clone or refresh git bases through the proxy
-    egzo workspace rm NAME... | --all              # delete workspace volumes (`project down` keeps them)
     egzo system check                              # engine, rootless, default runtime (gVisor? sysbox?), network, git: no project file needed
     egzo ps                                        # engine state + status from control sidecar
     egzo start|stop|restart <svc>                  # operate on existing containers (no reconcile)
@@ -257,13 +252,14 @@ Commands are grouped by what they act on. There are no aliases for names that mo
 - Declared at top level and **project-scoped**: one workspace is shared by every template that lists it. An agent
   references them in `workspaces:` as a list of `name[:ro]`; a name that is not declared is an error, and so is a
   path (`./docs`, `/srv/data`), with a message that says to declare it. Nothing of the host is ever mounted: a
-  workspace has no `path:` (the key is an error that names `egzo workspace put`), and egzo leaves nothing in the
+  workspace has no `path:` (the key is an error that names the volume `up` makes), and egzo leaves nothing in the
   project directory. Everything that works on agents needs the engine and nothing else, so it works from another
   machine and from the hub.
 - Two kinds, both **engine volumes** (labelled `ai.egzo.kind=workspace`):
   - **Directory** (no `git`): `<project>_ws.<name>`, mounted at `/workspace/<name>` in every agent that lists it. `up`
-    creates it empty and owned by the agent user; egzo never deletes it and never looks inside. Files go in and out
-    with `egzo workspace put|get`.
+    creates it empty and owned by the agent user; egzo never deletes it and never looks inside. Files go in and
+    out with the engine's own tools (`docker cp`, `docker run -v`, `docker volume rm`): egzo has no command to manage
+    workspace volumes, and the hub reads them through the link's `files` verb.
   - **Git** (`git: {url, branch}`): the base clone in `<project>_ws.<name>.base` (`up` makes it, last, with no files
     checked out) and one worktree per instance in `<project>_ws.<name>.wt.<instance>` (made by `spawn` on the branch
     `egzo/<instance>`, labelled with the instance so removing the instance removes it).
@@ -277,7 +273,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   => `/workspace`. `workdir:` overrides (a workspace name or a path).
 - `:ro` on a git workspace is a validation error: git needs write access. For read access use a directory workspace.
 - Git sources are HTTPS only: ssh and local paths are validation errors. A repository on the machine is a directory
-  workspace filled with `egzo workspace put`, with no git semantics.
+  workspace filled with the engine's tools, with no git semantics.
 - The names `control`, `ca`, `ca-private`, `egress` and `<agent>-home` stay reserved for workspaces.
 - Who does the git: a short-lived **prep container** (git >= 2.48, run with the agent uid, the volumes mounted, egress
   via the project proxy only). The CLI creates it through the engine API and removes it afterwards. Reasons: no host
@@ -297,13 +293,14 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   It refuses a worktree volume or a branch that is already there; `--reuse` continues with them.
 - **Relative links.** Git writes the links between a worktree and its base as relative paths, `../.base/.git/...` and
   back, which resolve in every container because the two volumes are mounted side by side under these names. There
-  is no worktree to open on the host: `egzo workspace get NAME/INSTANCE PATH DEST` copies files out.
+  is no worktree to open on the host: the hub's Files page shows it, and `docker cp` copies files out.
 - **Removal.** An instance's worktree outlives it: `agent rm` and `project down` keep its volume, with what the agent
   left uncommitted, and the base keeps it as a worktree, so `spawn --reuse` continues in it and the hub shows its files.
-  `agent rm --worktrees` deletes it with the instance, with no check for unsaved work, and `workspace rm NAME --worktree
-  INSTANCE` later; the base forgets a worktree when its volume is deleted. The branch `egzo/<name>` stays in the base, so
+  `agent rm --worktrees` deletes it with the instance, with no check for unsaved work, and the base forgets it;
+  `docker volume rm` deletes one later, and the base keeps listing it, harmlessly (`spawn --reuse` adds it again with
+  `--force`). The branch `egzo/<name>` stays in the base, so
   what was committed outlives the worktree too. `project down` keeps the base clones, the worktrees and the directory
-  volumes and says so; `egzo workspace rm` deletes them (refused while an instance mounts the volume). `up` after `down`
+  volumes and says so, with the `docker volume rm` that deletes each. `up` after `down`
   finds them again.
 - **The project lock** is an engine-side lease, not a file: a container `<project>.lock` created and never started
   (creating a container under a name is atomic), labelled with its holder and its expiry (30 minutes). The command
@@ -867,7 +864,7 @@ agent env, agent filesystem, or logs; assert direct egress fails.
 Built and covered by specs (Docker is the engine the specs run against now; Podman works through its
 compatible socket but is not exercised by the current suite): `project init|up|down|check|rotate-ca|unlock`
 (`up --dry-run`, `check --resolved`), `agent spawn|ls|rm|start|stop|attach`, `message send|ls|reply`,
-`workspace ls|put|get|fetch|rm`, `ps` (`--json`), `logs`, `exec`, `start|stop|restart`, `events`, `proxy log|rules`,
+`ps` (`--json`), `logs`, `exec`, `start|stop|restart`, `events`, `proxy log|rules`,
 `system check`, `version`, plus the in-container roles `egzo control`, `egzo proxy serve`, `egzo agent run|browser`,
 `egzo state`, `egzo prep`. Claude Code and OpenCode run as harness images (`harness/<name>/Dockerfile`, built on the
 shared `egzo-harness-base` image (`harness/base`: Node, git, the browser, the egzo entrypoint) with `make images`); `custom` runs any image.
@@ -946,8 +943,8 @@ Decisions taken while building (reversible; each is covered by specs):
   directory, which would undo an earlier chown.
 - **On a rootless engine (Podman or Docker) agents run as `0:0`**, whatever the image's `USER` says, as on a rootful engine. The engine
   maps container root to the invoking user and the other uids to their subordinate ids, so the agent (with no capabilities) and
-  everything it writes in a workspace, a worktree or its home are the invoking user's on the host; so is what `workspace put` copies
-  in, and what the prep container clones. egzo sets no user namespace mode. Decided in #119 (measured on Podman 5.7.0 and rootless
+  everything it writes in a workspace, a worktree or its home are the invoking user's on the host; so is what is copied in as
+  `0:0`, and what the prep container clones. egzo sets no user namespace mode. Decided in #119 (measured on Podman 5.7.0 and rootless
   Docker 29.1.3): an image's user would be a subordinate uid, which owns nothing of the user's, writes files they cannot edit, and cannot
   write the volumes (Podman even gives an empty volume to whichever container mounts it first). `keep-id` was not taken: it maps the
   invoking user to its own uid inside, like the rootful case, but it is Podman only, makes container root a subordinate uid, and has to
@@ -985,7 +982,7 @@ Decisions taken while building (reversible; each is covered by specs):
   and a prep container does the git, on the instance's own network so the clone and the fetch go through the proxy
   as that instance (`up`'s base clone, which has no instance, uses a network and a binding of its own under the
   reserved name `prep`). The relative links `git worktree add --relative-paths` writes resolve in every container that
-  has the two volumes. Deleting a worktree volume (`agent rm --worktrees`, `workspace rm --worktree`) has a prep container make the base forget
+  has the two volumes. Deleting a worktree volume with `agent rm --worktrees` has a prep container make the base forget
   the entry it keeps about it (only that one: a `git worktree prune` would take the other instances' worktrees,
   which are not mounted there, for gone). `egzo prep git info` answers what the CLI cannot read in a volume.
 - **Sidecar image** (`Dockerfile`) is the static binary on Alpine with CA roots and git >= 2.48.
@@ -1162,7 +1159,7 @@ is used only when both have it, and one that a side lacks is off with a reason, 
 connection. A breaking change bumps one feature (`messages_v2`), an extension someone may want off is a feature of its own (`files-write`), and a
 project can turn off any feature but core (`features.off`). The protocol version covers only the frame of the handshake. The control sidecar says
 its release and the version of its core (`GET /v1/about`), so the CLI and the link can tell an older one, and images carry the release that built them (`ai.egzo.release`). The link runs the shared
-Go packages (list, inspect, read-spec, start/stop, attach, send, spawn, rm, workspace put/get), which take an engine client and a `PrepEnv` and
+Go packages (list, inspect, read-spec, start/stop, attach, send, spawn, rm, workspaces, files), which take an engine client and a `PrepEnv` and
 read no file of the host. Actors: spawn writes the `actor` label (the hub passes `user:<id>`), and messages and answers carry one. Start, stop, rm
 and attach leave no trace in core: the hub writes its own audit log for them, with the signed-in user.
 

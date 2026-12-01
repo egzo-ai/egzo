@@ -115,11 +115,3 @@ def test_a_base_clone_does_not_open_and_a_removed_agents_worktree_does(linked, f
     status, _, body = files(fake_hub, linked, "/wip.txt", workspace="repo", instance="gone")
     assert (status, body) == (200, "not committed\n")
     assert isinstance(files(fake_hub, linked, "/", workspace="../x"), str)
-
-
-def test_deleting_a_worktree_removes_its_helper_first(linked, fake_hub, engine):
-    assert files(fake_hub, linked, "/", workspace="repo", instance="gone")[0] == 200
-    assert [h for h in helpers(engine, linked) if h.labels.get(f"{LABEL_PREFIX}instance") == "gone"], "a helper serves it"
-    linked.ok("workspace rm repo --worktree gone")
-    assert not engine.volume_exists(linked.worktree_volume("repo", "gone"))
-    assert not [h for h in helpers(engine, linked) if h.labels.get(f"{LABEL_PREFIX}instance") == "gone"]

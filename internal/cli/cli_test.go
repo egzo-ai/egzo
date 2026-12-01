@@ -44,7 +44,7 @@ func TestExitError(t *testing.T) {
 func TestRootCommandTree(t *testing.T) {
 	root := New()
 	want := []string{
-		"project", "agent", "message", "workspace", "system",
+		"project", "agent", "message", "system",
 		"ps", "logs", "exec", "start", "stop", "restart", "events", "proxy", "version", "control", "state", "prep",
 	}
 	removed := []string{"init", "config", "up", "down", "spawn", "rm", "prune", "send", "attach", "secrets", "doctor", "diff", "ca", "messages", "questions", "answer"}
@@ -62,6 +62,10 @@ func TestRootCommandTree(t *testing.T) {
 			t.Errorf("command %q should have moved under a group", name)
 		}
 	}
+	// workspaces are engine volumes, managed with the engine's own tools
+	if have["workspace"] {
+		t.Error("the workspace group is gone")
+	}
 
 	flag := root.PersistentFlags().Lookup("project-name")
 	if flag == nil || flag.Shorthand != "p" {
@@ -73,7 +77,7 @@ func TestRootCommandTree(t *testing.T) {
 }
 
 func TestCommandsRejectUnexpectedArguments(t *testing.T) {
-	for _, name := range [][]string{{"project", "init"}, {"project", "check"}, {"project", "down"}, {"workspace", "ls"}, {"agent", "ls"}} {
+	for _, name := range [][]string{{"project", "init"}, {"project", "check"}, {"project", "down"}, {"agent", "ls"}} {
 		root := New()
 		root.SetArgs(append(name, "surprise"))
 		root.SetOut(new(strings.Builder))

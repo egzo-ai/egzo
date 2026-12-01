@@ -165,7 +165,7 @@ func newDownCommand(opts *options) *cobra.Command {
 			"CA, and the home of every agent). It is refused while an agent runs, and removes nothing then; --force removes\n" +
 			"the agents too, as `egzo agent rm --force` does. The volumes of the workspaces are kept, the directories, the\n" +
 			"base clones and the agents' worktrees: they are your work, and a later `egzo project up` finds them again.\n" +
-			"`egzo workspace rm` deletes them.",
+			"They are engine volumes: `docker volume rm` deletes them (docs/workspaces.md).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := commandContext(cmd)

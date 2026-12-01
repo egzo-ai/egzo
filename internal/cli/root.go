@@ -38,7 +38,6 @@ func New() *cobra.Command {
 		newProjectCommand(opts),
 		newAgentCommand(opts),
 		newMessageCommand(opts),
-		newWorkspaceCommand(opts),
 		newSystemCommand(),
 		newPsCommand(opts),
 		newLogsCommand(opts),

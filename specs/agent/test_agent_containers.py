@@ -5,7 +5,7 @@
 who it runs as and what it may do; its limits; and the workspace volumes it mounts.
 
 One project is up for the whole module (`sandbox`), with templates for each kind of agent these specs need, and every spec starts
-from no instance. What goes in and out of a workspace (`workspace put|get`, git) is in the workspace specs."""
+from no instance. What goes in and out of a git workspace is in the workspace specs."""
 
 import os
 
@@ -149,11 +149,10 @@ def test_workspaces_are_volumes_that_instances_share_and_write_as_the_invoking_u
     assert run_in(engine, p, p.spawn("coder"), "cat", "/workspace/data/a").stdout.split() == ["one", "two"]
 
 
-def test_a_read_only_workspace_cannot_be_written_by_the_agent(sandbox, engine, tmp_path):
+def test_a_read_only_workspace_cannot_be_written_by_the_agent(sandbox, engine):
     p = sandbox
-    source = tmp_path / "readme.txt"
-    source.write_text("from the host")
-    p.ok("workspace put docs", source, "readme.txt")
+    seeded = engine.in_volumes({p.volume("docs"): "/w"}, "printf 'from the host' > /w/readme.txt && chmod a+r /w/readme.txt")
+    assert seeded.returncode == 0, seeded.stderr
     reader = p.spawn("reader")
     assert run_in(engine, p, reader, "cat", "/workspace/docs/readme.txt").stdout.strip() == "from the host"
     assert run_in(engine, p, reader, "touch", "/workspace/docs/new-file").returncode != 0

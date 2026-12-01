@@ -126,7 +126,7 @@ run on a host with SELinux enabled.
 Nothing else changes. The [proxy](sandboxing.md) and the [control](messaging.md) sidecars, [workspaces](workspaces.md),
 [local ports](project-file.md#ports) and [ssh](sandboxing.md#ssh-to-servers) work as they do on a plain Docker host, under
 the same runtime. Volumes are shifted to the container's user namespace and back, so a file an agent writes still has your
-uid on the host, as it does on a plain Docker host: `egzo workspace get` hands it to you unchanged.
+uid on the host, as it does on a plain Docker host: `docker cp` hands it to you unchanged.
 
 A [linked project](hub.md) gives its link sidecar the engine's socket. Sysbox idmapped-mounts the socket so that inside the
 container it has the host's owner and group (uid 0, the docker group), which is exactly what egzo's link needs: it runs as

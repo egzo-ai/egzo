@@ -2,7 +2,7 @@
 
 Quick pointers only. See also [the project file](project-file.md), [messaging](messaging.md) for `message send`, `message ls`
 and `message reply`, and [troubleshooting](troubleshooting.md). [The hub](hub.md) does the daily loop below (spawn, attach,
-stop, remove) from a browser; creating and changing projects stays with the CLI. Commands are grouped: `project`, `agent`, `message`, `workspace` and `system`,
+stop, remove) from a browser; creating and changing projects stays with the CLI. Commands are grouped: `project`, `agent`, `message` and `system`,
 with `ps`, `logs`, `exec`, `start`, `stop`, `restart`, `events` and `proxy` at the top. `egzo --help` lists them and `egzo <command> --help` explains each. Commands find
 `egzo.yaml` in the current directory or the nearest parent (`-f` names another file, `-p` the project).
 
@@ -135,7 +135,7 @@ $ egzo agent rm NAME...          # an instance: container, network, home volume;
 $ egzo agent rm --stale       # remove instances matching a filter (see --help)
 $ egzo project down                # the whole project: sidecars, networks, volumes, CA. Refused while an agent runs
 $ egzo project down --force        # removes the running agents too, with their homes
-$ egzo workspace rm NAME           # down keeps the workspace volumes (your files, the base clones, the worktrees); this deletes one
+$ docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one
 ```
 
 ## Looking around
@@ -149,9 +149,10 @@ $ egzo message ls            # open requests; `egzo message ls --kind question` 
 $ egzo message reply ID "text"    # answer a question an agent asked
 $ egzo proxy log           # what the agents tried to reach
 $ egzo system check              # engine, isolation, git, and the control sidecar of every project (no project needed)
-$ egzo workspace ls              # workspaces, their volumes and states
-$ egzo workspace fetch           # clone or refresh the git bases
 ```
+
+Workspaces are engine volumes, `<project>_ws.<name>` and so on: `docker volume ls --filter label=ai.egzo.project=NAME --filter
+label=ai.egzo.kind=workspace` lists them, and [the hub's Files page](hub.md#files) shows what is in them ([workspaces](workspaces.md#the-volumes)).
 
 Everything that creates or removes things takes `--json` where a script would want it (`agent spawn`, `agent ls`, `agent rm`, `ps`),
 and `agent spawn` prints the instance name on stdout.

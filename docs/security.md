@@ -38,7 +38,7 @@ and [messaging](messaging.md).
 - **Per-agent identity.** Each instance has its own token, used for the proxy and the control sidecar. A token only
   lets an agent act as itself, and the proxy applies that agent's profile, not another's.
 - **Nothing from your host is mounted.** Workspaces are engine volumes, so no directory of yours is exposed to an agent;
-  files go in and out only with `egzo workspace put` and `get`.
+  files go in and out only through the engine (`docker cp`, [workspaces](workspaces.md)), and the hub only reads them.
 
 ## What it does not protect against
 

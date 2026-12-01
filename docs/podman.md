@@ -24,11 +24,11 @@ image's `USER` says: your uid and gid on a rootful engine, and `0:0` on a rootle
 |---|---|---|
 | the agent, its prep containers (clone, worktree) | `0:0`, with no capabilities and `no-new-privileges` | you |
 | what the agent writes in a directory workspace or a git worktree | `0:0` | you |
-| what `egzo workspace put` copies in | `0:0` | you |
+| what you copy in as `0:0` (`podman run -u 0:0`, `podman cp`) | `0:0` | you |
 
 So you can read and edit a workspace's files on the host, and an agent can edit what you put there: both are the same uid. The volumes are
 under `~/.local/share/containers/storage/volumes/<volume>/_data` (`podman volume inspect --format '{{.Mountpoint}}'`), though
-`egzo workspace get` and `put` are the way that also works with a remote engine. egzo mounts nothing of your machine into an agent.
+`podman cp` through a container that mounts the volume is the way that also works with a remote engine ([workspaces](workspaces.md#directory-workspaces)). egzo mounts nothing of your machine into an agent.
 
 Root in the container is only you, and only while it holds no capability, so it can do nothing to your files that you could not.
 What it can do that a rootful agent cannot is write the image's own root-owned files (`/etc`, `/usr`) in its container, which a
