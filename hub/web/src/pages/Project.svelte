@@ -109,8 +109,12 @@
     spawning = true;
   }
 
+  // the Rich UI needs the template's harness to have an AHP mode: the box shows for every template, disabled and cleared where it has none
+  const richUIOffered = $derived(!!project?.richUI?.[spawnForm.template]);
+
   // a suggestion follows the template; a name the user typed stays
   function pickTemplate() {
+    if (!richUIOffered) spawnForm.richUI = false;
     if (spawnForm.name !== spawnForm.suggested) return;
     spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
   }
@@ -127,7 +131,7 @@
     submitting = true;
     try {
       const unattended = spawnForm.unattended; // nobody opens the terminal of an agent that runs alone
-      const richUI = spawnForm.richUI && !!project?.richUI?.[spawnForm.template];
+      const richUI = spawnForm.richUI && richUIOffered;
       const task = await api.spawn(id, spawnForm.template, spawnForm.name.trim(), spawnForm.task.trim(), unattended, richUI);
       spawning = false;
       followTask(id, task, (ended) => {
@@ -388,11 +392,9 @@
           <div class="field"><label for="sp-task">Task{#if !spawnForm.unattended} <span class="muted">(optional)</span>{/if}</label>
             <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3"></textarea>
             <span class="help">{spawnForm.unattended ? "Sent to the agent as a request from you. It answers you on your chat account." : "Typed as the agent's first prompt, as if you typed it in its terminal."}</span></div>
-          {#if project?.richUI?.[spawnForm.template]}
-            <label class="check"><input type="checkbox" bind:checked={spawnForm.richUI} data-testid="rich-ui" /> Rich UI: a chat view, easier on a phone</label>
-            {#if spawnForm.richUI}<span class="help">{project.richUI[spawnForm.template].terminal ? "Its terminal stays: open either one." : "It has no terminal: the chat is the only way in."} Chosen now, for the agent's life.</span>{/if}
-          {/if}
-          <label class="check"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" /> Unattended: nobody watches its terminal</label>
+          <label class="check"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" /> Enable Rich UI: control the agent without opening its terminal.</label>
+          {#if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}
+          <label class="check"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" /> Unattended: instruct the agent that its chat interface will not be monitored.</label>
           {#if spawnForm.unattended}<span class="help">It reports to you on your linked chat account (<a href={href.account()}>Account</a>), and says on its status line what it waits for.</span>{/if}
         {/if}
         {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}

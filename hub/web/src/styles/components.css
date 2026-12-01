@@ -205,6 +205,7 @@ fieldset.group legend { padding: 0 var(--space-1); font-size: var(--text-xs); co
   background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); text-transform: uppercase; flex: none; }
 img.avatar { object-fit: cover; padding: 0; }
 .check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-2); }
+.check:has(input:disabled) { color: var(--text-3); }
 .avatar[data-me] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .presence[data-live] .avatar { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--status-running); }
 
