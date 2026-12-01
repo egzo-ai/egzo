@@ -392,10 +392,11 @@
           <div class="field"><label for="sp-task">Task{#if !spawnForm.unattended} <span class="muted">(optional)</span>{/if}</label>
             <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3"></textarea>
             <span class="help">{spawnForm.unattended ? "Sent to the agent as a request from you. It answers you on your chat account." : "Typed as the agent's first prompt, as if you typed it in its terminal."}</span></div>
-          <label class="check"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" /> Enable Rich UI: control the agent without opening its terminal.</label>
-          {#if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}
-          <label class="check"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" /> Unattended: instruct the agent that its chat interface will not be monitored.</label>
-          {#if spawnForm.unattended}<span class="help">It reports to you on your linked chat account (<a href={href.account()}>Account</a>), and says on its status line what it waits for.</span>{/if}
+          <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
+            <span><span class="check-title">Rich UI</span><span class="help">Control the agent without opening its terminal.</span>
+              {#if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
+          <label class="check-row"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" />
+            <span><span class="check-title">Unattended</span><span class="help">Instruct the agent that you will not watch the chat.</span></span></label>
         {/if}
         {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}
       </form>
