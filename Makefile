@@ -14,7 +14,7 @@ image:
 	docker build $(BUILD_PLATFORM) --build-arg VERSION=$(VERSION) -t $(REGISTRY)/egzo:$(VERSION) .
 
 images: image
-	docker build --build-arg EGZO_IMAGE=$(REGISTRY)/egzo:$(VERSION) -t $(REGISTRY)/egzo-harness-base:$(VERSION) harness/base
+	docker build --build-arg EGZO_IMAGE=$(REGISTRY)/egzo:$(VERSION) --build-arg VERSION=$(VERSION) -t $(REGISTRY)/egzo-harness-base:$(VERSION) harness/base
 	for harness in claude-code opencode codex; do \
 		docker build --build-arg BASE_IMAGE=$(REGISTRY)/egzo-harness-base:$(VERSION) -t $(REGISTRY)/egzo-harness-$$harness:$(VERSION) harness/$$harness || exit 1; \
 		docker build --build-arg BASE_IMAGE=$(REGISTRY)/egzo-harness-$$harness:$(VERSION) -t $(REGISTRY)/egzo-harness-$$harness-docker:$(VERSION) harness/docker || exit 1; \

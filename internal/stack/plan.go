@@ -3,7 +3,10 @@
 
 package stack
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Action is one step of converging a project.
 type Action struct {
@@ -57,8 +60,9 @@ func BuildPlan(desired Desired, observed Observed, recreate bool) []Action {
 		case existing == nil:
 			removed[spec.Name] = true
 			createContainers = append(createContainers, Action{Verb: "create", Type: "container", Name: spec.Name})
-		case existing.ConfigHash != spec.Identity.ConfigHash || recreate || existing.State == "created":
-			// a container that was created and never started was cut short before its volumes were handed over
+		case existing.ConfigHash != spec.Identity.ConfigHash || recreate || existing.State == "created" || rebuilt(desired, spec, existing):
+			// a container that was created and never started was cut short before its volumes were handed over; one whose image name
+			// now stands for another image (rebuilt, or pulled again) runs what the name no longer says
 			removed[spec.Name] = true
 			removeContainers = append(removeContainers, Action{Verb: "remove", Type: "container", Name: spec.Name, ID: existing.ID})
 			createContainers = append(createContainers, Action{Verb: "create", Type: "container", Name: spec.Name})
@@ -100,6 +104,12 @@ func BuildPlan(desired Desired, observed Observed, recreate bool) []Action {
 		plan = append(plan, group...)
 	}
 	return plan
+}
+
+// rebuilt says whether the image a container's name stands for now is not the one it was made from. When either is not known, it is not.
+func rebuilt(desired Desired, spec ContainerSpec, existing *Resource) bool {
+	want := desired.ImageIDs[spec.Image]
+	return want != "" && existing.ImageID != "" && strings.TrimPrefix(want, "sha256:") != strings.TrimPrefix(existing.ImageID, "sha256:")
 }
 
 func containsString(list []string, value string) bool {

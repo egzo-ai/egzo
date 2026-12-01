@@ -424,6 +424,9 @@ class Engine:
         # EGZO_SPEC_CLAUDE_CODE_VERSION builds the Claude Code image with another release than the one its Dockerfile pins: the nightly
         # canary runs the Claude Code specs with the latest one, so a release that breaks egzo's integration is known before the pin moves.
         extra = []
+        if name == "base":  # as the Makefile and the release build do: the label ai.egzo.release says which egzo built it
+            release = subprocess.run([binary, "version"], capture_output=True, text=True).stdout.split()[-1]
+            extra = ["--build-arg", f"VERSION={release}"]
         if name == "claude-code" and os.environ.get("EGZO_SPEC_CLAUDE_CODE_VERSION"):
             extra = ["--build-arg", f"CLAUDE_CODE_VERSION={os.environ['EGZO_SPEC_CLAUDE_CODE_VERSION']}"]
         digest = hashlib.sha256(

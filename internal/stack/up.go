@@ -112,6 +112,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err != nil {
 		return err
 	}
+	ResolveImages(ctx, c, &desired)
 	plan := BuildPlan(desired, observed, opts.Recreate)
 	if project.Hub == nil && !opts.DryRun {
 		unlink(ctx, c, observed, out) // before the plan removes the link

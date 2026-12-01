@@ -17,3 +17,6 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
 FROM docker.io/library/alpine:3@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 RUN apk add --no-cache ca-certificates git
 COPY --from=build /egzo /egzo
+# The egzo release that built the image (docs/reference/hub-link.md, "Images").
+ARG VERSION
+LABEL ai.egzo.release=${VERSION}
