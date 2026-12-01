@@ -221,3 +221,23 @@ func TestOwnershipAllowsTheSameDirectoryAndUnlabelledResources(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestPlanRecreatesASidecarWhoseImageNameNowStandsForAnotherImage(t *testing.T) {
+	control, proxy := ctr("p-control-1", "same"), ctr("p-proxy-1", "same")
+	control.Image, proxy.Image = "egzo:dev", "egzo:dev"
+	proxy.Image = "proxy:1"
+	desired := Desired{Containers: []ContainerSpec{control, proxy}, ImageIDs: map[string]string{"egzo:dev": "sha256:new", "proxy:1": ""}}
+	observed := Observed{Resources: []Resource{
+		{Type: "container", Name: "p-control-1", ConfigHash: "same", State: "running", ID: "c1", ImageID: "sha256:old"},
+		{Type: "container", Name: "p-proxy-1", ConfigHash: "same", State: "running", ID: "p1", ImageID: "sha256:old"},
+	}}
+	got := verbs(BuildPlan(desired, observed, false))
+	want := []string{"remove container p-control-1", "create container p-control-1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("plan = %v, want %v: an image the engine does not have is no reason", got, want)
+	}
+	observed.Resources[0].ImageID = "new"
+	if plan := BuildPlan(desired, observed, false); len(plan) != 0 {
+		t.Errorf("the same image, however its id is written: %v", verbs(plan))
+	}
+}

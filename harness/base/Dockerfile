@@ -1,7 +1,7 @@
 # The base of the egzo harness images: Ubuntu with the tools agents reach for (git, Python, ripgrep, jq), Node, Chromium behind the
 # Playwright MCP server, and the egzo binary as the entrypoint. A harness image is `FROM` this one and adds its own TUI
 # (harness/claude-code, harness/opencode); so does any image of your own that you want to run as a harness (docs/images.md).
-# Build: docker build --build-arg EGZO_IMAGE=ghcr.io/egzo-ai/egzo:<version> -t egzo-harness-base harness/base
+# Build: docker build --build-arg EGZO_IMAGE=ghcr.io/egzo-ai/egzo:<version> --build-arg VERSION=<version> -t egzo-harness-base harness/base
 ARG EGZO_IMAGE=ghcr.io/egzo-ai/egzo:latest
 # The pinned versions of Node (its official build, checked against these hashes) and of the Playwright MCP server (its Chromium
 # comes with it). scripts/bump-pins.sh proposes new ones; it checks Node's signed checksums before it writes the hashes.
@@ -62,5 +62,9 @@ ENV HOME=/home/agent
 RUN mkdir -p /home/agent /workspace && chmod 0777 /home/agent /workspace
 
 COPY --from=egzo /egzo /usr/local/bin/egzo
+# The egzo release that built the image, which every harness image FROM this one inherits: an agent whose image another release built is
+# pointed out (docs/reference/hub-link.md, "Images"). The Makefile and the release build pass VERSION.
+ARG VERSION=dev
+LABEL ai.egzo.release=${VERSION}
 WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]

@@ -213,6 +213,8 @@ type agentJSON struct {
 	Previews   []previewJSON `json:"previews"`
 	// RichUI says the agent was spawned with the Rich UI: its chat opens (richChat).
 	RichUI bool `json:"richUI"`
+	// ImageRelease is the egzo release that built the agent's image, when the image says: the app points out one that is not the project's.
+	ImageRelease string `json:"imageRelease,omitempty"`
 	// Task is what the hub does on the agent, or the failure of what it did that nobody dismissed. An agent with a task and no state
 	// is one the project does not have: a spawn that runs or failed, or a removal that is ending.
 	Task *taskJSON `json:"task,omitempty"`
@@ -296,7 +298,7 @@ func taskOf(t hub.Task, n namer) taskJSON {
 func (s *Server) agentOf(a hub.AgentView, n namer) agentJSON {
 	return agentJSON{Name: a.Name, Template: a.Template, State: a.State, Running: a.Running(), Activity: a.Activity, Status: a.Status,
 		Waiting: a.Waiting, Stale: a.Stale, Creator: n.actor(a.Actor), CreatedAt: a.Created, CanOperate: a.CanOperate, Holder: a.Holder,
-		Denied: a.Denied, Previews: previewsOf(a.Previews), Task: taskViewOf(a.Task, n), RichUI: a.AHP}
+		Denied: a.Denied, Previews: previewsOf(a.Previews), Task: taskViewOf(a.Task, n), RichUI: a.AHP, ImageRelease: a.ImageRelease}
 }
 
 // previewJSON is a port an agent has open. Where says what Address is: `hub`, a preview to open, or `local`, a port on the project's machine.

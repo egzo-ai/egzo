@@ -126,6 +126,8 @@ export interface Agent {
   previews: Preview[];
   /** Spawned with the Rich UI: its chat opens on the Chat tab. */
   richUI?: boolean;
+  /** The egzo release that built its image, when the image says: one that is not the project's is pointed out. */
+  imageRelease?: string;
   /** What the hub does on it, or the failure of what it did that nobody dismissed. With no `state`, the project does not have the
    * agent: a spawn that runs or failed, or a removal that is ending. */
   task?: Task;

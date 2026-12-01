@@ -67,7 +67,7 @@ target "harness-base" {
   inherits   = ["_common"]
   context    = "harness/base"
   contexts   = { egzo-image = "target:egzo" }
-  args       = { EGZO_IMAGE = "egzo-image" }
+  args       = { EGZO_IMAGE = "egzo-image", VERSION = VERSION }
   tags       = tags("egzo-harness-base")
   cache-from = cache_from("egzo-harness-base")
   cache-to   = cache_to("egzo-harness-base")
