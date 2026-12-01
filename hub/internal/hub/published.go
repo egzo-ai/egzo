@@ -2,22 +2,16 @@ package hub
 
 import "github.com/egzo-ai/egzo/hub/internal/links"
 
-// maxTemplateHash bounds what the hub keeps of a template's hash: a sha256 in hex is 64.
-const maxTemplateHash = 128
-
-// withTemplates fills in the templates of a project, the hash of each, and which of its instances are stale, from what the link pushed
-// with it. A link that never read them says nothing: its agents are not stale for that.
+// withTemplates fills in the templates of a project, the hash of its spec snapshot, and which of its instances are stale, from what the
+// link pushed with it. A link that never read them says nothing: its agents are not stale for that.
 func withTemplates(p links.Project, published links.Published) links.Project {
 	if published.Templates == nil {
 		return p
 	}
 	p.Templates = validNames(published.Names(), maxTemplates)
 	p.AHP = nil
-	p.TemplateHashes = map[string]string{}
+	p.Spec = word(published.Spec, maxWord)
 	for _, name := range p.Templates {
-		if hash := published.Templates[name]; len(hash) <= maxTemplateHash {
-			p.TemplateHashes[name] = hash
-		}
 		if mode, ok := published.AHP[name]; ok {
 			if p.AHP == nil {
 				p.AHP = map[string]links.AHPMode{}

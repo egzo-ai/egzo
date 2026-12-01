@@ -118,6 +118,17 @@ func TestAnUpdateThatSaysNothingNewIsNotSent(t *testing.T) {
 	}
 }
 
+func TestAChangeOnlyTheSpecHashSaysIsSent(t *testing.T) {
+	var feed projectFeed
+	templates := Published{Templates: map[string]string{"coder": "abc"}, Spec: "s1"}
+	feed.next(Project{Name: "web"}, templates, nil)
+	// an egress change: no template hash covers a profile's allow list, the snapshot does
+	templates.Spec = "s2"
+	if update, changed := feed.next(Project{Name: "web"}, templates, nil); !changed || update.Published.Spec != "s2" {
+		t.Errorf("got %+v, %v", update, changed)
+	}
+}
+
 func TestAProjectCarriesWhatTheHubComparesWith(t *testing.T) {
 	project, err := projectOf("web", stack.Observed{Resources: []stack.Resource{
 		{Type: "container", ID: "c1", Name: "web-control-1", Kind: kindControl, Service: kindControl, State: "running"},

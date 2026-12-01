@@ -677,9 +677,23 @@ def test_the_hub_reads_the_spec_the_latest_up_applied_even_when_an_older_one_sor
     assert eventually(lambda: fake_hub.verb(p.name, "spec").get("error") is None)
     assert "the-second-up" in fake_hub.must(p.name, "spec"), "the hub shows the template as the latest up left it"
 
+    current = lambda: request("GET", "/v1/specs/current").stdout.strip()
+    assert fake_hub.must(p.name, "published")["Spec"] == current(), "the link says which snapshot the templates go with"
+
+    # a change no template hash covers: the snapshot, and so the hash the link publishes, changes
+    templates = fake_hub.must(p.name, "published")
+    egress = {**second, "egress": {"default": {"allow": ["allowed-by-the-third-up.example.com"]}}}
+    p.write(egress)
+    p.ok("project up")
+    published = fake_hub.must(p.name, "published")
+    assert published["Templates"] == templates["Templates"] and published["Spec"] != templates["Spec"]
+    assert published["Spec"] == current()
+    assert "allowed-by-the-third-up.example.com" in fake_hub.must(p.name, "spec")
+
     p.write(first)
     assert "store spec snapshot" not in p.ok("project up").stdout, "its snapshot is stored already"
     assert "the-second-up" not in fake_hub.must(p.name, "spec"), "back to the first configuration, the hub shows it again"
+    assert fake_hub.must(p.name, "published")["Spec"] == current() == stored
 
 
 def test_a_link_that_restarted_alone_is_locked_and_says_what_opens_it(live_project, engine, egzo, fake_hub):

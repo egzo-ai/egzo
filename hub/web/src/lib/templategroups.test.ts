@@ -34,13 +34,13 @@ describe("templateGroups", () => {
 });
 
 describe("templatesKey", () => {
-  it("changes when a template changes under the same name", () => {
-    const before = templatesKey(["coder", "reviewer"], { coder: "h1", reviewer: "hr" });
-    expect(templatesKey(["coder", "reviewer"], { coder: "h1", reviewer: "hr" })).toBe(before);
-    expect(templatesKey(["coder", "reviewer"], { coder: "h2", reviewer: "hr" })).not.toBe(before);
-    expect(templatesKey(["coder"], { coder: "h1", reviewer: "hr" })).not.toBe(before);
+  it("changes when the spec changes under the same template names", () => {
+    const before = templatesKey(["coder", "reviewer"], "s1");
+    expect(templatesKey(["coder", "reviewer"], "s1")).toBe(before);
+    expect(templatesKey(["coder", "reviewer"], "s2")).not.toBe(before);
+    expect(templatesKey(["coder"], "s1")).not.toBe(before);
   });
-  it("is the names alone when the hub says no hash", () => {
-    expect(templatesKey(["coder"], undefined)).toBe(templatesKey(["coder"], {}));
+  it("is the names alone when the hub says no spec", () => {
+    expect(templatesKey(["coder"], undefined)).toBe(templatesKey(["coder"], ""));
   });
 });

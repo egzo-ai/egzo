@@ -27,8 +27,8 @@ export function templateGroups(published: string[], agents: Agent[], templates: 
   return out;
 }
 
-/** What says the templates' details are to be read again: their names, and the hash of each, which changes when `egzo project up`
- * changes a template under the same name (another harness or model). */
-export function templatesKey(published: string[], hashes: Record<string, string> | undefined): string {
-  return published.map((t) => `${t}=${hashes?.[t] ?? ""}`).join(",");
+/** What says the templates' details are to be read again: their names, and the hash of the project's spec snapshot, which changes with
+ * any `egzo project up` that changes the project (a template's harness or model, a profile's allow list). */
+export function templatesKey(published: string[], specHash: string | undefined): string {
+  return `${published.join(",")}@${specHash ?? ""}`;
 }

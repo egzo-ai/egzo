@@ -298,11 +298,11 @@ func (s *server) putCurrentSpec(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid hash", http.StatusBadRequest)
 		return
 	}
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+	// a snapshot that is not stored, or was retired since, cannot be current
+	if err := s.setCurrentSpec(hash, path); errors.Is(err, os.ErrNotExist) {
 		http.Error(w, "no snapshot "+hash+" is stored", http.StatusNotFound)
 		return
-	}
-	if err := s.setCurrentSpec(hash, path); err != nil {
+	} else if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -310,6 +310,7 @@ func (s *server) putCurrentSpec(w http.ResponseWriter, r *http.Request) {
 }
 
 // getCurrentSpec answers the hash of the snapshot the latest `up` applied: the one it recorded while that is still stored, else the newest.
+// With none stored, it answers nothing (204), which is not an error: the project has not been up yet.
 func (s *server) getCurrentSpec(w http.ResponseWriter, r *http.Request) {
 	if data, err := os.ReadFile(s.currentSpecPath()); err == nil {
 		hash := strings.TrimSpace(string(data))
@@ -332,7 +333,7 @@ func (s *server) getCurrentSpec(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if newest == "" {
-		http.NotFound(w, r)
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	_, _ = io.WriteString(w, newest+"\n") // the client went away: nothing to tell it

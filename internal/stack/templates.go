@@ -87,6 +87,9 @@ type Published struct {
 	// User is the "uid:gid" instances run as: the user who ran `up`.
 	User      string
 	Templates map[string]Template
+	// Spec is the hash of the spec snapshot `up` stored with these templates: it changes with any change to the project, also one no
+	// template hash covers (a profile's allow list), so whoever shows what the snapshot says knows to read it again.
+	Spec string `json:",omitempty"`
 }
 
 // Publish resolves the templates of a project. It reads the prompt files: the text travels in the template, so a

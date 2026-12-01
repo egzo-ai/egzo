@@ -752,8 +752,8 @@ func currentSpec(t *testing.T, r *rig) (int, string) {
 
 func TestTheCurrentSnapshotIsTheOneUpRecordedNotTheFirstByName(t *testing.T) {
 	r := newRig(t)
-	if status, _ := currentSpec(t, r); status != http.StatusNotFound {
-		t.Errorf("no snapshot yet: %d, want 404", status)
+	if status, current := currentSpec(t, r); status != http.StatusNoContent || current != "" {
+		t.Errorf("no snapshot yet: %d %q, want 204 and nothing", status, current)
 	}
 	older, newer := "version: 1\n", "version: 2\n"
 	if hashOf(newer) > hashOf(older) {

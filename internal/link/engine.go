@@ -210,7 +210,7 @@ func (d *Engine) Published(ctx context.Context, project string) (Published, erro
 	if err != nil {
 		return Published{}, err
 	}
-	out := Published{Templates: make(map[string]string, len(published.Templates))}
+	out := Published{Templates: make(map[string]string, len(published.Templates)), Spec: published.Spec}
 	for name, template := range published.Templates {
 		out.Templates[name] = template.Hash
 		if mode, ok := harness.AHPModeOf(template.Agent.Harness); ok {
@@ -687,12 +687,13 @@ func (d *Engine) SetPreviewTemplate(ctx context.Context, project, template strin
 func (d *Engine) Spec(ctx context.Context, project string) ([]byte, error) {
 	current, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/current", nil)
 	if err != nil {
-		if strings.Contains(err.Error(), "404 Not Found") {
-			return nil, errors.New("the project has stored no spec snapshot yet: run `egzo project up`")
-		}
 		return nil, err
 	}
-	return stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/"+strings.TrimSpace(string(current)), nil)
+	hash := strings.TrimSpace(string(current))
+	if hash == "" {
+		return nil, errors.New("the project has stored no spec snapshot yet: run `egzo project up`")
+	}
+	return stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/"+hash, nil)
 }
 
 // Workspaces lists the project's workspace volumes, from their labels: a directory's volume, a git workspace's base clone and the
