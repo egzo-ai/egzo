@@ -38,7 +38,7 @@ func (s *Store) RecordServiceUses(ctx context.Context, uses []ServiceUse) error 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // a no-op once committed
 	for _, u := range uses {
 		_, err := tx.ExecContext(ctx, `INSERT INTO service_uses (project, service, last_used, last_ok, last_rejected, rejected_status)
 			VALUES (?, ?, ?, ?, ?, ?)
@@ -61,7 +61,7 @@ func (s *Store) ServiceUses(ctx context.Context, project string) (map[string]Ser
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	out := map[string]ServiceUse{}
 	for rows.Next() {
 		u := ServiceUse{Project: project}

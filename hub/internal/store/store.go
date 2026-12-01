@@ -939,7 +939,7 @@ func (s *Store) HeldRoles(ctx context.Context) (map[string][]HeldRole, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	held := map[string][]HeldRole{}
 	for rows.Next() {
 		var userID, role string
