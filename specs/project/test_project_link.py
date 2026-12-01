@@ -13,6 +13,7 @@ import json
 import time
 
 import pytest
+import yaml
 
 from agentapi import ID, Agent
 from hubkit import FakeHub, eventually, hub_host
@@ -688,7 +689,8 @@ def test_the_hub_reads_the_spec_the_latest_up_applied_even_when_an_older_one_sor
     published = fake_hub.must(p.name, "published")
     assert published["Templates"] == templates["Templates"] and published["Spec"] != templates["Spec"]
     assert published["Spec"] == current()
-    assert "allowed-by-the-third-up.example.com" in fake_hub.must(p.name, "spec")
+    allowed = yaml.safe_load(fake_hub.must(p.name, "spec"))["config"]["egress"]["default"]["allow"]
+    assert allowed == ["allowed-by-the-third-up.example.com"], "the hub reads the new snapshot"
 
     p.write(first)
     assert "store spec snapshot" not in p.ok("project up").stdout, "its snapshot is stored already"
