@@ -18,11 +18,13 @@ import (
 	"time"
 
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
 	"github.com/spf13/cobra"
 
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/stack"
+	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
 // --- system check ---------------------------------------------------------------------------------
@@ -35,7 +37,8 @@ func newSystemCommand() *cobra.Command {
 		Long: "Check what egzo depends on, with no project file: that the engine answers, whether it runs rootless,\n" +
 			"which OCI runtime containers run under (the engine's default), that internal networks work, that the engine's default log driver can be read back and\n" +
 			"followed (egzo uses the engine's own logging and reads it), and git (in the egzo image, which makes the worktrees,\n" +
-			"and on this host, where the worktrees are read; both need 2.48 or later for relative worktree links).\n" +
+			"and on this host, where the worktrees are read; both need 2.48 or later for relative worktree links), and that the control sidecar\n" +
+			"of every project on the engine is of this egzo's release (one that is older is named, with what it lacks and where to run up).\n" +
 			"Each line starts with ok, warn or fail; egzo exits non-zero when any check fails.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -58,6 +61,7 @@ func newSystemCommand() *cobra.Command {
 				checkEngine(ctx, c, report)
 				checkLogs(ctx, c, report)
 				checkImageGit(ctx, c, report)
+				checkControls(ctx, c, report)
 			}
 			if failed {
 				return ExitError{Code: 1}
@@ -105,6 +109,35 @@ func checkImageGit(ctx context.Context, c *engine.Client, report func(level, for
 		report("ok", "git in the egzo image: %s", version)
 	} else {
 		report("fail", "git in the egzo image: %q is older than %d.%d: worktrees cannot be made with relative links", strings.TrimSpace(output), minimumGit[0], minimumGit[1])
+	}
+}
+
+// checkControls asks the control sidecar of every running project on the engine how it stands against this egzo: until `up` runs, a
+// project keeps the sidecars of the egzo that brought it up last.
+func checkControls(ctx context.Context, c *engine.Client, report func(level, format string, a ...any)) {
+	list, err := c.API.ContainerList(ctx, container.ListOptions{Filters: filters.NewArgs(
+		filters.Arg("label", engine.LabelKind+"=control"), filters.Arg("status", "running"))})
+	if err != nil {
+		report("warn", "control sidecars: cannot list them: %s", firstLine(err.Error()))
+		return
+	}
+	current := 0
+	for _, item := range list {
+		project, dir := item.Labels[engine.LabelProject], item.Labels[engine.LabelProjectDir]
+		if project == "" {
+			continue
+		}
+		asking, cancel := context.WithTimeout(ctx, 10*time.Second) // one sidecar that does not answer holds up no other
+		lag := stack.ControlLag(stack.ControlAbout(asking, c, project))
+		cancel()
+		if lag == "" {
+			current++
+			continue
+		}
+		report("warn", "project %s (%s): the control sidecar is %s", termsafe.Line(project), termsafe.Line(dir), lag)
+	}
+	if current > 0 {
+		report("ok", "control sidecars: %d project(s) on this egzo's release", current)
 	}
 }
 

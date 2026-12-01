@@ -61,7 +61,7 @@ type Engine struct {
 	sent     int // how far the audit trail was pushed
 	pushed   bool
 	verdicts []links.Verdict
-	release  string // what the link says it runs; "" is "dev"
+	release  string   // what the link says it runs; "" is "dev"
 	features []string // what the link says it supports; nil is this egzo's
 }
 

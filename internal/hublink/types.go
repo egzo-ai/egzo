@@ -69,6 +69,13 @@ type Service struct {
 	Name, State, Health string
 	// ID is the container's id: a sidecar that was made again is another container.
 	ID string
+	// What the control sidecar says of itself (GET /v1/about), as the link asked it: its egzo release and its features. Told is false when
+	// it does not say, which a sidecar of a release from before it said so does not; the hub then knows it is older. Nothing is said of a
+	// sidecar that could not be asked.
+	Told     bool     `json:",omitempty"`
+	Release  string   `json:",omitempty"`
+	Features []string `json:",omitempty"`
+	Asked    bool     `json:",omitempty"`
 }
 
 // Agent is one instance.
@@ -91,6 +98,9 @@ type Agent struct {
 	TemplateHash string
 	// AHP says the agent was spawned in AHP mode: the verb ahp reaches the chat of its main session.
 	AHP bool `json:",omitempty"`
+	// ImageRelease is the egzo release that built the agent's image, when the image says (the label ai.egzo.release): a hint that it is
+	// not the project's.
+	ImageRelease string `json:",omitempty"`
 }
 
 // Running reports whether the agent's container is running.

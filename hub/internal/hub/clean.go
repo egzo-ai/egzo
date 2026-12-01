@@ -59,7 +59,11 @@ func cleanProject(p links.Project) links.Project {
 	out := links.Project{Up: p.Up}
 	for _, s := range p.Services {
 		if (s.Name == "control" || s.Name == "proxy") && len(out.Services) < 2 {
-			out.Services = append(out.Services, links.Service{Name: s.Name, State: word(s.State, maxWord), Health: word(s.Health, maxWord), ID: word(s.ID, maxWord)})
+			kept := links.Service{Name: s.Name, State: word(s.State, maxWord), Health: word(s.Health, maxWord), ID: word(s.ID, maxWord)}
+			if s.Name == "control" {
+				kept.Asked, kept.Told, kept.Release, kept.Features = s.Asked, s.Told && s.Asked, word(s.Release, maxWord), hublink.CleanFeatures(s.Features)
+			}
+			out.Services = append(out.Services, kept)
 		}
 	}
 	for _, a := range p.Agents {
@@ -71,6 +75,7 @@ func cleanProject(p links.Project) links.Project {
 		}
 		a.ID, a.Template, a.State, a.Health = word(a.ID, maxWord), word(a.Template, maxWord), word(a.State, maxWord), word(a.Health, maxWord)
 		a.Activity, a.Status, a.Actor, a.TemplateHash = word(a.Activity, maxWord), word(a.Status, maxText), word(a.Actor, maxActor), word(a.TemplateHash, maxWord)
+		a.ImageRelease = word(a.ImageRelease, maxWord)
 		out.Agents = append(out.Agents, a)
 	}
 	for _, text := range p.Ignored {

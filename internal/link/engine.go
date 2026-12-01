@@ -22,6 +22,7 @@ import (
 	"github.com/docker/docker/api/types/volume"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	controlabout "github.com/egzo-ai/egzo/internal/control/about"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/files"
 	"github.com/egzo-ai/egzo/internal/harness"
@@ -49,10 +50,22 @@ type (
 // everything that reads a file of the host.
 type Engine struct {
 	client *engine.Client
+
+	mu     sync.Mutex
+	abouts map[string]about  // what each control sidecar said of itself, by container id
+	images map[string]string // the release that built each agent's image, by image id: an image does not change
+}
+
+// about is what a control sidecar answered to /v1/about: ErrNoAbout is an answer, another error is not and is asked again.
+type about struct {
+	about controlabout.About
+	told  bool
 }
 
 // NewEngine wraps an open core engine client.
-func NewEngine(c *engine.Client) *Engine { return &Engine{client: c} }
+func NewEngine(c *engine.Client) *Engine {
+	return &Engine{client: c, abouts: map[string]about{}, images: map[string]string{}}
+}
 
 // Close closes the engine connection.
 func (d *Engine) Close() error { return d.client.Close() }
@@ -163,7 +176,72 @@ func (d *Engine) Project(ctx context.Context, name string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	return projectOf(name, observed)
+	project, err := projectOf(name, observed)
+	if err != nil {
+		return project, err
+	}
+	releases := d.imageReleases(ctx, observed)
+	for i, a := range project.Agents {
+		project.Agents[i].ImageRelease = releases[a.Name]
+	}
+	for i, s := range project.Services {
+		if s.Name == kindControl && s.State == "running" && s.ID != "" {
+			project.Services[i] = d.withAbout(ctx, name, s)
+		}
+	}
+	return project, nil
+}
+
+// withAbout adds what a control sidecar says of itself, asked once per container.
+func (d *Engine) withAbout(ctx context.Context, project string, s Service) Service {
+	d.mu.Lock()
+	known, ok := d.abouts[s.ID]
+	d.mu.Unlock()
+	if !ok {
+		answer, err := stack.ControlAbout(ctx, d.client, project)
+		switch {
+		case err == nil:
+			known = about{about: answer, told: true}
+		case errors.Is(err, stack.ErrNoAbout):
+			known = about{}
+		default:
+			return s // not asked: it is asked again at the next reading
+		}
+		d.mu.Lock()
+		if len(d.abouts) > 16 {
+			clear(d.abouts) // sidecars made again leave theirs behind
+		}
+		d.abouts[s.ID] = known
+		d.mu.Unlock()
+	}
+	s.Asked, s.Told, s.Release, s.Features = true, known.told, known.about.Release, known.about.Features
+	return s
+}
+
+// imageReleases is stack.ImageReleases, with what each image said kept: an image of an id does not change.
+func (d *Engine) imageReleases(ctx context.Context, observed stack.Observed) map[string]string {
+	releases := map[string]string{}
+	for _, r := range observed.Resources {
+		if r.Type != "container" || r.Kind != kindAgent || r.ImageID == "" {
+			continue
+		}
+		d.mu.Lock()
+		release, ok := d.images[r.ImageID]
+		d.mu.Unlock()
+		if !ok {
+			release = stack.ImageReleases(ctx, d.client, stack.Observed{Resources: []stack.Resource{r}})[r.Instance]
+			d.mu.Lock()
+			if len(d.images) > 256 {
+				clear(d.images)
+			}
+			d.images[r.ImageID] = release
+			d.mu.Unlock()
+		}
+		if release != "" {
+			releases[r.Instance] = release
+		}
+	}
+	return releases
 }
 
 func projectOf(name string, observed stack.Observed) (Project, error) {

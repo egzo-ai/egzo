@@ -17,6 +17,8 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 | `agent spawn` says a worktree volume or a branch exists | an earlier instance of that name left it (`agent rm` keeps worktrees): `egzo agent spawn --reuse` continues with it, or remove the volume with `egzo workspace rm NAME --worktree INSTANCE`; the branch `egzo/NAME` stays in the base clone until you delete it there. |
 | "another egzo command is changing this project" | one command at a time changes a project (a lease in the engine). Wait; if that command was killed, `egzo project unlock` removes it, or it expires after 30 minutes. |
 | my files are not on my machine | workspaces are engine volumes: `egzo workspace get NAME PATH DEST` copies them out, `egzo workspace put NAME SRC` copies files in ([workspaces](workspaces.md)). |
+| `egzo ps` says the control sidecar is `older than this egzo` | the project's sidecars are of the egzo that brought it up last; this one is newer, and the sidecar may lack what it uses (`lacks …`). `egzo project up` brings them to this egzo; `egzo system check` lists every project on the engine that needs it ([versions and features](reference/hub-link.md#versions-and-features)). |
+| an agent says `image of egzo 0.9.0; this egzo is 1.0.0` in `egzo ps` | its image was built by another egzo (the label `ai.egzo.release`): it runs, and a new spawn of a newer image brings it level. |
 | a git workspace has no base clone | `egzo project up` could not clone it (it printed why): allow the host and give the profile the `github` service, then `egzo project up` again. |
 
 ## The agent cannot reach something

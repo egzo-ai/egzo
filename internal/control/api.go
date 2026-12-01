@@ -79,6 +79,7 @@ func (s *server) handler() http.Handler {
 	// Everything else is versioned: the hub and the CLI may be built from different releases.
 	mux := http.NewServeMux()
 	root.Handle("/v1/", http.StripPrefix("/v1", mux))
+	mux.HandleFunc("GET /about", s.about)
 	mux.HandleFunc("GET /tokens/{agent}", s.token)
 	mux.HandleFunc("PUT /specs/current", s.putCurrentSpec)
 	mux.HandleFunc("GET /specs/current", s.getCurrentSpec)

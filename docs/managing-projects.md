@@ -148,7 +148,7 @@ $ egzo events              # typed event stream
 $ egzo message ls            # open requests; `egzo message ls --kind question` lists what agents asked people
 $ egzo message reply ID "text"    # answer a question an agent asked
 $ egzo proxy log           # what the agents tried to reach
-$ egzo system check              # engine, isolation and git (no project needed)
+$ egzo system check              # engine, isolation, git, and the control sidecar of every project (no project needed)
 $ egzo workspace ls              # workspaces, their volumes and states
 $ egzo workspace fetch           # clone or refresh the git bases
 ```
