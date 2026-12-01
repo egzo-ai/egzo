@@ -28,10 +28,13 @@ const settleDelay = 200 * time.Millisecond
 var refreshEvery = time.Minute
 
 // pushFeeds pushes the feeds until ctx ends. A feed that ends is opened again, and a feed's engine stream that breaks is
-// followed again, with a growing delay: a control sidecar being recreated is an ordinary moment.
-func (l *Link) pushFeeds(ctx context.Context, session *yamux.Session) {
+// followed again, with a growing delay: a control sidecar being recreated is an ordinary moment. Only the feeds of features in use are pushed.
+func (l *Link) pushFeeds(ctx context.Context, session *yamux.Session, features []string) {
 	var wg sync.WaitGroup
 	for feed, push := range map[string]pusher{hublink.FeedProject: l.pushProject, hublink.FeedStatus: l.pushStatus, hublink.FeedAudit: l.pushAudit, hublink.FeedEvents: l.pushEvents} {
+		if !hublink.HasFeature(features, feedFeature[feed]) {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -40,6 +43,10 @@ func (l *Link) pushFeeds(ctx context.Context, session *yamux.Session) {
 	}
 	wg.Wait()
 }
+
+// feedFeature is the feature each feed is part of.
+var feedFeature = map[string]string{hublink.FeedProject: hublink.FeatureAgents, hublink.FeedStatus: hublink.FeatureStatus,
+	hublink.FeedAudit: hublink.FeatureNetwork, hublink.FeedEvents: hublink.FeatureEvents}
 
 type pusher func(context.Context, *hublink.Lines, hublink.FeedStart) error
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -266,7 +268,7 @@ func TestAStrangerIsToldAndClosedAndCanPushNothing(t *testing.T) {
 	r := newRig(t)
 	for _, code := range []string{"", "egzo-link-wrong"} {
 		session, verdict := stranger(t, r.linkURL, code)
-		if verdict != (hublink.Verdict{State: hublink.StateUnregistered}) {
+		if !reflect.DeepEqual(verdict, hublink.Verdict{State: hublink.StateUnregistered}) {
 			t.Errorf("code %q: the stranger was told %+v", code, verdict)
 		}
 		select {
@@ -528,6 +530,12 @@ func TestAnOperatorListsRevokesAndForgetsLinks(t *testing.T) {
 // greet is a link of the key that dials with a protocol and proves its key, whatever the hub greets it with, as this egzo's link does.
 func greet(t *testing.T, address string, protocol int, key ed25519.PrivateKey, code, release string) (*yamux.Session, *hublink.Lines, hublink.Greeting) {
 	t.Helper()
+	return greetWith(t, address, protocol, key, code, release, nil)
+}
+
+// greetWith is greet with the features the link says it has.
+func greetWith(t *testing.T, address string, protocol int, key ed25519.PrivateKey, code, release string, features []string) (*yamux.Session, *hublink.Lines, hublink.Greeting) {
+	t.Helper()
 	session, err := hublink.Dialer{Hub: address}.Dial(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -539,7 +547,7 @@ func greet(t *testing.T, address string, protocol int, key ed25519.PrivateKey, c
 	}
 	public := key.Public().(ed25519.PublicKey)
 	control := hublink.NewLines(stream)
-	if err := control.Write(hublink.Hello{Protocol: protocol, Project: "web", Release: release, Key: public}); err != nil {
+	if err := control.Write(hublink.Hello{Protocol: protocol, Project: "web", Release: release, Key: public, Features: features}); err != nil {
 		t.Fatal(err)
 	}
 	var greeting hublink.Greeting
@@ -565,6 +573,35 @@ func TestARealLinkHearsWhatTheHubRunsAndTheHubShowsWhatTheProjectRuns(t *testing
 	_, page := b.get("/p/" + status.Project)
 	if page["release"] != version.Version || page["refused"] != nil {
 		t.Errorf("project = release %v, refused %v", page["release"], page["refused"])
+	}
+	if off, ok := page["featuresOff"].([]any); !ok || len(off) != 0 {
+		t.Errorf("a link of this egzo has every feature of this hub: %v", page["featuresOff"])
+	}
+}
+
+func TestALinkWithoutAFeatureHasItOffWithWhyAndIsNotAskedForIt(t *testing.T) {
+	r := newRig(t)
+	_, key, _ := ed25519.GenerateKey(nil)
+	features := slices.DeleteFunc(slices.Clone(hublink.Features), func(f string) bool { return f == hublink.FeatureFiles })
+	_, control, _ := greetWith(t, r.linkURL, hublink.Version, key, r.code(), "0.9.0", features)
+	var verdict hublink.Verdict
+	if err := control.Read(&verdict); err != nil || verdict.State != hublink.StateApproved || !slices.Equal(verdict.Features, hublink.Features) {
+		t.Fatalf("verdict %+v, %v", verdict, err)
+	}
+	b := r.browser()
+	b.signIn("admin")
+	_, page := b.get("/p/" + verdict.Project)
+	off := list(page, "featuresOff")
+	if len(off) != 1 || off[0]["feature"] != "files" || off[0]["side"] != "link" || !strings.Contains(fmt.Sprint(off[0]["reason"]), "upgrade the project") {
+		t.Fatalf("featuresOff %v", page["featuresOff"])
+	}
+	code, out := b.get("/p/" + verdict.Project + "/workspaces")
+	if code != http.StatusConflict || out["code"] != "feature_off" || !strings.Contains(fmt.Sprint(out["message"]), "does not have files") {
+		t.Errorf("workspaces = %d %v", code, out)
+	}
+	_, links := b.get("/links")
+	if got := list(links, "links"); len(got) != 1 || len(list(json_(got[0]), "featuresOff")) != 1 {
+		t.Errorf("links = %v", got)
 	}
 }
 

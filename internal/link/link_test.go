@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -396,5 +397,19 @@ func TestUnlinkOfAnIncompatibleLinkSaysWhyAtOnce(t *testing.T) {
 	began := time.Now()
 	if _, err := l.Unlink(context.Background()); err == nil || !strings.Contains(err.Error(), "upgrade the hub") || time.Since(began) > time.Second {
 		t.Errorf("err %v after %v", err, time.Since(began))
+	}
+}
+
+func TestTheLinkUsesWhatTheHubHasAndSaysWhatItLacks(t *testing.T) {
+	approved := hublink.Verdict{State: hublink.StateApproved, Features: []string{hublink.FeatureAgents, hublink.FeatureStatus, "newer"}}
+	if got := inUse(approved); !slices.Equal(got, []string{hublink.FeatureAgents, hublink.FeatureStatus}) {
+		t.Errorf("in use %q", got)
+	}
+	lacks := hubLacks(approved)
+	if slices.Contains(lacks, "newer") || !slices.Contains(lacks, hublink.FeatureEvents) || slices.Contains(lacks, hublink.FeatureStatus) {
+		t.Errorf("the hub lacks %q", lacks)
+	}
+	if hubLacks(hublink.Verdict{State: hublink.StateRevoked}) != nil {
+		t.Error("a verdict that does not approve says nothing of features")
 	}
 }

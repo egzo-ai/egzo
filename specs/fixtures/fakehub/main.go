@@ -46,6 +46,9 @@ type registration struct {
 	Host        string
 	Release     string // the egzo the link said it runs
 	Templates   []string
+	// Features is what the link said it supports, and Off what is off between it and the hub this fake plays.
+	Features    []string
+	Off         []hublink.FeatureOff
 	State       string
 	Owner       string
 	ID          string
@@ -74,13 +77,22 @@ type hub struct {
 	protocol int
 	lenient  bool
 	release  string
+	features []string // nil: this egzo's
+}
+
+// hubFeatures is what the hub it plays supports.
+func (h *hub) hubFeatures() []string {
+	if h.features == nil {
+		return hublink.Features
+	}
+	return h.features
 }
 
 // greeter is the hub side of the handshake, as the hub plays it now.
 func (h *hub) greeter() hublink.Greeter {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	g := hublink.Greeter{Hub: h.origin, Protocol: h.protocol}
+	g := hublink.Greeter{Hub: h.origin, Protocol: h.protocol, Features: h.features}
 	if h.lenient {
 		g.Supports = func(int) bool { return true }
 	}
@@ -90,7 +102,8 @@ func (h *hub) greeter() hublink.Greeter {
 func (h *hub) verdict(r *registration) hublink.Verdict {
 	verdict := hublink.Verdict{State: r.State, Project: r.ID, Owner: r.Owner}
 	if r.State == hublink.StateApproved {
-		verdict.Preview, verdict.Release = h.preview, h.release // the release goes to an approved link only
+		verdict.Preview, verdict.Release = h.preview, h.release // the release and the features go to an approved link only
+		verdict.Features = h.hubFeatures()
 	}
 	return verdict
 }
@@ -133,6 +146,10 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 		h.regs[key] = reg
 	}
 	reg.Host, reg.Release, reg.Templates, reg.Connections = peer.Hello.Host, peer.Hello.Release, peer.Hello.Templates, reg.Connections+1
+	reg.Features, reg.Off = hublink.CleanFeatures(peer.Hello.Features), hublink.Off(h.hubFeatures(), peer.Hello.Features)
+	if reg.Off == nil {
+		reg.Off = []hublink.FeatureOff{}
+	}
 	reg.Refused, reg.RefusedBy = "", ""
 	verdict := h.verdict(reg)
 	if reg.State != hublink.StateApproved {
@@ -421,11 +438,12 @@ func (h *hub) control() http.Handler {
 			Protocol int
 			Lenient  bool
 			Release  string
+			Features []string // nil: this egzo's
 		}
 		_ = json.NewDecoder(r.Body).Decode(&q)
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		h.protocol, h.lenient = q.Protocol, q.Lenient
+		h.protocol, h.lenient, h.features = q.Protocol, q.Lenient, q.Features
 		if q.Release != "" {
 			h.release = q.Release
 		}

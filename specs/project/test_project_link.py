@@ -781,3 +781,59 @@ def test_the_link_refuses_a_hub_of_a_protocol_it_does_not_speak_even_one_that_ta
     registration = own_hub.registration(live_project.name)
     assert registration["RefusedBy"] == "link" and "protocol 3" in registration["Refused"], "the link tells the hub why, after proving its key"
     assert registration["Online"] is False, "a link that refused its hub does nothing it asks"
+
+
+# The features of 1.0 (docs/reference/hub-link.md, "Features"): each side says what it supports, and a feature is used only when both have it.
+FEATURES = {"agents", "ahp", "events", "files", "messages", "network", "people", "previews", "status", "tasks", "terminal"}
+
+
+def test_the_link_says_its_features_and_with_a_hub_that_has_them_all_nothing_is_off(live_project, engine, egzo, own_hub):
+    live_project.write(document(engine, egzo, own_hub))
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    registration = own_hub.registration(live_project.name)
+    assert FEATURES <= set(registration["Features"]), "the link says what it supports in its Hello"
+    assert registration["Off"] == [], "a hub of this egzo has them all"
+    assert eventually(lambda: "owned by alice" in row(live_project, "link")["status"])
+    assert "off:" not in row(live_project, "link")["status"]
+
+
+def test_a_hub_that_lacks_a_feature_turns_off_that_feature_and_nothing_else(live_project, engine, egzo, own_hub):
+    """A link newer than its hub: what the hub does not have is off, with the reason, and the rest works."""
+    live_project.write(document(engine, egzo, own_hub))
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    connections = own_hub.registration(live_project.name)["Connections"]
+    own_hub.pretend(features=sorted(FEATURES - {"events", "files"}))
+    own_hub.drop(live_project.name)
+    assert eventually(lambda: own_hub.registration(live_project.name)["Connections"] > connections)
+    assert eventually(lambda: "off:" in row(live_project, "link")["status"])
+    status = row(live_project, "link")["status"]
+    assert "owned by alice" in status, "the project stays linked"
+    assert "off: events, files (the hub does not have them: upgrade the hub)" in status
+    assert "off: events" in check(live_project).stdout, "project check says it too, and it is no failure"
+
+    off = {o["Feature"]: o for o in own_hub.registration(live_project.name)["Off"]}
+    assert off.keys() == {"events", "files"} and off["files"]["Side"] == "hub"
+    answer = own_hub.verb(live_project.name, "workspaces")
+    assert "the hub does not have files" in (answer.get("error") or ""), "a verb of a feature that is off is not asked"
+    assert own_hub.verb(live_project.name, "project").get("error") is None, "the other verbs work"
+    assert eventually(lambda: own_hub.feed(live_project.name, "project")), "the other feeds are pushed"
+    live_project.ok("agent spawn web chatty")
+    time.sleep(3)
+    assert own_hub.feed(live_project.name, "events") == [], "a feed that is off is not pushed"
+
+
+def test_a_hub_with_a_feature_the_link_lacks_turns_off_that_feature_only(live_project, engine, egzo, own_hub):
+    """A hub newer than its link: the link does not say it has the hub's new feature, so the hub does not ask it."""
+    live_project.write(document(engine, egzo, own_hub))
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    connections = own_hub.registration(live_project.name)["Connections"]
+    own_hub.pretend(features=sorted(FEATURES | {"future"}))
+    own_hub.drop(live_project.name)
+    assert eventually(lambda: own_hub.registration(live_project.name)["Connections"] > connections)
+    off = own_hub.registration(live_project.name)["Off"]
+    assert [o["Feature"] for o in off] == ["future"] and off[0]["Side"] == "link" and "upgrade the project" in off[0]["Reason"]
+    assert eventually(lambda: own_hub.verb(live_project.name, "project").get("error") is None)
+    assert "off:" not in row(live_project, "link")["status"], "the link has nothing off: it does not know of the hub's new feature"

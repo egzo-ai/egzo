@@ -16,6 +16,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/hub"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/version"
 )
 
@@ -98,6 +99,8 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a disabled user's account can be removed. Disable the user first.")
 	case errors.Is(err, hub.ErrNotTurnedAway):
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a project that was refused or revoked can be forgotten. Revoke it first.")
+	case errors.As(err, new(*hublink.Unsupported)):
+		s.apiFail(w, http.StatusConflict, "feature_off", capitalize(err.Error())+".")
 	case errors.As(err, new(hub.OfflineError)):
 		s.apiFail(w, http.StatusConflict, "offline", "The project is offline: its link is not connected. Run egzo project up on its machine.")
 	default:
@@ -243,9 +246,11 @@ type projectJSON struct {
 	Offline   *time.Time   `json:"offlineSince"`
 	Release   string       `json:"release"`
 	Refused   *refusalJSON `json:"refused,omitempty"`
-	Feed      feedJSON     `json:"feed"`
-	Up        bool         `json:"up"`
-	Templates []string     `json:"templates"`
+	// FeaturesOff is what is off between the hub and the project's link (docs/reference/hub-link.md, "Features").
+	FeaturesOff []featureOffJSON `json:"featuresOff"`
+	Feed        feedJSON         `json:"feed"`
+	Up          bool             `json:"up"`
+	Templates   []string         `json:"templates"`
 	// SpecHash is the hash of the spec snapshot the latest `egzo project up` stored: when it changes, what is read from it is read again.
 	SpecHash string `json:"specHash"`
 	// RichUI is the templates that can be spawned with the Rich UI, and whether their agents keep a terminal then.
@@ -329,7 +334,7 @@ func offlineOf(at time.Time) *time.Time {
 }
 
 func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
-	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates, SpecHash: v.Project.Spec,
+	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff), Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates, SpecHash: v.Project.Spec,
 		Services: []serviceJSON{}, Agents: []agentJSON{}, Denied: v.Denied, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
 	if p.Templates == nil {
 		p.Templates = []string{}

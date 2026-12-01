@@ -120,7 +120,7 @@ link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned 
 
 - **A WebSocket carrying yamux** ([chosen in the spike](#what-was-tested)): it passes reverse proxies and company proxies that an
   HTTP/2 stream to a backend does not. One stream per verb, per terminal and per preview connection; the feeds have one each.
-- **A versioned protocol.** Link and hub are separate releases on separate machines: see [Versions](#versions).
+- **A versioned protocol.** Link and hub are separate releases on separate machines: see [Versions and features](#versions-and-features).
 - **The protocol lives in core** (`internal/hublink`: the messages and the hub's side, with no engine in it; `internal/link`: the link's
   side), and the hub imports `hublink`, so core still never imports the hub. The hub stops importing `stack`, `engine` and their
   dependencies (compose-go, the Docker client).
@@ -203,33 +203,105 @@ container, on its loopback. The link carries it to the hub; AHP carries chat onl
   answered by the link with an `egzo:` error and never reaches the agent. With `ReadOnly`, nothing is dispatched. What the server says
   about another session does not reach the hub, nor does an answer whose id matches no request the hub has pending (never asked, or
   answered already), which the link drops and logs.
-- **The version** stays 1: the change is additive. An older link sends no `AHP` in `published`, so a hub never offers it.
+- **The feature** is `ahp` ([Features](#features)): a hub offers AHP mode, and asks `ahp`, only of a link that has it, and `Published.AHP`
+  then says which templates have it.
 
-## Versions
+## Versions and features
 
-Link and hub are released apart and run on different machines, so what each speaks has to be said out loud.
+Link and hub are released apart and run on different machines; the CLI, the control sidecar and an agent's image can be of different
+releases too, until `egzo project up` and a new spawn bring them together. Each side says out loud what it supports, and nothing is
+decided by a release number.
 
-**The rule** (`hublink.Version`, `hublink.Compatible`):
+### Features
 
-- **Adding is free.** A new verb, feed, field or state does not change the version: a peer ignores a field it does not know, and a hub asks a
-  link for something new only when the link said it has it (as `AHP` in `published`, above).
-- **Changing or removing bumps the version.** A field that means something else, changes type or goes away, a verb that answers differently, or
-  a message in another order: `hublink.Version` goes up by one.
-- **The window is N and N-1.** Every hub and every link speaks its own version, N, and the one before, N-1: the code that a bump changed keeps
-  its N-1 behaviour until the next bump removes it. A hub and a link whose versions are at most one apart connect, at the older of the two
-  (`hublink.Agreed`, `Peer.Protocol` on the hub): the newer side speaks down. Two apart have no version in common, and each side refuses the
-  other. So a hub can be upgraded before its projects, or projects before their hub, one version at a time.
-- `TestOneVersionApartConnectsAndTwoApartIsRefused` (`internal/hublink`) checks it on a real handshake, both ways, and the specs check it with a
-  real link against a hub one and two versions newer (`specs/project/test_project_link.py`).
-- There was no version 0: a Hello without a version is refused.
+**A feature is a named piece of the protocol.** Each side announces the features it supports, and a feature is used only when both sides
+have it. A feature one side lacks turns off that feature, with a reason that names the side to upgrade, and nothing else: the connection,
+the project and every other feature go on.
 
-**Built.**
+- **Who says what.** The link says its features in its `Hello` (`Hello.Features`). The hub says its own in the verdict that approves the
+  project (`Verdict.Features`), like its release, and in no other: a stranger, or a link the hub turned away, does not learn them.
+- **What is in use** is the features both have (`hublink.Common`): `Peer.Features` on the hub, and on the link what it heard in the verdict.
+- **The hub** asks a verb only of a feature in use: a `Peer` method of a feature that is not fails at once with `hublink.Unsupported`, and
+  opens no stream. The hub keeps what is off for each connected project (`hublink.Off`): the project's page shows a banner, the API gives
+  it as `featuresOff` (`[{"feature", "side", "reason"}]`) on the project and on Settings, Links, and what needs a feature that is off says
+  so (the Rich UI is not offered without `ahp`; a spawn with a task is refused without `tasks`, and so on).
+- **The link** pushes only the feeds in use, and keeps what is off in its status: `egzo ps` and `egzo project check` say `linked to
+  https://hub (egzo 1.1.0) as …; off: files (the hub lacks it: upgrade the hub)`. A link answers whatever it knows; a hub that asks for a
+  verb of a feature not in use is a hub that breaks the rule, and gets `no verb`.
+- **Names** are lower case, `[a-z][a-z0-9-]*`, with an optional `.N` for a new version of one feature (`files.2`). A peer's list is
+  untrusted: at most 64 names of at most 32 bytes are taken, and a name that is not one is dropped.
 
-- The handshake carries `hublink.Version` both ways. Each side's release is for people, and neither side decides anything by it:
-  - The link says its own in `Hello.Release`. The hub shows each project's release and marks one older than its own.
-  - The hub says its own in `Verdict.Release`, only in a verdict that approves the project: after the link proved its key, and never to a link it
-    turned away or refused. Anyone who opens `/link/v1` reads a `Greeting`, so it says the hub's protocol version and not its release. The link
-    keeps the release in its status, `linked to https://hub (egzo 0.5.0) as …`, and logs it when it changes.
+**The rule for a change** (`hublink.Version` and `hublink.Features`):
+
+- **Adding is a new feature.** A new verb, feed, state, or a field that an older peer would ignore and so do the wrong thing (a spawn's
+  `Task`: an older link would spawn without it) gets a new name. A field an older peer can ignore and lose nothing that matters (a hint,
+  something only shown) rides along with the feature it belongs to.
+- **Changing a feature is a new name** (`files.2`). Each side announces both for as long as it keeps both, and uses the newest both have;
+  the old one goes at a later release, which is a removal.
+- **Removing a feature** is no longer announcing it: a peer that still has it sees it off, with the reason.
+- **The version is for what every feature stands on**: the transport (a WebSocket carrying yamux), lines of JSON, the terminal's frames,
+  the envelope of a request and its replies (`Request`, `Reply`), and the handshake (`Hello`, `Greeting`, `Proof`, `Verdict`). A change
+  there bumps `hublink.Version`. **The window is N and N-1**, the floor under the features: every hub and every link speaks its own version
+  and the one before, and the code that a bump changed keeps its N-1 behaviour until the next bump. A hub and a link whose versions are at
+  most one apart connect, at the older of the two (`hublink.Agreed`, `Peer.Protocol`): the newer side speaks down. Two apart have no
+  version in common, and each side refuses the other. `TestOneVersionApartConnectsAndTwoApartIsRefused` (`internal/hublink`) checks it on a
+  real handshake, and the specs with a real link against a hub one and two versions newer (`specs/project/test_project_link.py`). There
+  was no version 0: a Hello without a version is refused.
+
+**The features of 1.0** (`hublink.Features`):
+
+| Feature    | What it is                                                                                              |
+|------------|---------------------------------------------------------------------------------------------------------|
+| `agents`   | the `project` feed; `project`, `published`, `spec`, `logs`, `spawn`, `start`, `stop`, `remove`         |
+| `terminal` | `attach`                                                                                                |
+| `status`   | the `status` feed: what the agents are doing                                                            |
+| `network`  | the `audit` feed: the proxy's audit trail                                                               |
+| `events`   | the `events` verb and feed                                                                              |
+| `previews` | `forward`, and the preview address in the verdict                                                       |
+| `files`    | `workspaces` and `files`                                                                                |
+| `messages` | `send`, `resolve`, `undelivered`                                                                        |
+| `people`   | `people`                                                                                                |
+| `tasks`    | a spawn's `Task`, `StarterName` and `Unattended`                                                        |
+| `ahp`      | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode))                                     |
+
+### The control sidecar and the CLI
+
+The CLI talks to a project's control sidecar, which `egzo project up` made, perhaps with an older egzo. The link and the control sidecar
+come from one image, made by one `up`.
+
+- **The control sidecar says what it is**: `GET /v1/about` on its operator API answers `{"Release", "Features"}`, its egzo release and its
+  features (`control.Features`): `agents`, `status`, `events`, `messages`, `people`, `tasks`, `exposures`, `specs`. A sidecar that answers
+  `404` is of a release from before it said so.
+- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: `egzo 0.9.0, older than this egzo (1.0.0); lacks
+  tasks: run egzo project up`. **`egzo system check`** looks at the control sidecar of every project on the engine and warns for each one
+  that is older or lacks a feature, with the project's directory and the fix.
+- **The link** asks the control sidecar the same, once per sidecar, and says it with the project: the control service's `Release` and
+  `Features` (`Told` false when it does not say). The hub uses it to tell an **outdated control sidecar** from a broken log: a project
+  whose control sidecar writes no status is `unavailable` after 90 seconds, with why: the sidecar does not have `status` (or does not say
+  what it has) and is older, so `egzo project up`; or it has `status` and its log cannot be read, so the engine's log driver
+  (`egzo system check` on the project's machine).
+- A status line carries its format, `v`. A line of another format is an error that says to update the hub.
+
+### Images
+
+- **`up` recreates a sidecar whose image was rebuilt** under the same tag: the plan compares the image a sidecar runs with the one its
+  tag names on the engine now, not only the tag, so a rebuilt `egzo:dev` or a re-pulled tag reaches the sidecars at the next `up`.
+- **Every egzo image says the release that built it**, in the label `ai.egzo.release`: the egzo image and the harness images (the harness
+  base sets it, and an image `FROM` one of them inherits it). `egzo ps` points out an agent whose image was built by another egzo than this
+  one, in its status (`image of egzo 0.9.0; this egzo is 1.0.0`), and so does the hub on the agent (`imageRelease`). It is a hint: the agent
+  runs, and a new spawn of a newer image is the fix. `Stale` stays what it was: the template changed.
+
+### Releases
+
+Each side's release is for people, and nothing is decided by it:
+
+- The link says its own in `Hello.Release`. The hub shows each project's release and marks one older than its own.
+- The hub says its own in `Verdict.Release`, only in a verdict that approves the project: after the link proved its key, and never to a link it
+  turned away or refused. Anyone who opens `/link/v1` reads a `Greeting`, so it says the hub's protocol version and not its release or its
+  features. The link keeps the release in its status, `linked to https://hub (egzo 0.5.0) as …`, and logs it when it changes.
+
+### Refusing
+
 - **Both sides refuse a peer by one rule**, `hublink.Supported`: the window above. A hub refuses a link it does not support and says which side
   to upgrade: "this hub speaks protocol 3 and the link speaks 1: upgrade the project (a newer egzo, then `egzo project up`)". A link refuses a hub
   it does not support even if the hub would take it: "the hub speaks protocol 3 and this link speaks 1: upgrade the project …", and says so in
@@ -241,13 +313,11 @@ Link and hub are released apart and run on different machines, so what each spea
 - A refused link is `incompatible` in `egzo ps` and `egzo project check` (which fails), with the reason and no release of the hub's:
   `incompatible with https://hub: this hub speaks protocol 3 and the link speaks 1: upgrade the project …`. It dials again once a minute, so that an
   upgraded hub is found by itself; `egzo project up` makes it dial at once. Nothing it asks runs, and it pushes nothing.
-- All of it is additive to protocol 1: an older link ignores `Verdict.Release` and hangs up at a refusal, an older hub ignores `Proof.Refused`.
-- A status line carries its format, `v`. A line of another format is an error that says to update the hub.
 - A project that writes no status is `unavailable` after 90 seconds, and its running agents show as running, never "starting". That covers the symptom that started
   this: the hub once showed an agent as **Starting** for ever, because an older control sidecar answered `404` and the error was swallowed.
 
-The hub no longer talks to a control sidecar. The link does, and `up` makes both from one image, so they are one release. That removes the need for a
-control API version the hub can compare, and for a typed result from every control call: what the hub sees is the protocol above.
+The hub does not talk to a control sidecar. The link does, and `up` makes both from one image, so they are one release; what the hub sees of the
+control sidecar is what the link says of it, above.
 
 
 ## Roles and invites

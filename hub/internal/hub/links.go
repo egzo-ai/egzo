@@ -96,13 +96,20 @@ type connection struct {
 	project string
 	link    links.Conn
 	hello   links.Hello
-	ctx     context.Context
-	end     context.CancelFunc // the connection, or the approval it ran under, has ended
-	served  atomic.Bool        // published, and not turned away: the link is told approved, and what it pushes is listened to
-	tell    sync.Mutex         // one verdict at a time, the last one being the latest decision
-	lines   pace
-	bytes   pace
+	// features is what the hub and the link both have, and off what one has and the other lacks (hublink.Off): the hub asks the link only
+	// for what it uses, and shows what is off.
+	features []string
+	off      []hublink.FeatureOff
+	ctx      context.Context
+	end      context.CancelFunc // the connection, or the approval it ran under, has ended
+	served   atomic.Bool        // published, and not turned away: the link is told approved, and what it pushes is listened to
+	tell     sync.Mutex         // one verdict at a time, the last one being the latest decision
+	lines    pace
+	bytes    pace
 }
+
+// uses says whether the hub and the link both have a feature.
+func (c *connection) uses(feature string) bool { return hublink.HasFeature(c.features, feature) }
 
 // gone reports whether nothing can reach the link any more.
 func (c *connection) gone() bool {
@@ -146,7 +153,8 @@ func (h *Hub) Link(ctx context.Context, hello links.Hello, code string, conn lin
 func (h *Hub) hold(ctx context.Context, id string, hello links.Hello, conn links.Conn) error {
 	running, end := context.WithCancel(context.WithoutCancel(ctx))
 	defer end()
-	c := &connection{project: id, link: conn, hello: hello, ctx: running, end: end}
+	c := &connection{project: id, link: conn, hello: hello, ctx: running, end: end,
+		features: hublink.Common(hublink.Features, hello.Features), off: hublink.Off(hublink.Features, hello.Features)}
 	defer h.disconnected(c)
 	if err := h.arrived(ctx, c); err != nil {
 		return err
@@ -229,7 +237,8 @@ func (h *Hub) verdict(ctx context.Context, reg store.Registration) links.Verdict
 			v.Owner = owner.Username
 		}
 		v.Preview = h.previewTemplate(reg.ID)
-		v.Release = version.Version // only an approved link, which proved its key, hears what the hub runs
+		v.Release = version.Version // only an approved link, which proved its key, hears what the hub runs, and what it supports
+		v.Features = hublink.Features
 	}
 	return v
 }
@@ -320,6 +329,9 @@ type heldProject struct {
 // pushed keeps a project as its link says it is now.
 func (h *Hub) pushed(c *connection, update links.ProjectUpdate) {
 	project := withTemplates(cleanProject(update.Project), update.Published)
+	if !c.uses(hublink.FeatureAHP) {
+		project.AHP = nil // no Rich UI is offered of a link that does not have it
+	}
 	h.mu.Lock()
 	var gone []string
 	if c.served.Load() { // under the lock: what forgets a project stops listening first, and deletes this under the same lock
@@ -564,6 +576,8 @@ type LinkView struct {
 	OwnerName string
 	Owners    []string
 	Refused   *Refusal // why its latest connection was refused, if it was
+	// FeaturesOff is what is off between the hub and the project's link, while it is connected.
+	FeaturesOff []hublink.FeatureOff
 }
 
 // Links lists every registration, whatever its state. Only an operator may.
@@ -581,7 +595,7 @@ func (h *Hub) Links(ctx context.Context, user store.User) ([]LinkView, error) {
 	}
 	views := make([]LinkView, 0, len(regs))
 	for _, reg := range regs {
-		view := LinkView{Registration: reg, Owners: owners[reg.ID], Refused: h.refusal(reg.ID)}
+		view := LinkView{Registration: reg, Owners: owners[reg.ID], Refused: h.refusal(reg.ID), FeaturesOff: h.featuresOff(reg.ID)}
 		if reg.Owner != "" {
 			if owner, err := h.store.User(ctx, reg.Owner); err == nil {
 				view.OwnerName = owner.Username
@@ -590,6 +604,14 @@ func (h *Hub) Links(ctx context.Context, user store.User) ([]LinkView, error) {
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// featuresOff is what is off between the hub and a project's link, while it is connected: nil when nothing is, or it is not.
+func (h *Hub) featuresOff(id string) []hublink.FeatureOff {
+	if c := h.connected(id); c != nil {
+		return c.off
+	}
+	return nil
 }
 
 func (h *Hub) connected(id string) *connection {

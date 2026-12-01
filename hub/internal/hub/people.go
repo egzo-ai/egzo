@@ -12,6 +12,7 @@ import (
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // What the hub tells each project of the users who started its agents (the link's `people` verb): their names, and whether a chat bridge
@@ -91,6 +92,9 @@ func (h *Hub) tellPeople(project string) {
 	lock := h.people.lock(project)
 	lock.Lock()
 	defer lock.Unlock()
+	if c := h.connected(project); c != nil && !c.uses(hublink.FeaturePeople) {
+		return // a link without it is not told, and its agents are told nothing of their starters
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), peopleLimit)
 	defer cancel()
 	now, ok := h.peopleOf(ctx, project)

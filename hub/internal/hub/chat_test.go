@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
@@ -237,6 +238,7 @@ func TestAMessageGoesToTheAccountLinkedLastAndWithNoneTheAgentIsTold(t *testing.
 	}
 
 	r.account(bob)
+	time.Sleep(2 * time.Millisecond)           // the time of a link is in milliseconds: two in the same one are not one before the other
 	for _, bridge := range []string{"slack"} { // a second account, linked last
 		code, _, err := r.hub.BridgeCode(ctx, bridge, "s-bob", "bob")
 		if err != nil {
