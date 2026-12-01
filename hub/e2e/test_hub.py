@@ -360,7 +360,17 @@ def test_the_spawn_dialog_suggests_a_name_that_is_not_a_number(single_hub, page)
     name.fill("mine")
     page.get_by_role("dialog").get_by_label("Template").select_option("coder")
     expect(name).to_have_value("mine")  # a name the user typed stays
+    # a name of the wrong form says what is wrong as it is typed, and is not sent
+    error = page.get_by_role("dialog").get_by_role("alert")
+    name.fill("-mine")
+    expect(error).to_have_text("Start with a lowercase letter or a digit.")
+    name.fill("my agent")
+    expect(error).to_have_text("Use only lowercase letters, digits, - and _.")
+    page.get_by_role("dialog").get_by_role("button", name="Spawn", exact=True).click()
+    expect(name).to_be_visible()
+    assert not single_hub.spawns(), "a name of the wrong form reaches no project"
     name.fill("coder-1")
+    expect(error).to_have_count(0)
     page.get_by_role("dialog").get_by_role("button", name="Spawn", exact=True).click()
     expect(page.get_by_role("dialog").get_by_role("alert")).to_contain_text("There is already an agent named coder-1")
 
@@ -372,8 +382,8 @@ def test_an_agent_can_start_on_a_task_and_an_unattended_one_needs_a_task_and_a_c
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Name").fill("alone")
     dialog.get_by_test_id("unattended").check()
-    expect(dialog.get_by_label(re.compile("^Task"))).to_have_attribute("required", "")
-    dialog.get_by_label(re.compile("^Task")).fill("deploy to staging")
+    expect(dialog.get_by_label(re.compile("^Initial task"))).to_have_attribute("required", "")
+    dialog.get_by_label(re.compile("^Initial task")).fill("deploy to staging")
     dialog.get_by_role("button", name="Spawn", exact=True).click()
     expect(dialog.get_by_role("alert")).to_contain_text("Link a chat account first")
     assert not single_hub.spawns(), "a refused spawn reaches no project"

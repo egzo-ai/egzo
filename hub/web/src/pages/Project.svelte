@@ -125,6 +125,16 @@
     spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
   }
 
+  // an agent's name is its container's and its branch's: lowercase letters, digits, - and _ (the suggested name shows the form). The
+  // browser's own pattern check only says the format does not match, so the dialog says what is wrong as the name is typed.
+  const namePattern = /^[a-z0-9][a-z0-9_-]*$/;
+  const nameError = $derived.by(() => {
+    const name = spawnForm.name.trim();
+    if (!name || namePattern.test(name)) return "";
+    if (!/^[a-z0-9]/.test(name)) return "Start with a lowercase letter or a digit.";
+    return "Use only lowercase letters, digits, - and _.";
+  });
+
   function anotherName() {
     spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
   }
@@ -134,6 +144,7 @@
   async function spawn(e: Event) {
     e.preventDefault();
     spawnError = "";
+    if (nameError) return;
     submitting = true;
     try {
       const unattended = spawnForm.unattended; // nobody opens the terminal of an agent that runs alone
@@ -391,13 +402,12 @@
             <select id="sp-template" class="select" bind:value={spawnForm.template} onchange={pickTemplate}>{#each project.templates as t}<option value={t}>{t}</option>{/each}</select></div>
           <div class="field"><label for="sp-name">Name</label>
             <span style="display:flex;gap:var(--space-2)">
-              <input id="sp-name" class="input" style="flex:1" bind:value={spawnForm.name} required pattern="[a-z0-9][a-z0-9_\-]*" maxlength="63" />
+              <input id="sp-name" class="input" style="flex:1" bind:value={spawnForm.name} required maxlength="63" aria-invalid={nameError ? "true" : undefined} aria-describedby={nameError ? "sp-name-error" : undefined} />
               <button type="button" class="btn" data-icon-only aria-label="Another suggestion" title="Another suggestion" onclick={anotherName}><Icon name="refresh" /></button>
             </span>
-            <span class="help">Lowercase letters, digits, - and _. The name stays with the agent's branch, even after it is removed.</span></div>
-          <div class="field"><label for="sp-task">Task{#if !spawnForm.unattended} <span class="muted">(optional)</span>{/if}</label>
-            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3"></textarea>
-            <span class="help">{spawnForm.unattended ? "Sent to the agent as a request from you. It answers you on your chat account." : "Typed as the agent's first prompt, as if you typed it in its terminal."}</span></div>
+            {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
+          <div class="field"><label for="sp-task">Initial task{#if !spawnForm.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
+            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3"></textarea></div>
           <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
             <span><span class="check-title">Rich UI</span><span class="help">Control the agent without opening its terminal.</span>
               {#if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
