@@ -111,6 +111,24 @@ type connection struct {
 // uses says whether the hub and the link both have a feature.
 func (c *connection) uses(feature string) bool { return hublink.HasFeature(c.features, feature) }
 
+// unsupported is why the hub does not ask for what needs these features, if one of them is not in use: the side that lacks it says
+// which to upgrade.
+func (c *connection) unsupported(features ...string) error {
+	for _, feature := range features {
+		if c.uses(feature) {
+			continue
+		}
+		side := hublink.SideHub
+		for _, off := range c.off {
+			if off.Feature == feature {
+				side = off.Side
+			}
+		}
+		return &hublink.Unsupported{Feature: feature, Side: side}
+	}
+	return nil
+}
+
 // gone reports whether nothing can reach the link any more.
 func (c *connection) gone() bool {
 	select {
@@ -154,7 +172,7 @@ func (h *Hub) hold(ctx context.Context, id string, hello links.Hello, conn links
 	running, end := context.WithCancel(context.WithoutCancel(ctx))
 	defer end()
 	c := &connection{project: id, link: conn, hello: hello, ctx: running, end: end,
-		features: hublink.Common(hublink.Features, hello.Features), off: hublink.Off(hublink.Features, hello.Features)}
+		features: conn.Features(), off: conn.FeaturesOff()}
 	defer h.disconnected(c)
 	if err := h.arrived(ctx, c); err != nil {
 		return err
@@ -576,8 +594,9 @@ type LinkView struct {
 	OwnerName string
 	Owners    []string
 	Refused   *Refusal // why its latest connection was refused, if it was
-	// FeaturesOff is what is off between the hub and the project's link, while it is connected.
+	// FeaturesOff is what is off between the hub and the project's link, and Features what both have, while it is connected.
 	FeaturesOff []hublink.FeatureOff
+	Features    []string
 }
 
 // Links lists every registration, whatever its state. Only an operator may.
@@ -595,7 +614,7 @@ func (h *Hub) Links(ctx context.Context, user store.User) ([]LinkView, error) {
 	}
 	views := make([]LinkView, 0, len(regs))
 	for _, reg := range regs {
-		view := LinkView{Registration: reg, Owners: owners[reg.ID], Refused: h.refusal(reg.ID), FeaturesOff: h.featuresOff(reg.ID)}
+		view := LinkView{Registration: reg, Owners: owners[reg.ID], Refused: h.refusal(reg.ID), FeaturesOff: h.featuresOff(reg.ID), Features: h.featuresInUse(reg.ID)}
 		if reg.Owner != "" {
 			if owner, err := h.store.User(ctx, reg.Owner); err == nil {
 				view.OwnerName = owner.Username
@@ -604,6 +623,17 @@ func (h *Hub) Links(ctx context.Context, user store.User) ([]LinkView, error) {
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// featuresInUse is what the hub and a project's link both have, while it is connected: nil when it is not.
+func (h *Hub) featuresInUse(id string) []string {
+	if c := h.connected(id); c != nil {
+		if c.features == nil {
+			return []string{}
+		}
+		return c.features
+	}
+	return nil
 }
 
 // featuresOff is what is off between the hub and a project's link, while it is connected: nil when nothing is, or it is not.

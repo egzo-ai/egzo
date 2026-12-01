@@ -212,6 +212,12 @@ func controlRunning(p links.Project, known bool) bool {
 // given.
 func (h *Hub) overlay(reg store.Registration, p links.Project) (links.Project, Feed) {
 	_, known := h.knownProject(reg.ID)
+	lacking := ""
+	if c := h.connected(reg.ID); c != nil {
+		if err := c.unsupported(hublink.FeatureStatus); err != nil {
+			lacking = err.Error() // the link pushes no status: nothing to wait for
+		}
+	}
 	m := h.feeds
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -219,6 +225,8 @@ func (h *Hub) overlay(reg store.Registration, p links.Project) (links.Project, F
 	feed := Feed{FeedOffline, ""}
 	switch {
 	case f == nil:
+	case lacking != "":
+		feed = Feed{FeedUnavailable, lacking}
 	case !controlRunning(p, known):
 		feed = Feed{FeedUnavailable, "the project's control sidecar is not running"}
 	default:

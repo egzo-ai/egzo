@@ -23,14 +23,13 @@ import (
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
-// Version is the protocol's version: the newest this egzo speaks. The rule for changing it (docs/reference/hub-link.md, "Versions"):
+// Version is the protocol's version: the newest this egzo speaks. It covers only what every feature stands on: the transport (a
+// WebSocket carrying yamux), lines of JSON, the terminal's frames, the envelope of a request and its replies, and the handshake. A change
+// there bumps it, and the code keeps speaking the version before, Version-1, until the next bump: the window is N and N-1. A hub and a link
+// talk when their versions are at most one apart, at the older of the two (Agreed); two apart have none in common, and each refuses the other.
 //
-//   - Adding a verb, a feed, a field or a state is free: an older peer ignores what it does not know. Version stays.
-//   - Changing or removing one bumps Version, and the code keeps speaking the version before it, Version-1, for as long as Version
-//     stands: that is the compatibility window, N and N-1. Code for N-2 is removed at the next bump.
-//
-// A hub and a link each speak N and N-1, so they talk when their versions are at most one apart, at the older of the two (Agreed):
-// the newer side speaks down. Two apart have no version in common, and each side refuses the other.
+// Everything else is a feature (Features): a new verb, feed, state or field that matters is a new feature name, a changed one is a new
+// name (files.2), and a removal is no longer announcing it (docs/reference/hub-link.md, "Versions and features").
 const Version = 1
 
 // firstVersion is the first version there was: nothing speaks a version before it, and a Hello without one is not a link of version 0.
@@ -124,7 +123,11 @@ func (s Status) text() string {
 	case StateApproved:
 		linked := fmt.Sprintf("linked to %s%s as %s, owned by %s", s.Hub, s.hubRelease(), s.Project, s.Owner)
 		if len(s.Off) > 0 {
-			linked += fmt.Sprintf("; off: %s (the hub does not have %s: upgrade the hub)", strings.Join(s.Off, ", "), map[bool]string{true: "it", false: "them"}[len(s.Off) == 1])
+			pronoun := "them"
+			if len(s.Off) == 1 {
+				pronoun = "it"
+			}
+			linked += fmt.Sprintf("; off: %s (the hub does not have %s: upgrade the hub)", strings.Join(s.Off, ", "), pronoun)
 		}
 		return linked
 	case StateIncompatible:

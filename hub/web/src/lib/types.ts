@@ -183,6 +183,8 @@ export interface Project {
   refused?: Refusal;
   /** What is off between this hub and the project's link, while it is connected. */
   featuresOff?: FeatureOff[];
+  /** What the hub and the project's link both have, while it is connected; null while it is not. */
+  features?: string[] | null;
   feed: Feed;
   up: boolean;
   templates: string[];
@@ -401,6 +403,8 @@ export interface Link {
   refused?: Refusal;
   /** What is off between this hub and the project's link, while it is connected. */
   featuresOff?: FeatureOff[];
+  /** What the hub and the project's link both have, while it is connected; null while it is not. */
+  features?: string[] | null;
 }
 
 /** A feature of the link's protocol that one side has and the other lacks (`side`): it is off, and nothing else is

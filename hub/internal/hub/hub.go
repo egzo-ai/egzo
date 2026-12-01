@@ -92,6 +92,8 @@ type ProjectRef struct {
 	Refused *Refusal
 	// FeaturesOff is what is off between the hub and its link, while it is connected: each feature, the side that lacks it, and why.
 	FeaturesOff []hublink.FeatureOff
+	// Features is what the hub and its link both have, while it is connected; nil while it is not.
+	Features []string
 	// Feed says how far what the agents are doing can be trusted.
 	Feed Feed
 	// Tasks are what the hub does on the project's agents now.
@@ -187,6 +189,8 @@ type ProjectView struct {
 	Refused *Refusal
 	// FeaturesOff is what is off between the hub and its link, while it is connected: each feature, the side that lacks it, and why.
 	FeaturesOff []hublink.FeatureOff
+	// Features is what the hub and its link both have, while it is connected; nil while it is not.
+	Features []string
 	// Feed says how far what the agents are doing can be trusted.
 	Feed   Feed
 	Agents []AgentView
@@ -277,7 +281,7 @@ func (h *Hub) Project(ctx context.Context, user store.User, id string) (ProjectV
 		return ProjectView{}, err
 	}
 	project, feed := h.overlay(reg, h.heldOf(reg))
-	view := ProjectView{ID: id, Host: reg.Host, Project: project, Role: role, Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(id), FeaturesOff: h.featuresOff(id), Feed: feed,
+	view := ProjectView{ID: id, Host: reg.Host, Project: project, Role: role, Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(id), FeaturesOff: h.featuresOff(id), Features: h.featuresInUse(id), Feed: feed,
 		CanSpawn: reg.Online() && rbac.Can(user.Subject(), role, rbac.Spawn, ""), CanManage: rbac.Can(user.Subject(), role, rbac.ManageRoles, ""),
 		CanUnlink: rbac.Can(user.Subject(), role, rbac.Unlink, ""), CanMembers: rbac.Can(user.Subject(), role, rbac.SeeMembers, "")}
 	if user.IsOperator {

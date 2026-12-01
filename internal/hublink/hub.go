@@ -27,13 +27,12 @@ type Peer struct {
 	// Protocol is the version this connection speaks: the older of the hub's and the link's (Agreed). What a version after it changed is
 	// spoken as it was in this one.
 	Protocol int
-	// Features is what this connection uses: the features both the hub and the link have (Common). A verb of another fails at once
-	// with *Unsupported, and nothing is asked of the link.
-	Features []string
-	// Off is what one side has and the other lacks, and why.
-	Off     []FeatureOff
-	session *yamux.Session
-	control *Lines
+	// features is what this connection uses: the features both the hub and the link have (Common). A verb of another fails at once
+	// with *Unsupported, and nothing is asked of the link. off is what one side has and the other lacks, and why.
+	features []string
+	off      []FeatureOff
+	session  *yamux.Session
+	control  *Lines
 
 	mu sync.Mutex // one writer on the control stream
 }
@@ -136,9 +135,15 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	if features == nil {
 		features = Features
 	}
-	return &Peer{Hello: hello, Code: proof.Code, Protocol: min(protocol, hello.Protocol), Features: Common(features, hello.Features),
-		Off: Off(features, hello.Features), session: session, control: control}, nil
+	return &Peer{Hello: hello, Code: proof.Code, Protocol: min(protocol, hello.Protocol), features: Common(features, hello.Features),
+		off: Off(features, hello.Features), session: session, control: control}, nil
 }
+
+// Features is what this connection uses: the features both the hub and the link have. The hub decides by these, and by nothing else.
+func (p *Peer) Features() []string { return p.features }
+
+// FeaturesOff is what one side has and the other lacks, with the side to upgrade.
+func (p *Peer) FeaturesOff() []FeatureOff { return p.off }
 
 // Send tells the link where its registration stands.
 func (p *Peer) Send(verdict Verdict) error {
@@ -302,32 +307,14 @@ func follow[T any](lines *Lines, on func(T)) error {
 	}
 }
 
-// featureOf is the feature a request needs, beyond its verb's: a spawn with a task or in AHP mode.
+// featureOf is what a request needs: its verb's feature, and a spawn's own (SpawnNeeds).
 func featureOf(request Request) []string {
 	var needs []string
-	switch request.Verb {
-	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove:
-		needs = append(needs, FeatureAgents)
-	case VerbAttach:
-		needs = append(needs, FeatureTerminal)
-	case VerbEvents:
-		needs = append(needs, FeatureEvents)
-	case VerbForward:
-		needs = append(needs, FeaturePreviews)
-	case VerbWorkspaces, VerbFiles:
-		needs = append(needs, FeatureFiles)
-	case VerbSend, VerbResolve, VerbUndelivered:
-		needs = append(needs, FeatureMessages)
-	case VerbPeople:
-		needs = append(needs, FeaturePeople)
-	case VerbAHP:
-		needs = append(needs, FeatureAHP)
+	if feature := VerbFeature(request.Verb); feature != "" {
+		needs = append(needs, feature)
 	}
-	if request.Verb == VerbSpawn && (request.Task != "" || request.StarterName != "" || request.Unattended) {
-		needs = append(needs, FeatureTasks)
-	}
-	if request.Verb == VerbSpawn && request.AHP {
-		needs = append(needs, FeatureAHP)
+	if request.Verb == VerbSpawn {
+		needs = append(needs, SpawnNeeds(SpawnRequest{Task: request.Task, Unattended: request.Unattended, AHP: request.AHP})...)
 	}
 	return needs
 }
@@ -336,11 +323,11 @@ func featureOf(request Request) []string {
 // side has is the hub's to have.
 func (p *Peer) unsupported(request Request) error {
 	for _, feature := range featureOf(request) {
-		if HasFeature(p.Features, feature) {
+		if HasFeature(p.features, feature) {
 			continue
 		}
 		side := SideHub
-		for _, off := range p.Off {
+		for _, off := range p.off {
 			if off.Feature == feature {
 				side = off.Side
 			}

@@ -94,6 +94,29 @@ func (e *Engine) Hello() links.Hello {
 		Features: append([]string(nil), features...)}
 }
 
+// Features is what the connection uses: what both the link and this egzo's hub have.
+func (c *Connection) Features() []string { return hublink.Common(hublink.Features, c.Hello().Features) }
+
+// FeaturesOff is what one side has and the other lacks.
+func (c *Connection) FeaturesOff() []hublink.FeatureOff {
+	return hublink.Off(hublink.Features, c.Hello().Features)
+}
+
+// unsupported is what a real connection answers for a verb of a feature it does not use: the fake honours features as hublink.Peer does.
+func (e *Engine) unsupported(features ...string) error {
+	inUse := hublink.Common(hublink.Features, e.Hello().Features)
+	for _, feature := range features {
+		if feature != "" && !hublink.HasFeature(inUse, feature) {
+			side := hublink.SideHub
+			if hublink.HasFeature(hublink.Features, feature) {
+				side = hublink.SideLink
+			}
+			return &hublink.Unsupported{Feature: feature, Side: side}
+		}
+	}
+	return nil
+}
+
 // SetFeatures is what the link says it supports from its next connection: this egzo's until then.
 func (e *Engine) SetFeatures(features []string) {
 	e.mu.Lock()
@@ -288,6 +311,9 @@ func (e *Engine) PushEvent(event links.Event) {
 // SendMessage is a message from one of the hub's users; the same actor and key are the same message. The message is pushed on the events
 // feed, as control would.
 func (e *Engine) SendMessage(ctx context.Context, agent, actor, subject, text, key string, interrupt bool) (links.Sent, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbSend)); err != nil {
+		return links.Sent{}, err
+	}
 	e.mu.Lock()
 	if err := e.dropped(); err != nil {
 		e.mu.Unlock()
@@ -345,6 +371,9 @@ func (e *Engine) Spawns() []links.SpawnRequest {
 
 // People records what the hub says of the project's starters.
 func (e *Engine) People(ctx context.Context, people map[string]links.Person) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbPeople)); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {
@@ -364,6 +393,9 @@ func (e *Engine) PeopleSaid() []map[string]links.Person {
 // Resolve is one of the hub's users answering a message. As control: the same actor and key are the same answer, and a second answer
 // of the same actor is already.
 func (e *Engine) Resolve(ctx context.Context, message, actor, text, outcome, key string) (links.Resolved, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbResolve)); err != nil {
+		return links.Resolved{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {
@@ -398,6 +430,9 @@ func (e *Engine) Resolve(ctx context.Context, message, actor, text, outcome, key
 
 // Undelivered is the hub telling an agent that its message did not reach a person.
 func (e *Engine) Undelivered(ctx context.Context, message, reason string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbUndelivered)); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {
@@ -554,6 +589,9 @@ func (e *Engine) ProjectReads() int {
 
 // Project reads the project.
 func (e *Engine) Project(ctx context.Context) (links.Project, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbProject)); err != nil {
+		return links.Project{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.projectN++
@@ -644,6 +682,9 @@ func newInstanceID() string {
 
 // Spawn says it creates the network, waits while the project is held, then makes the agent.
 func (e *Engine) Spawn(ctx context.Context, s links.SpawnRequest, progress func(string)) (string, error) {
+	if err := e.unsupported(append([]string{hublink.FeatureAgents}, hublink.SpawnNeeds(s)...)...); err != nil {
+		return "", err
+	}
 	template, name, actor := s.Template, s.Name, s.Actor
 	project := e.project.Name
 	progress(fmt.Sprintf("create network %s-%s", project, name))
@@ -683,6 +724,9 @@ func (e *Engine) Spawn(ctx context.Context, s links.SpawnRequest, progress func(
 
 // Start starts an agent.
 func (e *Engine) Start(ctx context.Context, agent string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbStart)); err != nil {
+		return err
+	}
 	if err := e.wait(ctx); err != nil {
 		return err
 	}
@@ -700,6 +744,9 @@ func (e *Engine) Start(ctx context.Context, agent string) error {
 
 // Stop stops an agent.
 func (e *Engine) Stop(ctx context.Context, agent string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbStop)); err != nil {
+		return err
+	}
 	if err := e.wait(ctx); err != nil {
 		return err
 	}
@@ -717,6 +764,9 @@ func (e *Engine) Stop(ctx context.Context, agent string) error {
 
 // Remove removes an agent.
 func (e *Engine) Remove(ctx context.Context, agent string, progress func(string)) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbRemove)); err != nil {
+		return err
+	}
 	project := e.project.Name
 	progress(fmt.Sprintf("remove container %s-%s-1", project, agent))
 	if err := e.wait(ctx); err != nil {
@@ -741,6 +791,9 @@ func (e *Engine) Remove(ctx context.Context, agent string, progress func(string)
 
 // Attach is a tiny shell: it greets, echoes what is typed line by line, and ends on "exit".
 func (e *Engine) Attach(ctx context.Context, agent string, term links.Terminal) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbAttach)); err != nil {
+		return err
+	}
 	e.mu.Lock()
 	project := e.project.Name
 	a, err := e.agent(agent)
@@ -848,6 +901,9 @@ func (s *server) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1
 
 // DialPort reaches a server of Listen, through a pipe.
 func (e *Engine) DialPort(ctx context.Context, agent string, port int) (net.Conn, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbForward)); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	a, err := e.agent(agent)
 	if err == nil && a.State != "running" {
@@ -895,6 +951,9 @@ func (e *Engine) ServeFiles(workspace, instance string, handler http.Handler) {
 
 // Workspaces lists what SetWorkspaces set.
 func (e *Engine) Workspaces(ctx context.Context) ([]links.Workspace, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbWorkspaces)); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {
@@ -913,6 +972,9 @@ func (e *Engine) ServeAHP(agent string, serve func(conn net.Conn, readOnly bool)
 
 // DialAHP reaches a server of ServeAHP, through a pipe.
 func (e *Engine) DialAHP(ctx context.Context, agent string, readOnly bool) (net.Conn, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbAHP)); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	err := e.dropped()
 	serve := e.ahps[agent]
@@ -935,6 +997,9 @@ func (e *Engine) DialAHP(ctx context.Context, agent string, readOnly bool) (net.
 
 // DialFiles reaches a server of ServeFiles, through a pipe.
 func (e *Engine) DialFiles(ctx context.Context, workspace, instance string) (net.Conn, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbFiles)); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	err := e.dropped()
 	serving := e.files[workspace+"/"+instance]
@@ -963,6 +1028,9 @@ func (e *Engine) DialFiles(ctx context.Context, workspace, instance string) (net
 
 // Logs returns a log.
 func (e *Engine) Logs(ctx context.Context, name string, tail int) (string, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbLogs)); err != nil {
+		return "", err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {
@@ -973,6 +1041,9 @@ func (e *Engine) Logs(ctx context.Context, name string, tail int) (string, error
 
 // Spec returns the published templates.
 func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbSpec)); err != nil {
+		return nil, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {
@@ -1071,6 +1142,9 @@ func (e *Engine) publishedNow() links.Published {
 
 // Published reads the templates.
 func (e *Engine) Published(ctx context.Context) (links.Published, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbPublished)); err != nil {
+		return links.Published{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.dropped(); err != nil {

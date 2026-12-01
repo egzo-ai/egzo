@@ -172,7 +172,8 @@ side refused, why and which side to upgrade, until one of its connections is hel
 **A feature that is off.** A hub and a link of different releases that do speak one protocol use the features both have, and only those
 ([Features](reference/hub-link.md#features)). A feature one side lacks is off, and nothing else is: the project's page shows a **Features
 off** banner that names each one and which side to upgrade, Settings, Links shows **N off**, and what needs it says so instead of asking the
-link (no Rich UI is offered of a link without `ahp`). The project's link says what the hub lacks in `egzo ps`: `…; off: files (the hub does
+link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp`, no task without `tasks`, no files without
+`files`, no terminal without `terminal`). The project's link says what the hub lacks in `egzo ps`: `…; off: files (the hub does
 not have it: upgrade the hub)`.
 
 ## Reaching it

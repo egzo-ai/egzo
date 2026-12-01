@@ -24,6 +24,7 @@
   import ErrorPage from "./ErrorPage.svelte";
   import FilesView from "../components/FilesView.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
+  import { featureOff } from "../lib/features";
 
   let { id, tab }: { id: string; tab: ProjectTab } = $props();
 
@@ -115,6 +116,10 @@
 
   // the Rich UI needs the template's harness to have an AHP mode: the box shows for every template, disabled and cleared where it has none
   const richUIOffered = $derived(!!project?.richUI?.[spawnForm.template]);
+  // what needs a feature the hub and the project's link do not both have is disabled, and says why
+  const ahpOff = $derived(featureOff(project, "ahp"));
+  const tasksOff = $derived(featureOff(project, "tasks"));
+  const filesOff = $derived(featureOff(project, "files"));
 
   // a suggestion follows the template; a name the user typed stays
   function pickTemplate() {
@@ -336,7 +341,7 @@
         <div class="empty"><h2>No agent yet</h2><p>An agent is made from one of the project's templates. The project has published no template: run <code>egzo project up</code> on the project.</p></div>
       {/if}
     {:else if tab === "files"}
-      <FilesView project={id} />
+      {#if filesOff}<div class="empty" data-testid="files-off"><h2>Files are off</h2><p>{filesOff}</p></div>{:else}<FilesView project={id} />{/if}
     {:else if tab === "network" || tab === "services"}
       <div class="tabs" role="tablist" aria-label="Network sections">
         <a class="tab" role="tab" href={href.project(id, "network")} aria-selected={tab === "network"}>Traffic</a>
@@ -422,11 +427,12 @@
             </span>
             {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
           <div class="field"><label for="sp-task">Initial task{#if !spawnForm.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
-            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3"></textarea></div>
+            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3" disabled={!!tasksOff} title={tasksOff || undefined} data-testid="task"></textarea>
+            {#if tasksOff}<span class="help" data-testid="tasks-off">{tasksOff}</span>{/if}</div>
           <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
             <span><span class="check-title">Rich UI</span><span class="help">Control the agent without opening its terminal.</span>
-              {#if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
-          <label class="check-row"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" />
+              {#if ahpOff}<span class="help" data-testid="ahp-off">{ahpOff}</span>{:else if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
+          <label class="check-row" title={tasksOff || undefined}><input type="checkbox" bind:checked={spawnForm.unattended} disabled={!!tasksOff} data-testid="unattended" />
             <span><span class="check-title">Unattended</span><span class="help">Instruct the agent that you will not watch the chat.</span></span></label>
         {/if}
         {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}

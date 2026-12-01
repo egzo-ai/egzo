@@ -16,6 +16,7 @@
   // the chat (AHP's reducers, Markdown) is a chunk of its own, loaded when an agent's chat is first shown
   const chatView = () => import("../components/ChatView.svelte");
   import ErrorPage from "./ErrorPage.svelte";
+  import { featureOff } from "../lib/features";
 
   let { project, agent, tab }: { project: string; agent: string; tab: AgentTab } = $props();
 
@@ -47,6 +48,8 @@
   }));
   // an operator with no role on the project sees the agent and its state, and no further
   const overseeing = $derived(data?.project.role === "overseer");
+  // the terminal needs the hub and the project's link both to have it
+  const terminalOff = $derived(featureOff(data?.project, "terminal"));
   $effect(() => {
     if (shown !== "activity") return;
     return poll(async () => {
@@ -100,7 +103,7 @@
           {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
         </div>
         <span class="btn-group">
-          {#if a.canOperate && a.running && !offline}<button class="btn" data-size="sm" data-variant="primary" data-key="a" aria-label={isOpen ? "Go to terminal" : "Attach"} aria-keyshortcuts="a" disabled={busy} onclick={attach}><Icon name="attach" size="sm" /><span class="lbl">{isOpen ? "Go to terminal" : "Attach"}</span> <span class="kbd">a</span></button>{/if}
+          {#if a.canOperate && a.running && !offline}<button class="btn" data-size="sm" data-variant="primary" data-key="a" aria-label={isOpen ? "Go to terminal" : "Attach"} aria-keyshortcuts="a" disabled={busy || !!terminalOff} title={terminalOff || undefined} onclick={attach}><Icon name="attach" size="sm" /><span class="lbl">{isOpen ? "Go to terminal" : "Attach"}</span> <span class="kbd">a</span></button>{/if}
           {#if a.canOperate && made && !offline}
             {#if a.running}<button class="btn" data-size="sm" aria-label="Stop" disabled={busy} onclick={() => act("stop")}><Icon name="stop" size="sm" /><span class="lbl">Stop</span></button>
             {:else}<button class="btn" data-size="sm" aria-label="Start" disabled={busy} onclick={() => act("start")}><Icon name="play" size="sm" /><span class="lbl">Start</span></button>{/if}

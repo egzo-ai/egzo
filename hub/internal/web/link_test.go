@@ -595,6 +595,9 @@ func TestALinkWithoutAFeatureHasItOffWithWhyAndIsNotAskedForIt(t *testing.T) {
 	if len(off) != 1 || off[0]["feature"] != "files" || off[0]["side"] != "link" || !strings.Contains(fmt.Sprint(off[0]["reason"]), "upgrade the project") {
 		t.Fatalf("featuresOff %v", page["featuresOff"])
 	}
+	if in, _ := page["features"].([]any); len(in) != len(hublink.Features)-1 || slices.Contains(in, any("files")) {
+		t.Errorf("features in use %v", page["features"])
+	}
 	code, out := b.get("/p/" + verdict.Project + "/workspaces")
 	if code != http.StatusConflict || out["code"] != "feature_off" || !strings.Contains(fmt.Sprint(out["message"]), "does not have files") {
 		t.Errorf("workspaces = %d %v", code, out)

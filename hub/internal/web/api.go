@@ -250,9 +250,11 @@ type projectJSON struct {
 	Refused   *refusalJSON `json:"refused,omitempty"`
 	// FeaturesOff is what is off between the hub and the project's link (docs/reference/hub-link.md, "Features").
 	FeaturesOff []featureOffJSON `json:"featuresOff"`
-	Feed        feedJSON         `json:"feed"`
-	Up          bool             `json:"up"`
-	Templates   []string         `json:"templates"`
+	// Features is what the hub and the link both have, while it is connected (null while it is not): the app disables what needs another.
+	Features  []string `json:"features"`
+	Feed      feedJSON `json:"feed"`
+	Up        bool     `json:"up"`
+	Templates []string `json:"templates"`
 	// SpecHash is the hash of the spec snapshot the latest `egzo project up` stored: when it changes, what is read from it is read again.
 	SpecHash string `json:"specHash"`
 	// RichUI is the templates that can be spawned with the Rich UI, and whether their agents keep a terminal then.
@@ -336,7 +338,7 @@ func offlineOf(at time.Time) *time.Time {
 }
 
 func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
-	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff), Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates, SpecHash: v.Project.Spec,
+	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff), Features: v.Features, Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates, SpecHash: v.Project.Spec,
 		Services: []serviceJSON{}, Agents: []agentJSON{}, Denied: v.Denied, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
 	if p.Templates == nil {
 		p.Templates = []string{}

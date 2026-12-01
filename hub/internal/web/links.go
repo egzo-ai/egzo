@@ -105,6 +105,7 @@ type linkJSON struct {
 	OfflineSince *time.Time       `json:"offlineSince"`
 	Refused      *refusalJSON     `json:"refused,omitempty"`
 	FeaturesOff  []featureOffJSON `json:"featuresOff"`
+	Features     []string         `json:"features"`
 }
 
 // featureOffJSON is a feature one side has and the other lacks: the side that lacks it, hub or link, and why.
@@ -144,7 +145,7 @@ func refusalOf(r *hub.Refusal) *refusalJSON {
 func linkOf(v hub.LinkView) linkJSON {
 	r := v.Registration
 	j := linkJSON{ID: r.ID, Name: r.Name, Host: r.Host, Release: r.Release, Templates: r.Templates, State: r.State, Owner: v.OwnerName, Owners: v.Owners, Message: r.Message,
-		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline), Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff)}
+		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline), Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff), Features: v.Features}
 	if j.Templates == nil {
 		j.Templates = []string{}
 	}

@@ -71,3 +71,38 @@ func TestALinkWithEveryFeatureHasNothingOff(t *testing.T) {
 		t.Errorf("off %+v, err %v", view.FeaturesOff, err)
 	}
 }
+
+func TestALinkWithoutTasksSpawnsAndATaskIsRefusedAtOnce(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeatures(without(hublink.Features, hublink.FeatureTasks))
+	web := r.adopt(f)
+	op := r.operator()
+	started, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.waitTask(ctx, started.ID); err != nil {
+		t.Errorf("a spawn names its starter, which needs no tasks: %v", err)
+	}
+	var unsupported *hublink.Unsupported
+	if _, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "tasked", Task: "fix it"}); !errors.As(err, &unsupported) ||
+		unsupported.Feature != hublink.FeatureTasks || unsupported.Side != hublink.SideLink {
+		t.Errorf("a spawn with a task: %v", err)
+	}
+	if got := web.Spawns(); len(got) != 1 || got[0].Name != "plain" {
+		t.Errorf("spawns %+v", got)
+	}
+}
+
+func TestALinkWithoutStatusIsUnavailableAndSaysWhy(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeatures(without(hublink.Features, hublink.FeatureStatus))
+	f.SetAgent(running("coder-1", "working"))
+	r.adopt(f)
+	_, feed := r.agentOf(r.operator(), r.id("web"), "coder-1")
+	if feed.State != FeedUnavailable || feed.Message != hublink.Lacks(hublink.FeatureStatus, hublink.SideLink) {
+		t.Errorf("feed %+v", feed)
+	}
+}

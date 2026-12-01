@@ -64,17 +64,17 @@ func TestTheHandshakeGivesWhatIsInUseAndWhatIsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(peer.Features, []string{FeatureAgents, FeatureFiles}) {
-		t.Errorf("in use %q", peer.Features)
+	if !slices.Equal(peer.Features(), []string{FeatureAgents, FeatureFiles}) {
+		t.Errorf("in use %q", peer.Features())
 	}
-	if len(peer.Off) != 2 || peer.Off[0].Feature != FeatureEvents || peer.Off[0].Side != SideLink || peer.Off[1].Feature != "newer" || peer.Off[1].Side != SideHub {
-		t.Errorf("off %+v", peer.Off)
+	if len(peer.FeaturesOff()) != 2 || peer.FeaturesOff()[0].Feature != FeatureEvents || peer.FeaturesOff()[0].Side != SideLink || peer.FeaturesOff()[1].Feature != "newer" || peer.FeaturesOff()[1].Side != SideHub {
+		t.Errorf("off %+v", peer.FeaturesOff())
 	}
 }
 
 func TestAVerbOfAFeatureNotInUseIsNotAsked(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{Features: []string{FeatureAgents}, Off: []FeatureOff{{Feature: FeatureFiles, Side: SideLink}}, session: hub}
+	peer := &Peer{features: []string{FeatureAgents}, off: []FeatureOff{{Feature: FeatureFiles, Side: SideLink}}, session: hub}
 	asked := make(chan Request, 4)
 	go func() {
 		for {
@@ -133,5 +133,23 @@ func TestTheStatusSaysWhatTheHubLacks(t *testing.T) {
 	status.Off = []string{"files"}
 	if got := status.Text(); !strings.HasSuffix(got, "; off: files (the hub does not have it: upgrade the hub)") {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestASpawnNeedsTasksOnlyForATask(t *testing.T) {
+	if got := SpawnNeeds(SpawnRequest{Template: "web", StarterName: "Alice"}); len(got) != 0 {
+		t.Errorf("a starter's name is no task: %q", got)
+	}
+	if got := SpawnNeeds(SpawnRequest{Unattended: true, Task: "x"}); !slices.Equal(got, []string{FeatureTasks}) {
+		t.Errorf("unattended: %q", got)
+	}
+}
+
+func TestANewerVersionOfAFeatureIsNotOffWhileBothHaveAnOlderOne(t *testing.T) {
+	if off := Off([]string{"agents", "files", "files.2"}, []string{"agents", "files"}); len(off) != 0 {
+		t.Errorf("files is in use: %+v", off)
+	}
+	if off := Off([]string{"agents", "files.2"}, []string{"agents", "files"}); len(off) != 2 {
+		t.Errorf("a hub that dropped files and a link without files.2 have none: %+v", off)
 	}
 }
