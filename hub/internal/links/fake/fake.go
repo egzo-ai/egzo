@@ -92,7 +92,7 @@ func (e *Engine) Hello() links.Hello {
 		features = hublink.Features
 	}
 	return links.Hello{Protocol: hublink.Version, Project: e.project.Name, Host: e.host, Release: release, Key: e.key, Templates: append([]string(nil), e.project.Templates...),
-		Features: slices.DeleteFunc(slices.Clone(features), func(f string) bool { return slices.Contains(e.off, f) }), Off: slices.Clone(e.off)}
+		Features: slices.DeleteFunc(slices.Clone(features), func(f string) bool { return hublink.TurnedOff(e.off, f) }), Off: slices.Clone(e.off)}
 }
 
 // Features is what the connection uses: what both the link and this egzo's hub have.
@@ -112,7 +112,7 @@ func (e *Engine) unsupported(features ...string) error {
 		if feature != "" && !hublink.HasFeature(inUse, feature) {
 			side := hublink.SideHub
 			switch {
-			case slices.Contains(hello.Off, feature):
+			case hublink.TurnedOff(hello.Off, feature):
 				side = hublink.SideProject
 			case hublink.HasFeature(hublink.Features, feature):
 				side = hublink.SideLink

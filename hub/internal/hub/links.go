@@ -245,7 +245,11 @@ func (h *Hub) tell(ctx context.Context, c *connection) (store.Registration, erro
 	if err != nil {
 		return reg, err
 	}
-	return reg, c.link.Send(h.verdict(ctx, reg))
+	v := h.verdict(ctx, reg)
+	if !c.uses(hublink.FeaturePreviews) {
+		v.Preview = "" // no preview is served of a link without previews, or whose project turned them off
+	}
+	return reg, c.link.Send(v)
 }
 
 func (h *Hub) verdict(ctx context.Context, reg store.Registration) links.Verdict {

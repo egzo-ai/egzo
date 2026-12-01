@@ -850,22 +850,31 @@ def test_a_hub_with_a_feature_the_link_lacks_turns_off_that_feature_only(live_pr
 
 
 def test_a_project_turns_a_feature_off_and_the_link_refuses_it_even_when_asked(live_project, engine, egzo, own_hub):
-    """The kill switch: `features: {off: [files]}` in the project file. The link does not offer it and refuses its verbs, and the hub says
-    the project turned it off, which is no upgrade to make."""
-    document_off = {**document(engine, egzo, own_hub), "features": {"off": ["files"]}}
+    """The kill switch: `features: {off: [files, previews]}` in the project file. The link does not offer them and refuses their verbs, its
+    agents get no preview address whatever the hub sends, and the hub says the project turned them off, which is no upgrade to make."""
+    own_hub.preview("https://%s-p1a2b3c4d5e6.egzo-preview.example.net/")
+    document_off = document(engine, egzo, own_hub)
+    document_off["agents"]["porty"] = agent(harness="custom", image=engine.session_image(egzo.binary), env={"FAKE_TUI": "cat"}, ports={"app": "3100/http"})
+    document_off["features"] = {"off": ["files", "previews"]}
     live_project.write(document_off)
     live_project.ok("project up")
     register(live_project, own_hub)
     registration = own_hub.registration(live_project.name)
-    assert "files" not in registration["Features"]
+    assert "files" not in registration["Features"] and "previews" not in registration["Features"]
     off = {o["Feature"]: o for o in registration["Off"]}
-    assert off.keys() == {"files"} and off["files"]["Side"] == "project"
+    assert off.keys() == {"files", "previews"} and off["files"]["Side"] == "project" and off["previews"]["Side"] == "project"
     assert "turned off by this project" in off["files"]["Reason"] and "upgrade" not in off["files"]["Reason"]
     answer = own_hub.verb(live_project.name, "workspaces")
     assert "turned off by this project" in (answer.get("error") or ""), "the hub does not ask for it"
     raw = own_hub.verb(live_project.name, "workspaces", Raw=True)
     assert "turned off by this project" in (raw.get("error") or ""), "and the link refuses it even when asked"
+    assert eventually(lambda: "owned by alice" in row(live_project, "link")["status"])
     assert "off:" not in row(live_project, "link")["status"], "a project's own choice is nothing to nag about"
+
+    worker = Agent(engine, live_project, live_project.spawn("porty", "porty-1"))
+    time.sleep(3)  # long enough for a preview address the hub sent with its verdict to reach the control sidecar, if it were handed on
+    answer = worker.tool("expose", name="app", where="hub")
+    assert answer.get("isError") and "no hub" in answer["content"][0]["text"], f"the agent got a preview address: {answer}"
 
 
 @pytest.mark.parametrize("off", [["core"], ["nothing-such"]])

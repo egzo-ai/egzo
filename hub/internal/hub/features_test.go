@@ -3,8 +3,11 @@ package hub
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/internal/hublink"
 )
@@ -89,5 +92,46 @@ func TestALinkWithEveryFeatureHasNothingOff(t *testing.T) {
 	view, err := r.hub.Project(ctx, r.operator(), r.id("web"))
 	if err != nil || len(view.FeaturesOff) != 0 || !slices.Equal(view.Features, hublink.Features) {
 		t.Errorf("off %+v, in use %q, err %v", view.FeaturesOff, view.Features, err)
+	}
+}
+
+func TestALinkWithoutPreviewsIsGivenNoPreviewAddress(t *testing.T) {
+	r := newRig(t)
+	r.hub.ServePreviews("https", "egzo-preview.example.net")
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeaturesOff([]string{hublink.FeaturePreviews})
+	r.adopt(f)
+	if got := last(f).Preview; got != "" {
+		t.Errorf("a project that turned previews off was given %q", got)
+	}
+	g := fake.New("api", "laptop", "coder")
+	g.SetFeatures(without(hublink.Features, hublink.FeaturePreviews))
+	r.adopt(g)
+	if got := last(g).Preview; got != "" {
+		t.Errorf("a link without previews was given %q", got)
+	}
+}
+
+func TestWhatAnAgentSaysToAUserGoesToNoBridgeWithoutMessagesAndIsKept(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeaturesOff([]string{hublink.FeatureMessages})
+	web := r.adopt(f)
+	id := r.id("web")
+	bob := r.login("bob")
+	r.account(bob)
+	_, start, _, _ := r.hub.Outbox(ctx, -1, 10)
+	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?", ID: "m1"})
+	eventually(t, "the message to be kept as the record", func() bool {
+		kept, _ := r.store.MessagesOf(ctx, id, "agent:coder-1", time.Now().Add(time.Minute), 10)
+		return len(kept) == 1
+	})
+	if got, _, _, _ := r.hub.Outbox(ctx, start, 10); len(got) != 0 {
+		t.Errorf("no bridge carries it: %+v", got)
+	}
+	for _, c := range web.Calls() {
+		if strings.HasPrefix(c, "undelivered") {
+			t.Errorf("nothing is told back to a link without messages: %q", c)
+		}
 	}
 }

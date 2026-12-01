@@ -27,7 +27,9 @@ var ErrNoAbout = errors.New("the control sidecar does not say what it supports")
 func ControlAbout(ctx context.Context, c *engine.Client, project string) (controlabout.About, error) {
 	reply, err := ControlRequest(ctx, c, project, "GET", "/v1/about", nil)
 	if err != nil {
-		if strings.Contains(err.Error(), "404 Not Found") {
+		// The status is all an older sidecar can say: its `egzo control request` exits 1 with "GET /v1/about: 404 Not Found: ...", the
+		// operator API's answer to a path it does not know. Only that answer to this request is taken as the question being unknown.
+		if strings.Contains(err.Error(), "GET /v1/about: 404 ") {
 			return controlabout.About{}, ErrNoAbout
 		}
 		return controlabout.About{}, err

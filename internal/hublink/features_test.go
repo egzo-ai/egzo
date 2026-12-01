@@ -7,7 +7,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -180,5 +184,45 @@ func TestTheStatusSaysWhatTheHubLacks(t *testing.T) {
 	status.Off = []string{"files"}
 	if got := status.Text(); !strings.HasSuffix(got, "; off: files (the hub does not have it: upgrade the hub)") {
 		t.Errorf("%q", got)
+	}
+}
+
+// Every verb belongs to a feature: a verb that belonged to none would be asked of any link, whatever it offers.
+func TestEveryVerbBelongsToAFeature(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "protocol.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			for i, name := range spec.(*ast.ValueSpec).Names {
+				if !strings.HasPrefix(name.Name, "Verb") {
+					continue
+				}
+				found++
+				verb, _ := strconv.Unquote(spec.(*ast.ValueSpec).Values[i].(*ast.BasicLit).Value)
+				if VerbFeature(verb) == "" {
+					t.Errorf("%s (%q) belongs to no feature", name.Name, verb)
+				}
+			}
+		}
+	}
+	if found < 15 {
+		t.Errorf("found %d verbs: the test reads protocol.go wrong", found)
+	}
+}
+
+func TestTurningAFeatureOffTurnsOffEveryVersionOfIt(t *testing.T) {
+	if !TurnedOff([]string{"messages"}, "messages_v2") || !TurnedOff([]string{"messages_v2"}, "messages") || TurnedOff([]string{"messages"}, "files") {
+		t.Error("by name, whatever the version")
+	}
+	off := Off([]string{"core", "messages", "messages_v2"}, []string{"core"}, []string{"messages"})
+	if len(off) != 2 || off[0].Side != SideProject || off[1].Side != SideProject {
+		t.Errorf("a hub's messages_v2 is turned off with messages, not to upgrade: %+v", off)
 	}
 }

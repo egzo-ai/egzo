@@ -126,7 +126,7 @@ func Off(hub, link, turnedOff []string) []FeatureOff {
 		if slices.Contains(link, name) || covered(name, common) {
 			continue
 		}
-		if slices.Contains(turnedOff, name) {
+		if TurnedOff(turnedOff, name) {
 			off = append(off, FeatureOff{Feature: name, Side: SideProject, Reason: Lacks(name, SideProject)})
 		} else {
 			off = append(off, FeatureOff{Feature: name, Side: SideLink, Reason: Lacks(name, SideLink)})
@@ -139,6 +139,13 @@ func Off(hub, link, turnedOff []string) []FeatureOff {
 	}
 	slices.SortFunc(off, func(a, b FeatureOff) int { return strings.Compare(a.Feature, b.Feature) })
 	return off
+}
+
+// TurnedOff says whether a project that turned off these features turned off this one: by its name, whatever the version (turning off
+// messages turns off messages_v2).
+func TurnedOff(turnedOff []string, feature string) bool {
+	base, _ := splitFeature(feature)
+	return slices.ContainsFunc(turnedOff, func(off string) bool { b, _ := splitFeature(off); return b == base })
 }
 
 // covered says whether another version of a feature is in use.
@@ -193,7 +200,7 @@ func (e *Unsupported) Error() string { return Lacks(e.Feature, e.Side) }
 // VerbFeature is the feature a verb belongs to; "" for what is no verb of a feature.
 func VerbFeature(verb string) string {
 	switch verb {
-	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove, VerbEvents:
+	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove, VerbEvents, VerbServices:
 		return FeatureCore
 	case VerbAttach:
 		return FeatureTerminal

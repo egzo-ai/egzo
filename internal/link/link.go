@@ -465,7 +465,7 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 			return fmt.Errorf("the connection to the hub ended: %w", err)
 		}
 		l.record(verdict)
-		l.handTemplate(ctx, verdict.Preview)
+		l.handTemplate(ctx, previewOf(verdict, l.offers()))
 		// An answer to a connection that came without the code says nothing of the code, unless it is one the code would change nothing for.
 		if now := l.current(); now == asked || verdict.State != hublink.StateUnregistered {
 			l.answered(now)
@@ -581,9 +581,26 @@ func (l *Link) record(v hublink.Verdict) {
 	})
 }
 
+// previewOf is the preview address a verdict gives, when previews are in use: a hub that sends one anyway, to a link that does not offer
+// previews or whose project turned them off, gets no preview served.
+func previewOf(v hublink.Verdict, offers []string) string {
+	if !hublink.HasFeature(inUse(v, offers), hublink.FeaturePreviews) {
+		return ""
+	}
+	return v.Preview
+}
+
+// withoutAHP drops what a project says of its templates' AHP mode when ahp-preview is not offered: the hub then offers no Rich UI.
+func (l *Link) withoutAHP(p Published) Published {
+	if !hublink.HasFeature(l.offers(), hublink.FeatureAHPPreview) {
+		p.AHP = nil
+	}
+	return p
+}
+
 // offers is what this link says it has: this egzo's features, less what the project turned off.
 func (l *Link) offers() []string {
-	return slices.DeleteFunc(slices.Clone(hublink.Features), func(f string) bool { return slices.Contains(l.options.FeaturesOff, f) })
+	return slices.DeleteFunc(slices.Clone(hublink.Features), func(f string) bool { return hublink.TurnedOff(l.options.FeaturesOff, f) })
 }
 
 // inUse is the features of this link that the hub has too, as a verdict that approves the project says.
@@ -712,7 +729,7 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 	}
 	engine, project := l.options.Engine, l.options.Project
 	for _, feature := range hublink.Needs(request) {
-		if slices.Contains(l.options.FeaturesOff, feature) { // whatever the hub asks
+		if hublink.TurnedOff(l.options.FeaturesOff, feature) { // whatever the hub asks
 			_ = lines.Write(hublink.Reply{Done: true, Error: hublink.Lacks(feature, hublink.SideProject)})
 			return
 		}
@@ -724,7 +741,9 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 	case hublink.VerbProject:
 		result, err = engine.Project(ctx, project)
 	case hublink.VerbPublished:
-		result, err = engine.Published(ctx, project)
+		var published Published
+		published, err = engine.Published(ctx, project)
+		result = l.withoutAHP(published)
 	case hublink.VerbSpawn:
 		result, err = engine.Spawn(ctx, project, hublink.SpawnRequest{Template: request.Template, Name: request.Name, Actor: request.Actor,
 			StarterName: request.StarterName, Task: request.Task, Unattended: request.Unattended, AHP: request.AHP}, progress)
