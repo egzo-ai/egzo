@@ -227,6 +227,28 @@ func TestAnExistingBranchOrWorktreeIsRefusedUnlessReused(t *testing.T) {
 	}
 }
 
+func TestAWorktreeWhoseBaseWasMadeAgainIsRefusedAndNotHandedOver(t *testing.T) {
+	url := origin(t)
+	root, base := layout(t)
+	if _, err := worktree(t, url, "", base, root, "coder"); err != nil {
+		t.Fatal(err)
+	}
+	// the base volume is deleted and the worktree volume stays; the next spawn clones a new base
+	if err := os.RemoveAll(base); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := worktree(t, url, "", base, root, "coder", func(o *WorktreeOptions) { o.Reuse = true })
+	if err == nil || !strings.Contains(err.Error(), Orphaned) {
+		t.Fatalf("a worktree whose git directory is gone was handed over: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, ".git")); err != nil {
+		t.Errorf("the new base is not cloned: %v", err)
+	}
+}
+
 func TestAHookInTheRepositoryIsNeverRun(t *testing.T) {
 	root, base := layout(t)
 	url := origin(t)

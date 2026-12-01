@@ -50,24 +50,36 @@ seeing the same files (`:ro` makes it read-only for an agent). `egzo project up`
 user the agents run as. egzo never looks inside it and never deletes it on its own.
 
 To fill one, run `egzo project up` first, so the volume exists with egzo's labels (egzo refuses a volume of that name it
-did not make), then copy into it as the user the agents run as, so they can write what you put there. On a rootful
-Docker that is you, `$(id -u):$(id -g)` (`1000:1000` when egzo runs as root); on a rootless engine it is `0:0`
-([Podman](podman.md#who-owns-an-agents-files)).
+did not make), then copy into it as the user the agents run as, so they can write what you put there. Agents hold no
+capability, so a file root owns is read-only to them. egzo picks that user, whatever the image says:
+
+| engine | agents run as |
+|---|---|
+| rootful Docker or Podman | the uid and gid of the user who runs egzo, `1000:1000` when that is root |
+| rootless Docker or Podman | `0:0`, which is you on the host ([Podman](podman.md#who-owns-an-agents-files)) |
+
+Write the uid out (`1000:1000` below, for a rootful engine and egzo run by uid 1000): `$(id -u)` is not it in a root shell, nor on a rootless engine, where a uid
+other than 0 is a subordinate uid of yours that the agents cannot write as.
 
 ```console
-$ docker run --rm -u "$(id -u):$(id -g)" -v myproj_ws.docs:/w -v "$PWD/notes":/src:ro alpine cp -r /src/. /w/
-# the contents of ./notes, into the root of the workspace
+$ docker run --rm -u 1000:1000 -v myproj_ws.docs:/w -v "$PWD/notes":/src:ro alpine cp -r /src/. /w/
+# the contents of ./notes, into the root of the workspace (rootless: -u 0:0)
 ```
 
-`docker cp` works on a remote engine too, through a container that is created and never started; `-a` keeps the
-files' owner, which is you:
+`docker cp` works on a remote engine too, through a container that is created and never started. Who owns what it
+writes depends on the files and the engine (Docker 29 keeps the local owner), so hand the files to the agents' user
+afterwards, with a container that runs as root of the engine, which may chown:
 
 ```console
 $ docker create --name seed -v myproj_ws.docs:/w alpine
-$ docker cp -a ./notes seed:/w/notes          # into the workspace
+$ docker cp ./notes seed:/w/notes             # into the workspace
 $ docker cp seed:/w/out ./results             # and out of it
 $ docker rm seed
+$ docker run --rm -v myproj_ws.docs:/w alpine chown -R 1000:1000 /w/notes    # rootless: 0:0
 ```
+
+`podman cp` gives what it copies to the container's user, so with Podman create the container as the agents' user
+(`podman create --user 1000:1000 ...`, or `--user 0:0` rootless) and nothing needs handing over.
 
 [The hub's Files page](hub.md#files) shows a workspace and downloads its files, read only.
 
@@ -132,8 +144,19 @@ image gets the same description as JSON in `EGZO_WORKSPACE_INFO`.
 `down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the
 instance first (`egzo agent rm`). A volume the hub's Files page looked at in the last five minutes is mounted by its
-file helper, `<volume>-files`, which only reads: `docker rm -f <volume>-files` and delete the volume. Deleting a base
-clone deletes the branches `egzo/<instance>` it holds that were never pushed.
+file helper, `<volume>-files`, which only reads: `docker rm -f <volume>-files` and delete the volume.
+
+Deleting a base clone deletes the branches `egzo/<instance>` it holds that were never pushed, and leaves its worktrees
+pointing at a git directory that is gone: a new base does not know them, and `agent spawn --reuse` refuses one, with
+the volume to delete. Delete a git workspace's worktree volumes first, then its base:
+
+```console
+$ docker volume ls -q --filter label=ai.egzo.project=myproj --filter label=ai.egzo.workspace=shop --filter label=ai.egzo.instance
+myproj_ws.shop.wt.coder-1
+myproj_ws.shop.wt.coder-2
+$ docker volume rm myproj_ws.shop.wt.coder-1 myproj_ws.shop.wt.coder-2
+$ docker volume rm myproj_ws.shop.base
+```
 
 ## Moving an existing project
 

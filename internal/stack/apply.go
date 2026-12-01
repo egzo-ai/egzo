@@ -421,6 +421,8 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 			if keptByDown(r) {
 				if r.Instance != "" {
 					fmt.Fprintf(out, "keep volume %s (worktree of %s in workspace %s): `docker volume rm %s` deletes it\n", r.Name, r.Instance, r.Workspace, r.Name)
+				} else if r.Name == BaseVolume(project, r.Workspace) {
+					fmt.Fprintf(out, "keep volume %s (base clone of workspace %s): `docker volume rm %s` deletes it, after its worktree volumes\n", r.Name, r.Workspace, r.Name)
 				} else {
 					fmt.Fprintf(out, "keep volume %s (workspace %s): `docker volume rm %s` deletes it\n", r.Name, r.Workspace, r.Name)
 				}

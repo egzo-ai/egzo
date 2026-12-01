@@ -135,7 +135,7 @@ $ egzo agent rm NAME...          # an instance: container, network, home volume;
 $ egzo agent rm --stale       # remove instances matching a filter (see --help)
 $ egzo project down                # the whole project: sidecars, networks, volumes, CA. Refused while an agent runs
 $ egzo project down --force        # removes the running agents too, with their homes
-$ docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one
+$ docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one (a base clone after its worktrees)
 ```
 
 ## Looking around

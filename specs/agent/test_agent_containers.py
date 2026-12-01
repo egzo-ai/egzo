@@ -168,6 +168,7 @@ def test_a_directory_workspace_survives_down_and_a_new_up_finds_it_and_egzo_leav
     assert engine.exec(engine.instance(live_project.name, name).name, "sh", "-c", "echo kept > /workspace/scratch/note").returncode == 0
     down = live_project.ok("project down --force")
     assert "scratch" in down.stdout, "down says which workspaces it keeps"
+    assert f"`docker volume rm {live_project.volume('scratch')}` deletes it" in down.stdout, "and the command that deletes each"
     assert [r.name for r in engine.resources(live_project.name)] == [live_project.volume("scratch")]
     live_project.up()
     name = live_project.spawn("coder")

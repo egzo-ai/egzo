@@ -243,6 +243,7 @@ def test_a_worktree_is_never_replaced_and_outlives_its_instance_until_rm_worktre
     assert "issue-1" in git(engine, p, "worktree", "list"), "a worktree that is kept stays a worktree of its base"
     refused = p.sh("agent spawn coder issue-1", timeout=400)
     assert refused.returncode != 0 and p.worktree_volume("repo", "issue-1") in refused.stderr and "--reuse" in refused.stderr
+    assert f"`docker volume rm {p.worktree_volume('repo', 'issue-1')}`" in refused.stderr, "and says how to delete it instead"
     p.ok("agent spawn coder issue-1 --reuse", timeout=400)
     assert shell(engine, p, "cat wip.txt", instance="issue-1").stdout == "not committed, and nobody asks\n", "reuse continues in it"
     assert git(engine, p, "status", "--porcelain", instance="issue-1") == "?? wip.txt"
@@ -309,6 +310,8 @@ def test_the_base_survives_failed_clones_failed_fetches_down_and_up(live_project
     kept = sorted(r.name for r in engine.resources(p.name))
     assert kept == sorted([p.base_volume("repo"), p.worktree_volume("repo", warned)]), "down keeps the base and the worktrees"
     assert p.base_volume("repo") in down.stdout and p.worktree_volume("repo", warned) in down.stdout, "and says so"
+    assert f"`docker volume rm {p.worktree_volume('repo', warned)}` deletes it" in down.stdout, "with the command that deletes each"
+    assert f"`docker volume rm {p.base_volume('repo')}` deletes it, after its worktree volumes" in down.stdout
     p.write(document("example.com"))  # github is unreachable: a clone would fail
     p.ok("project up", timeout=400)
     assert shell(engine, p, "cat .git/marker").stdout == "mine\n", "a new up reuses the base without cloning again"
