@@ -61,7 +61,7 @@ func cleanProject(p links.Project) links.Project {
 		if (s.Name == "control" || s.Name == "proxy") && len(out.Services) < 2 {
 			kept := links.Service{Name: s.Name, State: word(s.State, maxWord), Health: word(s.Health, maxWord), ID: word(s.ID, maxWord)}
 			if s.Name == "control" {
-				kept.Asked, kept.Told, kept.Release, kept.Features = s.Asked, s.Told && s.Asked, word(s.Release, maxWord), hublink.CleanFeatures(s.Features)
+				kept.Asked, kept.Told, kept.Release, kept.Core = s.Asked, s.Told && s.Asked, word(s.Release, maxWord), max(min(s.Core, 1000), 0)
 			}
 			out.Services = append(out.Services, kept)
 		}

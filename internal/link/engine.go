@@ -214,7 +214,7 @@ func (d *Engine) withAbout(ctx context.Context, project string, s Service) Servi
 		d.abouts[s.ID] = known
 		d.mu.Unlock()
 	}
-	s.Asked, s.Told, s.Release, s.Features = true, known.told, known.about.Release, known.about.Features
+	s.Asked, s.Told, s.Release, s.Core = true, known.told, known.about.Release, known.about.Core
 	return s
 }
 

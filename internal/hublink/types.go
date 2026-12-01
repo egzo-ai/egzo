@@ -69,13 +69,13 @@ type Service struct {
 	Name, State, Health string
 	// ID is the container's id: a sidecar that was made again is another container.
 	ID string
-	// What the control sidecar says of itself (GET /v1/about), as the link asked it: its egzo release and its features. Told is false when
-	// it does not say, which a sidecar of a release from before it said so does not; the hub then knows it is older. Nothing is said of a
-	// sidecar that could not be asked.
-	Told     bool     `json:",omitempty"`
-	Release  string   `json:",omitempty"`
-	Features []string `json:",omitempty"`
-	Asked    bool     `json:",omitempty"`
+	// What the control sidecar says of itself (GET /v1/about), as the link asked it: its egzo release and the version of its core. Asked
+	// says the link asked, and Told that it answered: one that does not is of a release from before it said so, and the hub then knows it
+	// is older. Nothing is said of a sidecar that could not be asked.
+	Asked   bool   `json:",omitempty"`
+	Told    bool   `json:",omitempty"`
+	Release string `json:",omitempty"`
+	Core    int    `json:",omitempty"`
 }
 
 // Agent is one instance.
