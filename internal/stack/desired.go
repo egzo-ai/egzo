@@ -135,6 +135,9 @@ type Desired struct {
 	Proxy       string // empty when the project has no agents
 	// PrepImage runs the short-lived prep containers (git, volume ownership).
 	PrepImage string
+	// ImageIDs is the image each container's image name stands for on the engine now, when it is there (ResolveImages): a container made
+	// from another image of the same name is made again.
+	ImageIDs map[string]string
 }
 
 // RelayInput is what is decided when an instance is spawned: the host port of each declared port.

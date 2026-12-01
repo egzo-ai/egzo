@@ -224,6 +224,12 @@ func newPsCommand(opts *options) *cobra.Command {
 			}
 			reported := reportedStatuses(ctx, s)
 			reportLink(ctx, s, reported)
+			reportControl(ctx, s, reported)
+			for instance, release := range stack.ImageReleases(ctx, s.engine, s.observed) {
+				report := reported[instance]
+				report.ImageRelease = release
+				reported[instance] = report
+			}
 			rows := stack.Rows(s.observed, reported, published)
 			if asJSON {
 				if rows == nil {
@@ -261,6 +267,13 @@ func reportedStatuses(ctx context.Context, s *session) map[string]stack.Report {
 		}
 	}
 	return reported
+}
+
+// reportControl adds how the control sidecar stands against this egzo: an older one is named, with what it lacks and the fix. Best effort.
+func reportControl(ctx context.Context, s *session, reported map[string]stack.Report) {
+	if lag := stack.ControlLag(stack.ControlAbout(ctx, s.engine, s.Resolved.Name)); lag != "" {
+		reported[stack.ControlReport] = stack.Report{Status: lag}
+	}
 }
 
 // reportLink adds where the link stands to what ps reports. Best effort, like the sidecar's statuses.

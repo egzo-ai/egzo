@@ -41,6 +41,10 @@ const (
 	LabelAgentAHP        = LabelPrefix + "agent.ahp"
 	LabelAgentWorkspaces = LabelPrefix + "agent.workspaces"
 
+	// LabelRelease is on an image egzo's build made (the egzo image, the harness images, and what is FROM them): the egzo release that
+	// built it. An agent whose image another release built is pointed out, as a hint.
+	LabelRelease = LabelPrefix + "release"
+
 	// SpecVersion is the version of the label contract.
 	SpecVersion = "1"
 )

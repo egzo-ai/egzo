@@ -45,6 +45,8 @@ type Resource struct {
 	Created      time.Time // containers only
 	// AHP says an instance's container was spawned in AHP mode.
 	AHP bool
+	// Image is what the container was made from, as it was named, and ImageID the image itself: a tag can name another image since.
+	Image, ImageID string
 }
 
 // Observed is everything that exists on the engine for a project.
@@ -134,7 +136,12 @@ func Observe(ctx context.Context, c *engine.Client, project string) (Observed, e
 			}
 			resource.State = item.State
 			resource.Created = time.Unix(item.Created, 0)
+			resource.Image, resource.ImageID = item.Image, item.ImageID
 			if inspected, err := c.API.ContainerInspect(ctx, item.ID); err == nil {
+				resource.ImageID = inspected.Image
+				if inspected.Config != nil {
+					resource.Image = inspected.Config.Image
+				}
 				if inspected.State != nil && inspected.State.Health != nil {
 					resource.Health = inspected.State.Health.Status
 				}

@@ -41,11 +41,11 @@ import (
 const Release = "0.0.0-fakehub"
 
 type registration struct {
-	Project     string
-	Key         string
-	Host        string
-	Release     string // the egzo the link said it runs
-	Templates   []string
+	Project   string
+	Key       string
+	Host      string
+	Release   string // the egzo the link said it runs
+	Templates []string
 	// Features is what the link said it supports, and Off what is off between it and the hub this fake plays.
 	Features    []string
 	Off         []hublink.FeatureOff

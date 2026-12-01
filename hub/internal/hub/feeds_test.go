@@ -128,12 +128,12 @@ func TestALineReplayedWhenTheStreamOpensIsAsOldAsItWas(t *testing.T) {
 	m.followers["p"] = f
 	old := links.StatusLine{Time: time.Now().Add(-time.Hour), Interval: 30 * time.Second, Agents: []links.AgentStatus{{Agent: "coder-1", Activity: "idle"}}}
 	m.status("p", old)
-	if feed := m.state(f, time.Now()); feed.State != FeedStale {
+	if feed := m.state(f, time.Now(), links.Service{}); feed.State != FeedStale {
 		t.Errorf("a replayed hour-old line makes the sidecar look %q", feed.State)
 	}
 	f.since = time.Now().Add(-time.Minute)
 	m.status("p", links.StatusLine{Time: time.Now(), Interval: 30 * time.Second, Agents: old.Agents})
-	if feed := m.state(f, time.Now()); feed.State != FeedLive {
+	if feed := m.state(f, time.Now(), links.Service{}); feed.State != FeedLive {
 		t.Errorf("a line that arrives live: %q", feed.State)
 	}
 }
@@ -223,4 +223,33 @@ func TestAnOperatorSeesTheFeedOfEveryProjectAndAUserOnlyTheirs(t *testing.T) {
 		got, feed := r.agentOf(alice, r.id("web"), "coder-1")
 		return feed.State == FeedLive && got.Activity == "working"
 	})
+}
+
+func TestAnOutdatedControlSidecarIsToldApartFromALogThatCannotBeRead(t *testing.T) {
+	for _, c := range []struct {
+		control links.Service
+		want    string
+	}{
+		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true}, "does not say what it supports: it is older than the project's link: run egzo project up"},
+		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true, Told: true, Release: "0.9.0", Features: []string{"agents"}},
+			"it runs egzo 0.9.0, which does not have status: run egzo project up"},
+		{links.Service{Name: "control", State: "running", ID: "c1", Asked: true, Told: true, Release: "1.0.0", Features: []string{"agents", "status"}},
+			"writes status, and its log cannot be read: check the engine's log driver"},
+		{links.Service{Name: "control", State: "running", ID: "c1"}, "older than this hub (run egzo project up again), or its log cannot be read"},
+	} {
+		r := newRig(t)
+		f := fake.New("web", "laptop", "coder")
+		f.SetAgent(running("coder-1", "working"))
+		f.SetServices(c.control, links.Service{Name: "proxy", State: "running", ID: "p1"})
+		f.SetFeedSilent(true)
+		op := r.operator()
+		r.adopt(f)
+		eventually(t, "the feed to be called unavailable", func() bool {
+			_, feed := r.agentOf(op, r.id("web"), "coder-1")
+			return feed.State == FeedUnavailable
+		})
+		if _, feed := r.agentOf(op, r.id("web"), "coder-1"); !strings.Contains(feed.Message, c.want) {
+			t.Errorf("%+v: %q", c.control, feed.Message)
+		}
+	}
 }

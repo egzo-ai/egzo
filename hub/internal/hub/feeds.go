@@ -8,6 +8,7 @@ import (
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // The hub learns what the agents are doing, and what changed, from what each project's link pushes, never by asking on a timer:
@@ -143,11 +144,12 @@ func (m *feedManager) status(project string, line links.StatusLine) {
 	m.exposed[project] = exposedIn(line)
 }
 
-// state says how far a follower can be trusted at a moment.
-func (m *feedManager) state(f *follower, now time.Time) Feed {
+// state says how far a follower can be trusted at a moment. control is the control sidecar as the link says it, which tells a sidecar
+// that writes no status from a log that cannot be read.
+func (m *feedManager) state(f *follower, now time.Time, control links.Service) Feed {
 	if f.lastLine.IsZero() {
 		if now.Sub(f.since) > m.opt.Silent {
-			return Feed{FeedUnavailable, "the control sidecar writes no status: it is older than this hub (run egzo project up again), or its log cannot be read"}
+			return Feed{FeedUnavailable, silence(control)}
 		}
 		return Feed{FeedConnecting, "waiting for the control sidecar's first status line"}
 	}
@@ -159,6 +161,38 @@ func (m *feedManager) state(f *follower, now time.Time) Feed {
 		return Feed{FeedStale, fmt.Sprintf("no status from the control sidecar for %s", age.Round(time.Second))}
 	}
 	return Feed{FeedLive, ""}
+}
+
+// silence says why a control sidecar that is running has written no status line the hub heard, from what it says of itself
+// (docs/reference/hub-link.md, "The control sidecar and the CLI").
+func silence(control links.Service) string {
+	release := "it"
+	if control.Release != "" {
+		release = "it runs egzo " + control.Release + ", which"
+	}
+	switch {
+	case !control.Asked:
+		return "the control sidecar writes no status: it is older than this hub (run egzo project up again), or its log cannot be read"
+	case !control.Told:
+		return "the control sidecar writes no status, and does not say what it supports: it is older than the project's link: run egzo project up"
+	case !hublink.HasFeature(control.Features, controlStatus):
+		return "the control sidecar writes no status: " + release + " does not have status: run egzo project up"
+	}
+	return "the control sidecar writes status, and its log cannot be read: check the engine's log driver (egzo system check on the project's machine)"
+}
+
+// controlStatus is the control sidecar's feature of writing status lines: core's control.FeatureStatus, which the hub names here rather
+// than import the control sidecar's package.
+const controlStatus = "status"
+
+// controlOf is the project's control sidecar, as its link says it.
+func controlOf(p links.Project) links.Service {
+	for _, s := range p.Services {
+		if s.Name == "control" {
+			return s
+		}
+	}
+	return links.Service{}
 }
 
 // controlRunning says what the project's sidecars say of the control sidecar. A project not heard of yet is not one that has none.
@@ -188,7 +222,7 @@ func (h *Hub) overlay(reg store.Registration, p links.Project) (links.Project, F
 	case !controlRunning(p, known):
 		feed = Feed{FeedUnavailable, "the project's control sidecar is not running"}
 	default:
-		feed = m.state(f, time.Now())
+		feed = m.state(f, time.Now(), controlOf(p))
 	}
 	agents := make([]links.Agent, len(p.Agents))
 	for i, a := range p.Agents {

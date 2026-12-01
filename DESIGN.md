@@ -95,7 +95,8 @@ to work. There is no override flag; rename the project (`-p`, env or `name:`) or
   domain, org and registry availability still need a real check (EGZOTech exists in another field).
 - Images: one all-in-one image `ghcr.io/egzo-ai/egzo` holds the static `egzo` binary and runs every
   sidecar role as a subcommand: `egzo proxy`, `egzo control`, `egzo prep`. The CLI always uses the
-  image tagged with its own version, so CLI and sidecars cannot drift. It includes git >= 2.47 for
+  image tagged with its own version, so CLI and sidecars cannot drift once `up` runs (until then `egzo ps` and `egzo system check` name
+  a control sidecar of an older egzo, and `up` also recreates a sidecar whose image was rebuilt under the same tag). It includes git >= 2.47 for
   the prep role. `proxy.image` stays overridable. Harness images are separate:
   `ghcr.io/egzo-ai/egzo-harness-<name>`.
 - `egzo agent run`, `egzo agent browser` and `egzo state` are the in-container roles (pty holder, state reports), the same binary, copied into
@@ -1154,7 +1155,11 @@ What it shows is in [docs/hub.md](docs/hub.md). The decisions behind it:
 
 ### Core ↔ hub contract
 
-The protocol of `internal/hublink`, versioned at the handshake ([reference](docs/reference/hub-link.md)): a link's verbs and feeds. The link runs the shared
+The protocol of `internal/hublink` ([reference](docs/reference/hub-link.md)): a link's verbs and feeds. Compatibility is by **features**, not
+release numbers: each side announces the named features it supports (the link in its Hello, the hub in the verdict that approves it), a feature
+is used only when both have it, and one that a side lacks is off with a reason, not the connection. A protocol version, with a window of N and
+N-1, covers only what every feature stands on (transport, framing, the handshake). The control sidecar says its release and features the same
+way (`GET /v1/about`), so the CLI and the link can tell an older one, and images carry the release that built them (`ai.egzo.release`). The link runs the shared
 Go packages (list, inspect, read-spec, start/stop, attach, send, spawn, rm, workspace put/get), which take an engine client and a `PrepEnv` and
 read no file of the host. Actors: spawn writes the `actor` label (the hub passes `user:<id>`), and messages and answers carry one. Start, stop, rm
 and attach leave no trace in core: the hub writes its own audit log for them, with the signed-in user.

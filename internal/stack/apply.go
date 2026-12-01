@@ -287,6 +287,22 @@ func tail(ctx context.Context, c *engine.Client, id string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// ResolveImages says which image each container's image name stands for on the engine now, for those it has. A name it does not have
+// is pulled when the container is made, and the plan makes no other decision on it.
+func ResolveImages(ctx context.Context, c *engine.Client, desired *Desired) {
+	desired.ImageIDs = map[string]string{}
+	for _, spec := range desired.Containers {
+		if _, done := desired.ImageIDs[spec.Image]; done || spec.Image == "" {
+			continue
+		}
+		if inspected, err := c.API.ImageInspect(ctx, spec.Image); err == nil {
+			desired.ImageIDs[spec.Image] = inspected.ID
+		} else {
+			desired.ImageIDs[spec.Image] = ""
+		}
+	}
+}
+
 // ensureImage pulls image when it is not already present, with the credentials of the Docker
 // configuration for its registry when it has any.
 func ensureImage(ctx context.Context, c *engine.Client, ref string) error {
@@ -442,6 +458,8 @@ type Report struct {
 	Open     int  // requests the agent has fetched and not resolved
 	Waiting  bool // it has asked a question nobody has answered
 	Exposed  []Exposure
+	// ImageRelease is the egzo release that built the agent's image, when its image says (ImageReleases).
+	ImageRelease string
 }
 
 // Exposure is a port an agent has open, as the control sidecar says it: Where is hub or local, and Address is where people reach it.
@@ -470,6 +488,8 @@ type Row struct {
 	Created  time.Time  `json:"created"`
 	Stale    bool       `json:"stale"`
 	Exposed  []Exposure `json:"exposed,omitempty"`
+	// ImageRelease is the egzo release that built an agent's image, when the image says.
+	ImageRelease string `json:"imageRelease,omitempty"`
 }
 
 // Rows describes a project's containers. reported holds what the control sidecar knows of each agent,
@@ -484,12 +504,15 @@ func Rows(observed Observed, reported map[string]Report, published *Published) [
 		if r.Kind == kindLink {
 			row.Status = termsafe.Truncate(termsafe.Line(reported[LinkReport].Status), 200)
 		}
+		if r.Kind == kindControl {
+			row.Status = termsafe.Truncate(termsafe.Line(reported[ControlReport].Status), 200)
+		}
 		if r.Kind == kindAgent {
 			row.Name = r.Instance // what every command takes
 			row.ID = r.InstanceID
 			report := reported[r.Instance]
 			row.Open, row.Waiting, row.Status = report.Open, report.Waiting, termsafe.Truncate(termsafe.Line(report.Status), 200)
-			row.Activity, row.Exposed = report.Activity, report.Exposed
+			row.Activity, row.Exposed, row.ImageRelease = report.Activity, report.Exposed, report.ImageRelease
 			switch {
 			case r.State != "running":
 				row.Activity, row.Exposed = "stopped", nil // nothing can reach it, and its next boot ends them
@@ -524,8 +547,12 @@ func WriteStatus(rows []Row, now time.Time, out io.Writer) {
 		for i, e := range row.Exposed {
 			ports[i] = termsafe.Line(e.Name) + ":" + termsafe.Line(e.Where)
 		}
+		status := row.Status
+		if hint := ImageHint(row.ImageRelease); hint != "" {
+			status = strings.TrimSpace(status + " (" + hint + ")")
+		}
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			row.Name, row.Service, row.State, row.Health, row.Activity, open, waiting, termsafe.Line(row.Actor), Age(now.Sub(row.Created)), stale, strings.Join(ports, ","), row.Status)
+			row.Name, row.Service, row.State, row.Health, row.Activity, open, waiting, termsafe.Line(row.Actor), Age(now.Sub(row.Created)), stale, strings.Join(ports, ","), status)
 	}
 	_ = table.Flush() // the output: nowhere else to report it
 }

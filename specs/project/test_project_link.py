@@ -194,6 +194,16 @@ def test_the_hub_asks_and_the_link_does_every_verb(linked, fake_hub, engine):
     assert isinstance(hub.must(p, "events", Limit=5), (list, type(None)))
 
 
+def test_the_link_says_what_the_control_sidecar_and_the_agents_images_say_of_themselves(linked, fake_hub):
+    """The hub tells a control sidecar that writes no status because it is older from a log that cannot be read, by what the link says."""
+    project = fake_hub.must(linked.name, "project")
+    control = [s for s in project["Services"] if s["Name"] == "control"][0]
+    assert control["Asked"] and control["Told"], control
+    assert control["Release"] == linked.ok("version").stdout.split()[-1]
+    assert {"agents", "status", "events"} <= set(control["Features"])
+    assert all(not a.get("ImageRelease") for a in project["Agents"]), "the specs' agent image says no release"
+
+
 def test_a_terminal_goes_through_the_link_both_ways(linked, fake_hub):
     output = fake_hub.must(linked.name, "attach", Agent="fromhub", Input="through the link\n", Seconds=3)
     assert "through the link" in output
