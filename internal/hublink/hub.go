@@ -24,8 +24,7 @@ type Peer struct {
 	Hello Hello
 	// Code is the link code the link presented, verified as signed by its key. It is a secret, and says nothing until the hub looks it up.
 	Code string
-	// Protocol is the version this connection speaks: the older of the hub's and the link's (Agreed). What a version after it changed is
-	// spoken as it was in this one.
+	// Protocol is the version of the handshake this connection spoke: the hub's and the link's, which are the same.
 	Protocol int
 	// features is what this connection uses: the features both the hub and the link have (Common). A verb of another fails at once
 	// with *Unsupported, and nothing is asked of the link. off is what one side has and the other lacks, and why.
@@ -58,7 +57,7 @@ func (r *Refusal) Error() string {
 type Greeter struct {
 	Hub string // the address links name for this hub
 	// Protocol is the version the hub says it speaks, and Supports the versions it takes: zero and nil are Version and Supported, and a
-	// Protocol alone takes what is Compatible with it. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
+	// Protocol alone takes only itself. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
 	Protocol int
 	Supports func(int) bool
 	// Features is what the hub supports: nil is Features. Only a test, or the specs' fake hub, sets it.
@@ -72,8 +71,8 @@ func Handshake(ctx context.Context, session *yamux.Session, hub string) (*Peer, 
 	return Greeter{Hub: hub}.Handshake(ctx, session)
 }
 
-// Handshake takes the control stream of a session and checks the link's key. A link of a protocol the hub does not support is told why
-// and which side to upgrade, and challenged all the same: the error is a *Refusal, which says whose key it is when the link proves it. A
+// Handshake takes the control stream of a session and checks the link's key. A link of a protocol the hub does not support, or with no
+// version of core in common with it, is told why and which side to upgrade, and challenged all the same: the error is a *Refusal, which says whose key it is when the link proves it. A
 // link that refuses the hub says so in its proof, and the error is a *Refusal too.
 func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, error) {
 	protocol, supports := g.Protocol, g.Supports
@@ -83,7 +82,7 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	case protocol == 0:
 		protocol = Version
 	case supports == nil:
-		supports = func(p int) bool { return Compatible(protocol, p) }
+		supports = func(p int) bool { return p == protocol }
 	}
 	stream, err := session.AcceptStreamWithContext(ctx)
 	if err != nil {
@@ -100,9 +99,16 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	if err := control.Read(&hello); err != nil {
 		return nil, err
 	}
+	features := g.Features
+	if features == nil {
+		features = Features
+	}
 	refused := ""
-	if !supports(hello.Protocol) {
+	switch {
+	case !supports(hello.Protocol):
 		refused = HubRefuses(protocol, hello.Protocol)
+	case FeatureVersion(Common(features, hello.Features), FeatureCore) == 0:
+		refused = NoCore(features, CleanFeatures(hello.Features))
 	}
 	if len(hello.Key) != ed25519.PublicKeySize {
 		if refused != "" {
@@ -131,12 +137,8 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	}
 	_ = stream.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	control.limit = maxControl
-	features := g.Features
-	if features == nil {
-		features = Features
-	}
-	return &Peer{Hello: hello, Code: proof.Code, Protocol: min(protocol, hello.Protocol), features: Common(features, hello.Features),
-		off: Off(features, hello.Features), session: session, control: control}, nil
+	return &Peer{Hello: hello, Code: proof.Code, Protocol: hello.Protocol, features: Common(features, hello.Features),
+		off: Off(features, hello.Features, CleanFeatures(hello.Off)), session: session, control: control}, nil
 }
 
 // Features is what this connection uses: the features both the hub and the link have. The hub decides by these, and by nothing else.
@@ -307,8 +309,8 @@ func follow[T any](lines *Lines, on func(T)) error {
 	}
 }
 
-// featureOf is what a request needs: its verb's feature, and a spawn's own (SpawnNeeds).
-func featureOf(request Request) []string {
+// Needs is what a request needs: its verb's feature, and a spawn's own (SpawnNeeds).
+func Needs(request Request) []string {
 	var needs []string
 	if feature := VerbFeature(request.Verb); feature != "" {
 		needs = append(needs, feature)
@@ -322,7 +324,7 @@ func featureOf(request Request) []string {
 // unsupported says why a request is not asked: a feature it needs is not in use. Which side lacks it is what Off says; a feature neither
 // side has is the hub's to have.
 func (p *Peer) unsupported(request Request) error {
-	for _, feature := range featureOf(request) {
+	for _, feature := range Needs(request) {
 		if HasFeature(p.features, feature) {
 			continue
 		}
@@ -342,6 +344,11 @@ func (p *Peer) call(ctx context.Context, request Request, progress func(string),
 	if err := p.unsupported(request); err != nil {
 		return nil, nil, nil, err
 	}
+	return p.exchange(ctx, request, progress, result)
+}
+
+// exchange is call, whatever the features in use.
+func (p *Peer) exchange(ctx context.Context, request Request, progress func(string), result any) (*yamux.Stream, *Lines, func(), error) {
 	stream, err := p.openStream(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -406,9 +413,14 @@ func (p *Peer) ask(ctx context.Context, request Request, progress func(string), 
 	return err
 }
 
-// Ask sends a verb by its name, without a result: for a test that a link refuses what is not one of its verbs.
+// Ask sends a verb by its name, without a result, whatever the features in use: for a test that a link refuses what is not one of its
+// verbs, or what it does not offer.
 func (p *Peer) Ask(ctx context.Context, verb string) error {
-	return p.ask(ctx, Request{Verb: verb}, nil, nil)
+	_, _, end, err := p.exchange(ctx, Request{Verb: verb}, nil, nil)
+	if err == nil {
+		end()
+	}
+	return err
 }
 
 // Project reads the project.

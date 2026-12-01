@@ -247,7 +247,7 @@ func proves(t *testing.T, address, code string) (*yamux.Session, *hublink.Lines,
 		t.Fatal(err)
 	}
 	control := hublink.NewLines(stream)
-	if err := control.Write(hublink.Hello{Protocol: hublink.Version, Project: "web", Key: public}); err != nil {
+	if err := control.Write(hublink.Hello{Protocol: hublink.Version, Project: "web", Key: public, Features: hublink.Features}); err != nil {
 		t.Fatal(err)
 	}
 	var greeting hublink.Greeting
@@ -530,7 +530,7 @@ func TestAnOperatorListsRevokesAndForgetsLinks(t *testing.T) {
 // greet is a link of the key that dials with a protocol and proves its key, whatever the hub greets it with, as this egzo's link does.
 func greet(t *testing.T, address string, protocol int, key ed25519.PrivateKey, code, release string) (*yamux.Session, *hublink.Lines, hublink.Greeting) {
 	t.Helper()
-	return greetWith(t, address, protocol, key, code, release, nil)
+	return greetWith(t, address, protocol, key, code, release, hublink.Features)
 }
 
 // greetWith is greet with the features the link says it has.
@@ -661,16 +661,21 @@ func TestAStrangerOfAnotherProtocolLeavesNothing(t *testing.T) {
 	}
 }
 
-func TestALinkOneVersionNewerIsTakenAndOneTwoVersionsNewerIsRefused(t *testing.T) {
+func TestALinkOfAnotherVersionOrWithNoCoreInCommonIsRefused(t *testing.T) {
 	r := newRig(t)
 	_, key, _ := ed25519.GenerateKey(nil)
-	_, control, greeting := greet(t, r.linkURL, hublink.Version+1, key, r.code(), "9.0.0")
-	var verdict hublink.Verdict
-	if err := control.Read(&verdict); err != nil || greeting.Refused != "" || verdict.State != hublink.StateApproved {
-		t.Fatalf("a link one version newer, which speaks this hub's: greeting %+v, verdict %+v, %v", greeting, verdict, err)
+	if _, _, greeting := greet(t, r.linkURL, hublink.Version+1, key, r.code(), "9.0.0"); !strings.Contains(greeting.Refused, "upgrade the hub") {
+		t.Errorf("a link of the next version: %+v", greeting)
 	}
 	_, other, _ := ed25519.GenerateKey(nil)
-	if _, _, greeting := greet(t, r.linkURL, hublink.Version+2, other, r.code(), "9.0.0"); !strings.Contains(greeting.Refused, "upgrade the hub") {
-		t.Errorf("a link two versions newer: %+v", greeting)
+	_, _, greeting := greetWith(t, r.linkURL, hublink.Version, other, r.code(), "9.0.0", []string{"core_v2", "files"})
+	if !strings.Contains(greeting.Refused, "no core in common") || !strings.Contains(greeting.Refused, "upgrade the hub") {
+		t.Errorf("a link with a newer core only: %+v", greeting)
+	}
+	_, third, _ := ed25519.GenerateKey(nil)
+	_, control, greeting := greetWith(t, r.linkURL, hublink.Version, third, r.code(), "9.0.0", []string{"core", "core_v2", "files"})
+	var verdict hublink.Verdict
+	if err := control.Read(&verdict); err != nil || greeting.Refused != "" || verdict.State != hublink.StateApproved {
+		t.Errorf("a link that keeps the hub's core: greeting %+v, verdict %+v, %v", greeting, verdict, err)
 	}
 }

@@ -47,9 +47,10 @@ type handshake struct {
 	signed   *string            // the code it signs, when it is not the one it presents
 	signer   ed25519.PrivateKey // who signs, when it is not the key it says it is
 	// prove is a link that proves its key after the hub refused it, as this egzo's link does; without it, it hangs up, as an older one does
-	prove   bool
-	refuse  string   // the link refusing the hub, in its proof
-	greeter *Greeter // the hub, when it is not this egzo's at address
+	prove    bool
+	refuse   string   // the link refusing the hub, in its proof
+	greeter  *Greeter // the hub, when it is not this egzo's at address
+	features []string // what the link says it has, when it is not this egzo's
 }
 
 // run plays the link's side of a handshake against the hub's, and returns the hub's result and the greeting the link got.
@@ -65,7 +66,11 @@ func (h handshake) run(t *testing.T) (*Peer, Greeting, error) {
 		}
 		lines := NewLines(stream)
 		public := h.key.Public().(ed25519.PublicKey)
-		_ = lines.Write(Hello{Protocol: h.protocol, Project: "web", Key: public})
+		features := h.features
+		if features == nil {
+			features = Features
+		}
+		_ = lines.Write(Hello{Protocol: h.protocol, Project: "web", Key: public, Features: features})
 		var greeting Greeting
 		_ = lines.Read(&greeting)
 		if greeting.Refused != "" && !h.prove {
@@ -340,51 +345,41 @@ func TestAVersionTwoApartIsToldWhichSideToUpgrade(t *testing.T) {
 	}
 }
 
-// The compatibility window, N and N-1, on the wire: the hub's side of a real handshake, with the hub (through the Greeter) and the link at
-// versions one and two apart, both ways.
-func TestOneVersionApartConnectsAndTwoApartIsRefused(t *testing.T) {
-	const n = Version + 5 // a version far enough from the first that N-2 exists
-	cases := []struct {
-		hub, link int
-		connects  bool
-	}{
-		{n, n, true},
-		{n, n - 1, true}, // the hub was upgraded first: it speaks the link's version
-		{n - 1, n, true}, // the project was upgraded first: the link speaks the hub's
-		{n, n - 2, false},
-		{n - 2, n, false},
-	}
-	for _, c := range cases {
-		peer, greeting, err := handshake{protocol: c.link, hub: address, key: newKey(t), greeter: &Greeter{Hub: address, Protocol: c.hub}}.run(t)
-		if c.connects {
-			if err != nil || peer == nil || peer.Protocol != min(c.hub, c.link) {
-				t.Errorf("hub %d, link %d: peer %+v, greeting %+v, err %v", c.hub, c.link, peer, greeting, err)
-			}
-			continue
-		}
+// The protocol version is the frame of the handshake: another one, older or newer, is refused, and which side to upgrade is said.
+func TestAnotherVersionIsRefusedEitherWay(t *testing.T) {
+	for _, c := range []struct{ hub, link int }{{Version + 1, Version}, {Version, Version + 1}} {
+		_, greeting, err := handshake{protocol: c.link, hub: address, key: newKey(t), greeter: &Greeter{Hub: address, Protocol: c.hub}}.run(t)
 		var refusal *Refusal
 		if !errors.As(err, &refusal) || greeting.Refused == "" {
 			t.Errorf("hub %d, link %d: greeting %+v, err %v", c.hub, c.link, greeting, err)
 		}
 	}
+	if Supported(0) || Supported(Version+1) || !Supported(Version) {
+		t.Error("this egzo speaks Version and no other")
+	}
 }
 
-// The link applies the same rule to the hub's Greeting.
-func TestBothSidesApplyTheSameWindow(t *testing.T) {
-	const n = 10
-	for theirs, want := range map[int]bool{n + 2: false, n + 1: true, n: true, n - 1: true, n - 2: false} {
-		if Compatible(n, theirs) != want || Compatible(theirs, n) != want {
-			t.Errorf("%d and %d: compatible %v, want %v", n, theirs, Compatible(n, theirs), want)
-		}
+// Which releases talk is which have a version of core in common: a hub that keeps the core of older links takes them, one that dropped it
+// refuses them and says which side to upgrade.
+func TestALinkWithACoreInCommonIsTakenAndOneWithoutIsRefused(t *testing.T) {
+	both := &Greeter{Hub: address, Features: []string{"core", "core_v2", "files"}}
+	peer, greeting, err := handshake{protocol: Version, hub: address, key: newKey(t), greeter: both, features: []string{"core", "files"}}.run(t)
+	if err != nil || greeting.Refused != "" || FeatureVersion(peer.Features(), FeatureCore) != 1 || len(peer.FeaturesOff()) != 0 {
+		t.Fatalf("peer %+v, greeting %+v, err %v", peer, greeting, err)
 	}
-	if Compatible(1, 0) || Supported(0) {
-		t.Error("there was no version 0: a Hello without a version is no link's")
+	newer := &Greeter{Hub: address, Features: []string{"core_v2", "files"}}
+	_, greeting, err = handshake{protocol: Version, hub: address, key: newKey(t), greeter: newer, features: []string{"core", "files"}}.run(t)
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || !strings.Contains(greeting.Refused, "no core in common") || !strings.Contains(greeting.Refused, "upgrade the project") {
+		t.Errorf("a hub with core_v2 only: greeting %+v, err %v", greeting, err)
 	}
-	if !Supported(Version) || !Supported(Version+1) || Supported(Version+2) {
-		t.Error("this egzo speaks Version and the one before")
+	_, greeting, _ = handshake{protocol: Version, hub: address, key: newKey(t), greeter: both, features: []string{"core_v3"}}.run(t)
+	if !strings.Contains(greeting.Refused, "upgrade the hub") {
+		t.Errorf("a link with a core newer than the hub's: greeting %+v", greeting)
 	}
-	if Agreed(Version+1) != Version || Agreed(Version) != Version {
-		t.Error("a connection speaks the older of the two")
+	_, greeting, _ = handshake{protocol: Version, hub: address, key: newKey(t), features: []string{}}.run(t)
+	if !strings.Contains(greeting.Refused, "no core") {
+		t.Errorf("a link that says no feature: greeting %+v", greeting)
 	}
 }
 

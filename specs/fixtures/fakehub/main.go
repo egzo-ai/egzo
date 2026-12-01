@@ -235,11 +235,16 @@ type verbRequest struct {
 	Tail, Limit, Port                                             int
 	Seconds                                                       float64
 	HalfClose                                                     bool // forward: end the input, then read the answer
+	// Raw asks the verb as it is, whatever the features in use: to see the link refuse what it does not offer.
+	Raw bool
 }
 
 func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any, []string, error) {
 	var steps []string
 	progress := func(step string) { steps = append(steps, step) }
+	if q.Raw {
+		return nil, steps, peer.Ask(ctx, q.Verb)
+	}
 	switch q.Verb {
 	case hublink.VerbProject:
 		result, err := peer.Project(ctx)

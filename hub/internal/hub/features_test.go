@@ -16,7 +16,7 @@ func without(features []string, gone ...string) []string {
 func TestALinkThatLacksAFeatureHasThatFeatureOffAndTheRestWorks(t *testing.T) {
 	r := newRig(t)
 	f := fake.New("web", "laptop", "coder", "oc")
-	f.SetFeatures(append(without(hublink.Features, hublink.FeatureAHP, hublink.FeaturePeople), "newer"))
+	f.SetFeatures(append(without(hublink.Features, hublink.FeatureAHPPreview, hublink.FeatureMessages), "newer"))
 	web := r.adopt(f)
 	web.SetPublished(richPublished())
 	op := r.operator()
@@ -30,36 +30,56 @@ func TestALinkThatLacksAFeatureHasThatFeatureOffAndTheRestWorks(t *testing.T) {
 	for _, o := range view.FeaturesOff {
 		off = append(off, o.Feature+" "+o.Side)
 	}
-	if !slices.Equal(off, []string{"ahp link", "newer hub", "people link"}) {
+	if !slices.Equal(off, []string{"ahp-preview link", "messages link", "newer hub"}) {
 		t.Errorf("off %q", off)
 	}
 	if view.Project.AHP != nil {
-		t.Errorf("no Rich UI is offered of a link without ahp: %+v", view.Project.AHP)
+		t.Errorf("no Rich UI is offered of a link without ahp-preview: %+v", view.Project.AHP)
 	}
-	if _, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "oc", Name: "rich", RichUI: true}); !errors.Is(err, ErrNoRichUI) {
-		t.Errorf("a Rich UI spawn: %v", err)
+	var unsupported *hublink.Unsupported
+	if _, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "oc", Name: "rich", RichUI: true}); !errors.As(err, &unsupported) || unsupported.Feature != hublink.FeatureAHPPreview {
+		t.Errorf("a Rich UI spawn says why: %v", err)
 	}
-	started, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "plain"})
+	started, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "plain", Task: "fix it"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := r.hub.waitTask(ctx, started.ID); err != nil {
-		t.Errorf("the rest works: %v", err)
+		t.Errorf("the rest works, a task too, which is core: %v", err)
 	}
 	r.hub.tellPeople(r.id("web"))
 	if said := web.PeopleSaid(); len(said) != 0 {
-		t.Errorf("a link without people is not told: %+v", said)
+		t.Errorf("a link without messages is not told who started its agents: %+v", said)
 	}
 
-	links, err := r.hub.Links(ctx, op)
+	list, err := r.hub.Links(ctx, op)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(links) != 1 || len(links[0].FeaturesOff) != 3 {
-		t.Errorf("Settings, Links: %+v", links)
+	if len(list) != 1 || len(list[0].FeaturesOff) != 3 || slices.Contains(list[0].Features, hublink.FeatureMessages) {
+		t.Errorf("Settings, Links: %+v", list)
 	}
 	if verdicts := web.Verdicts(); len(verdicts) == 0 || !slices.Equal(verdicts[len(verdicts)-1].Features, hublink.Features) {
 		t.Errorf("the verdict that approves says the hub's features: %+v", verdicts)
+	}
+}
+
+func TestAFeatureTheProjectTurnedOffIsItsChoiceNotAnUpgrade(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeaturesOff([]string{hublink.FeatureFiles})
+	r.adopt(f)
+	op := r.operator()
+	view, err := r.hub.Project(ctx, op, r.id("web"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.FeaturesOff) != 1 || view.FeaturesOff[0].Side != hublink.SideProject || view.FeaturesOff[0].Reason != hublink.Lacks(hublink.FeatureFiles, hublink.SideProject) {
+		t.Errorf("off %+v", view.FeaturesOff)
+	}
+	var unsupported *hublink.Unsupported
+	if _, err := r.hub.Workspaces(ctx, op, r.id("web")); !errors.As(err, &unsupported) || unsupported.Side != hublink.SideProject {
+		t.Errorf("workspaces: %v", err)
 	}
 }
 
@@ -67,42 +87,7 @@ func TestALinkWithEveryFeatureHasNothingOff(t *testing.T) {
 	r := newRig(t)
 	r.link("web", "coder")
 	view, err := r.hub.Project(ctx, r.operator(), r.id("web"))
-	if err != nil || len(view.FeaturesOff) != 0 {
-		t.Errorf("off %+v, err %v", view.FeaturesOff, err)
-	}
-}
-
-func TestALinkWithoutTasksSpawnsAndATaskIsRefusedAtOnce(t *testing.T) {
-	r := newRig(t)
-	f := fake.New("web", "laptop", "coder")
-	f.SetFeatures(without(hublink.Features, hublink.FeatureTasks))
-	web := r.adopt(f)
-	op := r.operator()
-	started, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "plain"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.hub.waitTask(ctx, started.ID); err != nil {
-		t.Errorf("a spawn names its starter, which needs no tasks: %v", err)
-	}
-	var unsupported *hublink.Unsupported
-	if _, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "tasked", Task: "fix it"}); !errors.As(err, &unsupported) ||
-		unsupported.Feature != hublink.FeatureTasks || unsupported.Side != hublink.SideLink {
-		t.Errorf("a spawn with a task: %v", err)
-	}
-	if got := web.Spawns(); len(got) != 1 || got[0].Name != "plain" {
-		t.Errorf("spawns %+v", got)
-	}
-}
-
-func TestALinkWithoutStatusIsUnavailableAndSaysWhy(t *testing.T) {
-	r := newRig(t)
-	f := fake.New("web", "laptop", "coder")
-	f.SetFeatures(without(hublink.Features, hublink.FeatureStatus))
-	f.SetAgent(running("coder-1", "working"))
-	r.adopt(f)
-	_, feed := r.agentOf(r.operator(), r.id("web"), "coder-1")
-	if feed.State != FeedUnavailable || feed.Message != hublink.Lacks(hublink.FeatureStatus, hublink.SideLink) {
-		t.Errorf("feed %+v", feed)
+	if err != nil || len(view.FeaturesOff) != 0 || !slices.Equal(view.Features, hublink.Features) {
+		t.Errorf("off %+v, in use %q, err %v", view.FeaturesOff, view.Features, err)
 	}
 }

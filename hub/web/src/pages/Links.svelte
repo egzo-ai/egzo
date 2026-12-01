@@ -6,6 +6,10 @@
   import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
   import type { Link, LinkCode, NewLinkCode } from "../lib/types";
+
+  // what is off between the hub and a link: what an upgrade would bring, and what the project turned off, which is its choice
+  const upgradeable = (l: Link) => (l.featuresOff ?? []).filter((f) => f.side !== "project");
+  const turnedOff = (l: Link) => (l.featuresOff ?? []).filter((f) => f.side === "project");
   import ErrorPage from "./ErrorPage.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
 
@@ -134,7 +138,7 @@ egzo project register</pre>
             <tr data-link={l.name}>
               <td>{#if l.state === "approved"}<a class="name" href={href.project(l.id)}>{l.name}</a>{:else}{l.name}{/if}</td>
               <td class="muted">{l.host}</td>
-              <td class="muted"><ReleaseTag release={l.release} refused={l.refused} />{#if l.featuresOff?.length} <span class="pill" data-s="warn" data-testid="features-off" title={l.featuresOff.map((f) => `${f.feature}: ${f.reason}`).join("\n")}>{l.featuresOff.length} off</span>{/if}</td>
+              <td class="muted"><ReleaseTag release={l.release} refused={l.refused} />{#if upgradeable(l).length} <span class="pill" data-s="warn" data-testid="features-off" title={upgradeable(l).map((f) => `${f.feature}: ${f.reason}`).join("\n")}>{upgradeable(l).length} off</span>{/if}{#if turnedOff(l).length} <span class="muted" data-testid="features-turned-off" title={turnedOff(l).map((f) => f.reason).join("\n")}>{turnedOff(l).map((f) => f.feature).join(", ")} turned off</span>{/if}</td>
               <td><span class="pill" data-s={tone[l.state]}>{l.state}</span> {#if l.message}<span class="muted">{l.message}</span>{/if}</td>
               <td>{#if !l.offlineSince}connected{:else}<span class="muted" title={stamp(l.offlineSince)}>offline {ago(l.offlineSince)}</span>{/if}</td>
               <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{l.owners.join(", ") || "–"}{/if}</td>

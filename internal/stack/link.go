@@ -107,6 +107,9 @@ func desireLink(project *config.Resolved, in Inputs, identity engine.Identity) (
 	network := NetworkSpec{Name: project.Name + "_link", Identity: identity}
 	state := VolumeSpec{Name: project.Name + "_link", Identity: identity}
 	env := []string{"EGZO_PROJECT=" + project.Name, "EGZO_HUB=" + project.Hub.URL}
+	if len(project.FeaturesOff) > 0 {
+		env = append(env, "EGZO_FEATURES_OFF="+strings.Join(project.FeaturesOff, ","))
+	}
 	if project.Hub.CA != "" {
 		ca, err := config.ReadUpstreamCA(project.Hub.CA)
 		if err != nil {

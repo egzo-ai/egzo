@@ -200,7 +200,7 @@ def test_the_link_says_what_the_control_sidecar_and_the_agents_images_say_of_the
     control = [s for s in project["Services"] if s["Name"] == "control"][0]
     assert control["Asked"] and control["Told"], control
     assert control["Release"] == linked.ok("version").stdout.split()[-1]
-    assert {"agents", "status", "events"} <= set(control["Features"])
+    assert control["Core"] == 1
     assert all(not a.get("ImageRelease") for a in project["Agents"]), "the specs' agent image says no release"
 
 
@@ -743,29 +743,31 @@ def test_the_link_shows_what_the_hub_runs_and_the_hub_what_the_project_runs(live
     assert own_hub.registration(live_project.name)["Release"], "the hub hears the project's release"
 
 
-def test_a_hub_one_protocol_version_newer_takes_the_link(live_project, engine, egzo, own_hub):
-    """The compatibility window is N and N-1: a hub upgraded first speaks the version of the links that are not yet."""
+def test_a_hub_with_a_newer_core_that_still_speaks_this_one_takes_the_link(live_project, engine, egzo, own_hub):
+    """`core` is the feature every link and hub need: a hub upgraded first keeps the core of the links that are not yet (core and
+    core_v2), and they connect on the one both have."""
     live_project.write(document(engine, egzo, own_hub))
     live_project.ok("project up")
     register(live_project, own_hub)
     connections = own_hub.registration(live_project.name)["Connections"]
-    own_hub.pretend(protocol=2, release="2.0.0")
+    own_hub.pretend(release="2.0.0", features=sorted(FEATURES | {"core_v2"}))
     own_hub.drop(live_project.name)
     assert eventually(lambda: own_hub.registration(live_project.name)["Connections"] > connections)
     assert eventually(lambda: "(egzo 2.0.0)" in row(live_project, "link")["status"])
-    assert "owned by alice" in row(live_project, "link")["status"]
+    assert "owned by alice" in row(live_project, "link")["status"] and "off:" not in row(live_project, "link")["status"]
+    assert own_hub.registration(live_project.name)["Off"] == [], "core_v2 is covered by the core both have"
     assert eventually(lambda: own_hub.verb(live_project.name, "project").get("error") is None), "the hub asks, and the link does"
 
 
-def test_a_hub_two_protocol_versions_newer_refuses_the_link_which_says_which_side_to_upgrade(live_project, engine, egzo, own_hub):
+def test_a_hub_with_no_core_in_common_refuses_the_link_which_says_which_side_to_upgrade(live_project, engine, egzo, own_hub):
     live_project.write(document(engine, egzo, own_hub))
     live_project.ok("project up")
     register(live_project, own_hub)
-    own_hub.pretend(protocol=3, release="9.0.0")
+    own_hub.pretend(release="9.0.0", features=sorted((FEATURES - {"core"}) | {"core_v2"}))
     own_hub.drop(live_project.name)
     assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
     status = row(live_project, "link")["status"]
-    assert "protocol 3" in status and "upgrade the project" in status
+    assert "core_v2" in status and "upgrade the project" in status
     assert "9.0.0" not in status and "0.0.0-fakehub" not in status, "a hub tells its release to an approved link only"
     result = check(live_project)
     assert result.returncode != 0 and "upgrade the project" in result.stdout, "it takes a person to upgrade"
@@ -773,28 +775,29 @@ def test_a_hub_two_protocol_versions_newer_refuses_the_link_which_says_which_sid
     assert registration["RefusedBy"] == "hub" and "upgrade the project" in registration["Refused"], "the hub knows whom it refused"
     live_project.ok("agent spawn web still")  # the project runs without its hub
 
-    own_hub.pretend()  # the hub speaks this egzo's protocol again: `up` makes the link dial at once
+    own_hub.pretend()  # the hub has this egzo's core again: `up` makes the link dial at once
     live_project.ok("project up")
     assert eventually(lambda: "owned by alice" in row(live_project, "link")["status"])
     assert own_hub.registration(live_project.name)["Refused"] == ""
 
 
-def test_the_link_refuses_a_hub_of_a_protocol_it_does_not_speak_even_one_that_takes_it(live_project, engine, egzo, own_hub):
+def test_a_hub_of_another_protocol_version_is_refused_by_the_link_even_one_that_takes_it(live_project, engine, egzo, own_hub):
+    """The protocol version is the frame every feature stands on (the handshake): another one has nothing in common."""
     live_project.write(document(engine, egzo, own_hub))
     live_project.ok("project up")
     register(live_project, own_hub)
-    own_hub.pretend(protocol=3, lenient=True)
+    own_hub.pretend(protocol=2, lenient=True)
     own_hub.drop(live_project.name)
     assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
     status = row(live_project, "link")["status"]
-    assert "the hub speaks protocol 3 and this link speaks 1: upgrade the project" in status and "egzo 0.0.0" not in status
+    assert "the hub speaks protocol 2 and this link speaks 1: upgrade the project" in status and "egzo 0.0.0" not in status
     registration = own_hub.registration(live_project.name)
-    assert registration["RefusedBy"] == "link" and "protocol 3" in registration["Refused"], "the link tells the hub why, after proving its key"
+    assert registration["RefusedBy"] == "link" and "protocol 2" in registration["Refused"], "the link tells the hub why, after proving its key"
     assert registration["Online"] is False, "a link that refused its hub does nothing it asks"
 
 
 # The features of 1.0 (docs/reference/hub-link.md, "Features"): each side says what it supports, and a feature is used only when both have it.
-FEATURES = {"agents", "ahp", "events", "files", "messages", "network", "people", "previews", "status", "tasks", "terminal"}
+FEATURES = {"core", "messages", "files", "terminal", "previews", "ahp-preview"}
 
 
 def test_the_link_says_its_features_and_with_a_hub_that_has_them_all_nothing_is_off(live_project, engine, egzo, own_hub):
@@ -802,7 +805,7 @@ def test_the_link_says_its_features_and_with_a_hub_that_has_them_all_nothing_is_
     live_project.ok("project up")
     register(live_project, own_hub)
     registration = own_hub.registration(live_project.name)
-    assert FEATURES <= set(registration["Features"]), "the link says what it supports in its Hello"
+    assert set(registration["Features"]) == FEATURES, "the link says what it supports in its Hello"
     assert registration["Off"] == [], "a hub of this egzo has them all"
     assert eventually(lambda: "owned by alice" in row(live_project, "link")["status"])
     assert "off:" not in row(live_project, "link")["status"]
@@ -814,24 +817,21 @@ def test_a_hub_that_lacks_a_feature_turns_off_that_feature_and_nothing_else(live
     live_project.ok("project up")
     register(live_project, own_hub)
     connections = own_hub.registration(live_project.name)["Connections"]
-    own_hub.pretend(features=sorted(FEATURES - {"events", "files"}))
+    own_hub.pretend(features=sorted(FEATURES - {"files", "previews"}))
     own_hub.drop(live_project.name)
     assert eventually(lambda: own_hub.registration(live_project.name)["Connections"] > connections)
     assert eventually(lambda: "off:" in row(live_project, "link")["status"])
     status = row(live_project, "link")["status"]
     assert "owned by alice" in status, "the project stays linked"
-    assert "off: events, files (the hub does not have them: upgrade the hub)" in status
-    assert "off: events" in check(live_project).stdout, "project check says it too, and it is no failure"
+    assert "off: files, previews (the hub does not have them: upgrade the hub)" in status
+    assert "off: files" in check(live_project).stdout, "project check says it too, and it is no failure"
 
     off = {o["Feature"]: o for o in own_hub.registration(live_project.name)["Off"]}
-    assert off.keys() == {"events", "files"} and off["files"]["Side"] == "hub"
+    assert off.keys() == {"files", "previews"} and off["files"]["Side"] == "hub"
     answer = own_hub.verb(live_project.name, "workspaces")
     assert "the hub does not have files" in (answer.get("error") or ""), "a verb of a feature that is off is not asked"
     assert own_hub.verb(live_project.name, "project").get("error") is None, "the other verbs work"
-    assert eventually(lambda: own_hub.feed(live_project.name, "project")), "the other feeds are pushed"
-    live_project.ok("agent spawn web chatty")
-    time.sleep(3)
-    assert own_hub.feed(live_project.name, "events") == [], "a feed that is off is not pushed"
+    assert eventually(lambda: own_hub.feed(live_project.name, "project")), "the feeds of core are pushed"
 
 
 def test_a_hub_with_a_feature_the_link_lacks_turns_off_that_feature_only(live_project, engine, egzo, own_hub):
@@ -840,10 +840,36 @@ def test_a_hub_with_a_feature_the_link_lacks_turns_off_that_feature_only(live_pr
     live_project.ok("project up")
     register(live_project, own_hub)
     connections = own_hub.registration(live_project.name)["Connections"]
-    own_hub.pretend(features=sorted(FEATURES | {"future"}))
+    own_hub.pretend(features=sorted(FEATURES | {"files-write"}))
     own_hub.drop(live_project.name)
     assert eventually(lambda: own_hub.registration(live_project.name)["Connections"] > connections)
     off = own_hub.registration(live_project.name)["Off"]
-    assert [o["Feature"] for o in off] == ["future"] and off[0]["Side"] == "link" and "upgrade the project" in off[0]["Reason"]
+    assert [o["Feature"] for o in off] == ["files-write"] and off[0]["Side"] == "link" and "upgrade the project" in off[0]["Reason"]
     assert eventually(lambda: own_hub.verb(live_project.name, "project").get("error") is None)
     assert "off:" not in row(live_project, "link")["status"], "the link has nothing off: it does not know of the hub's new feature"
+
+
+def test_a_project_turns_a_feature_off_and_the_link_refuses_it_even_when_asked(live_project, engine, egzo, own_hub):
+    """The kill switch: `features: {off: [files]}` in the project file. The link does not offer it and refuses its verbs, and the hub says
+    the project turned it off, which is no upgrade to make."""
+    document_off = {**document(engine, egzo, own_hub), "features": {"off": ["files"]}}
+    live_project.write(document_off)
+    live_project.ok("project up")
+    register(live_project, own_hub)
+    registration = own_hub.registration(live_project.name)
+    assert "files" not in registration["Features"]
+    off = {o["Feature"]: o for o in registration["Off"]}
+    assert off.keys() == {"files"} and off["files"]["Side"] == "project"
+    assert "turned off by this project" in off["files"]["Reason"] and "upgrade" not in off["files"]["Reason"]
+    answer = own_hub.verb(live_project.name, "workspaces")
+    assert "turned off by this project" in (answer.get("error") or ""), "the hub does not ask for it"
+    raw = own_hub.verb(live_project.name, "workspaces", Raw=True)
+    assert "turned off by this project" in (raw.get("error") or ""), "and the link refuses it even when asked"
+    assert "off:" not in row(live_project, "link")["status"], "a project's own choice is nothing to nag about"
+
+
+@pytest.mark.parametrize("off", [["core"], ["nothing-such"]])
+def test_a_project_cannot_turn_off_core_or_what_is_no_feature(project, off):
+    project.write(spec(hub="https://hub.example.org", features={"off": off}))
+    result = project.run("project", "check")
+    assert result.returncode != 0 and "features.off" in result.stdout and off[0] in result.stdout

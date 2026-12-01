@@ -156,6 +156,9 @@ func runLink() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	options := link.Options{Project: os.Getenv("EGZO_PROJECT"), Hub: os.Getenv("EGZO_HUB"), CA: []byte(os.Getenv("EGZO_HUB_CA")), Dir: linkStateDir}
+	if off := os.Getenv("EGZO_FEATURES_OFF"); off != "" {
+		options.FeaturesOff = strings.Split(off, ",")
+	}
 	client, err := engine.Dial(ctx, engine.Target{Host: "unix://" + stack.LinkEngineSocket})
 	if err == nil {
 		options.Engine = link.NewEngine(client)

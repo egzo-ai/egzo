@@ -84,7 +84,7 @@ it takes. `egzo ps` and `egzo project check` say where it stands:
 | not registered | the hub does not know this project: `egzo project register` brings a code. The link does not dial again until you do that or run `up` | warns |
 | approved | linked: `linked to ... (egzo <the hub's release>) as ..., owned by ...` | ok |
 | revoked | the hub turned it away; the link does nothing the hub asks and does not dial again | fails |
-| incompatible | the hub and this egzo do not speak a protocol version both support: it says which side to upgrade. The link does nothing the hub asks and dials again once a minute; after upgrading the project, `up` makes it dial at once | fails |
+| incompatible | the hub and this egzo have no version of `core` in common, or speak another protocol version: it says which side to upgrade. The link does nothing the hub asks and dials again once a minute; after upgrading the project, `up` makes it dial at once | fails |
 | unreachable | the last try failed, and the link keeps trying, from every second up to every minute | warns |
 | locked | the sidecar restarted and has not got the secret key: `egzo project up` brings it | warns |
 

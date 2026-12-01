@@ -11,11 +11,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/config"
 )
 
 func TestAPeersFeaturesAreNamesAndSoManyOfThem(t *testing.T) {
-	said := []string{"files", "Files", "files", "x y", "", strings.Repeat("a", 33), "files.2", "agents", "-x", "a.b"}
-	if got := CleanFeatures(said); !slices.Equal(got, []string{"agents", "files", "files.2"}) {
+	said := []string{"files", "Files", "files", "x y", "", strings.Repeat("a", 33), "files_v2", "core", "-x", "a.b", "files_v", "files-write"}
+	if got := CleanFeatures(said); !slices.Equal(got, []string{"core", "files", "files-write", "files_v2"}) {
 		t.Errorf("kept %q", got)
 	}
 	many := make([]string, 100)
@@ -30,16 +32,49 @@ func TestAPeersFeaturesAreNamesAndSoManyOfThem(t *testing.T) {
 	}
 }
 
+func TestAProjectMayTurnOffEveryFeatureButCore(t *testing.T) {
+	want := slices.DeleteFunc(slices.Clone(Features), func(f string) bool { return f == FeatureCore })
+	if !slices.Equal(config.Switchable, want) {
+		t.Errorf("config.Switchable %q, the features but core %q", config.Switchable, want)
+	}
+}
+
+func TestVersionsOfAFeature(t *testing.T) {
+	features := []string{"core", "core_v2", "files"}
+	if FeatureVersion(features, "core") != 2 || FeatureVersion(features, "files") != 1 || FeatureVersion(features, "messages") != 0 {
+		t.Error("the newest version of each")
+	}
+	if !HasFeature(features, "core") || !HasFeature(features, "core_v2") || HasFeature(features, "files_v2") || HasFeature(features, "messages") {
+		t.Error("a plain name is any version, a name with _vN that one")
+	}
+}
+
 func TestWhatOneSideLacksIsOffAndSaysWhichSideToUpgrade(t *testing.T) {
-	off := Off([]string{"agents", "events", "future"}, []string{"agents", "events", "files"})
-	if len(off) != 2 || off[0].Feature != "files" || off[0].Side != SideHub || off[1].Feature != "future" || off[1].Side != SideLink {
+	off := Off([]string{"core", "files", "files-write"}, []string{"core", "files", "terminal"}, nil)
+	if len(off) != 2 || off[0].Feature != "files-write" || off[0].Side != SideLink || off[1].Feature != "terminal" || off[1].Side != SideHub {
 		t.Fatalf("off %+v", off)
 	}
-	if !strings.Contains(off[0].Reason, "upgrade the hub") || !strings.Contains(off[1].Reason, "upgrade the project") {
+	if !strings.Contains(off[0].Reason, "upgrade the project") || !strings.Contains(off[1].Reason, "upgrade the hub") {
 		t.Errorf("reasons %+v", off)
 	}
-	if got := Common([]string{"agents", "events"}, []string{"events", "files"}); !slices.Equal(got, []string{"events"}) {
+	if got := Common([]string{"core", "files"}, []string{"files", "terminal"}); !slices.Equal(got, []string{"files"}) {
 		t.Errorf("common %q", got)
+	}
+}
+
+func TestWhatTheProjectTurnedOffIsItsChoiceAndNoUpgrade(t *testing.T) {
+	off := Off([]string{"core", "files", "previews"}, []string{"core", "previews"}, []string{"files"})
+	if len(off) != 1 || off[0].Side != SideProject || !strings.Contains(off[0].Reason, "turned off by this project") || strings.Contains(off[0].Reason, "upgrade") {
+		t.Errorf("off %+v", off)
+	}
+}
+
+func TestANewerVersionOfAFeatureIsNotOffWhileBothHaveAnOlderOne(t *testing.T) {
+	if off := Off([]string{"core", "core_v2", "messages", "messages_v2"}, []string{"core", "messages"}, nil); len(off) != 0 {
+		t.Errorf("core and messages are in use: %+v", off)
+	}
+	if off := Off([]string{"core", "files_v2"}, []string{"core", "files"}, nil); len(off) != 2 {
+		t.Errorf("a hub that dropped files and a link without files_v2 have none in common: %+v", off)
 	}
 }
 
@@ -53,29 +88,31 @@ func TestTheHandshakeGivesWhatIsInUseAndWhatIsOff(t *testing.T) {
 		}
 		lines := NewLines(stream)
 		public := key.Public().(ed25519.PublicKey)
-		_ = lines.Write(Hello{Protocol: Version, Project: "web", Key: public, Features: []string{FeatureAgents, FeatureFiles, "newer"}})
+		_ = lines.Write(Hello{Protocol: Version, Project: "web", Key: public, Features: []string{FeatureCore, FeatureFiles, "newer"}, Off: []string{FeatureTerminal}})
 		var greeting Greeting
 		_ = lines.Read(&greeting)
 		_ = lines.Write(Proof{Signature: ed25519.Sign(key, Signed(address, greeting.Nonce, public, ""))})
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	peer, err := Greeter{Hub: address, Features: []string{FeatureAgents, FeatureEvents, FeatureFiles}}.Handshake(ctx, hub)
+	peer, err := Greeter{Hub: address, Features: []string{FeatureCore, FeatureFiles, FeatureMessages, FeatureTerminal}}.Handshake(ctx, hub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(peer.Features(), []string{FeatureAgents, FeatureFiles}) {
+	if !slices.Equal(peer.Features(), []string{FeatureCore, FeatureFiles}) {
 		t.Errorf("in use %q", peer.Features())
 	}
-	if len(peer.FeaturesOff()) != 2 || peer.FeaturesOff()[0].Feature != FeatureEvents || peer.FeaturesOff()[0].Side != SideLink || peer.FeaturesOff()[1].Feature != "newer" || peer.FeaturesOff()[1].Side != SideHub {
-		t.Errorf("off %+v", peer.FeaturesOff())
+	off := peer.FeaturesOff()
+	if len(off) != 3 || off[0].Feature != FeatureMessages || off[0].Side != SideLink || off[1].Feature != "newer" || off[1].Side != SideHub ||
+		off[2].Feature != FeatureTerminal || off[2].Side != SideProject {
+		t.Errorf("off %+v", off)
 	}
 }
 
 func TestAVerbOfAFeatureNotInUseIsNotAsked(t *testing.T) {
 	link, hub := pair(t)
-	peer := &Peer{features: []string{FeatureAgents}, off: []FeatureOff{{Feature: FeatureFiles, Side: SideLink}}, session: hub}
-	asked := make(chan Request, 4)
+	peer := &Peer{features: []string{FeatureCore}, off: []FeatureOff{{Feature: FeatureFiles, Side: SideLink}, {Feature: FeatureTerminal, Side: SideProject}}, session: hub}
+	asked := make(chan Request, 8)
 	go func() {
 		for {
 			stream, err := link.AcceptStream()
@@ -86,7 +123,7 @@ func TestAVerbOfAFeatureNotInUseIsNotAsked(t *testing.T) {
 			var q Request
 			_ = lines.Read(&q)
 			asked <- q
-			_ = lines.Write(Reply{Done: true, Result: []byte(`{}`)})
+			_ = lines.Write(Reply{Done: true, Result: []byte(`null`)})
 		}
 	}()
 	ctx := context.Background()
@@ -98,58 +135,50 @@ func TestAVerbOfAFeatureNotInUseIsNotAsked(t *testing.T) {
 	if _, err := peer.DialFiles(ctx, "repo", ""); !errors.As(err, &unsupported) {
 		t.Errorf("files: %v", err)
 	}
-	if _, err := peer.Events(ctx, "", 5); !errors.As(err, &unsupported) || unsupported.Side != SideHub {
-		t.Errorf("events, which neither has: %v", err)
+	if err := peer.Attach(ctx, "a", Terminal{}); !errors.As(err, &unsupported) || unsupported.Side != SideProject || !strings.Contains(err.Error(), "turned off by this project") {
+		t.Errorf("attach, which the project turned off: %v", err)
 	}
-	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", Task: "fix it"}, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureTasks {
-		t.Errorf("a spawn with a task needs tasks: %v", err)
+	if err := peer.People(ctx, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureMessages || unsupported.Side != SideHub {
+		t.Errorf("people, part of messages, which neither has: %v", err)
 	}
-	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", AHP: true}, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAHP {
-		t.Errorf("a spawn in AHP mode needs ahp: %v", err)
+	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", AHP: true}, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAHPPreview {
+		t.Errorf("a spawn in AHP mode needs ahp-preview: %v", err)
 	}
-	if _, err := peer.Project(ctx); err != nil {
-		t.Errorf("project: %v", err)
+	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", Task: "fix it", Unattended: true, StarterName: "Alice"}, nil); err != nil {
+		t.Errorf("a task is core: %v", err)
 	}
-	select {
-	case q := <-asked:
-		if q.Verb != VerbProject {
-			t.Errorf("asked %+v", q)
+	if _, err := peer.Events(ctx, "", 5); err != nil {
+		t.Errorf("events is core: %v", err)
+	}
+	if err := peer.Ask(ctx, VerbWorkspaces); err != nil {
+		t.Errorf("Ask asks whatever it is told, to see the link refuse it: %v", err)
+	}
+	var verbs []string
+	for len(verbs) < 3 {
+		select {
+		case q := <-asked:
+			verbs = append(verbs, q.Verb)
+		case <-time.After(time.Second):
+			t.Fatalf("asked %q", verbs)
 		}
-	case <-time.After(time.Second):
-		t.Error("project was not asked")
 	}
 	select {
 	case q := <-asked:
 		t.Errorf("asked %+v as well", q)
 	default:
 	}
+	if !slices.Equal(verbs, []string{VerbSpawn, VerbEvents, VerbWorkspaces}) {
+		t.Errorf("asked %q", verbs)
+	}
 }
 
 func TestTheStatusSaysWhatTheHubLacks(t *testing.T) {
-	status := Status{State: StateApproved, Hub: "https://hub", Project: "p-1", Owner: "alice", Off: []string{"events", "files"}}
-	if got := status.Text(); got != "linked to https://hub as p-1, owned by alice; off: events, files (the hub does not have them: upgrade the hub)" {
+	status := Status{State: StateApproved, Hub: "https://hub", Project: "p-1", Owner: "alice", Off: []string{"files", "previews"}}
+	if got := status.Text(); got != "linked to https://hub as p-1, owned by alice; off: files, previews (the hub does not have them: upgrade the hub)" {
 		t.Errorf("%q", got)
 	}
 	status.Off = []string{"files"}
 	if got := status.Text(); !strings.HasSuffix(got, "; off: files (the hub does not have it: upgrade the hub)") {
 		t.Errorf("%q", got)
-	}
-}
-
-func TestASpawnNeedsTasksOnlyForATask(t *testing.T) {
-	if got := SpawnNeeds(SpawnRequest{Template: "web", StarterName: "Alice"}); len(got) != 0 {
-		t.Errorf("a starter's name is no task: %q", got)
-	}
-	if got := SpawnNeeds(SpawnRequest{Unattended: true, Task: "x"}); !slices.Equal(got, []string{FeatureTasks}) {
-		t.Errorf("unattended: %q", got)
-	}
-}
-
-func TestANewerVersionOfAFeatureIsNotOffWhileBothHaveAnOlderOne(t *testing.T) {
-	if off := Off([]string{"agents", "files", "files.2"}, []string{"agents", "files"}); len(off) != 0 {
-		t.Errorf("files is in use: %+v", off)
-	}
-	if off := Off([]string{"agents", "files.2"}, []string{"agents", "files"}); len(off) != 2 {
-		t.Errorf("a hub that dropped files and a link without files.2 have none: %+v", off)
 	}
 }

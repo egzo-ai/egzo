@@ -7,42 +7,35 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // The features of the protocol (docs/reference/hub-link.md, "Features"). Each side announces the ones it supports, and a feature is used
-// only when both have it: one that a side lacks is off, with a reason, and nothing else is. A new verb, feed or state, or a field an older
-// peer would ignore and so do the wrong thing, is a new feature; a feature whose meaning changes gets a new name (files.2), and both are
-// announced for as long as both are kept. Version is only for what every feature stands on.
+// only when both have it: one that a side lacks is off, with a reason, and nothing else is. core is the one every connection needs. A
+// breaking change to a feature is a new version of that feature only (messages_v2), an extension someone may want off is a feature of its
+// own (files-write), and a field that is harmless when ignored needs none.
 const (
-	// FeatureAgents is the project feed and the verbs project, published, spec, logs, spawn, start, stop and remove.
-	FeatureAgents = "agents"
-	// FeatureTerminal is attach.
-	FeatureTerminal = "terminal"
-	// FeatureStatus is the status feed.
-	FeatureStatus = "status"
-	// FeatureNetwork is the audit feed: the proxy's audit trail.
-	FeatureNetwork = "network"
-	// FeatureEvents is the events verb and the events feed.
-	FeatureEvents = "events"
-	// FeaturePreviews is forward, and the preview address in the verdict.
-	FeaturePreviews = "previews"
+	// FeatureCore is what every connection needs: the project feed and the verbs project, published, spec, logs, spawn (with its task,
+	// whether it is unattended and its starter's name), start, stop and remove; the status feed; the audit feed; the events verb and feed.
+	// A hub and a link with no version of core in common refuse each other.
+	FeatureCore = "core"
+	// FeatureMessages is send, resolve and undelivered, and people.
+	FeatureMessages = "messages"
 	// FeatureFiles is workspaces and files.
 	FeatureFiles = "files"
-	// FeatureMessages is send, resolve and undelivered.
-	FeatureMessages = "messages"
-	// FeaturePeople is people.
-	FeaturePeople = "people"
-	// FeatureTasks is a spawn's Task and Unattended: a link without it would spawn without the task. StarterName rides along with agents:
-	// a link that ignores it only tells the agent less.
-	FeatureTasks = "tasks"
-	// FeatureAHP is ahp, a spawn's AHP, and Published.AHP.
-	FeatureAHP = "ahp"
+	// FeatureTerminal is attach.
+	FeatureTerminal = "terminal"
+	// FeaturePreviews is forward, and the preview address in the verdict.
+	FeaturePreviews = "previews"
+	// FeatureAHPPreview is ahp, a spawn's AHP, and Published.AHP. It is experimental, with no promise between releases; AHP's own version
+	// is agreed inside AHP's initialize, and is not in this name.
+	FeatureAHPPreview = "ahp-preview"
 )
 
-// Features is what this egzo supports, sorted: what a link says in its Hello and a hub in the verdict that approves a project.
-var Features = []string{FeatureAgents, FeatureAHP, FeatureEvents, FeatureFiles, FeatureMessages, FeatureNetwork, FeaturePeople,
-	FeaturePreviews, FeatureStatus, FeatureTasks, FeatureTerminal}
+// Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
+// that approves a project.
+var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureMessages, FeaturePreviews, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -50,7 +43,8 @@ const (
 	maxFeatureName = 32
 )
 
-var featureName = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[0-9]+)?$`)
+// A feature's name is lower case, with an optional _vN for the Nth version of the feature (messages_v2); the plain name is version 1.
+var featureName = regexp.MustCompile(`^[a-z][a-z0-9-]*(_v[0-9]{1,4})?$`)
 
 // CleanFeatures is a peer's list of features as it is kept: names only, at most maxFeatures of them, sorted, each once.
 func CleanFeatures(said []string) []string {
@@ -67,6 +61,16 @@ func CleanFeatures(said []string) []string {
 	return kept
 }
 
+// splitFeature is a feature's name without its version, and its version: messages_v2 is messages, 2; messages is messages, 1.
+func splitFeature(name string) (string, int) {
+	if i := strings.LastIndex(name, "_v"); i > 0 {
+		if n, err := strconv.Atoi(name[i+2:]); err == nil && n > 0 {
+			return name[:i], n
+		}
+	}
+	return name, 1
+}
+
 // Common is the features both sides have: the ones in use.
 func Common(ours, theirs []string) []string {
 	var common []string
@@ -78,28 +82,53 @@ func Common(ours, theirs []string) []string {
 	return common
 }
 
-// Which side lacks a feature that is off.
+// FeatureVersion is the newest version of a feature in a list: 0 when it has none. A connection speaks the newest version both have.
+func FeatureVersion(features []string, feature string) int {
+	newest := 0
+	for _, name := range features {
+		if base, version := splitFeature(name); base == feature && version > newest {
+			newest = version
+		}
+	}
+	return newest
+}
+
+// HasFeature says whether a list has some version of a feature (a plain name), or that very version (a name with _vN).
+func HasFeature(features []string, feature string) bool {
+	if base, version := splitFeature(feature); version > 1 || base != feature {
+		return slices.Contains(features, feature)
+	}
+	return FeatureVersion(features, feature) > 0
+}
+
+// Who a feature that is off is off for: the side that lacks it, or the project that turned it off.
 const (
-	SideHub  = "hub"
-	SideLink = "link"
+	SideHub     = "hub"
+	SideLink    = "link"
+	SideProject = "project"
 )
 
 // FeatureOff is a feature one side has and the other lacks, and what to do about it.
 type FeatureOff struct {
 	Feature string
-	Side    string // the side that lacks it: hub or link
+	Side    string // the side that lacks it: hub or link; project when the project turned it off
 	Reason  string
 }
 
-// Off is what is off between a hub with the features hub and a link with link: what one has and the other lacks, sorted by name. A
-// newer version of a feature (files.2) that one side lacks is not off when both still have a version of it (files): that one is used,
-// and nothing is missing.
-func Off(hub, link []string) []FeatureOff {
+// Off is what is off between a hub with the features hub and a link with link, which the project turned off the ones in turnedOff: what
+// one has and the other lacks, sorted by name. A version of a feature that one side lacks is not off while both have another version of
+// it (core_v2 is covered by the core both have).
+func Off(hub, link, turnedOff []string) []FeatureOff {
 	hub, link = CleanFeatures(hub), CleanFeatures(link)
 	common := Common(hub, link)
 	var off []FeatureOff
 	for _, name := range hub {
-		if !slices.Contains(link, name) && !covered(name, common) {
+		if slices.Contains(link, name) || covered(name, common) {
+			continue
+		}
+		if slices.Contains(turnedOff, name) {
+			off = append(off, FeatureOff{Feature: name, Side: SideProject, Reason: Lacks(name, SideProject)})
+		} else {
 			off = append(off, FeatureOff{Feature: name, Side: SideLink, Reason: Lacks(name, SideLink)})
 		}
 	}
@@ -112,29 +141,51 @@ func Off(hub, link []string) []FeatureOff {
 	return off
 }
 
-// covered says whether another version of a feature is in use: files.2 is covered by files, or by files.3.
+// covered says whether another version of a feature is in use.
 func covered(name string, common []string) bool {
-	base, _, _ := strings.Cut(name, ".")
-	for _, other := range common {
-		if o, _, _ := strings.Cut(other, "."); o == base {
-			return true
-		}
-	}
-	return false
+	base, _ := splitFeature(name)
+	return FeatureVersion(common, base) > 0
 }
 
-// Lacks says that a side lacks a feature, and which to upgrade.
+// Lacks says that a side lacks a feature, and which to upgrade; or that the project turned it off, which is nothing to upgrade.
 func Lacks(feature, side string) string {
-	if side == SideHub {
+	switch side {
+	case SideHub:
 		return fmt.Sprintf("the hub does not have %s: upgrade the hub", feature)
+	case SideProject:
+		return fmt.Sprintf("%s is turned off by this project (features.off in its egzo.yaml)", feature)
 	}
 	return fmt.Sprintf("the project's link does not have %s: upgrade the project (a newer egzo, then `egzo project up`)", feature)
 }
 
-// Unsupported is a verb of a feature that is not in use: one side lacks it, and the hub does not ask.
+// NoCore is why a hub and a link that have no version of core in common do not talk, and which side to upgrade: the one whose newest core
+// is the older.
+func NoCore(hub, link []string) string {
+	ours, theirs := FeatureVersion(hub, FeatureCore), FeatureVersion(link, FeatureCore)
+	side := "the hub"
+	if theirs < ours {
+		side = "the project (a newer egzo, then `egzo project up`)"
+	}
+	return fmt.Sprintf("the hub has %s and the link %s, and they have no core in common: upgrade %s", coreNames(hub), coreNames(link), side)
+}
+
+func coreNames(features []string) string {
+	var names []string
+	for _, name := range features {
+		if base, _ := splitFeature(name); base == FeatureCore {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return "no core"
+	}
+	return strings.Join(names, " and ")
+}
+
+// Unsupported is a verb of a feature that is not in use: one side lacks it, or the project turned it off, and the hub does not ask.
 type Unsupported struct {
 	Feature string
-	Side    string // the side that lacks it
+	Side    string // the side that lacks it, or project
 }
 
 func (e *Unsupported) Error() string { return Lacks(e.Feature, e.Side) }
@@ -142,37 +193,26 @@ func (e *Unsupported) Error() string { return Lacks(e.Feature, e.Side) }
 // VerbFeature is the feature a verb belongs to; "" for what is no verb of a feature.
 func VerbFeature(verb string) string {
 	switch verb {
-	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove:
-		return FeatureAgents
+	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove, VerbEvents:
+		return FeatureCore
 	case VerbAttach:
 		return FeatureTerminal
-	case VerbEvents:
-		return FeatureEvents
 	case VerbForward:
 		return FeaturePreviews
 	case VerbWorkspaces, VerbFiles:
 		return FeatureFiles
-	case VerbSend, VerbResolve, VerbUndelivered:
+	case VerbSend, VerbResolve, VerbUndelivered, VerbPeople:
 		return FeatureMessages
-	case VerbPeople:
-		return FeaturePeople
 	case VerbAHP:
-		return FeatureAHP
+		return FeatureAHPPreview
 	}
 	return ""
 }
 
-// SpawnNeeds is what a spawn needs beyond agents: tasks for a task or an unattended agent, ahp for AHP mode.
+// SpawnNeeds is what a spawn needs beyond core: ahp-preview for AHP mode.
 func SpawnNeeds(s SpawnRequest) []string {
-	var needs []string
-	if s.Task != "" || s.Unattended {
-		needs = append(needs, FeatureTasks)
-	}
 	if s.AHP {
-		needs = append(needs, FeatureAHP)
+		return []string{FeatureAHPPreview}
 	}
-	return needs
+	return nil
 }
-
-// HasFeature says whether a list of features has this one.
-func HasFeature(features []string, feature string) bool { return slices.Contains(features, feature) }

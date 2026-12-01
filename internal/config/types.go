@@ -19,6 +19,7 @@ type File struct {
 	Name       *string              `yaml:"name"`
 	Hub        *Hub                 `yaml:"hub"`
 	LocalPorts *LocalPorts          `yaml:"local_ports"`
+	Features   Features             `yaml:"features"`
 	SecretKey  string               `yaml:"secret_key"`
 	Vaults     map[string]Vault     `yaml:"vaults"`
 	Proxy      Proxy                `yaml:"proxy"`
@@ -46,6 +47,15 @@ func (h *Hub) UnmarshalYAML(node *yaml.Node) error {
 	type plain Hub
 	return node.Decode((*plain)(h))
 }
+
+// Features is what the project says of the features of its link to a hub (docs/reference/hub-link.md, "Features").
+type Features struct {
+	// Off is what the project turns off: its link does not offer them, and refuses their verbs whatever the hub asks.
+	Off []string `yaml:"off"`
+}
+
+// Switchable is the features of the link a project may turn off: every one but core, which every link needs.
+var Switchable = []string{"ahp-preview", "files", "messages", "previews", "terminal"}
 
 // LocalPorts turns on local ports: ports an agent may open on the machine, through a relay. Without it they are off.
 type LocalPorts struct {

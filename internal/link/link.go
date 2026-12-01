@@ -20,6 +20,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,6 +47,8 @@ type Options struct {
 	CA      []byte
 	Dir     string // the link's volume
 	Engine  *Engine
+	// FeaturesOff is what the project turned off (features.off): the link does not offer them, and refuses their verbs.
+	FeaturesOff []string
 }
 
 const (
@@ -473,8 +476,10 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 			return nil
 		case verdict.State != hublink.StateApproved:
 			return errTurnedAway
+		case hublink.FeatureVersion(inUse(verdict, l.offers()), hublink.FeatureCore) == 0:
+			return &incompatible{reason: hublink.NoCore(verdict.Features, l.offers())} // a hub that should have refused it
 		case stopServing == nil:
-			startServing(inUse(verdict))
+			startServing(inUse(verdict, l.offers()))
 		}
 	}
 }
@@ -511,7 +516,7 @@ const maxRelease = 64
 
 func (l *Link) hello(ctx context.Context, key ed25519.PrivateKey) hublink.Hello {
 	hello := hublink.Hello{Protocol: hublink.Version, Project: l.options.Project, Release: version.Version, Key: key.Public().(ed25519.PublicKey),
-		Features: hublink.Features}
+		Features: l.offers(), Off: l.options.FeaturesOff}
 	if info, err := l.options.Engine.Client().API.Info(ctx); err == nil {
 		hello.Host = info.Name
 	}
@@ -572,20 +577,26 @@ func (l *Link) record(v hublink.Verdict) {
 		fmt.Fprintf(os.Stderr, "the hub %s runs egzo %s\n", l.options.Hub, release)
 	}
 	l.set(func(s *Status) {
-		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: release, Off: hubLacks(v)}
+		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: release, Off: hubLacks(v, l.offers())}
 	})
 }
 
-// inUse is the features of this link that the hub has too, as a verdict that approves the project says: the feeds it pushes.
-func inUse(v hublink.Verdict) []string { return hublink.Common(hublink.Features, v.Features) }
+// offers is what this link says it has: this egzo's features, less what the project turned off.
+func (l *Link) offers() []string {
+	return slices.DeleteFunc(slices.Clone(hublink.Features), func(f string) bool { return slices.Contains(l.options.FeaturesOff, f) })
+}
 
-// hubLacks is the features of this link that the hub lacks, as a verdict that approves the project says.
-func hubLacks(v hublink.Verdict) []string {
+// inUse is the features of this link that the hub has too, as a verdict that approves the project says.
+func inUse(v hublink.Verdict, offers []string) []string { return hublink.Common(offers, v.Features) }
+
+// hubLacks is the features this link offers and the hub lacks, as a verdict that approves the project says. What the project turned off
+// is not offered, and is nothing the hub lacks.
+func hubLacks(v hublink.Verdict, offers []string) []string {
 	if v.State != hublink.StateApproved {
 		return nil
 	}
 	var lacks []string
-	for _, off := range hublink.Off(v.Features, hublink.Features) {
+	for _, off := range hublink.Off(v.Features, offers, nil) {
 		if off.Side == hublink.SideHub {
 			lacks = append(lacks, off.Feature)
 		}
@@ -700,6 +711,12 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		return
 	}
 	engine, project := l.options.Engine, l.options.Project
+	for _, feature := range hublink.Needs(request) {
+		if slices.Contains(l.options.FeaturesOff, feature) { // whatever the hub asks
+			_ = lines.Write(hublink.Reply{Done: true, Error: hublink.Lacks(feature, hublink.SideProject)})
+			return
+		}
+	}
 	progress := func(step string) { _ = lines.Write(hublink.Reply{Progress: step}) }
 	var result any
 	var err error

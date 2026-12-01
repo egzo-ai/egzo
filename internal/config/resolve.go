@@ -33,6 +33,8 @@ type Resolved struct {
 	Hub *ResolvedHub `yaml:"hub,omitempty"`
 	// LocalPorts is set when the project turns local ports on.
 	LocalPorts *ResolvedLocalPorts `yaml:"local_ports,omitempty"`
+	// FeaturesOff is the features of the link the project turned off, sorted.
+	FeaturesOff []string `yaml:"features_off,omitempty"`
 	// SecretKey is the reference of the project's secret key, which seals what egzo keeps at rest.
 	SecretKey  string                       `yaml:"secret_key"`
 	Vaults     map[string]ResolvedVault     `yaml:"vaults,omitempty"`
@@ -197,6 +199,23 @@ func ParsePort(raw string) (ResolvedPort, bool) {
 		return ResolvedPort{}, false
 	}
 	return ResolvedPort{Port: n, Protocol: protocol}, true
+}
+
+// resolveFeaturesOff checks features.off: what can be turned off, each once.
+func resolveFeaturesOff(off []string, p *problems) []string {
+	var kept []string
+	for _, name := range off {
+		switch {
+		case name == "core":
+			p.addf("features.off: core cannot be turned off: every link needs it")
+		case !slices.Contains(Switchable, name):
+			p.addf("features.off: %q is not a feature of the link; it can turn off %s", name, strings.Join(Switchable, ", "))
+		case !slices.Contains(kept, name):
+			kept = append(kept, name)
+		}
+	}
+	slices.Sort(kept)
+	return kept
 }
 
 // resolveLocalPorts checks local_ports and applies its defaults.
@@ -387,6 +406,7 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 	var warnings []string
 	resolved.Hub, warnings = resolveHub(file.Hub, dir, p)
 	resolved.LocalPorts = resolveLocalPorts(file.LocalPorts, p)
+	resolved.FeaturesOff = resolveFeaturesOff(file.Features.Off, p)
 	if file.Proxy.Image != "" || file.Proxy.Upstream != nil {
 		resolved.Proxy = &ResolvedProxy{Image: file.Proxy.Image, Upstream: resolveUpstream(file.Proxy.Upstream, dir, p)}
 	}

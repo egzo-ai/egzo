@@ -411,7 +411,8 @@ export interface Link {
  * (docs/reference/hub-link.md, "Features"). */
 export interface FeatureOff {
   feature: string;
-  side: "hub" | "link";
+  /** The side that lacks it, or the project that turned it off (`features.off`), which is its choice and no upgrade. */
+  side: "hub" | "link" | "project";
   reason: string;
 }
 

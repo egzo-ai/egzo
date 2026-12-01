@@ -63,6 +63,7 @@ type Engine struct {
 	verdicts []links.Verdict
 	release  string   // what the link says it runs; "" is "dev"
 	features []string // what the link says it supports; nil is this egzo's
+	off      []string // what the project turned off
 }
 
 // New returns a project of that name, on a machine called host, that publishes the templates, with a key of its own.
@@ -91,7 +92,7 @@ func (e *Engine) Hello() links.Hello {
 		features = hublink.Features
 	}
 	return links.Hello{Protocol: hublink.Version, Project: e.project.Name, Host: e.host, Release: release, Key: e.key, Templates: append([]string(nil), e.project.Templates...),
-		Features: append([]string(nil), features...)}
+		Features: slices.DeleteFunc(slices.Clone(features), func(f string) bool { return slices.Contains(e.off, f) }), Off: slices.Clone(e.off)}
 }
 
 // Features is what the connection uses: what both the link and this egzo's hub have.
@@ -99,22 +100,34 @@ func (c *Connection) Features() []string { return hublink.Common(hublink.Feature
 
 // FeaturesOff is what one side has and the other lacks.
 func (c *Connection) FeaturesOff() []hublink.FeatureOff {
-	return hublink.Off(hublink.Features, c.Hello().Features)
+	hello := c.Hello()
+	return hublink.Off(hublink.Features, hello.Features, hello.Off)
 }
 
 // unsupported is what a real connection answers for a verb of a feature it does not use: the fake honours features as hublink.Peer does.
 func (e *Engine) unsupported(features ...string) error {
-	inUse := hublink.Common(hublink.Features, e.Hello().Features)
+	hello := e.Hello()
+	inUse := hublink.Common(hublink.Features, hello.Features)
 	for _, feature := range features {
 		if feature != "" && !hublink.HasFeature(inUse, feature) {
 			side := hublink.SideHub
-			if hublink.HasFeature(hublink.Features, feature) {
+			switch {
+			case slices.Contains(hello.Off, feature):
+				side = hublink.SideProject
+			case hublink.HasFeature(hublink.Features, feature):
 				side = hublink.SideLink
 			}
 			return &hublink.Unsupported{Feature: feature, Side: side}
 		}
 	}
 	return nil
+}
+
+// SetFeaturesOff is what the project turned off (features.off), from the link's next connection.
+func (e *Engine) SetFeaturesOff(off []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.off = off
 }
 
 // SetFeatures is what the link says it supports from its next connection: this egzo's until then.
@@ -682,7 +695,7 @@ func newInstanceID() string {
 
 // Spawn says it creates the network, waits while the project is held, then makes the agent.
 func (e *Engine) Spawn(ctx context.Context, s links.SpawnRequest, progress func(string)) (string, error) {
-	if err := e.unsupported(append([]string{hublink.FeatureAgents}, hublink.SpawnNeeds(s)...)...); err != nil {
+	if err := e.unsupported(append([]string{hublink.FeatureCore}, hublink.SpawnNeeds(s)...)...); err != nil {
 		return "", err
 	}
 	template, name, actor := s.Template, s.Name, s.Actor

@@ -117,8 +117,10 @@
   // the Rich UI needs the template's harness to have an AHP mode: the box shows for every template, disabled and cleared where it has none
   const richUIOffered = $derived(!!project?.richUI?.[spawnForm.template]);
   // what needs a feature the hub and the project's link do not both have is disabled, and says why
-  const ahpOff = $derived(featureOff(project, "ahp"));
-  const tasksOff = $derived(featureOff(project, "tasks"));
+  const ahpOff = $derived(featureOff(project, "ahp-preview"));
+  const previewsOff = $derived(featureOff(project, "previews"));
+  // what the project turned off is its choice: the banner is for what an upgrade would bring
+  const offToUpgrade = $derived((project?.featuresOff ?? []).filter((f) => f.side !== "project"));
   const filesOff = $derived(featureOff(project, "files"));
 
   // a suggestion follows the template; a name the user typed stays
@@ -252,9 +254,9 @@
       <div class="banner" data-tone="error" role="alert" data-testid="refused-banner"><span class="tag">✕ Incompatible egzo</span>
         <div class="body">{project.refused.by === "link" ? "The project's link refused this hub" : "This hub refused the project's link"} {ago(project.refused.at)}: {project.refused.reason}. The project runs egzo {project.release || "of an unknown version"} and this hub {app.account.version || "dev"}; the link tries again every minute.</div></div>
     {/if}
-    {#if project.featuresOff?.length && !project.offlineSince}
+    {#if offToUpgrade.length && !project.offlineSince}
       <div class="banner" data-tone="warn" role="status" data-testid="features-off"><span class="tag">! Features off</span>
-        <div class="body">{#each project.featuresOff as f, i}{i ? "; " : ""}<strong>{f.feature}</strong>: {f.reason}{/each}. The rest works.</div></div>
+        <div class="body">{#each offToUpgrade as f, i}{i ? "; " : ""}<strong>{f.feature}</strong>: {f.reason}{/each}. The rest works.</div></div>
     {/if}
     {#if project.offlineSince}
       <div class="banner" data-tone="unreachable" role="status" data-testid="offline"><span class="tag">⌁ Offline since <span title={stamp(project.offlineSince)}>{ago(project.offlineSince)}</span></span>
@@ -329,7 +331,7 @@
                 </div>
                 {#each g.agents.filter((a) => a.previews?.length) as a (a.name)}
                   <h3 class="h-section">Previews of {a.name}</h3>
-                  <Previews agent={a.name} previews={a.previews} heading={false} />
+                  <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />
                 {/each}
               {:else}
                 <p class="muted tg-none">none made from it yet</p>
@@ -427,12 +429,11 @@
             </span>
             {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
           <div class="field"><label for="sp-task">Initial task{#if !spawnForm.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
-            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3" disabled={!!tasksOff} title={tasksOff || undefined} data-testid="task"></textarea>
-            {#if tasksOff}<span class="help" data-testid="tasks-off">{tasksOff}</span>{/if}</div>
+            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3" data-testid="task"></textarea></div>
           <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
             <span><span class="check-title">Rich UI</span><span class="help">Control the agent without opening its terminal.</span>
               {#if ahpOff}<span class="help" data-testid="ahp-off">{ahpOff}</span>{:else if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
-          <label class="check-row" title={tasksOff || undefined}><input type="checkbox" bind:checked={spawnForm.unattended} disabled={!!tasksOff} data-testid="unattended" />
+          <label class="check-row"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" />
             <span><span class="check-title">Unattended</span><span class="help">Instruct the agent that you will not watch the chat.</span></span></label>
         {/if}
         {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}

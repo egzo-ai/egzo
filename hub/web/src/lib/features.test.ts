@@ -7,6 +7,8 @@ describe("featureOff", () => {
     expect(featureOff(p, "files")).toBe("The project's link does not have files: upgrade the project.");
     expect(featureOff(p, "agents")).toBe("");
     expect(featureOff({ features: null }, "files")).toBe("");
-    expect(featureOff(p, "tasks")).toContain("do not both have tasks");
+    expect(featureOff(p, "terminal")).toContain("do not both have terminal");
+    const turned = { features: ["core"], featuresOff: [{ feature: "files", side: "project" as const, reason: "files is turned off by this project (features.off in its egzo.yaml)" }] };
+    expect(featureOff(turned, "files")).toBe("Files is turned off by this project (features.off in its egzo.yaml).");
   });
 });

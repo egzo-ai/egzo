@@ -92,7 +92,7 @@ func (h *Hub) tellPeople(project string) {
 	lock := h.people.lock(project)
 	lock.Lock()
 	defer lock.Unlock()
-	if c := h.connected(project); c != nil && !c.uses(hublink.FeaturePeople) {
+	if c := h.connected(project); c != nil && !c.uses(hublink.FeatureMessages) {
 		return // a link without it is not told, and its agents are told nothing of their starters
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), peopleLimit)

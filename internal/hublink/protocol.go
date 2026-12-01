@@ -23,29 +23,14 @@ import (
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
-// Version is the protocol's version: the newest this egzo speaks. It covers only what every feature stands on: the transport (a
-// WebSocket carrying yamux), lines of JSON, the terminal's frames, the envelope of a request and its replies, and the handshake. A change
-// there bumps it, and the code keeps speaking the version before, Version-1, until the next bump: the window is N and N-1. A hub and a link
-// talk when their versions are at most one apart, at the older of the two (Agreed); two apart have none in common, and each refuses the other.
-//
-// Everything else is a feature (Features): a new verb, feed, state or field that matters is a new feature name, a changed one is a new
-// name (files.2), and a removal is no longer announcing it (docs/reference/hub-link.md, "Versions and features").
+// Version is the protocol's version. It covers only the frame of the handshake (Hello, Greeting, Proof and Verdict): what two releases need
+// to find out what each supports. A hub and a link of another version do not talk. Everything else is a feature (Features), and which
+// releases talk is which have a version of core in common (docs/reference/hub-link.md, "Versions and features").
 const Version = 1
 
-// firstVersion is the first version there was: nothing speaks a version before it, and a Hello without one is not a link of version 0.
-const firstVersion = 1
-
-// Compatible says whether peers whose newest versions are ours and theirs have a version in common: each speaks its own and the one before.
-func Compatible(ours, theirs int) bool {
-	return theirs >= firstVersion && ours >= firstVersion && theirs >= ours-1 && theirs <= ours+1
-}
-
-// Supported says whether this egzo talks to a peer whose newest protocol version is this. Both sides apply it: the hub to a link's Hello,
-// the link to the hub's Greeting.
-func Supported(protocol int) bool { return Compatible(Version, protocol) }
-
-// Agreed is the version a connection between this egzo and a supported peer speaks: the older of the two newest.
-func Agreed(protocol int) int { return min(Version, protocol) }
+// Supported says whether this egzo talks to a peer of this protocol version. Both sides apply it: the hub to a link's Hello, the link to
+// the hub's Greeting.
+func Supported(protocol int) bool { return protocol == Version }
 
 // upgradeSide is which side of a hub and a link of these protocol versions has to be upgraded, and how.
 func upgradeSide(hub, link int) string {
@@ -214,8 +199,10 @@ type Hello struct {
 	Release   string // this egzo's version, for people
 	Key       ed25519.PublicKey
 	Templates []string
-	// Features is what this link supports (Features): the hub asks only for what both have.
+	// Features is what this link supports (Features), less what the project turned off: the hub asks only for what both have.
 	Features []string `json:",omitempty"`
+	// Off is what the project turned off (features.off in its egzo.yaml): the hub says so, and no side has anything to upgrade.
+	Off []string `json:",omitempty"`
 }
 
 // Greeting answers a Hello: a challenge, and why the hub will not talk to this link if it will not. A hub that refuses a link still
