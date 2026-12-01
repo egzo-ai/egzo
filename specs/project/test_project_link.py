@@ -8,6 +8,7 @@ hub here is fixtures/fakehub, which is core's real hub side of the protocol.
 The story follows one project: not registered, registered, working, dropped, revoked, unlinked."""
 
 import base64
+import hashlib
 import json
 import time
 
@@ -639,6 +640,46 @@ def test_after_a_reboot_up_brings_the_project_back_with_the_same_key_and_nobody_
     container = engine.instance(p.name, "worker").name
     denied = lambda: engine.exec(container, "curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_connect}", "https://denied.example.com").stdout
     assert eventually(lambda: denied() == "403"), f"the proxy has its policy again and refuses by it, not with a 503: {denied()}"
+
+
+def test_the_hub_reads_the_spec_the_latest_up_applied_even_when_an_older_one_sorts_first(live_project, engine, egzo, fake_hub):
+    """A change to a template leaves the control sidecar as it was, so every snapshot since holds the same control config hash: which one
+    is current is recorded by `up`, not guessed from the snapshots. And `up` back to an earlier configuration, whose snapshot is stored
+    already, makes that one current again."""
+    p = live_project
+    first = document(engine, egzo, fake_hub)
+    p.write(first)
+    p.ok("project up")
+    register(p, fake_hub)
+    control = f"{p.name}-control-1"
+    control_id = lambda: engine.run("inspect", "-f", "{{.Id}}", control).stdout.strip()
+    before = control_id()
+
+    def request(*args, input=None):
+        return engine.run("exec", "-i", control, "/egzo", "control", "request", *args, input=input)
+
+    # an earlier snapshot with the same control config hash, whose name sorts before any other
+    [stored] = request("GET", "/v1/specs").stdout.split()
+    text = request("GET", f"/v1/specs/{stored}").stdout
+    for n in range(1_000_000):
+        earlier = text + f"# earlier {n}\n"
+        name = hashlib.sha256(earlier.encode()).hexdigest()
+        if name.startswith("0000"):
+            break
+    assert request("PUT", f"/v1/specs/{name}", input=earlier).returncode == 0
+
+    second = document(engine, egzo, fake_hub)
+    second["agents"]["web"]["env"]["CHANGED_BY"] = "the-second-up"
+    p.write(second)
+    p.ok("project up")
+    assert control_id() == before, "the control sidecar is the same one: its config hash is in every snapshot"
+    assert len(request("GET", "/v1/specs").stdout.split()) == 3
+    assert eventually(lambda: fake_hub.verb(p.name, "spec").get("error") is None)
+    assert "the-second-up" in fake_hub.must(p.name, "spec"), "the hub shows the template as the latest up left it"
+
+    p.write(first)
+    assert "store spec snapshot" not in p.ok("project up").stdout, "its snapshot is stored already"
+    assert "the-second-up" not in fake_hub.must(p.name, "spec"), "back to the first configuration, the hub shows it again"
 
 
 def test_a_link_that_restarted_alone_is_locked_and_says_what_opens_it(live_project, engine, egzo, fake_hub):

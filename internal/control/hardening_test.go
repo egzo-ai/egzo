@@ -740,3 +740,90 @@ func TestCompactionKeepsOnlyTheNewestChangeOfEachExposedPort(t *testing.T) {
 		t.Errorf("%d exposure changes kept (last %q), want %q: an agent that exposes and closes a port in a loop grows the log forever", len(kept), kept[max(0, len(kept)-3):], want)
 	}
 }
+
+func currentSpec(t *testing.T, r *rig) (int, string) {
+	t.Helper()
+	response := r.asOperator("GET", "/v1/specs/current", "")
+	defer response.Body.Close()
+	var out bytes.Buffer
+	out.ReadFrom(response.Body)
+	return response.StatusCode, strings.TrimSpace(out.String())
+}
+
+func TestTheCurrentSnapshotIsTheOneUpRecordedNotTheFirstByName(t *testing.T) {
+	r := newRig(t)
+	if status, _ := currentSpec(t, r); status != http.StatusNotFound {
+		t.Errorf("no snapshot yet: %d, want 404", status)
+	}
+	older, newer := "version: 1\n", "version: 2\n"
+	if hashOf(newer) > hashOf(older) {
+		older, newer = newer, older // the newer sorts first by name, as in issue 284
+	}
+	for _, body := range []string{older, newer} {
+		r.asOperator("PUT", "/v1/specs/"+hashOf(body), body).Body.Close()
+	}
+	if _, current := currentSpec(t, r); current != hashOf(newer) {
+		t.Errorf("storing a snapshot makes it current: %s, want %s", current, hashOf(newer))
+	}
+
+	// back to a configuration stored before: its snapshot is there already, and up says it is current again
+	if response := r.asOperator("PUT", "/v1/specs/current", hashOf(older)); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("put current: %d", response.StatusCode)
+	}
+	if _, current := currentSpec(t, r); current != hashOf(older) {
+		t.Errorf("current is %s, want the one up recorded, %s", current, hashOf(older))
+	}
+
+	if response := r.asOperator("PUT", "/v1/specs/current", hashOf("never stored")); response.StatusCode != http.StatusNotFound {
+		t.Errorf("a snapshot that is not stored cannot be current: %d", response.StatusCode)
+	}
+	if response := r.asOperator("PUT", "/v1/specs/current", "../../etc"); response.StatusCode != http.StatusBadRequest {
+		t.Errorf("an invalid hash: %d", response.StatusCode)
+	}
+	if _, current := currentSpec(t, r); current != hashOf(older) {
+		t.Errorf("a refused put changed current to %s", current)
+	}
+}
+
+func TestWithNoRecordTheCurrentSnapshotIsTheNewest(t *testing.T) {
+	r := newRig(t)
+	bodies := []string{"version: 1\n", "version: 2\n", "version: 3\n"}
+	for _, body := range bodies {
+		r.asOperator("PUT", "/v1/specs/"+hashOf(body), body).Body.Close()
+	}
+	if err := os.Remove(filepath.Join(r.srv.dir, "spec-current")); err != nil {
+		t.Fatal(err)
+	}
+	newest := ""
+	for i, body := range bodies {
+		at := time.Now().Add(time.Duration(i-10) * time.Minute)
+		if i == 1 {
+			at = time.Now() // the newest is not the last by name or by order of writing
+			newest = hashOf(body)
+		}
+		if err := os.Chtimes(filepath.Join(r.srv.dir, "specs", hashOf(body)+".yaml"), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, current := currentSpec(t, r); current != newest {
+		t.Errorf("current is %s, want the newest, %s", current, newest)
+	}
+}
+
+func TestTheCurrentSnapshotIsTheLastToBeRetired(t *testing.T) {
+	r := newRig(t)
+	first := "version: first\n"
+	r.asOperator("PUT", "/v1/specs/"+hashOf(first), first).Body.Close()
+	for i := 0; i < maxSpecs-1; i++ {
+		body := fmt.Sprintf("version: %d\n", i)
+		r.asOperator("PUT", "/v1/specs/"+hashOf(body), body).Body.Close()
+		time.Sleep(2 * time.Millisecond)
+	}
+	r.asOperator("PUT", "/v1/specs/current", hashOf(first)).Body.Close()
+	time.Sleep(2 * time.Millisecond)
+	body := "version: one more\n"
+	r.asOperator("PUT", "/v1/specs/"+hashOf(body), body).Body.Close()
+	if response := r.asOperator("GET", "/v1/specs/"+hashOf(first), ""); response.StatusCode != http.StatusOK {
+		t.Error("the snapshot up went back to was retired as the oldest")
+	}
+}

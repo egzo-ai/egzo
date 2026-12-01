@@ -682,39 +682,17 @@ func (d *Engine) SetPreviewTemplate(ctx context.Context, project, template strin
 	return stack.SetPreviewTemplate(ctx, d.client, project, template)
 }
 
-// Spec returns the resolved snapshot `up` stored on the control volume: references to secrets, never their values.
+// Spec returns the resolved snapshot the latest `up` stored on the control volume, or recorded as current when it was stored already:
+// references to secrets, never their values.
 func (d *Engine) Spec(ctx context.Context, project string) ([]byte, error) {
-	list, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs", nil)
+	current, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/current", nil)
 	if err != nil {
+		if strings.Contains(err.Error(), "404 Not Found") {
+			return nil, errors.New("the project has stored no spec snapshot yet: run `egzo project up`")
+		}
 		return nil, err
 	}
-	hashes := strings.Fields(string(list))
-	if len(hashes) == 0 {
-		return nil, errors.New("the project has stored no spec snapshot yet: run `egzo project up`")
-	}
-	// the current one is the last the CLI stored; the listing is sorted by hash, so ask for the one the labels agree with
-	current := d.currentHash(ctx, project, hashes)
-	return stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/"+current, nil)
-}
-
-func (d *Engine) currentHash(ctx context.Context, project string, hashes []string) string {
-	observed, err := stack.Observe(ctx, d.client, project)
-	if err != nil {
-		return hashes[len(hashes)-1]
-	}
-	control := ""
-	for _, r := range observed.Resources {
-		if r.Type == "container" && r.Kind == kindControl {
-			control = r.ConfigHash
-		}
-	}
-	for _, hash := range hashes {
-		data, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/"+hash, nil)
-		if err == nil && control != "" && bytes.Contains(data, []byte(control)) {
-			return hash
-		}
-	}
-	return hashes[len(hashes)-1]
+	return stack.ControlRequest(ctx, d.client, project, "GET", "/v1/specs/"+strings.TrimSpace(string(current)), nil)
 }
 
 // Workspaces lists the project's workspace volumes, from their labels: a directory's volume, a git workspace's base clone and the

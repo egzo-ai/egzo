@@ -246,6 +246,8 @@ type projectJSON struct {
 	Feed      feedJSON     `json:"feed"`
 	Up        bool         `json:"up"`
 	Templates []string     `json:"templates"`
+	// TemplateHashes is the hash of each template: one that changes is a template whose details are to be read again.
+	TemplateHashes map[string]string `json:"templateHashes"`
 	// RichUI is the templates that can be spawned with the Rich UI, and whether their agents keep a terminal then.
 	RichUI     map[string]richUIJSON `json:"richUI"`
 	Services   []serviceJSON         `json:"services"`
@@ -331,6 +333,10 @@ func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
 		Services: []serviceJSON{}, Agents: []agentJSON{}, Denied: v.Denied, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
 	if p.Templates == nil {
 		p.Templates = []string{}
+	}
+	p.TemplateHashes = map[string]string{}
+	for name, hash := range v.Project.TemplateHashes {
+		p.TemplateHashes[name] = hash
 	}
 	p.RichUI = map[string]richUIJSON{}
 	for name, mode := range v.Project.AHP {

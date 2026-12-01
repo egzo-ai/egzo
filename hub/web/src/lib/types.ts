@@ -182,6 +182,8 @@ export interface Project {
   feed: Feed;
   up: boolean;
   templates: string[];
+  /** The hash of each template: one that changes is a template whose details are read again. */
+  templateHashes?: Record<string, string>;
   /** The templates that can be spawned with the Rich UI, and whether their agents keep a terminal then. */
   richUI?: Record<string, { terminal: boolean }>;
   services: Service[];

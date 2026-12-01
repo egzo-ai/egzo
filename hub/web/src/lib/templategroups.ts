@@ -26,3 +26,9 @@ export function templateGroups(published: string[], agents: Agent[], templates: 
   if (loose.length) out.push({ name: "", published: false, detail: undefined, agents: loose });
   return out;
 }
+
+/** What says the templates' details are to be read again: their names, and the hash of each, which changes when `egzo project up`
+ * changes a template under the same name (another harness or model). */
+export function templatesKey(published: string[], hashes: Record<string, string> | undefined): string {
+  return published.map((t) => `${t}=${hashes?.[t] ?? ""}`).join(",");
+}

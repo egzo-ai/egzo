@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { templateGroups } from "./templategroups";
+import { templateGroups, templatesKey } from "./templategroups";
 import type { Agent, Template } from "./types";
 
 const agent = (name: string, template: string) => ({ name, template }) as Agent;
@@ -30,5 +30,17 @@ describe("templateGroups", () => {
   it("carries what a template gives an agent once it is read", () => {
     expect(templateGroups(["coder"], [], null)[0]!.detail).toBeUndefined();
     expect(templateGroups(["coder"], [], [template("coder")])[0]!.detail).toMatchObject({ harness: "claude" });
+  });
+});
+
+describe("templatesKey", () => {
+  it("changes when a template changes under the same name", () => {
+    const before = templatesKey(["coder", "reviewer"], { coder: "h1", reviewer: "hr" });
+    expect(templatesKey(["coder", "reviewer"], { coder: "h1", reviewer: "hr" })).toBe(before);
+    expect(templatesKey(["coder", "reviewer"], { coder: "h2", reviewer: "hr" })).not.toBe(before);
+    expect(templatesKey(["coder"], { coder: "h1", reviewer: "hr" })).not.toBe(before);
+  });
+  it("is the names alone when the hub says no hash", () => {
+    expect(templatesKey(["coder"], undefined)).toBe(templatesKey(["coder"], {}));
   });
 });

@@ -808,7 +808,7 @@ The holder asks the control sidecar when the terminal is ready; control answers 
 - Labels stay small, flat, readable (see Reconciliation model); observed state (image, env, mounts,
   networks, resources, health) comes from `inspect`: the engine is the truth.
 - The full resolved spec is a redacted snapshot, not a label: `up` writes `specs/<hash>.json` to the
-  control volume (history, keyed by hash), read via the operator socket. It includes per-service
+  control volume (history, keyed by hash), read via the operator socket; `up` also records which one is current. It includes per-service
   hashes, so staleness vs container labels is detectable (display problem only).
 - Redaction: vault refs stored as refs; values from `${VAR}` interpolation stored as the original
   `${VAR}` text (the config hash covers the expanded value, so a changed var still recreates); the
@@ -1019,7 +1019,10 @@ Decisions taken while building (reversible; each is covered by specs):
   `message` (with `data.to`, `kind`, `re`, `hops`), `announced`, `fetched`, `resolved` (with the resolution's text and
   `data.outcome`), `unconfirmed`, `interrupt`, `interrupted`, `activity`, `state`, `retired` (an agent was unregistered: its status is forgotten).
 - **Spec snapshot** is stored on the control volume at every `up` that changes it, keyed by hash,
-  with the resolved config, the label contract version and the config hash of every container.
+  with the resolved config, the label contract version and the config hash of every container. Every `up` records which one is
+  current (`PUT /v1/specs/current`, also for a snapshot stored before: a project can go back to an earlier configuration), and
+  `GET /v1/specs/current` answers it, or the newest snapshot when none was recorded. It cannot be told from the snapshots: a
+  change to agents or egress leaves the control sidecar as it is, so its config hash is in every snapshot since.
 
 Open, in the order they matter:
 1. **pi** is accepted as a harness name but has no image or integration. `custom` covers it for now.

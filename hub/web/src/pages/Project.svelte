@@ -7,7 +7,7 @@
   import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
   import { poll } from "../lib/live";
   import { suggestName } from "../lib/names";
-  import { templateGroups } from "../lib/templategroups";
+  import { templateGroups, templatesKey } from "../lib/templategroups";
   import { href, nav, navigate, type ProjectTab } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
   import type { Agent, AuditEntry, Invite, Members, Project, Services, Task, Template } from "../lib/types";
@@ -56,8 +56,9 @@
   $effect(() => {
     if (readsSpec) void api.spec(id).then((t) => (spec = t)).catch((e) => toast(errorText(e), "error"));
   });
-  // what each template gives an agent comes from the project's spec snapshot: read again when the project publishes other templates
-  const templateKey = $derived(project && project.role !== "overseer" && !offline ? project.templates.join(",") : null);
+  // what each template gives an agent comes from the project's spec snapshot: read again when the project publishes other templates, or
+  // changes one (`egzo project up` with another harness or model keeps its name and changes its hash)
+  const templateKey = $derived(project && project.role !== "overseer" && !offline ? templatesKey(project.templates, project.templateHashes) : null);
   $effect(() => {
     if (templateKey === null) return;
     api.templates(id).then((t) => { templates = t; templatesError = ""; }).catch((e) => (templatesError = errorText(e)));
