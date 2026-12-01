@@ -184,6 +184,10 @@
   }
 </script>
 
+{#snippet agentCols()}
+  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" /><col class="c-terminal" /><col class="c-by" /><col class="c-actions" /></colgroup>
+{/snippet}
+
 {#snippet row(a: Agent)}
   {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
   {@const busy = a.task?.state === "running"}
@@ -251,6 +255,10 @@
       {#if groups.length}
         {#if templatesError}<p class="muted" style="margin:0">What the templates give an agent cannot be read: {templatesError}</p>{/if}
         <div class="tgroups">
+          <!-- the agents tables of every template share their columns (agentcols): one row of column titles above them all -->
+          {#if groups.some((g) => g.agents.length)}
+            <div class="agentcols-head" aria-hidden="true"><table class="table agentcols">{@render agentCols()}<thead><tr><th>Agent</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th></th></tr></thead></table></div>
+          {/if}
           {#each groups as g (g.name)}
             {@const d = g.detail}
             {@const open = opened.includes(g.name)}
@@ -283,8 +291,9 @@
               {/if}
               {#if g.agents.length}
                 <div class="table-wrap">
-                  <table class="table" data-testid="agents">
-                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th></th></tr></thead>
+                  <table class="table agentcols" data-testid="agents">
+                    {@render agentCols()}
+                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th><span class="sr-only">Actions</span></th></tr></thead>
                     <tbody>{#each g.agents as a (a.name)}{@render row(a)}{/each}</tbody>
                   </table>
                 </div>
