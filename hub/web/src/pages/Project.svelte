@@ -247,6 +247,10 @@
       <div class="banner" data-tone="error" role="alert" data-testid="refused-banner"><span class="tag">✕ Incompatible egzo</span>
         <div class="body">{project.refused.by === "link" ? "The project's link refused this hub" : "This hub refused the project's link"} {ago(project.refused.at)}: {project.refused.reason}. The project runs egzo {project.release || "of an unknown version"} and this hub {app.account.version || "dev"}; the link tries again every minute.</div></div>
     {/if}
+    {#if project.featuresOff?.length && !project.offlineSince}
+      <div class="banner" data-tone="warn" role="status" data-testid="features-off"><span class="tag">! Features off</span>
+        <div class="body">{#each project.featuresOff as f, i}{i ? "; " : ""}<strong>{f.feature}</strong>: {f.reason}{/each}. The rest works.</div></div>
+    {/if}
     {#if project.offlineSince}
       <div class="banner" data-tone="unreachable" role="status" data-testid="offline"><span class="tag">⌁ Offline since <span title={stamp(project.offlineSince)}>{ago(project.offlineSince)}</span></span>
         <div class="body">The project's link is not connected, so this is what the hub last heard. Nothing can be done on it from here until <code>egzo project up</code> runs on {project.host || "its machine"}.</div></div>

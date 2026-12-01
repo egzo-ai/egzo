@@ -27,8 +27,13 @@ type Peer struct {
 	// Protocol is the version this connection speaks: the older of the hub's and the link's (Agreed). What a version after it changed is
 	// spoken as it was in this one.
 	Protocol int
-	session  *yamux.Session
-	control  *Lines
+	// Features is what this connection uses: the features both the hub and the link have (Common). A verb of another fails at once
+	// with *Unsupported, and nothing is asked of the link.
+	Features []string
+	// Off is what one side has and the other lacks, and why.
+	Off     []FeatureOff
+	session *yamux.Session
+	control *Lines
 
 	mu sync.Mutex // one writer on the control stream
 }
@@ -57,6 +62,8 @@ type Greeter struct {
 	// Protocol alone takes what is Compatible with it. Only a test, or the specs' fake hub, sets them, to play a hub of another version.
 	Protocol int
 	Supports func(int) bool
+	// Features is what the hub supports: nil is Features. Only a test, or the specs' fake hub, sets it.
+	Features []string
 }
 
 // Handshake takes the control stream of a session and checks the link's key. Hub is the address links name for this hub. A link
@@ -125,7 +132,12 @@ func (g Greeter) Handshake(ctx context.Context, session *yamux.Session) (*Peer, 
 	}
 	_ = stream.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	control.limit = maxControl
-	return &Peer{Hello: hello, Code: proof.Code, Protocol: min(protocol, hello.Protocol), session: session, control: control}, nil
+	features := g.Features
+	if features == nil {
+		features = Features
+	}
+	return &Peer{Hello: hello, Code: proof.Code, Protocol: min(protocol, hello.Protocol), Features: Common(features, hello.Features),
+		Off: Off(features, hello.Features), session: session, control: control}, nil
 }
 
 // Send tells the link where its registration stands.
@@ -290,8 +302,59 @@ func follow[T any](lines *Lines, on func(T)) error {
 	}
 }
 
+// featureOf is the feature a request needs, beyond its verb's: a spawn with a task or in AHP mode.
+func featureOf(request Request) []string {
+	var needs []string
+	switch request.Verb {
+	case VerbProject, VerbPublished, VerbSpec, VerbLogs, VerbSpawn, VerbStart, VerbStop, VerbRemove:
+		needs = append(needs, FeatureAgents)
+	case VerbAttach:
+		needs = append(needs, FeatureTerminal)
+	case VerbEvents:
+		needs = append(needs, FeatureEvents)
+	case VerbForward:
+		needs = append(needs, FeaturePreviews)
+	case VerbWorkspaces, VerbFiles:
+		needs = append(needs, FeatureFiles)
+	case VerbSend, VerbResolve, VerbUndelivered:
+		needs = append(needs, FeatureMessages)
+	case VerbPeople:
+		needs = append(needs, FeaturePeople)
+	case VerbAHP:
+		needs = append(needs, FeatureAHP)
+	}
+	if request.Verb == VerbSpawn && (request.Task != "" || request.StarterName != "" || request.Unattended) {
+		needs = append(needs, FeatureTasks)
+	}
+	if request.Verb == VerbSpawn && request.AHP {
+		needs = append(needs, FeatureAHP)
+	}
+	return needs
+}
+
+// unsupported says why a request is not asked: a feature it needs is not in use. Which side lacks it is what Off says; a feature neither
+// side has is the hub's to have.
+func (p *Peer) unsupported(request Request) error {
+	for _, feature := range featureOf(request) {
+		if HasFeature(p.Features, feature) {
+			continue
+		}
+		side := SideHub
+		for _, off := range p.Off {
+			if off.Feature == feature {
+				side = off.Side
+			}
+		}
+		return &Unsupported{Feature: feature, Side: side}
+	}
+	return nil
+}
+
 // call opens a stream for one verb and reads the replies up to the one that is done. The stream stays open: attach goes on on it.
 func (p *Peer) call(ctx context.Context, request Request, progress func(string), result any) (*yamux.Stream, *Lines, func(), error) {
+	if err := p.unsupported(request); err != nil {
+		return nil, nil, nil, err
+	}
 	stream, err := p.openStream(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -470,6 +533,9 @@ func (p *Peer) DialAHP(ctx context.Context, agent string, readOnly bool) (net.Co
 
 // dial asks a verb that becomes a byte stream once its Done comes without an error.
 func (p *Peer) dial(ctx context.Context, request Request) (net.Conn, error) {
+	if err := p.unsupported(request); err != nil {
+		return nil, err
+	}
 	stream, err := p.openStream(ctx)
 	if err != nil {
 		return nil, err

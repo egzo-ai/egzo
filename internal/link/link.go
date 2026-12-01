@@ -439,11 +439,11 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 	var approval atomic.Pointer[context.Context]
 	go l.serve(ctx, session, &approval)
 	var stopServing context.CancelFunc
-	startServing := func() {
+	startServing := func(features []string) {
 		serving, cancel := context.WithCancel(ctx)
 		stopServing = cancel
 		approval.Store(&serving)
-		go l.pushFeeds(serving, session)
+		go l.pushFeeds(serving, session, features)
 	}
 	endServing := func() {
 		if stopServing != nil {
@@ -474,7 +474,7 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 		case verdict.State != hublink.StateApproved:
 			return errTurnedAway
 		case stopServing == nil:
-			startServing()
+			startServing(inUse(verdict))
 		}
 	}
 }
@@ -510,7 +510,8 @@ func hubRelease(v hublink.Verdict) string {
 const maxRelease = 64
 
 func (l *Link) hello(ctx context.Context, key ed25519.PrivateKey) hublink.Hello {
-	hello := hublink.Hello{Protocol: hublink.Version, Project: l.options.Project, Release: version.Version, Key: key.Public().(ed25519.PublicKey)}
+	hello := hublink.Hello{Protocol: hublink.Version, Project: l.options.Project, Release: version.Version, Key: key.Public().(ed25519.PublicKey),
+		Features: hublink.Features}
 	if info, err := l.options.Engine.Client().API.Info(ctx); err == nil {
 		hello.Host = info.Name
 	}
@@ -571,8 +572,25 @@ func (l *Link) record(v hublink.Verdict) {
 		fmt.Fprintf(os.Stderr, "the hub %s runs egzo %s\n", l.options.Hub, release)
 	}
 	l.set(func(s *Status) {
-		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: release}
+		*s = Status{Hub: s.Hub, State: v.State, Project: v.Project, Owner: v.Owner, Error: v.Message, HubRelease: release, Off: hubLacks(v)}
 	})
+}
+
+// inUse is the features of this link that the hub has too, as a verdict that approves the project says: the feeds it pushes.
+func inUse(v hublink.Verdict) []string { return hublink.Common(hublink.Features, v.Features) }
+
+// hubLacks is the features of this link that the hub lacks, as a verdict that approves the project says.
+func hubLacks(v hublink.Verdict) []string {
+	if v.State != hublink.StateApproved {
+		return nil
+	}
+	var lacks []string
+	for _, off := range hublink.Off(v.Features, hublink.Features) {
+		if off.Side == hublink.SideHub {
+			lacks = append(lacks, off.Feature)
+		}
+	}
+	return lacks
 }
 
 // unlinkWait is how long Unlink waits for a connection: long enough for a link between two connections to come back.

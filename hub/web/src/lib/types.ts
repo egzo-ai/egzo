@@ -179,6 +179,8 @@ export interface Project {
   release: string;
   /** Why its latest connection was refused, while that lasts. */
   refused?: Refusal;
+  /** What is off between this hub and the project's link, while it is connected. */
+  featuresOff?: FeatureOff[];
   feed: Feed;
   up: boolean;
   templates: string[];
@@ -395,6 +397,16 @@ export interface Link {
   offlineSince: string | null;
   /** Why its latest connection was refused, while that lasts. */
   refused?: Refusal;
+  /** What is off between this hub and the project's link, while it is connected. */
+  featuresOff?: FeatureOff[];
+}
+
+/** A feature of the link's protocol that one side has and the other lacks (`side`): it is off, and nothing else is
+ * (docs/reference/hub-link.md, "Features"). */
+export interface FeatureOff {
+  feature: string;
+  side: "hub" | "link";
+  reason: string;
 }
 
 /** A link code as it is listed: the code itself is shown once, when it is made. */

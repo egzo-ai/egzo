@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -87,7 +88,7 @@ func TestEveryCodeThatFailsFailsTheSameAndLeavesNothing(t *testing.T) {
 		told = append(told, last(f))
 	}
 	for _, verdict := range told {
-		if verdict != (links.Verdict{State: hublink.StateUnregistered}) {
+		if !reflect.DeepEqual(verdict, links.Verdict{State: hublink.StateUnregistered}) {
 			t.Errorf("the link was told %+v: there is nothing to tell one failure from another", verdict)
 		}
 	}

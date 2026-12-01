@@ -78,9 +78,10 @@ class FakeHub:
         """A link code, as an operator makes one in Settings, Links."""
         return self._call("POST", "/code", {"Owner": owner})
 
-    def pretend(self, protocol=0, lenient=False, release=""):
-        """Play a hub of another protocol version (0: this egzo's), or one that takes a link of any version, until told otherwise."""
-        self._call("POST", "/pretend", {"Protocol": protocol, "Lenient": lenient, "Release": release})
+    def pretend(self, protocol=0, lenient=False, release="", features=None):
+        """Play a hub of another protocol version (0: this egzo's), or one that takes a link of any version, or one with other features
+        (None: this egzo's), until told otherwise."""
+        self._call("POST", "/pretend", {"Protocol": protocol, "Lenient": lenient, "Release": release, "Features": features})
 
     def revoke(self, project, message=""):
         self._call("POST", "/revoke", {"Project": project, "Message": message})

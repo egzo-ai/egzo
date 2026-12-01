@@ -62,6 +62,7 @@ type Engine struct {
 	pushed   bool
 	verdicts []links.Verdict
 	release  string // what the link says it runs; "" is "dev"
+	features []string // what the link says it supports; nil is this egzo's
 }
 
 // New returns a project of that name, on a machine called host, that publishes the templates, with a key of its own.
@@ -85,7 +86,19 @@ func (e *Engine) Hello() links.Hello {
 	if release == "" {
 		release = "dev"
 	}
-	return links.Hello{Protocol: hublink.Version, Project: e.project.Name, Host: e.host, Release: release, Key: e.key, Templates: append([]string(nil), e.project.Templates...)}
+	features := e.features
+	if features == nil {
+		features = hublink.Features
+	}
+	return links.Hello{Protocol: hublink.Version, Project: e.project.Name, Host: e.host, Release: release, Key: e.key, Templates: append([]string(nil), e.project.Templates...),
+		Features: append([]string(nil), features...)}
+}
+
+// SetFeatures is what the link says it supports from its next connection: this egzo's until then.
+func (e *Engine) SetFeatures(features []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.features = features
 }
 
 // SetRelease is the egzo the link says it runs from its next connection: "dev" until then.

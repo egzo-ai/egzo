@@ -134,7 +134,7 @@ egzo project register</pre>
             <tr data-link={l.name}>
               <td>{#if l.state === "approved"}<a class="name" href={href.project(l.id)}>{l.name}</a>{:else}{l.name}{/if}</td>
               <td class="muted">{l.host}</td>
-              <td class="muted"><ReleaseTag release={l.release} refused={l.refused} /></td>
+              <td class="muted"><ReleaseTag release={l.release} refused={l.refused} />{#if l.featuresOff?.length} <span class="pill" data-s="warn" data-testid="features-off" title={l.featuresOff.map((f) => `${f.feature}: ${f.reason}`).join("\n")}>{l.featuresOff.length} off</span>{/if}</td>
               <td><span class="pill" data-s={tone[l.state]}>{l.state}</span> {#if l.message}<span class="muted">{l.message}</span>{/if}</td>
               <td>{#if !l.offlineSince}connected{:else}<span class="muted" title={stamp(l.offlineSince)}>offline {ago(l.offlineSince)}</span>{/if}</td>
               <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{l.owners.join(", ") || "–"}{/if}</td>

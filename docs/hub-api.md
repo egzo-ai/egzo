@@ -72,6 +72,11 @@ for a project the person has no role on, so its existence is not leaked; and for
 `.../` is `/p/{id}`. What needs the project's link answers 409 `offline` while the project is offline; the pages keep working from what the
 hub last heard, and `offlineSince` says since when.
 
+**`featuresOff`.** A connected project, and its row in `GET /links`, say what is off between the hub and its link
+([Features](reference/hub-link.md#features)): `[{feature, side, reason}]`, where `side` is the one that lacks it (`hub` or `link`) and
+`reason` says which to upgrade. It is `[]` when nothing is. What needs a feature that is off answers 409 `feature_off`, with the reason, and
+asks the link nothing.
+
 **`activity` and `feed`.** An agent's `activity` is `starting`, `idle`, `working`, `blocked`, `stopped` (its container is not running), or
 `unknown` (it runs, and the hub cannot read what it is doing). A project's `feed` is `{state, message}` and says how far `activity`,
 `status` and `waiting` can be trusted: `live` (status lines are arriving), `connecting` (nothing yet), `stale` (it went quiet for

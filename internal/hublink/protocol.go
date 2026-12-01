@@ -112,6 +112,8 @@ type Status struct {
 	Error   string `json:",omitempty"`
 	// HubRelease is the egzo release the hub said it runs, in the verdict that approved the project: only an approved link hears it.
 	HubRelease string `json:",omitempty"`
+	// Off is the features this link has and the hub lacks, as the verdict that approved the project says: they are not used.
+	Off []string `json:",omitempty"`
 }
 
 // Text says it in a line, for people. Nearly all of it is what a hub said, which is untrusted, and it goes to a terminal.
@@ -120,7 +122,11 @@ func (s Status) Text() string { return termsafe.Line(s.text()) }
 func (s Status) text() string {
 	switch s.State {
 	case StateApproved:
-		return fmt.Sprintf("linked to %s%s as %s, owned by %s", s.Hub, s.hubRelease(), s.Project, s.Owner)
+		linked := fmt.Sprintf("linked to %s%s as %s, owned by %s", s.Hub, s.hubRelease(), s.Project, s.Owner)
+		if len(s.Off) > 0 {
+			linked += fmt.Sprintf("; off: %s (the hub does not have %s: upgrade the hub)", strings.Join(s.Off, ", "), map[bool]string{true: "it", false: "them"}[len(s.Off) == 1])
+		}
+		return linked
 	case StateIncompatible:
 		return fmt.Sprintf("incompatible with %s: %s", s.Hub, s.Error)
 	case StateUnregistered:
@@ -205,6 +211,8 @@ type Hello struct {
 	Release   string // this egzo's version, for people
 	Key       ed25519.PublicKey
 	Templates []string
+	// Features is what this link supports (Features): the hub asks only for what both have.
+	Features []string `json:",omitempty"`
 }
 
 // Greeting answers a Hello: a challenge, and why the hub will not talk to this link if it will not. A hub that refuses a link still
@@ -240,6 +248,9 @@ type Verdict struct {
 	// Release is the hub's egzo version, for people, in a verdict that approves the project and in no other: a link that has not proved
 	// its key, or that the hub turned away, does not learn it.
 	Release string `json:",omitempty"`
+	// Features is what the hub supports, in a verdict that approves the project and in no other, like Release: the link pushes only the
+	// feeds both have, and says what is off.
+	Features []string `json:",omitempty"`
 }
 
 const (

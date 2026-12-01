@@ -92,18 +92,34 @@ func (s *Server) unlinkProject(w http.ResponseWriter, r *http.Request, user stor
 
 // linkJSON is a registration, for an operator.
 type linkJSON struct {
-	ID           string       `json:"id"`
-	Name         string       `json:"name"`
-	Host         string       `json:"host"`
-	Release      string       `json:"release"`
-	Templates    []string     `json:"templates"`
-	State        string       `json:"state"`           // approved or revoked
-	Owner        string       `json:"owner,omitempty"` // who connected it
-	Owners       []string     `json:"owners"`          // who can answer for it now: none on an approved project is for the operators to deal with
-	Message      string       `json:"message,omitempty"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	OfflineSince *time.Time   `json:"offlineSince"`
-	Refused      *refusalJSON `json:"refused,omitempty"`
+	ID           string           `json:"id"`
+	Name         string           `json:"name"`
+	Host         string           `json:"host"`
+	Release      string           `json:"release"`
+	Templates    []string         `json:"templates"`
+	State        string           `json:"state"`           // approved or revoked
+	Owner        string           `json:"owner,omitempty"` // who connected it
+	Owners       []string         `json:"owners"`          // who can answer for it now: none on an approved project is for the operators to deal with
+	Message      string           `json:"message,omitempty"`
+	CreatedAt    time.Time        `json:"createdAt"`
+	OfflineSince *time.Time       `json:"offlineSince"`
+	Refused      *refusalJSON     `json:"refused,omitempty"`
+	FeaturesOff  []featureOffJSON `json:"featuresOff"`
+}
+
+// featureOffJSON is a feature one side has and the other lacks: the side that lacks it, hub or link, and why.
+type featureOffJSON struct {
+	Feature string `json:"feature"`
+	Side    string `json:"side"`
+	Reason  string `json:"reason"`
+}
+
+func featuresOffOf(off []hublink.FeatureOff) []featureOffJSON {
+	out := make([]featureOffJSON, 0, len(off))
+	for _, o := range off {
+		out = append(out, featureOffJSON{Feature: o.Feature, Side: o.Side, Reason: o.Reason})
+	}
+	return out
 }
 
 // refusalJSON is why a project's latest connection was refused at the handshake: by "hub" or by "link", and the link's protocol.
@@ -128,7 +144,7 @@ func refusalOf(r *hub.Refusal) *refusalJSON {
 func linkOf(v hub.LinkView) linkJSON {
 	r := v.Registration
 	j := linkJSON{ID: r.ID, Name: r.Name, Host: r.Host, Release: r.Release, Templates: r.Templates, State: r.State, Owner: v.OwnerName, Owners: v.Owners, Message: r.Message,
-		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline), Refused: refusalOf(v.Refused)}
+		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline), Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff)}
 	if j.Templates == nil {
 		j.Templates = []string{}
 	}
