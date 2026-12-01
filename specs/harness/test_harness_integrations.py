@@ -34,6 +34,8 @@ STUB_LOG = "/tmp/model-stub.log"
 SCRIPTED = {"claude-code": "cc-scripted", "opencode": "oc-scripted"}
 # the tool through which each harness reaches the MCP tools it keeps off the model's tool list (Claude Code's tool search, OpenCode's Code Mode)
 DEFERRING = {"claude-code": "ToolSearch", "opencode": "execute"}
+# how each names the deferred browser to the model: Claude Code by tool, OpenCode by server in its Code Mode catalog
+DEFERRED = {"claude-code": "browser_", "opencode": "- playwright ("}
 ANTHROPIC = {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}
 OAUTH = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/CLAUDE_CODE_OAUTH_TOKEN"}}
 OAUTH_TOKEN = "sk-ant-oat01-egzo-spec-not-a-real-token-" + "0" * 40
@@ -404,11 +406,11 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     assert any(t.endswith("list_messages") for t in offered), f"the egzo MCP tools are offered to the model: {offered}"
     # the browser's tools are not on the tool list: they are behind the harness's own way to the tools it defers, which names them to the
     # model (OpenCode's Code Mode catalog in the system prompt, Claude Code's list of deferred tools); egzo's own instructions never name one.
-    # OpenCode's catalog is partial and names only some of them (the model finds the others with its search), so any one of them will do.
+    # OpenCode's catalog is partial: it lists the browser's server but may show none of its tools (the model finds them with its search).
     told = (turns[0]["system"] or "") + "\n" + (turns[0]["prompt"] or "")
-    around = told[max(told.find("browser_"), 0):][:1500]
+    around = told[max(told.find(DEFERRED[harness]), 0):][:1500]
     assert not any(t.endswith("browser_navigate") for t in offered), f"the browser's tools are kept off the tool list: {offered}"
-    assert DEFERRING[harness] in offered and "browser_" in told, f"the browser's tools are behind {DEFERRING[harness]}: {around or told[-3000:]}"
+    assert DEFERRING[harness] in offered and DEFERRED[harness] in told, f"the browser's tools are behind {DEFERRING[harness]}: {around or told[-3000:]}"
     placeholder = env_of(engine, p, name)["ANTHROPIC_API_KEY"]
     assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the placeholder egzo gave the harness"
 
