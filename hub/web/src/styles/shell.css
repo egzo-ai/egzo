@@ -314,6 +314,24 @@ html, body { height: 100%; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-1); background: var(--bg); font-size: var(--text-xs); }
 .chip small { color: var(--text-3); font-size: var(--text-2xs); }
 .tgroup .table-wrap { margin: 0 calc(-1 * var(--space-2)); }
+/* The agents tables of the templates share fixed columns, so they line up from one template to the next; one row of titles sits
+   above them all (each table keeps its own for screen readers, and on a narrow screen, where the tables scroll on their own). */
+.table.agentcols { table-layout: fixed; min-width: 760px; }
+.table.agentcols td { overflow: hidden; text-overflow: ellipsis; }
+.table.agentcols td:nth-child(2) { white-space: normal; }
+.table.agentcols .c-agent { width: 20%; }
+.table.agentcols .c-activity { width: 18%; }
+.table.agentcols .c-terminal { width: 12%; }
+.table.agentcols .c-by { width: 12%; }
+.table.agentcols .c-actions { width: 15rem; }
+.table.agentcols td.actions { width: auto; }
+.agentcols-head { padding: 0 calc(var(--space-4) - var(--space-2) + 2px); margin-bottom: calc(-1 * var(--space-2)); }
+.agentcols-head .table th { border-bottom: 0; }
+.tgroup .table.agentcols thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 720px) {
+  .agentcols-head { display: none; }
+  .tgroup .table.agentcols thead { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+}
 .counts { display: inline-flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .counts > span { display: inline-flex; align-items: center; gap: 6px; }
 .tg-none { margin: 0; font-size: var(--text-xs); }
