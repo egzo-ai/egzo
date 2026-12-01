@@ -32,7 +32,8 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .btn[data-variant="primary"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: var(--weight-bold); }
 .btn[data-variant="primary"]:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-:root[data-theme="light"] .btn[data-variant="primary"] { border-color: #b37a00; }
+/* the terminal pane is always dark (.theme-dark, see tokens.css): the light border does not belong there */
+:root[data-theme="light"] .btn[data-variant="primary"]:not(.theme-dark *) { border-color: #b37a00; }
 .btn[data-variant="danger"] { color: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 55%, transparent); background: transparent; }
 .btn[data-variant="danger"]:hover { background: var(--status-error-soft); border-color: var(--status-error); }
 .btn[data-variant="danger-solid"] { background: var(--status-error); color: var(--text-invert); border-color: var(--status-error); font-weight: var(--weight-bold); }

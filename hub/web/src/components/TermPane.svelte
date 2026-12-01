@@ -19,6 +19,8 @@
 
   let { term, slot, compact }: { term: Term; slot: number; compact: boolean } = $props();
 
+  let pane: HTMLElement;
+
   let host: HTMLDivElement;
   let size = $state({ cols: 80, rows: 24 });
   let xterm: Terminal | undefined;
@@ -33,8 +35,10 @@
   const agent = $derived(app.projects.find((p) => p.id === term.project)?.agents.find((a) => a.name === term.agent));
   const shown: TermState | "stopped" = $derived(term.state !== "connected" && term.state !== "connecting" && agent && !agent.running ? "stopped" : term.state);
 
+  // The pane carries .theme-dark (see tokens.css), so it reads the dark palette whatever the theme:
+  // the terminal is always dark, the rest of the UI follows the theme.
   function cssTheme() {
-    const v = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const v = (n: string) => getComputedStyle(pane).getPropertyValue(n).trim();
     return {
       background: v("--term-bg"), foreground: v("--term-fg"), cursor: v("--term-cursor"), cursorAccent: v("--term-cursor-accent"), selectionBackground: v("--term-selection"),
       black: v("--term-black"), red: v("--term-red"), green: v("--term-green"), yellow: v("--term-yellow"), blue: v("--term-blue"), magenta: v("--term-magenta"), cyan: v("--term-cyan"), white: v("--term-white"),
@@ -95,7 +99,7 @@
   });
 
   onMount(() => {
-    const v = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    const v = (n: string) => getComputedStyle(pane).getPropertyValue(n).trim();
     xterm = new Terminal({
       cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
       fontFamily: v("--font-term"), fontSize: 13, lineHeight: 1.2, scrollback: 3000, theme: cssTheme(),
@@ -132,11 +136,7 @@
     const unregister = registerSender(term.id, (data) => session?.send(data));
     const observer = new ResizeObserver(() => refit());
     observer.observe(host);
-    const scheme = matchMedia("(prefers-color-scheme: dark)");
-    const retheme = () => queueMicrotask(() => { if (xterm) xterm.options.theme = cssTheme(); });
-    scheme.addEventListener("change", retheme);
     return () => {
-      scheme.removeEventListener("change", retheme);
       observer.disconnect();
       unregister();
       session?.close();
@@ -179,12 +179,6 @@
   $effect(() => {
     if (visible && focused && shown === "connected") requestAnimationFrame(() => xterm?.focus());
   });
-  $effect(() => {
-    void app.theme;
-    queueMicrotask(() => {
-      if (xterm) xterm.options.theme = cssTheme();
-    });
-  });
 
   // the hub starts the agent as a task: the terminal connects again once it has
   async function startAndReconnect() {
@@ -200,11 +194,12 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
-  class="tpane"
+  class="tpane theme-dark"
   class:compact
   data-state={shown}
   data-focus={focused ? "" : undefined}
   data-pane={slot}
+  bind:this={pane}
   hidden={!visible}
   style:grid-column={workspace.layout === 1 ? 1 : (slot % 2) + 1}
   style:grid-row={workspace.layout === 4 ? Math.floor(slot / 2) + 1 : 1}

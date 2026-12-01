@@ -1,10 +1,12 @@
 /* egzo hub · design tokens v1
  * Dark-first. Every value is a CSS custom property; components use only these.
  * Theme selection: no attribute = follow the OS; data-theme="light" | "dark" on <html> forces one.
+ * .theme-dark on any other element pins the dark palette to its subtree: the terminal pane is always
+ * dark, whatever the theme (TermPane.svelte).
  * Fonts are self-hosted in the Go binary (no CDN): JetBrains Mono (UI + terminal), Martian Mono (display, sparingly).
  */
 
-:root {
+:root, .theme-dark {
   color-scheme: dark;
 
   /* ── Surfaces: true black and pure grey. Neutrals are never tinted toward the orange ─────────── */
