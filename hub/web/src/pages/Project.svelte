@@ -255,10 +255,6 @@
       {#if groups.length}
         {#if templatesError}<p class="muted" style="margin:0">What the templates give an agent cannot be read: {templatesError}</p>{/if}
         <div class="tgroups">
-          <!-- the agents tables of every template share their columns (agentcols): one row of column titles above them all -->
-          {#if groups.some((g) => g.agents.length)}
-            <div class="agentcols-head" aria-hidden="true"><table class="table agentcols">{@render agentCols()}<thead><tr><th>Agent</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th></th></tr></thead></table></div>
-          {/if}
           {#each groups as g (g.name)}
             {@const d = g.detail}
             {@const open = opened.includes(g.name)}
