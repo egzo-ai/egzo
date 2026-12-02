@@ -36,7 +36,7 @@ type Options struct {
 	Ports *Ports
 	// WorkspaceInfo is what the agent is told about its own workspaces; nil when it lists none.
 	WorkspaceInfo []Workspace
-	// Starter is who started the agent (operator, user:<id> or service:<name>), StarterName a hub user's name, and Unattended whether
+	// Starter is who started the agent (operator or user:<id>), StarterName a hub user's name, and Unattended whether
 	// nobody reads its terminal: from StarterEnv, StarterNameEnv and UnattendedEnv.
 	Starter, StarterName string
 	Unattended           bool
@@ -362,22 +362,23 @@ const (
 	UnattendedEnv  = "EGZO_UNATTENDED"
 )
 
-// unattendedInstructions is what an unattended agent is told. Unattended is a checkbox at spawn, not a lock: the person may still attach.
-const unattendedInstructions = "The user indicated they will not attend this session directly. They gave you a task, which arrives as a " +
-	"request from them: reach them with your egzo tools, and resolve the request when the task is done."
+// unattendedInstructions is what an unattended agent is told, whoever started it. Unattended is a checkbox at spawn, not a lock: the person may
+// still attach.
+const unattendedInstructions = "You have been started with the unattended flag, which means your creator has no intention to actively watch " +
+	"this terminal. Report with `egzo messages` / `egzo status`."
 
 // starterInstructions is the paragraph on who started the agent: the person to turn to, how it learns whether they can be reached, and,
 // for an unattended agent, that its task is a request from them and nobody reads its terminal.
 func starterInstructions(starter, name string, unattended bool) string {
-	if starter == "operator" {
-		return "You were started by the operator: message \"operator\" when you need a person.\n"
+	text := "You were started by the operator: message \"operator\" when you need a person."
+	if starter != "operator" {
+		who := starter
+		if name != "" {
+			who = name + " (" + starter + ")"
+		}
+		text = "You were started by " + who + ": message \"" + starter + "\" when you need a person. agents shows under you whether they can be " +
+			"reached now, and egzo tells you when that changes."
 	}
-	who := starter
-	if name != "" {
-		who = name + " (" + starter + ")"
-	}
-	text := "You were started by " + who + ": message \"" + starter + "\" when you need a person. agents shows under you whether they can be " +
-		"reached now, and egzo tells you when that changes."
 	if unattended {
 		return text + " " + unattendedInstructions + "\n"
 	}

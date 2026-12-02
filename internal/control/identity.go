@@ -20,7 +20,7 @@ import (
 type Identity struct {
 	Template string `json:"template"`
 	Harness  string `json:"harness"`
-	// Starter is who started the agent (operator, user:<id>, service:<name>), and StarterName a hub user's name, as spawn gave it: the
+	// Starter is who started the agent (operator or user:<id>), and StarterName a hub user's name, as spawn gave it: the
 	// agent is told, and nobody else. `up` gives no name, and the one spawn gave is kept.
 	Starter     string `json:"starter,omitempty"`
 	StarterName string `json:"starter_name,omitempty"`
@@ -65,8 +65,8 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 		if before, ok := s.readIdentity(agent); ok && id.StarterName == "" && id.Starter == before.Starter {
 			id.StarterName = before.StarterName
 		}
-		if id.Starter != "" && !names.Actor(id.Starter, "user", "service") || !validPersonName(id.StarterName) {
-			http.Error(w, "a starter is operator, user:<id> or service:<name>, and its name one short line", http.StatusBadRequest)
+		if id.Starter != "" && !names.Actor(id.Starter, "user") || !validPersonName(id.StarterName) {
+			http.Error(w, "a starter is operator or user:<id>, and its name one short line", http.StatusBadRequest)
 			return
 		}
 		data, err := json.Marshal(id)

@@ -70,7 +70,7 @@ type Subject struct {
 // Actor is the string an agent's `actor` label holds for a user.
 func Actor(userID string) string { return "user:" + userID }
 
-// UserOf returns the user id an `actor` label names, and false for the CLI, services and agents.
+// UserOf returns the user id an `actor` label names, and false for the CLI and agents.
 func UserOf(actor string) (string, bool) {
 	id, ok := strings.CutPrefix(actor, "user:")
 	return id, ok && id != ""

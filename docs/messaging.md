@@ -74,8 +74,7 @@ what branch name to push. Joe is unreachable.`, so the people who watch the proj
   It is the one free text egzo ever types, kept apart from the event log; nothing goes to chat. (OpenCode in AHP mode gets it, like
   the other lines, through its server, in its main session: see [AHP mode](harnesses.md#ahp-mode).)
 - **Unattended:** sent as a request from the person, and the agent is told they indicated they will not attend the session directly
-  (a checkbox, not a lock: they may still attach): it answers them with its egzo tools, on their chat account. An unattended agent
-  needs a task, and the person a linked chat account.
+  (a checkbox, not a lock: they may still attach): it answers them with its egzo tools. An unattended agent needs a task.
 
 An attended agent is told nothing about being attended: it is the normal case. Exactly what an agent gets when it starts, its system
 prompt and its first prompt, attended or not, with a task or not, is written out in the spec `specs/project/test_project_start.py`,

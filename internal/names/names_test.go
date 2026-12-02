@@ -29,7 +29,8 @@ func TestAnActorIsTheOperatorOrOneOfTheKindsAPlaceTakes(t *testing.T) {
 	}{
 		{"operator", nil, true},
 		{"user:alice@example.com", []string{"user"}, true},
-		{"service:ci", []string{"user", "service"}, true},
+		{"agent:coder-1", []string{"user", "agent"}, true},
+		{"service:ci", []string{"user"}, false},
 		{"agent:coder-1", []string{"user"}, false},
 		{"user:", []string{"user"}, false},
 		{"user:-x", []string{"user"}, false},

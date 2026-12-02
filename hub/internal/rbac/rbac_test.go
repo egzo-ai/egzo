@@ -66,7 +66,7 @@ func TestOperatorsSeeMembersWithoutARole(t *testing.T) {
 	}
 }
 
-func TestAServiceOrAgentActorOwnsNothing(t *testing.T) {
+func TestAnAgentOrUnknownActorOwnsNothing(t *testing.T) {
 	for _, actor := range []string{"service:ci", "agent:coder", "user:", "user", "garbage"} {
 		if Can(Subject{ID: "alice"}, User, Operate, actor) {
 			t.Errorf("a user operated an agent created by %q", actor)
