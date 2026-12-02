@@ -58,6 +58,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
+    # TypeScript 7 is the native compiler, and svelte-check 4.x only accepts `^5 || ^6` (its TypeScript 7 support is behind
+    # `--tsgo`, with both compilers installed). Ignore the major until svelte-check supports 7 the normal way; then this and
+    # the one-line fix of hub/web/src/lib/termsession.ts are what to revisit. TypeScript 6 is the latest it accepts.
+    ignore:
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     groups:
       web:
         patterns: ['*']
