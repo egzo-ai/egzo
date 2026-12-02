@@ -3,10 +3,13 @@
 # govulncheck itself cannot ignore an advisory, and its -format json mode always exits 0.
 set -eu
 
+# govulncheck at the version tools/go.mod pins (Dependabot keeps it current), for the module in the current directory.
+tools=$(cd "$(dirname "$0")/../tools" && pwd)/go.mod
+
 # Accepted advisories, each explained in https://github.com/egzo-ai/egzo/issues/106.
 ACCEPTED='["GO-2026-4887","GO-2026-4883"]'
 
-out=$(govulncheck -format json ./...)
+out=$(go tool -modfile="$tools" govulncheck -format json ./...)
 called=$(printf '%s\n' "$out" | jq -s -r --argjson accepted "$ACCEPTED" '
   [ .[] | select(.finding) | .finding
     | select(.trace[0].function)   # a finding with a function frame is code that calls the vulnerable symbol

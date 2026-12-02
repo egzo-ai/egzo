@@ -18,11 +18,8 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test -race ./...
-      - run: |
-          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
-          go install github.com/kisielk/errcheck@v1.30.0
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          make lint
+      # The lint tools are tool directives of tools/go.mod, run with go tool (Makefile).
+      - run: make lint
 
   # The hub is its own Go module (hub/); core's job above never sees it, and this one never changes core's checks.
   hub:
@@ -36,11 +33,7 @@ jobs:
       - run: make hub-web-test
       - run: make hub-build
       - run: make hub-test
-      - run: |
-          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
-          go install github.com/kisielk/errcheck@v1.30.0
-          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-          make hub-lint
+      - run: make hub-lint
       # The browser tests run on a test server, not the hub image. The whole stack runs on the images of the run, in specs.yml
       # (`hub-stack`), where the images are built.
       - name: Browser tests

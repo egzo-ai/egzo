@@ -1,6 +1,8 @@
 # The sidecar image runs the binary in a scratch container, so it must be static.
 GO ?= go
 BIN := bin/egzo
+# The lint tools (staticcheck, errcheck, govulncheck), at the versions tools/go.mod pins, which Dependabot keeps current.
+TOOL = $(GO) tool -modfile=$(CURDIR)/tools/go.mod
 
 .PHONY: build test lint specs clean image images hub-web hub-web-test hub-build hub-test hub-lint hub-image hub-e2e hub-stack
 
@@ -29,8 +31,8 @@ test:
 
 lint:
 	scripts/check-core-independent.sh
-	staticcheck ./...
-	errcheck -ignoretests -exclude scripts/errcheck-excludes.txt ./...
+	$(TOOL) staticcheck ./...
+	$(TOOL) errcheck -ignoretests -exclude scripts/errcheck-excludes.txt ./...
 	scripts/govulncheck.sh
 
 # ENGINE is one of: docker, docker-gvisor, podman, podman-rootless; empty chooses from this machine
@@ -63,7 +65,8 @@ hub-test:
 
 hub-lint:
 	scripts/check-hub-no-engine.sh
-	cd hub && staticcheck ./... && errcheck -ignoretests -exclude ../scripts/errcheck-excludes.txt ./... && ../scripts/govulncheck.sh
+	scripts/check-playwright.sh
+	cd hub && $(TOOL) staticcheck ./... && $(TOOL) errcheck -ignoretests -exclude ../scripts/errcheck-excludes.txt ./... && ../scripts/govulncheck.sh
 
 # The hub image: the context is the repository, because the hub module requires core from ../
 hub-image:

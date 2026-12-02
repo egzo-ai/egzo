@@ -13,6 +13,12 @@ set -eu
 # request instead of every run on main.
 GVISOR_VERSION=20261123.1
 
+# The sysbox release docker-sysbox installs (https://github.com/nestybox/sysbox/releases) and the SHA-256 of its two packages,
+# the digests GitHub publishes for the release's assets. scripts/bump-pins.sh proposes the newest release weekly, with its sums.
+SYSBOX_VERSION=0.7.1
+SYSBOX_SHA256_AMD64=9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5
+SYSBOX_SHA256_ARM64=04ca894ae0b53f0fa54eaacc173ce40363c9a95ea5450f773716a84ef650a69b
+
 # The specs' test registry on localhost:5000 speaks plain HTTP. Docker trusts localhost for that, Podman does not.
 insecure_test_registry() {
 	sudo mkdir -p /etc/containers/registries.conf.d
@@ -78,18 +84,16 @@ docker-gvisor)
 docker-sysbox)
 	# sysbox from its published package: an OCI runtime, a fork of runc, that puts every container in a Linux user
 	# namespace (and virtualizes procfs and sysfs). Rootful Docker only, on a host with systemd, which the runner is.
-	# The digests are the ones GitHub publishes for the release's assets.
-	version=0.7.1
 	case $(uname -m) in aarch64 | arm64) arch=arm64 ;; *) arch=amd64 ;; esac
-	deb=sysbox-ce_${version}.linux_${arch}.deb
+	deb=sysbox-ce_${SYSBOX_VERSION}.linux_${arch}.deb
 	case "$arch" in
-	amd64) sum=9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5 ;;
-	arm64) sum=04ca894ae0b53f0fa54eaacc173ce40363c9a95ea5450f773716a84ef650a69b ;;
+	amd64) sum=$SYSBOX_SHA256_AMD64 ;;
+	arm64) sum=$SYSBOX_SHA256_ARM64 ;;
 	esac
 	tmp=$(mktemp -d)
 	(
 		cd "$tmp"
-		curl -fsSL -o "$deb" "https://github.com/nestybox/sysbox/releases/download/v${version}/${deb}"
+		curl -fsSL -o "$deb" "https://github.com/nestybox/sysbox/releases/download/v${SYSBOX_VERSION}/${deb}"
 		echo "$sum  $deb" | sha256sum -c
 		# the package's postinst edits /etc/docker/daemon.json and its network settings with jq
 		sudo apt-get install -y jq
