@@ -70,7 +70,7 @@ export class TermSession {
   /** Keystrokes and pasted text, as the terminal produced them. */
   send(data: string | Uint8Array): void {
     if (this.socket?.readyState !== WebSocket.OPEN || this.state !== "connected") return;
-    this.socket.send(typeof data === "string" ? this.encoder.encode(data) : data);
+    this.socket.send(typeof data === "string" ? this.encoder.encode(data) : new Uint8Array(data));
   }
 
   resize(cols: number, rows: number): void {
