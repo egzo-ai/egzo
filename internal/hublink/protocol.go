@@ -299,7 +299,7 @@ type Request struct {
 
 // SpawnRequest is what the hub asks of a spawn. Actor is who starts the agent, and StarterName their name. Task is what the agent starts
 // on: typed as its first prompt, as if they had typed it; or, Unattended, a request from them, and nobody reads its terminal. Unattended
-// needs a task and a user:<id> actor.
+// needs a task. Actor is operator or user:<id>.
 type SpawnRequest struct {
 	Template, Name, Actor, StarterName, Task string
 	Unattended                               bool

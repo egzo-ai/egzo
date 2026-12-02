@@ -47,7 +47,7 @@ func IdentityOf(labels map[string]string) (Identity, error) {
 		{LabelProjectDir, optional(id.ProjectDir, plainPath)},
 		{LabelConfigHash, optional(id.ConfigHash, names.Hash)},
 		{LabelInstance, optional(id.Instance, names.Instance)},
-		{LabelActor, optional(id.Actor, func(s string) bool { return names.Actor(s, "user", "service") })},
+		{LabelActor, optional(id.Actor, func(s string) bool { return names.Actor(s, "user") })},
 		{LabelTemplateHash, optional(id.TemplateHash, names.Hash)},
 		{LabelInstanceID, optional(id.InstanceID, names.InstanceID)},
 		{LabelWorkspace, optional(id.Workspace, names.Identifier)},

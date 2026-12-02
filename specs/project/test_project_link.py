@@ -481,9 +481,7 @@ def test_an_unattended_agent_gets_its_task_as_a_request_from_who_started_it_and_
     assert b"got:list the open issues" not in screen(linked, "alone"), "the task is never typed: the agent fetches it"
 
     assert hub.verb(p, "spawn", Template="typed", Name="no-task", Actor="user:7", Unattended=True)["error"], "unattended needs a task"
-    assert hub.verb(p, "spawn", Template="typed", Name="no-user", Actor="operator", Task="x", Unattended=True)["error"], \
-        "an unattended agent answers a hub user"
-    assert not [n for n in linked.instance_names() if n in ("no-task", "no-user")], "a refused spawn spawns nothing"
+    assert "no-task" not in linked.instance_names(), "a refused spawn spawns nothing"
     hub.must(p, "remove", Agent="alone")
 
 

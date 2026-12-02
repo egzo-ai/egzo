@@ -58,9 +58,6 @@ var (
 	ErrTaskRequired = errors.New("an unattended agent needs a task")
 	// ErrTaskTooLong is returned for a task longer than a message carries.
 	ErrTaskTooLong = errors.New("a task is at most 16 KB")
-	// ErrNoChatAccount is returned for an unattended spawn by a user with no chat account linked: the agent would have nobody to report
-	// to.
-	ErrNoChatAccount = errors.New("link a chat account first: an unattended agent reports to you there")
 	// ErrNoRichUI is returned for a Rich UI spawn of a template whose harness has no AHP mode.
 	ErrNoRichUI = errors.New("this template has no Rich UI: its harness has no AHP mode")
 )
@@ -70,7 +67,7 @@ const maxTask = 16 << 10
 
 // Spawning is what a user asks of a spawn: the template, the agent's name, and the task it starts on, if any. A task is typed as the
 // agent's first prompt, as if the user had typed it; an unattended agent gets it as a request from them instead, and nobody reads its
-// terminal, so it needs a task and a chat account to reach them.
+// terminal, so it needs a task.
 type Spawning struct {
 	Template, Name, Task string
 	Unattended           bool
@@ -179,11 +176,6 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	}
 	if _, err := h.authorize(ctx, user, project, name, rbac.Spawn, "", "agent.spawn"); err != nil {
 		return Task{}, err
-	}
-	if s.Unattended {
-		if _, err := h.store.LatestBridgeAccount(ctx, user.ID); err != nil {
-			return Task{}, ErrNoChatAccount
-		}
 	}
 	t := Task{Verb: VerbSpawn, Project: project, Agent: name, Template: template, Actor: rbac.Actor(user.ID)}
 	// The task's text goes to the project only: the hub's task list keeps what was done, never what the agent was asked.
