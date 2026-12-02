@@ -45,7 +45,7 @@ func Hash(s string) bool { return hash.MatchString(s) }
 // Operator is the actor of the CLI and of what it does.
 const Operator = "operator"
 
-// actorID is what follows the kind of an actor: a user's id (an email address is one), a service's or an agent's name.
+// actorID is what follows the kind of an actor: a user's id (an email address is one) or an agent's name.
 var actorID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$`)
 
 // Actor reports whether s names who did something: "operator", or one of kinds and an id ("user:<id>"). A place that takes

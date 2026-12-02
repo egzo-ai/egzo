@@ -82,8 +82,6 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusBadRequest, "bad_request", "An unattended agent needs a task: nobody types into its terminal.")
 	case errors.Is(err, hub.ErrTaskTooLong):
 		s.apiFail(w, http.StatusBadRequest, "bad_request", "The task is too long: at most 16 KB. Put the rest in a file of a workspace, and name the file.")
-	case errors.Is(err, hub.ErrNoChatAccount):
-		s.apiFail(w, http.StatusConflict, "no_chat_account", "Link a chat account first: an unattended agent reports to you there.")
 	case errors.Is(err, hub.ErrNoRichUI):
 		s.apiFail(w, http.StatusBadRequest, "bad_request", "This template has no Rich UI: its harness has none. Spawn it without.")
 	case errors.Is(err, hub.ErrNotAHP):

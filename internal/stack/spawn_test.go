@@ -19,12 +19,11 @@ func TestASpawnsStarterTaskAndUnattendedGoTogether(t *testing.T) {
 		{SpawnRequest{StarterName: "Joe", Task: "list the open issues"}, "user:u7", true},
 		{SpawnRequest{StarterName: "Joe", Task: "list the open issues", Unattended: true}, "user:u7", true},
 		{SpawnRequest{Task: "a task the operator typed"}, "operator", true},
-		{SpawnRequest{Unattended: true}, "user:u7", false},               // nothing to start on, and nobody to type it
-		{SpawnRequest{Task: "x", Unattended: true}, "operator", false},   // nobody to report to on a chat platform
-		{SpawnRequest{Task: "x", Unattended: true}, "service:ci", false}, // nor here
-		{SpawnRequest{StarterName: "Joe"}, "operator", false},            // only a hub user has a name
-		{SpawnRequest{StarterName: "two\nlines"}, "user:u7", false},      // one line
-		{SpawnRequest{StarterName: "\x1b[2Jcleared"}, "user:u7", false},  // nothing a terminal acts on
+		{SpawnRequest{Unattended: true}, "user:u7", false},              // nothing to start on, and nobody to type it
+		{SpawnRequest{Task: "x", Unattended: true}, "operator", true},   // unattended is a nudge: any starter
+		{SpawnRequest{StarterName: "Joe"}, "operator", false},           // only a hub user has a name
+		{SpawnRequest{StarterName: "two\nlines"}, "user:u7", false},     // one line
+		{SpawnRequest{StarterName: "\x1b[2Jcleared"}, "user:u7", false}, // nothing a terminal acts on
 		{SpawnRequest{StarterName: strings.Repeat("j", 101)}, "user:u7", false},
 		{SpawnRequest{Task: strings.Repeat("t", maxTask+1)}, "user:u7", false},
 	} {

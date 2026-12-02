@@ -25,12 +25,12 @@ type SpawnRequest struct {
 	Template string
 	// Name is the instance's name; empty gives `<template>-<n>`.
 	Name string
-	// Actor is who asks: "operator" for the CLI, "user:<id>" or "service:<name>" for another tool. The agent is told it started it.
+	// Actor is who asks: "operator" for the CLI, "user:<id>" for a hub user. The agent is told it started it.
 	Actor string
 	// StarterName is what the agent calls its starter besides its id: a hub user's name. Empty for the operator.
 	StarterName string
 	// Task is what the agent starts on. Typed as its first prompt, as if the starter had typed it; with Unattended, sent as a request from
-	// the starter instead, and the agent is told nobody reads its terminal. Unattended needs a task and a user:<id> starter.
+	// the starter instead, and the agent is told nobody reads its terminal. Unattended needs a task.
 	Task       string
 	Unattended bool
 	// AHP spawns the agent in AHP mode: its harness serves the chat of its main session over the Agent Host Protocol, which the project's
@@ -136,8 +136,8 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	if actor == "" {
 		actor = "operator"
 	}
-	if !names.Actor(actor, "user", "service") {
-		return Spawned{}, fmt.Errorf("invalid actor %q: use operator, user:<id> or service:<name>", actor)
+	if !names.Actor(actor, "user") {
+		return Spawned{}, fmt.Errorf("invalid actor %q: use operator or user:<id>", actor)
 	}
 	if err := checkStart(req, actor); err != nil {
 		return Spawned{}, err
@@ -485,9 +485,6 @@ func checkStart(req SpawnRequest, actor string) error {
 	}
 	if req.Unattended && req.Task == "" {
 		return fmt.Errorf("an unattended agent needs a task: nobody types into its terminal")
-	}
-	if req.Unattended && !strings.HasPrefix(actor, "user:") {
-		return fmt.Errorf("an unattended agent reports to a hub user, user:<id>, not %s", actor)
 	}
 	if len(req.Task) > maxTask {
 		return fmt.Errorf("a task is at most %d KB: put what is longer in a file of a workspace, and name the file", maxTask>>10)

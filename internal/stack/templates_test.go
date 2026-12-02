@@ -432,13 +432,13 @@ func TestUndoRunsInReverseOrder(t *testing.T) {
 }
 
 func TestOnlyPlainActorsAreWrittenToLabels(t *testing.T) {
-	for _, ok := range []string{"operator", "user:ann", "user:ann@example.org", "service:github-webhooks"} {
-		if !names.Actor(ok, "user", "service") {
+	for _, ok := range []string{"operator", "user:ann", "user:ann@example.org"} {
+		if !names.Actor(ok, "user") {
 			t.Errorf("%q refused", ok)
 		}
 	}
-	for _, bad := range []string{"", "root", "user:", "user:a b", "service:" + strings.Repeat("x", 129), "operator\n", "agent:coder", "user:\x1b[2J"} {
-		if names.Actor(bad, "user", "service") {
+	for _, bad := range []string{"", "root", "user:", "user:a b", "user:" + strings.Repeat("x", 129), "operator\n", "agent:coder", "service:ci", "user:\x1b[2J"} {
+		if names.Actor(bad, "user") {
 			t.Errorf("%q accepted", bad)
 		}
 	}

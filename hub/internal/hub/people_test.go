@@ -11,7 +11,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 )
 
-func TestASpawnTellsTheAgentWhoStartedItAndAnUnattendedOneNeedsATaskAndAChatAccount(t *testing.T) {
+func TestASpawnTellsTheAgentWhoStartedItAndAnUnattendedOneNeedsATask(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	op := r.operator()
@@ -20,9 +20,6 @@ func TestASpawnTellsTheAgentWhoStartedItAndAnUnattendedOneNeedsATaskAndAChatAcco
 
 	if _, err := r.hub.StartSpawn(ctx, alice, r.id("web"), Spawning{Template: "coder", Name: "a", Unattended: true}); !errors.Is(err, ErrTaskRequired) {
 		t.Errorf("unattended without a task: %v", err)
-	}
-	if _, err := r.hub.StartSpawn(ctx, alice, r.id("web"), Spawning{Template: "coder", Name: "a", Task: "deploy", Unattended: true}); !errors.Is(err, ErrNoChatAccount) {
-		t.Errorf("unattended without a chat account: %v", err)
 	}
 	long := make([]byte, maxTask+1)
 	if _, err := r.hub.StartSpawn(ctx, alice, r.id("web"), Spawning{Template: "coder", Name: "a", Task: string(long)}); !errors.Is(err, ErrTaskTooLong) {
@@ -39,7 +36,6 @@ func TestASpawnTellsTheAgentWhoStartedItAndAnUnattendedOneNeedsATaskAndAChatAcco
 	if err := r.hub.waitTask(ctx, started.ID); err != nil {
 		t.Fatal(err)
 	}
-	r.account(alice)
 	started, err = r.hub.StartSpawn(ctx, alice, r.id("web"), Spawning{Template: "coder", Name: "alone", Task: "deploy", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
