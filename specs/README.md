@@ -91,7 +91,7 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   | `pull_request` | `docker` | yes: `specs (docker)` is the required check for merging into `main` |
   | a push to `main` | all | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
-  | a release tag | none | `release.yml` does not run them again: it builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed |
+  | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
 
   A pull request gets the Docker cell, and merges once it passes: `main` is linear (rebase merges only, no merge queue), and a
   pull request need not be up to date with `main` to merge, as "Rebase and merge" rebases it then. The whole matrix runs on
@@ -121,6 +121,23 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   ([docs/podman.md](../docs/podman.md#rootful-podman-on-apparmor-hosts-exec-cannot-reach-the-containers-processes)). gVisor comes from its release archive (`gvisor.tar.bz2`), as the separate
   `runsc` files are gone; sysbox from its release package (`sysbox-ce_<version>.linux_<arch>.deb`), checked against the
   digest GitHub publishes, then made the default runtime in `daemon.json`. Podman 5.7 refuses the `uid=` option of a tmpfs mount, so egzo's sidecar tmpfs use `mode=1777`.
+- **The images are built once per run, and the specs run on them.** The `images (amd64)` and `images (arm64)` jobs of
+  `specs.yml` build every image of `docker-bake.hcl` on a runner of each architecture, with the registry cache (written by `main`
+  and releases, read by pull requests), and the version set to the commit (a release's tag in a release). Both build on every
+  pull request, so a broken Dockerfile shows there. The images are loaded into the runner's Docker and saved as zstd archives
+  (`scripts/ci-images.sh save`), one workflow artifact per group and architecture, kept for a day: `images-<arch>-egzo` (the
+  sidecar image), `images-<arch>-hub` and `images-<arch>-harness` (the harness base, each harness image and its Docker variant,
+  which share the base's layers). An arm64 pull request only builds, as no job of it uses arm64. Each cell downloads the egzo and
+  harness archives of its architecture, takes the egzo binary under test out of the egzo image (`scripts/ci-images.sh cli`), so
+  the CLI and the images are one build, loads the images into its engine (Docker, root's Podman or the runner user's), and sets
+  `EGZO_SPEC_IMAGES` (below). The `hub-stack` job runs `hub/e2e/stack.sh` on the hub and egzo images of the run the same way.
+  The test images of the specs (the stand-in agent, session, forward and ssh agent images) are still built by the specs.
+- **A release ships what the specs passed.** `release.yml` calls `specs.yml` (`workflow_call`) with its tag as the version: the
+  images jobs push each image by digest, with its provenance, from the same build they save for the specs (a second output of
+  one `docker buildx bake`), and the cells that are not experimental run on them. Only when they pass are the binaries taken out
+  of the egzo images of both architectures, the multi-architecture indexes made from the pushed digests and signed, and the
+  images tagged. A version is another build than `main`'s commit (the version is in the binary), which is why it is tested again.
+  The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
 - **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
 
 ### What a cell must show
@@ -266,4 +283,18 @@ A model is never called: the harness specs stop at what egzo configures, what th
 harness reports as states (prompt submitted, session idle), which needs no credential. The specs that need
 the outside world (github.com, httpbin.org, example.com, the registry) fail when it is unreachable (a known weakness:
 [#105](https://github.com/egzo-ai/egzo/issues/105)).
-The harness specs build the real images from `harness/` (a few minutes the first time, cached by content).
+The harness specs build the real images from `harness/` (a few minutes the first time, cached by content), on a stand-in
+sidecar image (alpine, git and the egzo binary of the run).
+
+### The released images instead: `EGZO_SPEC_IMAGES`
+
+With `EGZO_SPEC_IMAGES` set, the specs build none of the images egzo releases and use the ones the engine already has:
+`{}` in it is replaced by the image's name, `egzo` (the sidecar image, also `EGZO_IMAGE` of the projects), `egzo-harness-<harness>`
+and `egzo-harness-<harness>-docker`. A spec fails, naming the image, when the engine lacks it. CI sets it to
+`ghcr.io/egzo-ai/{}:<version>` after loading the images of its run; locally, after `VERSION=x docker buildx bake`:
+
+```console
+$ EGZO_BIN=/path/to/egzo EGZO_SPEC_IMAGES='ghcr.io/egzo-ai/{}:x' specs/.venv/bin/pytest specs/harness/test_harness_codex.py
+```
+
+`EGZO_SPEC_CLAUDE_CODE_VERSION` (the canary's: build the Claude Code image with another release) cannot be set with it.

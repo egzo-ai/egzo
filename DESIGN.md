@@ -841,7 +841,8 @@ The suite is the status report: `specs/README.md` explains the done / broken / u
 A run tests egzo on one reference platform (docker, docker-gvisor, docker-sysbox, podman, podman-rootless: what the host is
 like, not what egzo is asked; docker-gvisor is Docker with `runsc` as its default runtime and docker-sysbox Docker with
 `sysbox-runc`), named with `--engine` or chosen from the machine by `select_platform.py`; CI runs one machine
-per platform (specs/README.md, "In CI"). It builds its own sidecar and agent images, and needs the internet for the specs that
+per platform (specs/README.md, "In CI"). It builds its own sidecar and agent images (in CI, it runs on the released images
+of the run instead: `EGZO_SPEC_IMAGES`), and needs the internet for the specs that
 talk to real hosts (they fail when offline) and a registry for the image-name spec (`EGZO_SPEC_REGISTRY`).
 
     specs/

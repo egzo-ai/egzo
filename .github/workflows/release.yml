@@ -3,16 +3,18 @@ name: release
 # A tag without a "v" (0.1.0, 0.1.0-rc1) builds and publishes everything under that version, so the image tags,
 # `egzo version` and the release all agree. A tag with a "-" is a pre-release: it is not tagged `latest`.
 #
-# A tag publishes all or nothing that people can see. Everything is built and pushed first, by digest only (no image tag), and
-# the binaries go into a draft release. Only then are the images tagged with the version (and `latest`), and the release is
-# published last:
+# A tag publishes all or nothing that people can see. Everything is built once, by specs.yml called for this version: the images
+# of each architecture, pushed by digest only (no image tag) as they are built, and handed to the specs, which run on them and on
+# the egzo binary out of the egzo image. Only what passed goes on: the binaries are taken out of those egzo images into a draft
+# release, then the images are tagged with the version (and `latest`), and the release is published last:
 #
-#   gate -> binaries, images -> index -> draft -> tags -> publish
+#   gate -> specs (images, then the specs on them) -> binaries, index -> draft -> tags -> publish
 #
 # Each image index and SHA256SUMS are signed with cosign, keyless: the certificate names this workflow at this tag
 # (GitHub's OIDC token), and the signature goes into Sigstore's public log. docs/install.md shows how to verify.
 #
-# A failure before `tags` leaves untagged digests and a draft that nobody sees. Every job can be re-run: a re-run reuses the
+# A failure before `tags` leaves untagged digests and a draft that nobody sees. Every job can be re-run (within a day: the images
+# of the run are artifacts that live that long; after that, re-run the whole workflow): a re-run reuses the
 # draft (its files are replaced), tagging an image again is a no-op or moves the tag to the new build, and publishing a published
 # release changes nothing. Once the release is published, the gate refuses to run again for that tag.
 on:
@@ -33,7 +35,7 @@ concurrency:
 jobs:
   # Nothing is built or pushed unless the tagged commit is on main and the specs passed there on every platform that is not
   # experimental (specs.yml runs every platform on each push to main, but only `specs (docker)` on a pull request: #136). The
-  # specs are not run again: a tag cannot publish a build the specs reject, and the experimental platforms do not hold a release.
+  # images of a version are another build than main's (the version is in the binary), so `specs` runs those platforms again on them.
   gate:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -106,23 +108,37 @@ jobs:
           echo "::error::the specs of $GITHUB_SHA did not finish in time; re-run this job once they have"
           exit 1
 
-  binaries:
+  # The images of this version for both architectures, pushed by digest with their provenance as they are built (they stay
+  # untagged until `tags`), and the specs of every platform that is not experimental on them. metadata-<arch> holds the digests.
+  specs:
     needs: gate
+    uses: ./.github/workflows/specs.yml
+    with:
+      version: ${{ github.ref_name }}
+      release: true
+    # What the jobs of specs.yml ask for; `badges` (contents: write) runs for main only, never for a tag.
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+
+  # The binaries are those of the egzo images the specs ran on, taken out of their archives: the same build, for both architectures.
+  binaries:
+    needs: specs
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-      - name: Build
+          pattern: images-*-egzo
+      - name: Take the binaries out of the egzo images
         run: |
           mkdir dist
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-              -ldflags "-X github.com/egzo-ai/egzo/internal/version.Version=${GITHUB_REF_NAME}" \
-              -o dist/egzo-linux-$arch ./cmd/egzo
+            scripts/ci-images.sh cli images-$arch-egzo/egzo.tar.zst dist/egzo-linux-$arch
           done
+          dist/egzo-linux-amd64 version | grep -qxF "egzo $GITHUB_REF_NAME"
           cd dist && sha256sum egzo-linux-* > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -131,54 +147,12 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Every image (docker-bake.hcl), once per architecture on a runner of that architecture, pushed by digest only. No tag is put
-  # on before `tags`, once the multi-architecture index is pushed and the draft release holds the binaries.
-  images:
-    needs: gate
-    name: images (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-26.04 }
-          - { arch: arm64, runner: ubuntu-26.04-arm }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push by digest
-        env:
-          VERSION: ${{ github.ref_name }}
-          CACHE_ARCH: ${{ matrix.arch }}
-          CACHE_WRITE: true
-          PUSH_BY_DIGEST: true
-        run: |
-          docker buildx bake --progress=plain --metadata-file metadata.json \
-            --set '*.platform=linux/${{ matrix.arch }}' \
-            --set '*.attest=type=provenance,mode=max' \
-            --set '*.output=type=image,push-by-digest=true,name-canonical=true,push=true'
-          jq . metadata.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: metadata-${{ matrix.arch }}
-          path: metadata.json
-          if-no-files-found: error
-          overwrite: true
-
   # One multi-architecture index per image, from the two digests, pushed by its own digest and still untagged. `imagetools create`
   # cannot push without a tag, so the index it would push (--dry-run) is put to the registry as is: its digest is the sha256 of
   # those bytes, and `tags` later copies that very index to the tags. indexes.json maps each repository to its index digest.
   # Each index is signed by digest, before any tag points at it.
   index:
-    needs: images
+    needs: specs
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -204,8 +178,9 @@ jobs:
           set -euo pipefail
           echo '{}' > indexes.json
           for target in $(jq -r 'keys[] | select(. != "buildx.build.warnings")' metadata-amd64/metadata.json); do
-            # image.name is the target's repository, ghcr.io/egzo-ai/<image>, untagged since it was pushed by digest.
-            repo=$(jq -r --arg t "$target" '.[$t]["image.name"] | split(",")[0]' metadata-amd64/metadata.json)
+            # image.name is the target's repository, ghcr.io/egzo-ai/<image>, untagged since it was pushed by digest (anything after it
+            # is dropped, should buildx add a tag or the digest).
+            repo=$(jq -r --arg t "$target" '.[$t]["image.name"] | split(",")[0] | split("@")[0] | sub(":[^/]*$"; "")' metadata-amd64/metadata.json)
             name=${repo#ghcr.io/}
             sources=()
             for arch in amd64 arm64; do

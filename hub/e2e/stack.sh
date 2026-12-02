@@ -2,6 +2,8 @@
 # The whole stack for real: the hub image from compose.yaml with Dex added as its single sign-on (stack.compose.yaml), a project made by
 # the egzo CLI that links itself to it from the local Docker engine, and a browser in Playwright's image that signs in as admin, makes a
 # link code for `egzo project register`, links Dex and signs in with it. The hub mounts nothing of the host. Run it with `make hub-stack`.
+# CI runs it on the images of its run instead: EGZO_HUB_VERSION names the hub image (ghcr.io/egzo-ai/egzo-hub:<version>, default dev)
+# and EGZO_IMAGE the sidecar image, which is otherwise built from bin/egzo.
 set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
@@ -11,7 +13,7 @@ NAME=hubstack$$
 export COMPOSE_PROJECT_NAME=egzo-hub-stack-$$
 export EGZO_OIDC_CLIENT_SECRET=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 export EGZO_ADMIN_PASSWORD=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
-export EGZO_HUB_VERSION=dev
+export EGZO_HUB_VERSION=${EGZO_HUB_VERSION:-dev}
 # the address a link reaches the hub at, from a container of the engine: not localhost, which is the link itself. People use localhost.
 GATEWAY=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 export EGZO_LINK_URL=http://$GATEWAY:18080
@@ -32,8 +34,8 @@ trap cleanup EXIT
 mkdir "$WORK/sidecar" "$WORK/session"
 cp "$BIN" "$WORK/sidecar/egzo"
 printf 'FROM docker.io/library/alpine:3\nRUN apk add --no-cache ca-certificates git\nCOPY egzo /egzo\n' > "$WORK/sidecar/Dockerfile"
-SIDECAR=egzo-hub-stack-sidecar:$(sha256sum "$BIN" | cut -c1-12)
-docker build -q -t "$SIDECAR" "$WORK/sidecar" >/dev/null
+SIDECAR=${EGZO_IMAGE:-egzo-hub-stack-sidecar:$(sha256sum "$BIN" | cut -c1-12)}
+[ -n "${EGZO_IMAGE:-}" ] || docker build -q -t "$SIDECAR" "$WORK/sidecar" >/dev/null
 cp "$BIN" "$WORK/session/egzo"
 cp specs/fixtures/fake-tui.sh "$WORK/session/fake-tui"
 printf 'FROM docker.io/library/alpine:3\nRUN apk add --no-cache curl git python3\nCOPY fake-tui /usr/local/bin/fake-tui\nCOPY egzo /usr/local/bin/egzo\nENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]\nCMD ["/usr/local/bin/fake-tui"]\n' > "$WORK/session/Dockerfile"
