@@ -55,8 +55,8 @@ jobs:
           # The commit, when it is not a release: what `egzo version` says and the tag of the images.
           VERSION: ${{ inputs.version || github.sha }}
         run: |
+          # The docker cell is the `shards` job, which always runs.
           cells='[
-            {"name":"docker","engine":"docker","arch":"amd64","runner":"ubuntu-26.04","experimental":false},
             {"name":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
@@ -66,7 +66,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker")]')
+            cells='[]'
           else
             full=true
           fi
@@ -181,20 +181,24 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  specs:
+  # The docker cell, as four jobs on four VMs at once, each running the files of one shard (specs/conftest.py, SHARDS); the job
+  # `specs (docker)` below is its result. Not continue-on-error, so `needs.shards.result` is the whole cell's.
+  shards:
     needs: [plan, images]
-    # Not skipped when the other architecture's images fail: a skipped required check would let a pull request merge. A cell whose
-    # own images failed fails at their download.
+    # Not skipped when the other architecture's images fail. A cell whose own images failed fails at their download.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
-    name: specs (${{ matrix.name }})
+    name: specs shard (${{ matrix.shard }})
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.experimental }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.cells) }}
-    steps:
+        include:
+          - { shard: harness-ahp, name: docker-harness-ahp, engine: docker, arch: amd64, runner: ubuntu-26.04 }
+          - { shard: harness-tui, name: docker-harness-tui, engine: docker, arch: amd64, runner: ubuntu-26.04 }
+          - { shard: project, name: docker-project, engine: docker, arch: amd64, runner: ubuntu-26.04 }
+          - { shard: rest, name: docker-rest, engine: docker, arch: amd64, runner: ubuntu-26.04 }
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -216,7 +220,9 @@ jobs:
         with:
           name: images-${{ matrix.arch }}-egzo
           path: images
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # Only the shards that run a harness image need the 1.8 GB harness archive.
+      - if: ${{ !matrix.shard || startsWith(matrix.shard, 'harness-') }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: images-${{ matrix.arch }}-harness
           path: images
@@ -250,7 +256,11 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log
+          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) }} \
+            --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log || status=$?
+          # The per-area table that ends the log, on the job's page.
+          { echo '```'; sed -n '/= spec status =/,$p' ../specs-${{ matrix.name }}.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "${status:-0}"
       # What docs/podman.md says confirms its netavark bug: the stale sysctl files and the
       # bridges that have forwarding off. It is what is left at the end of the run, so it is a hint, not a proof.
       - name: Network state of the Podman engine
@@ -283,6 +293,33 @@ jobs:
             netstate-${{ matrix.name }}.log
           if-no-files-found: warn
 
+  # The experimental platforms: on a push, nightly and by hand (plan), one job each, never failing the run.
+  specs:
+    needs: [plan, images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.cells != '[]' }}
+    name: specs (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.cells) }}
+    steps: *steps
+
+  # The required check, and what the release gate and the docker badge read: it passes only when every shard did. `always()`, as a
+  # skipped job counts as a passed check: a failed plan, which skips the shards, must fail it. The jobs API is not read: under
+  # release.yml's workflow_call the shards are named `specs / specs shard (...)`.
+  specs-docker:
+    needs: [plan, shards]
+    if: always()
+    name: specs (docker)
+    runs-on: ubuntu-26.04
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e 'map_values(.result) | debug | all(. == "success")' <<< "$NEEDS"
+
   # The whole hub stack (hub/e2e/stack.sh): the hub image of this run with Dex as its single sign-on, and a project of the egzo CLI
   # of this run, on the egzo image of this run, that links itself to it. `make hub-stack` builds both images instead.
   hub-stack:
@@ -314,7 +351,7 @@ jobs:
   # The README's badges per platform (scripts/ci-badges.sh): GitHub's badge is per workflow, and an experimental cell that fails
   # does not fail the run. Written from main's runs only (push, nightly, dispatch on main), never from a pull request's.
   badges:
-    needs: specs
+    needs: [specs, specs-docker]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:

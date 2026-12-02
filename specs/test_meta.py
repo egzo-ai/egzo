@@ -3,7 +3,11 @@
 
 """Specs for the spec suite itself: done / broken / unsupported / skipped, and no way to hide a todo."""
 
+from pathlib import Path
+
 import pytest
+
+from conftest import SHARDS
 
 
 @pytest.fixture
@@ -193,3 +197,9 @@ def test_every_command_and_flag_of_egzo_is_used_by_a_spec(egzo):
         if name not in ("help", "completion"):
             walk(child, [name])
     assert not missing, "no spec runs:\n  " + "\n  ".join(missing)
+
+
+def test_every_shard_prefix_names_a_spec_file_or_directory():
+    """A renamed file or directory would otherwise move to the `rest` shard without a word (conftest.py, SHARDS)."""
+    here = Path(__file__).parent
+    assert [prefix for prefix in SHARDS if not (here / prefix).exists()] == []
