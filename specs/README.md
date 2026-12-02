@@ -125,18 +125,22 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   `specs.yml` build every image of `docker-bake.hcl` on a runner of each architecture, with the registry cache (written by `main`
   and releases, read by pull requests), and the version set to the commit (a release's tag in a release). Both build on every
   pull request, so a broken Dockerfile shows there. The images are loaded into the runner's Docker and saved as zstd archives
-  (`scripts/ci-images.sh save`), one workflow artifact per group and architecture, kept for a day: `images-<arch>-egzo` (the
+  (`scripts/ci-images.sh save`; the runners' Docker uses the containerd image store, so these are OCI layouts with Docker's
+  `manifest.json`, which Podman loads by name), one workflow artifact per group and architecture, kept for a day: `images-<arch>-egzo` (the
   sidecar image), `images-<arch>-hub` and `images-<arch>-harness` (the harness base, each harness image and its Docker variant,
   which share the base's layers). An arm64 pull request only builds, as no job of it uses arm64. Each cell downloads the egzo and
   harness archives of its architecture, takes the egzo binary under test out of the egzo image (`scripts/ci-images.sh cli`), so
   the CLI and the images are one build, loads the images into its engine (Docker, root's Podman or the runner user's), and sets
-  `EGZO_SPEC_IMAGES` (below). The `hub-stack` job runs `hub/e2e/stack.sh` on the hub and egzo images of the run the same way.
+  `EGZO_SPEC_IMAGES` (below); `load` removes each archive once loaded and fails naming any image the engine does not then have. The `hub-stack` job runs `hub/e2e/stack.sh` on the hub and egzo images of the run the same way.
   The test images of the specs (the stand-in agent, session, forward and ssh agent images) are still built by the specs.
 - **A release ships what the specs passed.** `release.yml` calls `specs.yml` (`workflow_call`) with its tag as the version: the
   images jobs push each image by digest, with its provenance, from the same build they save for the specs (a second output of
   one `docker buildx bake`), and the cells that are not experimental run on them. Only when they pass are the binaries taken out
   of the egzo images of both architectures, the multi-architecture indexes made from the pushed digests and signed, and the
   images tagged. A version is another build than `main`'s commit (the version is in the binary), which is why it is tested again.
+  The arm64 images and binary are released without a cell that holds the release on arm64 (`docker-arm64` is still experimental,
+  as before). The archives live for a day: a job of a release re-run after that (`binaries`, `index`) fails at its download, and
+  the whole workflow is re-run instead.
   The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
 - **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
 
