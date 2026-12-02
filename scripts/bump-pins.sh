@@ -19,6 +19,8 @@
 # - specs/requirements.txt: unpinned, so every CI run installs the newest release; there is nothing to bump.
 # - The node:22-alpine of the Makefile's hub-web fallback (only used on a machine without npm; the CI has npm).
 # - The runners' labels (ubuntu-26.04 and the like) and actions/setup-python's python-version: a move is a decision.
+# - The web app's TypeScript major: 7 is the native compiler and svelte-check 4.x accepts only `^5 || ^6`, so
+#   .github/dependabot.yml ignores the major. Remove that ignore when svelte-check supports 7 normally.
 # - The opencode-ahp fork commit OpenCode is built from: it moves with the fork's own work, by hand.
 set -euo pipefail
 
