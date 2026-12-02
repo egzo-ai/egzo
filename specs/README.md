@@ -114,6 +114,10 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   the pool widened the timing-sensitive specs (a terminal's colours, the pty attach, the browser, the stand-in agents' timings)
   failed on three platforms. Serial passes on every Docker cell. Stable runs are preferred to fast ones, so xdist and the pool
   setting are gone; parallel runs stay out ("not for now", [#123](https://github.com/egzo-ai/egzo/issues/123)).
+- **The docker cell is four shards** ([#299](https://github.com/egzo-ai/egzo/issues/299)): four jobs on four fresh VMs, each
+  running one shard's files serially (`pytest --shard <name>`; `SHARDS` in `conftest.py` maps paths to shards, and a file it does
+  not name is in `rest`). Only the harness shards download the harness images. The `specs (docker)` job is the required check: it
+  passes only when every shard did.
 - **Podman cells.** Things the first runs found that are about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
   the rootful socket is served by `podman system service` in a `/run/podman` the runner user can enter (systemd leaves it
   root-only); the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker

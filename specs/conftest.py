@@ -593,6 +593,37 @@ def pytest_addoption(parser):
         action="store_true",
         help="rewrite the pinned system prompts and tools of the harnesses (harness/prompts) with what they send now; review the diff",
     )
+    parser.addoption("--shard", choices=sorted({*SHARDS.values(), "rest"}), help="run only this shard's files (specs.yml, #299)")
+
+
+# The shards of the docker cell in CI: the first prefix (a nodeid's, relative to specs/) that matches names a file's shard, and
+# a file none names is in `rest`. Rebalance from the shard jobs' times when one is consistently the last.
+SHARDS = {
+    "harness/test_harness_ahp.py": "harness-ahp",
+    "harness/test_harness_claude_ahp.py": "harness-ahp",
+    "harness/test_harness_claude_sign_in.py": "harness-ahp",
+    "agent/test_agent_docker.py": "harness-ahp",
+    "session/": "harness-ahp",
+    "service/": "harness-ahp",
+    "system/": "harness-ahp",
+    "harness/": "harness-tui",
+    "browser/": "harness-tui",
+    "proxy/": "harness-tui",
+    "project/": "project",
+    "workspace/": "project",
+}
+
+
+def shard_of(nodeid):
+    return next((shard for prefix, shard in SHARDS.items() if nodeid.startswith(prefix)), "rest")
+
+
+def pytest_collection_modifyitems(config, items):
+    shard = config.getoption("--shard")
+    if shard:
+        deselected = [item for item in items if shard_of(item.nodeid) != shard]
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = [item for item in items if shard_of(item.nodeid) == shard]
 
 
 def pytest_configure(config):
