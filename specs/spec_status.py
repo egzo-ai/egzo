@@ -19,7 +19,7 @@ import json
 
 import pytest
 
-COLUMNS = ["done", "broken", "unsupported", "skipped"]
+from spec_table import table
 
 
 def pytest_addoption(parser):
@@ -42,11 +42,6 @@ def _classify(report):
     if hasattr(report, "wasxfail"):
         return "broken"  # passed although this platform is said to lack the feature
     return "done"
-
-
-def _area(nodeid):
-    stem = nodeid.split("::")[0].rsplit("/", 1)[-1].removesuffix(".py")
-    return stem.removeprefix("test_")
 
 
 class SpecStatus:
@@ -80,17 +75,6 @@ class SpecStatus:
     def pytest_terminal_summary(self, terminalreporter):
         if not self.status:
             return
-        areas = {}
-        for nodeid, outcome in self.status.items():
-            areas.setdefault(_area(nodeid), dict.fromkeys(COLUMNS, 0))[outcome] += 1
-
         terminalreporter.write_sep("=", "spec status")
-        width = max(len(area) for area in areas) + 2
-        terminalreporter.write_line("area".ljust(width) + "".join(c.rjust(13) for c in COLUMNS))
-        totals = dict.fromkeys(COLUMNS, 0)
-        for area in sorted(areas):
-            terminalreporter.write_line(area.ljust(width) + "".join(str(areas[area][c]).rjust(13) for c in COLUMNS))
-            for c in COLUMNS:
-                totals[c] += areas[area][c]
-        terminalreporter.write_line("total".ljust(width) + "".join(str(totals[c]).rjust(13) for c in COLUMNS))
-        terminalreporter.write_line(f"{totals['done']}/{sum(totals.values())} specs done")
+        for line in table(self.status):
+            terminalreporter.write_line(line)

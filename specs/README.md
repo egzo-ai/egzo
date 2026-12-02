@@ -59,7 +59,9 @@ Without `python3-venv`: `python3 -m venv --without-pip specs/.venv`, then bootst
 
 ## In CI
 
-The specs run on GitHub Actions, one fresh VM per reference platform (`.github/workflows/specs.yml`, set up by `scripts/ci-engine.sh`):
+The specs run on GitHub Actions, one fresh VM per reference platform (`.github/workflows/specs.yml`, set up by `scripts/ci-engine.sh`).
+The `docker` cell is the exception: it is the longest job and the required check, so it runs as four shards, on four VMs at once,
+and a small job named `specs (docker)` aggregates them (below, "Shards of the docker cell"):
 
 | scenario | the host is | in CI |
 |---|---|---|
@@ -84,6 +86,15 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   a network pool with another: Docker and Podman are never on the same machine. `ubuntu-26.04` carries Docker and Podman
   already (the runner image README lists Docker 29.4.2 and Podman 5.7.0); gVisor, sysbox and the Podman API sockets are set up by
   `scripts/ci-engine.sh`.
+- **Shards of the docker cell** ([#299](https://github.com/egzo-ai/egzo/issues/299)). The docker cell is the longest job of a
+  pull request, so it runs as four jobs on four fresh VMs at once — `harness-ahp`, `harness-tui`, `project`, `rest` — each
+  running its files one after another. `specs/shards.py` lists each shard's files, and the image groups each one downloads
+  (`scripts/ci-images.sh`): the project and rest shards take `egzo` and `hub` and never download the 1.8 GB `harness` archive,
+  which only the shards that run a harness image need. The `specs (docker)` job is the required check and does not run a spec: it
+  fails when any shard failed, and prints the per-area status table of the whole cell over the four shards' `--spec-json`
+  (`specs/spec_table.py`). Only the docker cell is sharded, as 6 cells × 4 shards would be more jobs than the free plan runs at
+  once; the experimental cells stay one job each. A spec file that is in no shard, or in two, fails `test_meta.py`, so a new file
+  is never silently skipped (a directory in a shard claims the new files below it).
 - **When it runs** (`.github/workflows/specs.yml`):
 
   | Event | Platforms | Blocks? |
@@ -108,12 +119,15 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   on a reused bridge name, containers/netavark#1497). Its cell stays `experimental` and its specs stay red, as they say what is true.
   Whether it is supported in 1.0.0, probably with a minimum Podman and netavark version, is decided in
   [#2](https://github.com/egzo-ai/egzo/issues/2).
-- **Serial.** Each cell runs the specs one at a time. Four `pytest-xdist` workers (`--dist loadfile`) were tried on the first
+- **Serial.** Within a cell, or a shard of the docker cell, the specs run one at a time. Four `pytest-xdist` workers
+  (`--dist loadfile`) were tried on the first
   runs: locally with Docker and gVisor they took 3 minutes instead of about 12, but 54 specs failed on `all predefined address
   pools have been fully subnetted` (every project and instance is a network and Docker's default pool holds about 30), and with
   the pool widened the timing-sensitive specs (a terminal's colours, the pty attach, the browser, the stand-in agents' timings)
   failed on three platforms. Serial passes on every Docker cell. Stable runs are preferred to fast ones, so xdist and the pool
-  setting are gone; parallel runs stay out ("not for now", [#123](https://github.com/egzo-ai/egzo/issues/123)).
+  setting are gone; parallel runs stay out ("not for now", [#123](https://github.com/egzo-ai/egzo/issues/123)). The four shards
+  of the docker cell are separate VMs for that reason: they run in parallel, but no daemon or address pool is shared, and no
+  spec runs beside another.
 - **Podman cells.** Things the first runs found that are about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
   the rootful socket is served by `podman system service` in a `/run/podman` the runner user can enter (systemd leaves it
   root-only); the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker
@@ -142,7 +156,9 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   as before). The archives live for a day: a job of a release re-run after that (`binaries`, `index`) fails at its download, and
   the whole workflow is re-run instead.
   The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
-- **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
+- **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines), a JUnit file and its spec
+  JSON (`--spec-json`). A shard of the docker cell uploads the same under its own name (`specs-shard-<shard>`), and the
+  `specs (docker)` job prints the table of the whole cell from those JSONs at the end of its run.
 
 ### What a cell must show
 

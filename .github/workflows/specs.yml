@@ -1,7 +1,8 @@
 name: specs
 
 # The images, built once per architecture, and the specs (specs/) run on them on the reference platforms: one job, so one fresh VM,
-# per platform. What runs where:
+# per platform. The docker cell is the exception: it is the longest one and the required check, so it runs as four shards of
+# specs/shards.py, on four VMs at once, and a small job named `specs (docker)` aggregates them (#299). What runs where:
 #   pull_request   the docker platform only: `specs (docker)` is the required check for merging into main;
 #   push           every platform, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       every platform, nightly, to catch what no push touched (runner images, new engine releases, online services);
@@ -43,11 +44,13 @@ jobs:
   plan:
     runs-on: ubuntu-26.04
     outputs:
-      cells: ${{ steps.cells.outputs.cells }}
+      jobs: ${{ steps.cells.outputs.jobs }}
       full: ${{ steps.cells.outputs.full }}
       version: ${{ steps.cells.outputs.version }}
       release: ${{ steps.cells.outputs.release }}
     steps:
+      # specs/shards.py: the spec files and the image groups of each shard of the docker cell.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: cells
         env:
           EVENT: ${{ github.event_name }}
@@ -62,6 +65,7 @@ jobs:
             {"name":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true}]'
+          shards=$(python3 specs/shards.py matrix)
           full=false
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
@@ -70,8 +74,22 @@ jobs:
           else
             full=true
           fi
+          # One job per cell, but the required docker cell: one job per shard, on its own VM, with its files and the image
+          # groups it downloads. `files` is empty on a cell that runs the whole suite.
+          jobs=$(jq -c -n --argjson cells "$cells" --argjson shards "$shards" '
+            [ $cells[] as $cell
+              | if $cell.name == "docker" then
+                  $shards[]
+                  | {name: "docker specs (\(.name))", id: "shard-\(.name)", cell: $cell.name, engine: $cell.engine,
+                     arch: $cell.arch, runner: $cell.runner, experimental: false, files: .files, groups: .groups}
+                else
+                  {name: "specs (\($cell.name))", id: $cell.name, cell: $cell.name, engine: $cell.engine,
+                   arch: $cell.arch, runner: $cell.runner, experimental: $cell.experimental, files: "",
+                   groups: "egzo,harness"}
+                end
+            ]')
           {
-            echo "cells=$(echo "$cells" | jq -c .)"
+            echo "jobs=$jobs"
             echo "full=$full"
             echo "version=$VERSION"
             echo "release=$RELEASE"
@@ -186,14 +204,16 @@ jobs:
     # Not skipped when the other architecture's images fail: a skipped required check would let a pull request merge. A cell whose
     # own images failed fails at their download.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
-    name: specs (${{ matrix.name }})
+    # A cell, or a shard of the docker cell (`docker specs (harness-ahp)`): the shard is not a `specs (...)` name, so the
+    # badges and the release gate, which read the `specs (<cell>)` jobs, see the aggregate below and not its shards.
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.cells) }}
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -211,14 +231,23 @@ jobs:
       - name: The platform (${{ matrix.engine }})
         run: |
           set -o pipefail
-          scripts/ci-engine.sh ${{ matrix.engine }} 2>&1 | tee engine-${{ matrix.name }}.log
+          scripts/ci-engine.sh ${{ matrix.engine }} 2>&1 | tee engine-${{ matrix.id }}.log
+      # Only the image groups this shard's specs use (specs/shards.py): the project and rest shards never download the 1.8 GB
+      # harness archive.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(matrix.groups, 'egzo')
         with:
           name: images-${{ matrix.arch }}-egzo
           path: images
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(matrix.groups, 'harness')
         with:
           name: images-${{ matrix.arch }}-harness
+          path: images
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: contains(matrix.groups, 'hub')
+        with:
+          name: images-${{ matrix.arch }}-hub
           path: images
       # The CLI under test is the binary of the egzo image, so the CLI and the images are one build.
       - name: Load the images into ${{ matrix.engine }}
@@ -237,9 +266,9 @@ jobs:
       # Docker, which every runner has, for the Podman platforms too.
       - name: Test registry
         run: |
-          docker run -d --name spec-registry -p 5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 2>registry-${{ matrix.name }}.log || {
-            docker logs spec-registry >>registry-${{ matrix.name }}.log 2>&1
-            scripts/ci-annotate.sh "${{ matrix.name }} registry" registry-${{ matrix.name }}.log tail
+          docker run -d --name spec-registry -p 5000:5000 registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373 2>registry-${{ matrix.id }}.log || {
+            docker logs spec-registry >>registry-${{ matrix.id }}.log 2>&1
+            scripts/ci-annotate.sh "${{ matrix.name }} registry" registry-${{ matrix.id }}.log tail
             exit 1
           }
       - name: Specs on ${{ matrix.engine }}
@@ -250,7 +279,9 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log
+          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.files }} \
+            --junitxml=../specs-${{ matrix.id }}.xml --spec-json=../specs-${{ matrix.id }}.json \
+            2>&1 | tee ../specs-${{ matrix.id }}.log
       # What docs/podman.md says confirms its netavark bug: the stale sysctl files and the
       # bridges that have forwarding off. It is what is left at the end of the run, so it is a hint, not a proof.
       - name: Network state of the Podman engine
@@ -263,25 +294,78 @@ jobs:
               echo "# forwarding of the rootless bridges"
               podman unshare --rootless-netns sh -c 'grep -H . /proc/sys/net/ipv4/conf/*/forwarding' 2>&1
             fi
-          } | tee netstate-${{ matrix.name }}.log
-          scripts/ci-annotate.sh "${{ matrix.name }} network state" netstate-${{ matrix.name }}.log tail
+          } | tee netstate-${{ matrix.id }}.log
+          scripts/ci-annotate.sh "${{ matrix.name }} network state" netstate-${{ matrix.id }}.log tail
       # The logs of a run need a login; annotations do not, so a failure is also written as annotations.
       - name: Annotate the failure
         if: failure()
         run: |
-          scripts/ci-annotate.sh "${{ matrix.name }} platform" engine-${{ matrix.name }}.log tail
-          scripts/ci-annotate.sh "${{ matrix.name }} specs" specs-${{ matrix.name }}.log specs
+          scripts/ci-annotate.sh "${{ matrix.name }} platform" engine-${{ matrix.id }}.log tail
+          scripts/ci-annotate.sh "${{ matrix.name }} specs" specs-${{ matrix.id }}.log specs
       # The summary per area is at the end of the log: it is what shows a regression on one platform as a change of a column.
+      # The spec JSON is what the aggregate job below merges into the table of the whole docker cell.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: specs-${{ matrix.name }}
+          name: specs-${{ matrix.id }}
           path: |
-            specs-${{ matrix.name }}.log
-            specs-${{ matrix.name }}.xml
-            engine-${{ matrix.name }}.log
-            netstate-${{ matrix.name }}.log
+            specs-${{ matrix.id }}.log
+            specs-${{ matrix.id }}.xml
+            specs-${{ matrix.id }}.json
+            engine-${{ matrix.id }}.log
+            netstate-${{ matrix.id }}.log
           if-no-files-found: warn
+
+  # The required check of a pull request: the name `specs (docker)` holds for the whole docker cell, whichever shards ran, and
+  # fails when any of them did. The shards share the `specs` matrix with the experimental cells, so `needs.specs.result` cannot
+  # tell a shard from a cell that is allowed to fail (`continue-on-error`): the conclusions of the `docker specs (...)` jobs are
+  # read from the API. It then prints the per-area status table over the spec JSON of every shard (specs/spec_table.py).
+  aggregate:
+    needs: [plan, specs]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    name: specs (docker)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      JOBS: ${{ needs.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every shard of the docker cell passed
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | "\(.name)\t\(.conclusion // "")"')
+          failed=0
+          while IFS= read -r shard; do
+            [ -n "$shard" ] || continue
+            conclusion=$(awk -F '\t' -v name="$shard" '$1 == name { print $2 }' <<< "$jobs")
+            case "$conclusion" in
+              success) echo "$shard: success" ;;
+              *) echo "::error::$shard: ${conclusion:-not a job of this run}"; failed=1 ;;
+            esac
+          done <<< "$(jq -r '.[] | select(.cell == "docker") | .name' <<< "$JOBS")"
+          exit "$failed"
+      # A shard uploads its artifact even when it fails, so this is the whole cell's data either way: a red shard shows as
+      # broken rows here.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always()
+        with:
+          pattern: specs-shard-*
+          path: shards
+          merge-multiple: true
+      - name: The spec status of the whole docker cell
+        if: always()
+        run: |
+          files=(shards/*.json)
+          if [ -e "${files[0]}" ]; then
+            python3 specs/spec_table.py "${files[@]}"
+          else
+            echo "no shard wrote its spec JSON: nothing to summarize"
+          fi
 
   # The whole hub stack (hub/e2e/stack.sh): the hub image of this run with Dex as its single sign-on, and a project of the egzo CLI
   # of this run, on the egzo image of this run, that links itself to it. `make hub-stack` builds both images instead.
@@ -314,7 +398,7 @@ jobs:
   # The README's badges per platform (scripts/ci-badges.sh): GitHub's badge is per workflow, and an experimental cell that fails
   # does not fail the run. Written from main's runs only (push, nightly, dispatch on main), never from a pull request's.
   badges:
-    needs: specs
+    needs: [specs, aggregate]
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:

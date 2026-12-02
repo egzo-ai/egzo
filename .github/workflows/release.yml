@@ -46,7 +46,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
       # Cells that must have run and passed. The rule itself is the run's conclusion (see below); this list only makes sure a
-      # cell was not skipped, which does not fail a run.
+      # cell was not skipped, which does not fail a run. `specs (docker)` is the job that aggregates the four shards of the
+      # docker cell (#299), so it is the name to require.
       REQUIRED: specs (docker)
     steps:
       # The token of this job cannot see drafts, so this only finds a published release: a draft from an earlier attempt is

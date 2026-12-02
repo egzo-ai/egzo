@@ -117,6 +117,14 @@ def test_skipped_spec_is_not_counted_as_done(suite):
     result.stdout.fnmatch_lines(["area *0 *0 *0 *1"])
 
 
+def test_every_spec_file_is_in_exactly_one_shard_of_the_docker_cell():
+    """specs.yml runs the docker cell as four shards (specs/shards.py, #299). A spec file in no shard would not run on a pull
+    request, and one in two shards would run twice: both fail here, so a new file is never silently skipped."""
+    import shards
+
+    assert shards.problems() == []
+
+
 def command_lines_in_the_specs():
     """Every command line the specs write with `sh` or `ok`: (file, line, the words of the first argument, the flags among the other
     arguments). An f-string counts as one word where something is substituted; an argument that is not written out cannot be read."""
