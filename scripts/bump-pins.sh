@@ -1,27 +1,46 @@
 #!/usr/bin/env bash
-# The versions pinned in ARG lines of the Dockerfiles or NAME=version lines of the scripts (Dependabot cannot see them), and where
-# their releases come from. Without arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin
-# on a branch bump/<pin>, from origin/main. .github/workflows/bump.yml runs it weekly with --pr.
+# The versions pinned where Dependabot cannot see them (.github/dependabot.yml does the rest), and where their releases come from:
+# ARG lines of the Dockerfiles, NAME=version lines of the scripts and of hub/examples/caddy-github/.env.example (a trailing
+# comment stays), and image digests in the workflows' run: lines, found by the image reference wherever it is in the file.
+# Without arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin on a branch
+# bump/<pin>, from origin/main. .github/workflows/bump.yml runs it weekly with --pr.
 #
 # A release is only taken once it is COOLDOWN_DAYS old, so one that is pulled soon after it is published (a hijacked package) is
-# not proposed. A version that does not look like one (digits and dots) is never written into a file.
+# not proposed. A version that does not look like one (digits and dots, after a "v" the pin already has) or a digest that does
+# not look like one is never written into a file.
 #
 # Node is pinned with the hashes of its two builds (harness/base checks the download against them): a Node bump writes all three,
-# from SHASUMS256.txt once its signature checks against the Node release team's active keys (nodejs/release-keys).
+# from SHASUMS256.txt once its signature checks against the Node release team's active keys (nodejs/release-keys). sysbox is the
+# same, with the SHA-256 digests GitHub publishes for the release's two packages.
+#
+# Deliberately not monitored (each is a decision, or not a dependency of what ships):
+# - The images the specs build as fixtures (specs/**, docker.io/library/alpine:3 and the like, left on a moving tag so the specs
+#   test what users pull); specs/fixtures/sshd is in Dependabot's docker list, the rest are written inline in the specs.
+# - specs/requirements.txt: unpinned, so every CI run installs the newest release; there is nothing to bump.
+# - The node:22-alpine of the Makefile's hub-web fallback (only used on a machine without npm; the CI has npm).
+# - The runners' labels (ubuntu-26.04 and the like) and actions/setup-python's python-version: a move is a decision.
+# - The opencode-ahp fork commit OpenCode is built from: it moves with the fork's own work, by hand.
 set -euo pipefail
 
 COOLDOWN_DAYS=${COOLDOWN_DAYS:-3}
 cutoff=$(( $(date +%s) - COOLDOWN_DAYS * 86400 ))
 
-# ARG | files | source | what it is (for the commit and the pull request)
+# NAME | files | source | what it is (for the commit and the pull request). NAME is the ARG or variable, or for a digest: source, the
+# name of its branch. Edits apply to every file; the pinned value is read from the first.
 PINS='
 CLAUDE_CODE_VERSION|harness/claude-code/Dockerfile|npm:@anthropic-ai/claude-code|Claude Code
 OPENCODE_VERSION|harness/opencode/Dockerfile|npm:@opencode/cli|OpenCode
 CODEX_VERSION|harness/codex/Dockerfile|npm:@openai/codex|Codex
 PLAYWRIGHT_MCP_VERSION|harness/base/Dockerfile|npm:@playwright/mcp|Playwright MCP (and its Chromium)
 NODE_VERSION|harness/base/Dockerfile|node|Node
-GO_VERSION|Dockerfile hub/Dockerfile go.mod hub/go.mod|go|Go
+GO_VERSION|Dockerfile hub/Dockerfile go.mod hub/go.mod tools/go.mod|go|Go
 GVISOR_VERSION|scripts/ci-engine.sh|gvisor|gVisor (the docker-gvisor platform of the CI)
+SYSBOX_VERSION|scripts/ci-engine.sh|sysbox|sysbox (the docker-sysbox platform of the CI)
+SPEC_REGISTRY|.github/workflows/specs.yml|digest:registry:2|The test registry of the specs (registry:2)
+EGZO_HUB_VERSION|hub/examples/caddy-github/.env.example|github:egzo-ai/egzo|The hub example: egzo hub
+DEX_VERSION|hub/examples/caddy-github/.env.example|github:dexidp/dex|The hub example: Dex
+CADDY_VERSION|hub/examples/caddy-github/.env.example|github:caddyserver/caddy|The hub example: Caddy
+CADDY_CLOUDFLARE_VERSION|hub/examples/caddy-github/.env.example|github-tag:caddy-dns/cloudflare|The hub example: the Cloudflare DNS plugin of Caddy
 '
 
 # The newest stable version of an npm package published before the cutoff.
@@ -36,7 +55,7 @@ latest_npm() {
 # The newest LTS release of the Node major pinned in harness/base released before the cutoff: a new major is a decision, not a bump.
 latest_node() {
 	local major
-	major=$(current NODE_VERSION harness/base/Dockerfile | cut -d. -f1)
+	major=$(current NODE_VERSION node harness/base/Dockerfile | cut -d. -f1)
 	curl -fsSL https://nodejs.org/dist/index.json | jq -r --argjson cutoff "$cutoff" --arg major "v$major." '
 		.[] | select(.lts != false and (.version | startswith($major)))
 		| select(.date + "T00:00:00Z" | fromdateiso8601 <= $cutoff)
@@ -80,16 +99,68 @@ latest_gvisor() {
 	echo "$version"
 }
 
+# The newest stable release of a GitHub repository published before the cutoff, without a "v" prefix.
+latest_github() {
+	gh api "repos/$1/releases?per_page=30" | jq -r --argjson cutoff "$cutoff" '
+		.[] | select(.draft == false and .prerelease == false)
+		| select(.published_at | fromdateiso8601 <= $cutoff)
+		| .tag_name | ltrimstr("v") | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1
+}
+
+# The newest version tag of a GitHub repository that publishes no releases, whose commit is older than the cutoff.
+latest_github_tag() {
+	local tag date
+	for tag in $(gh api "repos/$1/tags?per_page=100" | jq -r '.[].name | select(test("^v?[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -rV); do
+		date=$(gh api "repos/$1/commits/$tag" -q .commit.committer.date)
+		if [ "$(jq -rn --arg d "$date" '$d | fromdateiso8601')" -le "$cutoff" ]; then
+			echo "${tag#v}"
+			return
+		fi
+	done
+}
+
+# The newest sysbox release published before the cutoff whose two packages have a digest on GitHub.
+latest_sysbox() {
+	local version
+	version=$(latest_github nestybox/sysbox)
+	[ -n "$(sysbox_sha256 "$version" amd64)" ] && [ -n "$(sysbox_sha256 "$version" arm64)" ] && echo "$version"
+}
+
+# The SHA-256 GitHub publishes for sysbox <version>'s package for <arch> (amd64, arm64).
+sysbox_sha256() {
+	gh api "repos/nestybox/sysbox/releases/tags/v$1" | jq -r --arg name "sysbox-ce_$1.linux_$2.deb" '
+		.assets[] | select(.name == $name) | .digest // "" | ltrimstr("sha256:") | select(test("^[0-9a-f]{64}$"))'
+}
+
+# The digest a Docker Hub image tag (registry:2, library images only) points to now. As for Go, the official images are rebuilt by
+# Docker's own infrastructure, so there is no cooldown here.
+latest_digest() {
+	curl -fsSL "https://hub.docker.com/v2/repositories/library/${1%%:*}/tags/${1#*:}" | jq -r .digest
+}
+
 latest() {
 	case "$1" in
 	npm:*) latest_npm "${1#npm:}" ;;
 	node) latest_node ;;
 	go) latest_go ;;
 	gvisor) latest_gvisor ;;
+	sysbox) latest_sysbox ;;
+	github:*) latest_github "${1#github:}" ;;
+	github-tag:*) latest_github_tag "${1#github-tag:}" ;;
+	digest:*) latest_digest "${1#digest:}" ;;
 	esac
 }
 
-current() { sed -nE "s/^(ARG )?$1=//p" "$2" | head -1; }
+# What <file> pins now for a row (<name> <source>): the value of NAME= (up to a space or a comment), or for a digest the digest
+# after the image reference, wherever that is in the file.
+current() {
+	case "$2" in
+	digest:*) grep -oE "$(regex "${2#digest:}")@sha256:[0-9a-f]{64}" "$3" | head -1 | sed 's/.*@//' ;;
+	*) sed -nE "s/^(ARG )?$1=([^[:space:]#]*).*/\\2/p" "$3" | head -1 ;;
+	esac
+}
+
+regex() { printf '%s' "$1" | sed 's/[.[\*^$/]/\\&/g'; }
 
 pr=false
 [ "${1:-}" = --pr ] && pr=true
@@ -101,27 +172,47 @@ status=0
 while IFS='|' read -r arg files source label; do
 	[ -n "$arg" ] || continue
 	read -r -a paths <<<"$files"
-	have=$(current "$arg" "${paths[0]}")
+	have=$(current "$arg" "$source" "${paths[0]}")
 	want=$(latest "$source" || true)
-	if ! [[ "$want" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
-		echo "$arg: no usable version from $source (got '$want')" >&2
-		status=1
-		continue
-	fi
-	if [ "$have" = "$want" ] || [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -1)" = "$have" ]; then
-		echo "$arg $have: current"
-		continue
+	if [[ "$source" = digest:* ]]; then
+		image=${source#digest:}
+		if ! [[ "$have" =~ ^sha256:[0-9a-f]{64}$ && "$want" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+			echo "$arg: no usable digest of $image in ${paths[0]} or from Docker Hub (have '$have', got '$want')" >&2
+			status=1
+			continue
+		fi
+		if [ "$have" = "$want" ]; then
+			echo "$arg $image@$have: current"
+			continue
+		fi
+		edits=("s|$(regex "$image")@sha256:[0-9a-f]{64}|$image@$want|g")
+	else
+		# A pin written with a "v" (DEX_VERSION=v2.46.1) keeps it; the versions compare without it.
+		prefix=
+		[[ "$have" = v* ]] && prefix=v
+		have=${have#v}
+		if ! [[ "$want" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+			echo "$arg: no usable version from $source (got '$want')" >&2
+			status=1
+			continue
+		fi
+		if [ "$have" = "$want" ] || [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | tail -1)" = "$have" ]; then
+			echo "$arg $have: current"
+			continue
+		fi
+		edits=("s/^(ARG )?$arg=[^[:space:]#]*/\\1$arg=$prefix$want/")
+		want=$prefix$want
+		have=$prefix$have
 	fi
 	echo "$arg $have -> $want"
 	$pr || continue
 
 	branch=bump/$(echo "$arg" | tr 'A-Z_' 'a-z-')
 	if git rev-parse -q --verify "origin/$branch" >/dev/null &&
-		[ "$(current "$arg" <(git show "origin/$branch:${paths[0]}"))" = "$want" ]; then
+		[ "$(current "$arg" "$source" <(git show "origin/$branch:${paths[0]}"))" = "$want" ]; then
 		echo "  $branch already proposes $want"
 		continue
 	fi
-	edits=("s/^(ARG )?$arg=.*/\\1$arg=$want/")
 	if [ "$source" = node ]; then
 		amd64=$(node_sha256 "$want" x64) && arm64=$(node_sha256 "$want" arm64) && [ -n "$amd64" ] && [ -n "$arm64" ] || {
 			echo "  Node $want: no verified hashes, not proposed" >&2
@@ -130,12 +221,21 @@ while IFS='|' read -r arg files source label; do
 		}
 		edits+=("s/^ARG NODE_SHA256_AMD64=.*/ARG NODE_SHA256_AMD64=$amd64/" "s/^ARG NODE_SHA256_ARM64=.*/ARG NODE_SHA256_ARM64=$arm64/")
 	fi
+	if [ "$source" = sysbox ]; then
+		amd64=$(sysbox_sha256 "$want" amd64) && arm64=$(sysbox_sha256 "$want" arm64) && [ -n "$amd64" ] && [ -n "$arm64" ] || {
+			echo "  sysbox $want: no published digests, not proposed" >&2
+			status=1
+			continue
+		}
+		edits+=("s/^SYSBOX_SHA256_AMD64=.*/SYSBOX_SHA256_AMD64=$amd64/" "s/^SYSBOX_SHA256_ARM64=.*/SYSBOX_SHA256_ARM64=$arm64/")
+	fi
 	# The CI's setup-go takes its Go from the go directive of go.mod, so the modules move with the images: a Go security release
 	# would otherwise still fail govulncheck in the CI after the images took it.
 	[ "$source" = go ] && edits+=("s/^go [0-9.]*$/go $want/")
 	git switch -q -C "$branch" origin/main
 	for edit in "${edits[@]}"; do sed -i -E "$edit" "${paths[@]}"; done
-	title="$label $want"
+	title="$label ${want#sha256:}"
+	[[ "$source" = digest:* ]] && title="$label: digest ${want:7:12}"
 	git commit -q -m "$title" -m "Bumped by scripts/bump-pins.sh: $arg from $have to $want." -- "${paths[@]}"
 	git push -q -f origin "$branch"
 	body="\`$arg\` from $have to $want (\`${files}\`), at least $COOLDOWN_DAYS days after its release.
