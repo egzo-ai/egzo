@@ -297,8 +297,27 @@ class Engine:
                 return False, f"the engine at {self.host} has {found!r} as its default runtime: it is a Docker host with {SANDBOXED_RUNTIMES[found]}"
         return True, ""
 
+    def released_image(self, name):
+        """The image `name` (egzo, egzo-harness-<harness>, egzo-harness-<harness>-docker) as EGZO_SPEC_IMAGES names it, or None
+        when it is not set. CI builds the real images once per architecture (docker-bake.hcl), loads them into the engine and sets
+        EGZO_SPEC_IMAGES to their names with `{}` in place of the image's own, for example `ghcr.io/egzo-ai/{}:<commit>`: the specs
+        then run on the images that are released instead of building their own."""
+        template = os.environ.get("EGZO_SPEC_IMAGES")
+        if not template:
+            return None
+        assert "{}" in template, f"EGZO_SPEC_IMAGES must hold {{}} where the image's name goes, as in ghcr.io/egzo-ai/{{}}:dev: {template!r}"
+        tag = template.replace("{}", name)
+        assert self.run("image", "inspect", tag).returncode == 0, (
+            f"EGZO_SPEC_IMAGES names {tag}, which {self.name} does not have: load the images into it first, or unset EGZO_SPEC_IMAGES"
+        )
+        return tag
+
     def image_for(self, binary):
-        """A local image holding the egzo binary and git, which stands in for the published sidecar image."""
+        """A local image holding the egzo binary and git, which stands in for the published sidecar image (or the real one, with
+        EGZO_SPEC_IMAGES)."""
+        released = self.released_image("egzo")
+        if released:
+            return released
         digest = hashlib.sha256(b"alpine-git:" + Path(binary).read_bytes()).hexdigest()[:12]
         tag = f"egzo-spec:{digest}"
         if self.run("image", "inspect", tag).returncode == 0:
@@ -410,12 +429,19 @@ class Engine:
 
     def harness_image(self, name, binary):
         """The real harness image of the repository (harness/<name>), on the real base image (harness/base), with the egzo
-        binary of this run in it."""
+        binary of this run in it. With EGZO_SPEC_IMAGES, the released image itself."""
+        if os.environ.get("EGZO_SPEC_IMAGES"):
+            assert not (name == "claude-code" and os.environ.get("EGZO_SPEC_CLAUDE_CODE_VERSION")), (
+                "EGZO_SPEC_CLAUDE_CODE_VERSION builds the Claude Code image, EGZO_SPEC_IMAGES takes it as it is: set one of them"
+            )
+            return self.released_image(f"egzo-harness-{name}")
         base = self._build_harness_dir("base", "EGZO_IMAGE", self.image_for(binary), binary)
         return self._build_harness_dir(name, "BASE_IMAGE", base, binary)
 
     def docker_harness_image(self, name, binary):
         """The real harness image with Docker inside (harness/docker), on the real harness image `name`."""
+        if os.environ.get("EGZO_SPEC_IMAGES"):
+            return self.released_image(f"egzo-harness-{name}-docker")
         return self._build_harness_dir("docker", "BASE_IMAGE", self.harness_image(name, binary), binary)
 
     def _build_harness_dir(self, name, argument, image, binary):
