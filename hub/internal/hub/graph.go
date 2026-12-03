@@ -29,7 +29,7 @@ type Graph struct {
 	Hosts    []GraphHost     `json:"hosts"`
 }
 
-// GraphPerson is a person or a sender who is not an agent: user:<id>, operator or egzo. Role is said only to who may see the members.
+// GraphPerson is a person or a sender who is not an agent: user:<id> or operator. Role is said only to who may see the members.
 type GraphPerson struct {
 	ID   string    `json:"id"`
 	Name string    `json:"name"`

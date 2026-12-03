@@ -53,7 +53,7 @@
   type Card = { id: string; label: string; sub: string; person: boolean; kind: string; chips: Graph["hosts"] };
   const cards = $derived.by((): Card[] => {
     if (!graph) return [];
-    const people = graph.people.map((p) => ({ id: p.id, label: p.name, sub: p.role || (p.id === "operator" ? "the CLI" : p.id === "egzo" ? "notices" : "person"), person: true, kind: "", chips: [] }));
+    const people = graph.people.map((p) => ({ id: p.id, label: p.name, sub: p.role || (p.id === "operator" ? "the CLI" : "person"), person: true, kind: "", chips: [] }));
     const agents = graph.agents.map((a) => ({ id: "agent:" + a.name, label: a.name, sub: [a.template, harness(a.template)].filter(Boolean).join(" · "), person: false,
       kind: activityKind(a.activity, !!a.waiting), chips: showNet ? hostsOf(a.name) : [] }));
     return [...people, ...agents];

@@ -29,6 +29,7 @@ func TestTheGraphCountsMessagesByPairAndKindAndWeighsTheRecentMore(t *testing.T)
 		{ID: "m2", Agent: "po-1", Actor: rbac.Actor(alice.ID), To: "agent:po-1", Kind: "request", Text: "more", Time: now},
 		{ID: "m3", Agent: "coder-1", Actor: "agent:po-1", To: "agent:coder-1", Kind: "request", Text: "code it", Time: now},
 		{ID: "m4", Agent: "po-1", Actor: "agent:coder-1", To: "agent:po-1", Kind: "resolution", Text: "done", Time: now},
+		{ID: "m5", Agent: "po-1", Actor: "egzo", To: "agent:po-1", Kind: "update", Text: "a notice", Time: now},
 	} {
 		e.Type, e.Seq = "message", i+1
 		if err := r.hub.handleEvent(ctx, id, e); err != nil {
@@ -45,10 +46,10 @@ func TestTheGraphCountsMessagesByPairAndKindAndWeighsTheRecentMore(t *testing.T)
 		t.Errorf("agents: %+v", g.Agents)
 	}
 	if len(g.People) != 1 || g.People[0].ID != rbac.Actor(alice.ID) || g.People[0].Name != "alice" || g.People[0].Role != "" {
-		t.Errorf("people: %+v (a user is not told the roles)", g.People)
+		t.Errorf("people: %+v (a user is not told the roles, and egzo is nobody)", g.People)
 	}
 	if len(g.Messages) != 3 {
-		t.Fatalf("one aggregate per sender, recipient and kind: %+v", g.Messages)
+		t.Fatalf("one aggregate per sender, recipient and kind, and none of egzo's notices: %+v", g.Messages)
 	}
 	asks := g.Messages[2] // ordered by sender: user:… after agent:…
 	if asks.From != rbac.Actor(alice.ID) || asks.To != "agent:po-1" || asks.Kind != "request" || asks.Count != 2 || math.Abs(asks.Weight-1.5) > 0.01 ||
