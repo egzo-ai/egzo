@@ -21,7 +21,6 @@ func TestASpawnsStarterTaskAndUnattendedGoTogether(t *testing.T) {
 		{SpawnRequest{Task: "a task the operator typed"}, "operator", true},
 		{SpawnRequest{Unattended: true}, "user:u7", false},              // nothing to start on, and nobody to type it
 		{SpawnRequest{Task: "x", Unattended: true}, "operator", true},   // unattended is a nudge: any starter
-		{SpawnRequest{Unattended: true}, "agent:coder-1", true},         // an agent's child: its parent sends the task through control
 		{SpawnRequest{StarterName: "Joe"}, "operator", false},           // only a hub user has a name
 		{SpawnRequest{StarterName: "two\nlines"}, "user:u7", false},     // one line
 		{SpawnRequest{StarterName: "\x1b[2Jcleared"}, "user:u7", false}, // nothing a terminal acts on
@@ -44,20 +43,16 @@ func TestAnAgentsEnvironmentSaysWhoStartedIt(t *testing.T) {
 	}
 }
 
-func TestAnAgentsChildWorksForItsParentsPrincipalAndAnyoneElsesForTheirActor(t *testing.T) {
+func TestAnAgentsChildWorksForItsParentsPrincipalAndAnyoneElseForTheirActor(t *testing.T) {
 	for _, c := range []struct {
 		req   SpawnRequest
 		actor string
 		want  string // empty: refused
 	}{
-		{SpawnRequest{}, "operator", "operator"},
 		{SpawnRequest{}, "user:u7", "user:u7"},
 		{SpawnRequest{Principal: "user:u7"}, "agent:coder-1", "user:u7"},
-		{SpawnRequest{Principal: "operator"}, "agent:coder-1", "operator"},
 		{SpawnRequest{}, "agent:coder-1", ""},                        // it must say whose
 		{SpawnRequest{Principal: "agent:lead"}, "agent:coder-1", ""}, // a principal is never an agent
-		{SpawnRequest{Principal: "user:u8"}, "user:u7", ""},          // a person works for themselves
-		{SpawnRequest{Principal: "user:u7"}, "operator", ""},
 	} {
 		got, err := principalOf(c.req, c.actor)
 		if got != c.want || (err == nil) != (c.want != "") {

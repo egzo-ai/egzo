@@ -94,12 +94,13 @@ An agent whose template has [`spawns:`](project-file.md#spawns) gets five more t
 spawned, and no other. A harness without MCP spawns with `POST /v1/agents`. The new agent's `actor` is `agent:<parent>` (`egzo ps`,
 `ACTOR`), its `ai.egzo.principal` its parent's (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the
 first agent owns the whole tree), it has its own template's access, it gets the task as a request from its parent, unattended, and it
-stays when its parent is removed.
+stays when its parent is removed. Ownership goes by name and principal: a later agent of the parent's name with the same principal (in a
+project run from the CLI, every agent's is `operator`) owns the children the earlier one left.
 
 The control sidecar checks the policy and ownership and hands the request to the project's link, which does it and tells the hub through
 the events feed (`agent.spawn`, `agent.start`, `agent.stop`, `agent.rm`), for its audit log: it works only in a project linked to a hub.
 The tools check the policy and ownership at once, and a refusal is an error; otherwise they answer `accepted` and a request from `egzo`
-says how it ended.
+says how it ended, or that the link did not say within 10 minutes.
 
 ## Ports an agent opens
 

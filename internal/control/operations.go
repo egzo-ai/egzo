@@ -4,6 +4,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,7 +14,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -24,20 +27,15 @@ import (
 const (
 	verbSpawn       = "spawn"
 	spawnSelf       = "self"      // in spawns:, another instance of the template itself
-	noticeOperation = "operation" // egzo telling an agent how an operation ended after its call returned
+	noticeOperation = "operation" // egzo telling an agent how an operation ended
 	maxOperations   = 64
 )
 
-var errNoLink = &apiError{http.StatusServiceUnavailable, "no link is running in this project: agents spawn agents only in a project linked to a hub"}
+// operationDeadline is how long the link has to say how an operation ended: longer than a slow spawn (a clone, an image to pull), and
+// what ends one a link took and never finished.
+var operationDeadline = 10 * time.Minute
 
-// Operation is what the link is handed. For a spawn, Agent is the name asked for, empty for the template's next.
-type Operation struct {
-	ID       string `json:"id"`
-	Verb     string `json:"verb"`
-	Parent   string `json:"parent"`
-	Agent    string `json:"agent,omitempty"`
-	Template string `json:"template,omitempty"`
-}
+var errNoLink = &apiError{http.StatusServiceUnavailable, "no link is running in this project: agents spawn agents only in a project linked to a hub"}
 
 // operationResult is what the agent is told at once: the operation is accepted, and egzo tells how it ended in a message.
 type operationResult struct {
@@ -46,89 +44,96 @@ type operationResult struct {
 	Note  string `json:"note"`
 }
 
-type operation struct {
-	Operation
-	subject, task string // the task, which control sends from the parent once the agent exists
+// openOperation is an operation until it ends, or its deadline.
+type openOperation struct {
+	hublink.Operation
+	timer *time.Timer
 }
 
+// operations wait for the link. One follower is current: the newest, which ends the one before (an `engine exec` client that went
+// away can leave its request running in the sidecar).
 type operations struct {
-	mu        sync.Mutex
-	followers int
-	queue     chan *operation
-	open      map[string]*operation
+	mu       sync.Mutex
+	queue    chan hublink.Operation
+	open     map[string]*openOperation
+	follower int                // the current follower; 0: none
+	stop     context.CancelFunc // ends it
 }
 
-func (o *operations) init() {
-	if o.queue == nil {
-		o.queue, o.open = make(chan *operation, maxOperations), map[string]*operation{}
-	}
+func newOperations() operations {
+	return operations{queue: make(chan hublink.Operation, maxOperations), open: map[string]*openOperation{}}
 }
 
 // operate hands an operation to the link. Its end comes to the parent as a notice from egzo.
-func (s *server) operate(op *operation) (operationResult, error) {
+func (s *server) operate(op hublink.Operation) (operationResult, error) {
 	op.ID = "o" + newMessageID()[1:]
 	s.ops.mu.Lock()
 	defer s.ops.mu.Unlock()
-	s.ops.init()
-	if s.ops.followers == 0 {
+	if s.ops.follower == 0 {
 		return operationResult{}, errNoLink
 	}
 	select {
 	case s.ops.queue <- op:
-		s.ops.open[op.ID] = op
 	default:
 		return operationResult{}, tooMany("operations")
 	}
+	s.ops.open[op.ID] = &openOperation{Operation: op, timer: time.AfterFunc(operationDeadline, func() {
+		s.endOperation(op.ID, "", fmt.Sprintf("the project's link did not say how it ended within %s", operationDeadline))
+	})}
 	return operationResult{ID: op.ID, Agent: op.Agent, Note: "accepted: egzo sends you a message when it has ended. To wait for it, end your turn."}, nil
 }
 
 // endOperation is how an operation ended, which egzo tells the parent. It reports false for one that is not open.
 func (s *server) endOperation(id, agent, failure string) bool {
 	s.ops.mu.Lock()
-	s.ops.init()
 	op, ok := s.ops.open[id]
 	delete(s.ops.open, id)
 	s.ops.mu.Unlock()
 	if !ok {
 		return false
 	}
+	op.timer.Stop()
 	if agent == "" {
 		agent = op.Agent
 	}
-	text := fmt.Sprintf("egzo did %s %s, as you asked.", op.Verb, agent)
+	what := agent
+	if op.Template != "" {
+		what = strings.TrimSpace(agent + " (" + op.Template + ")")
+	}
+	text := fmt.Sprintf("egzo did %s %s, as you asked.", op.Verb, what)
+	switch {
+	case failure != "":
+		text = fmt.Sprintf("egzo could not %s %s: %s.", op.Verb, what, failure)
+	case op.Verb == verbSpawn:
+		text = fmt.Sprintf("egzo spawned %s, as you asked: it has your task as a request from you.", what)
+	}
 	if failure == "" {
 		_, _ = s.events.append(Event{Type: "agent." + op.Verb, Agent: agent, Actor: "agent:" + op.Parent, Text: op.Template}) // for the hub's audit log
-		if op.Verb == verbSpawn {
-			task, err := s.sendFromAgent(op.Parent, "agent:"+agent, op.subject, op.task, "")
-			text = fmt.Sprintf("egzo spawned %s, as you asked: it has your task as request %s.", agent, task)
-			if err != nil {
-				failure = fmt.Sprintf("%s was spawned, but its task was not sent: %v", agent, err)
-			}
-		}
-	}
-	if failure != "" {
-		text = fmt.Sprintf("egzo could not %s %s: %s.", op.Verb, strings.TrimSpace(agent+" "+op.Template), failure)
 	}
 	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + op.Parent, Subject: "How your " + op.Verb + " ended", Text: text + " Resolve this once read.",
 		Key: "operation:" + op.ID, Notice: noticeOperation})
 	return true
 }
 
-// streamOperations is the link following the operations, a JSON line each. What it took and did not end when it goes away failed.
+// streamOperations is the link following the operations, a JSON line each. It replaces the follower before it. What a follower took
+// stays open when it goes away: the link that took it may still say how it ended (a stream that broke), else its deadline ends it.
 func (s *server) streamOperations(w http.ResponseWriter, r *http.Request) {
+	ctx, stop := context.WithCancel(r.Context())
+	defer stop()
 	s.ops.mu.Lock()
-	s.ops.init()
-	s.ops.followers++
-	queue := s.ops.queue
+	if s.ops.stop != nil {
+		s.ops.stop()
+	}
+	s.ops.follower++
+	me := s.ops.follower
+	s.ops.stop = stop
 	s.ops.mu.Unlock()
-	var taken []string
 	defer func() {
 		s.ops.mu.Lock()
-		s.ops.followers--
-		s.ops.mu.Unlock()
-		for _, id := range taken {
-			s.endOperation(id, "", "the project's link went away before it said how it ended")
+		if s.ops.follower == me {
+			s.ops.follower, s.ops.stop = 0, nil
 		}
+		s.ops.mu.Unlock()
 	}()
 	flusher, _ := w.(http.Flusher)
 	w.WriteHeader(http.StatusOK)
@@ -137,11 +142,22 @@ func (s *server) streamOperations(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
-		case op := <-queue:
-			taken = append(taken, op.ID)
-			if json.NewEncoder(w).Encode(op.Operation) != nil {
+		case op := <-s.ops.queue:
+			s.ops.mu.Lock()
+			_, ok := s.ops.open[op.ID]
+			current := s.ops.follower == me
+			s.ops.mu.Unlock()
+			if !current { // replaced as it took it: the current follower gets it
+				select {
+				case s.ops.queue <- op:
+				default:
+					s.endOperation(op.ID, "", "too many operations at once")
+				}
+				return
+			}
+			if ok && json.NewEncoder(w).Encode(op) != nil {
 				return
 			}
 		}
@@ -194,7 +210,7 @@ func (s *server) spawnAgent(parent, template, name, subject, task string) (opera
 	if !validSubject(subject) || !validText(task) {
 		return operationResult{}, badRequest("%s; the task: %s", badSubject, textTooLong)
 	}
-	return s.operate(&operation{Operation: Operation{Verb: verbSpawn, Parent: parent, Agent: name, Template: template}, subject: subject, task: task})
+	return s.operate(hublink.Operation{Verb: verbSpawn, Parent: parent, Agent: name, Template: template, Subject: subject, Task: task})
 }
 
 // operateAgent is an agent starting, stopping or removing an agent it spawned.
@@ -202,7 +218,7 @@ func (s *server) operateAgent(parent, verb, agent string) (operationResult, erro
 	if !s.spawnedBy(parent, agent) {
 		return operationResult{}, &apiError{http.StatusNotFound, fmt.Sprintf("no agent %q that you spawned", agent)}
 	}
-	return s.operate(&operation{Operation: Operation{Verb: verb, Parent: parent, Agent: agent}})
+	return s.operate(hublink.Operation{Verb: verb, Parent: parent, Agent: agent})
 }
 
 func (s *server) spawnedBy(parent, agent string) bool {
