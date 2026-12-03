@@ -528,3 +528,10 @@ func TestAnAgentIsToldWhoStartedItAndHowToFlagThatItIsStuck(t *testing.T) {
 		t.Error("an agent nobody said who started is told someone did")
 	}
 }
+
+func TestAnAgentAnAgentStartedIsToldWhichAndThatItIsNoPerson(t *testing.T) {
+	told := string(InstructionsFor(Options{Starter: "agent:lead-1", Unattended: true}))
+	if !strings.Contains(told, `started by agent:lead-1, another agent of this project: message "agent:lead-1"`) || strings.Contains(told, "a person") {
+		t.Errorf("an agent's child is told %q", told)
+	}
+}

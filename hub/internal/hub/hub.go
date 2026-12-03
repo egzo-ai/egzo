@@ -293,7 +293,7 @@ func (h *Hub) Project(ctx context.Context, user store.User, id string) (ProjectV
 	}
 	denied := h.deniedCounts(id)
 	for _, a := range project.Agents {
-		av := AgentView{Agent: a, CanOperate: rbac.Can(user.Subject(), role, rbac.Operate, a.Actor)}
+		av := AgentView{Agent: a, CanOperate: rbac.Can(user.Subject(), role, rbac.Operate, a.Owner())}
 		av.Holder = h.holder(id, a.Name)
 		if seesNetworkOf(user, role, a) {
 			av.Denied = denied[a.ID]
@@ -309,7 +309,7 @@ func (h *Hub) Project(ctx context.Context, user store.User, id string) (ProjectV
 // seesNetworkOf says whether the user sees what the proxy did for an agent: an administrator of the project every agent's, anybody else the
 // agents they may operate.
 func seesNetworkOf(user store.User, role rbac.Role, a links.Agent) bool {
-	return a.ID != "" && (role.AtLeast(rbac.Admin) || rbac.Can(user.Subject(), role, rbac.Operate, a.Actor))
+	return a.ID != "" && (role.AtLeast(rbac.Admin) || rbac.Can(user.Subject(), role, rbac.Operate, a.Owner()))
 }
 
 // projectDenied is how many hosts the agents of a project the user sees the network of were refused in the last hour, not reached since.
@@ -400,7 +400,7 @@ func (h *Hub) creatorOf(ctx context.Context, id, agent string) (string, error) {
 		}
 		for _, a := range p.Agents {
 			if a.Name == agent {
-				found = a.Actor
+				found = a.Owner()
 				return nil
 			}
 		}

@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/volume"
 
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // Resource is one existing engine resource that belongs to a project.
@@ -45,6 +46,8 @@ type Resource struct {
 	Created      time.Time // containers only
 	// AHP says an instance's container was spawned in AHP mode.
 	AHP bool
+	// Principal is who an instance's container works for in the end (engine.LabelPrincipal), when it says so in a form egzo writes.
+	Principal string
 	// Image is what the container was made from, as it was named, and ImageID the image itself: a tag can name another image since.
 	Image, ImageID string
 }
@@ -91,7 +94,16 @@ func resourceFrom(kind, id, name string, labels map[string]string) (Resource, er
 		TemplateHash: identity.TemplateHash,
 		InstanceID:   identity.InstanceID,
 		AHP:          labels[engine.LabelAgentAHP] == "1",
+		Principal:    principalLabel(labels),
 	}, nil
+}
+
+// principalLabel is the principal label, empty when it is not operator or user:<id>.
+func principalLabel(labels map[string]string) string {
+	if p := labels[engine.LabelPrincipal]; names.Actor(p, "user") {
+		return p
+	}
+	return ""
 }
 
 // take adds a resource read from its labels, or what is wrong with them to Ignored.

@@ -307,6 +307,11 @@ func (l *Link) Run(ctx context.Context) error {
 	case <-ctx.Done():
 		return nil
 	}
+	if l.options.Engine != nil {
+		operating, stop := context.WithCancel(ctx)
+		defer stop()
+		go l.followOperations(operating)
+	}
 	delay := firstDelay
 	for {
 		began := time.Now()

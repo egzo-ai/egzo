@@ -305,7 +305,7 @@ func (m *feedManager) flushAudit(ctx context.Context, key string, f *auditFollow
 	}
 }
 
-// actorOf finds who spawned an instance, by its id, in what the link last pushed.
+// actorOf finds who an instance belongs to (its principal, or who spawned it), by its id, in what the link last pushed.
 func (h *Hub) actorOf(project, instance string) string {
 	p, ok := h.knownProject(project)
 	if !ok {
@@ -313,7 +313,7 @@ func (h *Hub) actorOf(project, instance string) string {
 	}
 	for _, a := range p.Agents {
 		if a.ID == instance {
-			return a.Actor
+			return a.Owner()
 		}
 	}
 	return ""
@@ -386,7 +386,7 @@ func (h *Hub) Network(ctx context.Context, user store.User, project, agent strin
 	}
 	for _, a := range known.Agents {
 		if a.ID != "" {
-			actors[a.ID] = a.Actor
+			actors[a.ID] = a.Owner()
 		}
 		if a.Name == agent {
 			only = a.ID

@@ -702,3 +702,15 @@ func TestTheSessionSaysTheHubVersion(t *testing.T) {
 		t.Errorf("session = %d %v, want version %q", status, session, version.Version)
 	}
 }
+
+func TestAnAgentSpawnedByAnAgentSaysWhichOne(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	r.fakes["web"].SetAgent(agent("coder-2", "agent:coder-1"))
+	root := r.browser()
+	root.signIn("admin")
+	_, owner := root.get("/p/" + r.id("web"))
+	if a := list(owner, "agents")[0]; a["creator"] != "coder-1" {
+		t.Errorf("creator = %v, want the parent", a["creator"])
+	}
+}

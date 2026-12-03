@@ -251,3 +251,12 @@ func TestCapabilitiesAreDroppedUnlessTheFileSaysNot(t *testing.T) {
 		}
 	}
 }
+
+func TestATemplateSpawnsOnlyTemplatesOfTheProjectOrItself(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  lead: { harness: custom, image: x, spawns: [self, coder] }\n  coder: { harness: custom, image: x }\n")
+	if got := resolved.Agents["lead"].Spawns; strings.Join(got, ",") != "self,coder" || resolved.Agents["coder"].Spawns != nil {
+		t.Errorf("spawns = %v, %v", got, resolved.Agents["coder"].Spawns)
+	}
+	wantProblems(t, t.TempDir(), "agents:\n  lead: { harness: custom, image: x, spawns: [ghost, self, self] }\n",
+		`agent "lead": spawns "ghost", which is not a template of this project`, `agent "lead": spawns "self" twice`)
+}

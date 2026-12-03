@@ -130,7 +130,7 @@ func (h *Hub) ChatAgents(ctx context.Context, bridge, account string) ([]ChatAge
 	out := []ChatAgent{}
 	for _, ref := range refs {
 		for _, a := range ref.Project.Agents {
-			if rbac.Can(user.Subject(), ref.Role, rbac.Chat, a.Actor) {
+			if rbac.Can(user.Subject(), ref.Role, rbac.Chat, a.Owner()) {
 				out = append(out, ChatAgent{Project: ref.ID, ProjectName: ref.Project.Name, Agent: a.Name, Template: a.Template, State: a.State,
 					Admin: ref.Role.AtLeast(rbac.Admin)})
 			}

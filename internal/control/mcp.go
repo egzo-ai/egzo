@@ -90,6 +90,21 @@ func unexposed() unexposeResult { return unexposeResult{OK: true, Note: Unexpose
 
 type noArgs struct{}
 
+type spawnArgs struct {
+	Template string `json:"template" jsonschema:"a template your own template's spawns: lists, or self for another instance of your own template"`
+	Name     string `json:"name,omitempty" jsonschema:"optional: the new agent's name; left out, it is the template's next free <template>-<n>"`
+	Subject  string `json:"subject" jsonschema:"what the task is about, in a few words on one line (at most 120 characters)"`
+	Task     string `json:"task" jsonschema:"the task: it reaches the new agent as a request from you, and its result comes back to you"`
+}
+
+type agentArgs struct {
+	Agent string `json:"agent" jsonschema:"the name of an agent you spawned"`
+}
+
+type childrenResult struct {
+	Agents []AgentStatus `json:"agents"`
+}
+
 type okResult struct {
 	OK bool `json:"ok"`
 }
@@ -240,6 +255,48 @@ func (a *agentAPI) mcpServer() *mcp.Server {
 		}
 		return nil, agentsResult{Agents: a.server.othersOf(agent), You: self}, nil
 	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "spawn_agent",
+		Description: "Start a new agent of this project and give it a task. Your template says which templates you may spawn (spawns: in " +
+			"the project file); self is another instance of your own. The new agent is yours: it gets the task as a request from you, " +
+			"answers you with resolve, and you can stop, start and remove it. It has its own template's access, not yours." + textLimit,
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in spawnArgs) (*mcp.CallToolResult, operationResult, error) {
+		agent, err := callerOf(req)
+		if err != nil {
+			return nil, operationResult{}, err
+		}
+		result, err := a.server.spawnAgent(agent, in.Template, in.Name, in.Subject, in.Task)
+		return nil, result, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "list_agents",
+		Description: "List the agents you spawned, with what each is doing and how many requests it has open.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, childrenResult, error) {
+		agent, err := callerOf(req)
+		if err != nil {
+			return nil, childrenResult{}, err
+		}
+		return nil, childrenResult{Agents: a.server.childrenOf(agent)}, nil
+	})
+
+	for _, verb := range []struct{ name, op, description string }{
+		{"stop_agent", verbStop, "Stop an agent you spawned. Its work, its home and its messages stay: start_agent brings it back."},
+		{"start_agent", verbStart, "Start again an agent you spawned and stopped."},
+		{"remove_agent", verbRemove, "Remove an agent you spawned, running or not, once its work is done: its container and its home go, " +
+			"its worktrees and branches stay."},
+	} {
+		mcp.AddTool(server, &mcp.Tool{Name: verb.name, Description: verb.description},
+			func(ctx context.Context, req *mcp.CallToolRequest, in agentArgs) (*mcp.CallToolResult, operationResult, error) {
+				agent, err := callerOf(req)
+				if err != nil {
+					return nil, operationResult{}, err
+				}
+				result, err := a.server.operateAgent(agent, verb.op, in.Agent)
+				return nil, result, err
+			})
+	}
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "access",

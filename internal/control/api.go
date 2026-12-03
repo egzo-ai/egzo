@@ -50,6 +50,8 @@ type server struct {
 	exposureMu sync.Mutex
 	// localMax is how many ports may be open for the local machine at once in the project; zero means local ports are off.
 	localMax int
+	// ops are the operations agents asked for, waiting for the link (operations.go).
+	ops operations
 	// registry is signalled when an agent is registered or removed, so the status log writes the new list.
 	registry chan struct{}
 }
@@ -100,6 +102,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /identities", s.putIdentities)
 	mux.HandleFunc("PUT /people", s.putPeople)
 	mux.HandleFunc("PUT /agents/{name}/task", s.putTask)
+	mux.HandleFunc("GET /operations", s.streamOperations)
+	mux.HandleFunc("POST /operations/{id}/done", s.operationDone)
 	mux.HandleFunc("PUT /templates", s.putTemplates)
 	mux.HandleFunc("GET /templates", s.getTemplates)
 	mux.HandleFunc("PUT /preview-template", s.putPreviewTemplate)

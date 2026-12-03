@@ -242,6 +242,8 @@ type Agent struct {
 	// DropCapabilities: egzo drops every capability of the agent's container and sets no-new-privileges (the default, true).
 	// false starts it with neither, so a setuid program in its image (sudo) can make the agent root in its container.
 	DropCapabilities *bool `yaml:"drop_capabilities,omitempty"`
+	// Spawns are the templates the agent's instances may spawn: names of templates, or self for another instance of its own.
+	Spawns []string `yaml:"spawns,omitempty"`
 }
 
 // Build is an image `up` builds from a Dockerfile, in Compose's terms. The context is relative to the project

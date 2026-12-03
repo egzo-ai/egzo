@@ -42,6 +42,7 @@ func (a *agentAPI) handler() http.Handler {
 	mux.HandleFunc("POST /v1/messages/{id}/update", a.authenticated(a.update))
 	mux.HandleFunc("POST /v1/messages/{id}/ask", a.authenticated(a.ask))
 	mux.HandleFunc("GET /v1/agents", a.authenticated(a.agents))
+	mux.HandleFunc("POST /v1/agents", a.authenticated(a.spawn))
 	mux.HandleFunc("GET /v1/access", a.authenticated(a.access))
 	mux.HandleFunc("POST /v1/state", a.authenticatedLimit(maxStatePayload, a.state))
 	mux.HandleFunc("POST /v1/activity", a.authenticated(a.activity))
@@ -236,6 +237,24 @@ func (a *agentAPI) ask(w http.ResponseWriter, r *http.Request, agent string) {
 
 func (a *agentAPI) agents(w http.ResponseWriter, r *http.Request, agent string) {
 	reply(w, http.StatusOK, a.server.othersOf(agent))
+}
+
+// spawn is spawn_agent for a harness without MCP: {template, name?, subject, task}.
+func (a *agentAPI) spawn(w http.ResponseWriter, r *http.Request, agent string) {
+	var body spawnArgs
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	result, err := a.server.spawnAgent(agent, body.Template, body.Name, body.Subject, body.Task)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if result.Pending {
+		status = http.StatusAccepted
+	}
+	reply(w, status, result)
 }
 
 func (a *agentAPI) access(w http.ResponseWriter, r *http.Request, agent string) {

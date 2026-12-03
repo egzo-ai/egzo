@@ -794,6 +794,9 @@ func (n namer) actor(actor string) string {
 	case actor == "hub":
 		return "the hub"
 	}
+	if parent, ok := strings.CutPrefix(actor, "agent:"); ok {
+		return parent // another agent of the project: the one that spawned it
+	}
 	if id, ok := rbac.UserOf(actor); ok {
 		if name, ok := n[id]; ok {
 			return name

@@ -904,3 +904,29 @@ func TestARoleChangeSaysWhoAndFromWhat(t *testing.T) {
 		t.Errorf("role.set = %+v", got)
 	}
 }
+
+func TestAnAgentsChildBelongsToThePersonWhoStartedTheTreeAndToAdministrators(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	child := agent("coder-2", "agent:coder-1")
+	child.Principal = "user:" + alice.ID
+	r.fakes["web"].SetAgent(child) // its parent is gone: the principal still says whose it is
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	r.store.SetRole(ctx, id, carol.ID, rbac.Admin)
+	if err := r.hub.Operate(ctx, bob, "stop", id, "coder-2"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("another user stopping it: %v", err)
+	}
+	if err := r.hub.Operate(ctx, alice, "stop", id, "coder-2"); err != nil {
+		t.Errorf("the person who started the tree stopping it: %v", err)
+	}
+	if err := r.hub.Operate(ctx, carol, "start", id, "coder-2"); err != nil {
+		t.Errorf("an administrator starting it: %v", err)
+	}
+	view, _ := r.hub.Project(ctx, alice, id)
+	if !view.Agents[0].CanOperate || view.Agents[0].Actor != "agent:coder-1" {
+		t.Errorf("alice sees %+v", view.Agents[0])
+	}
+}

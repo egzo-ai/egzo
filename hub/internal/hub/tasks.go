@@ -437,7 +437,7 @@ func (h *Hub) withTasks(user store.User, role rbac.Role, project string, agents 
 			i = len(agents) - 1
 			index[t.Agent] = i
 		}
-		creator := agents[i].Actor
+		creator := agents[i].Owner()
 		agents[i].Task = &TaskView{Task: t, CanDismiss: t.Over() && rbac.Can(user.Subject(), role, rbac.Operate, creator)}
 	}
 	return agents
@@ -467,7 +467,7 @@ func (h *Hub) DismissTask(ctx context.Context, user store.User, project, id stri
 	if p, ok := h.knownProject(project); ok {
 		for _, a := range p.Agents {
 			if a.Name == t.Agent {
-				creator = a.Actor
+				creator = a.Owner()
 			}
 		}
 	}

@@ -141,7 +141,8 @@ func templateHash(template Template) string {
 	facing := agentFacingOf(template.Profile, template.Agent)
 	template.Hash = ""
 	template.Placeholders = nil
-	template.Profile = nil // the proxy's: only what the agent takes from it counts
+	template.Profile = nil      // the proxy's: only what the agent takes from it counts
+	template.Agent.Spawns = nil // the control sidecar's policy, read at each spawn: nothing of the container
 	return hash(struct {
 		Template Template
 		Egress   agentFacing
