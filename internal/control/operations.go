@@ -32,6 +32,12 @@ const (
 	maxOperations   = 64
 )
 
+// doneWords and verbWords are how a notice names an operation that was done, and one that could not be: words for people.
+var (
+	doneWords = map[string]string{verbSpawn: "Spawned", "start": "Started", "stop": "Stopped", "rm": "Removed"}
+	verbWords = map[string]string{verbSpawn: "spawn", "start": "start", "stop": "stop", "rm": "remove"}
+)
+
 // operationDeadline is how long the link has to say how an operation ended: longer than a slow spawn (a clone, an image to pull), and
 // what ends one a link took and never finished.
 var operationDeadline = 10 * time.Minute
@@ -98,20 +104,28 @@ func (s *server) endOperation(id, agent, failure string) bool {
 		agent = op.Agent
 	}
 	what := agent
-	if op.Template != "" {
-		what = strings.TrimSpace(agent + " (" + op.Template + ")")
-	}
-	text := fmt.Sprintf("egzo did %s %s, as you asked.", op.Verb, what)
 	switch {
-	case failure != "":
-		text = fmt.Sprintf("egzo could not %s %s: %s.", op.Verb, what, failure)
-	case op.Verb == verbSpawn:
-		text = fmt.Sprintf("egzo spawned %s, as you asked: it has your task as a request from you.", what)
+	case op.Template != "" && agent == "":
+		what = "a " + op.Template
+	case op.Template != "":
+		what = agent + " (" + op.Template + ")"
 	}
-	if failure == "" {
+	// The subject says the outcome in plain words: people read it in the hub's list of messages, not only the parent.
+	subject := doneWords[op.Verb] + " " + what
+	text := subject + "."
+	if failure != "" {
+		subject = "Could not " + verbWords[op.Verb] + " " + what + ": " + failure
+		text = subject + "."
+	} else {
+		if op.Verb == verbSpawn {
+			text += " It has your task as a request from you."
+		}
 		_, _ = s.events.append(Event{Type: "agent." + op.Verb, Agent: agent, Actor: "agent:" + op.Parent, Text: op.Template}) // for the hub's audit log
 	}
-	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + op.Parent, Subject: "How your " + op.Verb + " ended", Text: text + " Resolve this once read.",
+	if r := []rune(subject); len(r) > maxSubject {
+		subject = string(r[:maxSubject-1]) + "…"
+	}
+	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + op.Parent, Subject: subject, Text: text + " Resolve this once read.",
 		Key: "operation:" + op.ID, Notice: noticeOperation})
 	return true
 }

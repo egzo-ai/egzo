@@ -160,7 +160,7 @@ func TestWithNoLinkAnOperationIsRefusedAndTheNewestLinkReplacesTheOneBefore(t *t
 	op := <-current
 	body, _ := json.Marshal(map[string]string{"error": `instance "coder-1" already exists`})
 	r.asOperator("POST", "/v1/operations/"+op.ID+"/done", string(body)).Body.Close()
-	r.notice("coder", `egzo could not spawn (coder): instance "coder-1" already exists.`)
+	r.notice("coder", `Could not spawn a coder: instance "coder-1" already exists.`)
 	stop()
 	time.Sleep(50 * time.Millisecond)
 	if _, refused := r.spawn("coder", "self"); !strings.Contains(refused, "no link is running") {
@@ -178,5 +178,5 @@ func TestAnOperationTheLinkNeverEndsFailsAtItsDeadline(t *testing.T) {
 	if response.Body.Close(); response.StatusCode != http.StatusAccepted {
 		t.Errorf("POST /v1/agents = %d", response.StatusCode)
 	}
-	r.notice("coder", "egzo could not spawn r2 (reviewer): the project's link did not say how it ended")
+	r.notice("coder", "Could not spawn r2 (reviewer): the project's link did not say how it ended")
 }
