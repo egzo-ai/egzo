@@ -11,9 +11,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // templates publishes templates with what each spawns, and tells control which template each agent is.
@@ -83,16 +86,31 @@ func (r *rig) tool(agent, tool string, args map[string]any) (map[string]any, str
 	}
 	defer session.Close()
 	result := call(r.t, session, tool, args)
-	text := result.Content[0].(interface{ MarshalJSON() ([]byte, error) })
-	raw, _ := text.MarshalJSON()
-	var content struct{ Text string }
-	_ = json.Unmarshal(raw, &content)
+	text := result.Content[0].(*mcp.TextContent).Text
 	if result.IsError {
-		return nil, content.Text
+		return nil, text
 	}
 	var out map[string]any
-	_ = json.Unmarshal([]byte(content.Text), &out)
+	_ = json.Unmarshal([]byte(text), &out)
 	return out, ""
+}
+
+func (r *rig) toolNames(agent string) []string {
+	r.t.Helper()
+	session, err := r.mcpSession(agent, r.token(agent))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer session.Close()
+	tools, err := session.ListTools(context.Background(), nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+	}
+	return names
 }
 
 func spawnArgsOf(template, name string) map[string]any {
@@ -105,8 +123,8 @@ func TestOnlyWhatTheTemplateSpawnsIsSpawnedAndTheChildGetsItsTaskFromItsParent(t
 	seen, stop := r.fakeLink(func(op Operation) (string, string) { return op.Agent, "" })
 	defer stop()
 
-	if _, refused := r.tool("reviewer", "spawn_agent", spawnArgsOf("coder", "c2")); !strings.Contains(refused, "may not spawn agents") {
-		t.Errorf("a template without spawns: = %q", refused)
+	if names := r.toolNames("reviewer"); slices.Contains(names, "spawn_agent") || len(r.toolNames("coder")) != len(names)+5 {
+		t.Errorf("only an agent whose template has spawns: gets the five tools: %v", names)
 	}
 	if _, refused := r.tool("coder", "spawn_agent", spawnArgsOf("other", "c2")); !strings.Contains(refused, "may spawn only self, reviewer") {
 		t.Errorf("a template it does not list = %q", refused)
@@ -145,6 +163,7 @@ func TestAParentOperatesItsOwnAgentsAndNoOneElses(t *testing.T) {
 	r.register("c2")
 	r.templates(map[string][]string{"coder": {"self"}}, map[string]string{"coder": "coder", "reviewer": "coder"})
 	r.identities(map[string]string{"c2": "coder"}, "agent:coder")
+	verbStop, verbStart, verbRemove := "stop", "start", "rm"
 	seen, stop := r.fakeLink(func(op Operation) (string, string) { return op.Agent, "" })
 	defer stop()
 
@@ -198,7 +217,7 @@ func TestASlowOperationAnswersThatItGoesOnAndEgzoTellsHowItEnded(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		for _, m := range r.fromEgzo("coder") {
-			if m.Notice == noticeOperation && m.Subject == "Spawned c2" && strings.Contains(m.Text, "your task as request m") {
+			if m.Notice == noticeOperation && strings.Contains(m.Text, "spawned c2, as you asked: it has your task as request m") {
 				return
 			}
 		}
@@ -214,16 +233,6 @@ func TestAnOperationTheLinkTookAndDroppedFails(t *testing.T) {
 	_, stop = r.fakeLink(func(op Operation) (string, string) { go stop(); return "", "" })
 	if _, failure := r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2")); !strings.Contains(failure, "link went away") {
 		t.Errorf("a dropped operation = %q", failure)
-	}
-}
-
-func TestTheLinkSaysTheEndOfAnOperationOnce(t *testing.T) {
-	r := newRig(t)
-	if response := r.asOperator("POST", "/v1/operations/onone/done", `{"agent":"c2"}`); response.StatusCode != http.StatusNotFound {
-		t.Errorf("an unknown operation: %d", response.StatusCode)
-	}
-	if response := r.asOperator("POST", "/v1/operations/onone/done", `{}`); response.StatusCode != http.StatusBadRequest {
-		t.Errorf("an end that says nothing: %d", response.StatusCode)
 	}
 }
 

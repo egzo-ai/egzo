@@ -49,9 +49,6 @@ Agents get an `egzo` MCP server with these tools:
 | `access` | what it may reach: its egress profile, the hosts it allows, each service and how to use its credential, the ssh servers (`egzo agent access` says the same) |
 | `expose` | open one of its declared ports for the hub or for the local machine, and get the address |
 | `unexpose` | close it |
-| `spawn_agent` | start a new agent of a template its own template's `spawns:` lists (`self`: its own), with a task; see below |
-| `list_agents` | the agents it spawned |
-| `stop_agent`, `start_agent`, `remove_agent` | stop, start again or remove an agent it spawned, and only those |
 
 When `egzo project up` changes what a running agent may reach (a host allowed or taken away, a service, an ssh server), the
 agent gets a request from `egzo` that says what changed, and `access` answers the new state at once. An agent whose access did
@@ -92,24 +89,16 @@ reach service X, ask agent Y") belongs in its prompt.
 
 ## Agents that spawn agents
 
-An agent whose template lists templates under [`spawns:`](project-file.md#spawns) starts agents of those templates itself:
-`spawn_agent(template, name, subject, task)`, where `template` is a listed name or `self` and `name` may be left out (`<template>-<n>`). A
-harness without MCP does the same with `POST /v1/agents` on the agent API. The new agent:
+An agent whose template has [`spawns:`](project-file.md#spawns) gets five more tools: `spawn_agent(template, name, subject, task)`
+(`template` a listed name or `self`; `name` optional), `list_agents`, and `stop_agent`, `start_agent`, `remove_agent` for the agents it
+spawned, and no other. A harness without MCP spawns with `POST /v1/agents`. The new agent's `actor` is `agent:<parent>` (`egzo ps`,
+`ACTOR`), its `ai.egzo.principal` its parent's (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the
+first agent owns the whole tree), it has its own template's access, it gets the task as a request from its parent, unattended, and it
+stays when its parent is removed.
 
-- belongs to the agent that asked: its `actor` is `agent:<parent>`, which `egzo ps` shows in `ACTOR`. Its parent lists it with
-  `list_agents` and stops, starts and removes it with `stop_agent`, `start_agent` and `remove_agent`; no other agent can, and the parent
-  can touch no other agent.
-- works for whom its parent works for: the label `ai.egzo.principal` (`user:<id>` or `operator`) is copied down the tree. In the hub, the
-  person who started the first agent of the tree owns the whole tree, administrators as usual ([hub](hub.md)).
-- gets the task as a request from its parent, and is told nobody watches its terminal (unattended): it answers its parent with `resolve`,
-  and messages `agent:<parent>` when it needs something.
-- has its own template's access, never its parent's.
-- stays when its parent is removed, and stays its principal's.
-
-Agents never reach the engine: the control sidecar checks the template's `spawns:` and who owns what, and hands the request to the
-project's link, which spawns, starts, stops or removes, and tells the hub through the events feed, which records it in its audit log. So
-it works only in a project linked to a hub; elsewhere the tools answer that no link is running. A call waits up to 20 seconds; what takes
-longer answers `pending`, and the agent gets a request from `egzo` that says how it ended. There is no limit yet on the number of agents.
+The control sidecar checks the policy and ownership and hands the request to the project's link, which does it and tells the hub through
+the events feed (`agent.spawn`, `agent.start`, `agent.stop`, `agent.rm`), for its audit log: it works only in a project linked to a hub.
+A call waits up to 20 seconds; past that it answers `pending`, and a request from `egzo` says how it ended.
 
 ## Ports an agent opens
 

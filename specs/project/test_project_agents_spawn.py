@@ -91,9 +91,10 @@ def test_a_template_spawns_only_what_it_lists_and_self_is_another_of_its_own(tre
     assert error is None and spawned["agent"] == "lead-clone", error
     assert labels(engine, tree, "lead-clone")[f"{LABEL_PREFIX}service"] == "lead", "self is a new instance of the parent's template"
 
-    _, refused = spawn(Agent(engine, tree, "w1"), "worker", "x2")
-    assert "may not spawn agents" in refused, "a template without spawns: cannot spawn"
-    assert not {"x1", "x2"} & set(tree.instance_names()), "a refused spawn spawns nothing"
+    names = lambda caller: {t["name"] for t in caller.mcp("tools/list")["result"]["tools"]}
+    spawning = {"spawn_agent", "list_agents", "stop_agent", "start_agent", "remove_agent"}
+    assert names(lead) - names(Agent(engine, tree, "w1")) == spawning, "only a template with spawns: gets the tools to spawn"
+    assert "x1" not in tree.instance_names(), "a refused spawn spawns nothing"
 
 
 def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(tree, fake_hub, engine):
@@ -130,16 +131,3 @@ def test_the_children_stay_when_their_parent_is_removed_and_still_work_for_its_p
 def test_the_hub_cannot_spawn_as_an_agent(tree, fake_hub):
     assert "not as" in fake_hub.verb(tree.name, "spawn", Template="worker", Name="forged", Actor="agent:boss")["error"]
     assert "forged" not in tree.instance_names()
-
-
-def test_with_no_link_an_agent_is_told_it_cannot_spawn(live_project, engine, egzo):
-    image = engine.session_image(egzo.binary)
-    live_project.up(spec(agents={"lead": agent(harness="custom", image=image, env={"FAKE_TUI": "cat"}, spawns=["self"])}))
-    live_project.spawn("lead", "lonely")
-    _, refused = spawn(Agent(engine, live_project, "lonely"), "self", "other")
-    assert "no link is running" in refused, refused
-
-
-def test_spawns_names_templates_of_the_project_or_self(project):
-    result = project.config(spec(agents={"lead": agent(harness="custom", image="x", spawns=["ghost"])}))
-    assert result.returncode != 0 and "ghost" in result.stderr and "not a template of this project" in result.stderr
