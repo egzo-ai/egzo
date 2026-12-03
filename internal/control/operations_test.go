@@ -25,7 +25,10 @@ import (
 // spawning publishes templates, coder's spawning reviewer and itself, and makes coder and reviewer instances of them.
 func spawning(t *testing.T) *rig {
 	r := newRig(t)
-	data, _ := json.Marshal(map[string]any{"Templates": map[string]any{"coder": map[string]any{"Agent": map[string]any{"Spawns": []string{"self", "reviewer"}}}}})
+	data, _ := json.Marshal(map[string]any{"Templates": map[string]any{
+		"coder":    map[string]any{"Agent": map[string]any{"Harness": "claude-code", "Model": "claude-sonnet", "Spawns": []string{"self", "reviewer"}}},
+		"reviewer": map[string]any{"Agent": map[string]any{"Harness": "codex"}},
+	}})
 	if err := os.WriteFile(filepath.Join(r.srv.dir, "templates.json"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +36,46 @@ func spawning(t *testing.T) *rig {
 		t.Fatal(code)
 	}
 	return r
+}
+
+func TestAgentsShowsEveryTemplateWhatEachSpawnsAndWhoStartedEachAgent(t *testing.T) {
+	r := spawning(t)
+	if code := r.put("/v1/identities", `{"coder":{"template":"coder","starter":"user:7","principal":"user:7"},`+
+		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	session, err := r.mcpSession("coder", r.token("coder"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	result := call(t, session, "agents", map[string]any{})
+	var got agentsResult
+	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.You.Template != "coder" || got.You.Principal != "user:7" || !slices.Equal(got.You.CanSpawn, []string{"coder", "reviewer"}) {
+		t.Errorf("you = %+v", got.You)
+	}
+	if got.You.StartedBy == nil || got.You.StartedBy.ID != "user:7" {
+		t.Errorf("you.started_by = %+v", got.You.StartedBy)
+	}
+	templates := map[string]TemplateInfo{}
+	for _, template := range got.Templates {
+		templates[template.Name] = template
+	}
+	if len(templates) != 2 || templates["coder"].Harness != "claude-code" || templates["coder"].Model != "claude-sonnet" ||
+		!slices.Equal(templates["coder"].CanSpawn, []string{"coder", "reviewer"}) || len(templates["reviewer"].CanSpawn) != 0 {
+		t.Errorf("templates = %+v", got.Templates)
+	}
+	if len(got.Agents) != 1 {
+		t.Fatalf("agents = %+v", got.Agents)
+	}
+	other := got.Agents[0]
+	if other.Agent != "reviewer" || other.StartedBy == nil || other.StartedBy.ID != "agent:coder" || other.StartedBy.Name != "coder" ||
+		other.Principal != "user:7" || !other.SpawnedByYou {
+		t.Errorf("another agent = %+v", other)
+	}
 }
 
 // follow follows the operations as the link does; each one it is handed comes on the channel.
@@ -86,6 +129,27 @@ func (r *rig) notice(agent, want string) {
 	r.t.Fatalf("no notice says %q: %+v", want, r.fromEgzo(agent))
 }
 
+func TestAnAgentOfTheSameNameWithAnotherPrincipalOwnsNothing(t *testing.T) {
+	r := spawning(t)
+	body := `{"coder":{"template":"coder","starter":"user:7","principal":"user:7"},` +
+		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if !r.srv.spawnedBy("coder", "reviewer") {
+		t.Error("an agent does not own the child of its own name and principal")
+	}
+	// The earlier coder is gone and a new one of its name works for another person: it inherits nothing.
+	body = `{"coder":{"template":"coder","starter":"user:8","principal":"user:8"},` +
+		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if r.srv.spawnedBy("coder", "reviewer") {
+		t.Error("a later agent of the same name with another principal owns the child")
+	}
+}
+
 func TestOnlyATemplateWithSpawnsGetsTheToolsAndARefusalNeverReachesTheLink(t *testing.T) {
 	r := spawning(t)
 	tools := func(agent string) []string {
@@ -101,8 +165,8 @@ func TestOnlyATemplateWithSpawnsGetsTheToolsAndARefusalNeverReachesTheLink(t *te
 		}
 		return names
 	}
-	if names := tools("reviewer"); slices.Contains(names, "spawn_agent") || len(tools("coder")) != len(names)+5 {
-		t.Errorf("only an agent whose template has spawns: gets the five tools: %v", names)
+	if names := tools("reviewer"); slices.Contains(names, "spawn_agent") || len(tools("coder")) != len(names)+4 {
+		t.Errorf("only an agent whose template has spawns: gets the four tools: %v", names)
 	}
 	response := r.asAgent("reviewer", "POST", "/v1/agents", `{"template":"coder","subject":"x","task":"x"}`)
 	if response.Body.Close(); response.StatusCode != http.StatusForbidden {
@@ -110,7 +174,7 @@ func TestOnlyATemplateWithSpawnsGetsTheToolsAndARefusalNeverReachesTheLink(t *te
 	}
 	seen, stop := r.follow()
 	defer stop()
-	if _, refused := r.spawn("coder", "other"); !strings.Contains(refused, "may spawn only self, reviewer") {
+	if _, refused := r.spawn("coder", "other"); !strings.Contains(refused, "may spawn only coder, reviewer") {
 		t.Errorf("a template it does not list = %q", refused)
 	}
 	if got, failure := r.spawn("coder", "self"); failure != "" || !strings.HasPrefix(got["note"].(string), "accepted") {

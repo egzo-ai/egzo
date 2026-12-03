@@ -13,17 +13,21 @@ import (
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
-// Identity is what other agents may know of an agent besides its name and activity: the template it is an instance of
-// and the harness it runs. Core gives it at spawn and at every `up` (`PUT /identities`). Nothing else of the template
-// (workspaces, egress, prompt, env) is shown to anyone: what agents need to know of each other is for the project
-// owner's prompts.
+// Identity is what other agents may know of an agent besides its name and activity: the template it is an instance of,
+// the harness it runs, who started it and whom it works for. Core gives it at spawn and at every `up` (`PUT /identities`).
+// Nothing else of the template (workspaces, egress, prompt, env) is shown to anyone: what agents need to know of each
+// other is for the project owner's prompts.
 type Identity struct {
 	Template string `json:"template"`
 	Harness  string `json:"harness"`
-	// Starter is who started the agent (operator, user:<id> or agent:<name>), and StarterName a hub user's name, as spawn gave it: the
-	// agent is told, and nobody else. `up` gives no name, and the one spawn gave is kept.
+	// Starter is who started the agent (operator, user:<id> or agent:<name>), and StarterName a hub user's name, as spawn gave it.
+	// `up` gives no name, and the one spawn gave is kept.
 	Starter     string `json:"starter,omitempty"`
 	StarterName string `json:"starter_name,omitempty"`
+	// Principal is who the agent works for in the end (operator or user:<id>): its starter's, for an agent's child. It is the hub's
+	// `ai.egzo.principal` label, so it holds when the parent is removed, and a later agent of the parent's name with another principal
+	// does not inherit the children.
+	Principal string `json:"principal,omitempty"`
 }
 
 func (s *server) identityFile(agent string) string {
@@ -40,6 +44,15 @@ func (s *server) readIdentity(agent string) (Identity, bool) {
 		return Identity{}, false
 	}
 	return id, true
+}
+
+// principalOf is who an agent works for in the end, as spawn and `up` told control: operator or user:<id>. Empty when unknown.
+func (s *server) principalOf(agent string) string {
+	id, ok := s.readIdentity(agent)
+	if !ok {
+		return ""
+	}
+	return id.Principal
 }
 
 func (s *server) forgetIdentity(agent string) error {
@@ -62,11 +75,19 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		id := body[agent]
-		if before, ok := s.readIdentity(agent); ok && id.StarterName == "" && id.Starter == before.Starter {
-			id.StarterName = before.StarterName
+		if before, ok := s.readIdentity(agent); ok {
+			if id.StarterName == "" && id.Starter == before.Starter {
+				id.StarterName = before.StarterName
+			}
+			// `up` reads the principal from the container label; a container made before the label existed keeps what it had.
+			if id.Principal == "" {
+				id.Principal = before.Principal
+			}
 		}
-		if id.Starter != "" && !names.Actor(id.Starter, "user", "agent") || !validPersonName(id.StarterName) {
-			http.Error(w, "a starter is operator, user:<id> or agent:<name>, and its name one short line", http.StatusBadRequest)
+		if id.Starter != "" && !names.Actor(id.Starter, "user", "agent") ||
+			id.Principal != "" && !names.Actor(id.Principal, "user") ||
+			!validPersonName(id.StarterName) {
+			http.Error(w, "a starter is operator, user:<id> or agent:<name>, a principal operator or user:<id>, and a name one short line", http.StatusBadRequest)
 			return
 		}
 		data, err := json.Marshal(id)

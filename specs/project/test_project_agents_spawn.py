@@ -92,17 +92,42 @@ def test_an_agent_spawns_a_template_its_own_lists_and_the_child_gets_the_task_fr
     assert (audit[0]["Actor"], audit[0]["Text"]) == ("agent:boss", "worker"), "the hub hears of the spawn, to record it"
 
 
+def test_agents_lists_the_templates_what_each_may_spawn_and_who_each_agent_works_for(tree, fake_hub, engine):
+    lead = Agent(engine, tree, "boss")
+    spawned, error = spawn(lead, "worker", "w-info")
+    assert error is None and spawned["agent"] == "w-info", (spawned, error)
+    outcome(fake_hub, tree, lead, "egzo spawned w-info")
+
+    listed, error = tool(lead, "agents")
+    assert error is None, error
+    assert listed["you"]["template"] == "lead"
+    assert listed["you"]["principal"] == "user:7"
+    assert listed["you"]["started_by"]["id"] == "user:7"
+    assert listed["you"]["can_spawn"] == ["lead", "worker"]
+    templates = {t["name"]: t for t in listed["templates"]}
+    assert set(templates) == {"lead", "worker"}
+    assert templates["lead"]["can_spawn"] == ["lead", "worker"]
+    assert templates["worker"]["can_spawn"] == []
+
+    child = next(a for a in listed["agents"] if a["agent"] == "w-info")
+    assert child["started_by"] == {"id": "agent:boss", "name": "boss"}
+    assert child["principal"] == "user:7"
+    assert child["spawned_by_you"] is True
+    assert "reachable" not in child["started_by"], "reachability is told of the caller's own starter, not of every agent"
+    tree.ok("agent rm --force w-info")
+
+
 def test_a_template_spawns_only_what_it_lists_and_self_is_another_of_its_own(tree, fake_hub, engine):
     lead = Agent(engine, tree, "boss")
     _, refused = spawn(lead, "nothing-like-it", "x1")
-    assert "may spawn only self, worker" in refused, refused
+    assert "may spawn only lead, worker" in refused, refused
     spawned, error = spawn(lead, "self", "lead-clone")
     assert error is None and spawned["agent"] == "lead-clone", error
     outcome(fake_hub, tree, lead, "egzo spawned lead-clone")
     assert labels(engine, tree, "lead-clone")[f"{LABEL_PREFIX}service"] == "lead", "self is a new instance of the parent's template"
 
     names = lambda caller: {t["name"] for t in caller.mcp("tools/list")["result"]["tools"]}
-    spawning = {"spawn_agent", "list_agents", "stop_agent", "start_agent", "remove_agent"}
+    spawning = {"spawn_agent", "stop_agent", "start_agent", "remove_agent"}
     assert names(lead) - names(Agent(engine, tree, "w1")) == spawning, "only a template with spawns: gets the tools to spawn"
     assert "x1" not in tree.instance_names(), "a refused spawn spawns nothing"
 
@@ -111,10 +136,10 @@ def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(t
     lead, clone = Agent(engine, tree, "boss"), Agent(engine, tree, "lead-clone")
     spawn(lead, "worker", "w2")
     outcome(fake_hub, tree, lead, "egzo spawned w2")
-    listed, _ = tool(lead, "list_agents")
-    assert {"w2", "lead-clone"} <= {a["agent"] for a in listed["agents"]}
-    mine, _ = tool(clone, "list_agents")
-    assert "w2" not in {a["agent"] for a in mine["agents"]}
+    listed, _ = tool(lead, "agents")
+    assert {"w2", "lead-clone"} <= {a["agent"] for a in listed["agents"] if a["spawned_by_you"]}
+    mine, _ = tool(clone, "agents")
+    assert not any(a["spawned_by_you"] for a in mine["agents"] if a["agent"] == "w2"), "another parent's agent is not mine"
 
     for verb in ("stop_agent", "start_agent", "remove_agent"):
         _, refused = tool(clone, verb, agent="w2")
