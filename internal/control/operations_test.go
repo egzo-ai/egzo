@@ -113,6 +113,20 @@ func (r *rig) toolNames(agent string) []string {
 	return names
 }
 
+// notice waits for egzo's message to agent on how its operations ended, until one says want.
+func (r *rig) notice(agent, want string) Message {
+	r.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, m := range r.fromEgzo(agent) {
+			if m.Notice == noticeOperation && strings.Contains(m.Text, want) {
+				return m
+			}
+		}
+	}
+	r.t.Fatalf("no notice says %q: %+v", want, r.fromEgzo(agent))
+	return Message{}
+}
+
 func spawnArgsOf(template, name string) map[string]any {
 	return map[string]any{"template": template, "name": name, "subject": "Fix 412", "task": "fix issue 412 and tell me"}
 }
@@ -133,13 +147,14 @@ func TestOnlyWhatTheTemplateSpawnsIsSpawnedAndTheChildGetsItsTaskFromItsParent(t
 		t.Fatal("a refused spawn reached the link")
 	}
 	got, failure := r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2"))
-	if failure != "" || got["agent"] != "c2" || got["task"] == "" {
+	if failure != "" || got["agent"] != "c2" || !strings.HasPrefix(got["note"].(string), "accepted") {
 		t.Fatalf("spawn self = %v %q", got, failure)
 	}
-	if op := <-seen; op.Template != "coder" || op.Parent != "coder" || op.Verb != verbSpawn || op.Agent != "c2" {
+	if op := <-seen; op.Template != "coder" || op.Parent != "coder" || op.Verb != verbSpawn || op.Agent != "c2" || op.ID != got["id"] {
 		t.Errorf("the link was handed %+v: self is the parent's template", op)
 	}
-	task, ok := r.srv.events.message(got["task"].(string))
+	told := r.notice("coder", "egzo spawned c2, as you asked: it has your task as request m")
+	task, ok := r.srv.events.message(told.Text[strings.Index(told.Text, "request ")+8:][:33])
 	if !ok || task.From != "agent:coder" || task.To != "agent:c2" || task.Kind != kindRequest || task.Text != "fix issue 412 and tell me" {
 		t.Errorf("the task = %+v", task)
 	}
@@ -185,6 +200,7 @@ func TestAParentOperatesItsOwnAgentsAndNoOneElses(t *testing.T) {
 		if op := <-seen; op.Verb != verb || op.Agent != "c2" || op.Parent != "coder" {
 			t.Errorf("%s handed %+v", tool, op)
 		}
+		r.notice("coder", "egzo did "+verb+" c2, as you asked.")
 	}
 }
 
@@ -196,34 +212,8 @@ func TestWithNoLinkAnOperationIsRefusedAtOnceAndAFailureIsTheLinksWords(t *testi
 	}
 	_, stop := r.fakeLink(func(op Operation) (string, string) { return "", `instance "c2" already exists` })
 	defer stop()
-	if _, failure := r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2")); !strings.Contains(failure, "already exists") {
-		t.Errorf("a failed spawn = %q", failure)
-	}
-}
-
-func TestASlowOperationAnswersThatItGoesOnAndEgzoTellsHowItEnded(t *testing.T) {
-	r := newRig(t)
-	r.templates(map[string][]string{"coder": {"self"}}, map[string]string{"coder": "coder"})
-	defer func(wait time.Duration) { operationWait = wait }(operationWait)
-	operationWait = 50 * time.Millisecond
-	release := make(chan struct{})
-	_, stop := r.fakeLink(func(op Operation) (string, string) { <-release; return "c2", "" })
-	defer stop()
-	got, failure := r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2"))
-	if failure != "" || got["pending"] != true {
-		t.Fatalf("a slow spawn = %v %q", got, failure)
-	}
-	close(release)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, m := range r.fromEgzo("coder") {
-			if m.Notice == noticeOperation && strings.Contains(m.Text, "spawned c2, as you asked: it has your task as request m") {
-				return
-			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Errorf("no notice: %+v", r.fromEgzo("coder"))
+	r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2"))
+	r.notice("coder", `egzo could not spawn c2 coder: instance "c2" already exists.`)
 }
 
 func TestAnOperationTheLinkTookAndDroppedFails(t *testing.T) {
@@ -231,9 +221,8 @@ func TestAnOperationTheLinkTookAndDroppedFails(t *testing.T) {
 	r.templates(map[string][]string{"coder": {"self"}}, map[string]string{"coder": "coder"})
 	var stop func()
 	_, stop = r.fakeLink(func(op Operation) (string, string) { go stop(); return "", "" })
-	if _, failure := r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2")); !strings.Contains(failure, "link went away") {
-		t.Errorf("a dropped operation = %q", failure)
-	}
+	r.tool("coder", "spawn_agent", spawnArgsOf("self", "c2"))
+	r.notice("coder", "link went away")
 }
 
 func TestAHarnessWithoutMCPSpawnsOverHTTP(t *testing.T) {
@@ -241,11 +230,12 @@ func TestAHarnessWithoutMCPSpawnsOverHTTP(t *testing.T) {
 	r.templates(map[string][]string{"coder": {"reviewer"}}, map[string]string{"coder": "coder"})
 	_, stop := r.fakeLink(func(op Operation) (string, string) { return "reviewer-1", "" })
 	defer stop()
+	defer r.notice("coder", "egzo spawned reviewer-1")
 	response := r.asAgent("coder", "POST", "/v1/agents", `{"template":"reviewer","subject":"Review","task":"review PR 88"}`)
 	defer response.Body.Close()
 	var got operationResult
 	_ = json.NewDecoder(response.Body).Decode(&got)
-	if response.StatusCode != http.StatusCreated || got.Agent != "reviewer-1" || got.Task == "" {
+	if response.StatusCode != http.StatusAccepted || got.ID == "" {
 		t.Errorf("POST /v1/agents = %d %+v", response.StatusCode, got)
 	}
 }

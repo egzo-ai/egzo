@@ -309,13 +309,17 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 	return server
 }
 
+// endsLater ends the description of a tool whose operation the link carries out.
+const endsLater = " It returns at once; egzo tells you in a message how it ended."
+
 // addSpawnTools adds the tools of an agent whose template has spawns: (operations.go).
 func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "spawn_agent",
 		Description: "Start a new agent of this project and give it a task. Your template says which templates you may spawn (spawns: in " +
 			"the project file); self is another instance of your own. The new agent is yours: it gets the task as a request from you, " +
-			"answers you with resolve, and you can stop, start and remove it. It has its own template's access, not yours." + textLimit,
+			"answers you with resolve, and you can stop, start and remove it. It has its own template's access, not yours. It returns at once; " +
+			"egzo tells you in a message when the agent is spawned, or why not." + textLimit,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in spawnArgs) (*mcp.CallToolResult, operationResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
@@ -337,10 +341,10 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 	})
 
 	for _, verb := range []struct{ name, op, description string }{
-		{"stop_agent", "stop", "Stop an agent you spawned. Its work, its home and its messages stay: start_agent brings it back."},
-		{"start_agent", "start", "Start again an agent you spawned and stopped."},
+		{"stop_agent", "stop", "Stop an agent you spawned. Its work, its home and its messages stay: start_agent brings it back." + endsLater},
+		{"start_agent", "start", "Start again an agent you spawned and stopped." + endsLater},
 		{"remove_agent", "rm", "Remove an agent you spawned, running or not, once its work is done: its container and its home go, " +
-			"its worktrees and branches stay."},
+			"its worktrees and branches stay." + endsLater},
 	} {
 		mcp.AddTool(server, &mcp.Tool{Name: verb.name, Description: verb.description},
 			func(ctx context.Context, req *mcp.CallToolRequest, in agentArgs) (*mcp.CallToolResult, operationResult, error) {

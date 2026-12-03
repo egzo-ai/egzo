@@ -98,7 +98,8 @@ stays when its parent is removed.
 
 The control sidecar checks the policy and ownership and hands the request to the project's link, which does it and tells the hub through
 the events feed (`agent.spawn`, `agent.start`, `agent.stop`, `agent.rm`), for its audit log: it works only in a project linked to a hub.
-A call waits up to 20 seconds; past that it answers `pending`, and a request from `egzo` says how it ended.
+The tools check the policy and ownership at once, and a refusal is an error; otherwise they answer `accepted` and a request from `egzo`
+says how it ended.
 
 ## Ports an agent opens
 

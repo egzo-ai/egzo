@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -29,9 +28,6 @@ const (
 	maxOperations   = 64
 )
 
-// operationWait is how long a call waits for the link: under the agent API's write timeout.
-var operationWait = 20 * time.Second
-
 var errNoLink = &apiError{http.StatusServiceUnavailable, "no link is running in this project: agents spawn agents only in a project linked to a hub"}
 
 // Operation is what the link is handed. For a spawn, Agent is the name asked for, empty for the template's next.
@@ -43,21 +39,16 @@ type Operation struct {
 	Template string `json:"template,omitempty"`
 }
 
-// operationResult is what the agent is told. Task is the request that carries a new agent's task.
+// operationResult is what the agent is told at once: the operation is accepted, and egzo tells how it ended in a message.
 type operationResult struct {
-	Agent   string `json:"agent"`
-	Task    string `json:"task,omitempty"`
-	Pending bool   `json:"pending,omitempty"`
-	Note    string `json:"note,omitempty"`
+	ID    string `json:"id"`
+	Agent string `json:"agent,omitempty"`
+	Note  string `json:"note"`
 }
 
 type operation struct {
 	Operation
 	subject, task string // the task, which control sends from the parent once the agent exists
-	done          chan operationResult
-	failure       error
-	ended         bool
-	detached      bool // the call returned first: the end goes to the parent as a notice
 }
 
 type operations struct {
@@ -73,47 +64,30 @@ func (o *operations) init() {
 	}
 }
 
-// operate hands an operation to the link and waits for its end, operationWait at most.
+// operate hands an operation to the link. Its end comes to the parent as a notice from egzo.
 func (s *server) operate(op *operation) (operationResult, error) {
-	op.ID, op.done = "o"+newMessageID()[1:], make(chan operationResult, 1)
+	op.ID = "o" + newMessageID()[1:]
 	s.ops.mu.Lock()
+	defer s.ops.mu.Unlock()
 	s.ops.init()
 	if s.ops.followers == 0 {
-		s.ops.mu.Unlock()
 		return operationResult{}, errNoLink
 	}
 	select {
 	case s.ops.queue <- op:
 		s.ops.open[op.ID] = op
-		s.ops.mu.Unlock()
 	default:
-		s.ops.mu.Unlock()
 		return operationResult{}, tooMany("operations")
 	}
-	select {
-	case result := <-op.done:
-		return result, op.failure
-	case <-time.After(operationWait):
-	}
-	s.ops.mu.Lock()
-	if op.ended {
-		s.ops.mu.Unlock()
-		return <-op.done, op.failure
-	}
-	op.detached = true
-	s.ops.mu.Unlock()
-	return operationResult{Agent: op.Agent, Pending: true, Note: "it goes on: egzo sends you a message when it has ended"}, nil
+	return operationResult{ID: op.ID, Agent: op.Agent, Note: "accepted: egzo sends you a message when it has ended. To wait for it, end your turn."}, nil
 }
 
-// endOperation is how an operation ended. It reports false for one that is not open.
+// endOperation is how an operation ended, which egzo tells the parent. It reports false for one that is not open.
 func (s *server) endOperation(id, agent, failure string) bool {
 	s.ops.mu.Lock()
 	s.ops.init()
 	op, ok := s.ops.open[id]
-	if ok {
-		op.ended = true
-		delete(s.ops.open, id)
-	}
+	delete(s.ops.open, id)
 	s.ops.mu.Unlock()
 	if !ok {
 		return false
@@ -121,28 +95,19 @@ func (s *server) endOperation(id, agent, failure string) bool {
 	if agent == "" {
 		agent = op.Agent
 	}
-	result := operationResult{Agent: agent}
-	if failure != "" {
-		op.failure = &apiError{http.StatusConflict, failure}
-	} else {
+	text := fmt.Sprintf("egzo did %s %s, as you asked.", op.Verb, agent)
+	if failure == "" {
 		_, _ = s.events.append(Event{Type: "agent." + op.Verb, Agent: agent, Actor: "agent:" + op.Parent, Text: op.Template}) // for the hub's audit log
 		if op.Verb == verbSpawn {
-			var err error
-			if result.Task, err = s.sendFromAgent(op.Parent, "agent:"+agent, op.subject, op.task, ""); err != nil {
-				op.failure = &apiError{http.StatusInternalServerError, fmt.Sprintf("%s was spawned, but its task was not sent: %v", agent, err)}
+			task, err := s.sendFromAgent(op.Parent, "agent:"+agent, op.subject, op.task, "")
+			text = fmt.Sprintf("egzo spawned %s, as you asked: it has your task as request %s.", agent, task)
+			if err != nil {
+				failure = fmt.Sprintf("%s was spawned, but its task was not sent: %v", agent, err)
 			}
 		}
 	}
-	if !op.detached {
-		op.done <- result
-		return true
-	}
-	text := fmt.Sprintf("egzo did %s %s, as you asked.", op.Verb, agent)
-	if op.Verb == verbSpawn {
-		text = fmt.Sprintf("egzo spawned %s, as you asked: it has your task as request %s.", agent, result.Task)
-	}
-	if op.failure != nil {
-		text = fmt.Sprintf("egzo could not %s %s: %v.", op.Verb, strings.TrimSpace(agent+" "+op.Template), op.failure)
+	if failure != "" {
+		text = fmt.Sprintf("egzo could not %s %s: %s.", op.Verb, strings.TrimSpace(agent+" "+op.Template), failure)
 	}
 	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + op.Parent, Subject: "How your " + op.Verb + " ended", Text: text + " Resolve this once read.",
 		Key: "operation:" + op.ID, Notice: noticeOperation})
