@@ -285,7 +285,7 @@ project: it is the record of who asked what.
 ## Graph
 
 The project's **Graph** page draws it as an org chart built from its messages: people on top, then each agent under whoever asks it the
-most. Only requests and questions count, a recent one more (half as much every 6 hours). An agent nobody asked anything yet sits under who
+most (egzo's notices are left out). Only requests and questions count, a recent one more (half as much every 6 hours). An agent nobody asked anything yet sits under who
 spawned it (for an agent's child, its parent agent, else the person it works for), else under the project's owner. An agent moves to another
 parent only when that one asks it 1.5 times more, and the chart never makes a loop. The line to its parent is thicker with more messages both
 ways; every other pair that exchanged messages is a faint dashed arc (**Other messages** hides them). Hovering a card, or tapping a person,

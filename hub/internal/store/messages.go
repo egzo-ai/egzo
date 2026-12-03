@@ -108,9 +108,9 @@ type Traffic struct {
 	Last   time.Time `json:"last"`
 }
 
-// TrafficOf adds up the messages of a project by sender, recipient and kind, weighed as of now.
+// TrafficOf adds up the messages of a project by sender, recipient and kind, weighed as of now. egzo's notices are left out.
 func (s *Store) TrafficOf(ctx context.Context, project string, now time.Time, halfLife time.Duration) ([]Traffic, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT sender, recipient, kind, COUNT(*), SUM(exp((at - ?) * ?)), MAX(at) FROM messages WHERE project = ?
+	rows, err := s.db.QueryContext(ctx, `SELECT sender, recipient, kind, COUNT(*), SUM(exp((at - ?) * ?)), MAX(at) FROM messages WHERE project = ? AND sender != 'egzo' AND recipient != 'egzo'
 		GROUP BY sender, recipient, kind ORDER BY sender, recipient, kind`, now.UnixMilli(), math.Ln2/float64(halfLife.Milliseconds()), project)
 	if err != nil {
 		return nil, err

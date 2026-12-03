@@ -393,7 +393,7 @@ export interface GraphTraffic {
   last: string;
 }
 
-/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id>, operator or egzo. */
+/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id> or operator. */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
   agents: { name: string; template: string; state: string; activity: string; waiting?: boolean; spawnedBy: string; principal?: string }[];
