@@ -18,9 +18,8 @@ import (
 	"github.com/egzo-ai/egzo/internal/stack"
 )
 
-// Operation is what an agent asked done to the agents of the project, as the control sidecar hands it on (core:
-// internal/control/operations.go): spawn one, or start, stop or remove one it spawned. The control sidecar checked the template's
-// spawns: and who owns what; the link, which holds the engine, does it.
+// Operation is what an agent asked, as the control sidecar hands it on after checking spawns: and ownership
+// (internal/control/operations.go).
 type Operation struct {
 	ID       string `json:"id"`
 	Verb     string `json:"verb"`
@@ -29,8 +28,8 @@ type Operation struct {
 	Template string `json:"template"`
 }
 
-// followOperations carries out the operations the agents ask for, until ctx ends. It needs no hub: the template's policy is the
-// authority, and the hub hears of each through the events feed.
+// followOperations carries out the operations agents ask for, until ctx ends. It needs no hub connection: the hub hears of each through
+// the events feed.
 func (l *Link) followOperations(ctx context.Context) {
 	engine, project := l.options.Engine, l.options.Project
 	var spawning sync.Mutex // spawns and removals one at a time: each takes the project's lock, which waits only so long
@@ -85,15 +84,11 @@ func (d *Engine) FollowOperations(ctx context.Context, project string, on func(O
 	return err
 }
 
-// Operate does one operation, as the agent that asked: what it spawns has the actor agent:<parent> and the parent's principal, and what
-// it starts, stops or removes must have both.
+// Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent> and the parent's principal, and what it
+// starts, stops or removes must have both, so a later agent of the parent's name owns nothing.
 func (d *Engine) Operate(ctx context.Context, project string, op Operation) (string, error) {
-	observed, err := stack.Observe(ctx, d.client, project)
-	if err != nil {
-		return "", err
-	}
-	parent := agentContainer(observed, op.Parent)
-	if parent == nil || parent.Principal == "" {
+	_, parent, err := d.instance(ctx, project, op.Parent)
+	if err != nil || parent.Principal == "" {
 		return "", fmt.Errorf("agent %q has no container that says who it works for", op.Parent)
 	}
 	actor := "agent:" + op.Parent
@@ -101,8 +96,7 @@ func (d *Engine) Operate(ctx context.Context, project string, op Operation) (str
 		return d.spawn(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Agent, Actor: actor, Principal: parent.Principal,
 			Unattended: true}, func(string) {})
 	}
-	// a parent of the same name that came later (an auto name comes back) is not the parent: the principal tells them apart
-	if child := agentContainer(observed, op.Agent); child == nil || child.Actor != actor || child.Principal != parent.Principal {
+	if _, child, err := d.instance(ctx, project, op.Agent); err != nil || child.Actor != actor || child.Principal != parent.Principal {
 		return "", fmt.Errorf("no agent %q that you spawned", op.Agent)
 	}
 	switch op.Verb {
@@ -116,16 +110,6 @@ func (d *Engine) Operate(ctx context.Context, project string, op Operation) (str
 		err = fmt.Errorf("no operation %q", op.Verb)
 	}
 	return op.Agent, err
-}
-
-// agentContainer is the container of an instance.
-func agentContainer(observed stack.Observed, instance string) *stack.Resource {
-	for i := range observed.Resources {
-		if r := &observed.Resources[i]; r.Type == "container" && r.Kind == kindAgent && r.Instance == instance {
-			return r
-		}
-	}
-	return nil
 }
 
 // OperationDone tells the control sidecar how an operation ended.

@@ -235,12 +235,10 @@ agents:
 
 ### Spawns
 
-`spawns:` lists the templates whose agents an agent of this template may start itself, with the MCP tool `spawn_agent`
-([messaging](messaging.md#agents-that-spawn-agents)): names under `agents:`, or `self` for another instance of its own template (a new
-agent, not a copy of its state). A template without `spawns:` cannot spawn. The new agent gets its own template's access, never its
-parent's. `egzo project check` refuses a name that is not a template of the project, and a name listed twice. A change of `spawns:` holds
-from the next spawn and makes no agent stale. It works only in a project linked to a [hub](hub.md): its link is what spawns. There is no
-limit yet on how many agents a tree may hold, and `self` lets clones spawn clones.
+`spawns:` lists the templates whose agents an agent of this template may start with `spawn_agent`
+([messaging](messaging.md#agents-that-spawn-agents)): names under `agents:`, or `self` for another instance of its own template. A template
+without `spawns:` cannot spawn. The new agent gets its own template's access, never its parent's. A change of `spawns:` makes no agent
+stale. It needs a project linked to a [hub](hub.md). There is no limit yet on the number of agents.
 
 ### Capabilities
 
