@@ -18,15 +18,8 @@ import (
 	"github.com/egzo-ai/egzo/internal/stack"
 )
 
-// Operation is what an agent asked, as the control sidecar hands it on after checking spawns: and ownership
-// (internal/control/operations.go).
-type Operation struct {
-	ID       string `json:"id"`
-	Verb     string `json:"verb"`
-	Parent   string `json:"parent"`
-	Agent    string `json:"agent"`
-	Template string `json:"template"`
-}
+// Operation is what an agent asked, as the control sidecar hands it on after checking spawns: and ownership.
+type Operation = hublink.Operation
 
 // followOperations carries out the operations agents ask for, until ctx ends. It needs no hub connection: the hub hears of each through
 // the events feed.
@@ -67,6 +60,7 @@ func (d *Engine) FollowOperations(ctx context.Context, project string, on func(O
 		done <- err
 	}()
 	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 64<<10), maxLogLine) // a task escaped in JSON can take more than the 16 KB it is
 	for scanner.Scan() {
 		var op Operation
 		if json.Unmarshal(scanner.Bytes(), &op) == nil && op.ID != "" {
@@ -94,7 +88,7 @@ func (d *Engine) Operate(ctx context.Context, project string, op Operation) (str
 	actor := "agent:" + op.Parent
 	if op.Verb == "spawn" {
 		return d.spawn(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Agent, Actor: actor, Principal: parent.Principal,
-			Unattended: true}, func(string) {})
+			Subject: op.Subject, Task: op.Task, Unattended: true}, func(string) {})
 	}
 	if _, child, err := d.instance(ctx, project, op.Agent); err != nil || child.Actor != actor || child.Principal != parent.Principal {
 		return "", fmt.Errorf("no agent %q that you spawned", op.Agent)

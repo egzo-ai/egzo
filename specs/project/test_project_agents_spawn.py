@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from agentapi import ID, Agent
+from agentapi import Agent
 from conftest import LABEL_PREFIX
 from hubkit import eventually
 from support import agent, spec
@@ -70,9 +70,7 @@ def test_an_agent_spawns_a_template_its_own_lists_and_the_child_gets_the_task_fr
     lead = Agent(engine, tree, "boss")
     spawned, error = spawn(lead, "worker", "w1")
     assert error is None and spawned["agent"] == "w1" and spawned["note"].startswith("accepted"), (spawned, error)
-    told = outcome(fake_hub, tree, lead, "egzo spawned w1")
-    task = told.split("request ")[1][:33]
-    assert ID.match(task), told
+    outcome(fake_hub, tree, lead, "egzo spawned w1 (worker)")
 
     child = labels(engine, tree, "w1")
     assert (child[f"{LABEL_PREFIX}actor"], child[f"{LABEL_PREFIX}principal"]) == ("agent:boss", "user:7"), \
@@ -82,8 +80,9 @@ def test_an_agent_spawns_a_template_its_own_lists_and_the_child_gets_the_task_fr
     assert row["actor"] == "agent:boss", "ps shows the parent"
 
     messages = lambda: [e for e in fake_hub.feed(tree.name, "events") if e["Type"] == "message"]
-    sent = eventually(lambda: [m for m in messages() if m["ID"] == task])
-    assert (sent[0]["Actor"], sent[0]["To"], sent[0]["Kind"], sent[0]["Text"]) == ("agent:boss", "agent:w1", "request", "list the open issues and tell me")
+    sent = eventually(lambda: [m for m in messages() if m["To"] == "agent:w1" and m["Kind"] == "request"])
+    assert (sent[0]["Actor"], sent[0]["Subject"], sent[0]["Text"]) == ("agent:boss", "Open issues", "list the open issues and tell me")
+    task = sent[0]["ID"]
     answered = eventually(lambda: [m for m in messages() if m["Kind"] == "resolution" and m["Re"] == task], seconds=90)
     assert answered[0]["To"] == "agent:boss", "the child answers its parent"
 
@@ -142,6 +141,21 @@ def test_the_children_stay_when_their_parent_is_removed_and_still_work_for_its_p
     assert "w3" in tree.instance_names()
     assert labels(engine, tree, "w3")[f"{LABEL_PREFIX}principal"] == "user:7", "the principal holds without the parent"
     tree.ok("agent rm --force w3")
+
+
+def test_after_the_link_restarts_a_spawn_is_carried_out_and_told(tree, fake_hub, engine):
+    """The link's follow of the operations, cut when its process ends, may leave its request running in the control sidecar: the
+    newest follow replaces it, so nothing the agents ask goes to a link that is gone."""
+    link = f"{tree.name}-link-1"
+    started = engine.inspect(link)["State"]["StartedAt"]
+    engine.exec(link, "kill", "-TERM", "1")
+    assert eventually(lambda: engine.inspect(link)["State"]["StartedAt"] != started and engine.inspect(link)["State"]["Running"])
+    tree.ok("project up")  # a link that restarted alone is locked until `up`
+    lead = Agent(engine, tree, "boss")
+    eventually(lambda: spawn(lead, "worker", "w4")[0])
+    outcome(fake_hub, tree, lead, "egzo spawned w4")
+    assert "w4" in tree.instance_names()
+    tree.ok("agent rm --force w4")
 
 
 def test_the_hub_cannot_spawn_as_an_agent(tree, fake_hub):

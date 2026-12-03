@@ -113,6 +113,12 @@ func (a Agent) Owner() string {
 	return a.Actor
 }
 
+// Operation is what an agent asks of the agents of its project (#302), as the control sidecar hands it to the link on GET /v1/operations:
+// spawn one (Agent is the name asked for, empty for the template's next; Subject and Task its task), or start, stop or rm one it spawned.
+type Operation struct {
+	ID, Verb, Parent, Agent, Template, Subject, Task string `json:",omitempty"`
+}
+
 // Running reports whether the agent's container is running.
 func (a Agent) Running() bool { return a.State == "running" }
 

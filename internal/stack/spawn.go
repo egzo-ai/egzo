@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -36,6 +37,7 @@ type SpawnRequest struct {
 	// Task is what the agent starts on. Typed as its first prompt, as if the starter had typed it; with Unattended, sent as a request from
 	// the starter instead, and the agent is told nobody reads its terminal. Unattended needs a task.
 	Task       string
+	Subject    string // the task's, for an unattended agent
 	Unattended bool
 	// AHP spawns the agent in AHP mode: its harness serves the chat of its main session over the Agent Host Protocol, which the project's
 	// link carries to the hub. Only a harness that has an AHP mode takes it, and the instance keeps it for its life.
@@ -178,7 +180,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	plan := spawnPlan{
 		project: project, dir: dir, name: name, published: published, view: view, template: template, templateName: req.Template, resources: desired,
 		env: env, identity: identity, worktrees: worktrees, homeExisted: homeExisted, options: WorktreeOptions{NoFetch: req.NoFetch, Reuse: req.Reuse},
-		task: req.Task,
+		task: req.Task, subject: req.Subject,
 		container: func(tokens map[string]string) (ContainerSpec, error) {
 			inputs := published.inputs(instances, tokens, nil)
 			inputs.SignIns = map[string]map[string]string{name: signInEnv(ctx, c, project, view, name)}
@@ -218,7 +220,7 @@ type spawnPlan struct {
 	project, dir, name string
 	env                PrepEnv
 	identity           InstanceIdentity
-	task               string // see SpawnRequest.Task
+	task, subject      string // see SpawnRequest
 	published          Published
 	view               *config.Resolved
 	template           Template
@@ -305,7 +307,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		return err
 	}
 	// The task waits in control before the agent starts: it is the first thing the agent gets once it takes input.
-	if err := controlTask(ctx, c, p.project, p.name, p.identity, p.task); err != nil {
+	if err := controlTask(ctx, c, p.project, p.name, p.identity, p.task, p.subject); err != nil {
 		return err
 	}
 	// The relay comes before the agent: it holds the host ports, and an agent whose ports could not be published is not worth starting. It
@@ -480,16 +482,11 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 	return removed, nil
 }
 
-// principalOf is who an instance works for in the end: its parent's principal for an agent's child, which must say it, and its actor for
-// anyone else.
+// principalOf is who an instance works for in the end: its parent's for an agent's child, which must say it, and its actor otherwise.
 func principalOf(req SpawnRequest, actor string) (string, error) {
-	child := strings.HasPrefix(actor, "agent:")
-	principal := req.Principal
-	if principal == "" && !child {
-		principal = actor
-	}
-	if !names.Actor(principal, "user") || principal != actor && !child {
-		return "", fmt.Errorf("invalid principal %q for actor %q: an agent's child has its parent's, operator or user:<id>; anyone else's is its actor", principal, actor)
+	principal := cmp.Or(req.Principal, actor)
+	if !names.Actor(principal, "user") {
+		return "", fmt.Errorf("invalid principal %q: operator or user:<id>, which an agent's child takes from its parent", principal)
 	}
 	return principal, nil
 }
@@ -505,8 +502,7 @@ func checkStart(req SpawnRequest, actor string) error {
 	if req.StarterName != "" && !strings.HasPrefix(actor, "user:") {
 		return fmt.Errorf("only a user:<id> starter has a name")
 	}
-	// an agent's child gets its task from its parent, as a message the control sidecar sends once the spawn is done
-	if req.Unattended && req.Task == "" && !strings.HasPrefix(actor, "agent:") {
+	if req.Unattended && req.Task == "" {
 		return fmt.Errorf("an unattended agent needs a task: nobody types into its terminal")
 	}
 	if len(req.Task) > maxTask {
@@ -520,12 +516,12 @@ const maxTask = 16 << 10
 
 // controlTask gives control the task an agent starts on: a request from its starter for an unattended agent, keyed by the instance so a
 // retry sends it once; else the first prompt typed into its terminal.
-func controlTask(ctx context.Context, c *engine.Client, project, name string, identity InstanceIdentity, task string) error {
+func controlTask(ctx context.Context, c *engine.Client, project, name string, identity InstanceIdentity, task, subject string) error {
 	if task == "" {
 		return nil
 	}
 	if identity.Unattended {
-		body, _ := json.Marshal(map[string]string{"from": identity.Actor, "to": "agent:" + name, "text": task, "key": "spawn:" + identity.ID})
+		body, _ := json.Marshal(map[string]string{"from": identity.Actor, "to": "agent:" + name, "subject": subject, "text": task, "key": "spawn:" + identity.ID})
 		if _, err := ControlRequest(ctx, c, project, "POST", "/v1/messages", body); err != nil {
 			return fmt.Errorf("give %s its task: %w", name, err)
 		}

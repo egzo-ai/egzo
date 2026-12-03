@@ -70,7 +70,7 @@ func newServer(dir string) (*server, error) {
 		return nil, err
 	}
 	localMax, _ := strconv.Atoi(os.Getenv("EGZO_LOCAL_MAX_EXPOSED")) // absent or unreadable: local ports are off
-	return &server{dir: dir, events: events, registry: make(chan struct{}, 1), localMax: max(localMax, 0)}, nil
+	return &server{dir: dir, events: events, registry: make(chan struct{}, 1), localMax: max(localMax, 0), ops: newOperations()}, nil
 }
 
 func ensureState(dir string) error { return os.MkdirAll(dir, 0o755) }
@@ -445,8 +445,9 @@ func (s *server) enqueue(w http.ResponseWriter, r *http.Request) {
 	if body.From == "" {
 		body.From = "operator"
 	}
-	if !names.Actor(body.From, "user", "agent") || !isHuman(body.From) {
-		http.Error(w, "from must be operator or user:<id>", http.StatusBadRequest)
+	// an agent sends only the task of an agent it spawned, which the link's spawn gives for it (keyed spawn:<instance id>)
+	if !names.Actor(body.From, "user", "agent") || !isHuman(body.From) && !(strings.HasPrefix(body.Key, "spawn:") && s.spawnedBy(agentOf(body.From), agentOf(body.To))) {
+		http.Error(w, "from must be operator or user:<id>, or the agent that spawned the recipient", http.StatusBadRequest)
 		return
 	}
 	message, event, err := s.send(sendRequest{From: body.From, To: body.To, Subject: body.Subject, Text: body.Text, Interrupt: body.Interrupt, Key: body.Key})
