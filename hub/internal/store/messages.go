@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 )
 
@@ -92,6 +93,38 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 			return nil, errors.New("a message's choices are not JSON")
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// Traffic is what one address of a project sent another, of one kind: how many, a weight in which each counts for less as it ages (half
+// as much every half-life), and when the last one was. It says nothing of what they said.
+type Traffic struct {
+	From   string    `json:"from"`
+	To     string    `json:"to"`
+	Kind   string    `json:"kind"`
+	Count  int       `json:"count"`
+	Weight float64   `json:"weight"`
+	Last   time.Time `json:"last"`
+}
+
+// TrafficOf adds up the messages of a project by sender, recipient and kind, weighed as of now.
+func (s *Store) TrafficOf(ctx context.Context, project string, now time.Time, halfLife time.Duration) ([]Traffic, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT sender, recipient, kind, COUNT(*), SUM(exp((at - ?) * ?)), MAX(at) FROM messages WHERE project = ?
+		GROUP BY sender, recipient, kind ORDER BY sender, recipient, kind`, now.UnixMilli(), math.Ln2/float64(halfLife.Milliseconds()), project)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
+	out := []Traffic{}
+	for rows.Next() {
+		var t Traffic
+		var last int64
+		if err := rows.Scan(&t.From, &t.To, &t.Kind, &t.Count, &t.Weight, &last); err != nil {
+			return nil, err
+		}
+		t.Last = time.UnixMilli(last).UTC()
+		out = append(out, t)
 	}
 	return out, rows.Err()
 }

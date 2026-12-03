@@ -637,6 +637,16 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request, user store.User
 	writeJSON(w, http.StatusOK, body)
 }
 
+// graph is the project as the Graph tab draws it: people, agents, message counts and hosts.
+func (s *Server) graph(w http.ResponseWriter, r *http.Request, user store.User) {
+	g, err := s.hub.Graph(r.Context(), user, r.PathValue("project"))
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, g)
+}
+
 func (s *Server) logs(w http.ResponseWriter, r *http.Request, user store.User) {
 	out, err := s.hub.Logs(r.Context(), user, r.PathValue("project"), r.PathValue("agent"), 400)
 	if err != nil {

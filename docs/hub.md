@@ -282,6 +282,21 @@ project: it is the record of who asked what.
 - **Who sees it:** whoever may see what the agent did (a user or more), as for its chat and its activity. The chat bridges still carry
   only what people and agents say to each other ([bridges](hub-bridges.md)).
 
+## Graph
+
+The project's **Graph** page draws it as an org chart built from its messages: people on top, then each agent under whoever asks it the
+most. Only requests and questions count, a recent one more (half as much every 6 hours). An agent nobody asked anything yet sits under who
+spawned it (for an agent's child, its parent agent, else the person it works for), else under the project's owner. An agent moves to another
+parent only when that one asks it 1.5 times more, and the chart never makes a loop. The line to its parent is thicker with more messages both
+ways; every other pair that exchanged messages is a faint dashed arc (**Other messages** hides them). Hovering a card, or tapping a person,
+keeps only its lines; clicking an agent opens it, and clicking a line opens the agent's Activity. A dot runs along a line when a new
+message went through it (the page reads the counts every 3 seconds). **Network calls** puts each agent's top 3 hosts on its card: the
+connections in the hub's latest 1000 events of the project, and the refusals not fixed since, in red. **List** shows the same as tables.
+
+It shows counts, never what was said, to whoever may see the agents' activity (a user or more); the hosts follow the rule of
+[Network](#network). With the messages feature off, the chart is the spawn tree. Shared workspaces (notes, git branches) are a channel
+neither the messages nor the proxy see.
+
 ## Network
 
 When an agent cannot reach something, the **Network** tab of its page (and the **Traffic** tab of the project's **Network** page, for every agent, also in the

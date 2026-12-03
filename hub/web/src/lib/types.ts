@@ -383,6 +383,24 @@ export interface Network {
   events: NetworkEvent[];
 }
 
+/** What one address sent another, of one kind (docs/hub.md, "Graph"): weight counts recent messages more. */
+export interface GraphTraffic {
+  from: string;
+  to: string;
+  kind: string;
+  count: number;
+  weight: number;
+  last: string;
+}
+
+/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id>, operator or egzo. */
+export interface Graph {
+  people: { id: string; name: string; role?: string }[];
+  agents: { name: string; template: string; state: string; activity: string; waiting?: boolean; spawnedBy: string; principal?: string }[];
+  messages: GraphTraffic[];
+  hosts: { agent: string; host: string; conns: number; denied: number }[];
+}
+
 /** A registration: a project that presented a link code, and goes by its key from then on. */
 export interface Link {
   id: string;

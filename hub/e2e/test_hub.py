@@ -867,6 +867,32 @@ def test_the_network_tab_says_why_a_host_was_denied_how_to_fix_it_and_when_it_is
     expect(page.locator('tr[data-agent="coder-1"]').get_by_test_id("denied")).to_have_count(0)
 
 
+def test_the_graph_puts_each_agent_under_who_asks_it_the_most_and_its_list_says_the_same(single_hub, page):
+    single_hub.world("set-agent", project="web", agent="po-1", template="planner")
+    single_hub.world("set-agent", project="web", agent="coder-2", actor="agent:po-1")
+    for i in range(3):
+        single_hub.world("message-event", project="web", agent="coder-1", code=f"m{i}", actor="agent:po-1", role="agent:coder-1", subject="s", text="t")
+    single_hub.world("message-event", project="web", agent="coder-1", code="m9", actor="agent:coder-2", role="agent:coder-1", kind="update", subject="s", text="t")
+    single_hub.world("audit", project="web", agent="coder-1", host="pypi.org", decision="deny", code="not-in-profile")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    page.get_by_role("navigation", name="Project").get_by_role("link", name="Graph").click()
+    graph = page.get_by_test_id("graph")
+    expect(graph.locator('[data-card="po-1"]')).to_be_visible()
+    expect(graph.locator('[data-line="po-1→coder-1"]')).to_have_class(re.compile(r"\btree\b"))  # asked the most
+    expect(graph.locator('[data-line="po-1→coder-2"]')).to_have_class(re.compile(r"\btree\b"))  # spawned it, asked nothing
+    expect(graph.locator('[data-line="coder-2→coder-1"]')).to_have_class(re.compile(r"\bpeer\b"))
+    page.get_by_test_id("net").check()
+    expect(graph.locator('[data-card="coder-1"]')).to_contain_text("pypi.org: 1 refused")
+
+    page.get_by_role("button", name="List").click()
+    expect(page.get_by_test_id("graph-agents").locator("tr", has_text="coder-1").locator("td").nth(1)).to_have_text("po-1")
+    expect(page.get_by_test_id("graph-messages").locator("tr", has_text="update")).to_contain_text("coder-2")
+    page.get_by_role("button", name="Chart").click()
+    graph.locator('[data-card="coder-2"]').click()
+    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-2")
+
+
 def test_the_network_tab_is_in_the_sidebar_and_says_where_a_connection_came_from_and_who_it_only_claimed_to_be(single_hub, page):
     single_hub.world("audit", project="web", agent="coder-1", host="example.com", decision="allow", mode="tunnel")
     single_hub.world("audit", project="web", agent="coder-1", host="api.example.com", decision="deny", code="credentials",

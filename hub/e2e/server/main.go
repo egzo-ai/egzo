@@ -209,6 +209,7 @@ type command struct {
 	State   string `json:"state"`
 	Text    string `json:"text"`
 	Subject string `json:"subject"`
+	Kind    string `json:"kind"` // a message's (op message-event): request when empty
 	Port    int    `json:"port"`
 	Waiting bool   `json:"waiting"`
 	Actor   string `json:"actor"`
@@ -439,13 +440,13 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 			}
 			w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].say(line)
-		case "message-event": // the events feed carries a message (c.Code) from c.Actor to c.Role (an address), with c.Subject and c.Text, or the resolution of
+		case "message-event": // the events feed carries a message (c.Code, of c.Kind) from c.Actor to c.Role (an address), with c.Subject and c.Text, or the resolution of
 			// one (c.State: its outcome)
 			if c.State != "" {
 				e.PushEvent(links.Event{Type: "resolved", ID: c.Code, Agent: c.Agent, Actor: c.Actor, Outcome: c.State})
 				break
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: c.Actor, To: c.Role, Kind: "request", Subject: c.Subject, Text: c.Text})
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: c.Actor, To: c.Role, Kind: orDefault(c.Kind, "request"), Subject: c.Subject, Text: c.Text})
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
 			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
 			return
