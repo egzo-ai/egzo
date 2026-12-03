@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -178,18 +179,62 @@ func (s *server) operationDone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// spawnsOfAgent is what an agent may spawn: its template's spawns:, as the published templates say.
-func (s *server) spawnsOfAgent(agent string) []string {
-	id, ok := s.readIdentity(agent)
+// publishedTemplates is every template of the project, as `up` published them: what `agents` shows of each, and what its agents may
+// spawn. It reads templates.json each time, as `up` may have published new ones since the last call.
+func (s *server) publishedTemplates() []TemplateInfo {
+	out := []TemplateInfo{}
 	data, err := os.ReadFile(filepath.Join(s.dir, "templates.json"))
-	if !ok || err != nil {
-		return nil
+	if err != nil {
+		return out
 	}
 	var published struct {
-		Templates map[string]struct{ Agent struct{ Spawns []string } }
+		Templates map[string]struct {
+			Agent struct {
+				Harness string
+				Model   string
+				Spawns  []string
+			}
+		}
 	}
-	_ = json.Unmarshal(data, &published)
-	return published.Templates[id.Template].Agent.Spawns
+	if json.Unmarshal(data, &published) != nil {
+		return out
+	}
+	for name, template := range published.Templates {
+		out = append(out, TemplateInfo{Name: name, Harness: template.Agent.Harness, Model: template.Agent.Model,
+			CanSpawn: resolveSpawns(name, template.Agent.Spawns)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// resolveSpawns turns a template's spawns: into the names its agents may pass to spawn_agent: self becomes the template's own name,
+// each once. An empty list means its agents cannot spawn.
+func resolveSpawns(template string, spawns []string) []string {
+	out := []string{}
+	for _, name := range spawns {
+		if name == spawnSelf {
+			name = template
+		}
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// spawnsOfAgent is what an agent may spawn: its template's spawns:, with self made the template's own name, as the published templates
+// say. Empty when the agent or its template is not known.
+func (s *server) spawnsOfAgent(agent string) []string {
+	id, ok := s.readIdentity(agent)
+	if !ok {
+		return []string{}
+	}
+	for _, template := range s.publishedTemplates() {
+		if template.Name == id.Template {
+			return template.CanSpawn
+		}
+	}
+	return []string{}
 }
 
 // spawnAgent is an agent asking for a new agent of a template its spawns: lists, or of its own for self. The new agent is its own, and
@@ -200,7 +245,10 @@ func (s *server) spawnAgent(parent, template, name, subject, task string) (opera
 	if template == spawnSelf {
 		template = id.Template
 	}
-	if !slices.Contains(spawns, template) && !(template == id.Template && slices.Contains(spawns, spawnSelf)) {
+	if len(spawns) == 0 {
+		return operationResult{}, &apiError{http.StatusForbidden, fmt.Sprintf("your template %q may not spawn agents: it has no spawns:", id.Template)}
+	}
+	if !slices.Contains(spawns, template) {
 		return operationResult{}, &apiError{http.StatusForbidden, fmt.Sprintf("your template %q may spawn only %s, not %q (its spawns:)", id.Template,
 			strings.Join(spawns, ", "), template)}
 	}
@@ -225,17 +273,13 @@ func (s *server) spawnedBy(parent, agent string) bool {
 	if !names.Instance(agent) || !s.knownAgent(agent) {
 		return false
 	}
-	id, ok := s.readIdentity(agent)
-	return ok && id.Starter == "agent:"+parent
-}
-
-// childrenOf is list_agents: the agents parent spawned.
-func (s *server) childrenOf(parent string) []AgentStatus {
-	out := []AgentStatus{}
-	for _, status := range s.agentStatuses() {
-		if s.spawnedBy(parent, status.Agent) {
-			out = append(out, status)
-		}
+	child, ok := s.readIdentity(agent)
+	if !ok || child.Starter != "agent:"+parent {
+		return false
 	}
-	return out
+	// A later agent of the parent's name owns nothing when its principal differs: the link checks the same before it acts.
+	if p, ok := s.readIdentity(parent); ok && p.Principal != "" && child.Principal != "" && p.Principal != child.Principal {
+		return false
+	}
+	return true
 }

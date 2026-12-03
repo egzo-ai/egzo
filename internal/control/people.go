@@ -144,11 +144,18 @@ func (s *server) tellStarted(id string, p Person) error {
 	return nil
 }
 
-// StartedBy is who started an agent, as it sees it in `agents`: their id, their name, and whether they can be reached, when the hub said.
+// StartedBy is who started the agent itself, as it sees it in `agents`: their id, their name, and whether they can be reached, when the
+// hub said. Whether a chat bridge can reach a person is about the person an agent turns to, so it is told only here, not of every agent.
 type StartedBy struct {
 	ID        string `json:"id"`
 	Name      string `json:"name,omitempty"`
 	Reachable *bool  `json:"reachable,omitempty"`
+}
+
+// Creator is who started another agent, as `agents` shows it: their id and, when known, their name (a parent agent's or a hub user's).
+type Creator struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 // startedBy is who started an agent; nil when it is not known (an agent registered before egzo said).
@@ -157,13 +164,31 @@ func (s *server) startedBy(agent string) *StartedBy {
 	if !ok || identity.Starter == "" {
 		return nil
 	}
-	out := &StartedBy{ID: identity.Starter, Name: identity.StarterName}
-	if p, ok := s.readPeople()[identity.Starter]; ok {
-		if p.Name != "" {
-			out.Name = p.Name
-		}
+	people := s.readPeople()
+	out := &StartedBy{ID: identity.Starter, Name: nameOfStarter(identity, people)}
+	if p, ok := people[identity.Starter]; ok {
 		reachable := p.Reachable
 		out.Reachable = &reachable
 	}
 	return out
+}
+
+// creatorOf is who started another agent; nil when it is not known.
+func (s *server) creatorOf(agent string) *Creator {
+	identity, ok := s.readIdentity(agent)
+	if !ok || identity.Starter == "" {
+		return nil
+	}
+	return &Creator{ID: identity.Starter, Name: nameOfStarter(identity, s.readPeople())}
+}
+
+// nameOfStarter is the name a starter is known by: a parent agent's name, or a hub user's, else the name spawn gave.
+func nameOfStarter(identity Identity, people map[string]Person) string {
+	if name, ok := strings.CutPrefix(identity.Starter, "agent:"); ok {
+		return name
+	}
+	if p, ok := people[identity.Starter]; ok && p.Name != "" {
+		return p.Name
+	}
+	return identity.StarterName
 }

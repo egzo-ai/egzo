@@ -106,10 +106,6 @@ type agentArgs struct {
 	Agent string `json:"agent" jsonschema:"the name of an agent you spawned"`
 }
 
-type childrenResult struct {
-	Agents []AgentStatus `json:"agents"`
-}
-
 type okResult struct {
 	OK bool `json:"ok"`
 }
@@ -125,9 +121,12 @@ type listResult struct {
 }
 
 type agentsResult struct {
-	Agents []AgentStatus `json:"agents"`
-	// You is the agent itself: who started it, and whether they can be reached.
+	// You is the agent itself: its template, who started it, whom it works for, and what it may spawn.
 	You Self `json:"you"`
+	// Templates is every template of the project, with what its agents may spawn.
+	Templates []TemplateInfo `json:"templates"`
+	// Agents are the other agents, with who started each and whom each works for.
+	Agents []AgentView `json:"agents"`
 }
 
 // Self is what an agent is told of itself in `agents`.
@@ -136,6 +135,28 @@ type Self struct {
 	Template  string     `json:"template,omitempty"`
 	Harness   string     `json:"harness,omitempty"`
 	StartedBy *StartedBy `json:"started_by,omitempty"`
+	// Principal is who it works for in the end: operator or user:<id>, copied down the tree.
+	Principal string `json:"principal,omitempty"`
+	// CanSpawn are the templates it may pass to spawn_agent, self made its own template's name. Empty when it cannot spawn.
+	CanSpawn []string `json:"can_spawn"`
+}
+
+// TemplateInfo is one template of the project in `agents`: what it runs and what its agents may spawn.
+type TemplateInfo struct {
+	Name    string `json:"name"`
+	Harness string `json:"harness"`
+	Model   string `json:"model,omitempty"`
+	// CanSpawn are the templates its agents may pass to spawn_agent, self made its own name. Empty when they cannot spawn.
+	CanSpawn []string `json:"can_spawn"`
+}
+
+// AgentView is another agent in `agents`: what control knows of it, who started it, whom it works for, and whether it is the caller's.
+type AgentView struct {
+	AgentStatus
+	StartedBy *Creator `json:"started_by,omitempty"`
+	Principal string   `json:"principal,omitempty"`
+	// SpawnedByYou marks the agents the caller may stop, start and remove: the ones it spawned itself.
+	SpawnedByYou bool `json:"spawned_by_you"`
 }
 
 // textLimit ends the description of every tool that sends a text: an agent knows the limit before it meets it.
@@ -247,18 +268,26 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "agents",
-		Description: "List the other agents of this project with what each is doing and how many requests it has open, to know whom you can message. " +
-			"Under you: who started you, and whether they can be reached now.",
+		Description: "List the project's agents and templates, to know whom you can message and what you can spawn. Each agent has its template, " +
+			"harness, what it is doing and how many requests it has open, who started it and whom it works for; spawned_by_you marks the ones " +
+			"you may stop, start and remove. Each template has its harness, model and can_spawn: what an agent of it may itself spawn. Under you: " +
+			"your template, who started you and whether they can be reached now, whom you work for, and can_spawn, the templates you may spawn.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, agentsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
 			return nil, agentsResult{}, err
 		}
-		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent)}
+		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), CanSpawn: a.server.spawnsOfAgent(agent)}
 		if id, ok := a.server.readIdentity(agent); ok {
-			self.Template, self.Harness = id.Template, id.Harness
+			self.Template, self.Harness, self.Principal = id.Template, id.Harness, id.Principal
 		}
-		return nil, agentsResult{Agents: a.server.othersOf(agent), You: self}, nil
+		others := a.server.othersOf(agent)
+		agents := make([]AgentView, 0, len(others))
+		for _, status := range others {
+			agents = append(agents, AgentView{AgentStatus: status, StartedBy: a.server.creatorOf(status.Agent),
+				Principal: a.server.principalOf(status.Agent), SpawnedByYou: a.server.spawnedBy(agent, status.Agent)})
+		}
+		return nil, agentsResult{You: self, Templates: a.server.publishedTemplates(), Agents: agents}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -316,10 +345,10 @@ const endsLater = " It returns at once; egzo tells you in a message how it ended
 func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "spawn_agent",
-		Description: "Start a new agent of this project and give it a task. Your template says which templates you may spawn (spawns: in " +
-			"the project file); self is another instance of your own. The new agent is yours: it gets the task as a request from you, " +
-			"answers you with resolve, and you can stop, start and remove it. It has its own template's access, not yours. It returns at once; " +
-			"egzo tells you in a message when the agent is spawned, or why not." + textLimit,
+		Description: "Start a new agent of this project and give it a task. `agents` lists the templates and your can_spawn; self is another " +
+			"instance of your own. The new agent is yours: it gets the task as a request from you, answers you with resolve, and you can stop, " +
+			"start and remove it. It has its own template's access, not yours. It returns at once; egzo tells you in a message when the agent " +
+			"is spawned, or why not." + textLimit,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in spawnArgs) (*mcp.CallToolResult, operationResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
@@ -327,17 +356,6 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 		}
 		result, err := a.server.spawnAgent(agent, in.Template, in.Name, in.Subject, in.Task)
 		return nil, result, err
-	})
-
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "list_agents",
-		Description: "List the agents you spawned, with what each is doing and how many requests it has open.",
-	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, childrenResult, error) {
-		agent, err := callerOf(req)
-		if err != nil {
-			return nil, childrenResult{}, err
-		}
-		return nil, childrenResult{Agents: a.server.childrenOf(agent)}, nil
 	})
 
 	for _, verb := range []struct{ name, op, description string }{

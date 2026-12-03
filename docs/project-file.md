@@ -240,6 +240,9 @@ agents:
 without `spawns:` cannot spawn. The new agent gets its own template's access, never its parent's. A change of `spawns:` makes no agent
 stale. It needs a project linked to a [hub](hub.md). There is no limit yet on the number of agents.
 
+The `agents` tool lists every template with its harness, model and `can_spawn`: its `spawns:` with `self` made its own name. A parent
+can see from it whether the template it spawns can itself delegate further.
+
 ### Capabilities
 
 `drop_capabilities:` is true by default: egzo starts the agent's container with every Linux capability dropped and with

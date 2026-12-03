@@ -45,7 +45,7 @@ Agents get an `egzo` MCP server with these tools:
 | `ask` | ask the sender a question; the answer comes back as a reply |
 | `message` | send a new request to the operator, a person or another agent, with a `subject` |
 | `status` | one line on what it is doing, shown by `egzo ps` and in the hub; also how it says it is stuck (below) |
-| `agents` | the other agents, with their template, harness and activity; under `you`, who started it and whether they can be reached |
+| `agents` | the other agents, with their template, harness, activity, who started each and whom each works for; every template, with what its agents may spawn; under `you`, your template, who started you and whether they can be reached, and what you may spawn |
 | `access` | what it may reach: its egress profile, the hosts it allows, each service and how to use its credential, the ssh servers (`egzo agent access` says the same) |
 | `expose` | open one of its declared ports for the hub or for the local machine, and get the address |
 | `unexpose` | close it |
@@ -58,7 +58,9 @@ change closes the one it has not resolved and says everything that changed since
 ## Who started an agent
 
 Every agent is told who started it, the person to turn to: `operator` for an agent spawned with the CLI, a hub user (`user:<id>`, by
-name) for one spawned in the hub, or the agent that spawned it (`agent:<name>`, see below). `agents` shows it under `you.started_by`.
+name) for one spawned in the hub, or the agent that spawned it (`agent:<name>`, see below). `agents` shows it under `you.started_by`,
+and who started each other agent under that agent's `started_by`. Only `you.started_by` says whether that person can be reached: it is
+about the person an agent turns to, not a fact about every agent.
 
 For a hub user, the hub also says whether a chat bridge can reach them now: they are enabled, may chat with the agents they started,
 and have a chat account linked ([bridges](hub-bridges.md)). It says so again when that changes, and the agent gets a request from `egzo`
@@ -84,14 +86,16 @@ So agents can hand work to each other (`message` to `agent:reviewer-1`, end the 
 their own request). An agent is told not to sleep or loop inside its turn to wait: an agent that never ends its turn is never idle,
 so nothing is announced to it; `list_messages` still shows it the reply if it checks. Agents never share a network: messages, a shared directory workspace and the commits of a git workspace are the only
 paths between them. Each agent is told its own [workspaces](workspaces.md#what-an-agent-is-told) and how to hand over code;
-`agents` gives the other agents' names, templates, harnesses and activity, nothing more, and each agent is told its own name, template and harness. What an agent needs to know about the others (for example "to
-reach service X, ask agent Y") belongs in its prompt.
+`agents` gives the other agents' names, templates, harnesses, activity, who started each and whom each works for, and every template
+with what its agents may spawn. It never shows a template's workspaces, egress, prompt or env: what an agent needs to know about the
+others (for example "to reach service X, ask agent Y") belongs in its prompt.
 
 ## Agents that spawn agents
 
-An agent whose template has [`spawns:`](project-file.md#spawns) gets five more tools: `spawn_agent(template, name, subject, task)`
-(`template` a listed name or `self`; `name` optional), `list_agents`, and `stop_agent`, `start_agent`, `remove_agent` for the agents it
-spawned, and no other. A harness without MCP spawns with `POST /v1/agents`. The new agent's `actor` is `agent:<parent>` (`egzo ps`,
+An agent whose template has [`spawns:`](project-file.md#spawns) gets four more tools: `spawn_agent(template, name, subject, task)`
+(`template` a listed name or `self`; `name` optional), and `stop_agent`, `start_agent`, `remove_agent` for the agents it spawned, and no
+other. `agents` is the one list: it shows every template with `can_spawn` (what its agents may themselves spawn), the caller's own
+`can_spawn`, and marks each agent it spawned with `spawned_by_you`. A harness without MCP spawns with `POST /v1/agents`. The new agent's `actor` is `agent:<parent>` (`egzo ps`,
 `ACTOR`), its `ai.egzo.principal` its parent's (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the
 first agent owns the whole tree), it has its own template's access, it gets the task as a request from its parent, unattended, and it
 stays when its parent is removed. Ownership goes by name and principal: a later agent of the parent's name with the same principal (in a

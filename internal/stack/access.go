@@ -77,12 +77,13 @@ func ControlPushAccess(ctx context.Context, c *engine.Client, project, name stri
 }
 
 // identity is what other agents may know of an instance besides its name, its template and its harness, and what it knows of itself: who
-// started it. `up` does not know the starter's name: control keeps the one spawn gave.
+// started it and whom it works for. `up` does not know the starter's name: control keeps the one spawn gave.
 type identity struct {
 	Template    string `json:"template"`
 	Harness     string `json:"harness"`
 	Starter     string `json:"starter,omitempty"`
 	StarterName string `json:"starter_name,omitempty"`
+	Principal   string `json:"principal,omitempty"`
 }
 
 // pushIdentities gives the control sidecar the template and harness of each instance, in one request, for `agents`.
@@ -90,7 +91,8 @@ func pushIdentities(ctx context.Context, c *engine.Client, project string, insta
 	body := map[string]identity{}
 	for _, instance := range instances {
 		if template, ok := p.Templates[instance.Template]; ok && instance.State != "missing" {
-			body[instance.Name] = identity{Template: instance.Template, Harness: template.Agent.Harness, Starter: starterOf(instance.Actor)}
+			body[instance.Name] = identity{Template: instance.Template, Harness: template.Agent.Harness, Starter: starterOf(instance.Actor),
+				Principal: instance.Principal}
 		}
 	}
 	if len(body) == 0 {
@@ -99,10 +101,10 @@ func pushIdentities(ctx context.Context, c *engine.Client, project string, insta
 	return putIdentities(ctx, c, project, body)
 }
 
-// ControlPushIdentity gives the control sidecar the template and harness of one new instance, and who started it.
+// ControlPushIdentity gives the control sidecar the template and harness of one new instance, who started it and whom it works for.
 func ControlPushIdentity(ctx context.Context, c *engine.Client, project, name, templateName string, template Template, from InstanceIdentity) error {
 	return putIdentities(ctx, c, project, map[string]identity{name: {Template: templateName, Harness: template.Agent.Harness,
-		Starter: starterOf(from.Actor), StarterName: from.StarterName}})
+		Starter: starterOf(from.Actor), StarterName: from.StarterName, Principal: from.Principal}})
 }
 
 // starterOf is who started an instance: its actor label, the operator when it has none.
