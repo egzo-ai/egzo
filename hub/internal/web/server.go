@@ -148,6 +148,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST "+project+"/unlink", s.unlinkProject)
 	api("GET "+project+"/audit", s.audit)
 	api("GET "+project+"/network", s.network)
+	api("GET "+project+"/graph", s.graph)
 	api("GET "+project+"/a/{agent}", s.agent)
 	api("POST "+project+"/a/{agent}/{verb}", s.operate)
 	api("GET "+project+"/a/{agent}/logs", s.logs)

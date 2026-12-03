@@ -1,7 +1,7 @@
 // A small router over the History API. The hub serves index.html for every address, so these paths survive a reload.
 
-export type ProjectTab = "agents" | "files" | "network" | "services" | "spec" | "audit" | "members" | "advanced";
-export const projectTabs: ProjectTab[] = ["agents", "files", "network", "services", "spec", "audit", "members", "advanced"];
+export type ProjectTab = "agents" | "graph" | "files" | "network" | "services" | "spec" | "audit" | "members" | "advanced";
+export const projectTabs: ProjectTab[] = ["agents", "graph", "files", "network", "services", "spec", "audit", "members", "advanced"];
 
 export type AgentTab = "overview" | "activity" | "chat" | "network" | "logs";
 
