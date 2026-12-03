@@ -250,11 +250,7 @@ func (a *agentAPI) spawn(w http.ResponseWriter, r *http.Request, agent string) {
 		fail(w, err)
 		return
 	}
-	status := http.StatusCreated
-	if result.Pending {
-		status = http.StatusAccepted
-	}
-	reply(w, status, result)
+	reply(w, http.StatusAccepted, result)
 }
 
 func (a *agentAPI) access(w http.ResponseWriter, r *http.Request, agent string) {
