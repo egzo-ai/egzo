@@ -209,7 +209,15 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 			return err
 		}
 	}
-	if body == nil && event.Type != "start" && !h.cursorDue(project) {
+	// what an agent did to the project's agents, through the link: the hub records it, it did not approve it (the template's spawns: did)
+	audited := agentOperation[event.Type] && strings.HasPrefix(event.Actor, "agent:")
+	if audited {
+		if err := h.store.Audit(ctx, store.AuditEntry{Actor: event.Actor, Action: event.Type, Project: project, Agent: event.Agent, Detail: event.Text,
+			Allowed: true}); err != nil {
+			return err
+		}
+	}
+	if body == nil && event.Type != "start" && !audited && !h.cursorDue(project) {
 		return nil
 	}
 	seq, err := h.store.RecordEvent(ctx, project, event.Seq, event.Agent, body, event.Time)
@@ -257,6 +265,9 @@ func (h *Hub) cursorMoved(project string) {
 	defer h.cursorMu.Unlock()
 	h.cursorAt[project] = time.Now()
 }
+
+// agentOperation are the events of what an agent did to an agent it spawned, named as the hub's own audit actions.
+var agentOperation = map[string]bool{"agent.spawn": true, "agent.start": true, "agent.stop": true, "agent.rm": true}
 
 // forUsers reports whether an event is a message one end of which is a hub user.
 func forUsers(event links.Event) bool {

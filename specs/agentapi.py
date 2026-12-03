@@ -84,11 +84,11 @@ class Agent:
     def resolve(self, message_id, text="done", outcome="done"):
         return self.call("POST", f"/v1/messages/{message_id}/resolve", {"text": text, "outcome": outcome})
 
-    def mcp(self, method, params=None):
+    def mcp(self, method, params=None, seconds=10):
         """A JSON-RPC call to the control sidecar's MCP endpoint."""
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}})
         command = (
-            'curl -sS -m 10 -u "$EGZO_AGENT:$EGZO_TOKEN" -X POST "$EGZO_CONTROL_URL/mcp" '
+            f'curl -sS -m {seconds} -u "$EGZO_AGENT:$EGZO_TOKEN" -X POST "$EGZO_CONTROL_URL/mcp" '
             f"-H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d {shlex.quote(body)}"
         )
         reply = self.exec(command)

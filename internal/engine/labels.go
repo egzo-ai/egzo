@@ -40,6 +40,9 @@ const (
 	// LabelAgentAHP is "1" on the container of an agent spawned in AHP mode.
 	LabelAgentAHP        = LabelPrefix + "agent.ahp"
 	LabelAgentWorkspaces = LabelPrefix + "agent.workspaces"
+	// LabelPrincipal is on an instance's container: who it works for in the end, operator or user:<id>. An instance an agent spawned
+	// has its parent's, copied down the tree; any other has its actor.
+	LabelPrincipal = LabelPrefix + "principal"
 
 	// LabelRelease is on an image egzo's build made (the egzo image, the harness images, and what is FROM them): the egzo release that
 	// built it. An agent whose image another release built is pointed out, as a hint.

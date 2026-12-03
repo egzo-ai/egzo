@@ -304,3 +304,34 @@ func TestAnEventThatWasNotKeptIsAnErrorAndTheCursorStays(t *testing.T) {
 		t.Errorf("cursor = %d, want 7", seq)
 	}
 }
+
+func TestWhatAnAgentDidToAnAgentItSpawnedIsAudited(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	id := r.id("web")
+	for seq, event := range []links.Event{
+		{Type: "agent.spawn", Agent: "coder-2", Actor: "agent:coder-1", Text: "coder"},
+		{Type: "agent.stop", Agent: "coder-2", Actor: "agent:coder-1"},
+		{Type: "agent.spawn", Agent: "x", Actor: "user:someone"}, // only an agent's: the hub audits its users itself
+	} {
+		event.Seq = seq + 1
+		if err := r.hub.handleEvent(ctx, id, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _ := r.store.AuditOf(ctx, id, 100)
+	var got []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Action, "agent.") {
+			got = append(got, fmt.Sprintf("%s %s %s %s %v", e.Actor, e.Action, e.Agent, e.Detail, e.Allowed))
+		}
+	}
+	slices.Sort(got)
+	want := []string{"agent:coder-1 agent.spawn coder-2 coder true", "agent:coder-1 agent.stop coder-2  true"}
+	if !slices.Equal(got, want) {
+		t.Errorf("audit = %q, want %q", got, want)
+	}
+	if seq, _ := r.store.EventCursor(ctx, id); seq != 2 {
+		t.Errorf("cursor = %d, want 2: an audited event is not read again", seq)
+	}
+}

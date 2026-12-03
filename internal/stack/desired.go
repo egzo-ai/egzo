@@ -361,6 +361,7 @@ type InstanceIdentity struct {
 	ID           string
 	Template     string
 	Actor        string
+	Principal    string // see SpawnRequest.Principal: on the container only
 	TemplateHash string
 	// StarterName and Unattended are what the agent is told of who started it and how (see SpawnRequest).
 	StarterName string
@@ -396,6 +397,9 @@ func DesireInstance(view *config.Resolved, dir string, in Inputs, name string, f
 		return desired, err
 	}
 	spec.Env = append(spec.Env, starterEnv(from)...)
+	if from.Principal != "" {
+		spec.Identity.Extra[engine.LabelPrincipal] = from.Principal
+	}
 	if from.AHP {
 		spec.Env = append(spec.Env, harness.AHPEnv+"=1")
 		spec.Identity.Extra[engine.LabelAgentAHP] = "1"

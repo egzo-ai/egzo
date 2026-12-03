@@ -313,7 +313,8 @@ func TestMCPOffersExactlyTheMessageTools(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	want := []string{"access", "agents", "ask", "expose", "get_message", "list_messages", "message", "resolve", "status", "unexpose", "update"}
+	want := []string{"access", "agents", "ask", "expose", "get_message", "list_agents", "list_messages", "message", "remove_agent", "resolve",
+		"spawn_agent", "start_agent", "status", "stop_agent", "unexpose", "update"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("tools = %v, want %v", names, want)
 	}

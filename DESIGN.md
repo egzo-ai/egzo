@@ -375,7 +375,8 @@ said in the message. Anything else per instance belongs in another template.
 - **Reaping.** egzo has no reaper. `agent rm --stopped|--stale|--older-than` removes stopped, stale or old instances (age is the container's
   creation time); `ps --json` gives a script or a timer what it needs to decide. it asks first, unless `--yes`; `--dry-run` lists and changes nothing.
 - **Labels.** `ai.egzo.service=<template key>` (so `ps` groups by it), `ai.egzo.instance=<name>`,
-  `ai.egzo.actor=<who>` (`operator` from the CLI; `user:<id>` for a hub user) and
+  `ai.egzo.actor=<who>` (`operator` from the CLI; `user:<id>` for a hub user; `agent:<name>` for an agent an agent spawned, #302) and
+  `ai.egzo.principal` on the container (who it works for in the end, `operator` or `user:<id>`: its actor, or its parent's principal) and
   `ai.egzo.template-hash=<hash>` on the instance's container, network and home volume. `ai.egzo.instance-id=<ULID>` on its
   container and network only: spawn makes it and it is never reused, so history (the proxy's audit trail, the hub) tells two
   instances of one name apart. A volume can be taken up by the next instance of the name and does not carry it.
@@ -1086,7 +1087,8 @@ The hub and its web UI are in `hub/`; how to run and use them is in [docs/hub.md
 ### Permissions (RBAC)
 
 - Resources: **projects and agents** only. Roles are granted per project. An agent has a creator field (the `actor` label that spawn already writes). Agents spawned
-  from the CLI are the admins'.
+  from the CLI are the admins'. An agent another agent spawned is its principal's (the `ai.egzo.principal` label, copied down the tree): nothing walks the
+  parent chain, and it stays theirs after its parent is removed.
 - Roles:
   - **viewer**: the web proxy only.
   - **user**: spawn, start, stop, attach and delete their own agents.
@@ -1162,7 +1164,8 @@ connection. A breaking change bumps one feature (`messages_v2`), an extension so
 project can turn off any feature but core (`features.off`). The protocol version covers only the frame of the handshake. The control sidecar says
 its release and the version of its core (`GET /v1/about`), so the CLI and the link can tell an older one, and images carry the release that built them (`ai.egzo.release`). The link runs the shared
 Go packages (list, inspect, read-spec, start/stop, attach, send, spawn, rm, workspaces, files), which take an engine client and a `PrepEnv` and
-read no file of the host. Actors: spawn writes the `actor` label (the hub passes `user:<id>`), and messages and answers carry one. Start, stop, rm
+read no file of the host. Actors: spawn writes the `actor` label (the hub passes `user:<id>`; an agent's spawn, which the link carries out for
+the control sidecar, `agent:<name>`), and messages and answers carry one. Start, stop, rm
 and attach leave no trace in core: the hub writes its own audit log for them, with the signed-in user.
 
 ### Hub design notes

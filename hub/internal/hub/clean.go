@@ -74,7 +74,7 @@ func cleanProject(p links.Project) links.Project {
 			continue
 		}
 		a.ID, a.Template, a.State, a.Health = word(a.ID, maxWord), word(a.Template, maxWord), word(a.State, maxWord), word(a.Health, maxWord)
-		a.Activity, a.Status, a.Actor, a.TemplateHash = word(a.Activity, maxWord), word(a.Status, maxText), word(a.Actor, maxActor), word(a.TemplateHash, maxWord)
+		a.Activity, a.Status, a.Actor, a.Principal, a.TemplateHash = word(a.Activity, maxWord), word(a.Status, maxText), word(a.Actor, maxActor), word(a.Principal, maxActor), word(a.TemplateHash, maxWord)
 		a.ImageRelease = word(a.ImageRelease, maxWord)
 		out.Agents = append(out.Agents, a)
 	}

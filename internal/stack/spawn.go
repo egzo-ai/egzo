@@ -25,8 +25,12 @@ type SpawnRequest struct {
 	Template string
 	// Name is the instance's name; empty gives `<template>-<n>`.
 	Name string
-	// Actor is who asks: "operator" for the CLI, "user:<id>" for a hub user. The agent is told it started it.
+	// Actor is who asks: "operator" for the CLI, "user:<id>" for a hub user, "agent:<name>" for an agent of the project (through the
+	// link). The agent is told it started it.
 	Actor string
+	// Principal is who the instance works for in the end (the label ai.egzo.principal): for an agent:<name> actor, its parent's principal,
+	// which it needs; otherwise empty, which is the actor.
+	Principal string
 	// StarterName is what the agent calls its starter besides its id: a hub user's name. Empty for the operator.
 	StarterName string
 	// Task is what the agent starts on. Typed as its first prompt, as if the starter had typed it; with Unattended, sent as a request from
@@ -136,8 +140,12 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	if actor == "" {
 		actor = "operator"
 	}
-	if !names.Actor(actor, "user") {
-		return Spawned{}, fmt.Errorf("invalid actor %q: use operator or user:<id>", actor)
+	if !names.Actor(actor, "user", "agent") {
+		return Spawned{}, fmt.Errorf("invalid actor %q: use operator, user:<id> or agent:<name>", actor)
+	}
+	principal, err := principalOf(req, actor)
+	if err != nil {
+		return Spawned{}, err
 	}
 	if err := checkStart(req, actor); err != nil {
 		return Spawned{}, err
@@ -151,7 +159,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 
 	instances := map[string]string{name: req.Template}
 	view := published.View(instances)
-	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, TemplateHash: template.Hash, StarterName: req.StarterName,
+	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,
 		Unattended: req.Unattended, AHP: req.AHP}
 	// The resources first: their specs do not depend on the token, which only exists once the instance is
 	// registered, and the registration must wait until the network has decided who wins a race.
@@ -472,6 +480,20 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 	return removed, nil
 }
 
+// principalOf is who an instance works for in the end: its parent's principal for an agent's child, which must say it, and its actor for
+// anyone else.
+func principalOf(req SpawnRequest, actor string) (string, error) {
+	child := strings.HasPrefix(actor, "agent:")
+	principal := req.Principal
+	if principal == "" && !child {
+		principal = actor
+	}
+	if !names.Actor(principal, "user") || principal != actor && !child {
+		return "", fmt.Errorf("invalid principal %q for actor %q: an agent's child has its parent's, operator or user:<id>; anyone else's is its actor", principal, actor)
+	}
+	return principal, nil
+}
+
 // maxStarterName is the longest name of a starter: a hub user's name.
 const maxStarterName = 100
 
@@ -483,7 +505,8 @@ func checkStart(req SpawnRequest, actor string) error {
 	if req.StarterName != "" && !strings.HasPrefix(actor, "user:") {
 		return fmt.Errorf("only a user:<id> starter has a name")
 	}
-	if req.Unattended && req.Task == "" {
+	// an agent's child gets its task from its parent, as a message the control sidecar sends once the spawn is done
+	if req.Unattended && req.Task == "" && !strings.HasPrefix(actor, "agent:") {
 		return fmt.Errorf("an unattended agent needs a task: nobody types into its terminal")
 	}
 	if len(req.Task) > maxTask {

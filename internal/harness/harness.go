@@ -36,7 +36,7 @@ type Options struct {
 	Ports *Ports
 	// WorkspaceInfo is what the agent is told about its own workspaces; nil when it lists none.
 	WorkspaceInfo []Workspace
-	// Starter is who started the agent (operator or user:<id>), StarterName a hub user's name, and Unattended whether
+	// Starter is who started the agent (operator, user:<id> or agent:<name>), StarterName a hub user's name, and Unattended whether
 	// nobody reads its terminal: from StarterEnv, StarterNameEnv and UnattendedEnv.
 	Starter, StarterName string
 	Unattended           bool
@@ -371,7 +371,10 @@ const unattendedInstructions = "You have been started with the unattended flag, 
 // for an unattended agent, that its task is a request from them and nobody reads its terminal.
 func starterInstructions(starter, name string, unattended bool) string {
 	text := "You were started by the operator: message \"operator\" when you need a person."
-	if starter != "operator" {
+	switch {
+	case strings.HasPrefix(starter, "agent:"):
+		text = "You were started by " + starter + ", another agent of this project: message \"" + starter + "\" when you need something from it."
+	case starter != "operator":
 		who := starter
 		if name != "" {
 			who = name + " (" + starter + ")"

@@ -91,9 +91,11 @@ type Agent struct {
 	Status   string
 	Open     int
 	Waiting  bool   // it asked a question nobody answered
-	Actor    string // the `actor` label: who spawned it
-	Stale    bool
-	Created  time.Time
+	Actor    string // the `actor` label: who spawned it, agent:<name> for an agent's child
+	// Principal is who it works for in the end (the label ai.egzo.principal): its actor, or for an agent's child its parent's principal.
+	Principal string `json:",omitempty"`
+	Stale     bool
+	Created   time.Time
 	// TemplateHash is the hash of the template the instance was spawned from (a label), to compare with Published.
 	TemplateHash string
 	// AHP says the agent was spawned in AHP mode: the verb ahp reaches the chat of its main session.
@@ -101,6 +103,14 @@ type Agent struct {
 	// ImageRelease is the egzo release that built the agent's image, when the image says (the label ai.egzo.release): a hint that it is
 	// not the project's.
 	ImageRelease string `json:",omitempty"`
+}
+
+// Owner is who the agent belongs to, as permissions see it: its principal, or its actor when it says none.
+func (a Agent) Owner() string {
+	if a.Principal != "" {
+		return a.Principal
+	}
+	return a.Actor
 }
 
 // Running reports whether the agent's container is running.

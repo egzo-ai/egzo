@@ -152,7 +152,8 @@ The hub relays what its users say to agents, and what agents say to them, for th
   is an error, and so is answering what someone else resolved.
 - **`spawn`** takes, besides `Template` and `Name`, `Actor`, who the agent is told started it, `StarterName`, their name, and `Task`, what
   it starts on: typed once as its first prompt, or with `Unattended` sent as a request from the actor, and the agent told the person indicated
-  they will not attend the session directly. `Unattended` needs a `Task`. The task's text goes to the project only.
+  they will not attend the session directly. `Unattended` needs a `Task`. The task's text goes to the project only. `Actor` is `operator` or
+  `user:<id>`: an agent's spawn never comes from the hub, the link carries it out for the control sidecar.
 - **`people`** is the hub saying what it knows now of the users who started the project's agents: `People`, by `user:<id>`, each with a
   `Name`, and `Reachable`: whether a bridge can reach them now. It is the whole list each time. An agent whose starter became reachable, or
   unreachable, gets a notice from `egzo`; the first word on a person, and the same again, are no news. The hub sends it when the project's
@@ -169,7 +170,11 @@ The hub relays what its users say to agents, and what agents say to them, for th
 - **What the feed carries.** Every event worth showing (no `state`). A message says who it went from and to, its kind, what it is
   about (`Re`), and its `Subject`, text and choices, **whoever sent it**: what agents say to each other and to the operator goes to the
   hub too, which keeps every message of the project as its record of who asked what ([the hub](../hub.md#the-record-of-messages)).
-  The `events` verb, which the web UI's timelines ask, carries no message text at all.
+  The `events` verb, which the web UI's timelines ask, carries no message text at all. What an agent did to an agent it spawned is an
+  event `agent.spawn` (its `Text` the template), `agent.start`, `agent.stop` or `agent.rm`, with the `Agent` it is about and the `Actor`
+  `agent:<parent>`: the hub keeps it in its audit log.
+- **Agents in the `project` feed** carry `Actor`, who spawned each, and `Principal`, who it works for in the end (`ai.egzo.principal`): for
+  an agent an agent spawned, its parent's principal. Permissions go by the principal.
 
 ## Services
 

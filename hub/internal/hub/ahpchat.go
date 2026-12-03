@@ -161,7 +161,7 @@ func (h *Hub) agentOf(ctx context.Context, id, agent string) (creator string, ah
 		}
 		for _, a := range p.Agents {
 			if a.Name == agent {
-				creator, ahp = a.Actor, a.AHP
+				creator, ahp = a.Owner(), a.AHP
 				return nil
 			}
 		}

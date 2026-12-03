@@ -140,6 +140,8 @@ type ResolvedAgent struct {
 	// KeepCapabilities is drop_capabilities: false. Stored inverted so that the zero value, in a struct built in code or a template
 	// published before the setting existed, is the hardened one; the resolved YAML says drop_capabilities (MarshalYAML).
 	KeepCapabilities bool `yaml:"-" json:",omitempty"`
+	// Spawns is what its instances may spawn (see Agent.Spawns): the control sidecar reads it from the published templates.
+	Spawns []string `yaml:"spawns,omitempty" json:",omitempty"`
 }
 
 // MarshalYAML writes the agent as the file would, with drop_capabilities filled in.
@@ -542,7 +544,26 @@ func resolveAgent(
 		Inject:           resolveInject(name, agent, p),
 		Ports:            resolvePorts(name, agent.Ports, resolved, p),
 		KeepCapabilities: agent.DropCapabilities != nil && !*agent.DropCapabilities,
+		Spawns:           checkSpawns(file, name, agent.Spawns, p),
 	}, warnings
+}
+
+// SpawnSelf in a template's spawns: is another instance of the template itself.
+const SpawnSelf = "self"
+
+// checkSpawns checks that a template spawns only templates of the project, or itself, each named once.
+func checkSpawns(file *File, name string, spawns []string, p *problems) []string {
+	seen := map[string]bool{}
+	for _, spawned := range spawns {
+		if _, ok := file.Agents[spawned]; !ok && spawned != SpawnSelf {
+			p.addf("agent %q: spawns %q, which is not a template of this project (use a name under agents: or self)", name, spawned)
+		}
+		if seen[spawned] {
+			p.addf("agent %q: spawns %q twice", name, spawned)
+		}
+		seen[spawned] = true
+	}
+	return spawns
 }
 
 // resolveBuild applies the defaults of an agent's build and checks that its context and Dockerfile exist, the

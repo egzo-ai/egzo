@@ -247,7 +247,7 @@ func (d *Engine) imageReleases(ctx context.Context, observed stack.Observed) map
 func projectOf(name string, observed stack.Observed) (Project, error) {
 	project := Project{Name: name, Ignored: observed.Ignored}
 	rows := stack.Rows(observed, nil, nil)
-	hashes, ids, ahps := map[string]string{}, map[string]string{}, map[string]bool{}
+	hashes, ids, ahps, principals := map[string]string{}, map[string]string{}, map[string]bool{}, map[string]string{}
 	for _, r := range observed.Resources {
 		if r.Type != "container" {
 			continue
@@ -259,6 +259,7 @@ func projectOf(name string, observed stack.Observed) (Project, error) {
 		case kindAgent:
 			hashes[r.Instance] = r.TemplateHash
 			ahps[r.Instance] = r.AHP
+			principals[r.Instance] = r.Principal
 		case kindControl, kindProxy:
 			ids[r.Kind] = r.ID
 		}
@@ -271,7 +272,7 @@ func projectOf(name string, observed stack.Observed) (Project, error) {
 		case kindAgent:
 			project.Agents = append(project.Agents, Agent{
 				Name: row.Name, ID: row.ID, Template: row.Service, State: row.State, Health: row.Health, Activity: activityOf(row.State),
-				Actor: row.Actor, Created: row.Created, TemplateHash: hashes[row.Name], AHP: ahps[row.Name],
+				Actor: row.Actor, Principal: principals[row.Name], Created: row.Created, TemplateHash: hashes[row.Name], AHP: ahps[row.Name],
 			})
 		case kindControl, kindProxy:
 			project.Services = append(project.Services, Service{Name: row.Kind, State: row.State, Health: row.Health, ID: ids[row.Kind]})
@@ -320,7 +321,16 @@ func (d *Engine) instance(ctx context.Context, project, agent string) (stack.Obs
 	return observed, nil, fmt.Errorf("agent %q has no container: it needs to be removed and spawned again", agent)
 }
 
+// Spawn is a spawn the hub asks for, as the operator or one of its users: an agent's spawn comes from the control sidecar (Operate).
 func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnRequest, progress func(string)) (string, error) {
+	if strings.HasPrefix(s.Actor, "agent:") {
+		return "", fmt.Errorf("the hub spawns as the operator or one of its users, not as %q", s.Actor)
+	}
+	return d.spawn(ctx, project, stack.SpawnRequest{Template: s.Template, Name: s.Name, Actor: s.Actor, StarterName: s.StarterName, Task: s.Task,
+		Unattended: s.Unattended, AHP: s.AHP}, progress)
+}
+
+func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (string, error) {
 	published, err := stack.ReadPublished(ctx, d.client, project)
 	if err != nil {
 		return "", err
@@ -331,8 +341,7 @@ func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnReque
 		return "", err
 	}
 	defer release()
-	spawned, err := stack.Spawn(ctx, d.client, project, "", stack.SpawnRequest{Template: s.Template, Name: s.Name, Actor: s.Actor,
-		StarterName: s.StarterName, Task: s.Task, Unattended: s.Unattended, AHP: s.AHP}, &steps{progress: progress})
+	spawned, err := stack.Spawn(ctx, d.client, project, "", request, &steps{progress: progress})
 	if err != nil {
 		return "", err
 	}
@@ -517,8 +526,8 @@ func (d *Engine) Forward(ctx context.Context, project, agent string, port int, c
 var noisy = map[string]bool{"state": true}
 
 // withText are the types whose text is shown: what the agent says about itself. The text of a message is only in the events feed,
-// which the hub keeps as the project's record of who asked what.
-var withText = map[string]bool{"status": true, "activity": true, "exposed": true, "unexposed": true}
+// which the hub keeps as the project's record of who asked what. The text of an agent's spawn is the template.
+var withText = map[string]bool{"status": true, "activity": true, "exposed": true, "unexposed": true, "agent.spawn": true}
 
 func (d *Engine) Events(ctx context.Context, project, agent string, limit int) ([]Event, error) {
 	path := "/v1/events"
