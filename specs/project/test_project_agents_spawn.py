@@ -70,7 +70,7 @@ def test_an_agent_spawns_a_template_its_own_lists_and_the_child_gets_the_task_fr
     lead = Agent(engine, tree, "boss")
     spawned, error = spawn(lead, "worker", "w1")
     assert error is None and spawned["agent"] == "w1" and spawned["note"].startswith("accepted"), (spawned, error)
-    outcome(fake_hub, tree, lead, "egzo spawned w1 (worker)")
+    outcome(fake_hub, tree, lead, "Spawned w1 (worker)")
 
     child = labels(engine, tree, "w1")
     assert (child[f"{LABEL_PREFIX}actor"], child[f"{LABEL_PREFIX}principal"]) == ("agent:boss", "user:7"), \
@@ -96,7 +96,7 @@ def test_agents_lists_the_templates_what_each_may_spawn_and_who_each_agent_works
     lead = Agent(engine, tree, "boss")
     spawned, error = spawn(lead, "worker", "w-info")
     assert error is None and spawned["agent"] == "w-info", (spawned, error)
-    outcome(fake_hub, tree, lead, "egzo spawned w-info")
+    outcome(fake_hub, tree, lead, "Spawned w-info")
 
     listed, error = tool(lead, "agents")
     assert error is None, error
@@ -123,7 +123,7 @@ def test_a_template_spawns_only_what_it_lists_and_self_is_another_of_its_own(tre
     assert "may spawn only lead, worker" in refused, refused
     spawned, error = spawn(lead, "self", "lead-clone")
     assert error is None and spawned["agent"] == "lead-clone", error
-    outcome(fake_hub, tree, lead, "egzo spawned lead-clone")
+    outcome(fake_hub, tree, lead, "Spawned lead-clone")
     assert labels(engine, tree, "lead-clone")[f"{LABEL_PREFIX}service"] == "lead", "self is a new instance of the parent's template"
 
     names = lambda caller: {t["name"] for t in caller.mcp("tools/list")["result"]["tools"]}
@@ -135,7 +135,7 @@ def test_a_template_spawns_only_what_it_lists_and_self_is_another_of_its_own(tre
 def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(tree, fake_hub, engine):
     lead, clone = Agent(engine, tree, "boss"), Agent(engine, tree, "lead-clone")
     spawn(lead, "worker", "w2")
-    outcome(fake_hub, tree, lead, "egzo spawned w2")
+    outcome(fake_hub, tree, lead, "Spawned w2")
     listed, _ = tool(lead, "agents")
     assert {"w2", "lead-clone"} <= {a["agent"] for a in listed["agents"] if a["spawned_by_you"]}
     mine, _ = tool(clone, "agents")
@@ -147,13 +147,13 @@ def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(t
     assert engine.instance(tree.name, "w2").raw["State"]["Running"], "another parent's agent is left alone"
 
     assert tool(lead, "stop_agent", agent="w2")[1] is None
-    outcome(fake_hub, tree, lead, "egzo did stop w2")
+    outcome(fake_hub, tree, lead, "Stopped w2")
     assert not engine.instance(tree.name, "w2").raw["State"]["Running"]
     assert tool(lead, "start_agent", agent="w2")[1] is None
-    outcome(fake_hub, tree, lead, "egzo did start w2")
+    outcome(fake_hub, tree, lead, "Started w2")
     assert engine.instance(tree.name, "w2").raw["State"]["Running"]
     assert tool(lead, "remove_agent", agent="w2")[1] is None
-    outcome(fake_hub, tree, lead, "egzo did rm w2")
+    outcome(fake_hub, tree, lead, "Removed w2")
     assert "w2" not in tree.instance_names()
     assert eventually(lambda: {"agent.stop", "agent.start", "agent.rm"} <= {e["Type"] for e in fake_hub.feed(tree.name, "events") if e["Agent"] == "w2"})
 
@@ -161,7 +161,7 @@ def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(t
 def test_the_children_stay_when_their_parent_is_removed_and_still_work_for_its_principal(tree, fake_hub, engine):
     clone = Agent(engine, tree, "lead-clone")
     spawn(clone, "worker", "w3")
-    outcome(fake_hub, tree, clone, "egzo spawned w3")
+    outcome(fake_hub, tree, clone, "Spawned w3")
     fake_hub.must(tree.name, "remove", Agent="lead-clone")
     assert "w3" in tree.instance_names()
     assert labels(engine, tree, "w3")[f"{LABEL_PREFIX}principal"] == "user:7", "the principal holds without the parent"
@@ -178,7 +178,7 @@ def test_after_the_link_restarts_a_spawn_is_carried_out_and_told(tree, fake_hub,
     tree.ok("project up")  # a link that restarted alone is locked until `up`
     lead = Agent(engine, tree, "boss")
     eventually(lambda: spawn(lead, "worker", "w4")[0])
-    outcome(fake_hub, tree, lead, "egzo spawned w4")
+    outcome(fake_hub, tree, lead, "Spawned w4")
     assert "w4" in tree.instance_names()
     tree.ok("agent rm --force w4")
 
