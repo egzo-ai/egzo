@@ -277,17 +277,24 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 		if err != nil {
 			return nil, agentsResult{}, err
 		}
-		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), CanSpawn: a.server.spawnsOfAgent(agent)}
-		if id, ok := a.server.readIdentity(agent); ok {
-			self.Template, self.Harness, self.Principal = id.Template, id.Harness, id.Principal
-		}
+		// Each file once per call: the templates, the people, and each agent's identity.
+		templates, people := a.server.publishedTemplates(), a.server.readPeople()
+		me, _ := a.server.readIdentity(agent)
+		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), Template: me.Template, Harness: me.Harness, Principal: me.Principal,
+			CanSpawn: canSpawn(templates, me.Template)}
 		others := a.server.othersOf(agent)
 		agents := make([]AgentView, 0, len(others))
 		for _, status := range others {
-			agents = append(agents, AgentView{AgentStatus: status, StartedBy: a.server.creatorOf(status.Agent),
-				Principal: a.server.principalOf(status.Agent), SpawnedByYou: a.server.spawnedBy(agent, status.Agent)})
+			view := AgentView{AgentStatus: status}
+			if id, ok := a.server.readIdentity(status.Agent); ok {
+				view.Principal, view.SpawnedByYou = id.Principal, owns(agent, me, id)
+				if id.Starter != "" {
+					view.StartedBy = &Creator{ID: id.Starter, Name: nameOfStarter(id, people)}
+				}
+			}
+			agents = append(agents, view)
 		}
-		return nil, agentsResult{You: self, Templates: a.server.publishedTemplates(), Agents: agents}, nil
+		return nil, agentsResult{You: self, Templates: templates, Agents: agents}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{

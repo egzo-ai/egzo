@@ -46,15 +46,6 @@ func (s *server) readIdentity(agent string) (Identity, bool) {
 	return id, true
 }
 
-// principalOf is who an agent works for in the end, as spawn and `up` told control: operator or user:<id>. Empty when unknown.
-func (s *server) principalOf(agent string) string {
-	id, ok := s.readIdentity(agent)
-	if !ok {
-		return ""
-	}
-	return id.Principal
-}
-
 func (s *server) forgetIdentity(agent string) error {
 	if err := os.Remove(s.identityFile(agent)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -75,14 +66,8 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		id := body[agent]
-		if before, ok := s.readIdentity(agent); ok {
-			if id.StarterName == "" && id.Starter == before.Starter {
-				id.StarterName = before.StarterName
-			}
-			// `up` reads the principal from the container label; a container made before the label existed keeps what it had.
-			if id.Principal == "" {
-				id.Principal = before.Principal
-			}
+		if before, ok := s.readIdentity(agent); ok && id.StarterName == "" && id.Starter == before.Starter {
+			id.StarterName = before.StarterName
 		}
 		if id.Starter != "" && !names.Actor(id.Starter, "user", "agent") ||
 			id.Principal != "" && !names.Actor(id.Principal, "user") ||

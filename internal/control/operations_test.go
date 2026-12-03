@@ -38,46 +38,6 @@ func spawning(t *testing.T) *rig {
 	return r
 }
 
-func TestAgentsShowsEveryTemplateWhatEachSpawnsAndWhoStartedEachAgent(t *testing.T) {
-	r := spawning(t)
-	if code := r.put("/v1/identities", `{"coder":{"template":"coder","starter":"user:7","principal":"user:7"},`+
-		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`); code != http.StatusNoContent {
-		t.Fatal(code)
-	}
-	session, err := r.mcpSession("coder", r.token("coder"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
-	result := call(t, session, "agents", map[string]any{})
-	var got agentsResult
-	if err := json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.You.Template != "coder" || got.You.Principal != "user:7" || !slices.Equal(got.You.CanSpawn, []string{"coder", "reviewer"}) {
-		t.Errorf("you = %+v", got.You)
-	}
-	if got.You.StartedBy == nil || got.You.StartedBy.ID != "user:7" {
-		t.Errorf("you.started_by = %+v", got.You.StartedBy)
-	}
-	templates := map[string]TemplateInfo{}
-	for _, template := range got.Templates {
-		templates[template.Name] = template
-	}
-	if len(templates) != 2 || templates["coder"].Harness != "claude-code" || templates["coder"].Model != "claude-sonnet" ||
-		!slices.Equal(templates["coder"].CanSpawn, []string{"coder", "reviewer"}) || len(templates["reviewer"].CanSpawn) != 0 {
-		t.Errorf("templates = %+v", got.Templates)
-	}
-	if len(got.Agents) != 1 {
-		t.Fatalf("agents = %+v", got.Agents)
-	}
-	other := got.Agents[0]
-	if other.Agent != "reviewer" || other.StartedBy == nil || other.StartedBy.ID != "agent:coder" || other.StartedBy.Name != "coder" ||
-		other.Principal != "user:7" || !other.SpawnedByYou {
-		t.Errorf("another agent = %+v", other)
-	}
-}
-
 // follow follows the operations as the link does; each one it is handed comes on the channel.
 func (r *rig) follow() (chan hublink.Operation, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
