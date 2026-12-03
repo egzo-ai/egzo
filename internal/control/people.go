@@ -173,15 +173,6 @@ func (s *server) startedBy(agent string) *StartedBy {
 	return out
 }
 
-// creatorOf is who started another agent; nil when it is not known.
-func (s *server) creatorOf(agent string) *Creator {
-	identity, ok := s.readIdentity(agent)
-	if !ok || identity.Starter == "" {
-		return nil
-	}
-	return &Creator{ID: identity.Starter, Name: nameOfStarter(identity, s.readPeople())}
-}
-
 // nameOfStarter is the name a starter is known by: a parent agent's name, or a hub user's, else the name spawn gave.
 func nameOfStarter(identity Identity, people map[string]Person) string {
 	if name, ok := strings.CutPrefix(identity.Starter, "agent:"); ok {

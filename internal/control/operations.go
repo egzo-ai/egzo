@@ -225,13 +225,15 @@ func resolveSpawns(template string, spawns []string) []string {
 // spawnsOfAgent is what an agent may spawn: its template's spawns:, with self made the template's own name, as the published templates
 // say. Empty when the agent or its template is not known.
 func (s *server) spawnsOfAgent(agent string) []string {
-	id, ok := s.readIdentity(agent)
-	if !ok {
-		return []string{}
-	}
-	for _, template := range s.publishedTemplates() {
-		if template.Name == id.Template {
-			return template.CanSpawn
+	id, _ := s.readIdentity(agent)
+	return canSpawn(s.publishedTemplates(), id.Template)
+}
+
+// canSpawn is what an agent of template may spawn, among the published templates.
+func canSpawn(templates []TemplateInfo, template string) []string {
+	for _, t := range templates {
+		if t.Name == template {
+			return t.CanSpawn
 		}
 	}
 	return []string{}
@@ -273,13 +275,13 @@ func (s *server) spawnedBy(parent, agent string) bool {
 	if !names.Instance(agent) || !s.knownAgent(agent) {
 		return false
 	}
-	child, ok := s.readIdentity(agent)
-	if !ok || child.Starter != "agent:"+parent {
-		return false
-	}
-	// A later agent of the parent's name owns nothing when its principal differs: the link checks the same before it acts.
-	if p, ok := s.readIdentity(parent); ok && p.Principal != "" && child.Principal != "" && p.Principal != child.Principal {
-		return false
-	}
-	return true
+	child, _ := s.readIdentity(agent)
+	me, _ := s.readIdentity(parent)
+	return owns(parent, me, child)
+}
+
+// owns says whether the agent parent, of identity me, spawned the agent of identity child. A later agent of the parent's name owns
+// nothing when its principal differs: the link checks the same before it acts.
+func owns(parent string, me, child Identity) bool {
+	return child.Starter == "agent:"+parent && child.Principal == me.Principal
 }
