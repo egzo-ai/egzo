@@ -117,7 +117,7 @@ type Message struct {
 	Choices []string  `json:"choices,omitempty"`
 	Time    time.Time `json:"time"`
 	Hops    int       `json:"-"`
-	Notice  string    `json:"-"` // which notice from egzo it is: noticeAccess, noticeUndelivered, noticeStarter or noticeOperation
+	Notice  string    `json:"-"` // which notice from egzo it is: noticeAccess, noticeUndelivered or noticeOperation
 	// ResolvedBy and Resolution are, for a resolved request or question, who closed it and the resolution they sent.
 	ResolvedBy string    `json:"-"`
 	Resolution string    `json:"-"`
@@ -250,14 +250,14 @@ func (s *store) index(event Event) {
 	}
 }
 
-// replyUnread reports whether a resolved request's reply was not read yet: its sender still sees it under sent. It runs under the
-// store's lock.
+// replyUnread reports whether a resolved request's reply to its sender was not read yet: its sender still sees it under sent. It runs under
+// the store's lock.
 func (s *store) replyUnread(m *Message) bool {
 	if m.State != stateResolved || m.Resolution == "" {
 		return false
 	}
 	reply := s.messages[m.Resolution]
-	return reply != nil && reply.State != stateFetched
+	return reply != nil && reply.To == m.From && reply.State != stateFetched
 }
 
 // message returns a copy of one message.
@@ -625,15 +625,20 @@ func (s *server) openRequest(agent, id string) (Message, error) {
 // resolveMessage closes a request or question and sends the result back to whoever sent it. key, when not empty, is the
 // resolver's id for it: see resolveForPerson.
 func (s *server) resolveMessage(actor string, m Message, text, outcome, key string) (string, error) {
+	return s.resolveMessageTo(m.From, actor, m, text, outcome, key)
+}
+
+// resolveMessageTo is resolveMessage with the resolution sent to someone else than the sender: the recipient, when the sender closes it.
+func (s *server) resolveMessageTo(to, actor string, m Message, text, outcome, key string) (string, error) {
 	if !outcomes[outcome] {
 		return "", badRequest("outcome must be done, declined or failed")
 	}
 	if !validText(text) {
 		return "", badRequest("%s", textTooLong)
 	}
-	data, _ := json.Marshal(messageData{To: m.From, Kind: kindResolution, Subject: reSubject(m.Subject), Re: m.ID, Hops: m.Hops, Outcome: outcome, Key: key})
+	data, _ := json.Marshal(messageData{To: to, Kind: kindResolution, Subject: reSubject(m.Subject), Re: m.ID, Hops: m.Hops, Outcome: outcome, Key: key})
 	id := newMessageID()
-	if _, err := s.events.append(Event{Type: "message", Agent: involved(actor, m.From), Actor: actor, ID: id, Text: text, Data: data}); err != nil {
+	if _, err := s.events.append(Event{Type: "message", Agent: involved(actor, to), Actor: actor, ID: id, Text: text, Data: data}); err != nil {
 		return "", err
 	}
 	resolved, _ := json.Marshal(map[string]string{"outcome": outcome, "resolution": id})
@@ -641,13 +646,39 @@ func (s *server) resolveMessage(actor string, m Message, text, outcome, key stri
 	return id, err
 }
 
-// resolve is an agent closing a request it fetched.
+// resolve is an agent closing a request it fetched, or one it sent that no longer needs an answer.
 func (s *server) resolve(agent, id, text, outcome string) (string, error) {
+	if sent, ok := s.events.message(id); ok && sent.From == "agent:"+agent {
+		return s.closeSent(sent, text, outcome)
+	}
 	m, err := s.openRequest(agent, id)
 	if err != nil {
 		return "", err
 	}
 	return s.resolveMessage("agent:"+agent, m, text, outcome, "")
+}
+
+// closeSent is an agent closing a request or question of its own, as when the person answered it in the chat. A person reads the text as
+// its resolution; an agent finds it resolved, and owes it no more.
+func (s *server) closeSent(m Message, text, outcome string) (string, error) {
+	s.sendMu.Lock() // as in resolveForPerson: the person's answer and the close must not both see it open
+	defer s.sendMu.Unlock()
+	m, _ = s.events.message(m.ID)
+	switch {
+	case m.Kind != kindRequest && m.Kind != kindQuestion:
+		return "", badRequest("only a request or a question can be closed; this is a %s", m.Kind)
+	case m.State == stateResolved:
+		return "", conflict("message %s is already resolved", m.ID)
+	case isHuman(m.To):
+		return s.resolveMessageTo(m.To, m.From, m, text, outcome, "")
+	case !outcomes[outcome]:
+		return "", badRequest("outcome must be done, declined or failed")
+	case !validText(text):
+		return "", badRequest("%s", textTooLong)
+	}
+	resolved, _ := json.Marshal(map[string]string{"outcome": outcome})
+	_, err := s.events.append(Event{Type: "resolved", Agent: involved(m.From, m.To), Actor: m.From, ID: m.ID, Text: text, Data: resolved})
+	return "", err
 }
 
 // resolveForPerson is a person closing what was addressed to them: answering a question, or closing a
@@ -717,12 +748,12 @@ func (s *server) ask(agent, id, text string, choices []string) (string, error) {
 	return message.ID, err
 }
 
-// sendFromAgent is the message tool: a new request from an agent, which names it.
-func (s *server) sendFromAgent(agent, to, subject, text, re string) (string, error) {
+// sendFromAgent is the message tool: a new request from an agent, which names it, with the answers it offers a person.
+func (s *server) sendFromAgent(agent, to, subject, text, re string, choices []string) (string, error) {
 	if !validSubject(subject) {
 		return "", badRequest("%s", badSubject)
 	}
-	message, _, err := s.send(sendRequest{From: "agent:" + agent, To: to, Subject: subject, Text: text, Re: re})
+	message, _, err := s.send(sendRequest{From: "agent:" + agent, To: to, Subject: subject, Text: text, Re: re, Choices: choices})
 	return message.ID, err
 }
 
@@ -805,14 +836,14 @@ func (s *server) sentBy(agent string) []Sent {
 	return out
 }
 
-// unreadReply is the reply to a resolved request its sender has not read yet; nil when there is none (open, read, or closed without a
-// reply, as when the agent it went to was removed).
+// unreadReply is the reply to a resolved request its sender has not read yet; nil when there is none (open, read, closed by the sender
+// itself, or closed without a reply, as when the agent it went to was removed).
 func (s *server) unreadReply(m Message) *Reply {
 	if m.State != stateResolved || m.Resolution == "" {
 		return nil
 	}
 	reply, ok := s.events.message(m.Resolution)
-	if !ok || reply.State == stateFetched {
+	if !ok || reply.To != m.From || reply.State == stateFetched {
 		return nil
 	}
 	return &Reply{ID: reply.ID, Outcome: m.Outcome}

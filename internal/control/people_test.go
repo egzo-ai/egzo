@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -35,73 +34,25 @@ func (r *rig) startedBy(agent string) Self {
 	return got.You
 }
 
-func (r *rig) starterNotices(agent string) []Message {
-	var out []Message
-	for _, m := range r.everFromEgzo(agent) {
-		if m.Notice == noticeStarter {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
-func TestAnAgentIsToldWhenWhoStartedItCanAndCannotBeReachedAndNothingElse(t *testing.T) {
+func TestTheHubSaysTheNamesOfThePeopleWhoStartedAgents(t *testing.T) {
 	r := newRig(t)
-	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:7","starter_name":"Joe"},"reviewer":{"template":"t","harness":"h","starter":"user:8"}}`)
-	if you := r.startedBy("coder"); you.StartedBy == nil || *you.StartedBy != (StartedBy{ID: "user:7", Name: "Joe"}) {
-		t.Errorf("before the hub says = %+v", you.StartedBy)
+	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:7","starter_name":"Joe"}}`)
+	if code := r.put("/v1/people", `{"user:7":{"name":"Joe Smith"}}`); code != http.StatusNoContent {
+		t.Fatalf("people: %d", code)
 	}
-	people := func(reachable7, reachable8 bool) {
-		t.Helper()
-		body, _ := json.Marshal(map[string]Person{"user:7": {Name: "Joe", Reachable: reachable7}, "user:8": {Name: "Ann", Reachable: reachable8}})
-		if code := r.put("/v1/people", string(body)); code != http.StatusNoContent {
-			t.Fatalf("people: %d", code)
-		}
-	}
-	people(true, true)
-	people(true, true)
-	if told := r.starterNotices("coder"); len(told) != 0 {
-		t.Errorf("the first word, and the same again, are no news: %+v", told)
-	}
-	if you := r.startedBy("coder"); you.StartedBy.Reachable == nil || !*you.StartedBy.Reachable {
+	if you := r.startedBy("coder"); you.StartedBy == nil || *you.StartedBy != (Creator{ID: "user:7", Name: "Joe Smith"}) {
 		t.Errorf("after the hub says = %+v", you.StartedBy)
 	}
-
-	people(false, true)
-	told := r.starterNotices("coder")
-	if len(told) != 1 || !strings.Contains(told[0].Text, "Joe (user:7)") || !strings.Contains(told[0].Text, "can't be reached") ||
-		!strings.Contains(told[0].Text, "set your status") || told[0].Kind != kindRequest {
-		t.Errorf("told %+v", told)
-	}
-	if n := len(r.starterNotices("reviewer")); n != 0 {
-		t.Errorf("an agent someone else started was told %d times", n)
-	}
-	people(false, true)
-	people(true, true)
-	told = r.starterNotices("coder")
-	if len(told) != 2 || !strings.Contains(told[1].Text, "can be reached again") {
-		t.Fatalf("told %+v", told)
-	}
-	if told[0].State != stateResolved || told[0].Outcome != outcomeSuperseded {
-		t.Errorf("the notice it had not read = %s %s, want superseded", told[0].State, told[0].Outcome)
-	}
-	r.idle("coder")
-	if line := r.claim("coder", time.Minute).Line; !strings.Contains(line, told[1].ID+": whether the person who started you can be reached changed") ||
-		strings.Contains(line, "network access") {
-		t.Errorf("the typed line: %q", line)
-	}
-
-	for _, bad := range []string{`{"operator":{"name":"x","reachable":true}}`, `{"agent:coder":{}}`, `{"user:7":{"name":"two\nlines"}}`, `[]`} {
+	for _, bad := range []string{`{"operator":{"name":"x"}}`, `{"agent:coder":{}}`, `{"user:7":{"name":"two\nlines"}}`, `[]`} {
 		if code := r.put("/v1/people", bad); code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", bad, code)
 		}
 	}
-
 	reopened, err := newServer(r.srv.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.startedBy("coder"); got == nil || got.Reachable == nil || !*got.Reachable || got.Name != "Joe" {
+	if got := reopened.startedBy("coder"); got == nil || got.Name != "Joe Smith" {
 		t.Errorf("after a restart = %+v", got)
 	}
 }
@@ -117,7 +68,7 @@ func TestUpKeepsTheStartersNameSpawnGave(t *testing.T) {
 		t.Errorf("a starter that is not one: %d", code)
 	}
 	r.put("/v1/identities", `{"reviewer":{"template":"t","harness":"h","starter":"operator"}}`)
-	if got := r.startedBy("reviewer"); got.StartedBy == nil || *got.StartedBy != (StartedBy{ID: "operator"}) || got.Template != "t" {
+	if got := r.startedBy("reviewer"); got.StartedBy == nil || *got.StartedBy != (Creator{ID: "operator"}) || got.Template != "t" {
 		t.Errorf("an agent the operator started = %+v", got)
 	}
 }

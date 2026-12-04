@@ -174,8 +174,7 @@ const (
 	// (https://github.com/microsoft/agent-host-protocol). The link lets through only what concerns the chat of the agent's main session,
 	// and with ReadOnly, nothing that acts in it; it says which session that is as the notification x-egzo/mainSession.
 	VerbAHP = "ahp"
-	// VerbPeople is the hub saying what it knows now of the users who started the project's agents: People, every one of them. An agent
-	// whose starter became reachable, or unreachable, is told.
+	// VerbPeople is the hub saying the names of the users who started the project's agents: People, every one of them.
 	VerbPeople = "people"
 	// VerbServices lists the services of the project's egress profiles, the credential each uses and the state of each sign-in, and by
 	// template the services of its profile and the one its harness uses for the model (Services). Names and states, never a secret's value.
@@ -306,11 +305,9 @@ type SpawnRequest struct {
 	AHP                                      bool
 }
 
-// Person is what the hub says of one of its users who started agents of a project: their name, and whether a chat bridge can reach them
-// now. Never which platform, nor why not.
+// Person is what the hub says of one of its users who started agents of a project: their name.
 type Person struct {
-	Name      string
-	Reachable bool
+	Name string
 }
 
 // Sent is what send answers: the message's id, the same however often the same key is sent.
