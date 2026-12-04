@@ -282,6 +282,29 @@ project: it is the record of who asked what.
 - **Who sees it:** whoever may see what the agent did (a user or more), as for its chat and its activity. The chat bridges still carry
   only what people and agents say to each other ([bridges](hub-bridges.md)).
 
+## The inbox
+
+**Inbox** (in the top bar, and in a project's sidebar, with the number waiting) is where a person answers what agents ask them, in every
+project they see. It holds the open requests and questions agents sent them, newest first, with chips to filter by project; updates and
+results stay in the agent's Activity tab. The count comes with the session the app polls every 3 seconds, so the badge stays live.
+
+Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked, a `Re:` line naming the
+person's own request when it is part of one, the subject, and the text as Markdown, folded when long. Its actions:
+
+- **the choices** the agent offered, as buttons, its recommendation first and highlighted: a click answers with that text, outcome `done`;
+- **Other answer…**: a text of the person's own;
+- **Decline**: outcome `declined`, with an optional reason;
+- **Dismiss**: it needs no answer any more, for example because the person answered in the chat. It resolves it with the reply
+  `Dismissed`, which the agent understands;
+- **Open chat**: the agent's page, on its chat (or its activity, for an agent without the Rich UI).
+
+The **Archive** tab lists what was resolved, most recent first, with the answer and who gave it, wherever that happened: in the inbox, on
+a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. There is no read or unread state.
+
+An answer is checked as one through a bridge: the person must be enabled and may chat with the agent, and it is audited as
+`agent.answer`, via `web`. API: `GET /api/v1/inbox` (`?archived=1` for the archive), and `POST /api/v1/inbox/{project}/{id}` with
+`{text, outcome}` or `{choice}`.
+
 ## Graph
 
 The project's **Graph** page draws it as an org chart built from its messages: people on top, then each agent under whoever asks it the
