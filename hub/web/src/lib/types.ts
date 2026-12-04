@@ -416,10 +416,11 @@ export interface GraphTraffic {
   last: string;
 }
 
-/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id> or operator. */
+/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id> or operator. An agent's status is its
+ * status line; waitingOnYou counts its requests and questions to the signed-in user that are not resolved. */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
-  agents: { name: string; template: string; state: string; activity: string; waiting?: boolean; spawnedBy: string; principal?: string }[];
+  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; waitingOnYou?: number; spawnedBy: string; principal?: string }[];
   messages: GraphTraffic[];
   hosts: { agent: string; host: string; conns: number; denied: number }[];
 }

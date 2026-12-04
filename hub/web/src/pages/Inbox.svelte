@@ -1,9 +1,10 @@
 <script lang="ts">
   // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved, wherever it was.
+  // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
   import { activityKind, activityLabel, ago, stamp } from "../lib/format";
-  import { href } from "../lib/router.svelte";
+  import { href, nav, navigate } from "../lib/router.svelte";
   import type { InboxItem } from "../lib/types";
   import Pill from "../components/Pill.svelte";
   import Markdown from "../components/chat/Markdown.svelte";
@@ -11,7 +12,9 @@
   let { archived }: { archived: boolean } = $props();
 
   let items = $state<InboxItem[] | null>(null);
-  let project = $state("");
+  const params = $derived(new URLSearchParams(nav.path.split("?")[1] ?? ""));
+  const project = $derived(params.get("project") ?? "");
+  const agent = $derived(project ? (params.get("agent") ?? "") : "");
   let expanded = $state<Record<string, boolean>>({});
   // the card whose free answer is open, and whether it declines
   let writing = $state<{ id: string; outcome: "done" | "declined"; text: string } | null>(null);
@@ -38,7 +41,7 @@
   });
 
   const projects = $derived([...new Map((items ?? []).map((i) => [i.project, i.projectName])).entries()]);
-  const shown = $derived((items ?? []).filter((i) => !project || i.project === project));
+  const shown = $derived((items ?? []).filter((i) => (!project || i.project === project) && (!agent || i.agent === agent)));
   const long = (i: InboxItem) => i.text.length > 600 || i.text.split("\n").length > 10;
 
   async function send(i: InboxItem, body: { text?: string; outcome?: string; choice?: string }) {
@@ -68,16 +71,17 @@
 <div class="page">
   <div class="phead"><h1 class="h-page">Inbox</h1>{#if !archived && items}<span class="muted">{items.length}</span>{/if}</div>
   <div class="tabs" role="tablist" aria-label="Inbox sections">
-    <a class="tab" role="tab" href={href.inbox()} aria-selected={!archived}>Waiting for you</a>
-    <a class="tab" role="tab" href={href.inbox(true)} aria-selected={archived}>Archive</a>
+    <a class="tab" role="tab" href={href.inbox(false, { project, agent })} aria-selected={!archived}>Waiting for you</a>
+    <a class="tab" role="tab" href={href.inbox(true, { project, agent })} aria-selected={archived}>Archive</a>
   </div>
 
-  {#if projects.length > 1}
-    <div class="chips" role="group" aria-label="Filter by project">
-      <button type="button" class="chip" aria-pressed={!project} onclick={() => (project = "")}>All</button>
+  {#if projects.length > 1 || agent}
+    <div class="chips" role="group" aria-label="Filter">
+      <button type="button" class="chip" aria-pressed={!project} onclick={() => navigate(href.inbox(archived))}>All</button>
       {#each projects as [id, name] (id)}
-        <button type="button" class="chip" aria-pressed={project === id} onclick={() => (project = project === id ? "" : id)}>{name}</button>
+        <button type="button" class="chip" aria-pressed={project === id && !agent} onclick={() => navigate(href.inbox(archived, { project: project === id && !agent ? "" : id }))}>{name}</button>
       {/each}
+      {#if agent}<button type="button" class="chip" aria-pressed="true" data-testid="inbox-agent" onclick={() => navigate(href.inbox(archived, { project }))}>{agent} <span aria-hidden="true">×</span><span class="sr-only">: show every agent</span></button>{/if}
     </div>
   {/if}
 

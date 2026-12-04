@@ -57,7 +57,11 @@ export function parse(pathname: string): Route {
 const enc = encodeURIComponent;
 export const href = {
   home: () => "/",
-  inbox: (archived = false) => (archived ? "/inbox/archive" : "/inbox"),
+  /** The inbox, or its archive, filtered to a project's messages, or to one agent's of a project. */
+  inbox: (archived = false, filter: { project?: string; agent?: string } = {}) => {
+    const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
+    return (archived ? "/inbox/archive" : "/inbox") + (query ? "?" + query : "");
+  },
   settings: (tab: SettingsTab = "links") => `/settings/${tab}`,
   links: () => "/settings/links",
   invites: () => "/settings/invites",

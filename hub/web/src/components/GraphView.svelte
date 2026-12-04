@@ -8,10 +8,12 @@
   import { poll } from "../lib/live";
   import { href, navigate } from "../lib/router.svelte";
   import type { Graph, Template } from "../lib/types";
+  import Icon from "./Icon.svelte";
   import Pill from "./Pill.svelte";
 
   // The project as an org chart (docs/hub.md, "Graph"): people on top, each agent under who asks it the most (lib/hierarchy.ts), the
-  // other messages as arcs, and the hosts each agent reaches on its card. The list shows the same.
+  // other messages as arcs, and the hosts each agent reaches on its card. An envelope on an agent's card says it waits on your answer; its
+  // hover card says its status line. The list shows the same.
   let { project, templates }: { project: string; templates: Template[] | null } = $props();
 
   const CW = 180, CH = 46, CHIP = 15, GAP = 20, ROOT = "\u0000";
@@ -50,12 +52,12 @@
   const hostsOf = (agent: string) =>
     (graph?.hosts ?? []).filter((h) => h.agent === agent).sort((a, b) => b.conns + b.denied - a.conns - a.denied).slice(0, 3);
 
-  type Card = { id: string; label: string; sub: string; person: boolean; kind: string; chips: Graph["hosts"] };
+  type Card = { id: string; label: string; sub: string; person: boolean; kind: string; chips: Graph["hosts"]; agent?: Graph["agents"][number] };
   const cards = $derived.by((): Card[] => {
     if (!graph) return [];
     const people = graph.people.map((p) => ({ id: p.id, label: p.name, sub: p.role || (p.id === "operator" ? "the CLI" : "person"), person: true, kind: "", chips: [] }));
     const agents = graph.agents.map((a) => ({ id: "agent:" + a.name, label: a.name, sub: [a.template, harness(a.template)].filter(Boolean).join(" · "), person: false,
-      kind: activityKind(a.activity, !!a.waiting), chips: showNet ? hostsOf(a.name) : [] }));
+      kind: activityKind(a.activity, !!a.waiting), chips: showNet ? hostsOf(a.name) : [], agent: a }));
     return [...people, ...agents];
   });
   // the app's face is monospace: a text longer than the card is cut
@@ -140,6 +142,32 @@
   const onKey = (f: () => void) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); f(); }
   };
+  const inboxOf = (agent: string) => href.inbox(false, { project, agent });
+  const waits = (n: number) => `${n} message${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for your answer: open them in the inbox`;
+
+  // the hover card of the agent card hovered or focused, kept inside the chart's box
+  let fig = $state<HTMLElement>();
+  let tip = $state<{ id: string; at: Element } | null>(null);
+  const tipCard = $derived(tip ? cardOf(tip.id) : undefined);
+  let tipEl = $state<HTMLElement>();
+  let tipPos = $state({ left: 0, top: 0 });
+  $effect(() => {
+    if (!tip || !tipEl || !fig || !tipCard) return;
+    const f = fig.getBoundingClientRect(), c = tip.at.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    const below = c.bottom - f.top + 6, above = c.top - f.top - h - 6;
+    tipPos = {
+      left: Math.max(4, Math.min(c.left - f.left + c.width / 2 - w / 2, f.width - w - 4)),
+      top: below + h <= f.height - 4 || above < 4 ? Math.max(4, Math.min(below, f.height - h - 4)) : above,
+    };
+  });
+  function enter(c: Card, e: Event) {
+    focused = c.id;
+    tip = c.agent ? { id: c.id, at: e.currentTarget as Element } : null;
+  }
+  function leave() {
+    focused = null;
+    tip = null;
+  }
   const totals = (id: string) => (graph?.messages ?? []).reduce((n, m) => n + (m.from === id || m.to === id ? m.count : 0), 0);
 </script>
 
@@ -160,7 +188,7 @@
   {#if !cards.length}
     <div class="empty"><h2>Nobody yet</h2><p>The chart fills in as agents are spawned and send each other messages.</p></div>
   {:else if !asList}
-    <div class="fig">
+    <div class="fig" bind:this={fig}>
       <svg viewBox={layout.box.join(" ")} width={layout.box[2]} height={layout.box[3]} class:focus={!!focused} class:noarcs={!showArcs} role="img" aria-label="The project as an org chart: people, then each agent under who asks it the most" data-testid="graph">
         <g>
           {#each drawn as l (l.a + "\n" + l.b)}
@@ -186,11 +214,17 @@
           {#if p}
             <g class="card" class:person={c.person} class:hi={lit?.has(c.id)} transform="translate({p.x - CW / 2},{p.y})" role="button" tabindex="0"
               aria-label={c.person ? `${c.label}, ${c.sub}: show their messages` : `Open ${c.label}`} data-card={c.label}
-              onmouseenter={() => (focused = c.id)} onmouseleave={() => (focused = null)} onfocus={() => (focused = c.id)} onblur={() => (focused = null)}
+              onmouseenter={(e) => enter(c, e)} onmouseleave={leave} onfocus={(e) => enter(c, e)} onblur={leave}
               onclick={() => openCard(c.id)} onkeydown={onKey(() => openCard(c.id))}>
               <rect class="b" width={CW} height={height(c)} rx="4" />
               {#if !c.person}<circle class="dot" data-s={c.kind} cx={CW - 12} cy="14" r="4" />{/if}
-              <text x="10" y="19">{fit(c.label, 19)}<title>{c.label}</title></text>
+              {#if c.agent?.waitingOnYou}
+                <g class="env" role="link" tabindex="0" aria-label={waits(c.agent.waitingOnYou)} data-testid="waiting-on-you" transform="translate({CW - 38},6)"
+                  onclick={(e) => { e.stopPropagation(); navigate(inboxOf(c.label)); }} onkeydown={(e) => { e.stopPropagation(); onKey(() => navigate(inboxOf(c.label)))(e); }}>
+                  <rect width="18" height="16" fill="transparent" /><Icon name="mail" x="1" width="16" height="16" />
+                </g>
+              {/if}
+              <text x="10" y="19">{fit(c.label, c.agent?.waitingOnYou ? 16 : 19)}{#if c.person}<title>{c.label}</title>{/if}</text>
               <text class="sub" x="10" y="35">{fit(c.sub, 24)}</text>
               {#each c.chips as h, i}
                 <text class="chip" class:denied={h.denied > 0} x="10" y={CH + 8 + i * CHIP}>{fit(h.denied ? `${h.host}: ${h.denied} refused` : `${h.host} ×${h.conns}`, 24)}</text>
@@ -199,12 +233,20 @@
           {/if}
         {/each}
       </svg>
+      {#if tipCard?.agent}
+        {@const a = tipCard.agent}
+        <div class="tip" role="tooltip" data-testid="graph-tip" bind:this={tipEl} style:left="{tipPos.left}px" style:top="{tipPos.top}px">
+          <div class="head"><b>{a.name}</b><Pill kind={tipCard.kind} label={activityLabel(a.activity, !!a.waiting)} /></div>
+          {#if a.status}<p>{a.status}</p>{/if}
+          <div class="muted">{tipCard.sub}</div>
+        </div>
+      {/if}
     </div>
     <p class="legend muted"><span><i></i>reports to (line width: messages both ways)</span><span><i class="p"></i>other messages</span><span>Hover a card to isolate its messages. Click a card or a line to open it.</span></p>
   {:else}
     <div class="table-wrap">
       <table class="table" data-testid="graph-agents">
-        <thead><tr><th>Agent</th><th>Reports to</th><th>Spawned by</th><th>Activity</th><th>Messages</th>{#if showNet}<th>Hosts</th>{/if}</tr></thead>
+        <thead><tr><th>Agent</th><th>Reports to</th><th>Spawned by</th><th>Activity</th><th>Status</th><th>Messages</th>{#if showNet}<th>Hosts</th>{/if}</tr></thead>
         <tbody>
           {#each graph.agents as a (a.name)}
             {@const id = "agent:" + a.name}
@@ -212,7 +254,9 @@
               <td><a href={href.agent(project, a.name)}>{a.name}</a> <span class="muted">{a.template}</span></td>
               <td>{parents.has(id) ? nameOf(parents.get(id)!) : "—"}</td>
               <td>{nameOf(a.spawnedBy)}</td>
-              <td><Pill kind={activityKind(a.activity, !!a.waiting)} label={activityLabel(a.activity, !!a.waiting)} /></td>
+              <td><Pill kind={activityKind(a.activity, !!a.waiting)} label={activityLabel(a.activity, !!a.waiting)} />
+                {#if a.waitingOnYou}<a class="env" href={inboxOf(a.name)} aria-label={waits(a.waitingOnYou)} data-testid="waiting-on-you"><Icon name="mail" size="sm" /></a>{/if}</td>
+              <td class="wrap">{a.status ?? ""}</td>
               <td><a href={href.agent(project, a.name, "activity")}>{totals(id)}</a></td>
               {#if showNet}<td class="wrap">{#each hostsOf(a.name) as h, i}{i ? ", " : ""}<span class:refused={h.denied > 0}>{h.host} ({h.denied ? `${h.denied} refused` : h.conns})</span>{:else}<span class="muted">—</span>{/each}</td>{/if}
             </tr>
@@ -237,7 +281,7 @@
 
 <style>
   .bar { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
-  .fig { border: 1px solid var(--border); border-radius: var(--radius-2); background: var(--surface-1); padding: var(--space-3); }
+  .fig { position: relative; border: 1px solid var(--border); border-radius: var(--radius-2); background: var(--surface-1); padding: var(--space-3); }
   svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
   text { font: var(--weight-medium) 13px var(--font-mono); fill: var(--text); pointer-events: none; }
   .sub { font-size: 11px; font-weight: var(--weight-regular); fill: var(--text-3); }
@@ -267,6 +311,14 @@
   .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); margin: 0; }
   .legend i { display: inline-block; width: 22px; border-top: 2px solid var(--accent-line); vertical-align: middle; margin-right: var(--space-1); }
   .legend i.p { border-top: 2px dashed var(--status-unreachable); }
+  .env { color: var(--accent); }
+  g.env { cursor: pointer; outline: none; }
+  .env:focus-visible rect { stroke: var(--focus); }
+  .tip { position: absolute; z-index: var(--z-menu); width: max-content; max-width: min(360px, calc(100% - 8px)); display: grid; gap: var(--space-1);
+    padding: var(--space-2) var(--space-3); background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--radius-2);
+    box-shadow: var(--shadow-float); font-size: var(--text-xs); pointer-events: none; }
+  .tip .head { display: flex; align-items: center; gap: var(--space-2); }
+  .tip p { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .refused { color: var(--status-error); }
   @media (prefers-reduced-motion: reduce) { .card, .e { transition: none; } }
 </style>
