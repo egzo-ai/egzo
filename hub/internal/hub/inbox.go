@@ -62,10 +62,7 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 	projects := map[string]*store.Registration{} // by id: nil when the user does not see it
 	out := []InboxItem{}
 	for _, m := range list {
-		agent, ok := strings.CutPrefix(m.From, "agent:")
-		if !ok {
-			continue
-		}
+		agent := strings.TrimPrefix(m.From, "agent:")
 		reg, seen := projects[m.Project]
 		if !seen {
 			reg = h.seenProject(ctx, user, m.Project)

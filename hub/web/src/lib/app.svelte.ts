@@ -10,6 +10,8 @@ export const app = $state({
   account: { identities: [] as Identity[], hasPassword: false, sso: "", issuer: "", hub: "", canLink: false, connectedProjects: 0, version: "" },
   projects: [] as ProjectBrief[],
   projectsLoaded: false,
+  /** How many requests and questions wait in the user's inbox: the Sidebar's badge. */
+  inboxOpen: 0,
   offline: false,
   theme: "system" as "system" | "dark" | "light",
   singleKeys: true,
@@ -79,6 +81,7 @@ export async function refreshProjects(): Promise<void> {
 export async function refreshSession(): Promise<void> {
   const s = await api.session();
   app.user = s.user;
+  app.inboxOpen = s.inboxOpen;
   app.account = { identities: s.identities, hasPassword: s.hasPassword, sso: s.sso, issuer: s.issuer, hub: s.hub, canLink: s.canLink, connectedProjects: s.connectedProjects, version: s.version };
 }
 

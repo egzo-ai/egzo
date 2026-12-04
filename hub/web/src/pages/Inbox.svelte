@@ -1,0 +1,161 @@
+<script lang="ts">
+  // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved, wherever it was.
+  import { api } from "../lib/api";
+  import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
+  import { activityKind, activityLabel, ago, stamp } from "../lib/format";
+  import { href } from "../lib/router.svelte";
+  import type { InboxItem } from "../lib/types";
+  import Pill from "../components/Pill.svelte";
+  import Markdown from "../components/chat/Markdown.svelte";
+
+  let { archived }: { archived: boolean } = $props();
+
+  let items = $state<InboxItem[] | null>(null);
+  let project = $state("");
+  let expanded = $state<Record<string, boolean>>({});
+  // the card whose free answer is open, and whether it declines
+  let writing = $state<{ id: string; outcome: "done" | "declined"; text: string } | null>(null);
+  let busy = $state("");
+
+  async function load() {
+    try {
+      items = await api.inbox(archived);
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+  $effect(() => {
+    void archived;
+    items = null;
+    void load();
+  });
+  // what arrives while the page is open: the session's count is polled, and the list follows it when it changes
+  let counted = -1;
+  $effect(() => {
+    const n = app.inboxOpen;
+    if (!archived && counted !== -1 && n !== counted) void load();
+    counted = n;
+  });
+
+  const projects = $derived([...new Map((items ?? []).map((i) => [i.project, i.projectName])).entries()]);
+  const shown = $derived((items ?? []).filter((i) => !project || i.project === project));
+  const long = (i: InboxItem) => i.text.length > 600 || i.text.split("\n").length > 10;
+
+  async function send(i: InboxItem, body: { text?: string; outcome?: string; choice?: string }) {
+    busy = i.id;
+    try {
+      await api.answer(i.project, i.id, body);
+      writing = null;
+      items = (items ?? []).filter((x) => x.id !== i.id);
+      void refreshSession();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = "";
+    }
+  }
+
+  function submit(e: SubmitEvent, i: InboxItem) {
+    e.preventDefault();
+    if (!writing) return;
+    const text = writing.text.trim() || (writing.outcome === "declined" ? "Declined" : "");
+    if (text) void send(i, { text, outcome: writing.outcome });
+  }
+
+  const outcomeKind = (o = "") => (o === "done" ? "done" : o === "declined" ? "warn" : "error");
+</script>
+
+<div class="page">
+  <div class="phead"><h1 class="h-page">Inbox</h1>{#if !archived && items}<span class="muted">{items.length}</span>{/if}</div>
+  <div class="tabs" role="tablist" aria-label="Inbox sections">
+    <a class="tab" role="tab" href={href.inbox()} aria-selected={!archived}>Waiting for you</a>
+    <a class="tab" role="tab" href={href.inbox(true)} aria-selected={archived}>Archive</a>
+  </div>
+
+  {#if projects.length > 1}
+    <div class="chips" role="group" aria-label="Filter by project">
+      <button type="button" class="chip" aria-pressed={!project} onclick={() => (project = "")}>All</button>
+      {#each projects as [id, name] (id)}
+        <button type="button" class="chip" aria-pressed={project === id} onclick={() => (project = project === id ? "" : id)}>{name}</button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if items === null}
+    <p class="muted">Loading…</p>
+  {:else if shown.length === 0}
+    <div class="empty">
+      <h2>{archived ? "Nothing archived yet" : "Nothing waits for you"}</h2>
+      <p class="muted">{archived ? "What agents asked you lands here once it is answered, in the inbox, on a chat platform, or by the agent." : "When an agent asks you something, in any of your projects, it shows here."}</p>
+    </div>
+  {:else}
+    <div class="cards" data-testid="inbox">
+      {#each shown as i (i.id)}
+        <article class="card" data-testid="inbox-item" data-message={i.id}>
+          <header>
+            <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><a href={href.agent(i.project, i.agent)}><b>{i.agent}</b></a>
+            {#if i.activity}<Pill kind={activityKind(i.activity, false)} label={activityLabel(i.activity, false)} />{/if}
+            {#if i.status}<span class="status muted">{i.status}</span>{/if}
+            <span class="grow"></span>
+            <time class="muted" title={stamp(i.time)}>{i.kind === "question" ? "asked" : "sent"} {ago(i.time)}</time>
+          </header>
+          {#if i.re}<div class="re muted">Re: {i.re}</div>{/if}
+          <h2 class="subject">{i.subject}</h2>
+          <div class="text" data-collapsed={long(i) && !expanded[i.id] ? "" : undefined}><Markdown source={i.text} /></div>
+          {#if long(i)}<button type="button" class="more" onclick={() => (expanded[i.id] = !expanded[i.id])}>{expanded[i.id] ? "Show less" : "Show all"}</button>{/if}
+
+          {#if archived}
+            <footer class="answer" data-testid="inbox-answer">
+              <Pill kind={outcomeKind(i.outcome)} label={i.outcome || "resolved"} />
+              {#if i.answeredBy}<span><b>{i.answeredBy}</b>{#if i.answer}:{/if}</span>{/if}
+              {#if i.answer}<span class="said"><Markdown source={i.answer} inline /></span>{/if}
+              <span class="grow"></span>
+              {#if i.resolved}<time class="muted" title={stamp(i.resolved)}>{ago(i.resolved)}</time>{/if}
+            </footer>
+          {:else}
+            <footer class="actions">
+              {#each i.choices ?? [] as c, n (c)}
+                <button type="button" class="btn" data-size="sm" data-variant={n === 0 ? "primary" : undefined} title={n === 0 ? "the agent recommends it" : undefined} disabled={busy === i.id} onclick={() => send(i, { choice: c })}>{c}</button>
+              {/each}
+              <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "done", text: "" })}>Other answer…</button>
+              <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "declined", text: "" })}>Decline</button>
+              <button type="button" class="btn" data-size="sm" data-variant="quiet" title="It needs no answer any more: the agent reads “Dismissed”" disabled={busy === i.id} onclick={() => send(i, { text: "Dismissed", outcome: "done" })}>Dismiss</button>
+              <span class="grow"></span>
+              <a class="btn" data-size="sm" data-variant="quiet" href={href.agent(i.project, i.agent)}>Open chat</a>
+            </footer>
+            {#if writing?.id === i.id}
+              <form class="write" onsubmit={(e) => submit(e, i)}>
+                <label class="sr-only" for="answer-{i.id}">{writing.outcome === "declined" ? "Why you decline" : "Your answer"}</label>
+                <!-- svelte-ignore a11y_autofocus -->
+                <textarea id="answer-{i.id}" class="textarea" autofocus placeholder={writing.outcome === "declined" ? "Why, if you want to say (optional)" : "Your answer"} bind:value={writing.text}></textarea>
+                <div class="row">
+                  <button type="submit" class="btn" data-size="sm" data-variant="primary" disabled={busy === i.id || (writing.outcome === "done" && !writing.text.trim())}>{writing.outcome === "declined" ? "Decline" : "Send"}</button>
+                  <button type="button" class="btn" data-size="sm" data-variant="quiet" onclick={() => (writing = null)}>Cancel</button>
+                </div>
+              </form>
+            {/if}
+          {/if}
+        </article>
+      {/each}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-3); }
+  .chip { cursor: pointer; font: inherit; font-size: var(--text-xs); color: var(--text-2); }
+  .chip[aria-pressed="true"] { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
+  .cards { display: grid; gap: var(--space-3); max-width: 880px; }
+  .card { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-2); min-width: 0; }
+  .card header, .card footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-xs); }
+  .grow { flex: 1; }
+  .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+  .re { font-size: var(--text-xs); }
+  .subject { margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); overflow-wrap: anywhere; }
+  .text { font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .text[data-collapsed] { max-height: 12em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+  .more { justify-self: start; font: inherit; font-size: var(--text-xs); color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+  .answer .said { min-width: 0; overflow-wrap: anywhere; }
+  .write { display: grid; gap: var(--space-2); }
+  .write .row { display: flex; gap: var(--space-2); }
+</style>

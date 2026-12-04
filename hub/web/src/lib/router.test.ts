@@ -10,6 +10,9 @@ describe("the router", () => {
     expect(parse("/settings/users")).toEqual({ name: "settings", tab: "users" });
     expect(parse("/settings/audit")).toEqual({ name: "settings", tab: "audit" });
     expect(parse("/invite")).toEqual({ name: "invite" });
+    expect(parse("/inbox")).toEqual({ name: "inbox", archived: false });
+    expect(parse("/inbox/archive")).toEqual({ name: "inbox", archived: true });
+    expect(href.inbox(true)).toBe("/inbox/archive");
     expect(parse("/settings/account")).toEqual({ name: "settings", tab: "account" });
     expect(parse("/p/p1")).toEqual({ name: "project", project: "p1", tab: "agents" });
     expect(parse("/p/p1/members")).toEqual({ name: "project", project: "p1", tab: "members" });
@@ -24,7 +27,7 @@ describe("the router", () => {
   });
 
   it("answers not found for anything else", () => {
-    for (const path of ["/nope", "/p", "/p/p1/bogus", "/p/p1/a", "/p/p1/a/x/terminal", "/link", "/link/QXRB-7KPM", "/link/a/b", "/engines", "/settings/nope", "/settings/users/x"]) {
+    for (const path of ["/nope", "/p", "/p/p1/bogus", "/p/p1/a", "/p/p1/a/x/terminal", "/link", "/link/QXRB-7KPM", "/link/a/b", "/engines", "/settings/nope", "/settings/users/x", "/inbox/x"]) {
       expect(parse(path).name).toBe("notfound");
     }
   });

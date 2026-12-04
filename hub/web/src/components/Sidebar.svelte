@@ -103,6 +103,11 @@
   </button>
 
   <div class="side-scroll">
+    <div class="side-list" style="padding-top:var(--space-2)">
+      <a class="nav-item" href={href.inbox()} title="Inbox: what agents ask you, in every project" onclick={showPage}>
+        <span class="ic"><Icon name="mail" size="sm" /></span><span class="nm">Inbox</span><span class="end">{#if app.inboxOpen}<span class="badge" data-tone="accent" data-testid="inbox-count" aria-label="{app.inboxOpen} waiting for you">{app.inboxOpen}</span>{/if}</span>
+      </a>
+    </div>
     {#if sections}
       {@const p = sections.project}
       <div class="side-list" style="padding-top:var(--space-2)">
