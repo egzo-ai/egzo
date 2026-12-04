@@ -1251,3 +1251,44 @@ def test_a_denied_host_shows_on_the_project_s_network_entry_and_in_the_project_l
     page.goto(single_hub.url + single_hub.p("web"))
     expect(section(page, "Network")).to_be_visible()
     expect(section(page, "Network").get_by_test_id("denied")).to_have_count(0)
+
+
+def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub, page):
+    single_hub.world("set-agent", project="web", agent="coder-1")
+    single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", user="admin", kind="question",
+                     subject="Which branch", text="Push to **which** branch?", choices=["main", "dev"])
+    single_hub.world("message-event", project="web", agent="coder-1", code="m2", actor="agent:coder-1", user="admin",
+                     subject="Rename the repo", text="May I rename it?")
+    sign_in(page, single_hub, "admin")
+    expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("2")
+    page.get_by_role("navigation", name="Hub").get_by_role("link", name=re.compile("Inbox")).click()
+    expect(page).to_have_url(single_hub.url + "/inbox")
+
+    cards = page.get_by_test_id("inbox-item")
+    expect(cards).to_have_count(2)
+    question = page.locator('[data-message="m1"]')
+    expect(question).to_contain_text("web")
+    expect(question).to_contain_text("coder-1")
+    expect(question.locator("strong")).to_have_text("which")  # the text is markdown
+    expect(question.get_by_role("button", name="main")).to_have_attribute("data-variant", "primary")  # the agent's recommendation
+    question.get_by_role("button", name="dev").click()
+    expect(cards).to_have_count(1)
+    assert any(c.startswith("resolve m1 user:") and c.endswith(" dev ") for c in single_hub.calls()), "a choice is its text, outcome done"
+    single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", state="done")  # the project says it is resolved
+    expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("1")
+
+    request = page.locator('[data-message="m2"]')
+    request.get_by_role("button", name="Dismiss").click()
+    expect(page.get_by_text("Nothing waits for you")).to_be_visible()
+    assert any(c.startswith("resolve m2 user:") and c.endswith(" Dismissed ") for c in single_hub.calls())
+    single_hub.world("message-event", project="web", agent="coder-1", code="m2", actor="agent:coder-1", state="done")
+    expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_count(0)
+
+    # the archive shows what was resolved, with how
+    page.get_by_role("tab", name="Archive").click()
+    expect(page.locator('[data-message="m2"]').get_by_test_id("inbox-answer")).to_contain_text("done")
+    page.get_by_role("tab", name="Waiting for you").click()
+    single_hub.world("message-event", project="web", agent="coder-1", code="m3", actor="agent:coder-1", user="admin", subject="One more", text="?")
+    expect(page.locator('[data-message="m3"]')).to_be_visible()  # the 3 s poll brings it in
+    page.locator('[data-message="m3"]').get_by_role("link", name="Open chat").click()
+    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-1")

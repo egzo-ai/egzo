@@ -52,6 +52,29 @@ export interface Session {
   connectedProjects: number;
   /** The hub's build version: the release tag, or "dev". Only signed-in people are told it. */
   version: string;
+  /** How many requests and questions from agents wait for the user's answer in their inbox. */
+  inboxOpen: number;
+}
+
+/** A request or question an agent sent the user, as their inbox shows it; in the archive, with how it was resolved. */
+export interface InboxItem {
+  id: string;
+  project: string;
+  projectName: string;
+  agent: string;
+  activity?: string;
+  status?: string;
+  kind: "request" | "question";
+  subject: string;
+  text: string;
+  choices?: string[];
+  time: string;
+  /** The subject of the user's own request it is part of. */
+  re?: string;
+  resolved?: string;
+  outcome?: string;
+  answer?: string;
+  answeredBy?: string;
 }
 
 /** One agent, as the project list and the sidebar know it (from what its link pushed). */

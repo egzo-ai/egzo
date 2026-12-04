@@ -17,6 +17,9 @@
   <a class="brand" href={href.home()} aria-label="egzo hub, all projects"><Logo /><b>egzo<span>/hub</span></b></a>
   <nav class="hubbar-links" aria-label="Hub">
     <a href={href.home()} aria-current={route.name === "home" ? "page" : undefined}>Projects</a>
+    <a href={href.inbox()} aria-current={route.name === "inbox" ? "page" : undefined} aria-label={app.inboxOpen ? `Inbox: ${app.inboxOpen} waiting for you` : "Inbox"}>
+      <Icon name="mail" size="sm" /><span class="hide-sm">&nbsp;Inbox</span>{#if app.inboxOpen}&nbsp;<span class="badge" data-tone="accent" data-testid="inbox-count">{app.inboxOpen}</span>{/if}
+    </a>
     {#if seesLinks()}
       <a href={href.settings()} aria-current={route.name === "settings" && route.tab !== "account" ? "page" : undefined} aria-label={offline ? `Settings: ${offline} of ${app.projects.length} projects offline` : "Settings"}>
         Settings{#if offline}<span class="warn">&nbsp;⌁ {offline} offline</span>{/if}

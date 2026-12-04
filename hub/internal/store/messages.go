@@ -80,10 +80,10 @@ type Inboxed struct {
 	Answer, AnsweredBy string
 }
 
-// inboxed is what an inbox reads of a message: a request or question to the address.
-const inboxed = `FROM messages m WHERE m.recipient = ? AND m.kind IN ('request', 'question')`
+// inboxed is what an inbox reads of a message: a request or question an agent sent the address.
+const inboxed = `FROM messages m WHERE m.recipient = ? AND m.sender LIKE 'agent:%' AND m.kind IN ('request', 'question')`
 
-// Inbox lists the requests and questions sent to an address, in every project: the open ones newest first, or the resolved ones, most
+// Inbox lists the requests and questions agents sent an address, in every project: the open ones newest first, or the resolved ones, most
 // recently resolved first; at most limit.
 func (s *Store) Inbox(ctx context.Context, address string, resolved bool, limit int) ([]Inboxed, error) {
 	where := ` AND m.resolved_at IS NULL ORDER BY m.at DESC, m.id DESC`
@@ -120,7 +120,7 @@ func (s *Store) Inbox(ctx context.Context, address string, resolved bool, limit 
 	return out, rows.Err()
 }
 
-// InboxOpen counts by project the requests and questions sent to an address that are not resolved.
+// InboxOpen counts by project the requests and questions agents sent an address that are not resolved.
 func (s *Store) InboxOpen(ctx context.Context, address string) (map[string]int, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT m.project, COUNT(*) `+inboxed+` AND m.resolved_at IS NULL GROUP BY m.project`, address)
 	if err != nil {

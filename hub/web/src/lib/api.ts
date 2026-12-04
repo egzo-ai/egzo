@@ -1,7 +1,7 @@
 import type {
   ChatAccount,
   ChatLinkPreview,
-  AgentAnswer, AuditEntry, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
+  AgentAnswer, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
 
 /** An error answer of the hub: {code, message} with a status. */
@@ -61,6 +61,11 @@ export const api = {
   peekChatLink: (code: string) => request<ChatLinkPreview>("POST", "/chat-links/peek", { code }),
   confirmChatLink: (code: string) => request<ChatAccount>("POST", "/chat-links/confirm", { code }),
   projects: () => request<ProjectList>("GET", "/projects"),
+  /** What agents asked the user and is open, or what was resolved: across every project. */
+  inbox: (archived = false) => request<{ items: InboxItem[] }>("GET", `/inbox${archived ? "?archived=1" : ""}`).then((r) => r.items),
+  /** Answers one: a text and an outcome, or one of its choices. */
+  answer: (id: string, message: string, body: { text?: string; outcome?: string; choice?: string }) =>
+    request<{ ok: true }>("POST", `/inbox/${enc(id)}/${enc(message)}`, body),
 
   /** Every registration, whatever its state: operators. */
   links: () => request<{ links: Link[] }>("GET", "/links").then((r) => r.links),

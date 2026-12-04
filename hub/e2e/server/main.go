@@ -210,9 +210,12 @@ type command struct {
 	Text    string `json:"text"`
 	Subject string `json:"subject"`
 	Kind    string `json:"kind"` // a message's (op message-event): request when empty
-	Port    int    `json:"port"`
-	Waiting bool   `json:"waiting"`
-	Actor   string `json:"actor"`
+	// a message's (op message-event): what it is part of, and the answers it offers
+	Re      string   `json:"re"`
+	Choices []string `json:"choices"`
+	Port    int      `json:"port"`
+	Waiting bool     `json:"waiting"`
+	Actor   string   `json:"actor"`
 	// the template an agent is made from (op set-agent), "coder" when empty
 	Template string `json:"template"`
 	// an event of the proxy's audit trail (op audit): the agent's, to host, with a decision and a reason code
@@ -440,13 +443,23 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 			}
 			w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].say(line)
-		case "message-event": // the events feed carries a message (c.Code, of c.Kind) from c.Actor to c.Role (an address), with c.Subject and c.Text, or the resolution of
-			// one (c.State: its outcome)
+		case "message-event": // the events feed carries a message (c.Code, of c.Kind) from c.Actor to c.Role (an address) or to the user c.User, with
+			// c.Subject, c.Text, c.Re and c.Choices, or the resolution of one (c.State: its outcome)
 			if c.State != "" {
 				e.PushEvent(links.Event{Type: "resolved", ID: c.Code, Agent: c.Agent, Actor: c.Actor, Outcome: c.State})
 				break
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: c.Actor, To: c.Role, Kind: orDefault(c.Kind, "request"), Subject: c.Subject, Text: c.Text})
+			to := c.Role
+			if c.User != "" {
+				user, err := db.UserByName(ctx, c.User)
+				if err != nil {
+					http.Error(rw, err.Error(), http.StatusNotFound)
+					return
+				}
+				to = "user:" + user.ID
+			}
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: c.Actor, To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
+				Text: c.Text, Re: c.Re, Choices: c.Choices})
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
 			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
 			return

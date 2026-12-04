@@ -17,6 +17,7 @@
   import AgentPage from "./pages/AgentPage.svelte";
   import ErrorPage from "./pages/ErrorPage.svelte";
   import Home from "./pages/Home.svelte";
+  import Inbox from "./pages/Inbox.svelte";
   import Invite from "./pages/Invite.svelte";
   import ChatLink from "./pages/ChatLink.svelte";
   import Project from "./pages/Project.svelte";
@@ -50,7 +51,7 @@
   $effect(() => {
     const r = nav.route;
     document.title =
-      (r.name === "project" ? projectName(r.project) + " · " : r.name === "agent" ? r.agent + " · " : r.name === "settings" ? ({ users: "Users", links: "Links", invites: "Invites", audit: "Audit log", account: "Account" })[r.tab] + " · settings · " : r.name === "login" ? "Sign in · " : r.name === "invite" ? "Invite · " : r.name === "chat-link" ? "Link a chat account · " : "") + "egzo hub";
+      (r.name === "project" ? projectName(r.project) + " · " : r.name === "agent" ? r.agent + " · " : r.name === "settings" ? ({ users: "Users", links: "Links", invites: "Invites", audit: "Audit log", account: "Account" })[r.tab] + " · settings · " : r.name === "inbox" ? "Inbox · " : r.name === "login" ? "Sign in · " : r.name === "invite" ? "Invite · " : r.name === "chat-link" ? "Link a chat account · " : "") + "egzo hub";
   });
 
   // the project the left nav is dedicated to; hub pages (projects, settings) have none and no left nav
@@ -96,6 +97,7 @@
           {#key routeKey}
             {@const r = nav.route}
             {#if r.name === "home"}<Home />
+            {:else if r.name === "inbox"}<Inbox archived={r.archived} />
             {:else if r.name === "settings"}<Settings tab={r.tab} />
             {:else if r.name === "project"}<Project id={r.project} tab={r.tab} />
             {:else if r.name === "agent"}<AgentPage project={r.project} agent={r.agent} tab={r.tab} />

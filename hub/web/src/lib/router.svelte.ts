@@ -14,6 +14,7 @@ export type Route =
   | { name: "invite" }
   | { name: "chat-link" }
   | { name: "settings"; tab: SettingsTab }
+  | { name: "inbox"; archived: boolean }
   | { name: "project"; project: string; tab: ProjectTab }
   | { name: "agent"; project: string; agent: string; tab: AgentTab }
   | { name: "notfound" };
@@ -32,6 +33,8 @@ export function parse(pathname: string): Route {
   if (parts[0] === "login" && parts.length === 1) return { name: "login" };
   if (parts[0] === "invite" && parts.length === 1) return { name: "invite" };
   if (parts[0] === "chat-link" && parts.length === 1) return { name: "chat-link" };
+  if (parts[0] === "inbox" && parts.length === 1) return { name: "inbox", archived: false };
+  if (parts[0] === "inbox" && parts.length === 2 && parts[1] === "archive") return { name: "inbox", archived: true };
   // /settings alone lands on the first tab
   if (parts[0] === "settings" && parts.length === 1) return { name: "settings", tab: "links" };
   if (parts[0] === "settings" && parts.length === 2 && (settingsTabs as string[]).includes(parts[1]!)) return { name: "settings", tab: parts[1] as SettingsTab };
@@ -54,6 +57,7 @@ export function parse(pathname: string): Route {
 const enc = encodeURIComponent;
 export const href = {
   home: () => "/",
+  inbox: (archived = false) => (archived ? "/inbox/archive" : "/inbox"),
   settings: (tab: SettingsTab = "links") => `/settings/${tab}`,
   links: () => "/settings/links",
   invites: () => "/settings/invites",
