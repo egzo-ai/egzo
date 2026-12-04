@@ -13,6 +13,8 @@ describe("the router", () => {
     expect(parse("/inbox")).toEqual({ name: "inbox", archived: false });
     expect(parse("/inbox/archive")).toEqual({ name: "inbox", archived: true });
     expect(href.inbox(true)).toBe("/inbox/archive");
+    expect(href.inbox(false, { project: "p 1", agent: "coder-1" })).toBe("/inbox?project=p+1&agent=coder-1");
+    expect(href.inbox(true, { project: "p1", agent: "" })).toBe("/inbox/archive?project=p1");
     expect(parse("/settings/account")).toEqual({ name: "settings", tab: "account" });
     expect(parse("/p/p1")).toEqual({ name: "project", project: "p1", tab: "agents" });
     expect(parse("/p/p1/members")).toEqual({ name: "project", project: "p1", tab: "members" });

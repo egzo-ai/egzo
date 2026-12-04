@@ -121,3 +121,52 @@ func TestTheGraphShowsWhatTheChatAndTheNetworkTabShowAndNoMore(t *testing.T) {
 		t.Errorf("a viewer is shown nothing of the project: %v", err)
 	}
 }
+
+func TestTheGraphSaysEachAgentsStatusLineAndWhatItWaitsOnTheUserFor(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob := r.login("alice"), r.login("bob")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	po := agent("po-1", rbac.Actor(alice.ID))
+	po.Status = "waiting on alice to pick a branch"
+	web.SetAgent(po)
+	web.SetAgent(agent("coder-1", rbac.Actor(alice.ID)))
+	toAlice, toBob := rbac.Actor(alice.ID), rbac.Actor(bob.ID)
+	for i, e := range []links.Event{
+		{ID: "m1", Agent: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "question", Text: "which branch?"},
+		{ID: "m2", Agent: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "request", Text: "may I push?"},
+		{ID: "m3", Agent: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "update", Text: "on it"},
+		{ID: "m4", Agent: "po-1", Actor: "agent:po-1", To: toBob, Kind: "question", Text: "and you?"},
+		{ID: "m5", Agent: "coder-1", Actor: "agent:coder-1", To: toAlice, Kind: "request", Text: "may I deploy?"},
+	} {
+		e.Type, e.Seq, e.Time = "message", i+1, time.Now()
+		if err := r.hub.handleEvent(ctx, id, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.store.MessageResolved(ctx, id, "m5", "done", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the agents to be known", func() bool { g, _ := r.hub.Graph(ctx, alice, id); return len(g.Agents) == 2 })
+
+	waits := func(u store.User) map[string]GraphAgent {
+		g, err := r.hub.Graph(ctx, u, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]GraphAgent{}
+		for _, a := range g.Agents {
+			out[a.Name] = a
+		}
+		return out
+	}
+	a := waits(alice)
+	if a["po-1"].Status != po.Status || a["po-1"].WaitingOnYou != 2 || a["coder-1"].WaitingOnYou != 0 {
+		t.Errorf("alice: two open questions and requests from po-1, an update and a resolved request do not count: %+v", a)
+	}
+	if b := waits(bob); b["po-1"].WaitingOnYou != 1 || b["coder-1"].WaitingOnYou != 0 {
+		t.Errorf("bob: only what was sent to him counts: %+v", b)
+	}
+}

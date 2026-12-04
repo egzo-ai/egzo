@@ -893,6 +893,53 @@ def test_the_graph_puts_each_agent_under_who_asks_it_the_most_and_its_list_says_
     expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-2")
 
 
+def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_line_on_hover(single_hub, page):
+    status = "waiting on the admin to choose the branch to push the parser refactoring to, then running the whole test suite again"
+    single_hub.world("set-agent", project="web", agent="coder-1", text=status)
+    single_hub.world("set-agent", project="web", agent="coder-2", actor="agent:coder-1")
+    for code, agent in (("m1", "coder-1"), ("m2", "coder-2")):
+        single_hub.world("message-event", project="web", agent=agent, code=code, actor="agent:" + agent, user="admin", kind="question",
+                         subject="Which branch " + agent, text="?")
+    single_hub.world("message-event", project="web", agent="coder-1", code="m3", actor="agent:coder-1", role="agent:coder-2", subject="s", text="t")
+    sign_in(page, single_hub, "admin")
+    web = single_hub.p("web")
+    page.goto(single_hub.url + web + "/graph")
+    graph = page.get_by_test_id("graph")
+    card = graph.locator('[data-card="coder-1"]')
+    expect(card.get_by_test_id("waiting-on-you")).to_have_count(1)
+    expect(graph.locator('[data-card="admin"]').get_by_test_id("waiting-on-you")).to_have_count(0)  # people's cards do not change
+
+    # the hover card: the whole status line, inside the chart, on hover and on keyboard focus
+    tip = page.get_by_test_id("graph-tip")
+    card.hover()
+    expect(tip).to_contain_text(status)
+    expect(tip).to_contain_text("coder")
+    box, fig = tip.bounding_box(), page.locator(".fig").bounding_box()
+    assert fig["x"] <= box["x"] and box["x"] + box["width"] <= fig["x"] + fig["width"] + 1, (box, fig)
+    assert fig["y"] <= box["y"] and box["y"] + box["height"] <= fig["y"] + fig["height"] + 1, (box, fig)
+    page.mouse.move(0, 0)
+    expect(tip).to_have_count(0)
+    card.focus()
+    expect(tip).to_contain_text(status)
+
+    page.get_by_role("button", name="List").click()
+    row = page.get_by_test_id("graph-agents").locator("tr").filter(has=page.get_by_role("link", name="coder-1", exact=True))
+    expect(row).to_contain_text(status)
+    expect(row.get_by_test_id("waiting-on-you")).to_have_attribute("href", "/inbox?project=" + web[3:] + "&agent=coder-1")
+    page.get_by_role("button", name="Chart").click()
+
+    # the envelope opens the inbox, on that agent's messages only; the card elsewhere still opens the agent
+    card.get_by_test_id("waiting-on-you").click()
+    expect(page).to_have_url(single_hub.url + "/inbox?project=" + web[3:] + "&agent=coder-1")
+    expect(page.get_by_test_id("inbox-item")).to_have_count(1)
+    expect(page.locator('[data-message="m1"]')).to_be_visible()
+    page.get_by_test_id("inbox-agent").click()
+    expect(page.get_by_test_id("inbox-item")).to_have_count(2)
+    page.goto(single_hub.url + web + "/graph")
+    page.locator('[data-card="coder-2"]').click(position={"x": 20, "y": 30})
+    expect(page).to_have_url(single_hub.url + web + "/a/coder-2")
+
+
 def test_the_network_tab_is_in_the_sidebar_and_says_where_a_connection_came_from_and_who_it_only_claimed_to_be(single_hub, page):
     single_hub.world("audit", project="web", agent="coder-1", host="example.com", decision="allow", mode="tunnel")
     single_hub.world("audit", project="web", agent="coder-1", host="api.example.com", decision="deny", code="credentials",

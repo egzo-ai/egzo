@@ -139,6 +139,25 @@ func (s *Store) InboxOpen(ctx context.Context, address string) (map[string]int, 
 	return out, rows.Err()
 }
 
+// InboxOpenFrom counts by sender the requests and questions agents of a project sent an address that are not resolved.
+func (s *Store) InboxOpenFrom(ctx context.Context, project, address string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT m.sender, COUNT(*) `+inboxed+` AND m.project = ? AND m.resolved_at IS NULL GROUP BY m.sender`, address, project)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
+	out := map[string]int{}
+	for rows.Next() {
+		var sender string
+		var n int
+		if err := rows.Scan(&sender, &n); err != nil {
+			return nil, err
+		}
+		out[sender] = n
+	}
+	return out, rows.Err()
+}
+
 const messageColumns = `id, project, at, sender, recipient, kind, subject, text, re, choices, outcome, resolved_at`
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {

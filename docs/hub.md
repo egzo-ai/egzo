@@ -285,8 +285,8 @@ project: it is the record of who asked what.
 ## The inbox
 
 **Inbox** (in the top bar, and in a project's sidebar, with the number waiting) is where a person answers what agents ask them, in every
-project they see. It holds the open requests and questions agents sent them, newest first, with chips to filter by project; updates and
-results stay in the agent's Activity tab. The count comes with the session the app polls every 3 seconds, so the badge stays live.
+project they see. It holds the open requests and questions agents sent them, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
+[Graph](#graph) links there); updates and results stay in the agent's Activity tab. The count comes with the session the app polls every 3 seconds, so the badge stays live.
 
 Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked, a `Re:` line naming the
 person's own request when it is part of one, the subject, and the text as Markdown, folded when long. Its actions:
@@ -315,6 +315,10 @@ ways; every other pair that exchanged messages is a faint dashed arc (**Other me
 keeps only its lines; clicking an agent opens it, and clicking a line opens the agent's Activity. A dot runs along a line when a new
 message went through it (the page reads the counts every 3 seconds). **Network calls** puts each agent's top 3 hosts on its card: the
 connections in the hub's latest 1000 events of the project, and the refusals not fixed since, in red. **List** shows the same as tables.
+
+An agent that waits on your answer (it sent you requests or questions not resolved yet) shows an envelope on its card: clicking it opens
+your [inbox](#the-inbox) filtered to that agent's messages. Hovering or focusing an agent's card shows its full status line, its activity,
+and its template and harness. People's cards show neither. The list has the agents' status lines and the same envelope.
 
 It shows counts, never what was said, to whoever may see the agents' activity (a user or more); the hosts follow the rule of
 [Network](#network). With the messages feature off, the chart is the spawn tree. Shared workspaces (notes, git branches) are a channel

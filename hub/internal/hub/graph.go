@@ -36,15 +36,18 @@ type GraphPerson struct {
 	Role rbac.Role `json:"role,omitempty"`
 }
 
-// GraphAgent is an agent, with who spawned it (user:<id>, operator or agent:<name>) and who it works for in the end.
+// GraphAgent is an agent, with who spawned it (user:<id>, operator or agent:<name>) and who it works for in the end. Status is its status
+// line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved.
 type GraphAgent struct {
-	Name      string `json:"name"`
-	Template  string `json:"template"`
-	State     string `json:"state"`
-	Activity  string `json:"activity"`
-	Waiting   bool   `json:"waiting,omitempty"`
-	SpawnedBy string `json:"spawnedBy"`
-	Principal string `json:"principal,omitempty"`
+	Name         string `json:"name"`
+	Template     string `json:"template"`
+	State        string `json:"state"`
+	Activity     string `json:"activity"`
+	Status       string `json:"status,omitempty"`
+	Waiting      bool   `json:"waiting,omitempty"`
+	WaitingOnYou int    `json:"waitingOnYou,omitempty"`
+	SpawnedBy    string `json:"spawnedBy"`
+	Principal    string `json:"principal,omitempty"`
 }
 
 // GraphHost is a host an agent reached: its connections in what the hub keeps of the proxy's log, and the refusals not fixed since.
@@ -67,6 +70,10 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 		return Graph{}, err
 	}
 	p, _ := h.overlay(reg, h.heldOf(reg))
+	open, err := h.store.InboxOpenFrom(ctx, project, rbac.Actor(user.ID))
+	if err != nil {
+		return Graph{}, err
+	}
 	g := Graph{People: []GraphPerson{}, Agents: []GraphAgent{}, Messages: []store.Traffic{}, Hosts: []GraphHost{}}
 	shown := map[string]bool{}     // agent:<name>
 	people := map[string]bool{}    // what is not an agent
@@ -76,8 +83,8 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 			continue
 		}
 		shown["agent:"+a.Name] = true
-		g.Agents = append(g.Agents, GraphAgent{Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Waiting: a.Waiting,
-			SpawnedBy: a.Actor, Principal: a.Principal})
+		g.Agents = append(g.Agents, GraphAgent{Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
+			Waiting: a.Waiting, WaitingOnYou: open["agent:"+a.Name], SpawnedBy: a.Actor, Principal: a.Principal})
 		for _, who := range []string{a.Actor, a.Principal} {
 			if who != "" && !strings.HasPrefix(who, "agent:") {
 				people[who] = true
