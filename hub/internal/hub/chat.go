@@ -22,7 +22,8 @@ import (
 // A message it refuses is dropped and audited, and nobody is told: the bridge gets an error, never something to show.
 
 // Inbound is a message for an agent from a person on a chat platform, as a bridge hands it over. Via names the bridge, and Account
-// the person's chat account there: the hub knows whose it is (bridgeaccounts.go), and a bridge never names a hub user.
+// the person's chat account there: the hub knows whose it is (bridgeaccounts.go), and a bridge never names a hub user. The inbox hands over
+// answers the same way, with Via "web" and no account.
 type Inbound struct {
 	Via     string
 	Account string
@@ -41,27 +42,41 @@ type Inbound struct {
 // says nothing they do not know.
 var ErrAnsweredAlready = errors.New("you already answered that")
 
-// Deliver checks an inbound message and hands it to the agent's project. It returns the id of the message the agent gets; an answer has
-// none.
+// Deliver checks an inbound message from a bridge and hands it to the agent's project, as the person whose chat account it came from. It
+// returns the id of the message the agent gets; an answer has none.
 func (h *Hub) Deliver(ctx context.Context, project, agent string, in Inbound) (string, error) {
-	action := "agent.message"
-	if in.Answer != "" {
-		action = "agent.answer"
-	}
-	actor := in.Via + ":" + in.Account // until the account is known to be someone's
-	refuse := func(err error, why string) (string, error) {
-		h.record(ctx, store.AuditEntry{Actor: actor, Action: action, Project: project, Agent: agent, Detail: fmt.Sprintf("refused, via %s: %s", in.Via, why)})
-		return "", err
+	refuse := func(why string) (string, error) {
+		h.record(ctx, store.AuditEntry{Actor: in.Via + ":" + in.Account, Action: action(in), Project: project, Agent: agent, Detail: fmt.Sprintf("refused, via %s: %s", in.Via, why)})
+		return "", ErrForbidden
 	}
 	account, err := h.store.BridgeAccountOf(ctx, in.Via, in.Account)
 	if err != nil {
-		return refuse(ErrForbidden, "a chat account nobody linked")
+		return refuse("a chat account nobody linked")
 	}
 	user, err := h.store.User(ctx, account.UserID)
 	if err != nil {
-		return refuse(ErrForbidden, "no such user")
+		return refuse("no such user")
 	}
-	actor = rbac.Actor(user.ID)
+	if in.Key != "" {
+		in.Key = in.Via + ":" + in.Key
+	}
+	return h.deliverAs(ctx, user, project, agent, in)
+}
+
+func action(in Inbound) string {
+	if in.Answer != "" {
+		return "agent.answer"
+	}
+	return "agent.message"
+}
+
+// deliverAs is a user's message, or answer, to an agent, wherever it came from (in.Via: a bridge, or "web" for the inbox): it checks that
+// they are enabled and may chat with the agent, hands it to the project, and audits it either way.
+func (h *Hub) deliverAs(ctx context.Context, user store.User, project, agent string, in Inbound) (string, error) {
+	refuse := func(err error, why string) (string, error) {
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action(in), Project: project, Agent: agent, Detail: fmt.Sprintf("refused, via %s: %s", in.Via, why)})
+		return "", err
+	}
 	if user.Disabled() {
 		return refuse(ErrForbidden, "the user is disabled")
 	}
@@ -76,19 +91,15 @@ func (h *Hub) Deliver(ctx context.Context, project, agent string, in Inbound) (s
 	if !rbac.Can(user.Subject(), role, rbac.Chat, creator) {
 		return refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.Chat, role))
 	}
-	key := ""
-	if in.Key != "" {
-		key = in.Via + ":" + in.Key
-	}
 	var id string
 	var already bool
 	err = h.call(ctx, project, func(ctx context.Context, e links.Engine) error {
 		if in.Answer != "" {
-			resolved, err := e.Resolve(ctx, in.Answer, rbac.Actor(user.ID), in.Text, in.Outcome, key)
+			resolved, err := e.Resolve(ctx, in.Answer, rbac.Actor(user.ID), in.Text, in.Outcome, in.Key)
 			already = resolved.Already
 			return err
 		}
-		sent, err := e.SendMessage(ctx, agent, rbac.Actor(user.ID), in.Subject, in.Text, key, in.Interrupt)
+		sent, err := e.SendMessage(ctx, agent, rbac.Actor(user.ID), in.Subject, in.Text, in.Key, in.Interrupt)
 		id = sent.ID
 		return err
 	})
@@ -104,7 +115,7 @@ func (h *Hub) Deliver(ctx context.Context, project, agent string, in Inbound) (s
 	} else {
 		detail += ", " + id
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action, Project: project, Agent: agent, Detail: detail, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action(in), Project: project, Agent: agent, Detail: detail, Allowed: true})
 	return id, nil
 }
 
@@ -159,10 +170,10 @@ func (h *Hub) usesMessages(project string) bool {
 }
 
 // handleEvent is one event of a project's events feed. What an agent and a user said to each other goes in the outbox for the bridges, and
-// the cursor moves past the event in the same step. A message to a user goes to one bridge: the one of the account they linked last. With
-// none, or to someone who may not hear from the project, it is not kept, and the agent is told. Every message, whoever sent it, is also
-// kept as the project's record (messages), and a resolution marks what it resolved. An error is an event that was not kept: the feed must
-// not go past it.
+// the cursor moves past the event in the same step. A message to a user goes to one bridge: the one of the account they linked last, and to
+// none when they linked none. To someone who may not hear from the project, it is not kept, and the agent is told. Every message, whoever
+// sent it, is also kept as the project's record (messages), which is also each user's inbox, and a resolution marks what it resolved. An
+// error is an event that was not kept: the feed must not go past it.
 func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event) error {
 	var body []byte
 	// a link without messages, or whose project turned them off, has no way back for an undelivered notice, and what its agents say goes
@@ -182,7 +193,7 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 		a, err := h.store.LatestBridgeAccount(ctx, user)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			keep, why = false, UndeliveredNoAccount
+			keep = false // no bridge carries it: it waits in the person's inbox
 		case err != nil:
 			return err
 		default:
@@ -323,9 +334,6 @@ func (h *Hub) change(ctx context.Context, e BridgeEvent) {
 		return
 	}
 	h.outboxChanged()
-	if e.User != "" { // an account linked or unlinked, a user disabled, a role changed: whether they can be reached may have too
-		h.peopleChanged()
-	}
 }
 
 // eventsAfter is where a project's events feed resumes: -1 when the hub never read it. An error ends the feed, which the link opens again.

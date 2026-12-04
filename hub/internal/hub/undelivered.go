@@ -18,9 +18,8 @@ import (
 )
 
 // Why a message to a person did not reach them (docs/hub-bridges.md). The codes say what happened, never on which platform: every bridge
-// uses the same. The hub sets the first two; a bridge reports the others.
+// uses the same. The hub sets the first; a bridge reports the others.
 const (
-	UndeliveredNoAccount   = "no-account"         // the person linked no chat account
 	UndeliveredNoAccess    = "no-access"          // the person may not hear from the project
 	UndeliveredUnreachable = "person-unreachable" // the platform will not let the bridge reach the person
 	UndeliveredNoPlace     = "no-place"           // the bridge has nowhere to put it
@@ -83,8 +82,6 @@ func (h *Hub) undeliveredReason(ctx context.Context, code, to, bridge string) st
 	}
 	platform := platformName(bridge)
 	switch code {
-	case UndeliveredNoAccount:
-		return person + " has no chat account linked to the hub"
 	case UndeliveredNoAccess:
 		return person + " may not hear from this project"
 	case UndeliveredUnreachable:

@@ -215,7 +215,7 @@ func TestWhatAgentsAndUsersSayToEachOtherGoesInTheOutboxAndTheFeedResumesWhereTh
 	}
 }
 
-func TestAMessageGoesToTheAccountLinkedLastAndWithNoneTheAgentIsTold(t *testing.T) {
+func TestAMessageGoesToTheAccountLinkedLastAndWithNoneToNoBridge(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	id := r.id("web")
@@ -224,12 +224,13 @@ func TestAMessageGoesToTheAccountLinkedLastAndWithNoneTheAgentIsTold(t *testing.
 	_, start, _, _ := r.hub.Outbox(ctx, -1, 10)
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "update", Text: "on it", ID: "m1"})
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?", ID: "m2"})
-	eventually(t, "the agent told", func() bool {
-		return slices.Contains(web.Calls(), "undelivered m2 bob has no chat account linked to the hub")
+	eventually(t, "both kept for bob's inbox", func() bool {
+		open, _ := r.hub.Inbox(ctx, bob, false)
+		return len(open) == 1 && open[0].ID == "m2"
 	})
 	for _, c := range web.Calls() {
-		if strings.HasPrefix(c, "undelivered m1") {
-			t.Errorf("an update is not told: %q", c)
+		if strings.HasPrefix(c, "undelivered") {
+			t.Errorf("bob is reachable without a chat account: %q", c)
 		}
 	}
 	if got, _, _, _ := r.hub.Outbox(ctx, start, 10); len(got) != 0 {

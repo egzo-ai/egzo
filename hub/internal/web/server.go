@@ -114,6 +114,8 @@ func (s *Server) Handler() http.Handler {
 	api("POST "+apiPrefix+"/chat-links/peek", s.peekChatLink)
 	api("POST "+apiPrefix+"/chat-links/confirm", s.confirmChatLink)
 	api("GET "+apiPrefix+"/projects", s.projects)
+	api("GET "+apiPrefix+"/inbox", s.inbox)
+	api("POST "+apiPrefix+"/inbox/{project}/{id}", s.answer)
 	api("GET "+apiPrefix+"/links", s.operatorOnly(s.listLinks))
 	api("POST "+apiPrefix+"/links/codes", s.createLinkCode)
 	api("GET "+apiPrefix+"/links/codes", s.listLinkCodes)

@@ -82,7 +82,7 @@ func render(m Event, account discord.Snowflake) []discord.MessageCreate {
 		if last && file != nil {
 			inner = append(inner, map[string]any{"type": componentFile, "file": map[string]string{"url": "attachment://" + file[0].Name}})
 		}
-		if last && m.Kind == "question" && len(m.Choices) > 0 {
+		if last && len(m.Choices) > 0 {
 			inner = append(inner, buttons(m.Choices)...)
 		}
 		if last && (m.Kind == "question" || m.Kind == "request") {

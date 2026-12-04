@@ -95,6 +95,10 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "busy", fmt.Sprintf("%s is being %s by %s. Wait for it to end.", t.Agent, beingDone[t.Verb], s.namer(r.Context()).actor(t.Actor)))
 	case errors.Is(err, hub.ErrNotDisabled):
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a disabled user's account can be removed. Disable the user first.")
+	case errors.Is(err, hub.ErrResolved), errors.Is(err, hub.ErrAnsweredAlready):
+		s.apiFail(w, http.StatusConflict, "resolved", "That is resolved already: it is in the archive.")
+	case errors.Is(err, hub.ErrNotAChoice):
+		s.apiFail(w, http.StatusBadRequest, "bad_request", "That is not one of the choices.")
 	case errors.Is(err, hub.ErrNotTurnedAway):
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a project that was refused or revoked can be forgotten. Revoke it first.")
 	case errors.As(err, new(*hublink.Unsupported)):
@@ -370,6 +374,11 @@ func (s *Server) whoami(w http.ResponseWriter, r *http.Request, user store.User)
 		s.problem(w, r, err)
 		return
 	}
+	inbox, err := s.hub.InboxOpen(r.Context(), user)
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
 	signIn := s.hub.SignIn()
 	sso := ""
 	if s.auth != nil {
@@ -377,7 +386,8 @@ func (s *Server) whoami(w http.ResponseWriter, r *http.Request, user store.User)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": userOf(user), "identities": s.identitiesOf(identities),
 		"hasPassword": user.HasPassword && signIn.LocalLogin, "sso": sso, "issuer": signIn.Issuer, "hub": s.opts.LinkURL,
-		"canLink": user.IsOperator || connected < user.ProjectQuota, "connectedProjects": connected, "version": version.Version})
+		"canLink": user.IsOperator || connected < user.ProjectQuota, "connectedProjects": connected, "version": version.Version,
+		"inboxOpen": inbox})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -397,6 +407,31 @@ func (s *Server) unlink(w http.ResponseWriter, r *http.Request, user store.User)
 		return
 	}
 	s.endTerminals(ended)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// --- the inbox ---------------------------------------------------------------------------------------------------------------
+
+// inbox lists what agents asked the user and is open, or with ?archived=1, what was resolved.
+func (s *Server) inbox(w http.ResponseWriter, r *http.Request, user store.User) {
+	list, err := s.hub.Inbox(r.Context(), user, r.URL.Query().Get("archived") == "1")
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]hub.InboxItem{"items": list})
+}
+
+// answer resolves one of them: {text, outcome} or {choice}.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, user store.User) {
+	var in hub.InboxAnswer
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := s.hub.Answer(r.Context(), user, r.PathValue("project"), r.PathValue("id"), in); err != nil {
+		s.problem(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
