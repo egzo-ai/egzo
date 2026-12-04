@@ -27,7 +27,7 @@ import pexpect
 import pytest
 
 from hubkit import eventually
-from support import agent, spec
+from support import agent, spec, table
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 STUB_PORT = 8125
@@ -40,6 +40,11 @@ STORY = "Once upon a time, a small agent lived in a container. It streamed its a
 
 def in_instance(engine, project, command):
     return engine.exec(engine.instance(project.name, NAME).name, "sh", "-c", command)
+
+
+def activity(project):
+    """The agent's activity, as `egzo ps` says it."""
+    return next((row["ACTIVITY"] for row in table(project.ok("ps").stdout) if row["NAME"] == NAME), None)
 
 
 def start_stub(engine, project):
@@ -255,10 +260,12 @@ def test_a_question_is_answered_in_the_chat(chat, claude, engine):
     question = request["questions"][0]
     assert question["message"] == "Which color do you like?" and [o["label"] for o in question["options"]] == ["Red", "Blue"], request
     blue = next(o["id"] for o in question["options"] if o["label"] == "Blue")
+    assert eventually(lambda: activity(claude) == "blocked", seconds=30), f"the agent is blocked while its question waits: {activity(claude)}"
     chat.dispatch({"type": "chat/inputCompleted", "requestId": request["id"], "response": "accept",
                    "answers": {question["id"]: {"state": "submitted", "value": {"kind": "selected", "value": blue}}}})
     chat.action("chat/turnComplete", 60, turnId=turn)
     assert '"Which color do you like?"="Blue"' in chat.said(turn), "Claude Code got the answer: " + chat.said(turn)
+    assert eventually(lambda: activity(claude) != "blocked", seconds=30), "and no longer blocked once it is answered"
 
 
 def test_steering_reaches_the_model_during_the_turn_and_a_queued_message_runs_after_it(chat, claude, engine):

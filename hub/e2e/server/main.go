@@ -339,9 +339,14 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			_ = json.NewEncoder(rw).Encode(map[string]string{"code": code}) // the client went away: nothing to tell it
 			return
 		case "set-agent":
-			actor := c.Actor
-			if actor == "" {
-				actor = "operator"
+			actor := orDefault(c.Actor, "operator")
+			if c.User != "" { // started by that user
+				user, err := db.UserByName(ctx, c.User)
+				if err != nil {
+					http.Error(rw, err.Error(), http.StatusNotFound)
+					return
+				}
+				actor = "user:" + user.ID
 			}
 			container := "running"
 			if c.State == "stopped" {

@@ -940,6 +940,36 @@ def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_l
     expect(page).to_have_url(single_hub.url + web + "/a/coder-2")
 
 
+def test_an_agent_blocked_in_its_chat_waits_in_its_starters_inbox_and_on_the_graph_until_it_is_unblocked(single_hub, page):
+    single_hub.world("set-agent", project="web", agent="coder-1", state="blocked", user="admin", text="asking which branch to push to")
+    sign_in(page, single_hub, "admin")
+    web = single_hub.p("web")
+    page.goto(single_hub.url + "/inbox")
+    card = page.get_by_test_id("inbox-item")
+    expect(card).to_have_count(1)
+    expect(card).to_contain_text("coder-1")
+    expect(card).to_contain_text("asking which branch to push to")
+    expect(card).to_contain_text("Needs you in its chat.")
+    expect(card.get_by_role("button")).to_have_count(0)  # no answer buttons: the answer happens in the chat
+    expect(card.get_by_role("link", name="Open chat")).to_have_attribute("href", web + "/a/coder-1")
+    page.get_by_role("tab", name="Archive").click()
+    expect(page.get_by_text("Nothing archived yet")).to_be_visible()
+
+    # on the Graph, its envelope opens its chat
+    page.goto(single_hub.url + web + "/graph")
+    page.locator('[data-card="coder-1"]').get_by_test_id("waiting-on-you").click()
+    expect(page).to_have_url(single_hub.url + web + "/a/coder-1")
+
+    # unblocked, it leaves the inbox and the envelope goes
+    page.goto(single_hub.url + "/inbox")
+    expect(page.get_by_test_id("inbox-item")).to_have_count(1)
+    single_hub.world("set-agent", project="web", agent="coder-1", state="working", user="admin")
+    expect(page.get_by_test_id("inbox-item")).to_have_count(0)
+    page.goto(single_hub.url + web + "/graph")
+    expect(page.locator('[data-card="coder-1"]')).to_be_visible()
+    expect(page.locator('[data-card="coder-1"]').get_by_test_id("waiting-on-you")).to_have_count(0)
+
+
 def test_the_network_tab_is_in_the_sidebar_and_says_where_a_connection_came_from_and_who_it_only_claimed_to_be(single_hub, page):
     single_hub.world("audit", project="web", agent="coder-1", host="example.com", decision="allow", mode="tunnel")
     single_hub.world("audit", project="web", agent="coder-1", host="api.example.com", decision="deny", code="credentials",

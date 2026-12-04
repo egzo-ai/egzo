@@ -64,7 +64,8 @@ export interface InboxItem {
   agent: string;
   activity?: string;
   status?: string;
-  kind: "request" | "question";
+  /** chat: the agent waits on the user in its chat (it is blocked) since time; it has no subject, text or archive entry. */
+  kind: "request" | "question" | "chat";
   subject: string;
   text: string;
   choices?: string[];
@@ -417,10 +418,11 @@ export interface GraphTraffic {
 }
 
 /** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id> or operator. An agent's status is its
- * status line; waitingOnYou counts its requests and questions to the signed-in user that are not resolved. */
+ * status line; waitingOnYou counts its requests and questions to the signed-in user that are not resolved, and one more when it waits on
+ * them in its chat (waitsInChat). */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
-  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; waitingOnYou?: number; spawnedBy: string; principal?: string }[];
+  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; waitingOnYou?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
   messages: GraphTraffic[];
   hosts: { agent: string; host: string; conns: number; denied: number }[];
 }

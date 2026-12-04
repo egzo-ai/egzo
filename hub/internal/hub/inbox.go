@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -17,7 +18,9 @@ import (
 
 // The inbox is where a user answers what agents ask them, in every project they see: the requests and questions addressed to them that are
 // open. The archive is the ones resolved, wherever that happened: in the inbox, on a bridge, or by the agent closing it. Both come from the
-// messages the hub keeps (messages.go); a chat bridge, when the user linked one, only adds a notification.
+// messages the hub keeps (messages.go); a chat bridge, when the user linked one, only adds a notification. An agent that waits on a person in
+// its chat (its activity is blocked: its harness asked a question or a permission there) is in the inbox of who started it too, as long as it
+// waits: the question stays in the chat, and the hub knows only that it waits, and since when.
 
 // inboxLimit is the most an inbox, or its archive, lists.
 const inboxLimit = 200
@@ -37,7 +40,7 @@ type InboxItem struct {
 	Agent    string    `json:"agent"`
 	Activity string    `json:"activity,omitempty"`
 	Status   string    `json:"status,omitempty"`
-	Kind     string    `json:"kind"` // request or question
+	Kind     string    `json:"kind"` // request, question, or chat: the agent waits on the user in its chat since Time
 	Subject  string    `json:"subject"`
 	Text     string    `json:"text"`
 	Choices  []string  `json:"choices,omitempty"`
@@ -86,10 +89,47 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		}
 		out = append(out, item)
 	}
+	if archived {
+		return out, nil
+	}
+	waits, err := h.chatWaits(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, waits...)
+	slices.SortStableFunc(out, func(a, b InboxItem) int { return b.Time.Compare(a.Time) })
 	return out, nil
 }
 
-// InboxOpen counts what is open in the user's inbox: the Sidebar's badge.
+// chatWaits lists the agents the user started that wait on them in their chat, in every project they see.
+func (h *Hub) chatWaits(ctx context.Context, user store.User) ([]InboxItem, error) {
+	regs, err := h.store.ApprovedProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []InboxItem{}
+	for _, reg := range regs {
+		shown, _ := h.overlay(reg, h.heldOf(reg))
+		var waits []InboxItem
+		for _, a := range shown.Agents {
+			if waitsInChat(a, user) {
+				waits = append(waits, InboxItem{ID: reg.ID + "/" + a.Name, Project: reg.ID, ProjectName: reg.Name, Agent: a.Name, Activity: a.Activity,
+					Status: a.Status, Kind: "chat", Time: cmp.Or(h.feeds.changed(reg.ID, a.Name), time.Now())})
+			}
+		}
+		if len(waits) > 0 && h.seenProject(ctx, user, reg.ID) != nil {
+			out = append(out, waits...)
+		}
+	}
+	return out, nil
+}
+
+// waitsInChat says an agent the user started waits on them in its chat.
+func waitsInChat(a links.Agent, user store.User) bool {
+	return a.Activity == "blocked" && a.Actor == rbac.Actor(user.ID)
+}
+
+// InboxOpen counts what is open in the user's inbox, the agents waiting on them in their chat included: the Sidebar's badge.
 func (h *Hub) InboxOpen(ctx context.Context, user store.User) (int, error) {
 	counts, err := h.store.InboxOpen(ctx, rbac.Actor(user.ID))
 	if err != nil {
@@ -101,7 +141,8 @@ func (h *Hub) InboxOpen(ctx context.Context, user store.User) (int, error) {
 			n += count
 		}
 	}
-	return n, nil
+	waits, err := h.chatWaits(ctx, user)
+	return n + len(waits), err
 }
 
 // seenProject is a project the user sees, nil when they do not.
