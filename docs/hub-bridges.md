@@ -45,7 +45,7 @@ the same chat account again moves it to whoever confirms last.
     telling them how it goes, or what a user said. A message for a user who holds no role on the project, or is disabled, stays out:
     an agent addresses anybody, and only the project's people hear from it.
   - **A message to a person goes to one bridge:** the one of the chat account they linked last. Later, the hub may let people choose. A
-    person with no linked account gets nothing, and the agent is told.
+    person with no linked account gets it in their [inbox](hub.md#the-inbox) only, where everyone gets it.
   - The project's cursor moves past the event in the same step. An event the hub could not keep holds the feed, and the hub tries it
     again: it never goes past one. Events with nothing for the outbox move the cursor at most every ten seconds; reading them again costs
     nothing.
@@ -136,7 +136,7 @@ The hub answers from what each project's link last pushed, and asks no link.
 
 ## Not delivered
 
-Bridges are the only way people read agents' messages, so a message that does not reach its person is told to the agent: a notice from
+A message a bridge was given that does not reach its person is told to the agent: a notice from
 egzo that names the message, says why, and how to send it again. The retry is the agent's. A question or request is closed as `failed`;
 a result stays; an update gets no notice ([messages](../DESIGN.md#the-model)).
 
@@ -146,7 +146,6 @@ hub name and the platform's name from the bridge's (`discord` is Discord). `deta
 
 | Code | Set by | What happened | The agent reads |
 |---|---|---|---|
-| `no-account` | hub | the person linked no chat account | joe has no chat account linked to the hub |
 | `no-access` | hub | the person holds no role on the project, or is disabled | joe may not hear from this project |
 | `person-unreachable` | bridge | the platform will not let the bot reach the person: DMs off, blocked, gone | joe cannot be reached on Discord |
 | `no-place` | bridge | the bridge has nowhere to put it | there is nowhere to reach joe on Discord |
@@ -222,7 +221,8 @@ needs no address of its own, and the hub on the bridge API.
     messages in the DM to talk to it. If you turned off DMs from server members, the bot cannot reach you there, and tries again 10
     minutes later at the earliest.
 
-  A question shows its choices as buttons, and only you can click them; a reply to it answers it.
+  A message that offers choices (a question, or a request) shows them as buttons, the agent's recommendation first, and only you can click
+  them; a reply to it answers it.
 
 **What the bot posts**
 - Discord's Components V2 messages, a colour for each kind.
