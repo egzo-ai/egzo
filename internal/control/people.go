@@ -5,7 +5,6 @@ package control
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -17,15 +16,11 @@ import (
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
-// Person is what the hub says of one of its users who started agents of this project (the `people` verb): their name, and whether a chat
-// bridge can reach them now. Never which platform, nor why not.
+// Person is what the hub says of one of its users who started agents of this project (the `people` verb): their name. A hub user is
+// always reachable: what an agent sends them waits in their inbox on the hub.
 type Person struct {
-	Name      string `json:"name"`
-	Reachable bool   `json:"reachable"`
+	Name string `json:"name"`
 }
-
-// noticeStarter is the notice egzo sends an agent when the person who started it can, or can no longer, be reached.
-const noticeStarter = "starter"
 
 // maxPersonName is the longest name of a person, as the hub gives it.
 const maxPersonName = 100
@@ -47,12 +42,11 @@ func (s *server) readPeople() map[string]Person {
 	return out
 }
 
-// putPeople takes what the hub says of the project's starters now, all of them: it replaces what it said before. An agent whose starter
-// was known and became reachable, or unreachable, is told; a person said of for the first time, or the same again, is no news.
+// putPeople takes what the hub says of the project's starters now, all of them: it replaces what it said before.
 func (s *server) putPeople(w http.ResponseWriter, r *http.Request) {
 	var body map[string]Person
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTemplates)).Decode(&body); err != nil {
-		http.Error(w, "expected a JSON object of user:<id> to {name, reachable}", http.StatusBadRequest)
+		http.Error(w, "expected a JSON object of user:<id> to {name}", http.StatusBadRequest)
 		return
 	}
 	for id, p := range body {
@@ -67,21 +61,12 @@ func (s *server) putPeople(w http.ResponseWriter, r *http.Request) {
 	}
 	s.people.mu.Lock()
 	defer s.people.mu.Unlock()
-	before := s.readPeople()
 	data, _ := json.Marshal(body)
 	if err := os.MkdirAll(s.dir, 0o755); err == nil {
 		err = writeAtomic(s.peopleFile(), data)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
-		}
-	}
-	for _, id := range sortedNames(body) {
-		if was, known := before[id]; known && was.Reachable != body[id].Reachable {
-			if err := s.tellStarted(id, body[id]); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -110,67 +95,19 @@ func validPersonName(name string) bool {
 	return len(name) <= maxPersonName && termsafe.Line(name) == name && !strings.ContainsAny(name, "\n\r")
 }
 
-// tellStarted sends each agent a person started the notice that they can, or can no longer, be reached, replacing the one it has not read.
-func (s *server) tellStarted(id string, p Person) error {
-	who := id
-	if p.Name != "" {
-		who = p.Name + " (" + id + ")"
-	}
-	text := fmt.Sprintf("%s can be reached again: send them what you were waiting to ask. Resolve this once you have read it.", who)
-	if !p.Reachable {
-		text = fmt.Sprintf("%s, who started you, can't be reached any more: what you send them is not delivered. If you cannot go on "+
-			"without them, set your status to what you are waiting for, so the people who watch the project see it. You will be told "+
-			"when they can be reached again. Resolve this once you have read it.", who)
-	}
-	for _, agent := range s.projectAgents() {
-		if identity, ok := s.readIdentity(agent); !ok || identity.Starter != id {
-			continue
-		}
-		to := "agent:" + agent
-		open := s.events.messagesOf(to, func(m Message) bool {
-			return m.To == to && m.From == egzoSender && m.Notice == noticeStarter && m.Kind == kindRequest && m.State != stateResolved
-		})
-		if err := s.supersede(open, "replaced by a newer notice"); err != nil {
-			return err
-		}
-		// a full inbox is not an error: the agent sees it at its next `agents`
-		if _, _, err := s.send(sendRequest{From: egzoSender, To: to, Subject: "Whether the person who started you can be reached changed", Text: text, Notice: noticeStarter}); err != nil {
-			var failure *apiError
-			if !errors.As(err, &failure) {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// StartedBy is who started the agent itself, as it sees it in `agents`: their id, their name, and whether they can be reached, when the
-// hub said. Whether a chat bridge can reach a person is about the person an agent turns to, so it is told only here, not of every agent.
-type StartedBy struct {
-	ID        string `json:"id"`
-	Name      string `json:"name,omitempty"`
-	Reachable *bool  `json:"reachable,omitempty"`
-}
-
-// Creator is who started another agent, as `agents` shows it: their id and, when known, their name (a parent agent's or a hub user's).
+// Creator is who started an agent, as `agents` shows it: their id and, when known, their name (a parent agent's or a hub user's).
 type Creator struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
 }
 
 // startedBy is who started an agent; nil when it is not known (an agent registered before egzo said).
-func (s *server) startedBy(agent string) *StartedBy {
+func (s *server) startedBy(agent string) *Creator {
 	identity, ok := s.readIdentity(agent)
 	if !ok || identity.Starter == "" {
 		return nil
 	}
-	people := s.readPeople()
-	out := &StartedBy{ID: identity.Starter, Name: nameOfStarter(identity, people)}
-	if p, ok := people[identity.Starter]; ok {
-		reachable := p.Reachable
-		out.Reachable = &reachable
-	}
-	return out
+	return &Creator{ID: identity.Starter, Name: nameOfStarter(identity, s.readPeople())}
 }
 
 // nameOfStarter is the name a starter is known by: a parent agent's name, or a hub user's, else the name spawn gave.

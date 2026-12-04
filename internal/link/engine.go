@@ -698,12 +698,12 @@ func (d *Engine) Resolve(ctx context.Context, project, message, actor, text, out
 
 // People is what the hub knows now of the users who started the project's agents. Only user:<id>, the hub's own.
 func (d *Engine) People(ctx context.Context, project string, people map[string]hublink.Person) error {
-	body := map[string]map[string]any{}
+	body := map[string]map[string]string{}
 	for id, p := range people {
 		if !isUser(id) {
 			return fmt.Errorf("the hub speaks of its users, user:<id>, not of %q", id)
 		}
-		body[id] = map[string]any{"name": p.Name, "reachable": p.Reachable}
+		body[id] = map[string]string{"name": p.Name}
 	}
 	data, _ := json.Marshal(body)
 	_, err := stack.ControlRequest(ctx, d.client, project, "PUT", "/v1/people", data)

@@ -114,7 +114,7 @@ func TestTheOperatorVerbs(t *testing.T) {
 	}
 
 	// an agent asks the operator, the operator answers
-	r.srv.sendFromAgent("coder", "operator", "A subject", "which one?", "")
+	r.srv.sendFromAgent("coder", "operator", "A subject", "which one?", "", nil)
 	var rows []Message
 	decode(t, r.asOperator("GET", "/v1/messages?kind=request", ""), &rows)
 	if len(rows) != 1 {

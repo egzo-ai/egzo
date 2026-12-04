@@ -61,10 +61,10 @@ func TestWhatAnswersARequestIsReItsSubjectOnce(t *testing.T) {
 func TestEveryMessageHasASubjectAndWhatAnswersCarriesTheRequests(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "", "review", ""); statusOf(t, err) != 400 {
+	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "", "review", "", nil); statusOf(t, err) != 400 {
 		t.Errorf("an agent's request without a subject: %v", err)
 	}
-	id, err := r.srv.sendFromAgent("coder", "agent:reviewer", "Review the parser", "review", "")
+	id, err := r.srv.sendFromAgent("coder", "agent:reviewer", "Review the parser", "review", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

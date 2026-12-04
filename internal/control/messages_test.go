@@ -120,7 +120,7 @@ func TestResolveNeedsAFetchedRequestAValidOutcomeAndHappensOnce(t *testing.T) {
 func TestOnlyRequestsAndQuestionsCanBeResolved(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review this", "")
+	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review this", "", nil)
 	r.srv.fetch("reviewer", sent)
 	resolution, _ := r.srv.resolve("reviewer", sent, "fine", "done")
 	r.srv.fetch("coder", resolution)
@@ -203,24 +203,24 @@ func TestAPersonCanOnlyResolveWhatIsAddressedToAPerson(t *testing.T) {
 func TestMessagesBetweenAgentsNeedARealRecipientAndAnAddress(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "hello", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "hello", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for to, want := range map[string]int{"agent:ghost": 404, "agent:coder": 400, "reviewer": 400, "": 400, "nobody": 400} {
-		if _, err := r.srv.sendFromAgent("coder", to, "A subject", "x", ""); statusOf(t, err) != want {
+		if _, err := r.srv.sendFromAgent("coder", to, "A subject", "x", "", nil); statusOf(t, err) != want {
 			t.Errorf("to %q: %v, want status %d", to, err, want)
 		}
 	}
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "report", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "report", "", nil); err != nil {
 		t.Errorf("a message to the operator: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", ""); statusOf(t, err) != http.StatusNotFound || !strings.Contains(err.Error(), "user:alice") {
+	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", "", nil); statusOf(t, err) != http.StatusNotFound || !strings.Contains(err.Error(), "user:alice") {
 		t.Errorf("a person the project does not know: %v", err)
 	}
-	if r.put("/v1/people", `{"user:alice":{"name":"Alice","reachable":true}}`) != http.StatusNoContent {
+	if r.put("/v1/people", `{"user:alice":{"name":"Alice"}}`) != http.StatusNoContent {
 		t.Fatal("people")
 	}
-	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", "", nil); err != nil {
 		t.Errorf("a person the hub lists: %v", err)
 	}
 }
@@ -229,14 +229,14 @@ func TestAnAgentReachesWhoStartedItAndWhoWroteToItWithoutTheHubListingThem(t *te
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:8"}}`)
-	if _, err := r.srv.sendFromAgent("reviewer", "user:8", "A subject", "hello", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("reviewer", "user:8", "A subject", "hello", "", nil); err != nil {
 		t.Errorf("the starter of an agent: %v", err)
 	}
 	asked := r.fromUser("from a person") // user:7
 	if _, err := r.srv.ask("coder", asked, "which one?", nil); err != nil {
 		t.Errorf("a question back to the person who asked: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "user:9", "A subject", "hello", ""); statusOf(t, err) != http.StatusNotFound {
+	if _, err := r.srv.sendFromAgent("coder", "user:9", "A subject", "hello", "", nil); statusOf(t, err) != http.StatusNotFound {
 		t.Errorf("anyone else: %v", err)
 	}
 }
@@ -245,28 +245,28 @@ func TestAThreadIsThreadedMustBelongToTheSenderAndHasADepthLimit(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	root := r.request("coder", "start")
-	child, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "child", root)
+	child, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "child", root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := r.srv.events.message(child); m.Re != root || m.Hops != 1 {
 		t.Errorf("child = %+v", m)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "x", "m"+strings.Repeat("0", 32)); statusOf(t, err) != http.StatusNotFound {
+	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "x", "m"+strings.Repeat("0", 32), nil); statusOf(t, err) != http.StatusNotFound {
 		t.Errorf("an unknown parent: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("reviewer", "agent:coder", "A subject", "x", root); statusOf(t, err) != http.StatusNotFound {
+	if _, err := r.srv.sendFromAgent("reviewer", "agent:coder", "A subject", "x", root, nil); statusOf(t, err) != http.StatusNotFound {
 		t.Errorf("a thread the sender is not part of: %v", err)
 	}
 	current, sender, receiver := child, "reviewer", "coder"
 	for hop := 2; hop < maxThreadDepth; hop++ {
-		next, err := r.srv.sendFromAgent(sender, "agent:"+receiver, "A subject", "hop", current)
+		next, err := r.srv.sendFromAgent(sender, "agent:"+receiver, "A subject", "hop", current, nil)
 		if err != nil {
 			t.Fatalf("hop %d: %v", hop, err)
 		}
 		current, sender, receiver = next, receiver, sender
 	}
-	_, err = r.srv.sendFromAgent(sender, "agent:"+receiver, "A subject", "one too many", current)
+	_, err = r.srv.sendFromAgent(sender, "agent:"+receiver, "A subject", "one too many", current, nil)
 	if statusOf(t, err) != http.StatusBadRequest || !strings.Contains(err.Error(), "deep") {
 		t.Errorf("past the depth limit: %v", err)
 	}
@@ -277,17 +277,17 @@ func TestARecipientHasAtMostTwentyOpenRequests(t *testing.T) {
 	senders := []string{"a", "b", "c", "d"} // four senders of five: no sender reaches its own limit
 	r.project(append([]string{"reviewer", "e"}, senders...)...)
 	for n := 0; n < maxOpenPerRecipient; n++ {
-		if _, err := r.srv.sendFromAgent(senders[n%len(senders)], "agent:reviewer", "A subject", "request", ""); err != nil {
+		if _, err := r.srv.sendFromAgent(senders[n%len(senders)], "agent:reviewer", "A subject", "request", "", nil); err != nil {
 			t.Fatalf("request %d: %v", n, err)
 		}
 	}
-	_, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "one too many", "")
+	_, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "one too many", "", nil)
 	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "20 open requests") || !strings.Contains(err.Error(), "recipient") {
 		t.Errorf("err = %v", err)
 	}
 	r.srv.fetch("reviewer", r.firstOpen("agent:reviewer"))
 	r.srv.resolve("reviewer", r.firstOpen("agent:reviewer"), "done", "done")
-	if _, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "room again", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "room again", "", nil); err != nil {
 		t.Errorf("a slot freed by a resolution was not reusable: %v", err)
 	}
 }
@@ -296,26 +296,26 @@ func TestOneSenderHoldsAtMostFiveOfAnAgentsOpenRequests(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer", "other")
 	for n := 0; n < maxOpenPerSender; n++ {
-		if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "request", ""); err != nil {
+		if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "request", "", nil); err != nil {
 			t.Fatalf("request %d: %v", n, err)
 		}
 	}
-	_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "one too many", "")
+	_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "one too many", "", nil)
 	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "5 open requests from you") || !strings.Contains(err.Error(), "sender") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("other", "agent:reviewer", "A subject", "mine", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("other", "agent:reviewer", "A subject", "mine", "", nil); err != nil {
 		t.Errorf("another agent was refused: %v", err)
 	}
 	if _, _, err := r.srv.send(sendRequest{From: "operator", To: "agent:reviewer", Subject: "A subject", Text: "a person's", Kind: kindRequest}); err != nil {
 		t.Errorf("a person was refused: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "agent:other", "A subject", "to someone else", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "agent:other", "A subject", "to someone else", "", nil); err != nil {
 		t.Errorf("the limit is per recipient, the sender may still ask another agent: %v", err)
 	}
 	r.srv.fetch("reviewer", r.firstOpen("agent:reviewer"))
 	r.srv.resolve("reviewer", r.firstOpen("agent:reviewer"), "done", "done")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "room again", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "room again", "", nil); err != nil {
 		t.Errorf("a slot freed by a resolution was not reusable: %v", err)
 	}
 }
@@ -331,16 +331,16 @@ func TestAnAgentMayNotSendMoreThanThirtyMessagesAMinuteButAPersonMay(t *testing.
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	for n := 0; n < maxSendsPerMinute; n++ {
-		_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A note", "note", "")
+		_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A note", "note", "", nil)
 		if n < maxOpenPerSender && err != nil || n >= maxOpenPerSender && statusOf(t, err) != http.StatusConflict {
 			t.Fatalf("message %d: %v", n, err) // past the sender's share the recipient is full, and each retry still counts
 		}
 	}
-	_, err := r.srv.sendFromAgent("coder", "operator", "A subject", "one too many", "")
+	_, err := r.srv.sendFromAgent("coder", "operator", "A subject", "one too many", "", nil)
 	if statusOf(t, err) != http.StatusTooManyRequests || !strings.Contains(err.Error(), "minute") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "later", ""); err == nil {
+	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "later", "", nil); err == nil {
 		t.Error("the limit lifted without time passing")
 	}
 	// the window slides
@@ -350,7 +350,7 @@ func TestAnAgentMayNotSendMoreThanThirtyMessagesAMinuteButAPersonMay(t *testing.
 		r.srv.sends["agent:coder"][i] = old
 	}
 	r.srv.rateMu.Unlock()
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "a minute later", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "a minute later", "", nil); err != nil {
 		t.Errorf("after the window: %v", err)
 	}
 	for n := 0; n < 3*maxSendsPerMinute; n++ {
@@ -494,7 +494,7 @@ func TestTheMessageViewSurvivesARestartOfTheSidecar(t *testing.T) {
 func TestResolutionsGoToWhoeverSentTheRequestAndCanBeFetchedByThem(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review", "")
+	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review", "", nil)
 	r.srv.fetch("reviewer", sent)
 	resolution, _ := r.srv.resolve("reviewer", sent, "lgtm", "done")
 	got, err := r.srv.fetch("coder", resolution)
@@ -572,7 +572,7 @@ func TestASenderSeesWhereWhatItSentStandsAndItsLatestUpdateUntilItReadsTheReply(
 func TestARequestToARemovedAgentShowsItsFailedReplyToTheSender(t *testing.T) {
 	r := newRig(t)
 	r.project("lead", "helper")
-	id, err := r.srv.sendFromAgent("lead", "agent:helper", "A subject", "count", "")
+	id, err := r.srv.sendFromAgent("lead", "agent:helper", "A subject", "count", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

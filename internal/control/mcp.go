@@ -49,7 +49,7 @@ type idArgs struct {
 }
 
 type resolveArgs struct {
-	ID      string `json:"id" jsonschema:"the id of the request or question you are closing"`
+	ID      string `json:"id" jsonschema:"the id of the request or question you are closing: one you fetched, or one you sent"`
 	Text    string `json:"text" jsonschema:"the result or the answer: this is what the sender reads, so put it here and not only in your terminal"`
 	Outcome string `json:"outcome" jsonschema:"done, declined (you will not do it) or failed (you tried and could not)"`
 }
@@ -62,14 +62,15 @@ type updateArgs struct {
 type askArgs struct {
 	ID      string   `json:"id" jsonschema:"the id of the message that raised the question; its sender is asked"`
 	Text    string   `json:"text" jsonschema:"the question"`
-	Choices []string `json:"choices,omitempty" jsonschema:"optional short answers to offer"`
+	Choices []string `json:"choices,omitempty" jsonschema:"optional short answers to offer, the one you recommend first"`
 }
 
 type messageArgs struct {
-	To      string `json:"to" jsonschema:"operator, user:<id> or agent:<name>"`
-	Subject string `json:"subject" jsonschema:"what it is about, in a few words on one line (at most 120 characters): what people read in a list"`
-	Text    string `json:"text" jsonschema:"what you need, with everything the recipient needs to know"`
-	Re      string `json:"re,omitempty" jsonschema:"optional: the id of the request this one is part of"`
+	To      string   `json:"to" jsonschema:"operator, user:<id> or agent:<name>"`
+	Subject string   `json:"subject" jsonschema:"what it is about, in a few words on one line (at most 120 characters): what people read in a list"`
+	Text    string   `json:"text" jsonschema:"what you need, with everything the recipient needs to know"`
+	Re      string   `json:"re,omitempty" jsonschema:"optional: the id of the request this one is part of"`
+	Choices []string `json:"choices,omitempty" jsonschema:"optional, to a person: short answers they can pick in one click, the one you recommend first"`
 }
 
 type textArgs struct {
@@ -131,10 +132,10 @@ type agentsResult struct {
 
 // Self is what an agent is told of itself in `agents`.
 type Self struct {
-	Agent     string     `json:"agent"`
-	Template  string     `json:"template,omitempty"`
-	Harness   string     `json:"harness,omitempty"`
-	StartedBy *StartedBy `json:"started_by,omitempty"`
+	Agent     string   `json:"agent"`
+	Template  string   `json:"template,omitempty"`
+	Harness   string   `json:"harness,omitempty"`
+	StartedBy *Creator `json:"started_by,omitempty"`
 	// Principal is who it works for in the end: operator or user:<id>, copied down the tree.
 	Principal string `json:"principal,omitempty"`
 	// CanSpawn are the templates it may pass to spawn_agent, self made its own template's name. Empty when it cannot spawn.
@@ -201,7 +202,9 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "resolve",
 		Description: "Close a request or question you fetched, with its result. It is sent back to whoever asked, with the outcome " +
-			"(done, declined or failed). A request is not finished until you resolve it. Closing is final: a new request starts a new message." +
+			"(done, declined or failed). A request is not finished until you resolve it. Closing is final: a new request starts a new message. " +
+			"Close the same way a request or question you sent that no longer needs an answer, for example one the person answered in the chat: " +
+			"a person reads your text as its resolution." +
 			textLimit,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveArgs) (*mcp.CallToolResult, idResult, error) {
 		agent, err := callerOf(req)
@@ -228,7 +231,8 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "ask",
 		Description: "Ask the sender of a message something you need to know before you can finish. It returns at once and leaves the " +
-			"request open: the answer arrives later as another message, announced the same way." + textLimit,
+			"request open: the answer arrives later as another message, announced the same way. When you ask a person, offer choices: short " +
+			"answers they can pick in one click, the one you recommend first. They can still write their own." + textLimit,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in askArgs) (*mcp.CallToolResult, idResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
@@ -242,13 +246,14 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 		Name: "message",
 		Description: "Send a new request to the operator, a user or another agent of this project, whenever you need something done. " +
 			"It does not close anything of yours. To have another agent do part of your work, send it a message, wait for its reply, " +
-			"then resolve your own request: a request cannot be handed over." + textLimit,
+			"then resolve your own request: a request cannot be handed over. When you ask a person something, offer choices: short answers they " +
+			"can pick in one click, the one you recommend first. They can still write their own." + textLimit,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in messageArgs) (*mcp.CallToolResult, idResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
 			return nil, idResult{}, err
 		}
-		id, err := a.server.sendFromAgent(agent, in.To, in.Subject, in.Text, in.Re)
+		id, err := a.server.sendFromAgent(agent, in.To, in.Subject, in.Text, in.Re, in.Choices)
 		return nil, idResult{ID: id}, err
 	})
 
@@ -271,7 +276,7 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 		Description: "List the project's agents and templates, to know whom you can message and what you can spawn. Each agent has its template, " +
 			"harness, what it is doing and how many requests it has open, who started it and whom it works for; spawned_by_you marks the ones " +
 			"you may stop, start and remove. Each template has its harness, model and can_spawn: what an agent of it may itself spawn. Under you: " +
-			"your template, who started you and whether they can be reached now, whom you work for, and can_spawn, the templates you may spawn.",
+			"your template, who started you, whom you work for, and can_spawn, the templates you may spawn.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, agentsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {

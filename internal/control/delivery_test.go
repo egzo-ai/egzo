@@ -151,9 +151,6 @@ func TestTheWordingDependsOnWhoIsSpeaking(t *testing.T) {
 		{"undelivered", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeUndelivered}}, "egzo message ma: a message you sent a person did not reach them; fetch it."},
 		{"several undelivered", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeUndelivered}, {ID: "mb", From: egzoSender, Kind: kindRequest, Notice: noticeUndelivered}},
 			"egzo messages ma, mb: messages you sent people did not reach them; fetch them."},
-		{"the starter", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeStarter}}, "egzo message ma: whether the person who started you can be reached changed; fetch it."},
-		{"the starter and access", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeStarter}, {ID: "mb", From: egzoSender, Kind: kindRequest, Notice: noticeAccess}},
-			"egzo message mb: your network access changed; fetch it. egzo message ma: whether the person who started you can be reached changed; fetch it."},
 		{"mixed", []Message{{ID: "ma", From: "agent:a", Kind: kindRequest}, {ID: "mb", From: "operator", Kind: kindRequest}, {ID: "mc", From: "agent:a", Kind: kindResolution}},
 			"check egzo message mb and handle the request for me. egzo message ma from another agent is waiting: fetch it and decide whether it fits your work. egzo message mc is the reply to your earlier request: fetch it."},
 	}
@@ -186,7 +183,7 @@ func TestUpdatesAreNeverAnnounced(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	r.idle("coder")
-	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review", "")
+	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review", "", nil)
 	r.srv.fetch("reviewer", sent)
 	r.srv.update("reviewer", sent, "reading")
 	if got := r.claim("coder", time.Minute); got.Line != "" {
@@ -292,7 +289,7 @@ func TestAnInterruptIsHandedOverOnceAndMarksTheAgentIdle(t *testing.T) {
 func TestAMessageToAnAgentThatIsAHumanDoesNotInterrupt(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "report", ""); err != nil {
+	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "report", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range r.srv.events.all() {

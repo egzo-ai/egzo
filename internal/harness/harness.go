@@ -345,6 +345,7 @@ When a message asks something of you:
 - If you need an answer before you can finish, call ask(id, text). It returns at once and leaves the request open; the answer arrives later as another message, announced the same way.
 - If you need something done by another agent, send it message(to, subject, text) and wait for its reply, which arrives as a message too; then resolve your own request. To wait, end your turn: the reply is announced to you when it comes. Do not sleep or loop in your turn to wait for it. To check on it while you still have other work, call list_messages: under sent it shows whether the other agent fetched it, its latest update, and once it is resolved the reply to fetch with get_message. You cannot hand a request over, only send a new one. agents lists who exists.
 - message(to, text) also reaches the person who started you, or the operator ("operator"), when you have something to report that no request asked for.
+- When you ask a person something, offer choices: short answers they can pick in one click, the one you recommend first. They can still write their own.
 - status(text) sets the line shown next to your name. When you cannot go on without an answer, set it to what you are waiting for, so the people who watch the project see it, for example "Waiting for decision on what branch name to push. Joe is unreachable."
 
 Your only way out of the sandbox is egzo's proxy, set in HTTPS_PROXY: HTTPS to the hosts access lists, and ssh to the servers it names (ssh <name>). Nothing else leaves: no plain HTTP, no other port or protocol, and no DNS, so outside names resolve only at the proxy. dig, ping and direct connections fail by design. A tool that ignores HTTPS_PROXY will not connect: point it at the proxy rather than looking for another way out. Call access to see what you may reach and how to use each service: the proxy holds the real credentials, so you never need a token of your own. A host it does not list is refused; ask for access rather than working around it. When egzo says your access changed, call access again.
@@ -367,7 +368,7 @@ const (
 const unattendedInstructions = "You have been started with the unattended flag, which means your creator has no intention to actively watch " +
 	"this terminal. Report with `egzo messages` / `egzo status`."
 
-// starterInstructions is the paragraph on who started the agent: the person to turn to, how it learns whether they can be reached, and,
+// starterInstructions is the paragraph on who started the agent: the person to turn to and,
 // for an unattended agent, that its task is a request from them and nobody reads its terminal.
 func starterInstructions(starter, name string, unattended bool) string {
 	text := "You were started by the operator: message \"operator\" when you need a person."
@@ -376,8 +377,7 @@ func starterInstructions(starter, name string, unattended bool) string {
 		if name != "" {
 			who = name + " (" + starter + ")"
 		}
-		text = "You were started by " + who + ": message \"" + starter + "\" when you need a person. agents shows under you whether they can be " +
-			"reached now, and egzo tells you when that changes."
+		text = "You were started by " + who + ": message \"" + starter + "\" when you need a person."
 	}
 	if unattended {
 		return text + " " + unattendedInstructions + "\n"
