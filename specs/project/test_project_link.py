@@ -386,42 +386,25 @@ def screen(project, name, seconds=5):
         client.close(force=True)
 
 
-def starter_notices(project, agent):
-    return [e for e in from_egzo(project, agent) if "reached" in e["text"]]
-
-
-def test_an_agent_knows_who_started_it_and_is_told_when_they_can_and_cannot_be_reached(linked, fake_hub, engine):
+def test_an_agent_knows_who_started_it_and_the_hub_tells_their_name_only(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
     hub.must(p, "spawn", Template="web", Name="started", Actor="user:7", StarterName="Joe")
     env = env_of(engine, linked, "started")
     assert (env["EGZO_STARTER"], env["EGZO_STARTER_NAME"]) == ("user:7", "Joe"), "its instructions say who started it"
     assert "EGZO_UNATTENDED" not in env and "EGZO_TASK" not in env
     agent = Agent(engine, linked, "started")
-    assert you(agent)["started_by"] == {"id": "user:7", "name": "Joe"}, "whether Joe can be reached is not known until the hub says"
+    assert you(agent)["started_by"] == {"id": "user:7", "name": "Joe"}
 
-    hub.must(p, "people", People={"user:7": {"Name": "Joe", "Reachable": True}})
-    assert eventually(lambda: you(agent)["started_by"].get("reachable") is True)
-    hub.must(p, "people", People={"user:7": {"Name": "Joe", "Reachable": True}})
-    assert not starter_notices(linked, "started"), "the first word on a person, and the same again, are no news"
-
-    hub.must(p, "people", People={"user:7": {"Name": "Joe", "Reachable": False}})
-    gone = eventually(lambda: starter_notices(linked, "started"))
-    assert len(gone) == 1 and "Joe" in gone[0]["text"] and "can't be reached" in gone[0]["text"]
-    assert you(agent)["started_by"] == {"id": "user:7", "name": "Joe", "reachable": False}
-    hub.must(p, "people", People={"user:7": {"Name": "Joe", "Reachable": False}})
-    hub.must(p, "people", People={"user:7": {"Name": "Joe", "Reachable": True}})
-    back = eventually(lambda: len(starter_notices(linked, "started")) == 2 and starter_notices(linked, "started"))
-    assert "can be reached again" in back[1]["text"]
-    assert len([e for e in starter_notices(linked, "started")]) == 2, "told once each way"
-
-    hub.must(p, "people", People={"user:7": {"Name": "Joe Smith", "Reachable": True}})
-    assert eventually(lambda: you(agent)["started_by"]["name"] == "Joe Smith"), "the name the hub says now"
-    assert hub.verb(p, "people", People={"operator": {"Name": "x", "Reachable": True}})["error"], "the hub speaks of its users only"
+    # a hub user is always reachable: the hub says names, and an agent is never told whether a person can be reached
+    hub.must(p, "people", People={"user:7": {"Name": "Joe Smith"}})
+    assert eventually(lambda: you(agent)["started_by"] == {"id": "user:7", "name": "Joe Smith"}), "the name the hub says now"
+    assert not [e for e in from_egzo(linked, "started") if "reach" in e["text"]], "egzo tells no agent whether a person can be reached"
+    assert hub.verb(p, "people", People={"operator": {"Name": "x"}})["error"], "the hub speaks of its users only"
 
     # an agent reaches the people the hub said, and nobody else
     code, text = agent.send("user:8", "a word")
     assert code == 404 and "user:8" in json.dumps(text), (code, text)
-    hub.must(p, "people", People={"user:7": {"Name": "Joe Smith", "Reachable": True}, "user:8": {"Name": "Ann", "Reachable": True}})
+    hub.must(p, "people", People={"user:7": {"Name": "Joe Smith"}, "user:8": {"Name": "Ann"}})
     assert agent.send("user:8", "a word")[0] == 201
     assert agent.send("user:7", "a word")[0] == 201
     hub.must(p, "remove", Agent="started")

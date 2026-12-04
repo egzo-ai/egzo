@@ -131,6 +131,44 @@ def test_choices_offered_with_a_question_are_short_plain_text(team):
     assert (bad, too_many, good) == (400, 400, 201)
 
 
+def test_an_agent_offers_choices_with_a_message_to_a_person(team):
+    coder = team.coder
+    code, body = coder.send("operator", "Push to which branch?", subject="Which branch", choices=["main", "egzo/coder"])
+    assert code == 201, body
+    sent = next(e for e in team.events_of(body["id"], "message") if e["id"] == body["id"])
+    assert sent["data"]["choices"] == ["main", "egzo/coder"]
+    assert coder.send("operator", "which?", choices=["yes\u001b[2J", "no"])[0] == 400, "the same rules as a question's choices"
+    team.project.ok("message reply", body["id"], "main")
+    tools = {t["name"]: t for t in coder.mcp("tools/list")["result"]["tools"]}
+    assert "choices" in tools["message"]["inputSchema"]["properties"]
+    for name in ("message", "ask"):
+        assert "recommend" in tools[name]["description"], f"{name} recommends choices"
+
+
+def test_an_agent_closes_what_it_asked_that_no_longer_needs_an_answer(pair, team):
+    a, b = pair
+    asked = a.send("operator", "Push to which branch?", subject="Which branch", choices=["main", "dev"])[1]["id"]
+    assert b.resolve(asked)[0] == 404, "only its sender closes it"
+    code, body = a.resolve(asked, "Joe answered in the chat")
+    assert code == 204, body
+    assert team.messages("--all")[asked]["STATE"] == "resolved"
+    assert [e["actor"] for e in team.events_of(asked, "resolved")] == [a.address], "resolved by its sender"
+    told = [e for e in team.events_of(asked, "message") if e["data"]["kind"] == "resolution"]
+    assert [(e["data"]["to"], e["text"]) for e in told] == [("operator", "Joe answered in the chat")], "the person reads why it is closed"
+    assert asked not in {item["id"] for item in a.call("GET", "/v1/messages?sent=1")[1]}, "the sender waits for nothing"
+    assert a.resolve(asked)[0] == 409, "closed once"
+    assert team.project.run("message reply", asked, "main").returncode != 0, "nobody answers it any more"
+
+    # a request to another agent, which fetched it: it is told the request is closed, and cannot resolve it any more
+    request = a.send(b.address, "review branch x")[1]["id"]
+    b.get(request)
+    assert a.resolve(request, "not needed any more", "declined")[0] == 204
+    assert b.resolve(request)[0] == 409
+    closed = next(e for e in team.events_of(request, "message") if e["data"]["kind"] == "resolution")
+    got = b.get(closed["id"])
+    assert (got["kind"], got["text"], got["outcome"]) == ("resolution", "not needed any more", "declined")
+
+
 def test_agents_lists_the_others_with_their_activity_and_open_counts_and_status_shows_in_ps(pair, team):
     a, b = pair
     message_id = team.send(b.name, "look at this")

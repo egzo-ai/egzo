@@ -113,7 +113,6 @@ def test_agents_lists_the_templates_what_each_may_spawn_and_who_each_agent_works
     assert child["started_by"] == {"id": "agent:boss", "name": "boss"}
     assert child["principal"] == "user:7"
     assert child["spawned_by_you"] is True
-    assert "reachable" not in child["started_by"], "reachability is told of the caller's own starter, not of every agent"
     tree.ok("agent rm --force w-info")
 
 
