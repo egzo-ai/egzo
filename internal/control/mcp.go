@@ -49,7 +49,7 @@ type idArgs struct {
 }
 
 type resolveArgs struct {
-	ID      string `json:"id" jsonschema:"the id of the request or question you are closing: one you fetched, or one you sent"`
+	ID      string `json:"id" jsonschema:"the id of the request or question you are closing: one you fetched, or one you sent a person"`
 	Text    string `json:"text" jsonschema:"the result or the answer: this is what the sender reads, so put it here and not only in your terminal"`
 	Outcome string `json:"outcome" jsonschema:"done, declined (you will not do it) or failed (you tried and could not)"`
 }
@@ -203,8 +203,8 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 		Name: "resolve",
 		Description: "Close a request or question you fetched, with its result. It is sent back to whoever asked, with the outcome " +
 			"(done, declined or failed). A request is not finished until you resolve it. Closing is final: a new request starts a new message. " +
-			"Close the same way a request or question you sent that no longer needs an answer, for example one the person answered in the chat: " +
-			"a person reads your text as its resolution." +
+			"Close the same way a request or question you sent a person that no longer needs an answer, for example one they answered in the " +
+			"chat: they read your text as its resolution." +
 			textLimit,
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in resolveArgs) (*mcp.CallToolResult, idResult, error) {
 		agent, err := callerOf(req)

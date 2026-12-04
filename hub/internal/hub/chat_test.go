@@ -254,29 +254,26 @@ func TestAMessageGoesToTheAccountLinkedLastAndWithNoneToNoBridge(t *testing.T) {
 		t.Fatalf("outbox %+v", got)
 	}
 
-	// the bridge it went to says it could not deliver it: the agent is told, in the hub's words
-	if err := r.hub.Undelivered(ctx, "discord", "m3", "d-"+bob.ID, UndeliveredRefused, ""); !errors.Is(err, ErrNotFound) {
+	// the bridge it went to says it could not deliver it: audited, and that is all; it waits in bob's inbox
+	if err := r.hub.Undelivered(ctx, "discord", "m3", "d-"+bob.ID, "refused", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a bridge it did not go to: %v", err)
 	}
-	if err := r.hub.Undelivered(ctx, "slack", "m3", "s-someone", UndeliveredRefused, ""); !errors.Is(err, ErrNotFound) {
+	if err := r.hub.Undelivered(ctx, "slack", "m3", "s-someone", "refused", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another account: %v", err)
 	}
-	if err := r.hub.Undelivered(ctx, "slack", "m-none", "s-bob", UndeliveredRefused, ""); !errors.Is(err, ErrNotFound) {
+	if err := r.hub.Undelivered(ctx, "slack", "m-none", "s-bob", "refused", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no such message: %v", err)
 	}
-	for code, said := range map[string]string{
-		UndeliveredUnreachable: "bob cannot be reached on Slack",
-		UndeliveredNoPlace:     "there is nowhere to reach bob on Slack",
-		UndeliveredUnavailable: "Slack did not take it in time",
-		UndeliveredRefused:     "Slack refused it",
-		"something-new":        "Slack refused it",
-	} {
-		if err := r.hub.Undelivered(ctx, "slack", "m3", "s-bob", code, "403 Missing Access"); err != nil {
-			t.Fatal(err)
+	if err := r.hub.Undelivered(ctx, "slack", "m3", "s-bob", "person-unreachable", "403 Missing Access"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range web.Calls() {
+		if strings.HasPrefix(c, "undelivered") {
+			t.Errorf("the agent was told: %q", c)
 		}
-		if calls := web.Calls(); calls[len(calls)-1] != "undelivered m3 "+said {
-			t.Errorf("%s: told %q", code, calls[len(calls)-1])
-		}
+	}
+	if open, _ := r.hub.Inbox(ctx, bob, false); !slices.ContainsFunc(open, func(i InboxItem) bool { return i.ID == "m3" }) {
+		t.Error("m3 left bob's inbox")
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 100)
 	if !slices.ContainsFunc(entries, func(e store.AuditEntry) bool {

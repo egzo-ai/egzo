@@ -158,6 +158,15 @@ func (w *world) interaction(id string, kind int, data any, member discord.Member
 	w.discord.Dispatch("INTERACTION_CREATE", body)
 }
 
+// reported is whether the bridge told the hub that a message did not reach the person, with a code: the hub audits it, and the agent is
+// not told.
+func (w *world) reported(id, code string) bool {
+	entries, _ := w.hub.Store().AuditOf(ctx, w.project, 200)
+	return slices.ContainsFunc(entries, func(e store.AuditEntry) bool {
+		return e.Action == "agent.undelivered" && strings.Contains(e.Detail, id+": "+code)
+	}) && len(w.calls("undelivered")) == 0
+}
+
 func (w *world) calls(prefix string) []string {
 	var out []string
 	for _, c := range w.web.Calls() {
@@ -533,12 +542,9 @@ func TestSomeoneWhoRefusesDMsIsNotAskedAgainAtOnce(t *testing.T) {
 	if refused := w.discord.Requests("POST /channels/" + dm + "/messages"); len(refused) != 1 {
 		t.Errorf("tried the DM %d times", len(refused))
 	}
-	eventually(t, "the agent told", func() bool {
-		return slices.Contains(w.calls("undelivered m1"), "undelivered m1 "+w.admin.Username+" cannot be reached on Discord")
+	eventually(t, "the hub told, for both: the second was not tried", func() bool {
+		return w.reported("m1", "person-unreachable") && w.reported("m2", "person-unreachable")
 	})
-	if told := w.calls("undelivered m2"); len(told) != 1 || !strings.HasSuffix(told[0], "cannot be reached on Discord") {
-		t.Errorf("the second, not tried, is told too: %v", told)
-	}
 	w.talks("720", room, role) // a channel still reaches him
 	w.says("three", "m-c", "m3")
 }
@@ -849,28 +855,28 @@ func TestAPostDiscordMayHaveTakenIsSentAgainWithItsNonceAndShownOnce(t *testing.
 	}
 }
 
-func TestAPostDiscordRefusesForGoodIsToldToTheAgentAtOnce(t *testing.T) {
+func TestAPostDiscordRefusesForGoodIsReportedAtOnce(t *testing.T) {
 	w := setup(t)
 	role := w.linked(discord.Member{User: &discord.User{ID: "7", Username: "joe"}, Permissions: "8"})
 	w.talks("910", room, role)
 	w.discord.Fail("/channels/"+room+"/messages", 1, http.StatusForbidden, 50013, false) // Missing Permissions
 	w.web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + w.admin.ID, Kind: "request", Text: "may I?", Re: "m-x", ID: "mr"})
-	eventually(t, "the agent told", func() bool { return slices.Contains(w.calls("undelivered"), "undelivered mr Discord refused it") })
+	eventually(t, "the hub told", func() bool { return w.reported("mr", "refused") })
 	if tries := w.discord.Requests("POST /channels/" + room + "/messages"); len(tries) != 1 {
 		t.Errorf("a refusal is never tried again: %d tries", len(tries))
 	}
 }
 
-func TestAPostDiscordDoesNotTakeInTimeIsToldToTheAgent(t *testing.T) {
+func TestAPostDiscordDoesNotTakeInTimeIsReported(t *testing.T) {
 	w := setupWith(t, setupOptions{config: func(c *discordbridge.Config) { c.RetryFor, c.RetryBase = 200*time.Millisecond, 20*time.Millisecond }})
 	role := w.linked(discord.Member{User: &discord.User{ID: "7", Username: "joe"}, Permissions: "8"})
 	w.talks("920", room, role)
 	w.discord.Fail("/channels/"+room+"/messages", 100, http.StatusServiceUnavailable, 0, false)
 	w.web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + w.admin.ID, Kind: "request", Text: "may I?", Re: "m-x", ID: "mr"})
 	deadline := time.Now().Add(15 * time.Second)
-	for !slices.Contains(w.calls("undelivered"), "undelivered mr Discord did not take it in time") {
+	for !w.reported("mr", "unavailable") {
 		if time.Now().After(deadline) {
-			t.Fatalf("told %v", w.calls("undelivered"))
+			t.Fatalf("not reported; told %v", w.calls("undelivered"))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

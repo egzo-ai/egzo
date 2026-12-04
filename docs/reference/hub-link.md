@@ -157,8 +157,9 @@ The hub relays what its users say to agents, and what agents say to them, for th
 - **`people`** is the hub saying the names of the users who started the project's agents: `People`, by `user:<id>`, each with a `Name`.
   It is the whole list each time, sent when the project's agents change. A hub user is always reachable (their inbox), so it says nothing
   of whether they can be reached.
-- **`undelivered`** is the hub saying that an agent's message to one of its users did not reach them: `Message`, and `Text`, why, in words
-  the hub chose for the agent. The agent gets a notice from `egzo` that names the message, its start and the reason, and says how to send
+- **`undelivered`** is the hub saying that it kept an agent's message from one of its users, who may not hear from the project (disabled,
+  or no role on it): `Message`, and `Text`, why, in words the hub chose for the agent. A chat bridge's own failures are not reported: the
+  message waits in the person's inbox. The agent gets a notice from `egzo` that names the message, its start and the reason, and says how to send
   it again. A question or request is closed as `failed`; a result stays as the agent closed the request; an update gets no notice. Told
   twice, it is one notice. Only an agent's message to a `user:` can be reported.
 - **The `events` feed** follows the control sidecar's event stream. It begins after `FeedStart.After`, the sequence number of the last

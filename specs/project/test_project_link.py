@@ -299,27 +299,27 @@ def test_a_message_the_hub_could_not_deliver_is_told_to_the_agent_by_a_notice(li
     # an update is a progress line: the question or the result that ends the request tells
     code, body = agent.call("POST", f"/v1/messages/{request}/update", {"text": "building"})
     assert code == 201, body
-    hub.must(p, "undelivered", Message=body["id"], Text="user 7 cannot be reached on Discord")
+    hub.must(p, "undelivered", Message=body["id"], Text="user 7 may not hear from this project")
     assert len(from_egzo(linked, "fromhub")) == before, "an update gets no notice"
 
     # a question nobody will see is closed, and the agent is told
     code, body = agent.call("POST", f"/v1/messages/{request}/ask", {"text": "to staging or production?", "choices": ["staging", "production"]})
     assert code == 201, body
     question = body["id"]
-    hub.must(p, "undelivered", Message=question, Text="user 7 cannot be reached on Discord")
+    hub.must(p, "undelivered", Message=question, Text="user 7 may not hear from this project")
     (notice,) = from_egzo(linked, "fromhub")[before:]
     text = notice["text"]
     assert notice["data"]["kind"] == "request", "a notice is a request the agent resolves once read"
-    for said in (question, "user:7", "user 7 cannot be reached on Discord", "to staging or production?", "message"):
+    for said in (question, "user:7", "user 7 may not hear from this project", "to staging or production?", "message"):
         assert said in text, f"{said!r} not in {text!r}"
     assert closed_by_egzo(linked).get(question) == "failed", "the agent does not wait for an answer that cannot come"
-    hub.must(p, "undelivered", Message=question, Text="user 7 cannot be reached on Discord")
+    hub.must(p, "undelivered", Message=question, Text="user 7 may not hear from this project")
     assert len(from_egzo(linked, "fromhub")) == before + 1, "told twice, it is one notice"
 
     # a result nobody saw stays the result: the agent is told, and sends it again if it matters
     assert agent.resolve(request, "deployed to staging")[0] == 204
     result = eventually(lambda: [e for e in message_events(hub, p) if e["Kind"] == "resolution" and e["Re"] == request])[0]["ID"]
-    hub.must(p, "undelivered", Message=result, Text="user 7 cannot be reached on Discord")
+    hub.must(p, "undelivered", Message=result, Text="user 7 may not hear from this project")
     assert result in from_egzo(linked, "fromhub")[-1]["text"]
     assert result not in closed_by_egzo(linked) and request not in closed_by_egzo(linked), "the request stays resolved, as the agent closed it"
 

@@ -660,7 +660,7 @@ func (b *Bridge) dropRole(ctx context.Context, a Agent, why string) {
 //
 // Each part is posted with a nonce from the event's id, so a post Discord may have taken (a lost connection, a 500, a 504) is sent again
 // without showing twice. What may pass later is tried again for RetryFor, holding the outbox where it is; what cannot, or does not pass in
-// time, is reported to the hub, which tells the agent.
+// time, is reported to the hub, which audits it: the person still has it in their inbox.
 func (b *Bridge) post(ctx context.Context, e Event) {
 	if e.Account == "" {
 		return // the hub names the account of every message it gives a bridge
@@ -758,7 +758,7 @@ func failure(err error) string {
 	return UndeliveredUnavailable
 }
 
-// undelivered tells the hub that a message it gave the bridge did not reach the person, and the hub tells the agent. What Discord said
+// undelivered tells the hub that a message it gave the bridge did not reach the person: the hub audits it. What Discord said
 // goes as the detail, for the audit log. A hub that cannot be told is logged: the outbox goes on.
 func (b *Bridge) undelivered(ctx context.Context, e Event, code string, err error) {
 	detail := ""

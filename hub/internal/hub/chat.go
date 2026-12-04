@@ -179,14 +179,14 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 	// a link without messages, or whose project turned them off, has no way back for an undelivered notice, and what its agents say goes
 	// to no bridge: it is kept as the record all the same
 	keep := forUsers(event) && h.usesMessages(project)
-	var bridge, account, why string
+	var bridge, account string
 	if keep {
 		var err error
 		if keep, err = h.mayReceive(ctx, project, event); err != nil {
 			return err
 		}
 		if !keep {
-			why = UndeliveredNoAccess
+			h.notDelivered(project, event)
 		}
 	}
 	if user, ok := strings.CutPrefix(event.To, "user:"); keep && ok {
@@ -199,9 +199,6 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 		default:
 			bridge, account = a.Bridge, a.ExternalID
 		}
-	}
-	if why != "" {
-		h.notDelivered(project, event, why)
 	}
 	if keep {
 		body, _ = json.Marshal(BridgeEvent{Type: EventMessage, Time: event.Time, Project: project, Agent: event.Agent, ID: event.ID, From: event.Actor, To: event.To,

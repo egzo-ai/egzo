@@ -361,7 +361,7 @@ func TestABridgeAsksWhetherAgentsAreStillInTheirProjects(t *testing.T) {
 	}
 }
 
-func TestABridgeSaysAMessageItWasGivenDidNotReachThePersonAndTheAgentIsTold(t *testing.T) {
+func TestABridgeSaysAMessageItWasGivenDidNotReachThePersonAndOnlyTheHubHears(t *testing.T) {
 	r := newRig(t)
 	_, lines := r.open(secret, "-1")
 	r.web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + r.admin.ID, Kind: "question", Text: "staging?", ID: "m1"})
@@ -394,8 +394,9 @@ func TestABridgeSaysAMessageItWasGivenDidNotReachThePersonAndTheAgentIsTold(t *t
 			t.Errorf("%v: %d, want %d", c.body, got, c.want)
 		}
 	}
-	calls := r.web.Calls()
-	if last := calls[len(calls)-1]; last != "undelivered m1 admin cannot be reached on Discord" {
-		t.Errorf("told %q", last)
+	for _, c := range r.web.Calls() {
+		if strings.HasPrefix(c, "undelivered") {
+			t.Errorf("the agent was told: %q", c)
+		}
 	}
 }

@@ -159,13 +159,10 @@ def test_an_agent_closes_what_it_asked_that_no_longer_needs_an_answer(pair, team
     assert a.resolve(asked)[0] == 409, "closed once"
     assert team.project.run("message reply", asked, "main").returncode != 0, "nobody answers it any more"
 
-    # a request to another agent, which fetched it: it no longer owes it, and cannot resolve it any more
+    # a request to another agent is not the sender's to close: agent to agent messaging is as it was
     request = a.send(b.address, "review branch x")[1]["id"]
-    b.get(request)
-    assert a.resolve(request, "not needed any more", "declined")[0] == 204
-    assert team.messages("--all")[request]["STATE"] == "resolved"
-    assert request not in json.dumps(b.tool("list_messages")["structuredContent"]["messages"])
-    assert b.resolve(request)[0] == 409
+    assert a.resolve(request, "not needed any more")[0] == 404
+    assert team.messages("--all")[request]["STATE"] == "queued"
 
 
 def test_agents_lists_the_others_with_their_activity_and_open_counts_and_status_shows_in_ps(pair, team):
