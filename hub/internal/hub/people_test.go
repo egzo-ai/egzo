@@ -57,7 +57,7 @@ func TestASpawnTellsTheAgentWhoStartedItAndAnUnattendedOneNeedsATask(t *testing.
 	}
 }
 
-func TestAProjectIsToldWhetherWhoStartedItsAgentsCanBeReached(t *testing.T) {
+func TestAProjectIsToldTheNamesOfWhoStartedItsAgents(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	op := r.operator()
@@ -72,32 +72,13 @@ func TestAProjectIsToldWhetherWhoStartedItsAgentsCanBeReached(t *testing.T) {
 		}
 		return all[len(all)-1]
 	}
-	alicePerson := func(reachable bool) func() bool {
-		return func() bool {
-			p, ok := said()[rbac.Actor(alice.ID)]
-			return ok && p.Name == "alice" && p.Reachable == reachable
-		}
-	}
 	if err := r.hub.Spawn(ctx, alice, r.id("web"), "coder", "coder-1"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the project to hear alice cannot be reached: no chat account", alicePerson(false))
-	r.account(alice)
-	eventually(t, "the project to hear alice can be reached", alicePerson(true))
-	if _, err := r.hub.SetDisabled(ctx, op, alice.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "disabled, she cannot be reached", alicePerson(false))
-	if _, err := r.hub.SetDisabled(ctx, op, alice.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "enabled, she can again", alicePerson(true))
-	if err := r.hub.SetRole(ctx, op, r.id("web"), alice.ID, rbac.Viewer); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "a viewer chats with no agent", alicePerson(false))
+	eventually(t, "the project to hear alice's name", func() bool { return said()[rbac.Actor(alice.ID)] == links.Person{Name: "alice"} })
 
 	before := len(web.PeopleSaid())
+	r.account(alice) // a chat account changes nothing a project is told
 	r.hub.tellPeople(r.id("web"))
 	r.hub.tellPeople(r.id("web"))
 	if n := len(web.PeopleSaid()); n != before {

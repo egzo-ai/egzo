@@ -11,14 +11,11 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
-	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
-// What the hub tells each project of the users who started its agents (the link's `people` verb): their names, and whether a chat bridge
-// can reach them, never which platform nor why not. The project tells an agent when the person who started it becomes reachable, or
-// unreachable. The hub sends a project the whole list whenever it changes: when the project's agents change, and when one of those users
-// links or unlinks a chat account, is disabled or enabled, or has their role changed.
+// What the hub tells each project of the users who started its agents (the link's `people` verb): their names. A hub user is always
+// reachable: what an agent sends them waits in their inbox. The hub sends a project the whole list whenever the project's agents change.
 
 // peopleLimit is how long the hub takes over telling one project.
 const peopleLimit = 30 * time.Second
@@ -58,33 +55,20 @@ func (h *Hub) peopleOf(ctx context.Context, project string) (map[string]links.Pe
 	for _, a := range p.Agents {
 		if id, isUser := strings.CutPrefix(a.Actor, "user:"); isUser {
 			if _, done := out[a.Actor]; !done {
-				out[a.Actor] = h.person(ctx, project, id)
+				out[a.Actor] = h.person(ctx, id)
 			}
 		}
 	}
 	return out, true
 }
 
-// person is one user as a project is told: reachable when a bridge would deliver to them what their agents send, which is the rule of
-// Deliver the other way: they are enabled, may chat with the agents they started, and have a chat account linked.
-func (h *Hub) person(ctx context.Context, project, id string) links.Person {
+// person is one user as a project is told: their name.
+func (h *Hub) person(ctx context.Context, id string) links.Person {
 	user, err := h.store.User(ctx, id)
 	if err != nil {
 		return links.Person{}
 	}
-	p := links.Person{Name: displayName(user)}
-	if user.Disabled() {
-		return p
-	}
-	role, err := h.access(ctx, user, project)
-	if err != nil || !rbac.Can(user.Subject(), role, rbac.Chat, rbac.Actor(user.ID)) {
-		return p
-	}
-	if _, err := h.store.LatestBridgeAccount(ctx, id); err != nil {
-		return p
-	}
-	p.Reachable = true
-	return p
+	return links.Person{Name: displayName(user)}
 }
 
 // tellPeople sends a project what it should know of its starters, when that is not what it was told last.
@@ -114,18 +98,4 @@ func (h *Hub) tellPeople(project string) {
 	h.people.mu.Lock()
 	h.people.sent[project] = now
 	h.people.mu.Unlock()
-}
-
-// peopleChanged tells every project the hub holds what changed of its starters, in the background: a user's accounts, roles or state
-// changed, and any project may have agents they started.
-func (h *Hub) peopleChanged() {
-	h.mu.RLock()
-	projects := make([]string, 0, len(h.held))
-	for id := range h.held {
-		projects = append(projects, id)
-	}
-	h.mu.RUnlock()
-	for _, project := range projects {
-		go h.tellPeople(project)
-	}
 }

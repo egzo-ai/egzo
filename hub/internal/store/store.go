@@ -206,6 +206,8 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_sender ON messages (project, sender, at);
 CREATE INDEX IF NOT EXISTS messages_recipient ON messages (project, recipient, at);
+CREATE INDEX IF NOT EXISTS messages_inbox ON messages (recipient, at); -- a person's inbox, across projects
+CREATE INDEX IF NOT EXISTS messages_re ON messages (project, re);     -- what resolves a message
 -- The chat accounts people linked to their hub user, one bridge each (bridgeaccounts.go). An account is one user's; a user may have
 -- several.
 CREATE TABLE IF NOT EXISTS bridge_accounts (

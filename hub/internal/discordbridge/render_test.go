@@ -71,6 +71,15 @@ func TestAQuestionIsAContainerWithItsChoicesAsButtonsAndPingsOnlyThePerson(t *te
 	}
 }
 
+func TestARequestWithChoicesHasItsButtonsToo(t *testing.T) {
+	body := string(render(Event{Agent: "coder-1", Kind: "request", ID: "m1", Text: "push to which branch?", Choices: []string{"main", "dev"}}, "77")[0].Components)
+	for _, want := range []string{`"custom_id":"egzo:c:0"`, `"label":"dev"`, `"style":1`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("no %s in %s", want, body)
+		}
+	}
+}
+
 func TestATextTooLongForAFewMessagesGoesAsAFile(t *testing.T) {
 	text := strings.Repeat("a long paragraph of an answer. ", 600)
 	msgs := render(Event{Agent: "coder-1", Kind: "resolution", Outcome: "done", ID: "m9", Text: text}, "77")

@@ -1177,7 +1177,7 @@ func (b *Bridge) removeAgent(ctx context.Context, i discord.Interaction, value s
 	b.finish(ctx, i, fmt.Sprintf("**%s** left this channel. It is still in %d other.", agent, left))
 }
 
-// click is a button: a choice of the question the message is.
+// click is a button: a choice the agent's message offers.
 func (b *Bridge) click(ctx context.Context, i discord.Interaction) {
 	n, ok := strings.CutPrefix(i.Data.CustomID, "egzo:c:")
 	if !ok || i.Message == nil {
@@ -1188,7 +1188,7 @@ func (b *Bridge) click(ctx context.Context, i discord.Interaction) {
 		return
 	}
 	p, found, _ := b.state.PostOf(ctx, i.Message.ID)
-	if err != nil || !found || p.Kind != "question" || index < 0 || index >= len(p.Choices) {
+	if err != nil || !found || index < 0 || index >= len(p.Choices) {
 		b.finish(ctx, i, "This question is not open any more.")
 		return
 	}

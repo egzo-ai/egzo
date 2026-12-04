@@ -72,6 +72,73 @@ func (s *Store) MessagesOf(ctx context.Context, project, address string, before 
 	return scanMessages(rows)
 }
 
+// Inboxed is a request or question to a person, as their inbox lists it: with the subject of their own request it is part of, if it is,
+// and once resolved, the resolution's text and who sent it.
+type Inboxed struct {
+	Message
+	ReSubject          string
+	Answer, AnsweredBy string
+}
+
+// inboxed is what an inbox reads of a message: a request or question to the address.
+const inboxed = `FROM messages m WHERE m.recipient = ? AND m.kind IN ('request', 'question')`
+
+// Inbox lists the requests and questions sent to an address, in every project: the open ones newest first, or the resolved ones, most
+// recently resolved first; at most limit.
+func (s *Store) Inbox(ctx context.Context, address string, resolved bool, limit int) ([]Inboxed, error) {
+	where := ` AND m.resolved_at IS NULL ORDER BY m.at DESC, m.id DESC`
+	if resolved {
+		where = ` AND m.resolved_at IS NOT NULL ORDER BY m.resolved_at DESC, m.id DESC`
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.project, m.at, m.sender, m.recipient, m.kind, m.subject, m.text, m.re, m.choices, m.outcome,
+		m.resolved_at, COALESCE((SELECT o.subject FROM messages o WHERE o.project = m.project AND o.id = m.re AND o.sender = m.recipient), ''),
+		COALESCE((SELECT r.text FROM messages r WHERE r.project = m.project AND r.re = m.id AND r.kind = 'resolution' LIMIT 1), ''),
+		COALESCE((SELECT r.sender FROM messages r WHERE r.project = m.project AND r.re = m.id AND r.kind = 'resolution' LIMIT 1), '')
+		`+inboxed+where+` LIMIT ?`, address, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
+	out := []Inboxed{}
+	for rows.Next() {
+		var m Inboxed
+		var at int64
+		var choices string
+		var done sql.NullInt64
+		if err := rows.Scan(&m.ID, &m.Project, &at, &m.From, &m.To, &m.Kind, &m.Subject, &m.Text, &m.Re, &choices, &m.Outcome, &done, &m.ReSubject, &m.Answer, &m.AnsweredBy); err != nil {
+			return nil, err
+		}
+		m.At = time.UnixMilli(at).UTC()
+		if done.Valid {
+			m.ResolvedAt = time.UnixMilli(done.Int64).UTC()
+		}
+		if choices != "" && json.Unmarshal([]byte(choices), &m.Choices) != nil {
+			return nil, errors.New("a message's choices are not JSON")
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// InboxOpen counts by project the requests and questions sent to an address that are not resolved.
+func (s *Store) InboxOpen(ctx context.Context, address string) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT m.project, COUNT(*) `+inboxed+` AND m.resolved_at IS NULL GROUP BY m.project`, address)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
+	out := map[string]int{}
+	for rows.Next() {
+		var project string
+		var n int
+		if err := rows.Scan(&project, &n); err != nil {
+			return nil, err
+		}
+		out[project] = n
+	}
+	return out, rows.Err()
+}
+
 const messageColumns = `id, project, at, sender, recipient, kind, subject, text, re, choices, outcome, resolved_at`
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
