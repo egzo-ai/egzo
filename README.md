@@ -183,9 +183,11 @@ The following platforms are tested for each new release and using nightly GitHub
 
 All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
 
+Rootful Podman is unsupported in 1.0, because of a netavark bug: use Docker or rootless Podman. See
+[Using Podman](docs/podman.md#rootful-podman-outbound-connections-fail-at-random).
+
 Work in progress:
 
-- Rootful Podman has a minor issue: [Using Podman](docs/podman.md).
 - macOS and Windows (through WSL2) are untested: [#147](https://github.com/egzo-ai/egzo/issues/147).
 
 See [Installation](docs/install.md) for more details.
