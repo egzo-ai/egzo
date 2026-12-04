@@ -51,7 +51,7 @@ the same chat account again moves it to whoever confirms last.
     nothing.
   - The outbox keeps a message for a week. What agents say to each other or to the operator never reaches a bridge: the hub keeps it,
     apart from the outbox, as its [record of messages](hub.md#the-record-of-messages).
-- **Not delivered.** The agent is told by a notice from egzo, which says why and how to send it again ([undelivered](#not-delivered)).
+- **Not delivered.** A bridge's report is only audited: the message waits in the person's inbox ([not delivered](#not-delivered)).
 - **In.** A bridge posts what a user says, with the hub user id the person is linked to. The hub checks it, then hands it to the project's
   link with `send` (or `resolve`, for an answer) as `user:<id>`.
 
@@ -123,7 +123,7 @@ The other calls:
 | `GET /bridge/v1/agents?account=` | the agents the person may chat with | `[{project, project_name, agent, template, state, admin}]`, 403 for an account nobody linked |
 | `POST /bridge/v1/may-add` `{account, project, agent}` | may the person add the agent to a place: an admin of its project | `{allowed}` |
 | `POST /bridge/v1/presence` `{agents: [{project, agent}]}` | is each agent still in its project, at most 1000 per call | `{agents: [{project, agent, state}]}` |
-| `POST /bridge/v1/messages/{id}/undelivered` `{account, code, detail}` | a message the bridge was given did not reach the person ([below](#not-delivered)) | 204; 404 for a message not given to this bridge for that account; 503 when the agent cannot be told now |
+| `POST /bridge/v1/messages/{id}/undelivered` `{account, code, detail}` | a message the bridge was given did not reach the person ([below](#not-delivered)) | 204; 404 for a message not given to this bridge for that account; 503 when the hub cannot record it now |
 
 **Presence.** Re-creating an agent (`egzo agent rm`, then `egzo agent spawn` with the same name) removes it, so `agent.removed` cannot
 tell a removal from a re-creation. A bridge keeps an agent's places for a while after it left, and asks `presence` from time to time:
@@ -136,21 +136,21 @@ The hub answers from what each project's link last pushed, and asks no link.
 
 ## Not delivered
 
-A message a bridge was given that does not reach its person is told to the agent: a notice from
-egzo that names the message, says why, and how to send it again. The retry is the agent's. A question or request is closed as `failed`;
-a result stays; an update gets no notice ([messages](../DESIGN.md#the-model)).
+A message a bridge was given that does not reach its person is reported to the hub with a code, and the hub writes it in the audit log
+(`agent.undelivered`, with `detail`, the platform's own words). That is all: the agent is not told and the message stays open, since the
+person still has it in their [inbox](hub.md#the-inbox), where they can answer it. The codes say what happened, never on which platform:
+every bridge uses the same.
 
-The codes say what happened, never on which platform: every bridge uses the same. The hub writes what the agent reads, with the person's
-hub name and the platform's name from the bridge's (`discord` is Discord). `detail`, the platform's own words, goes to the audit log
-(`agent.undelivered`), never to the agent. A code the hub does not know is read as `refused`.
+| Code | What happened |
+|---|---|
+| `person-unreachable` | the platform will not let the bot reach the person: DMs off, blocked, gone |
+| `no-place` | the bridge has nowhere to put it |
+| `refused` | the platform refused it for good: permissions, a deleted channel, too long |
+| `unavailable` | the platform did not take it within the bridge's retry window |
 
-| Code | Set by | What happened | The agent reads |
-|---|---|---|---|
-| `no-access` | hub | the person holds no role on the project, or is disabled | joe may not hear from this project |
-| `person-unreachable` | bridge | the platform will not let the bot reach the person: DMs off, blocked, gone | joe cannot be reached on Discord |
-| `no-place` | bridge | the bridge has nowhere to put it | there is nowhere to reach joe on Discord |
-| `refused` | bridge | the platform refused it for good: permissions, a deleted channel, too long | Discord refused it |
-| `unavailable` | bridge | the platform did not take it within the bridge's retry window | Discord did not take it in time |
+Only the hub's own refusal tells the agent: a message to a person who holds no role on the project, or is disabled, is kept from every
+bridge and from the inbox, and the agent gets a notice from egzo that names it, says `joe may not hear from this project`, and how to send
+it again. A question or request is closed as `failed`; a result stays; an update gets no notice ([messages](../DESIGN.md#the-model)).
 
 ### What every bridge does
 
@@ -247,7 +247,7 @@ needs no address of its own, and the hub on the bridge API.
   shows once.
 - What may pass later is tried again for 2 minutes, inside the few minutes Discord remembers a nonce. Messages after it wait.
 - What Discord refuses for good (no access, a deleted channel, a person who does not take DMs) is never tried again: those refusals count
-  toward the invalid requests Discord bans an IP for. The bridge tells the hub, which tells the agent ([not delivered](#not-delivered)).
+  toward the invalid requests Discord bans an IP for. The bridge tells the hub, which audits it ([not delivered](#not-delivered)).
 
 **When the hub does not confirm what a person said**
 - Every message and click goes with its Discord id as the key. One the hub may have taken (the hub not heard from, or a 504) is sent

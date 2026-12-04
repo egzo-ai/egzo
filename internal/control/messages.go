@@ -646,9 +646,9 @@ func (s *server) resolveMessageTo(to, actor string, m Message, text, outcome, ke
 	return id, err
 }
 
-// resolve is an agent closing a request it fetched, or one it sent that no longer needs an answer.
+// resolve is an agent closing a request it fetched, or one it sent a person that no longer needs an answer.
 func (s *server) resolve(agent, id, text, outcome string) (string, error) {
-	if sent, ok := s.events.message(id); ok && sent.From == "agent:"+agent {
+	if sent, ok := s.events.message(id); ok && sent.From == "agent:"+agent && isHuman(sent.To) {
 		return s.closeSent(sent, text, outcome)
 	}
 	m, err := s.openRequest(agent, id)
@@ -658,8 +658,8 @@ func (s *server) resolve(agent, id, text, outcome string) (string, error) {
 	return s.resolveMessage("agent:"+agent, m, text, outcome, "")
 }
 
-// closeSent is an agent closing a request or question of its own, as when the person answered it in the chat. A person reads the text as
-// its resolution; an agent finds it resolved, and owes it no more.
+// closeSent is an agent closing a request or question of its own to a person, as when the person answered it in the chat: the person reads
+// the text as its resolution.
 func (s *server) closeSent(m Message, text, outcome string) (string, error) {
 	s.sendMu.Lock() // as in resolveForPerson: the person's answer and the close must not both see it open
 	defer s.sendMu.Unlock()
@@ -669,16 +669,8 @@ func (s *server) closeSent(m Message, text, outcome string) (string, error) {
 		return "", badRequest("only a request or a question can be closed; this is a %s", m.Kind)
 	case m.State == stateResolved:
 		return "", conflict("message %s is already resolved", m.ID)
-	case isHuman(m.To):
-		return s.resolveMessageTo(m.To, m.From, m, text, outcome, "")
-	case !outcomes[outcome]:
-		return "", badRequest("outcome must be done, declined or failed")
-	case !validText(text):
-		return "", badRequest("%s", textTooLong)
 	}
-	resolved, _ := json.Marshal(map[string]string{"outcome": outcome})
-	_, err := s.events.append(Event{Type: "resolved", Agent: involved(m.From, m.To), Actor: m.From, ID: m.ID, Text: text, Data: resolved})
-	return "", err
+	return s.resolveMessageTo(m.To, m.From, m, text, outcome, "")
 }
 
 // resolveForPerson is a person closing what was addressed to them: answering a question, or closing a

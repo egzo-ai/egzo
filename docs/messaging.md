@@ -40,7 +40,7 @@ Agents get an `egzo` MCP server with these tools:
 |---|---|
 | `list_messages` | what the agent owes: open requests and questions, unread replies; and under `sent`, what it asked of others and still waits on, with its state (`queued`, `announced`, `fetched`, `unconfirmed`, `resolved`), the latest update, since updates are never announced, and once resolved the reply to read. What is said on what the agent asked (the reply, a question back) is listed at once; new work only once it was announced |
 | `get_message` | read a message addressed to it |
-| `resolve` | close a request or question with a result (`done`, `declined`, `failed`); also one the agent sent that no longer needs an answer (below) |
+| `resolve` | close a request or question with a result (`done`, `declined`, `failed`); also one the agent sent a person that no longer needs an answer (below) |
 | `update` | a progress note for whoever asked |
 | `ask` | ask the sender a question, with optional `choices`; the answer comes back as a reply |
 | `message` | send a new request to the operator, a person or another agent, with a `subject` and, to a person, optional `choices` |
@@ -64,7 +64,8 @@ and who started each other agent under that agent's `started_by`, with the name 
 A hub user is always reachable: what an agent sends them waits in their [inbox](hub.md#the-inbox), and a chat bridge, when they linked one,
 only adds a notification ([bridges](hub-bridges.md)). An agent is never told ahead of time whether a person can be reached. A message to a
 user who is disabled or holds no role on the project bounces: the agent gets a notice from `egzo` for that message ([not
-delivered](hub-bridges.md#not-delivered)).
+delivered](hub-bridges.md#not-delivered)). A chat platform failing to deliver it tells the agent nothing: the message stays open in the
+inbox.
 
 An agent that cannot go on without an answer says what it is waiting for on its status line, for example `Waiting for decision on
 what branch name to push. Joe is unreachable.`, so the people who watch the project see it in `egzo ps` and in the hub.
@@ -73,9 +74,9 @@ what branch name to push. Joe is unreachable.`, so the people who watch the proj
 recommends first (the hub's inbox and Discord show them as buttons, the first highlighted). A picked choice comes back as the reply's text,
 with outcome `done`; the person can still write their own. The tools and the system prompt tell agents to offer them.
 
-**Closing what it asked.** An agent can close its own open request or question with `resolve`, when it no longer needs an answer, for
-example because the person answered in the chat. A person gets its text as the resolution, and the inbox moves the message to the archive;
-an agent it was sent to finds it resolved and owes it no more.
+**Closing what it asked.** An agent can close its own open request or question to a person (`operator` or `user:<id>`) with `resolve`,
+when it no longer needs an answer, for example because the person answered in the chat. The person gets its text as the resolution, and
+the inbox moves the message to the archive. What an agent sent another agent is not its to close.
 
 **A task to start on.** Spawning in the hub can give the agent a task:
 - Typed as its first prompt, once, as soon as the agent takes input, as if the person had typed it in its terminal. It does not wait

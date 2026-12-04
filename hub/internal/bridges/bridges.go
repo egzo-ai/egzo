@@ -214,7 +214,7 @@ type Undelivered struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
-// undelivered takes a bridge's word that a message the hub gave it did not reach the person. The agent is told.
+// undelivered takes a bridge's word that a message the hub gave it did not reach the person. The hub audits it; the agent is not told.
 func (s *Server) undelivered(w http.ResponseWriter, r *http.Request, bridge string) {
 	var in Undelivered
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxIn)).Decode(&in); err != nil || !validAccount(in.Account) || in.Code == "" || len(in.Code) > 64 {
@@ -228,8 +228,8 @@ func (s *Server) undelivered(w http.ResponseWriter, r *http.Request, bridge stri
 	case errors.Is(err, hub.ErrNotFound):
 		answer(w, http.StatusNotFound, map[string]string{"error": "no such message for this bridge"})
 	case err != nil:
-		s.log.Warn("tell an agent that its message was not delivered", "bridge", bridge, "err", err)
-		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the agent could not be told now"})
+		s.log.Warn("record that a message was not delivered", "bridge", bridge, "err", err)
+		answer(w, http.StatusServiceUnavailable, map[string]string{"error": "the hub could not record it now"})
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

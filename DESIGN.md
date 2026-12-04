@@ -705,7 +705,8 @@ the typed line a user's authority, and makes a retry safe because the announceme
 - **Addresses:** `operator` (the CLI), `user:<id>` (a person, via the hub), `agent:<name>`, and `egzo`, which only sends notices: the
   request that tells a running agent its access changed (`access`, below), and the one that tells it a message it sent a person did not
   reach them (the hub's `undelivered` verb). Each kind of notice has an announcement of its own; they are not rate-limited.
-- **A message to a person that did not reach them:** the hub says so with the link's `undelivered` verb and a reason in words for the agent.
+- **A message to a person the hub kept from them** (disabled, or no role on the project): the hub says so with the link's `undelivered` verb
+  and a reason in words for the agent. A chat bridge that fails to deliver is only audited by the hub: the message waits in the inbox.
   Control sends the agent a notice from `egzo`, keyed by the message, so a report made twice is one notice. It names the message, its
   start and the reason, and says how to send it again with `message(to, re)`: the retry is the agent's. A question or request nobody will
   see is closed as `failed`, so the agent does not wait for an answer that cannot come; a result stays as the agent closed the request; an
@@ -732,7 +733,7 @@ the typed line a user's authority, and makes a retry safe because the announceme
 |---|---|
 | `list_messages()` | The agent's own open items: requests and questions it has been announced or has fetched and not resolved, and unread resolutions and updates. After a restart, or when context was compacted and ids were lost, this is how it finds what it owes. Never shows what was not announced yet. Also `sent`: the requests and questions it sent that are not resolved, with their state and latest update (`GET /v1/messages?sent=1`), so a sender sees progress and delivery without updates being announced. |
 | `get_message(id)` | Fetch one message addressed to the agent: sender, kind, text, `re`, time. Marks it `fetched`. |
-| `resolve(id, text, outcome)` | Close a request or question with a result. Sends a `resolution` to the sender. Terminal. On a request or question the agent sent itself, it closes it (it no longer needs an answer): a person gets the text as the `resolution`; an agent finds it resolved. |
+| `resolve(id, text, outcome)` | Close a request or question with a result. Sends a `resolution` to the sender. Terminal. On a request or question the agent sent a person, it closes it (it no longer needs an answer): the person gets the text as the `resolution`. |
 | `update(id, text)` | A progress note for the sender of request `id`. Agents are told to send one when they need time. |
 | `ask(id, text, [choices])` | Ask the sender of message `id` something. Leaves `id` open; the answer comes back as a `resolution` linked to it. |
 | `message(to, text, [re], [choices])` | A new request to `operator`, `user:<id>` or `agent:<name>`. It does not resolve anything. This replaces `handoff`: an agent that needs something done sends a message, waits for the resolution, then resolves its own request. |

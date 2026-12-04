@@ -39,7 +39,7 @@ func TestAQuestionThatDidNotReachAPersonIsClosedAndTheAgentToldOnce(t *testing.T
 		t.Fatal(err)
 	}
 	for range 2 {
-		if code := r.undelivered(question, "user 7 cannot be reached on Discord."); code != http.StatusNoContent {
+		if code := r.undelivered(question, "user 7 may not hear from this project."); code != http.StatusNoContent {
 			t.Fatalf("undelivered = %d", code)
 		}
 	}
@@ -47,7 +47,7 @@ func TestAQuestionThatDidNotReachAPersonIsClosedAndTheAgentToldOnce(t *testing.T
 	if len(told) != 1 || told[0].Notice != noticeUndelivered || told[0].Kind != kindRequest {
 		t.Fatalf("one notice: %+v", told)
 	}
-	for _, said := range []string{question, "user:7", "cannot be reached on Discord.", `"to staging or production?"`, "closed it as failed", `re "` + question + `"`} {
+	for _, said := range []string{question, "user:7", "may not hear from this project.", `"to staging or production?"`, "closed it as failed", `re "` + question + `"`} {
 		if !strings.Contains(told[0].Text, said) {
 			t.Errorf("%q not in %q", said, told[0].Text)
 		}
