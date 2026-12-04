@@ -1,5 +1,6 @@
 <script lang="ts">
   // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved, wherever it was.
+  // An agent that waits on the user in its chat (blocked on its harness's question or permission) is a card too, until it is unblocked.
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
@@ -101,42 +102,47 @@
             {#if i.activity}<Pill kind={activityKind(i.activity, false)} label={activityLabel(i.activity, false)} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
             <span class="grow"></span>
-            <time class="muted" title={stamp(i.time)}>{i.kind === "question" ? "asked" : "sent"} {ago(i.time)}</time>
+            <time class="muted" title={stamp(i.time)}>{i.kind === "chat" ? "blocked" : i.kind === "question" ? "asked" : "sent"} {ago(i.time)}</time>
           </header>
-          {#if i.re}<div class="re muted">Re: {i.re}</div>{/if}
-          <h2 class="subject">{i.subject}</h2>
-          <div class="text" data-collapsed={long(i) && !expanded[i.id] ? "" : undefined}><Markdown source={i.text} /></div>
-          {#if long(i)}<button type="button" class="more" onclick={() => (expanded[i.id] = !expanded[i.id])}>{expanded[i.id] ? "Show less" : "Show all"}</button>{/if}
-
-          {#if archived}
-            <footer class="answer" data-testid="inbox-answer">
-              <Pill kind={outcomeKind(i.outcome)} label={i.outcome || "resolved"} />
-              {#if i.answeredBy}<span><b>{i.answeredBy}</b>{#if i.answer}:{/if}</span>{/if}
-              {#if i.answer}<span class="said"><Markdown source={i.answer} inline /></span>{/if}
-              <span class="grow"></span>
-              {#if i.resolved}<time class="muted" title={stamp(i.resolved)}>{ago(i.resolved)}</time>{/if}
-            </footer>
+          {#if i.kind === "chat"}
+            <p class="text">Needs you in its chat.</p>
+            <footer class="actions"><a class="btn" data-size="sm" data-variant="primary" href={href.agent(i.project, i.agent)}>Open chat</a></footer>
           {:else}
-            <footer class="actions">
-              {#each i.choices ?? [] as c, n (c)}
-                <button type="button" class="btn" data-size="sm" data-variant={n === 0 ? "primary" : undefined} title={n === 0 ? "the agent recommends it" : undefined} disabled={busy === i.id} onclick={() => send(i, { choice: c })}>{c}</button>
-              {/each}
-              <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "done", text: "" })}>Other answer…</button>
-              <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "declined", text: "" })}>Decline</button>
-              <button type="button" class="btn" data-size="sm" data-variant="quiet" title="It needs no answer any more: the agent reads “Dismissed”" disabled={busy === i.id} onclick={() => send(i, { text: "Dismissed", outcome: "done" })}>Dismiss</button>
-              <span class="grow"></span>
-              <a class="btn" data-size="sm" data-variant="quiet" href={href.agent(i.project, i.agent)}>Open chat</a>
-            </footer>
-            {#if writing?.id === i.id}
-              <form class="write" onsubmit={(e) => submit(e, i)}>
-                <label class="sr-only" for="answer-{i.id}">{writing.outcome === "declined" ? "Why you decline" : "Your answer"}</label>
-                <!-- svelte-ignore a11y_autofocus -->
-                <textarea id="answer-{i.id}" class="textarea" autofocus placeholder={writing.outcome === "declined" ? "Why, if you want to say (optional)" : "Your answer"} bind:value={writing.text}></textarea>
-                <div class="row">
-                  <button type="submit" class="btn" data-size="sm" data-variant="primary" disabled={busy === i.id || (writing.outcome === "done" && !writing.text.trim())}>{writing.outcome === "declined" ? "Decline" : "Send"}</button>
-                  <button type="button" class="btn" data-size="sm" data-variant="quiet" onclick={() => (writing = null)}>Cancel</button>
-                </div>
-              </form>
+            {#if i.re}<div class="re muted">Re: {i.re}</div>{/if}
+            <h2 class="subject">{i.subject}</h2>
+            <div class="text" data-collapsed={long(i) && !expanded[i.id] ? "" : undefined}><Markdown source={i.text} /></div>
+            {#if long(i)}<button type="button" class="more" onclick={() => (expanded[i.id] = !expanded[i.id])}>{expanded[i.id] ? "Show less" : "Show all"}</button>{/if}
+
+            {#if archived}
+              <footer class="answer" data-testid="inbox-answer">
+                <Pill kind={outcomeKind(i.outcome)} label={i.outcome || "resolved"} />
+                {#if i.answeredBy}<span><b>{i.answeredBy}</b>{#if i.answer}:{/if}</span>{/if}
+                {#if i.answer}<span class="said"><Markdown source={i.answer} inline /></span>{/if}
+                <span class="grow"></span>
+                {#if i.resolved}<time class="muted" title={stamp(i.resolved)}>{ago(i.resolved)}</time>{/if}
+              </footer>
+            {:else}
+              <footer class="actions">
+                {#each i.choices ?? [] as c, n (c)}
+                  <button type="button" class="btn" data-size="sm" data-variant={n === 0 ? "primary" : undefined} title={n === 0 ? "the agent recommends it" : undefined} disabled={busy === i.id} onclick={() => send(i, { choice: c })}>{c}</button>
+                {/each}
+                <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "done", text: "" })}>Other answer…</button>
+                <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "declined", text: "" })}>Decline</button>
+                <button type="button" class="btn" data-size="sm" data-variant="quiet" title="It needs no answer any more: the agent reads “Dismissed”" disabled={busy === i.id} onclick={() => send(i, { text: "Dismissed", outcome: "done" })}>Dismiss</button>
+                <span class="grow"></span>
+                <a class="btn" data-size="sm" data-variant="quiet" href={href.agent(i.project, i.agent)}>Open chat</a>
+              </footer>
+              {#if writing?.id === i.id}
+                <form class="write" onsubmit={(e) => submit(e, i)}>
+                  <label class="sr-only" for="answer-{i.id}">{writing.outcome === "declined" ? "Why you decline" : "Your answer"}</label>
+                  <!-- svelte-ignore a11y_autofocus -->
+                  <textarea id="answer-{i.id}" class="textarea" autofocus placeholder={writing.outcome === "declined" ? "Why, if you want to say (optional)" : "Your answer"} bind:value={writing.text}></textarea>
+                  <div class="row">
+                    <button type="submit" class="btn" data-size="sm" data-variant="primary" disabled={busy === i.id || (writing.outcome === "done" && !writing.text.trim())}>{writing.outcome === "declined" ? "Decline" : "Send"}</button>
+                    <button type="button" class="btn" data-size="sm" data-variant="quiet" onclick={() => (writing = null)}>Cancel</button>
+                  </div>
+                </form>
+              {/if}
             {/if}
           {/if}
         </article>
@@ -156,7 +162,7 @@
   .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
   .re { font-size: var(--text-xs); }
   .subject { margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); overflow-wrap: anywhere; }
-  .text { font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .text { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .text[data-collapsed] { max-height: 12em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 70%, transparent); }
   .more { justify-self: start; font: inherit; font-size: var(--text-xs); color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
   .answer .said { min-width: 0; overflow-wrap: anywhere; }

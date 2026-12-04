@@ -143,6 +143,16 @@ func (m *feedManager) status(project string, line links.StatusLine) {
 	m.exposed[project] = exposedIn(line)
 }
 
+// changed is when the feed last saw an agent's activity or status line change; zero when it does not know.
+func (m *feedManager) changed(project, agent string) time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if f := m.followers[project]; f != nil {
+		return f.agents[agent].Updated
+	}
+	return time.Time{}
+}
+
 // state says how far a follower can be trusted at a moment. control is the control sidecar as the link says it, which tells a sidecar
 // that writes no status from a log that cannot be read.
 func (m *feedManager) state(f *follower, now time.Time, control links.Service) Feed {

@@ -301,6 +301,12 @@ person's own request when it is part of one, the subject, and the text as Markdo
 The **Archive** tab lists what was resolved, most recent first, with the answer and who gave it, wherever that happened: in the inbox, on
 a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. There is no read or unread state.
 
+An agent the person started that is **blocked** (its harness asked a question or a permission in its [Rich UI](#rich-ui) chat, such as
+OpenCode's question tool or Claude Code's `AskUserQuestion`) is a card too, for as long as it waits: the project and the agent, its status
+line, since when it is blocked, the text *Needs you in its chat.*, and a single action, **Open chat**. The question stays in the chat, where
+it is answered: the hub knows only the agent's activity, so the card has no answer buttons and no archive entry, and it leaves the inbox
+once the agent is no longer blocked. It counts in the badge.
+
 An answer is checked as one through a bridge: the person must be enabled and may chat with the agent, and it is audited as
 `agent.answer`, via `web`. API: `GET /api/v1/inbox` (`?archived=1` for the archive), and `POST /api/v1/inbox/{project}/{id}` with
 `{text, outcome}` or `{choice}`.
@@ -316,8 +322,9 @@ keeps only its lines; clicking an agent opens it, and clicking a line opens the 
 message went through it (the page reads the counts every 3 seconds). **Network calls** puts each agent's top 3 hosts on its card: the
 connections in the hub's latest 1000 events of the project, and the refusals not fixed since, in red. **List** shows the same as tables.
 
-An agent that waits on your answer (it sent you requests or questions not resolved yet) shows an envelope on its card: clicking it opens
-your [inbox](#the-inbox) filtered to that agent's messages. Hovering or focusing an agent's card shows its full status line, its activity,
+An agent that waits on your answer (it sent you requests or questions not resolved yet, or you started it and it is blocked in its chat)
+shows an envelope on its card: clicking it opens your [inbox](#the-inbox) filtered to that agent's messages, or the agent's chat when it
+waits on you there. Hovering or focusing an agent's card shows its full status line, its activity,
 and its template and harness. People's cards show neither. The list has the agents' status lines and the same envelope.
 
 It shows counts, never what was said, to whoever may see the agents' activity (a user or more); the hosts follow the rule of

@@ -37,7 +37,8 @@ type GraphPerson struct {
 }
 
 // GraphAgent is an agent, with who spawned it (user:<id>, operator or agent:<name>) and who it works for in the end. Status is its status
-// line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved.
+// line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved, and one more when it waits
+// on them in its chat (WaitsInChat: they started it, and it is blocked).
 type GraphAgent struct {
 	Name         string `json:"name"`
 	Template     string `json:"template"`
@@ -46,6 +47,7 @@ type GraphAgent struct {
 	Status       string `json:"status,omitempty"`
 	Waiting      bool   `json:"waiting,omitempty"`
 	WaitingOnYou int    `json:"waitingOnYou,omitempty"`
+	WaitsInChat  bool   `json:"waitsInChat,omitempty"`
 	SpawnedBy    string `json:"spawnedBy"`
 	Principal    string `json:"principal,omitempty"`
 }
@@ -83,8 +85,13 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 			continue
 		}
 		shown["agent:"+a.Name] = true
+		chat := waitsInChat(a, user)
+		waiting := open["agent:"+a.Name]
+		if chat {
+			waiting++
+		}
 		g.Agents = append(g.Agents, GraphAgent{Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
-			Waiting: a.Waiting, WaitingOnYou: open["agent:"+a.Name], SpawnedBy: a.Actor, Principal: a.Principal})
+			Waiting: a.Waiting, WaitingOnYou: waiting, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal})
 		for _, who := range []string{a.Actor, a.Principal} {
 			if who != "" && !strings.HasPrefix(who, "agent:") {
 				people[who] = true
