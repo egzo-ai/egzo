@@ -38,7 +38,7 @@ type GraphPerson struct {
 
 // GraphAgent is an agent, with who spawned it (user:<id>, operator or agent:<name>) and who it works for in the end. Status is its status
 // line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved, and one more when it waits
-// on them in its chat (WaitsInChat: they started it, and it is blocked).
+// on them in its chat (WaitsInChat: it works for them in the end, and it is blocked).
 type GraphAgent struct {
 	Name         string `json:"name"`
 	Template     string `json:"template"`

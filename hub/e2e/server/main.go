@@ -340,13 +340,15 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			return
 		case "set-agent":
 			actor := orDefault(c.Actor, "operator")
-			if c.User != "" { // started by that user
+			principal := ""
+			if c.User != "" { // working for that user in the end: spawned by them, or by c.Actor, an agent working for them
 				user, err := db.UserByName(ctx, c.User)
 				if err != nil {
 					http.Error(rw, err.Error(), http.StatusNotFound)
 					return
 				}
-				actor = "user:" + user.ID
+				principal = "user:" + user.ID
+				actor = orDefault(c.Actor, principal)
 			}
 			container := "running"
 			if c.State == "stopped" {
@@ -357,7 +359,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				id = a.ID
 			}
 			e.SetAgent(links.Agent{Name: c.Agent, ID: id, Template: orDefault(c.Template, "coder"), State: container, Activity: orDefault(c.State, "idle"),
-				Status: c.Text, Waiting: c.Waiting, Actor: actor, Created: time.Now()})
+				Status: c.Text, Waiting: c.Waiting, Actor: actor, Principal: principal, Created: time.Now()})
 		case "audit":
 			a, ok := agentOf(e, c.Agent)
 			if !ok {

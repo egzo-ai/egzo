@@ -96,14 +96,14 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 	}
 }
 
-func TestAnAgentBlockedInItsChatWaitsInItsStartersInboxAndOnTheGraphUntilItIsUnblocked(t *testing.T) {
+func TestAnAgentBlockedInItsChatWaitsInItsPrincipalsInboxAndOnTheGraphUntilItIsUnblocked(t *testing.T) {
 	r := newRig(t)
 	web, api := r.link("web", "coder"), r.link("api", "coder")
 	alice, bob := r.login("alice"), r.login("bob")
 	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.User)
 	r.store.SetRole(ctx, r.id("web"), bob.ID, rbac.User)
-	po := agent("po-1", rbac.Actor(alice.ID))
-	po.Activity, po.Status = "blocked", "asking which branch"
+	po := agent("po-1", "agent:lead-1") // spawned by an agent working for alice: it is alice it needs
+	po.Principal, po.Activity, po.Status = rbac.Actor(alice.ID), "blocked", "asking which branch"
 	web.SetAgent(po)
 	web.SetAgent(agent("coder-1", rbac.Actor(alice.ID)))
 	other := agent("coder-2", rbac.Actor(alice.ID))
@@ -124,7 +124,7 @@ func TestAnAgentBlockedInItsChatWaitsInItsStartersInboxAndOnTheGraphUntilItIsUnb
 		t.Errorf("it has no archive entry: %+v", archive)
 	}
 	if n, _ := r.hub.InboxOpen(ctx, bob); n != 0 {
-		t.Errorf("bob did not start it: %d", n)
+		t.Errorf("it does not work for bob: %d", n)
 	}
 	graph := func(u store.User) map[string]GraphAgent {
 		g, err := r.hub.Graph(ctx, u, r.id("web"))

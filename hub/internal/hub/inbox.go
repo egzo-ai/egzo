@@ -19,7 +19,7 @@ import (
 // The inbox is where a user answers what agents ask them, in every project they see: the requests and questions addressed to them that are
 // open. The archive is the ones resolved, wherever that happened: in the inbox, on a bridge, or by the agent closing it. Both come from the
 // messages the hub keeps (messages.go); a chat bridge, when the user linked one, only adds a notification. An agent that waits on a person in
-// its chat (its activity is blocked: its harness asked a question or a permission there) is in the inbox of who started it too, as long as it
+// its chat (its activity is blocked: its harness asked a question or a permission there) is in the inbox of who it works for in the end (its principal) too, as long as it
 // waits: the question stays in the chat, and the hub knows only that it waits, and since when.
 
 // inboxLimit is the most an inbox, or its archive, lists.
@@ -101,7 +101,7 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 	return out, nil
 }
 
-// chatWaits lists the agents the user started that wait on them in their chat, in every project they see.
+// chatWaits lists the agents working for the user that wait on them in their chat, in every project they see.
 func (h *Hub) chatWaits(ctx context.Context, user store.User) ([]InboxItem, error) {
 	regs, err := h.store.ApprovedProjects(ctx)
 	if err != nil {
@@ -124,9 +124,9 @@ func (h *Hub) chatWaits(ctx context.Context, user store.User) ([]InboxItem, erro
 	return out, nil
 }
 
-// waitsInChat says an agent the user started waits on them in its chat.
+// waitsInChat says an agent that works for the user in the end (its principal) waits on them in its chat.
 func waitsInChat(a links.Agent, user store.User) bool {
-	return a.Activity == "blocked" && a.Actor == rbac.Actor(user.ID)
+	return a.Activity == "blocked" && a.Owner() == rbac.Actor(user.ID)
 }
 
 // InboxOpen counts what is open in the user's inbox, the agents waiting on them in their chat included: the Sidebar's badge.

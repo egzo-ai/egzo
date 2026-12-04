@@ -940,8 +940,10 @@ def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_l
     expect(page).to_have_url(single_hub.url + web + "/a/coder-2")
 
 
-def test_an_agent_blocked_in_its_chat_waits_in_its_starters_inbox_and_on_the_graph_until_it_is_unblocked(single_hub, page):
-    single_hub.world("set-agent", project="web", agent="coder-1", state="blocked", user="admin", text="asking which branch to push to")
+def test_an_agent_blocked_in_its_chat_waits_in_its_principals_inbox_and_on_the_graph_until_it_is_unblocked(single_hub, page):
+    # coder-1 was spawned by an agent working for the admin: it is the admin it needs
+    single_hub.world("set-agent", project="web", agent="po-1", user="admin")
+    single_hub.world("set-agent", project="web", agent="coder-1", state="blocked", actor="agent:po-1", user="admin", text="asking which branch to push to")
     sign_in(page, single_hub, "admin")
     web = single_hub.p("web")
     page.goto(single_hub.url + "/inbox")
@@ -963,7 +965,7 @@ def test_an_agent_blocked_in_its_chat_waits_in_its_starters_inbox_and_on_the_gra
     # unblocked, it leaves the inbox and the envelope goes
     page.goto(single_hub.url + "/inbox")
     expect(page.get_by_test_id("inbox-item")).to_have_count(1)
-    single_hub.world("set-agent", project="web", agent="coder-1", state="working", user="admin")
+    single_hub.world("set-agent", project="web", agent="coder-1", state="working", actor="agent:po-1", user="admin")
     expect(page.get_by_test_id("inbox-item")).to_have_count(0)
     page.goto(single_hub.url + web + "/graph")
     expect(page.locator('[data-card="coder-1"]')).to_be_visible()
