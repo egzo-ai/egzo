@@ -99,9 +99,12 @@ func TestARunningAgentFollowsTheServersTheProxyPublishes(t *testing.T) {
 		}
 		t.Fatalf("%s; the config is:\n%s", what, read())
 	}
-	done := make(chan struct{})
-	defer close(done)
-	go (&sshFollower{home: home, token: "a-token", published: published}).Follow(10*time.Millisecond, done)
+	done, stopped := make(chan struct{}), make(chan struct{})
+	defer func() { close(done); <-stopped }() // it writes in the home: it stops before the home is removed
+	go func() {
+		defer close(stopped)
+		(&sshFollower{home: home, token: "a-token", published: published}).Follow(10*time.Millisecond, done)
+	}()
 
 	os.WriteFile(published, []byte("Host prod\n    HostName proxy\nHost staging\n    HostName proxy\n"), 0o644)
 	waitFor("a server the proxy published since is in the config", func(c string) bool { return strings.Contains(c, "Host staging") })
