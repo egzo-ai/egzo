@@ -2,7 +2,7 @@ name: specs
 
 # The images, built once per architecture, and the specs (specs/) run on them on the reference platforms: one job, so one fresh VM,
 # per platform. What runs where:
-#   pull_request   the docker platform only: `specs (docker)` is the required check for merging into main;
+#   pull_request   the docker platform, whose `specs (docker)` is the required check for merging into main, and docker-kata;
 #   push           every platform, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       every platform, nightly, to catch what no push touched (runner images, new engine releases, online services);
 #   dispatch       every platform, by hand;
@@ -55,10 +55,12 @@ jobs:
           # The commit, when it is not a release: what `egzo version` says and the tag of the images.
           VERSION: ${{ inputs.version || github.sha }}
         run: |
-          # The docker cell is the `shards` job, which always runs.
+          # The docker cell is the `shards` job, which always runs. docker-kata also runs on pull requests, so that one that breaks
+          # agents under Kata shows there, without blocking the merge.
           cells='[
             {"name":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
+            {"name":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true}]'
@@ -66,7 +68,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells='[]'
+            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker-kata")]')
           else
             full=true
           fi
@@ -289,7 +291,8 @@ jobs:
             netstate-${{ matrix.name }}.log
           if-no-files-found: warn
 
-  # The experimental platforms: on a push, nightly and by hand (plan), one job each, never failing the run.
+  # The experimental platforms: on a push, nightly and by hand, and docker-kata on pull requests too (plan), one job each, never
+  # failing the run.
   specs:
     needs: [plan, images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.cells != '[]' }}

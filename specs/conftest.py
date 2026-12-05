@@ -10,8 +10,8 @@ or, when neither is given, by select_platform.py from what this machine has (the
 the header of the run). A platform says what the host is like: a rootful Docker host, a Docker host that
 has gVisor or sysbox as its default runtime, a Docker host with Kata registered as another runtime, rootful or rootless Podman.
 It does not ask egzo for anything: an agent whose template names no runtime runs under the engine's default, so the platform is
-what makes agents run under that runtime. The one thing a platform tells the specs is the name of its Kata runtime (docker-kata),
-which the Kata specs give their templates. A spec that needs a feature a platform
+what makes agents run under that runtime. The one exception is docker-kata, whose Kata is not the engine's default: it tells the specs
+the name of its Kata runtime, which every agent template they write gets (`runtime: kata`) unless it names one (Project.write). A spec that needs a feature a platform
 lacks is expected to fail there, and is marked so. Nothing is probed or skipped for it: egzo is asked, and fails or not.
 """
 
@@ -77,10 +77,13 @@ class Egzo:
 class Project:
     """A temporary project directory holding an egzo.yaml."""
 
-    def __init__(self, root, egzo, env=None):
+    def __init__(self, root, egzo, env=None, runtime=""):
         self.root = root
         self.egzo = egzo
         self.env = {SECRET_KEY_VARIABLE: SECRET_KEY_VALUE, **(env or {})}
+        # The runtime every agent template this project's files write gets when it names none: the platform's Kata on docker-kata
+        # (Engine.templates_runtime), so that the whole suite runs its agents under it. Empty elsewhere.
+        self.runtime = runtime
         self.root.mkdir(parents=True)
 
     @property
@@ -93,6 +96,11 @@ class Project:
         return path
 
     def write(self, document, filename="egzo.yaml"):
+        if self.runtime and isinstance(document, dict) and isinstance(document.get("agents"), dict):
+            document = copy.deepcopy(document)
+            for template in document["agents"].values():
+                if isinstance(template, dict):
+                    template.setdefault("runtime", self.runtime)
         text = document if isinstance(document, str) else yaml.safe_dump(document, sort_keys=False)
         path = self.root / filename
         path.write_text(text)
@@ -485,6 +493,16 @@ class Engine:
         info = self.run("info", "--format", "{{json .Runtimes}}")
         return sorted(json.loads(info.stdout)) if info.returncode == 0 and info.stdout.strip() not in ("", "null") else []
 
+    @property
+    def templates_runtime(self):
+        """The runtime the agent templates of the specs get when they name none: the platform's Kata on docker-kata, so that
+        every spec runs its agents under it; empty elsewhere, where they run under the engine's default."""
+        return self.kata
+
+    def agent_runtime(self):
+        """The runtime an agent of a spec template that names none runs under, as the engine reports it."""
+        return self.templates_runtime or self.default_runtime()
+
     def kata_runtime(self):
         """The runtime the Kata specs name: the platform's Kata, or on a platform without one (where those specs are strict xfails) a
         name no engine has, so they fail there even on a host that has a runtime named kata."""
@@ -756,8 +774,8 @@ def egzo():
 def make_project(tmp_path, egzo):
     """Factory for project directories with unique, valid project names."""
 
-    def factory(env=None):
-        return Project(tmp_path / f"spec-{secrets.token_hex(4)}", egzo, env)
+    def factory(env=None, runtime=""):
+        return Project(tmp_path / f"spec-{secrets.token_hex(4)}", egzo, env, runtime)
 
     return factory
 
@@ -770,7 +788,7 @@ def project(make_project):
 @pytest.fixture
 def live_project(make_project, engine, egzo):
     """A project bound to an engine; everything it created is removed afterwards."""
-    created = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)})
+    created = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.templates_runtime)
     yield created
     created.run("project", "down", "--force")
     engine.cleanup(created.name)
@@ -829,7 +847,7 @@ def shared_project(tmp_path_factory, engine, egzo):
     """A project bound to the engine that lasts for a whole module, for the specs that only need it running and take what
     they change from agents of their own. Removed, with everything it made, when the module is done."""
     root = tmp_path_factory.mktemp("shared") / f"spec-{secrets.token_hex(4)}"
-    created = Project(root, egzo, {**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)})
+    created = Project(root, egzo, {**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, engine.templates_runtime)
     yield created
     created.run("project", "down", "--force")
     engine.cleanup(created.name)
