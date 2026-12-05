@@ -169,11 +169,7 @@ func checkEngine(ctx context.Context, c *engine.Client, report func(level, forma
 		report("warn", "engine: cannot read its configuration: %v", err)
 		return
 	}
-	runtimes, err := c.Runtimes(ctx)
-	if err != nil {
-		report("warn", "engine: cannot read its runtimes: %v", err)
-	}
-	defaultRuntime, _ := engine.FindRuntime(runtimes, info.DefaultRuntime)
+	runtimes := engine.RuntimesOf(info)
 	rootless := false
 	for _, option := range info.SecurityOptions {
 		rootless = rootless || strings.Contains(option, "rootless")
@@ -181,7 +177,7 @@ func checkEngine(ctx context.Context, c *engine.Client, report func(level, forma
 	if rootless {
 		report("ok", "engine runs rootless: a compromised container is only you")
 	} else {
-		report("ok", "%s", rootfulLine(info.DefaultRuntime, defaultRuntime.Kind))
+		report("ok", "%s", rootfulLine(info.DefaultRuntime))
 	}
 	checkInternalNetworks(ctx, c, report)
 	// egzo's own containers run under the engine's default runtime, which is the sysadmin's choice, and agents too unless their
@@ -208,12 +204,20 @@ func runtimeList(runtimes []engine.Runtime) string {
 	return strings.Join(described, ", ")
 }
 
+// sandboxedRuntimes are the OCI runtimes that isolate a container from the host beyond what a plain container has:
+// gVisor's runsc answers its system calls in user space, and sysbox's sysbox-runc puts every container in a Linux user
+// namespace (docs/gvisor.md, docs/sysbox.md). Known by name: the engine may not report what runs a runtime.
+var sandboxedRuntimes = map[string]string{
+	"runsc":       "gVisor",
+	"sysbox-runc": "sysbox",
+}
+
 // rootfulLine is what `system check` says about a rootful engine. A host whose default runtime already sandboxes its
-// containers (gVisor's runsc answers their system calls in user space, sysbox puts each in a Linux user namespace) is told
-// what runs; one that runs them on the host kernel is pointed at both, so that the advice is never what the host already does.
-func rootfulLine(defaultRuntime, kind string) string {
-	if kind == engine.RuntimeGVisor || kind == engine.RuntimeSysbox {
-		return fmt.Sprintf("engine runs rootful: agents run as your user without capabilities, and containers run under %s, a sandboxed runtime (%s)", defaultRuntime, kind)
+// containers is told what runs; one that runs them on the host kernel is pointed at both, so that the advice is never
+// what the host already does.
+func rootfulLine(defaultRuntime string) string {
+	if sandboxed, ok := sandboxedRuntimes[defaultRuntime]; ok {
+		return fmt.Sprintf("engine runs rootful: agents run as your user without capabilities, and containers run under %s, a sandboxed runtime (%s)", defaultRuntime, sandboxed)
 	}
 	return "engine runs rootful: agents run as your user without capabilities, but a container escape is root; consider rootless, or a sandboxed runtime such as gVisor (runsc) or sysbox (sysbox-runc) as the engine's default"
 }

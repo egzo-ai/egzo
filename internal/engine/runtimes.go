@@ -35,12 +35,17 @@ func (c *Client) Runtimes(ctx context.Context) ([]Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	return RuntimesOf(info), nil
+}
+
+// RuntimesOf lists the runtimes of the engine's info, by name.
+func RuntimesOf(info system.Info) []Runtime {
 	var runtimes []Runtime
 	for name, r := range info.Runtimes {
 		runtimes = append(runtimes, Runtime{Name: name, Kind: runtimeKind(r), Default: name == info.DefaultRuntime})
 	}
 	slices.SortFunc(runtimes, func(a, b Runtime) int { return strings.Compare(a.Name, b.Name) })
-	return runtimes, nil
+	return runtimes
 }
 
 // FindRuntime is the runtime of that name, if the engine has it.
