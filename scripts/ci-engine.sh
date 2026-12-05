@@ -2,7 +2,7 @@
 # Prepare a fresh CI runner to be one reference platform of the specs (specs/README.md). The runner is a throwaway VM, so it
 # is changed freely: nothing here is meant for a developer machine.
 #
-#   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | podman | podman-rootless
+#   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | docker-kata | podman | podman-rootless
 #
 # Docker and Podman come with the runner image; this installs gVisor or sysbox as Docker's default runtime and starts
 # the Podman API socket the platform names. For podman-rootless the socket's directory is exported through $GITHUB_ENV, as the specs look for it there.
@@ -19,13 +19,17 @@ SYSBOX_VERSION=0.7.1
 SYSBOX_SHA256_AMD64=9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5
 SYSBOX_SHA256_ARM64=04ca894ae0b53f0fa54eaacc173ce40363c9a95ea5450f773716a84ef650a69b
 
+# The Kata release docker-kata installs (https://github.com/kata-containers/kata-containers/releases): its static archive.
+# TEMPORARY (#326, #319): the docker-kata job of specs.yml runs on pull requests to see whether the Kata specs work on a hosted runner.
+KATA_VERSION=4.4.0
+
 # The specs' test registry on localhost:5000 speaks plain HTTP. Docker trusts localhost for that, Podman does not.
 insecure_test_registry() {
 	sudo mkdir -p /etc/containers/registries.conf.d
 	printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' | sudo tee /etc/containers/registries.conf.d/50-spec-registry.conf
 }
 
-platform=${1:?usage: ci-engine.sh docker|docker-gvisor|docker-sysbox|podman|podman-rootless}
+platform=${1:?usage: ci-engine.sh docker|docker-gvisor|docker-sysbox|docker-kata|podman|podman-rootless}
 
 case "$platform" in
 docker)
@@ -129,6 +133,44 @@ docker-sysbox)
 	fi
 	echo "$started"
 	[ "$(echo "$started" | awk 'NR==1 {print $2}')" != "0" ]
+	;;
+docker-kata)
+	# Kata needs KVM: a hosted runner may have /dev/kvm, owned by root. Without it no Kata VM starts, and the platform is not there.
+	if [ ! -e /dev/kvm ]; then
+		echo "::error::docker-kata needs KVM, and this runner has no /dev/kvm" >&2
+		exit 1
+	fi
+	sudo chmod 666 /dev/kvm
+	ls -l /dev/kvm
+	# The static release, without the parts for GPUs, confidential computing and debugging. It unpacks under /opt/kata.
+	start=$(date +%s)
+	tmp=$(mktemp -d)
+	curl -fsSL -o "$tmp/kata.tar.zst" \
+		"https://github.com/kata-containers/kata-containers/releases/download/${KATA_VERSION}/kata-static-${KATA_VERSION}-amd64.tar.zst"
+	echo "downloaded in $(($(date +%s) - start))s: $(du -h "$tmp/kata.tar.zst" | cut -f1)"
+	sudo tar --zstd -xf "$tmp/kata.tar.zst" -C / --exclude='*nvidia*' --exclude='*debug*' --exclude='*openvmm*' --exclude='*coco*' \
+		--exclude='*devkit*' --exclude='*mariner*' --exclude='*confidential*' --exclude='*tdx*' --exclude='*snp*'
+	rm -rf "$tmp"
+	config=/opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-runtime-rs.toml
+	# each guest is sized by this unless the agent has a memory limit: 1 GB is enough for the specs and leaves the runner room
+	sudo sed -i 's/^default_memory = .*/default_memory = 1024/' "$config"
+	grep -E '^(default_memory|default_vcpus)' "$config"
+	# registered as the runtime kata, besides runc, which stays the default: egzo names it per template (runtime: kata)
+	[ -f /etc/docker/daemon.json ] || echo '{}' | sudo tee /etc/docker/daemon.json >/dev/null
+	sudo jq --arg config "$config" '.runtimes.kata = {"runtimeType": "/opt/kata/runtime-rs/bin/containerd-shim-kata-v2", "options": {"ConfigPath": $config}}' \
+		/etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.new
+	sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+	sudo systemctl reload docker
+	echo "installed in $(($(date +%s) - start))s"
+	docker info --format '{{.DefaultRuntime}} {{json .Runtimes}}' | head -c 400; echo
+	# a container starts under Kata: its kernel is the guest's, not the host's
+	start=$(date +%s)
+	if ! started=$(docker run --rm --runtime kata alpine:3 uname -r); then
+		sudo journalctl -u docker -u containerd -n 80 --no-pager 2>&1 || true
+		exit 1
+	fi
+	echo "container kernel: $started (host: $(uname -r)), first Kata container in $(($(date +%s) - start))s"
+	[ "$started" != "$(uname -r)" ] || { echo "the container does not run under Kata" >&2; exit 1; }
 	;;
 podman)
 	insecure_test_registry

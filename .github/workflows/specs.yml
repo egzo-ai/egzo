@@ -303,6 +303,66 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.cells) }}
     steps: *steps
 
+  # TEMPORARY (#326, #319): the Kata specs on a docker-kata runner, on pull requests, to see whether they work on a hosted runner (KVM)
+  # and how slow they are. Not required, and not continue-on-error: a failure shows. #319 turns it into a cell, or removes it.
+  specs-kata:
+    needs: [plan, images]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && github.event_name == 'pull_request' }}
+    name: specs (docker-kata, temporary)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: The platform (docker-kata)
+        run: |
+          df -h /; nproc; free -h
+          set -o pipefail
+          scripts/ci-engine.sh docker-kata 2>&1 | tee engine-docker-kata.log
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images-amd64-egzo
+          path: images
+      - name: Load the images into docker-kata
+        run: |
+          mkdir -p bin
+          scripts/ci-images.sh cli images/egzo.tar.zst bin/egzo
+          bin/egzo version
+          scripts/ci-images.sh load docker-kata images
+          rm -rf images
+      - name: Install the specs' dependencies
+        run: |
+          python -m venv specs/.venv
+          specs/.venv/bin/pip install -r specs/requirements.txt
+      - name: Specs on docker-kata
+        working-directory: specs
+        env:
+          EGZO_BIN: ${{ github.workspace }}/bin/egzo
+          EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
+        run: |
+          set -o pipefail
+          ../specs/.venv/bin/pytest --engine docker-kata --durations=0 \
+            agent/test_agent_disk.py agent/test_agent_runtime.py workspace/test_git_clone_workspaces.py \
+            --junitxml=../specs-docker-kata.xml 2>&1 | tee ../specs-docker-kata.log || status=$?
+          { echo '```'; sed -n '/slowest durations/,$p' ../specs-docker-kata.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "${status:-0}"
+      - name: Annotate the failure
+        if: failure()
+        run: |
+          scripts/ci-annotate.sh "docker-kata platform" engine-docker-kata.log tail
+          scripts/ci-annotate.sh "docker-kata specs" specs-docker-kata.log specs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: specs-docker-kata
+          path: |
+            specs-docker-kata.log
+            specs-docker-kata.xml
+            engine-docker-kata.log
+          if-no-files-found: warn
+
   # The required check, and what the release gate and the docker badge read: it passes only when every shard did. `always()`, as a
   # skipped job counts as a passed check: a failed plan, which skips the shards, must fail it. The jobs API is not read: under
   # release.yml's workflow_call the shards are named `specs / specs shard (...)`.
