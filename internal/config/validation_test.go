@@ -260,3 +260,18 @@ func TestATemplateSpawnsOnlyTemplatesOfTheProjectOrItself(t *testing.T) {
 	wantProblems(t, t.TempDir(), "agents:\n  lead: { harness: custom, image: x, spawns: [ghost, self, self] }\n",
 		`agent "lead": spawns "ghost", which is not a template of this project`, `agent "lead": spawns "self" twice`)
 }
+
+func TestARuntimeIsANameOrAMappingAndItsDiskASize(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, runtime: kata }\n  b: { harness: custom, image: x, runtime: { name: kata-fc, disk: 8GB } }\n  c: { harness: custom, image: x }\n")
+	if r := resolved.Agents["a"].Runtime; r == nil || *r != (Runtime{Name: "kata"}) {
+		t.Errorf("a: %+v", r)
+	}
+	if r := resolved.Agents["b"].Runtime; r == nil || *r != (Runtime{Name: "kata-fc", Disk: "8GB"}) {
+		t.Errorf("b: %+v", r)
+	}
+	if r := resolved.Agents["c"].Runtime; r != nil {
+		t.Errorf("c: %+v, want the engine's default", r)
+	}
+	wantProblems(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, runtime: { disk: 8GB } }\n  b: { harness: custom, image: x, runtime: { name: kata, disk: big } }\n",
+		`agent "a": runtime needs the name`, `agent "b": runtime disk "big" is not a size`)
+}

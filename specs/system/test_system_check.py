@@ -33,6 +33,11 @@ def test_system_check_reports_the_engine_its_isolation_its_log_and_git_and_needs
         assert runtime.group(2) == engine.runtime, f"it names {engine.runtime} on a {engine.name} platform"
     else:
         assert runtime.group(2) not in SANDBOXED_RUNTIMES, f"{runtime.group(2)} is not this platform's default runtime"
+    # the runtimes a template can name, each with its kind as the engine tells it (from its path or type, not from its name)
+    listed = re.search(r"^ok\s+runtimes: (.+)$", result.stdout, re.M)
+    assert listed, result.stdout
+    assert re.search(rf"(^|, ){re.escape(runtime.group(2))} \([^)]*default", listed.group(1)), listed.group(1)
+    assert re.search(rf"(^|, ){re.escape(engine.named_runtime())} \((runc|crun)", listed.group(1)), listed.group(1)
     assert not re.search(r"^(ok|warn|fail)\s+git.*host", result.stdout, re.M), "it asks nothing of the host's git"
     assert re.search(r"^(ok|warn|fail)\s+git.*(image|prep)", result.stdout, re.M), "it says what it found about git in the image"
 

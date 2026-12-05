@@ -159,6 +159,17 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		}
 	}
 
+	if runtime := template.Agent.Runtime; runtime != nil {
+		runtimes, err := c.Runtimes(ctx)
+		if err != nil {
+			return Spawned{}, fmt.Errorf("cannot list the engine's runtimes: %w", err)
+		}
+		if _, ok := engine.FindRuntime(runtimes, runtime.Name); !ok {
+			return Spawned{}, fmt.Errorf("template %q runs under runtime %q, which the engine does not have (its runtimes: %s)",
+				req.Template, runtime.Name, engine.RuntimeNames(runtimes))
+		}
+	}
+
 	instances := map[string]string{name: req.Template}
 	view := published.View(instances)
 	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,

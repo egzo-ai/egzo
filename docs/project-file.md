@@ -227,6 +227,7 @@ agents:
     permissions: bypass           # bypass (default) | default (the harness asks)
     env: { LOG_LEVEL: debug }     # plain settings; secret-looking values are rejected
     drop_capabilities: true       # default; false keeps the container's capabilities, see below
+    runtime: kata                 # optional: the engine's OCI runtime its agents run under, see below
     ports:                        # what the agent may serve, by name; see below
       web: "5173/http"
       db: "5432/tcp"
@@ -250,6 +251,30 @@ can see from it whether the template it spawns can itself delegate further.
 its image such as `sudo` can make the agent, which starts as your uid, root in its container. With sysbox and a harness image with
 Docker inside, that gives an agent Docker in its own sandbox ([images](images.md#docker-inside-an-agent)). Read
 [the security model](security.md) first: on a rootful engine without sysbox, root in the container is root on the host.
+
+### Runtime
+
+`runtime:` names the OCI runtime the template's agents run under, as the engine names it (`docker info` lists its runtimes, and so
+does `egzo system check`, with their kind). Without it they run under the engine's default, like every container of egzo's own: the
+control sidecar, the proxy, the link, the relays and the helpers always do. A runtime that gives each agent a kernel of its own,
+such as Kata, costs a guest per container, and egzo's own containers are trusted code that a VM protects nothing from.
+
+```yaml
+agents:
+  coder:
+    runtime: kata                 # short form: the runtime's name
+  builder:
+    runtime:                      # long form: the name, and settings for that kind of runtime
+      name: kata
+      disk: 8GB                   # Kata only; checked, not used yet
+```
+
+It sets the runtime of the agent's container and nothing else. A change makes the template's agents
+[stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
+fails the spawn (`egzo project check` warns about it). What kind of runtime a name is comes from the engine, from the program that
+runs it, not from the name: `disk:` under a runtime that is not Kata fails `egzo project check`. Docker does not report the program
+of a runtime run by a containerd shim, which is how Kata is registered, so there `project check` says it cannot tell. A gVisor or
+sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
 
 ### Ports
 

@@ -1,8 +1,9 @@
 # Using gVisor
 
-[gVisor](https://gvisor.dev) is an optional layer under egzo. egzo does not choose a container runtime: everything the engine
-starts, agents and sidecars alike, runs under the engine's default runtime. Making that runtime gVisor's `runsc` is a decision
-for the host, and `egzo system check` reports which runtime is in use. ([Using sysbox](sysbox.md) covers the other sandboxed
+[gVisor](https://gvisor.dev) is an optional layer under egzo. Everything the engine starts for egzo, agents and sidecars alike,
+runs under the engine's default runtime, unless a template names another for its agents ([`runtime:`](project-file.md#runtime)).
+Making that default gVisor's `runsc` is a decision for the host, and `egzo system check` reports which runtime is in use. A host
+that has `runsc` as a runtime but not as its default can give it to some templates only, with `runtime: runsc`. ([Using sysbox](sysbox.md) covers the other sandboxed
 runtime egzo supports.)
 
 gVisor is supported on Docker. On Podman it is untested.

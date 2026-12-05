@@ -190,13 +190,6 @@ def test_an_unknown_key_says_where_it_is_and_what_the_valid_keys_are(project):
     assert "worktree" not in result.stderr  # no story about what the key used to do
 
 
-def test_egzo_has_no_runtime_key_the_engine_decides(project):
-    """A container runtime (gVisor, say) is the host's choice, the engine's default: an agent cannot ask for one."""
-    result = project.config(spec(agents={"coder": agent(runtime="runsc")}))
-    assert result.returncode != 0
-    assert 'agents.coder: unknown key "runtime"' in result.stderr
-
-
 def test_a_typo_gets_a_suggestion(project):
     result = project.config(spec(agents={"coder": agent(imge="x")}))
     assert result.returncode != 0
@@ -262,3 +255,16 @@ def test_inject_defaults_are_resolved(project):
     assert resolved["agents"]["coder"]["inject"] == {"human_quiet": "30s", "ack_timeout": "60s", "idle_signal": "state", "quiescence": "5s"}
     resolved = project.resolved(spec(agents={"coder": {"harness": "custom", "image": "alpine"}}))
     assert resolved["agents"]["coder"]["inject"]["idle_signal"] == "quiescence"
+
+
+def test_a_templates_runtime_is_a_name_or_a_mapping_like_build(project):
+    short = project.resolved(spec(agents={"coder": agent(runtime="kata")}))
+    assert short["agents"]["coder"]["runtime"] == {"name": "kata"}
+    long = project.resolved(spec(agents={"coder": agent(runtime={"name": "kata", "disk": "8GB"})}))
+    assert long["agents"]["coder"]["runtime"] == {"name": "kata", "disk": "8GB"}
+    assert "runtime" not in project.resolved(spec(agents={"coder": agent()}))["agents"]["coder"], "none: the engine's default"
+
+    for wrong, says in (({"disk": "8GB"}, "name"), (["kata"], "runtime"), ({"name": "kata", "disk": "big"}, "big"),
+                        ({"name": "kata", "cpus": 2}, "cpus")):
+        result = project.config(spec(agents={"coder": agent(runtime=wrong)}))
+        assert result.returncode != 0 and says in result.stderr, (wrong, result.stderr)

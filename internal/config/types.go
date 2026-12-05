@@ -228,6 +228,7 @@ type Agent struct {
 	Harness     string            `yaml:"harness"`
 	Image       string            `yaml:"image,omitempty"`
 	Build       *Build            `yaml:"build,omitempty"`
+	Runtime     *Runtime          `yaml:"runtime,omitempty"`
 	Workspaces  []string          `yaml:"workspaces,omitempty"`
 	Workdir     string            `yaml:"workdir,omitempty"`
 	Egress      string            `yaml:"egress,omitempty"`
@@ -269,6 +270,30 @@ func (b *Build) UnmarshalYAML(node *yaml.Node) error {
 		return node.Decode((*plain)(b))
 	}
 	return fmt.Errorf("line %d: build must be a context directory like ./agent, or a mapping", node.Line)
+}
+
+// Runtime is the OCI runtime a template's instances run under, by the name the engine knows it by (`docker info`), and
+// settings for that kind of runtime. egzo's own containers always run under the engine's default.
+type Runtime struct {
+	Name string `yaml:"name" json:"name"`
+	// Disk is the size of the disk images of an instance's own volumes, for Kata only (#318): checked, not used yet.
+	Disk string `yaml:"disk,omitempty" json:"disk,omitempty"`
+}
+
+// UnmarshalYAML accepts a string (the runtime's name) or a mapping, like build.
+func (r *Runtime) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Tag != "!!str" {
+			break
+		}
+		*r = Runtime{Name: node.Value}
+		return nil
+	case yaml.MappingNode:
+		type plain Runtime
+		return node.Decode((*plain)(r))
+	}
+	return fmt.Errorf("line %d: runtime must be the name of one of the engine's runtimes like kata, or a mapping", node.Line)
 }
 
 // AgentInject tunes how queued messages are typed into the agent's terminal.

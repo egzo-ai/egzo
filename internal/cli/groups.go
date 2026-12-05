@@ -20,6 +20,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/stack"
 )
@@ -113,6 +114,7 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 			report("fail", "secret %s is %s", ref, state)
 		}
 	}
+	reportRuntimes(cmd, p.Resolved, report)
 	reportSignIns(cmd, opts, report)
 	if p.Resolved.Hub != nil {
 		reportLinkState(cmd, opts, report)
@@ -124,6 +126,49 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 		return ExitError{Code: 1}
 	}
 	return nil
+}
+
+// reportRuntimes checks the runtimes templates name against the engine's: one it does not have is a warning (spawning
+// fails), and a setting the runtime's kind cannot honour (disk: is Kata's) a failure.
+func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(level, format string, a ...any)) {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
+		if project.Agents[name].Runtime != nil {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	ctx, stop := commandContext(cmd)
+	defer stop()
+	runtimes, err := engineRuntimes(ctx)
+	if err != nil {
+		report("warn", "cannot check the runtimes the templates name: %v", err)
+		return
+	}
+	for _, name := range names {
+		named := project.Agents[name].Runtime
+		runtime, ok := engine.FindRuntime(runtimes, named.Name)
+		switch {
+		case !ok:
+			report("warn", "agent %q: runtime %q is not one of the engine's (%s): spawning it fails", name, named.Name, engine.RuntimeNames(runtimes))
+		case named.Disk == "" || runtime.Kind == engine.RuntimeKata:
+		case runtime.Kind == "":
+			report("warn", "agent %q: runtime disk is for Kata only, and the engine does not say what kind of runtime %q is", name, named.Name)
+		default:
+			report("fail", "agent %q: runtime disk is for Kata only, and runtime %q is %s", name, named.Name, runtime.Kind)
+		}
+	}
+}
+
+func engineRuntimes(ctx context.Context) ([]engine.Runtime, error) {
+	c, err := engine.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = c.Close() }() // done with it: a failed close changes nothing
+	return c.Runtimes(ctx)
 }
 
 // reportSignIns says, when the proxy runs, how the sign-in of each OAuth service is: none yet is a warning, an ended

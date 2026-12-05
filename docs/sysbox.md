@@ -1,9 +1,10 @@
 # Using sysbox
 
 [Sysbox](https://github.com/nestybox/sysbox) is an optional layer under egzo. Like gVisor, it is a choice for the engine,
-not for egzo: egzo never picks a container runtime, and everything the engine starts, agents and sidecars alike, runs under
-the engine's default. Making that runtime sysbox's `sysbox-runc` is a decision for the host, and `egzo system check`
-reports which runtime is in use.
+not for egzo: everything the engine starts for egzo, agents and sidecars alike, runs under the engine's default, unless a
+template names another runtime for its agents ([`runtime:`](project-file.md#runtime), `runtime: sysbox-runc` for some templates
+only). Making that default sysbox's `sysbox-runc` is a decision for the host, and `egzo system check` reports which runtime is in
+use.
 
 Sysbox is supported on **rootful Docker only**. On Podman it does not apply (sysbox is registered as a Docker runtime and
 needs root and systemd on the host), and a rootless engine cannot use it.
@@ -82,7 +83,7 @@ run on a host with SELinux enabled.
    $ sudo systemctl restart docker
    ```
 
-   egzo never names a runtime per container, so this is what makes every container, agents included, a sysbox container.
+   This is what makes every container, agents included, a sysbox container, unless a template names another runtime.
 
 3. Check it: `egzo system check` should name `sysbox-runc` as the runtime, and say that the rootful engine already runs a
    sandboxed runtime instead of pointing you at one.

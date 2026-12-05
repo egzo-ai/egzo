@@ -122,8 +122,8 @@ Point `DOCKER_HOST` at `unix://$XDG_RUNTIME_DIR/docker.sock`.
 
 ### Using gVisor
 
-gVisor is a choice for the engine, not for egzo: egzo never picks a container runtime, and everything the engine starts runs under
-its default runtime. [Using gVisor](gvisor.md) covers why you would, what it costs, the two `runsc` flags egzo needs, and why.
+gVisor is a choice for the engine: everything the engine starts for egzo runs under its default runtime, unless a template names
+another for its agents ([`runtime:`](project-file.md#runtime)). [Using gVisor](gvisor.md) covers why you would, what it costs, the two `runsc` flags egzo needs, and why.
 
 ### Using sysbox
 
