@@ -486,9 +486,9 @@ class Engine:
         return sorted(json.loads(info.stdout)) if info.returncode == 0 and info.stdout.strip() not in ("", "null") else []
 
     def kata_runtime(self):
-        """The runtime the Kata specs name: the platform's Kata, or the usual name of one on a platform without (where those specs are
-        strict xfails, and the name fails the spawn)."""
-        return self.kata or "kata"
+        """The runtime the Kata specs name: the platform's Kata, or on a platform without one (where those specs are strict xfails) a
+        name no engine has, so they fail there even on a host that has a runtime named kata."""
+        return self.kata or "egzo-spec-no-kata"
 
     def named_runtime(self):
         """A runtime every engine of this kind has and that is not its default, for a template to name: Docker always has
