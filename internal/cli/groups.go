@@ -128,8 +128,7 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 	return nil
 }
 
-// reportRuntimes checks the runtimes templates name against the engine's: one it does not have is a warning (spawning
-// fails), and a setting the runtime's kind cannot honour (disk: is Kata's) a failure.
+// reportRuntimes warns about a runtime a template names that the engine does not have: spawning it fails.
 func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(level, format string, a ...any)) {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
@@ -148,16 +147,8 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 		return
 	}
 	for _, name := range names {
-		named := project.Agents[name].Runtime
-		runtime, ok := engine.FindRuntime(runtimes, named.Name)
-		switch {
-		case !ok:
-			report("warn", "agent %q: runtime %q is not one of the engine's (%s): spawning it fails", name, named.Name, engine.RuntimeNames(runtimes))
-		case named.Disk == "" || runtime.Kind == engine.RuntimeKata:
-		case runtime.Kind == "":
-			report("warn", "agent %q: runtime disk is for Kata only, and the engine does not say what kind of runtime %q is", name, named.Name)
-		default:
-			report("fail", "agent %q: runtime disk is for Kata only, and runtime %q is %s", name, named.Name, runtime.Kind)
+		if named := project.Agents[name].Runtime.Name; !engine.HasRuntime(runtimes, named) {
+			report("warn", "agent %q: runtime %q is not one of the engine's (%s): spawning it fails", name, named, engine.RuntimeNames(runtimes))
 		}
 	}
 }

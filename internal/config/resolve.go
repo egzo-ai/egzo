@@ -381,8 +381,7 @@ func checkResources(agent string, r Resources, p *problems) {
 	}
 }
 
-// checkRuntime checks the form of a template's runtime. Whether the engine has it is the spawn's to find out, and whether
-// its settings suit its kind is `project check`'s: both ask the engine.
+// checkRuntime checks the form of a template's runtime. Whether the engine has it is the spawn's to find out.
 func checkRuntime(agent string, r *Runtime, p *problems) {
 	if r == nil {
 		return

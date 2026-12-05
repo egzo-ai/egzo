@@ -255,7 +255,7 @@ Docker inside, that gives an agent Docker in its own sandbox ([images](images.md
 ### Runtime
 
 `runtime:` names the OCI runtime the template's agents run under, as the engine names it (`docker info` lists its runtimes, and so
-does `egzo system check`, with their kind). Without it they run under the engine's default, like every container of egzo's own: the
+does `egzo system check`). Without it they run under the engine's default, like every container of egzo's own: the
 control sidecar, the proxy, the link, the relays and the helpers always do. A runtime that gives each agent a kernel of its own,
 such as Kata, costs a guest per container, and egzo's own containers are trusted code that a VM protects nothing from.
 
@@ -264,16 +264,16 @@ agents:
   coder:
     runtime: kata                 # short form: the runtime's name
   builder:
-    runtime:                      # long form: the name, and settings for that kind of runtime
+    runtime:                      # long form: the name, and settings for the runtime
       name: kata
-      disk: 8GB                   # Kata only; checked, not used yet
+      disk: 8GB                   # Kata only; checked as a size, not used yet
 ```
 
 It sets the runtime of the agent's container and nothing else. A change makes the template's agents
 [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
-fails the spawn (`egzo project check` warns about it). What kind of runtime a name is comes from the engine, from the program that
-runs it, not from the name: `disk:` under a runtime that is not Kata fails `egzo project check`. Docker does not report the program
-of a runtime run by a containerd shim, which is how Kata is registered, so there `project check` says it cannot tell. A gVisor or
+fails the spawn (`egzo project check` warns about it). `disk:` is for Kata and has no effect under another runtime; it is checked as
+a size and not used yet ([#318](https://github.com/egzo-ai/egzo/issues/318) uses it, and warns after the start when it had no
+effect). A gVisor or
 sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
 
 ### Ports

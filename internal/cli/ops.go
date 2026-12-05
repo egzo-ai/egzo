@@ -188,18 +188,14 @@ func checkEngine(ctx context.Context, c *engine.Client, report func(level, forma
 	}
 }
 
-// runtimeList names the engine's runtimes, which a template can name, each with its kind as the engine tells it.
+// runtimeList names the engine's runtimes, which a template can name, and which is the default.
 func runtimeList(runtimes []engine.Runtime) string {
 	described := make([]string, len(runtimes))
 	for i, r := range runtimes {
-		kind := r.Kind
-		if kind == "" {
-			kind = "kind not reported by the engine"
-		}
+		described[i] = r.Name
 		if r.Default {
-			kind += ", the default"
+			described[i] += " (the default)"
 		}
-		described[i] = fmt.Sprintf("%s (%s)", r.Name, kind)
 	}
 	return strings.Join(described, ", ")
 }

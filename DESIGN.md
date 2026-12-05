@@ -217,7 +217,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo message send <agent> "message" [--wait]   # a request from the operator; --wait prints the resolution
     egzo message ls [--kind K] [--state S] [--to X] [--from X] [--all]    # `msg` is an alias of `message`
     egzo message reply <id> <text>                 # answer or close one addressed to a person
-    egzo system check                              # engine, rootless, runtimes and their kind (gVisor? sysbox? Kata?), network, git: no project file needed
+    egzo system check                              # engine, rootless, default runtime (gVisor? sysbox?) and the others, network, git: no project file needed
     egzo ps                                        # engine state + status from control sidecar
     egzo start|stop|restart <svc>                  # operate on existing containers (no reconcile)
     egzo logs [-f] <svc>
@@ -233,9 +233,9 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   relay, the prep and files helpers) always run under the engine's default OCI runtime. An agent template may name another
   (`runtime:`, the engine's name for it, short form or a mapping like `build:`): it sets the agent container's runtime and nothing
   else, because a microVM runtime such as Kata is for the code nobody vetted, and egzo's own code would pay a guest for nothing
-  (#207, #316). A change makes the template's instances stale and leaves them as they are. What kind a runtime is comes from the
-  engine (the program that runs it), never from its name; a setting its kind cannot honour fails `project check`, a name the engine
-  does not have fails the spawn. gVisor or sysbox as the host's default runtime (`default-runtime` in Docker's `daemon.json`) works
+  (#207, #316). A change makes the template's instances stale and leaves them as they are. A name the engine does not have fails
+  the spawn. egzo does not guess before the start what kind of runtime a name is: a setting for one kind (`disk:`, Kata's) has no
+  effect under another, and egzo tells from inside the started agent (#318). gVisor or sysbox as the host's default runtime (`default-runtime` in Docker's `daemon.json`) works
   as before, and the `docker-gvisor` and `docker-sysbox` platforms of the specs are those hosts. Never mount the
   socket into agent containers. Engine matrix in specs.
 - No daemon. Everything runs in containers except the `egzo` CLI.

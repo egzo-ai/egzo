@@ -72,13 +72,12 @@ def test_changing_the_runtime_makes_instances_stale_and_leaves_them_as_they_are_
     assert engine.runtime_of(engine.instance(p.name, "coder-1")) == default
 
 
-def test_disk_under_a_runtime_that_is_not_kata_fails_project_check(project, engine):
+def test_disk_is_checked_as_a_size_and_is_no_failure_under_another_runtime(project, engine):
+    """disk: is Kata's; egzo does not guess before the start what kind a runtime is, so under another one it is accepted."""
     p = project
     p.write(document(engine.agent_image(), {"name": engine.named_runtime(), "disk": "8GB"}))
     result = p.sh("project check", env=PROJECT_ENV)
-    assert result.returncode == 1, result.stdout
-    failures = [line for line in result.stdout.splitlines() if line.startswith("fail")]
-    assert any("disk" in line and "coder" in line and "Kata" in line for line in failures), result.stdout
+    assert not [line for line in result.stdout.splitlines() if line.startswith("fail")], result.stdout
 
     p.write(document(engine.agent_image(), {"name": engine.named_runtime(), "disk": "a lot"}))
     result = p.sh("project check", env=PROJECT_ENV)
