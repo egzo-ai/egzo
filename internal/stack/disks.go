@@ -47,17 +47,18 @@ func DiskKey(mountpoint string) string { return base64.URLEncoding.EncodeToStrin
 // DiskJob is what the disk helper (`egzo prep disk`) does, in one container: it mounts the disks volume at DiskImages and the
 // registrations folder at DiskRegistry.
 type DiskJob struct {
-	Size  int64       `json:"size,omitempty"`  // of the images to make, in bytes
-	Owner string      `json:"owner,omitempty"` // "uid:gid" of the root of the images to make
-	Disks []DiskEntry `json:"disks"`
+	Size  int64  `json:"size,omitempty"`  // of the images to make, in bytes
+	Owner string `json:"owner,omitempty"` // "uid:gid" of the root of the images to make
+	// Images is the disks volume's folder on the host: a registration names the image <Images>/<name>.img.
+	Images string      `json:"images"`
+	Disks  []DiskEntry `json:"disks"`
 }
 
 // DiskEntry is one volume of a DiskJob.
 type DiskEntry struct {
-	Name   string `json:"name"`   // the volume: its image is <name>.img in the disks volume
-	Key    string `json:"key"`    // its registration folder (DiskKey), empty when the volume is gone
-	Device string `json:"device"` // the image's path on the host, which the registration names
-	Do     string `json:"do"`     // make, register (when the image is there) or forget
+	Name string `json:"name"` // the volume: its image is <name>.img in the disks volume
+	Key  string `json:"key"`  // its registration folder (DiskKey), empty when the volume is gone
+	Do   string `json:"do"`   // make, register (when the image is there) or forget
 }
 
 // The disk helper's mount points.
@@ -92,7 +93,7 @@ type diskResult struct {
 }
 
 // runDisks runs a disk job. Without a disks volume there is nothing to register or forget, and none is made unless the job makes a disk.
-// A job with no volume only counts the images.
+// A job with no volume only counts the images. An entry with no key gets the key of its volume, which must exist unless it is forgotten.
 func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir string, job DiskJob) (diskResult, error) {
 	result := diskResult{done: map[string]string{}}
 	disks := DisksVolume(project)
@@ -115,8 +116,11 @@ func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir s
 		}
 		return result, fmt.Errorf("inspect volume %s: %w", disks, err)
 	}
+	job.Images = inspected.Mountpoint
 	for i, d := range job.Disks {
-		job.Disks[i].Device = inspected.Mountpoint + "/" + d.Name + ".img"
+		if d.Key != "" {
+			continue
+		}
 		if volume, err := c.API.VolumeInspect(ctx, d.Name); err == nil {
 			job.Disks[i].Key = DiskKey(volume.Mountpoint)
 		} else if d.Do != "forget" {
@@ -197,25 +201,55 @@ func RegisterDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed 
 	return nil
 }
 
-// forgetDisks deletes the images of volumes and their registrations, before the volumes go. With all, it also removes the disks volume
-// when no image is left in it. A helper that fails is a warning.
-func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, volumes []string, all bool, out io.Writer) error {
+// diskKeys reads the registration keys of volumes, while they exist: a volume that is gone has no mountpoint to read.
+func diskKeys(ctx context.Context, c *engine.Client, observed Observed, project string, volumes []string) map[string]string {
+	keys := map[string]string{}
+	if observed.find("volume", DisksVolume(project)) == nil {
+		return keys
+	}
+	for _, name := range volumes {
+		if volume, err := c.API.VolumeInspect(ctx, name); err == nil {
+			keys[name] = DiskKey(volume.Mountpoint)
+		}
+	}
+	return keys
+}
+
+// removedOnly keeps the keys of the volumes that are gone: an image goes only once its volume did, and the files of a volume that could
+// not be removed are still in it.
+func removedOnly(keys map[string]string, exists func(name string) bool) map[string]string {
+	gone := map[string]string{}
+	for name, key := range keys {
+		if !exists(name) {
+			gone[name] = key
+		}
+	}
+	return gone
+}
+
+// forgetDisks deletes the images and the registrations of the volumes in keys (diskKeys) that were removed. With all, it also removes
+// the disks volume when no image is left in it. A helper that fails is a warning.
+func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, keys map[string]string, all bool, out io.Writer) error {
 	disks := observed.find("volume", DisksVolume(project))
-	if disks == nil || (len(volumes) == 0 && !all) {
+	gone := removedOnly(keys, func(name string) bool {
+		exists, err := volumeExists(ctx, c, name)
+		return exists || err != nil
+	})
+	if disks == nil || (len(gone) == 0 && !all) {
 		return nil
 	}
 	job := DiskJob{}
-	for _, volume := range volumes {
-		job.Disks = append(job.Disks, DiskEntry{Name: volume, Do: "forget"})
+	for _, name := range sortedKeys(gone) {
+		job.Disks = append(job.Disks, DiskEntry{Name: name, Key: gone[name], Do: "forget"})
 	}
 	result, err := runDisks(ctx, c, env, project, dir, job)
 	if err != nil { // what is left is a few files: never a reason to keep what is being removed
 		fmt.Fprintf(out, "warning: the disk images in %s and their registrations were not deleted: %v\n", disks.Name, err)
 		return nil
 	}
-	for _, volume := range volumes {
-		if result.done[volume] == "forgot" {
-			fmt.Fprintf(out, "remove disk %s\n", volume)
+	for _, d := range job.Disks {
+		if result.done[d.Name] == "forgot" {
+			fmt.Fprintf(out, "remove disk %s\n", d.Name)
 		}
 	}
 	if !all {
@@ -289,9 +323,9 @@ func prepareDisks(ctx context.Context, c *engine.Client, p spawnPlan, volumes []
 // checkDisks reads the agent's own mounts once it runs: a disk volume is mounted as the root of an ext4 filesystem of its own. One that
 // is not means the runtime is not Kata, and it is a folder: an image the spawn made for it is deleted with its registration; an image that
 // was there before holds files, and is kept.
-func checkDisks(ctx context.Context, c *engine.Client, p spawnPlan, id string, disks []diskVolume, out io.Writer) error {
+func checkDisks(ctx context.Context, c *engine.Client, p spawnPlan, id string, disks []diskVolume, out io.Writer) {
 	if len(disks) == 0 {
-		return nil
+		return
 	}
 	runtime := p.template.Agent.Runtime
 	name := "the engine's default"
@@ -299,9 +333,12 @@ func checkDisks(ctx context.Context, c *engine.Client, p spawnPlan, id string, d
 		name = runtime.Name
 	}
 	read, err := c.Exec(ctx, id, []string{"cat", "/proc/self/mountinfo"}, nil)
-	if err != nil || read.ExitCode != 0 {
-		fmt.Fprintf(out, "warning: agent %q: could not tell whether its disk volumes are disks: its image has no cat to read /proc/self/mountinfo\n", p.name)
-		return nil
+	if err == nil && read.ExitCode != 0 {
+		err = fmt.Errorf("exit %d: %s", read.ExitCode, strings.TrimSpace(string(read.Stderr)))
+	}
+	if err != nil {
+		fmt.Fprintf(out, "warning: agent %q: could not tell whether its disk volumes are disks: `cat /proc/self/mountinfo` in it: %v\n", p.name, err)
+		return
 	}
 	var forget []string
 	for _, d := range disks {
@@ -316,16 +353,15 @@ func checkDisks(ctx context.Context, c *engine.Client, p spawnPlan, id string, d
 		}
 	}
 	if len(forget) == 0 {
-		return nil
+		return
 	}
 	job := DiskJob{}
 	for _, volume := range forget {
 		job.Disks = append(job.Disks, DiskEntry{Name: volume, Do: "forget"})
 	}
-	if _, err := runDisks(ctx, c, p.env, p.project, p.dir, job); err != nil {
-		return fmt.Errorf("delete the disk images of %s: %w", strings.Join(forget, ", "), err)
+	if _, err := runDisks(ctx, c, p.env, p.project, p.dir, job); err != nil { // the agent runs fine: a few files are left
+		fmt.Fprintf(out, "warning: agent %q: the unused disk images of %s were not deleted: %v\n", p.name, strings.Join(forget, ", "), err)
 	}
-	return nil
 }
 
 // OnDisk says whether, in a /proc/<pid>/mountinfo, target is the root of an ext4 filesystem: a disk Kata attached. A folder bind-mounted

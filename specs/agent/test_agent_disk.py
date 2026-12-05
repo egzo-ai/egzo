@@ -16,7 +16,6 @@ The Kata specs need a platform with a Kata runtime (docker-kata, which names it)
 that is not Kata runs everywhere."""
 
 import base64
-import os
 import time
 
 import pytest
@@ -72,8 +71,10 @@ def key(path):
 
 
 def registered(engine, volume):
-    """Whether Kata's registration of a volume is on the host."""
-    return os.path.isfile(f"{REGISTRY}/{key(mountpoint(engine, volume))}/mountInfo.json")
+    """Whether Kata's registration of a volume is on the host, as a container that mounts the folder sees it."""
+    folder = f"/registry/{key(mountpoint(engine, volume))}"
+    found = engine.run("run", "--rm", "-v", f"{REGISTRY}:/registry:ro", "--entrypoint", "sh", engine.agent_image(), "-c", f"test -f {folder}/mountInfo.json")
+    return found.returncode == 0
 
 
 def images(engine, project):
@@ -177,12 +178,16 @@ def test_a_disk_volume_is_never_mounted_in_two_containers(project, engine, kata,
     p.up()
     assert p.sh("agent spawn coder twice", timeout=300).returncode == 0
     cloned(engine, p, "twice")
-    p.ok("agent rm --force", "twice")
-    clone = f"{p.name}_ws.repo.clone.twice"
-    other = f"{p.name}-intruder"
+    assert in_agent(engine, p, "twice", "echo kept > /workspace/repo/note").returncode == 0
+    home, clone = f"{p.name}_twice-home", f"{p.name}_ws.repo.clone.twice"
+    other = f"{p.name}-intruder"  # a container of the default runtime: it sees the empty folder of the volume
     started = engine.run("run", "-d", "--name", other, "-v", f"{clone}:/x", engine.agent_image())
     assert started.returncode == 0, started.stderr
     try:
+        assert p.sh("agent rm --force --worktrees", "twice").returncode != 0, "the clone is mounted, and is not removed"
+        left = images(engine, p)
+        assert engine.volume_exists(clone) and f"{clone}.img" in left and registered(engine, clone), "the clone's files stay in its image"
+        assert (f"{home}.img" in left) == engine.volume_exists(home), "an image goes exactly when its volume did"
         refused = p.sh("agent spawn coder twice --reuse", timeout=300)
         assert refused.returncode != 0 and other in refused.stderr and clone in refused.stderr, refused.stderr
         assert engine.instance(p.name, "twice") is None
@@ -190,6 +195,7 @@ def test_a_disk_volume_is_never_mounted_in_two_containers(project, engine, kata,
         engine.run("rm", "-f", other)
     assert p.sh("agent spawn coder twice --reuse", timeout=300).returncode == 0, "once it is the only one, the agent gets its disk"
     assert on_disk(engine, p, "twice", "/workspace/repo")
+    assert in_agent(engine, p, "twice", "cat /workspace/repo/note").stdout.strip() == "kept"
 
 
 def test_up_and_start_write_the_registrations_again_after_the_host_restarts(project, engine, kata):

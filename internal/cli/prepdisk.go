@@ -56,13 +56,14 @@ func runDiskJob(job stack.DiskJob, images, registry string, mkfs func(image, own
 			return fmt.Errorf("invalid disk entry %q", d.Name)
 		}
 		image := filepath.Join(images, d.Name+".img")
+		device := job.Images + "/" + d.Name + ".img" // the image, as the host sees it
 		var folder string
 		if d.Key != "" {
 			folder = filepath.Join(registry, d.Key)
 		}
 		switch d.Do {
 		case "make":
-			if err := makeDisk(image, folder, d.Device, job.Size, job.Owner, mkfs); err != nil {
+			if err := makeDisk(image, folder, device, job.Size, job.Owner, mkfs); err != nil {
 				_ = os.Remove(image)
 				if folder != "" {
 					_ = os.RemoveAll(folder)
@@ -75,7 +76,7 @@ func runDiskJob(job stack.DiskJob, images, registry string, mkfs func(image, own
 			if _, err := os.Stat(image); err != nil {
 				continue // not a disk
 			}
-			written, err := register(folder, d.Device)
+			written, err := register(folder, device)
 			if err != nil {
 				return err
 			}

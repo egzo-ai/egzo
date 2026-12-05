@@ -362,11 +362,13 @@ func (d *Engine) Start(ctx context.Context, project, agent string) error {
 			}
 		}
 		// after a restart of the host, the registrations of its disk volumes (runtime disk:) are gone
-		if observed, err := stack.Observe(ctx, d.client, project); err == nil {
-			env := stack.PrepEnv{Image: published.Image, User: published.User}
-			if err := stack.RegisterDisks(ctx, d.client, env, observed, project, published.Dir, []string{agent}, io.Discard); err != nil {
-				return err
-			}
+		observed, err := stack.Observe(ctx, d.client, project)
+		if err != nil {
+			return err
+		}
+		env := stack.PrepEnv{Image: published.Image, User: published.User}
+		if err := stack.RegisterDisks(ctx, d.client, env, observed, project, published.Dir, []string{agent}, io.Discard); err != nil {
+			return err
 		}
 	}
 	return d.client.API.ContainerStart(ctx, target.ID, container.StartOptions{})

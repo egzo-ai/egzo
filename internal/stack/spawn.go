@@ -388,7 +388,8 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	if err != nil {
 		return fmt.Errorf("create container %s: %w", spec.Name, err)
 	}
-	return checkDisks(ctx, c, p, id, disks, out)
+	checkDisks(ctx, c, p, id, disks, out)
+	return nil
 }
 
 // freeName is `<template>-<n>` for the first n that no instance has and that no worktree volume or branch of an
@@ -498,16 +499,16 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 		if err := RemoveFileHelpers(ctx, c, project, deleted); err != nil {
 			return removed, err
 		}
-		var gone []string
+		var names []string
 		for _, volume := range volumes {
-			gone = append(gone, volume.Name)
+			names = append(names, volume.Name)
 		}
-		if err := forgetDisks(ctx, c, env, observed, project, dir, gone, false, out); err != nil {
-			return removed, err
-		}
+		keys := diskKeys(ctx, c, observed, project, names)
+		forgetImages := func() { _ = forgetDisks(context.WithoutCancel(ctx), c, env, observed, project, dir, keys, false, out) } // it warns
 		for _, volume := range volumes {
 			fmt.Fprintf(out, "remove volume %s\n", volume.Name)
 			if err := removeVolume(ctx, c, project, volume.Name); err != nil {
+				forgetImages() // the images of the volumes that went, and only those
 				return removed, fmt.Errorf("remove volume %s: %w", volume.Name, err)
 			}
 			if volume.Kind == kindWorkspace && volume.Name == WorktreeVolume(project, volume.Workspace, name) { // a clone's base has nothing to forget
@@ -519,6 +520,7 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 				}
 			}
 		}
+		forgetImages()
 		removed = append(removed, name)
 	}
 	return removed, nil

@@ -67,3 +67,12 @@ func TestAnInstancesOwnVolumesAreItsHomeAndItsClones(t *testing.T) {
 		t.Fatalf("ownVolumes = %v", got)
 	}
 }
+
+func TestAnImageGoesOnlyWithAVolumeThatWasRemoved(t *testing.T) {
+	keys := map[string]string{"p_coder-1-home": "a", "p_ws.repo.clone.coder-1": "b"}
+	stillThere := map[string]bool{"p_ws.repo.clone.coder-1": true} // a stray container mounts it, and its removal failed
+	gone := removedOnly(keys, func(name string) bool { return stillThere[name] })
+	if len(gone) != 1 || gone["p_coder-1-home"] != "a" {
+		t.Fatalf("removedOnly = %v: the clone's files are still in its image", gone)
+	}
+}

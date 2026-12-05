@@ -421,17 +421,15 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 	// Containers first, then the networks they were on, then the volumes. Within a kind nothing
 	// depends on anything, and stopping containers is where the time goes, so do it together.
 	for _, kind := range []string{"container", "network", "volume"} {
+		var keys map[string]string // of the volumes that go, read while they exist
 		if kind == "volume" {
-			// the images of the volumes that go, once no agent runs on them; the disks volume goes when no kept volume has one
 			var gone []string
 			for _, r := range observed.Resources {
 				if r.Type == kind && !keptByDown(r) && r.Kind != kindDisks {
 					gone = append(gone, r.Name)
 				}
 			}
-			if err := forgetDisks(ctx, c, env, observed, project, dir, gone, true, out); err != nil {
-				return err
-			}
+			keys = diskKeys(ctx, c, observed, project, gone)
 		}
 		var actions []Action
 		for _, r := range observed.Resources {
@@ -462,6 +460,12 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 			}
 			return nil
 		})
+		if kind == "volume" {
+			// the images of the volumes that went, and only those; the disks volume goes when no kept volume has one
+			if forgetErr := forgetDisks(context.WithoutCancel(ctx), c, env, observed, project, dir, keys, err == nil, out); forgetErr != nil && err == nil {
+				err = forgetErr
+			}
+		}
 		if err != nil {
 			return err
 		}

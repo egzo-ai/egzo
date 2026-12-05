@@ -26,11 +26,12 @@ func TestTheDiskHelperMakesRegistersAndForgetsDiskImages(t *testing.T) {
 		}
 		return out.String()
 	}
-	home := stack.DiskEntry{Name: "p_coder-1-home", Key: stack.DiskKey("/v/p_coder-1-home/_data"), Device: "/v/p_disks/_data/p_coder-1-home.img"}
+	home := stack.DiskEntry{Name: "p_coder-1-home", Key: stack.DiskKey("/v/p_coder-1-home/_data")}
+	device := "/v/p_disks/_data/p_coder-1-home.img"
 
 	make := home
 	make.Do = "make"
-	if out := run(stack.DiskJob{Size: 8 << 30, Owner: "1000:1000", Disks: []stack.DiskEntry{make}}); out != "made p_coder-1-home\nleft 1\n" {
+	if out := run(stack.DiskJob{Size: 8 << 30, Owner: "1000:1000", Images: "/v/p_disks/_data", Disks: []stack.DiskEntry{make}}); out != "made p_coder-1-home\nleft 1\n" {
 		t.Fatalf("make said %q", out)
 	}
 	info, err := os.Stat(filepath.Join(images, "p_coder-1-home.img"))
@@ -41,20 +42,20 @@ func TestTheDiskHelperMakesRegistersAndForgetsDiskImages(t *testing.T) {
 		t.Fatalf("mkfs ran for %v", owners)
 	}
 	registration := filepath.Join(registry, home.Key, "mountInfo.json")
-	if data, err := os.ReadFile(registration); err != nil || string(data) != string(stack.DiskRegistration(home.Device)) {
+	if data, err := os.ReadFile(registration); err != nil || string(data) != string(stack.DiskRegistration(device)) {
 		t.Fatalf("registration %q, %v", data, err)
 	}
 
 	register := home
 	register.Do = "register"
-	if out := run(stack.DiskJob{Disks: []stack.DiskEntry{register}}); out != "present p_coder-1-home\nleft 1\n" {
+	if out := run(stack.DiskJob{Images: "/v/p_disks/_data", Disks: []stack.DiskEntry{register}}); out != "present p_coder-1-home\nleft 1\n" {
 		t.Fatalf("register said %q", out)
 	}
 	_ = os.RemoveAll(filepath.Join(registry, home.Key)) // as a restart of the host does
-	if out := run(stack.DiskJob{Disks: []stack.DiskEntry{register}}); out != "registered p_coder-1-home\nleft 1\n" {
+	if out := run(stack.DiskJob{Images: "/v/p_disks/_data", Disks: []stack.DiskEntry{register}}); out != "registered p_coder-1-home\nleft 1\n" {
 		t.Fatalf("register said %q", out)
 	}
-	other := stack.DiskEntry{Name: "p_ws.repo.clone.coder-1", Key: stack.DiskKey("/v/x/_data"), Device: "/d/x.img", Do: "register"}
+	other := stack.DiskEntry{Name: "p_ws.repo.clone.coder-1", Key: stack.DiskKey("/v/x/_data"), Do: "register"}
 	if out := run(stack.DiskJob{Disks: []stack.DiskEntry{other}}); out != "left 1\n" {
 		t.Fatalf("a volume with no image is no disk, and is not registered: %q", out)
 	}
@@ -78,7 +79,7 @@ func TestTheDiskHelperMakesRegistersAndForgetsDiskImages(t *testing.T) {
 func TestADiskThatCannotBeMadeLeavesNothingAndSaysWhy(t *testing.T) {
 	images, registry := t.TempDir(), t.TempDir()
 	failing := func(image, owner string) error { return errors.New("no mkfs.ext4\nhere") }
-	entry := stack.DiskEntry{Name: "p_coder-1-home", Key: stack.DiskKey("/v/_data"), Device: "/d/i.img", Do: "make"}
+	entry := stack.DiskEntry{Name: "p_coder-1-home", Key: stack.DiskKey("/v/_data"), Do: "make"}
 	var out bytes.Buffer
 	if err := runDiskJob(stack.DiskJob{Size: 1 << 20, Owner: "0:0", Disks: []stack.DiskEntry{entry}}, images, registry, failing, &out); err != nil {
 		t.Fatal(err)
