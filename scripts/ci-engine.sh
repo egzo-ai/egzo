@@ -2,9 +2,10 @@
 # Prepare a fresh CI runner to be one reference platform of the specs (specs/README.md). The runner is a throwaway VM, so it
 # is changed freely: nothing here is meant for a developer machine.
 #
-#   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | podman | podman-rootless
+#   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | docker-kata | podman | podman-rootless
 #
-# Docker and Podman come with the runner image; this installs gVisor or sysbox as Docker's default runtime and starts
+# Docker and Podman come with the runner image; this installs gVisor or sysbox as Docker's default runtime, or Kata as a runtime besides
+# it, and starts
 # the Podman API socket the platform names. For podman-rootless the socket's directory is exported through $GITHUB_ENV, as the specs look for it there.
 set -eu
 
@@ -19,13 +20,18 @@ SYSBOX_VERSION=0.7.1
 SYSBOX_SHA256_AMD64=9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5
 SYSBOX_SHA256_ARM64=04ca894ae0b53f0fa54eaacc173ce40363c9a95ea5450f773716a84ef650a69b
 
+# The Kata release docker-kata installs (https://github.com/kata-containers/kata-containers/releases) and the SHA-256 GitHub publishes
+# for its static amd64 archive. scripts/bump-pins.sh proposes the newest release weekly, with its sum.
+KATA_VERSION=4.4.0
+KATA_SHA256_AMD64=ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986
+
 # The specs' test registry on localhost:5000 speaks plain HTTP. Docker trusts localhost for that, Podman does not.
 insecure_test_registry() {
 	sudo mkdir -p /etc/containers/registries.conf.d
 	printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' | sudo tee /etc/containers/registries.conf.d/50-spec-registry.conf
 }
 
-platform=${1:?usage: ci-engine.sh docker|docker-gvisor|docker-sysbox|podman|podman-rootless}
+platform=${1:?usage: ci-engine.sh docker|docker-gvisor|docker-sysbox|docker-kata|podman|podman-rootless}
 
 case "$platform" in
 docker)
@@ -59,8 +65,8 @@ docker-gvisor)
 		fi
 	)
 	rm -rf "$tmp"
-	# registers the runtime `runsc` in /etc/docker/daemon.json and makes it the engine's default: egzo never chooses a runtime,
-	# so gVisor is what the host is, and every container the engine starts runs under it
+	# registers the runtime `runsc` in /etc/docker/daemon.json and makes it the engine's default: a template
+	# that names no runtime, and every container of egzo's own, runs under it, so gVisor is what the host is
 	# --host-uds=open: the link sidecar connects to the engine's socket, bind-mounted into it, which gVisor refuses by default (docs/gvisor.md)
 	# --network=host: gVisor's own network stack cannot reach Docker's embedded DNS (127.0.0.11), so no container name resolves in it;
 	# the sandbox then uses the container's kernel network stack, which weakens gVisor's network isolation (docs/gvisor.md)
@@ -100,8 +106,8 @@ docker-sysbox)
 		sudo apt-get install -y "./$deb"
 	)
 	rm -rf "$tmp"
-	# makes it the engine's default: egzo never chooses a runtime, so sysbox is what the host is, and every container
-	# the engine starts runs under it (docs/sysbox.md)
+	# makes it the engine's default: a template that names no runtime, and every container of egzo's own, runs under it,
+	# so sysbox is what the host is (docs/sysbox.md)
 	sudo jq '. + {"default-runtime": "sysbox-runc"}' /etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.new
 	sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
 	sudo systemctl restart docker
@@ -129,6 +135,48 @@ docker-sysbox)
 	fi
 	echo "$started"
 	[ "$(echo "$started" | awk 'NR==1 {print $2}')" != "0" ]
+	;;
+docker-kata)
+	# Kata gives each container a VM, so it needs KVM: the hosted amd64 runners have /dev/kvm. Without it no Kata container starts.
+	if [ ! -e /dev/kvm ]; then
+		echo "::error::docker-kata needs KVM, and this runner has no /dev/kvm" >&2
+		exit 1
+	fi
+	sudo chmod 666 /dev/kvm
+	ls -l /dev/kvm
+	# The static release, checked against its published sum, without the parts for GPUs, confidential computing and debugging.
+	# It unpacks under /opt/kata.
+	start=$(date +%s)
+	tmp=$(mktemp -d)
+	curl -fsSL -o "$tmp/kata.tar.zst" \
+		"https://github.com/kata-containers/kata-containers/releases/download/${KATA_VERSION}/kata-static-${KATA_VERSION}-amd64.tar.zst"
+	echo "$KATA_SHA256_AMD64  $tmp/kata.tar.zst" | sha256sum -c
+	sudo tar --zstd -xf "$tmp/kata.tar.zst" -C / --exclude='*nvidia*' --exclude='*debug*' --exclude='*openvmm*' --exclude='*coco*' \
+		--exclude='*devkit*' --exclude='*mariner*' --exclude='*confidential*' --exclude='*tdx*' --exclude='*snp*'
+	rm -rf "$tmp"
+	# The Rust runtime with QEMU. A guest gets the agent's memory limit, or default_memory without one (2048 MB as shipped): 1 GB
+	# is enough for the specs and leaves the runner room for the agents of a spec.
+	config=/opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-runtime-rs.toml
+	sudo sed -i 's/^default_memory = .*/default_memory = 1024/' "$config"
+	grep -E '^(default_memory|default_vcpus|static_sandbox_resource_mgmt)' "$config"
+	# registered as the runtime kata, besides runc, which stays the default: a template names it (runtime: kata), and on this
+	# platform the specs give it to every template that names none (specs/conftest.py). A reload is enough for a new runtime.
+	[ -f /etc/docker/daemon.json ] || echo '{}' | sudo tee /etc/docker/daemon.json >/dev/null
+	sudo jq --arg config "$config" '.runtimes.kata = {"runtimeType": "/opt/kata/runtime-rs/bin/containerd-shim-kata-v2", "options": {"ConfigPath": $config}}' \
+		/etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.new
+	sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+	sudo systemctl reload docker
+	echo "installed in $(($(date +%s) - start))s"
+	docker info --format '{{.DefaultRuntime}} {{json .Runtimes}}' | head -c 400
+	echo
+	# a container starts under Kata: its kernel is the guest's, not the host's
+	start=$(date +%s)
+	if ! started=$(docker run --rm --runtime kata alpine:3 uname -r); then
+		sudo journalctl -u docker -u containerd -n 80 --no-pager 2>&1 || true
+		exit 1
+	fi
+	echo "container kernel: $started (host: $(uname -r)), first Kata container in $(($(date +%s) - start))s"
+	[ "$started" != "$(uname -r)" ] || { echo "the container does not run under Kata" >&2; exit 1; }
 	;;
 podman)
 	insecure_test_registry
