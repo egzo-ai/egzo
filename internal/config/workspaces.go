@@ -35,6 +35,11 @@ func resolveWorkspaces(file *File, p *problems) map[string]ResolvedWorkspace {
 		}
 		if workspace.Git != nil {
 			checkGit(name, workspace.Git, p)
+			git := *workspace.Git
+			if git.Layout == "" {
+				git.Layout = LayoutWorktree
+			}
+			workspace.Git = &git
 		}
 		resolved[name] = ResolvedWorkspace(workspace)
 	}

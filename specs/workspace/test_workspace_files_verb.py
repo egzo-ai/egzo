@@ -25,8 +25,9 @@ REPO = "https://code.test/team/repo.git"  # .test is reserved: it names nothing,
 def linked(shared_project, engine, fake_hub):
     p = shared_project
     p.up(spec(hub={"url": fake_hub.url, "ca": str(fake_hub.ca)}, egress={"default": {"allow": ["example.com"]}},
-              workspaces={"docs": {}, "repo": {"git": {"url": REPO, "branch": "master"}}},
-              agents={"writer": custom(engine.agent_image(), workspaces=["docs"]), "coder": custom(engine.agent_image(), workspaces=["repo"])}))
+              workspaces={"docs": {}, "repo": {"git": {"url": REPO, "branch": "master"}}, "own": {"git": {"url": REPO, "layout": "clone"}}},
+              agents={"writer": custom(engine.agent_image(), workspaces=["docs"]), "coder": custom(engine.agent_image(), workspaces=["repo"]),
+                      "solo": custom(engine.agent_image(), workspaces=["own"])}))
     p.ok("project register", input=fake_hub.code("alice") + "\n")
     assert eventually(lambda: fake_hub.verb(p.name, "workspaces").get("result") is not None, seconds=TIMEOUT), "the link never came"
     made = engine.in_volumes({p.volume("docs"): "/w"}, (
@@ -38,6 +39,10 @@ def linked(shared_project, engine, fake_hub):
     worktree = p.worktree_volume("repo", "gone")  # what `agent rm` leaves of an instance's worktree
     assert engine.run("volume", "create", *[a for label in labels for a in ("--label", label)], worktree).returncode == 0
     assert engine.in_volumes({worktree: "/w"}, "printf 'not committed\\n' > /w/wip.txt && chmod a+r /w/wip.txt").returncode == 0
+    clone = f"{p.name}_ws.own.clone.left"  # what `agent rm` leaves of an instance's clone, in a workspace in clone mode
+    labels = [label.replace("workspace=repo", "workspace=own").replace("instance=gone", "instance=left") for label in labels]
+    assert engine.run("volume", "create", *[a for label in labels for a in ("--label", label)], clone).returncode == 0
+    assert engine.in_volumes({clone: "/w"}, "printf 'my own clone\\n' > /w/wip.txt && chmod a+r /w/wip.txt").returncode == 0
     return p
 
 
@@ -64,6 +69,13 @@ def test_workspaces_lists_directories_and_git_workspaces_with_the_worktrees_thei
     assert listed["repo"]["Worktrees"] == [{"Instance": "gone", "State": "removed", "Actor": "user:7"}]
     assert (listed["repo"].get("Remote"), listed["repo"].get("Branch")) == (REPO, "master"), "where a git workspace clones from"
     assert "Remote" not in listed["docs"] and "Branch" not in listed["docs"]
+
+
+def test_the_clone_of_an_instance_in_clone_mode_lists_and_shows_as_a_worktree_does(linked, fake_hub):
+    listed = {w["Name"]: w for w in fake_hub.must(linked.name, "workspaces")}
+    assert listed["own"]["Kind"] == "git" and listed["own"]["Worktrees"] == [{"Instance": "left", "State": "removed", "Actor": "user:7"}]
+    status, _, body = files(fake_hub, linked, "/wip.txt", workspace="own", instance="left")
+    assert (status, body) == (200, "my own clone\n")
 
 
 def test_a_directory_lists_as_json_and_a_file_comes_as_its_bytes(linked, fake_hub):

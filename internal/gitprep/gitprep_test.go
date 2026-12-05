@@ -312,3 +312,50 @@ func TestForgetRemovesOnlyTheGivenWorktreesAndKeepsTheirBranches(t *testing.T) {
 		t.Errorf("forgetting twice is not an error: %v", err)
 	}
 }
+
+func TestCloneBranchMakesTheInstancesBranchInTheBaseAndContinuesItOnlyWhenReusing(t *testing.T) {
+	url := origin(t)
+	_, base := layout(t)
+	o := WorktreeOptions{URL: url, Branch: "side", Base: base, Agent: "coder-1"}
+	if _, err := CloneBranch(o); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := Git(base, "log", "-1", "--format=%s", "egzo/coder-1"); got != "on side" {
+		t.Errorf("the branch starts at %q, not the head of the configured branch", got)
+	}
+	if entries, _ := os.ReadDir(base); len(entries) != 1 {
+		t.Errorf("the base holds working files: %v", entries)
+	}
+	if _, err := CloneBranch(o); err == nil || !strings.Contains(err.Error(), "--reuse") {
+		t.Errorf("an existing branch was taken over: %v", err)
+	}
+	o.Reuse = true
+	if _, err := CloneBranch(o); err != nil {
+		t.Errorf("reuse: %v", err)
+	}
+}
+
+func TestCheckoutClonesTheAgentsBranchIntoAnEmptyDirectoryAndLeavesAClone(t *testing.T) {
+	url := origin(t)
+	_, base := layout(t)
+	if _, err := CloneBranch(WorktreeOptions{URL: url, Base: base, Agent: "coder-1"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if cloned, err := Checkout(base, "coder-1", dir); err != nil || !cloned {
+		t.Fatalf("cloned = %v, err = %v", cloned, err)
+	}
+	if got, _ := Git(dir, "branch", "--show-current"); got != "egzo/coder-1" {
+		t.Errorf("the clone is on %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "README")); err != nil {
+		t.Error("the clone has no working files")
+	}
+	if helper, _ := Git(dir, "config", "credential."+base+".helper"); helper != CredentialHelper {
+		t.Errorf("the clone does not ask the agent's credentials for its origin: %q", helper)
+	}
+	os.WriteFile(filepath.Join(dir, "wip"), []byte("mine"), 0o644)
+	if cloned, err := Checkout(base, "coder-1", dir); err != nil || cloned {
+		t.Errorf("a clone that is there was not left alone: cloned = %v, err = %v", cloned, err)
+	}
+}

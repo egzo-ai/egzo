@@ -348,7 +348,7 @@ func (s *store) all() []Event {
 	return s.events[:len(s.events):len(s.events)]
 }
 
-// activity is what an agent is doing: starting, idle, working or blocked. It is the last activity event.
+// activity is what an agent is doing: preparing, starting, idle, working or blocked. It is the last activity event.
 func (s *store) activity(agent string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

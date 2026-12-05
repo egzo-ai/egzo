@@ -94,6 +94,9 @@ func checkGit(name string, git *Git, p *problems) {
 	if git.Branch != "" && !validBranch(git.Branch) {
 		p.addf("workspace %q: %q is not a valid git branch name", name, git.Branch)
 	}
+	if git.Layout != "" && git.Layout != LayoutWorktree && git.Layout != LayoutClone {
+		p.addf("workspace %q: git layout %q is not one of worktree, clone", name, git.Layout)
+	}
 }
 
 // redact hides userinfo so an error message never repeats a credential.

@@ -34,6 +34,7 @@ const (
 	proxyService   = "proxy"
 	linkService    = "link"
 	controlState   = "/state"
+	controlGitRoot = "/git" // where the control sidecar mounts the base clones it serves (control.GitRoot)
 	caPrivateDir   = "/ca-private"
 	caPublicDir    = "/ca-pub"
 	caAgentDir     = "/etc/egzo/ca"
@@ -268,9 +269,19 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 		// control enforces the bound, so changing it takes an `up`
 		control.Env = append(control.Env, fmt.Sprintf("EGZO_LOCAL_MAX_EXPOSED=%d", project.LocalPorts.MaxExposed))
 	}
-	desired.Control = control.Name
-
 	volumes := []VolumeSpec{controlVolume}
+	// The control sidecar serves the base clone of every git workspace in clone mode that an agent lists, and writes what agents push
+	// to it: the base is its own. The volume is made here, before the sidecar that mounts it, so it carries the workspace's labels.
+	for _, name := range sortedKeys(project.Workspaces) {
+		if !project.Workspaces[name].Git.Clone() || len(listing(project, name)) == 0 {
+			continue
+		}
+		base := VolumeSpec{Name: BaseVolume(project.Name, name), Identity: workspaceIdentity(project.Name, dir, name, nil, "")}
+		volumes = append(volumes, base)
+		control.Mounts = append(control.Mounts, MountSpec{Source: base.Name, Target: controlGitRoot + "/" + name})
+		control.OwnedVolumes = append(control.OwnedVolumes, base.Name)
+	}
+	desired.Control = control.Name
 
 	networks := []NetworkSpec{controlNetwork}
 	containers := []ContainerSpec{control}
@@ -591,7 +602,11 @@ func agentContainer(
 		if !ok {
 			return spec, fmt.Errorf("agent %q: workspace %q is not declared", name, mount.Name)
 		}
-		if declared.Git != nil {
+		if declared.Git.Clone() {
+			// its own clone and nothing else: the base is the control sidecar's
+			spec.Mounts = append(spec.Mounts, MountSpec{Source: CloneVolume(project.Name, mount.Name, name), Target: mount.Mount})
+			spec.OwnedVolumes = append(spec.OwnedVolumes, CloneVolume(project.Name, mount.Name, name))
+		} else if declared.Git != nil {
 			spec.Mounts = append(spec.Mounts, worktreeMounts(project.Name, mount.Name, name)...)
 			spec.OwnedVolumes = append(spec.OwnedVolumes, WorktreeVolume(project.Name, mount.Name, name))
 		} else {

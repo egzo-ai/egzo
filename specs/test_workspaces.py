@@ -207,3 +207,24 @@ def test_ordinary_branch_names_are_accepted(project, branch):
     git = {"url": "https://github.com/acme/shop.git", "branch": branch}
     result = project.config(spec(workspaces={"repo": {"git": git}}, agents={"coder": agent(workspaces=["repo"])}))
     assert result.returncode == 0, result.stderr
+
+
+# --- the layout of a git workspace: a worktree per instance (the default) or a full clone ----------------------------------
+
+
+def test_a_git_workspace_without_a_layout_has_worktrees_and_clone_is_the_other_layout(project):
+    resolved = project.resolved(
+        spec(
+            workspaces={"repo": {"git": {"url": "https://github.com/acme/shop.git"}}, "own": {"git": {"url": "https://github.com/acme/shop.git", "layout": "clone"}}},
+            agents={"coder": agent(workspaces=["repo", "own"])},
+        )
+    )
+    assert resolved["workspaces"]["repo"]["git"]["layout"] == "worktree"
+    assert resolved["workspaces"]["own"]["git"]["layout"] == "clone"
+    assert mounts(resolved, "coder")["/workspace/own"]["mode"] == "rw"
+
+
+def test_a_layout_is_worktree_or_clone(project):
+    result = project.config(spec(workspaces={"repo": {"git": {"url": "https://github.com/acme/shop.git", "layout": "copy"}}}))
+    assert result.returncode != 0
+    assert "copy" in result.stderr and "worktree" in result.stderr and "clone" in result.stderr

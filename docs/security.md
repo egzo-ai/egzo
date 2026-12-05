@@ -54,7 +54,7 @@ Be clear about these before running agents on something you care about.
 - **Prompt injection.** Text the agent reads (an issue, a web page, a file) can steer it. The sandbox limits what
   steering can do; it does not stop the agent from being steered.
 - **The workspace is writable.** Agents can delete or corrupt what you mount read-write. Use `:ro` for directories and git for
-  code. Every agent has its own worktree.
+  code. Every agent has its own worktree, or in clone mode its own clone.
 - **The engine is trusted.** Anyone who can reach the engine socket controls the containers. On a rootful engine
   that is root-equivalent. Prefer a rootless engine. [The hub](hub.md) holds no engine access: it can do what the link below lets it, on the projects that linked.
 - **A local port is open to whoever can reach `bind`, with no sign-in.** In a project with [`local_ports`](project-file.md#local-ports) an agent can
@@ -77,8 +77,9 @@ Be clear about these before running agents on something you care about.
   put anything on a hub, and whoever holds a live code can: treat one as a password.
 - **A `build:` Dockerfile is trusted.** `egzo project up` builds it on the engine, outside the egress proxy, as you would by
   hand ([images](images.md#let-egzo-build-it)).
-- **Agents that share a git workspace trust each other.** Each has the base clone's `.git` mounted read-write, so one can damage the
-  others' history or plant a git setting that runs in the next spawn: see [below](#the-base-clone-of-a-git-workspace).
+- **Agents that share a git workspace in worktree mode trust each other.** Each has the base clone's `.git` mounted read-write, so one
+  can damage the others' history or plant a git setting that runs in the next spawn: see [below](#the-base-clone-of-a-git-workspace).
+  For agents that do not trust each other, give the workspace `layout: clone`.
 - **A kernel escape** from a normal container is possible in principle; gVisor reduces that risk, it does not remove it. Sysbox does not
   address it either: a sysbox container still uses the host's kernel, but an escape lands as an unprivileged user id rather than root
   ([sysbox](sysbox.md)).
@@ -122,11 +123,25 @@ that has been steered by a prompt injection and shares a workspace with agents h
 - The proxy decides what an identity can reach, so the worst case is bounded by the egress profiles of the agents
   that share the workspace, not by anything outside the project.
 
-Until it is mitigated, list a git workspace only for agents that you trust with each other's work and access, and
-give agents that need more access (a deployment token) a workspace of their own.
+List a git workspace in worktree mode only for agents that you trust with each other's work and access. For agents that do
+not, or that hold more access than the others (a deployment token), give the workspace `layout: clone`
+([#155](https://github.com/egzo-ai/egzo/issues/155), [#166](https://github.com/egzo-ai/egzo/issues/166)).
 
-The risk was accepted for 1.0 in [#155](https://github.com/egzo-ai/egzo/issues/155); a clone per agent, which shares nothing, is
-[#166](https://github.com/egzo-ai/egzo/issues/166), after 1.0.
+### Clone mode
+
+With `git: {url: ..., layout: clone}` each agent has a full clone of its own, in a volume nothing else mounts, and no agent
+mounts the base: the control sidecar does, and serves it over git's HTTP protocol (`http://control:7777/git/<name>`), to the
+agents whose template lists the workspace, with each agent's own token. What one agent can do to another through it:
+
+- **Read every branch of the base**, as in worktree mode: the agents of a workspace share what they push.
+- **Push only its own branch**, `refs/heads/egzo/<agent>`, and never delete it. Control refuses any other ref (another agent's
+  branch, the configured branch, a tag) before git sees the push. A push cannot carry a hook or a setting: it writes objects and one
+  ref, never configuration.
+- **Nothing in another agent's clone.** A commit, a branch, a hook or a git setting one agent makes in its clone stays there.
+
+egzo's own git on the base (the prep containers of `up` and `spawn`, and control's `upload-pack` and `receive-pack`) runs with
+`core.hooksPath=/dev/null` and `core.fsmonitor=false`, as the base belongs to egzo alone. The objects an agent pushes are stored
+in the base and served to the others, which read them as they would read anything an agent of the workspace committed.
 
 ## How secret injection works
 

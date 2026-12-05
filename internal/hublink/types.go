@@ -85,7 +85,7 @@ type Agent struct {
 	Template string
 	State    string // running, exited, created...
 	Health   string
-	// Activity is what the agent reports: starting, idle, working, blocked; stopped when its container is not running. It
+	// Activity is what the agent reports: preparing, starting, idle, working, blocked; stopped when its container is not running. It
 	// is empty in what an Engine returns for a running agent (the hub fills it from the status feed).
 	Activity string
 	Status   string
@@ -142,7 +142,7 @@ type StatusLine struct {
 type AgentStatus struct {
 	Agent    string
 	Status   string
-	Activity string // starting, idle, working or blocked
+	Activity string // preparing, starting, idle, working or blocked
 	Open     int
 	Waiting  bool
 	Updated  time.Time

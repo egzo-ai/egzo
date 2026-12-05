@@ -11,17 +11,18 @@ import (
 )
 
 // Agent activity, derived from the states the harness reports (`egzo state`) and from the session
-// holder: starting, idle, working, or blocked (stuck on the harness's own UI, which only a person at the
-// terminal can answer). Every change is an `activity` event, so clients follow it on the same stream as
+// holder: preparing (`egzo agent run` makes the agent's clones before the harness starts), starting, idle,
+// working, or blocked (stuck on the harness's own UI, which only a person at the terminal can answer). Every change is an `activity` event, so clients follow it on the same stream as
 // everything else. stopped is not recorded: it is the engine's word, shown by `egzo ps`.
 const (
-	activityStarting = "starting"
-	activityIdle     = "idle"
-	activityWorking  = "working"
-	activityBlocked  = "blocked"
+	activityPreparing = "preparing"
+	activityStarting  = "starting"
+	activityIdle      = "idle"
+	activityWorking   = "working"
+	activityBlocked   = "blocked"
 )
 
-var activities = map[string]bool{activityStarting: true, activityIdle: true, activityWorking: true, activityBlocked: true}
+var activities = map[string]bool{activityPreparing: true, activityStarting: true, activityIdle: true, activityWorking: true, activityBlocked: true}
 
 // setActivity records a change of activity; an unchanged activity is not an event.
 func (s *server) setActivity(agent, state string) error {
@@ -199,7 +200,7 @@ func (a *agentAPI) activity(w http.ResponseWriter, r *http.Request, agent string
 		IfUnset bool `json:"if_unset"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !activities[body.State] || (body.If != "" && !activities[body.If]) {
-		http.Error(w, "expected {\"state\": starting|idle|working|blocked}", http.StatusBadRequest)
+		http.Error(w, "expected {\"state\": preparing|starting|idle|working|blocked}", http.StatusBadRequest)
 		return
 	}
 	a.server.deliveryMu.Lock()

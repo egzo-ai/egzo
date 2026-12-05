@@ -20,6 +20,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/agentclient"
 	"github.com/egzo-ai/egzo/internal/ahp"
 	"github.com/egzo-ai/egzo/internal/browser"
+	"github.com/egzo-ai/egzo/internal/gitprep"
 	"github.com/egzo-ai/egzo/internal/harness"
 	"github.com/egzo-ai/egzo/internal/portforward"
 	"github.com/egzo-ai/egzo/internal/proxy"
@@ -241,6 +242,9 @@ func runAgent(args []string) error {
 		return err
 	}
 	options.WorkspaceInfo = workspaces
+	if err := cloneWorkspaces(workspaces, os.Getenv("EGZO_AGENT")); err != nil {
+		return err
+	}
 	if !hasIntegration {
 		// custom has no integration to hand the instructions to: they are written to a file, named by EGZO_INSTRUCTIONS, for the
 		// image's program to give its model. Best effort, like ssh: a program that has no instructions still runs.
@@ -337,6 +341,54 @@ const bootLimit = 10 * time.Second
 
 // reportBoot tells the control sidecar that this sandbox is new, which ends what an earlier boot exposed. It comes before the harness starts:
 // the first thing a harness does may be to expose a port, and that must not be undone.
+// cloneWorkspaces makes the agent's own clone of each of its git workspaces in clone mode whose volume is empty, from the control
+// sidecar, before the harness starts; the agent shows as preparing meanwhile. A clone that is there (a restart, a reuse) is left as it
+// is. An agent that cannot have its clone does not start: it would work in an empty directory.
+func cloneWorkspaces(workspaces []harness.Workspace, agent string) error {
+	api, apiErr := agentclient.FromEnv()
+	activity := func(body map[string]string) {
+		if apiErr != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = api.Do(ctx, "POST", "/v1/activity", body) // best effort: what people see, not what the agent needs
+	}
+	preparing := false
+	for _, ws := range workspaces {
+		if ws.Layout != harness.LayoutClone {
+			continue
+		}
+		if entries, err := os.ReadDir(ws.Path); err == nil && len(entries) > 0 {
+			continue
+		}
+		if !preparing {
+			activity(map[string]string{"state": "preparing"})
+			preparing = true
+		}
+		fmt.Fprintf(os.Stderr, "egzo: cloning the workspace %s into %s\n", ws.Name, ws.Path)
+		var err error
+		for attempt := 0; attempt < cloneAttempts; attempt++ {
+			if attempt > 0 {
+				time.Sleep(2 * time.Second)
+			}
+			if _, err = gitprep.Checkout(ws.Origin, agent, ws.Path); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("could not clone the workspace %s: %w", ws.Name, err)
+		}
+	}
+	if preparing {
+		activity(map[string]string{"state": "starting", "if": "preparing"})
+	}
+	return nil
+}
+
+// cloneAttempts is how many times an agent tries to clone a workspace: control may be busy, or restarting.
+const cloneAttempts = 5
+
 func reportBoot() {
 	api, err := agentclient.FromEnv()
 	if err != nil {

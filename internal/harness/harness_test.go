@@ -503,6 +503,26 @@ func TestAnAgentIsToldItsWorkspacesAndHowToHandCodeToAnother(t *testing.T) {
 	}
 }
 
+func TestAnAgentInCloneModeIsToldItsOwnCloneAndThePushHandoverAndNothingOfASharedBase(t *testing.T) {
+	workspaces, err := ParseWorkspaces(`[{"name":"repo","kind":"git","path":"/workspace/repo","mode":"rw","branch":"egzo/coder-1",` +
+		`"layout":"clone","origin":"http://control:7777/git/repo"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := string(Instructions("", nil, workspaces))
+	for _, needed := range []string{"/workspace/repo: your own full git clone", "egzo/coder-1", "git push origin egzo/coder-1",
+		"git fetch origin egzo/<its name>", "nothing you do in one reaches another agent"} {
+		if !strings.Contains(told, needed) {
+			t.Errorf("an agent in clone mode is not told %q:\n%s", needed, told)
+		}
+	}
+	for _, unwanted := range []string{"worktree", "prune", "share its base", "without pushing"} {
+		if strings.Contains(told, unwanted) {
+			t.Errorf("an agent in clone mode is told about %q:\n%s", unwanted, told)
+		}
+	}
+}
+
 func TestAnAgentIsToldItsNameTemplateAndHarness(t *testing.T) {
 	o := options(t)
 	o.Template, o.Harness = "dev", "codex"

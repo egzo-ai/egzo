@@ -165,6 +165,10 @@ instructions the other harnesses give their model, written to a file whose path 
 system prompt. They name egzo's tools, which reach the control sidecar's MCP endpoint at `$EGZO_CONTROL_URL/mcp`, with
 `$EGZO_AGENT:$EGZO_TOKEN` as Basic credentials: wiring them up is up to the image.
 
+A git workspace in [clone mode](workspaces.md#clone-mode) is cloned by `egzo agent run` when the container starts, so an image whose
+entrypoint is something else gets an empty `/workspace/<name>`: run `git clone --branch egzo/$EGZO_AGENT` from the `origin` in
+`EGZO_WORKSPACE_INFO`, with `$EGZO_AGENT:$EGZO_TOKEN` as credentials, yourself. Either way the image needs git.
+
 ## ssh in an image of your own
 
 The egzo harness images carry what `ssh` needs ([ssh to servers](sandboxing.md#ssh-to-servers)). In an image of your own: install `openssh-client`;

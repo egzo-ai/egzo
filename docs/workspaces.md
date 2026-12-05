@@ -33,6 +33,7 @@ and `docker volume`, `docker cp` and `docker run -v` (or Podman's same commands)
 | `<project>_ws.<name>` | a directory workspace | `ai.egzo.project=<project>`, `ai.egzo.kind=workspace`, `ai.egzo.workspace=<name>` |
 | `<project>_ws.<name>.base` | the base clone of a git workspace | the same |
 | `<project>_ws.<name>.wt.<instance>` | the worktree of an instance in a git workspace | the same, and `ai.egzo.instance=<instance>` |
+| `<project>_ws.<name>.clone.<instance>` | the clone of an instance in a git workspace in [clone mode](#clone-mode) | the same, and `ai.egzo.instance=<instance>` |
 
 ```console
 $ docker volume ls --filter label=ai.egzo.project=myproj --filter label=ai.egzo.kind=workspace
@@ -123,18 +124,60 @@ workspace) and the base at `/workspace/shop/.base`, never another agent's worktr
   (`coder-2`) skips the names that left a worktree volume or a branch behind.
 - A git workspace cannot be `:ro`; git needs to write. For read-only files, use a directory workspace.
 
+### Clone mode
+
+`layout` says how each instance gets the repository: `worktree`, the default and everything above, or `clone`:
+
+```yaml
+workspaces:
+  shop:
+    git: { url: https://github.com/acme/shop.git, branch: main, layout: clone }
+```
+
+In clone mode each instance has a full clone of its own, and nothing of one agent is mounted in another
+([security](security.md#clone-mode)). It costs a full checkout per instance, in disk and in time at its start, where a worktree
+shares one object store.
+
+```
+myproj_ws.shop.base             the base clone, made by `egzo project up`, mounted by the control sidecar alone
+myproj_ws.shop.clone.coder-1    the clone of coder-1, at /workspace/shop in its container
+myproj_ws.shop.clone.coder-2
+```
+
+- **`egzo project up`** clones the base as in worktree mode. The control sidecar mounts it and serves it over git's HTTP protocol at
+  `http://control:7777/git/shop`, to the agents whose template lists the workspace, each with its own token. No agent mounts it.
+- **`egzo agent spawn`** fetches into the base through the proxy, as the new instance (`--no-fetch` skips it), makes the branch
+  `egzo/<instance>` there at what was fetched, and an empty clone volume. The agent clones that branch from control when it starts
+  (`egzo agent run`, the entrypoint of every harness image), before its harness: it shows as `preparing` until then. A clone that
+  is already there (a restart, `--reuse`) is left as it is. An image of your own needs git for it.
+- **Handing work over.** The clone's `origin` is control, which takes a push of `egzo/<instance>` and nothing else: no other
+  branch, no tag, no delete. An agent hands code over with `git push origin egzo/<instance>`, and another reads it with
+  `git fetch origin egzo/<instance>`. Agents still push to the real remote through the proxy as in worktree mode
+  (`git push https://github.com/...`), when their egress allows it.
+- **Removing** an instance keeps its clone volume, with what the agent did not push; `--reuse` continues in it, and
+  `egzo agent rm --worktrees` deletes it. What it pushed stays on its branch `egzo/<instance>` in the base, and a `--reuse`
+  after the clone is gone clones that branch again. A name is taken while its clone volume or its branch is there, as in worktree
+  mode.
+- **Changing the layout** of a workspace takes `egzo project up`, and applies to the instances spawned after it. From worktree to
+  clone, the base is handed to the control sidecar's user. Going back, the base stays that user's, which agents cannot write: after
+  that `up`, delete the base (its worktree and clone volumes first, [below](#what-removes-what)) and run `egzo project up` again,
+  which clones it for the agents.
+
 ## What an agent is told
 
 Each agent is told its own workspaces when it starts, in its instructions: the path of each, whether it is a directory (the same
 files for every agent that lists it, read-only with `:ro`) or a git worktree (its own, on the branch `egzo/<instance>`, started from the
 configured branch), and how to hand code to another agent: commit it and send the branch and commit, which the other reads with
-`git show` from the shared base, without a push. It is never told which other templates list a workspace, or anything else about them:
+`git show` from the shared base, without a push. In clone mode it is told that the workspace is a full clone of its own, that
+nothing it does there reaches another agent, and that it hands code over by pushing its branch to `origin` (egzo) and reads
+another's by fetching that agent's branch, with nothing about a shared base. It is never told which other templates list a workspace, or anything else about them:
 what agents need to know to work together (who can reach what, whom to ask) belongs in their [prompts](project-file.md). A `custom`
-image gets the same description as JSON in `EGZO_WORKSPACE_INFO`.
+image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`, `path`, `mode`, for a git workspace `branch` and
+`from`, and in clone mode `layout: "clone"` and `origin`, the URL it clones from and pushes to.
 
 ## What removes what
 
-| | directory volume | base clone | worktree volume |
+| | directory volume | base clone | worktree or clone volume |
 |---|---|---|---|
 | `egzo agent rm` | kept | kept | kept |
 | `egzo agent rm --worktrees` | kept | kept | removed |

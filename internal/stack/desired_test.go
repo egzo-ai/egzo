@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/harness"
 )
 
 func desireProject() *config.Resolved {
@@ -480,6 +482,51 @@ func TestAGitWorkspaceIsMountedAsTwoSiblingVolumes(t *testing.T) {
 	}
 	if spec.WorkingDir != "/workspace/repo/coder" {
 		t.Errorf("working dir = %q", spec.WorkingDir)
+	}
+}
+
+func TestAWorkspaceInCloneModeMountsTheInstancesCloneAloneAndItsBaseOnlyInControl(t *testing.T) {
+	project := desireProject()
+	project.Workspaces["repo"] = config.ResolvedWorkspace{Git: &config.Git{URL: "https://github.com/acme/shop.git", Layout: config.LayoutClone}}
+	coder := project.Agents["coder"]
+	coder.Workspaces = []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}}
+	coder.Workdir = "/workspace/repo"
+	project.Agents["coder"] = coder
+	desired := desire(t, project)
+	spec := findContainer(t, desired, "proj-coder")
+	want := MountSpec{Source: "proj_ws.repo.clone.coder", Target: "/workspace/repo"}
+	if !slices.Contains(spec.Mounts, want) || !slices.Contains(spec.OwnedVolumes, want.Source) {
+		t.Errorf("mounts = %+v, want %+v", spec.Mounts, want)
+	}
+	for _, m := range spec.Mounts {
+		if m.Source == "proj_ws.repo.base" {
+			t.Errorf("the agent mounts the base: %+v", m)
+		}
+	}
+	if spec.WorkingDir != "/workspace/repo" {
+		t.Errorf("working dir = %q", spec.WorkingDir)
+	}
+	var told []harness.Workspace
+	for _, e := range spec.Env {
+		if value, ok := strings.CutPrefix(e, harness.WorkspacesEnv+"="); ok {
+			_ = json.Unmarshal([]byte(value), &told)
+		}
+	}
+	if len(told) != 1 || told[0].Path != "/workspace/repo" || told[0].Layout != "clone" || told[0].Origin != "http://control:7777/git/repo" ||
+		told[0].Branch != "egzo/coder" {
+		t.Errorf("the agent is told %+v", told)
+	}
+	control := findContainer(t, desired, "proj-control-1")
+	if !slices.Contains(control.Mounts, MountSpec{Source: "proj_ws.repo.base", Target: "/git/repo"}) || !slices.Contains(control.OwnedVolumes, "proj_ws.repo.base") {
+		t.Errorf("control does not own the base: %+v", control.Mounts)
+	}
+	if !slices.ContainsFunc(desired.Volumes, func(v VolumeSpec) bool { return v.Name == "proj_ws.repo.base" && v.Identity.Workspace == "repo" }) {
+		t.Error("the base volume is not made, with its labels, before control mounts it")
+	}
+
+	project.Workspaces["repo"] = config.ResolvedWorkspace{Git: &config.Git{URL: "https://github.com/acme/shop.git", Layout: config.LayoutWorktree}}
+	if control := findContainer(t, desire(t, project), "proj-control-1"); len(control.Mounts) != 1 {
+		t.Errorf("control mounts a base in worktree mode: %+v", control.Mounts)
 	}
 }
 

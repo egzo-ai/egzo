@@ -42,7 +42,7 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	agents := agentServer((&agentAPI{server: srv}).handler())
+	agents := agentServer((&agentAPI{server: srv, gitRoot: GitRoot}).handler())
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	go newStatusLog(srv, os.Stdout, os.Getenv("EGZO_PROJECT"), statusInterval()).run(ctx)

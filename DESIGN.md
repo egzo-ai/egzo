@@ -268,6 +268,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   - **Git** (`git: {url, branch}`): the base clone in `<project>_ws.<name>.base` (`up` makes it, last, with no files
     checked out) and one worktree per instance in `<project>_ws.<name>.wt.<instance>` (made by `spawn` on the branch
     `egzo/<instance>`, labelled with the instance so removing the instance removes it).
+    In clone mode, a clone per instance instead of a worktree (below).
 - The dot in a volume name cannot appear in a project, workspace or instance name, so a workspace volume never has
   the name of another egzo volume (`control`, `ca`, `ca-private`, `egress`, `<agent>-home`).
 - Mount point: `/workspace/<name>` for a directory. For a git workspace the container sees
@@ -309,6 +310,18 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   whose base was deleted and cloned again points at a git directory that is gone, and `spawn --reuse` refuses it
   (`gitprep.Orphaned`) with the volume to delete, rather than hand the agent a broken worktree. `up` after `down`
   finds them again.
+- **Clone mode** (`git: {url, branch, layout: clone}`; `layout: worktree` is the default and everything above). The same base,
+  which no agent mounts: `Desire` makes its volume and the control sidecar mounts it at `/git/<name>` and owns it (its user
+  writes what agents push; egzo's prep jobs on that base run as that user too). Each instance has one volume,
+  `<project>_ws.<name>.clone.<instance>`, at `/workspace/<name>`, and nothing else of the workspace. `spawn` fetches into the
+  base as the instance and makes the branch `egzo/<name>` there (`egzo prep git branch`), with the same refusals and `--reuse`
+  as a worktree; the agent clones that branch itself when it starts (`egzo agent run`, `gitprep.Checkout`, activity `preparing`),
+  when its volume is empty, from `http://control:7777/git/<name>`, so under every runtime the clone is made inside the agent and
+  travels as packs over the network. Control serves git's smart HTTP protocol (v0) by running `git upload-pack` and
+  `git receive-pack --stateless-rpc` (`internal/control/git.go`), to the agents whose published template lists the workspace in
+  clone mode, authenticated by the agent's token as the rest of the agent API; it reads the commands of a push before git does and
+  refuses the whole push unless every ref is `refs/heads/egzo/<agent>` and none is deleted. Names, removal and the hub's Files
+  view work as for worktrees, with the clone volume in place of the worktree volume.
 - **The project lock** is an engine-side lease, not a file: a container `<project>.lock` created and never started
   (creating a container under a name is atomic), labelled with its holder and its expiry (30 minutes). The command
   that took it removes it when it ends; `egzo project unlock` removes one left by a killed command. It is not

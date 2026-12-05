@@ -47,6 +47,8 @@ export function activityKind(activity: string, waiting: boolean): string {
   switch (activity) {
     case "working": case "idle": case "starting": case "stopped": case "error": case "done": case "running":
       return activity;
+    case "preparing":
+      return "starting"; // making its workspaces, before its harness starts
     case "unknown":
       return "running"; // its container runs; what it is doing is not known
   }

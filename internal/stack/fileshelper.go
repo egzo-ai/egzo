@@ -31,7 +31,7 @@ const (
 	filesIdle   = 5 * time.Minute
 )
 
-// FilesTarget is the volume a file helper shows: a directory workspace's, or the worktree of an instance of a git workspace.
+// FilesTarget is the volume a file helper shows: a directory workspace's, or the worktree or clone of an instance of a git workspace.
 type FilesTarget struct {
 	Workspace string
 	Instance  string // "" for a directory workspace
@@ -61,6 +61,11 @@ var FilesConnectCommand = []string{"/egzo", "files", "connect", "--announce"}
 func FileHelper(ctx context.Context, c *engine.Client, env func(context.Context) (PrepEnv, error), project string, target FilesTarget) (string, error) {
 	volume := target.Volume(project)
 	inspected, err := c.API.VolumeInspect(ctx, volume)
+	if cerrdefs.IsNotFound(err) && target.Instance != "" {
+		// a workspace in clone mode: the instance has a clone where it would have a worktree
+		volume = CloneVolume(project, target.Workspace, target.Instance)
+		inspected, err = c.API.VolumeInspect(ctx, volume)
+	}
 	switch {
 	case cerrdefs.IsNotFound(err):
 		return "", fmt.Errorf("there is no volume %s", volume)

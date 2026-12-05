@@ -30,6 +30,8 @@ const (
 // offered as plain HTTP and as MCP tools.
 type agentAPI struct {
 	server *server
+	// gitRoot is where the base clones it serves are (GitRoot; git.go).
+	gitRoot string
 }
 
 func (a *agentAPI) handler() http.Handler {
@@ -53,6 +55,9 @@ func (a *agentAPI) handler() http.Handler {
 	mux.HandleFunc("GET /v1/expose", a.authenticated(a.exposed))
 	mux.HandleFunc("DELETE /v1/expose/{name}", a.authenticated(a.unexpose))
 	mux.Handle("/mcp", a.authenticatedHandler(a.mcpHandler()))
+	mux.HandleFunc("GET /git/{workspace}/info/refs", a.authenticated(a.gitRefs))
+	mux.HandleFunc("POST /git/{workspace}/git-upload-pack", a.authenticatedLimit(maxPush, a.gitUploadPack))
+	mux.HandleFunc("POST /git/{workspace}/git-receive-pack", a.authenticatedLimit(maxPush, a.gitReceivePack))
 	return mux
 }
 

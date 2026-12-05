@@ -239,10 +239,11 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 		Short: "Remove instances",
 		Long: "Remove instances: the container, the network, the home volume, and the agent's registration in the\n" +
 			"control sidecar and the proxy. What was asked of the agent and is still open is closed as failed. A\n" +
-			"running instance needs --force. The worktrees of its git workspaces stay, with what the agent left\n" +
-			"uncommitted in them: --worktrees deletes them too, with no check first (what the agent committed stays\n" +
-			"on its branch egzo/NAME in the base clone), and `docker volume rm PROJECT_ws.WORKSPACE.wt.NAME` deletes\n" +
-			"one later. Directory workspaces are never touched.\n" +
+			"running instance needs --force. The worktrees of its git workspaces (or in clone mode its clones) stay,\n" +
+			"with what the agent left uncommitted in them: --worktrees deletes them too, with no check first (what the\n" +
+			"agent committed, or in clone mode pushed, stays on its branch egzo/NAME in the base clone), and\n" +
+			"`docker volume rm PROJECT_ws.WORKSPACE.wt.NAME` (.clone.NAME) deletes one later. Directory workspaces are\n" +
+			"never touched.\n" +
 			"\n" +
 			"Instead of names, a filter removes every instance that matches any of them: --stopped (not running),\n" +
 			"--stale (their template changed or is gone) and --older-than DURATION (created longer ago). It lists what\n" +

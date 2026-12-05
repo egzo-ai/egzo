@@ -87,20 +87,9 @@ func Branch(agent string) string { return "egzo/" + agent }
 // to; a fetch that fails is a warning, and the worktree starts from the base as it is. The links between the
 // worktree and the base are relative, so they resolve wherever the two sit side by side.
 func Worktree(o WorktreeOptions) (warnings []string, err error) {
-	if _, statErr := os.Stat(filepath.Join(o.Base, ".git")); errors.Is(statErr, os.ErrNotExist) {
-		if err := Clone(o.URL, o.Branch, o.Base); err != nil {
-			return nil, err
-		}
-	} else if !o.NoFetch {
-		refspec := "+HEAD:" + fetched
-		if o.Branch != "" {
-			refspec = "+refs/heads/" + o.Branch + ":" + fetched
-		}
-		// The URL of the file, not the remote of the base: the base may be someone's own clone, whose
-		// remote may be one the proxy cannot serve.
-		if _, fetchErr := Git(o.Base, "fetch", "--quiet", "--no-tags", "--", o.URL, refspec); fetchErr != nil {
-			warnings = append(warnings, fmt.Sprintf("could not fetch %s: %s; the worktree starts from the base as it is", o.URL, firstLine(fetchErr.Error())))
-		}
+	warnings, err = o.readyBase("worktree")
+	if err != nil {
+		return warnings, err
 	}
 
 	branch := Branch(o.Agent)
@@ -127,6 +116,71 @@ func Worktree(o WorktreeOptions) (warnings []string, err error) {
 		_, err = Git(o.Base, "worktree", "add", "--relative-paths", "--quiet", "-b", branch, o.Dir, o.startPoint())
 	}
 	return warnings, err
+}
+
+// readyBase clones the base when it is not there, and fetches into it unless told not to; a fetch that fails is a warning, and what
+// is made (the worktree, or the branch of a clone) starts from the base as it is.
+func (o WorktreeOptions) readyBase(made string) (warnings []string, err error) {
+	if _, statErr := os.Stat(filepath.Join(o.Base, ".git")); errors.Is(statErr, os.ErrNotExist) {
+		return nil, Clone(o.URL, o.Branch, o.Base)
+	}
+	if o.NoFetch {
+		return nil, nil
+	}
+	refspec := "+HEAD:" + fetched
+	if o.Branch != "" {
+		refspec = "+refs/heads/" + o.Branch + ":" + fetched
+	}
+	// The URL of the file, not the remote of the base: the base may be someone's own clone, whose
+	// remote may be one the proxy cannot serve.
+	if _, fetchErr := Git(o.Base, "fetch", "--quiet", "--no-tags", "--", o.URL, refspec); fetchErr != nil {
+		warnings = append(warnings, fmt.Sprintf("could not fetch %s: %s; the %s starts from the base as it is", o.URL, firstLine(fetchErr.Error()), made))
+	}
+	return warnings, nil
+}
+
+// CloneBranch readies the base for an instance of a workspace in clone mode: it clones the base when it is not there, fetches
+// unless told not to, and makes the instance's branch in it, at the head of the configured branch. The instance clones that
+// branch itself, from the control sidecar (Checkout), and hands its work back by pushing it there: the branch in the base is
+// where its commits outlive it. An existing branch is continued only when reusing.
+func CloneBranch(o WorktreeOptions) (warnings []string, err error) {
+	warnings, err = o.readyBase("branch")
+	if err != nil {
+		return warnings, err
+	}
+	branch := Branch(o.Agent)
+	if _, existsErr := Git(o.Base, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); existsErr == nil {
+		if !o.Reuse {
+			return warnings, fmt.Errorf("the branch %s already exists in the base clone: use --reuse to continue it", branch)
+		}
+		return warnings, nil
+	}
+	_, err = Git(o.Base, "branch", "--no-track", branch, o.startPoint())
+	return warnings, err
+}
+
+// CredentialHelper answers git's request for the control sidecar's credentials with the agent's name and token, read from the
+// environment when git asks, so no token is written in the clone's configuration.
+const CredentialHelper = `!f() { test "$1" = get && printf 'username=%s\npassword=%s\n' "$EGZO_AGENT" "$EGZO_TOKEN"; }; f`
+
+// Checkout is what an agent in clone mode runs when it starts: it clones its branch from url (the control sidecar, which serves
+// the base) into dir, when dir is empty. A dir that holds anything is the agent's clone already (a restart, a reuse) and is left
+// as it is; it says whether it cloned. The clone's origin stays the control sidecar, and git asks the agent's own credentials
+// for it (CredentialHelper).
+func Checkout(url, agent, dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if len(entries) > 0 {
+		return false, nil
+	}
+	helper := "credential." + url + ".helper"
+	if _, err := Git("", "-c", helper+"="+CredentialHelper, "clone", "--quiet", "--branch", Branch(agent), "--", url, dir); err != nil {
+		return false, err
+	}
+	_, err = Git(dir, "config", helper, CredentialHelper)
+	return true, err
 }
 
 // Orphaned is what Worktree says of a worktree whose base clone is gone: the base was deleted while the worktree
