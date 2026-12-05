@@ -58,7 +58,11 @@ func RunPrep(ctx context.Context, c *engine.Client, spec PrepSpec) (string, erro
 		if m.Bind {
 			kind = mount.TypeBind
 		}
-		host.Mounts = append(host.Mounts, mount.Mount{Type: kind, Source: m.Source, Target: m.Target, ReadOnly: m.ReadOnly})
+		mounted := mount.Mount{Type: kind, Source: m.Source, Target: m.Target, ReadOnly: m.ReadOnly}
+		if m.Bind && m.Create {
+			mounted.BindOptions = &mount.BindOptions{CreateMountpoint: true}
+		}
+		host.Mounts = append(host.Mounts, mounted)
 	}
 	var networking *network.NetworkingConfig
 	if spec.Network != "" {

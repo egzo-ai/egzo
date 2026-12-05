@@ -66,6 +66,8 @@ type MountSpec struct {
 	Source   string
 	Target   string
 	ReadOnly bool
+	// Create makes a host directory that is not there (a bind mount of a prep container).
+	Create bool `json:",omitempty"`
 }
 
 type ContainerSpec struct {

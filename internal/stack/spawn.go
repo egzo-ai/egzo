@@ -185,12 +185,21 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		return Spawned{}, err
 	}
 	homeExisted := observed.find("volume", homeVolume(project, name)) != nil
+	var own []diskVolume // the volumes that can be disks, and whether this spawn makes them
+	for _, volume := range desired.Volumes {
+		own = append(own, diskVolume{name: volume.Name, target: homeDir, made: !homeExisted})
+	}
+	for _, worktree := range worktrees {
+		if worktree.Clone {
+			own = append(own, diskVolume{name: worktree.Volume, target: workspaceRoot + "/" + worktree.Workspace, made: observed.find("volume", worktree.Volume) == nil})
+		}
+	}
 
 	var undo undoStack
 	spawned := Spawned{Name: name, ID: identity.ID, Template: req.Template, Container: InstanceContainer(project, name), Actor: actor, TemplateHash: template.Hash}
 	plan := spawnPlan{
 		project: project, dir: dir, name: name, published: published, view: view, template: template, templateName: req.Template, resources: desired,
-		env: env, identity: identity, worktrees: worktrees, homeExisted: homeExisted, options: WorktreeOptions{NoFetch: req.NoFetch, Reuse: req.Reuse},
+		env: env, identity: identity, worktrees: worktrees, homeExisted: homeExisted, own: own, options: WorktreeOptions{NoFetch: req.NoFetch, Reuse: req.Reuse},
 		task: req.Task, subject: req.Subject,
 		container: func(tokens map[string]string) (ContainerSpec, error) {
 			inputs := published.inputs(instances, tokens, nil)
@@ -240,6 +249,7 @@ type spawnPlan struct {
 	worktrees          []Worktree
 	options            WorktreeOptions
 	homeExisted        bool
+	own                []diskVolume // the instance's home and clones
 	// localAddresses maps a port name to the address people use on the local machine, for an instance that has a relay.
 	localAddresses map[string]string
 	// relay builds the instance's relay, for the host ports chosen; it is only called for an instance that has one.
@@ -345,6 +355,20 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	if err := EnsureDirectoryVolumes(ctx, c, p.env, p.view, p.dir, DirectoryWorkspacesOf(p.view, p.view.Agents[p.name])...); err != nil {
 		return err
 	}
+	disks, err := prepareDisks(ctx, c, p, p.own, out)
+	if err != nil {
+		return err
+	}
+	for _, d := range disks {
+		if d.made && d.target == homeDir { // the home goes with a spawn that fails, and its image with it
+			undo.add(func(ctx context.Context) {
+				_, _ = runDisks(ctx, c, p.env, p.project, p.dir, DiskJob{Disks: []DiskEntry{{Name: d.name, Do: "forget"}}}) // best effort cleanup
+			})
+		}
+	}
+	if err := checkDiskUsers(ctx, c, disks); err != nil {
+		return err
+	}
 	spec, err := p.container(tokens)
 	if err != nil {
 		return err
@@ -364,7 +388,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	if err != nil {
 		return fmt.Errorf("create container %s: %w", spec.Name, err)
 	}
-	return nil
+	return checkDisks(ctx, c, p, id, disks, out)
 }
 
 // freeName is `<template>-<n>` for the first n that no instance has and that no worktree volume or branch of an
@@ -472,6 +496,13 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 			}
 		}
 		if err := RemoveFileHelpers(ctx, c, project, deleted); err != nil {
+			return removed, err
+		}
+		var gone []string
+		for _, volume := range volumes {
+			gone = append(gone, volume.Name)
+		}
+		if err := forgetDisks(ctx, c, env, observed, project, dir, gone, false, out); err != nil {
 			return removed, err
 		}
 		for _, volume := range volumes {

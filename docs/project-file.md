@@ -269,15 +269,36 @@ agents:
   builder:
     runtime:                      # long form: the name, and settings for the runtime
       name: kata
-      disk: 8GB                   # Kata only; checked as a size, not used yet
+      disk: 8GB                   # Kata only: the instance's own volumes are disks of this size
 ```
 
 It sets the runtime of the agent's container and nothing else. A change makes the template's agents
 [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
-fails the spawn (`egzo project check` warns about it). `disk:` is for Kata and has no effect under another runtime; it is checked as
-a size and not used yet ([#318](https://github.com/egzo-ai/egzo/issues/318) uses it, and warns after the start when it had no
-effect). A gVisor or
+fails the spawn (`egzo project check` warns about it). A gVisor or
 sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
+
+`disk: SIZE` (`8GB`, `20GiB`) is for Kata. Under Kata every volume reaches the guest over virtio-fs, which is slow on small files (a
+`git status` or an `npm install` takes several times as long). With `disk:`, the instance's own volumes, its home and its
+[clones](workspaces.md#clone-mode), are each an ext4 disk image of that size, which Kata attaches to the VM as a disk: they run at the
+guest's own speed. Shared volumes (directory workspaces, worktrees and their base, the CA) stay as they are. The images are sparse, so a
+generous size costs only what is used; a disk does not grow (make the size large enough).
+
+- The images live in the project volume `<project>_disks`, one `<volume>.img` per disk volume, and Kata finds each through its
+  registration, `/run/kata-containers/shared/direct-volumes/<key>/mountInfo.json` on the host (the key is the volume's mountpoint in
+  URL-safe base64). `agent spawn` makes both, with a short-lived helper that has no access but the Docker socket, the disks volume and
+  that folder. On a rootless Kata the folder is elsewhere, and egzo does not write it: `disk:` has no effect there.
+- egzo cannot tell Kata from the engine before an agent starts, so it always makes the disk, which another runtime ignores. Once the
+  agent runs, egzo reads the agent's own mounts: under a runtime that is not Kata it says `disk: had no effect` and deletes the images,
+  and the volumes are ordinary folders. A volume that was already a disk (a clone kept for `agent spawn --reuse`) keeps its image: only
+  Kata sees its files.
+- `/run` is emptied when the host restarts. `egzo project up`, `egzo start` and `egzo restart`, and a start from the hub, write the
+  missing registrations again before an agent starts; an agent started any other way after a restart sees empty folders.
+- A disk is mounted by one container at a time (two VMs writing one ext4 image would corrupt it): `agent spawn --reuse` refuses a disk
+  volume another container mounts, and names it. From outside the VM a disk volume is an empty folder: `docker cp` and a container
+  that mounts the volume do not see its files. egzo never reads a clone, and the hub does not show homes.
+- `agent rm` deletes a disk's image with its volume, and keeps it with a kept clone; `project down` removes `<project>_disks` once it
+  holds no image of a kept clone. Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next
+  spawn that makes a volume of that name replaces them.
 
 ### Ports
 

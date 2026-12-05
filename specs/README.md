@@ -20,6 +20,7 @@ the host is like; it does not ask egzo for anything:
 | `docker` | a rootful Docker host | `/var/run/docker.sock` |
 | `docker-gvisor` | the same, with `runsc` (gVisor) as the engine's default runtime | `/var/run/docker.sock` |
 | `docker-sysbox` | the same, with `sysbox-runc` (sysbox) as the engine's default runtime | `/var/run/docker.sock` |
+| `docker-kata` | the same, with Kata registered as a runtime named `kata`, besides the default | `/var/run/docker.sock` |
 | `podman` | a rootful Podman host | `/run/podman/podman.sock` (this user needs access to it) |
 | `podman-rootless` | a rootless Podman host | `$XDG_RUNTIME_DIR/podman/podman.sock` |
 
@@ -28,8 +29,14 @@ properties of the host, which `docker-gvisor` and `docker-sysbox` make true. The
 every engine of its kind has (`io.containerd.runc.v2` on Docker), so they need no other. A `podman-gvisor` or `podman-sysbox` platform would be Podman with that
 runtime as its default in `containers.conf`; there is none yet (sysbox needs rootful Docker and systemd on the host).
 
+A platform describes the host and tells the specs nothing, with one exception: `docker-kata` gives the Kata specs
+(`agent/test_agent_disk.py`) the name of its Kata runtime, as egzo cannot tell a runtime's kind from the engine. On every other platform
+they are strict xfails ("this platform has no Kata runtime"). A machine with a runtime named `kata` is `docker-kata` when chosen
+automatically; run it as `docker` and those specs pass where they are said to fail, which is reported. The CI cell is
+[#319](https://github.com/egzo-ai/egzo/issues/319).
+
 Name the platform with `--engine NAME` (or `EGZO_ENGINE`), as CI does, one machine per platform. With none
-named, `select_platform.py` picks the first one this machine can be, in the order `docker-gvisor`, `docker-sysbox`,
+named, `select_platform.py` picks the first one this machine can be, in the order `docker-gvisor`, `docker-sysbox`, `docker-kata`,
 `podman-rootless`, `docker`, `podman`, and the run prints what it found, what it chose and how to override
 (`python specs/select_platform.py` prints just that). A platform that is named but missing fails the engine
 specs with what to set up.

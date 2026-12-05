@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) Neopeak Internet Solutions inc.
+
+package stack
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/go-units"
+
+	"github.com/egzo-ai/egzo/internal/engine"
+)
+
+// Disks (runtime: {disk: SIZE}, #318). Under Kata every volume reaches the guest over virtio-fs, which is slow on small files. An
+// instance's own volumes, its home and its clones, can instead be ext4 disk images that Kata attaches to the VM as disks:
+//
+//	<project>_disks                    the project volume that holds the images, <volume>.img each
+//	/run/kata-containers/shared/direct-volumes/<base64url(mountpoint)>/mountInfo.json
+//	                                   Kata's registration of a volume: the engine hands a named volume to the runtime as a bind mount of
+//	                                   its mountpoint, and Kata's runtime attaches the device the registration names in place of sharing
+//	                                   the folder. Any other runtime ignores it and mounts the folder.
+//
+// A volume is a disk exactly when its image is there. egzo cannot tell Kata from the engine before a start, so it always makes the image
+// and the registration; once the agent runs it reads the agent's own mounts, and an image made for nothing is deleted again.
+
+// KataDirectVolumes is where Kata's runtime looks for the registrations of disk volumes, on a rootful host.
+const KataDirectVolumes = "/run/kata-containers/shared/direct-volumes"
+
+const kindDisks = "disks"
+
+// DisksVolume is the project volume that holds the disk images of its instances' own volumes.
+func DisksVolume(project string) string { return project + "_disks" }
+
+// DiskKey is the name of a volume's registration folder: its mountpoint in base64, URL-safe and padded, as Kata's runtime reads it.
+func DiskKey(mountpoint string) string { return base64.URLEncoding.EncodeToString([]byte(mountpoint)) }
+
+// DiskJob is what the disk helper (`egzo prep disk`) does, in one container: it mounts the disks volume at DiskImages and the
+// registrations folder at DiskRegistry.
+type DiskJob struct {
+	Size  int64       `json:"size,omitempty"`  // of the images to make, in bytes
+	Owner string      `json:"owner,omitempty"` // "uid:gid" of the root of the images to make
+	Disks []DiskEntry `json:"disks"`
+}
+
+// DiskEntry is one volume of a DiskJob.
+type DiskEntry struct {
+	Name   string `json:"name"`   // the volume: its image is <name>.img in the disks volume
+	Key    string `json:"key"`    // its registration folder (DiskKey), empty when the volume is gone
+	Device string `json:"device"` // the image's path on the host, which the registration names
+	Do     string `json:"do"`     // make, register (when the image is there) or forget
+}
+
+// The disk helper's mount points.
+const (
+	DiskImages   = "/disks"
+	DiskRegistry = "/registry"
+)
+
+// DiskRegistration is Kata's mountInfo.json for a disk image.
+func DiskRegistration(device string) []byte {
+	data, _ := json.Marshal(map[string]string{"volume-type": "directvol", "device": device, "fstype": "ext4"})
+	return data
+}
+
+// diskSize is the size disk: says, or 0 when the template has none.
+func diskSize(t Template) int64 {
+	if t.Agent.Runtime == nil || t.Agent.Runtime.Disk == "" {
+		return 0
+	}
+	size, err := units.RAMInBytes(t.Agent.Runtime.Disk)
+	if err != nil || size <= 0 {
+		return 0 // `up` refused it
+	}
+	return size
+}
+
+// diskResult is what the helper did with each volume ("made"; "registered", or "present" when the registration was already there;
+// "forgot"; or "failed: why"), and how many images are left in the disks volume.
+type diskResult struct {
+	done map[string]string
+	left int
+}
+
+// runDisks runs a disk job. Without a disks volume there is nothing to register or forget, and none is made unless the job makes a disk.
+// A job with no volume only counts the images.
+func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir string, job DiskJob) (diskResult, error) {
+	result := diskResult{done: map[string]string{}}
+	disks := DisksVolume(project)
+	identity := engine.Identity{Project: project, Service: kindDisks, Kind: kindDisks, ProjectDir: dir}
+	making := false
+	for _, d := range job.Disks {
+		making = making || d.Do == "make"
+	}
+	madeDisks := false
+	if making {
+		var err error
+		if madeDisks, err = ensureVolume(ctx, c, disks, identity); err != nil {
+			return result, err
+		}
+	}
+	inspected, err := c.API.VolumeInspect(ctx, disks)
+	if err != nil {
+		if exists, _ := volumeExists(ctx, c, disks); !exists {
+			return result, nil
+		}
+		return result, fmt.Errorf("inspect volume %s: %w", disks, err)
+	}
+	for i, d := range job.Disks {
+		job.Disks[i].Device = inspected.Mountpoint + "/" + d.Name + ".img"
+		if volume, err := c.API.VolumeInspect(ctx, d.Name); err == nil {
+			job.Disks[i].Key = DiskKey(volume.Mountpoint)
+		} else if d.Do != "forget" {
+			return result, fmt.Errorf("inspect volume %s: %w", d.Name, err)
+		}
+	}
+	if err := ensureImage(ctx, c, env.Image); err != nil {
+		return result, err
+	}
+	encoded, err := json.Marshal(job)
+	if err != nil {
+		return result, err
+	}
+	stdout, err := RunPrep(ctx, c, PrepSpec{
+		Image: env.Image,
+		Cmd:   []string{"/egzo", "prep", "disk", string(encoded)},
+		Mounts: []MountSpec{
+			{Source: disks, Target: DiskImages},
+			{Source: KataDirectVolumes, Target: DiskRegistry, Bind: true, Create: true},
+		},
+		Identity: engine.Identity{Project: project, Service: "prep", Kind: "prep", ProjectDir: dir},
+		Timeout:  2 * time.Minute,
+	})
+	if err != nil {
+		if madeDisks { // a host where the helper cannot run has no disks volume, so nothing else tries
+			_ = c.API.VolumeRemove(context.WithoutCancel(ctx), disks, true) // best effort cleanup
+		}
+		return result, err
+	}
+	for _, line := range strings.Split(stdout, "\n") {
+		verb, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch verb {
+		case "left":
+			result.left, _ = strconv.Atoi(rest)
+		case "made", "registered", "present", "forgot":
+			result.done[rest] = verb
+		case "failed":
+			name, why, _ := strings.Cut(rest, " ")
+			result.done[name] = "failed: " + why
+		}
+	}
+	return result, nil
+}
+
+// ownVolumes lists the volumes of an instance that are its own and can be disks: its home and its clones.
+func ownVolumes(observed Observed, project, name string) []string {
+	var volumes []string
+	for _, r := range observed.Resources {
+		if r.Type == "volume" && r.Instance == name && (r.Name == homeVolume(project, name) || r.Name == CloneVolume(project, r.Workspace, name)) {
+			volumes = append(volumes, r.Name)
+		}
+	}
+	sort.Strings(volumes)
+	return volumes
+}
+
+// RegisterDisks writes again the registrations of the instances' disk volumes that are missing: /run is a tmpfs, and after the host
+// restarts an agent started without them would see the empty folder of its volume. `up` and `start` do it before an agent starts.
+func RegisterDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, instances []string, out io.Writer) error {
+	job := DiskJob{}
+	for _, name := range instances {
+		for _, volume := range ownVolumes(observed, project, name) {
+			job.Disks = append(job.Disks, DiskEntry{Name: volume, Do: "register"})
+		}
+	}
+	if observed.find("volume", DisksVolume(project)) == nil || len(job.Disks) == 0 {
+		return nil
+	}
+	result, err := runDisks(ctx, c, env, project, dir, job)
+	if err != nil {
+		return fmt.Errorf("register the disk volumes again: %w", err)
+	}
+	for _, d := range job.Disks {
+		if result.done[d.Name] == "registered" {
+			fmt.Fprintf(out, "register disk %s\n", d.Name)
+		}
+	}
+	return nil
+}
+
+// forgetDisks deletes the images of volumes and their registrations, before the volumes go. With all, it also removes the disks volume
+// when no image is left in it. A helper that fails is a warning.
+func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, volumes []string, all bool, out io.Writer) error {
+	disks := observed.find("volume", DisksVolume(project))
+	if disks == nil || (len(volumes) == 0 && !all) {
+		return nil
+	}
+	job := DiskJob{}
+	for _, volume := range volumes {
+		job.Disks = append(job.Disks, DiskEntry{Name: volume, Do: "forget"})
+	}
+	result, err := runDisks(ctx, c, env, project, dir, job)
+	if err != nil { // what is left is a few files: never a reason to keep what is being removed
+		fmt.Fprintf(out, "warning: the disk images in %s and their registrations were not deleted: %v\n", disks.Name, err)
+		return nil
+	}
+	for _, volume := range volumes {
+		if result.done[volume] == "forgot" {
+			fmt.Fprintf(out, "remove disk %s\n", volume)
+		}
+	}
+	if !all {
+		return nil
+	}
+	if result.left > 0 {
+		fmt.Fprintf(out, "keep volume %s (the disk images of %d kept volumes)\n", disks.Name, result.left)
+		return nil
+	}
+	fmt.Fprintf(out, "remove volume %s\n", disks.Name)
+	return c.API.VolumeRemove(ctx, disks.Name, true)
+}
+
+// diskVolume is an own volume of an instance being spawned: whether the spawn made it, and where the agent mounts it.
+type diskVolume struct {
+	name, target string
+	made         bool
+}
+
+// prepareDisks readies an instance's own volumes before its container is created. The volumes the spawn made become disks when the template
+// says disk:, and lose any image a volume of the same name left otherwise; the volumes that were there keep what they are, and a disk among
+// them is registered again. It returns the volumes that are disks.
+func prepareDisks(ctx context.Context, c *engine.Client, p spawnPlan, volumes []diskVolume, out io.Writer) ([]diskVolume, error) {
+	size := diskSize(p.template)
+	haveDisks, err := volumeExists(ctx, c, DisksVolume(p.project))
+	if err != nil {
+		return nil, err
+	}
+	owner := p.env.User
+	if owner == "" {
+		owner = "0:0" // the engine maps users itself: the agent is root in its container
+	}
+	job := DiskJob{Size: size, Owner: owner}
+	for _, v := range volumes {
+		switch {
+		case v.made && size > 0:
+			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "make"})
+		case v.made && haveDisks:
+			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "forget"}) // an image an earlier volume of the name left
+		case !v.made && haveDisks:
+			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "register"})
+		}
+	}
+	if len(job.Disks) == 0 {
+		return nil, nil
+	}
+	result, err := runDisks(ctx, c, p.env, p.project, p.dir, job)
+	if err != nil {
+		if size == 0 {
+			return nil, err
+		}
+		fmt.Fprintf(out, "warning: agent %q: disk: had no effect: its disk images could not be made: %v\n", p.name, err)
+		return nil, nil
+	}
+	var disks []diskVolume
+	for _, v := range volumes {
+		done := result.done[v.name]
+		switch {
+		case done == "made":
+			fmt.Fprintf(out, "make disk %s (%s)\n", v.name, p.template.Agent.Runtime.Disk)
+			disks = append(disks, v)
+		case done == "registered" || done == "present":
+			disks = append(disks, v)
+		case strings.HasPrefix(done, "failed: "):
+			fmt.Fprintf(out, "warning: agent %q: disk: had no effect on %s: its disk image could not be made: %s\n", p.name, v.name, strings.TrimPrefix(done, "failed: "))
+		}
+	}
+	return disks, nil
+}
+
+// checkDisks reads the agent's own mounts once it runs: a disk volume is mounted as the root of an ext4 filesystem of its own. One that
+// is not means the runtime is not Kata, and it is a folder: an image the spawn made for it is deleted with its registration; an image that
+// was there before holds files, and is kept.
+func checkDisks(ctx context.Context, c *engine.Client, p spawnPlan, id string, disks []diskVolume, out io.Writer) error {
+	if len(disks) == 0 {
+		return nil
+	}
+	runtime := p.template.Agent.Runtime
+	name := "the engine's default"
+	if runtime != nil && runtime.Name != "" {
+		name = runtime.Name
+	}
+	read, err := c.Exec(ctx, id, []string{"cat", "/proc/self/mountinfo"}, nil)
+	if err != nil || read.ExitCode != 0 {
+		fmt.Fprintf(out, "warning: agent %q: could not tell whether its disk volumes are disks: its image has no cat to read /proc/self/mountinfo\n", p.name)
+		return nil
+	}
+	var forget []string
+	for _, d := range disks {
+		if OnDisk(string(read.Stdout), d.target) {
+			continue
+		}
+		if d.made {
+			fmt.Fprintf(out, "warning: agent %q: disk: had no effect on %s: the runtime %s is not Kata, and the volume is a folder; its disk image is deleted\n", p.name, d.name, name)
+			forget = append(forget, d.name)
+		} else {
+			fmt.Fprintf(out, "warning: agent %q: the volume %s is a disk image, which only Kata mounts: under the runtime %s the agent sees an empty folder; its files stay in the image\n", p.name, d.name, name)
+		}
+	}
+	if len(forget) == 0 {
+		return nil
+	}
+	job := DiskJob{}
+	for _, volume := range forget {
+		job.Disks = append(job.Disks, DiskEntry{Name: volume, Do: "forget"})
+	}
+	if _, err := runDisks(ctx, c, p.env, p.project, p.dir, job); err != nil {
+		return fmt.Errorf("delete the disk images of %s: %w", strings.Join(forget, ", "), err)
+	}
+	return nil
+}
+
+// OnDisk says whether, in a /proc/<pid>/mountinfo, target is the root of an ext4 filesystem: a disk Kata attached. A folder bind-mounted
+// from the host is not the root of its filesystem, whatever that filesystem is.
+func OnDisk(mountinfo, target string) bool {
+	for _, line := range strings.Split(mountinfo, "\n") {
+		before, after, ok := strings.Cut(line, " - ")
+		fields, tail := strings.Fields(before), strings.Fields(after)
+		if !ok || len(fields) < 5 || len(tail) < 1 || fields[4] != target {
+			continue
+		}
+		return fields[3] == "/" && tail[0] == "ext4"
+	}
+	return false
+}
+
+// checkDiskUsers refuses to start an instance on a disk volume another container mounts: Kata attaches an image to every VM that asks, and
+// ext4 does not survive two writers.
+func checkDiskUsers(ctx context.Context, c *engine.Client, disks []diskVolume) error {
+	for _, d := range disks {
+		listed, err := c.API.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("volume", d.name))})
+		if err != nil {
+			return fmt.Errorf("list the containers that use %s: %w", d.name, err)
+		}
+		var names []string
+		for _, item := range listed {
+			names = append(names, helperName(item))
+		}
+		if len(names) > 0 {
+			return fmt.Errorf("the volume %s is a disk image and the container %s mounts it: a disk is mounted by one container at a time; remove %s first",
+				d.name, strings.Join(names, ", "), strings.Join(names, ", "))
+		}
+	}
+	return nil
+}
