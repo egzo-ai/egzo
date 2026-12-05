@@ -372,3 +372,31 @@ func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlo
 		t.Errorf("what the half-made clone left is still there: %q", got)
 	}
 }
+
+func TestMakeCloneRefusesARepositoryThatTracksABasePathAndWritesNothingIntoTheBase(t *testing.T) {
+	work := filepath.Join(t.TempDir(), "work")
+	if out, err := exec.Command("git", "init", "-q", "-b", "main", work).CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	os.MkdirAll(filepath.Join(work, ".base"), 0o755)
+	os.WriteFile(filepath.Join(work, ".base", "file"), []byte("tracked\n"), 0o644)
+	for _, args := range [][]string{{"add", "."}, {"commit", "-qm", "first"}} {
+		if _, err := Git(work, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, base := layout(t)
+	if _, err := ReadyBase(WorktreeOptions{URL: work, Base: base}, "clone"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := MakeClone(dir, "https://github.com/acme/shop.git", "", "coder-1")
+	if err == nil || !strings.Contains(err.Error(), ".base") || !strings.Contains(err.Error(), "worktree mode") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(base, "file")); statErr == nil {
+		t.Error("the clone wrote into the base")
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, ".git")); statErr == nil {
+		t.Error("a refused clone is taken for a valid one")
+	}
+}

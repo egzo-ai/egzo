@@ -179,12 +179,13 @@ func MakeClone(dir, url, branch, agent string) (bool, error) {
 		{"init", "--quiet", "--bare", gitDir},
 		{"config", "core.bare", "false"},
 		// the base's view of the remote, its tags, and the agent's branch at the start point; not the base's own branches, nor egzo's refs
-		{"fetch", "--quiet", "--no-tags", "--", base, "+refs/remotes/origin/*:refs/remotes/origin/*", "^refs/remotes/origin/HEAD",
-			"+refs/tags/*:refs/tags/*", "+" + start + ":" + own},
+		{"fetch", "--quiet", "--no-tags", "--", base, "+refs/remotes/origin/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*",
+			"+" + start + ":" + own},
+		// copied as a plain ref: made symbolic again below, as the base has it
+		{"update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD"},
 		{"config", "remote.origin.url", url},
 		{"config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
 		{"symbolic-ref", "HEAD", own},
-		{"reset", "--hard", "--quiet"},
 	}
 	for i, step := range steps {
 		if i == 0 {
@@ -195,6 +196,16 @@ func MakeClone(dir, url, branch, agent string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
+	}
+	// the base is mounted, read only, where the repository would have a .base of its own
+	if tracked, err := Git(dir, "--git-dir="+gitDir, "ls-tree", "--name-only", own, "--", BaseName); err != nil {
+		return false, err
+	} else if tracked != "" {
+		return false, fmt.Errorf("the repository has a path %s at its root, where clone mode mounts the base: clone mode cannot hold it; "+
+			"use worktree mode for this repository", BaseName)
+	}
+	if err := in("reset", "--hard", "--quiet"); err != nil {
+		return false, err
 	}
 	if head, err := Git(base, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
 		if err := in("symbolic-ref", "refs/remotes/origin/HEAD", head); err != nil {
