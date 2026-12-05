@@ -11,6 +11,7 @@ platform the machine can be, in this order:
 
     docker-gvisor     Docker with gVisor (runsc) as its default runtime
     docker-sysbox     Docker with sysbox (sysbox-runc) as its default runtime
+    docker-kata       Docker with Kata registered as a runtime named kata, besides its default
     podman-rootless   rootless Podman
     docker            Docker
     podman            rootful Podman
@@ -22,7 +23,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-ORDER = ["docker-gvisor", "docker-sysbox", "podman-rootless", "docker", "podman"]
+ORDER = ["docker-gvisor", "docker-sysbox", "docker-kata", "podman-rootless", "docker", "podman"]
 
 
 @dataclass

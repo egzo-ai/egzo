@@ -35,6 +35,9 @@ and `docker volume`, `docker cp` and `docker run -v` (or Podman's same commands)
 | `<project>_ws.<name>.wt.<instance>` | the worktree of an instance in a git workspace | the same, and `ai.egzo.instance=<instance>` |
 | `<project>_ws.<name>.clone.<instance>` | the clone of an instance in a git workspace in [clone mode](#clone-mode) | the same, and `ai.egzo.instance=<instance>` |
 
+Under Kata with [`disk:`](project-file.md#runtime), an instance's clone (and its home) is an ext4 disk image in `<project>_disks`, which the
+VM mounts as a disk: from outside, the volume is an empty folder.
+
 ```console
 $ docker volume ls --filter label=ai.egzo.project=myproj --filter label=ai.egzo.kind=workspace
 DRIVER    VOLUME NAME
@@ -187,6 +190,9 @@ image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`
 | `egzo agent rm --worktrees` | kept | kept | removed |
 | `egzo project down` | kept | kept | kept |
 | `docker volume rm VOLUME` | removed | removed | removed |
+
+A clone that is a disk image ([`disk:`](project-file.md#runtime)) has its image deleted or kept with it; `docker volume rm` leaves the image
+in `<project>_disks` until a volume of that name is made again.
 
 `down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the

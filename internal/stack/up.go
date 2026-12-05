@@ -206,6 +206,10 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 		if err := EnsureDirectoryVolumes(ctx, c, env, project, dir); err != nil {
 			return err
 		}
+		// after a restart of the host, before any agent starts again
+		if err := RegisterDisks(ctx, c, env, observed, project.Name, dir, observed.InstanceNames(), out); err != nil {
+			return err
+		}
 		// Last, and never fatal: a repository that cannot be reached must not keep the project down.
 		CloneBases(ctx, c, project, dir, env, out, warnings)
 	}

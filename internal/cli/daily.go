@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
@@ -192,13 +193,16 @@ func newLifecycleCommand(opts *options, verb, short string) *cobra.Command {
 			timeout := 5
 			switch verb {
 			case "start":
-				if err := ensureDirectories(ctx, s, target); err != nil {
+				if err := ensureDirectories(ctx, s, target, cmd.ErrOrStderr()); err != nil {
 					return err
 				}
 				err = s.engine.API.ContainerStart(ctx, target.ID, container.StartOptions{})
 			case "stop":
 				err = s.engine.API.ContainerStop(ctx, target.ID, container.StopOptions{Timeout: &timeout})
 			case "restart":
+				if err := ensureDirectories(ctx, s, target, cmd.ErrOrStderr()); err != nil {
+					return err
+				}
 				err = s.engine.API.ContainerRestart(ctx, target.ID, container.StopOptions{Timeout: &timeout})
 			}
 			if err != nil {
@@ -355,15 +359,19 @@ func agentNames(agents map[string]config.ResolvedAgent) []string {
 	return names
 }
 
-// ensureDirectories makes the volumes of the directory workspaces an agent mounts that are missing, empty and the
-// agent user's: the engine would make a missing volume as root, unlabelled.
-func ensureDirectories(ctx context.Context, s *session, target *stack.Resource) error {
+// ensureDirectories readies what an agent mounts before it starts: the registrations of its disk volumes, and the volumes of the
+// directory workspaces that are missing, empty and the agent user's (the engine would make a missing volume as root, unlabelled).
+func ensureDirectories(ctx context.Context, s *session, target *stack.Resource, out io.Writer) error {
 	if target.Kind != "agent" {
 		return nil
 	}
 	instance, ok := s.observed.Instance(target.Instance)
 	if !ok {
 		return nil
+	}
+	// after a restart of the host, the registrations of its disk volumes (runtime disk:) are gone
+	if err := stack.RegisterDisks(ctx, s.engine, s.prepEnv(ctx), s.observed, s.Resolved.Name, s.Dir, []string{instance.Name}, out); err != nil {
+		return err
 	}
 	agent, ok := s.Resolved.Agents[instance.Template]
 	if !ok {

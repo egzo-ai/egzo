@@ -8,8 +8,10 @@ The suite drives the real `egzo` binary as a black box (set EGZO_BIN, or put it 
 A run tests egzo on ONE reference platform (ENGINES below), chosen with `--engine NAME` or EGZO_ENGINE,
 or, when neither is given, by select_platform.py from what this machine has (the report is printed in
 the header of the run). A platform says what the host is like: a rootful Docker host, a Docker host that
-has gVisor or sysbox as its default runtime, rootful or rootless Podman. It does not ask egzo for anything: egzo never
-chooses a runtime, so the platform is what makes agents run under that runtime. A spec that needs a feature a platform
+has gVisor or sysbox as its default runtime, a Docker host with Kata registered as another runtime, rootful or rootless Podman.
+It does not ask egzo for anything: an agent whose template names no runtime runs under the engine's default, so the platform is
+what makes agents run under that runtime. The one thing a platform tells the specs is the name of its Kata runtime (docker-kata),
+which the Kata specs give their templates. A spec that needs a feature a platform
 lacks is expected to fail there, and is marked so. Nothing is probed or skipped for it: egzo is asked, and fails or not.
 """
 
@@ -217,7 +219,7 @@ class Engine:
     The CLI (docker, or podman in remote mode) talks to the same socket egzo does, so the specs
     observe exactly what egzo sees, and the socket is all a host has to provide."""
 
-    def __init__(self, name, cli, host, rootless=False, runtime="", setup=""):
+    def __init__(self, name, cli, host, rootless=False, runtime="", kata="", setup=""):
         self.name = name
         self.cli = cli
         self.host = host
@@ -226,6 +228,9 @@ class Engine:
         # sysbox-runc for a sysbox one. It describes the host: every container the engine starts runs under it, except
         # agents whose template names a runtime.
         self.runtime = runtime
+        # The name of a Kata runtime the engine has besides its default, for the templates of the Kata specs (`runtime: NAME`): the one
+        # thing a platform tells the specs, as egzo cannot tell a runtime's kind from the engine (#316). Empty: the host has no Kata.
+        self.kata = kata
         self.setup = setup
         self.env = {"DOCKER_HOST": host}
         # The ids the invoking user has inside a container. A rootless engine maps that user to root
@@ -288,6 +293,8 @@ class Engine:
         problem = self.problem()
         if problem:
             return False, problem
+        if self.kata and self.kata not in self.runtimes():
+            return False, f"the engine at {self.host} has no runtime {self.kata!r} (its runtimes: {', '.join(self.runtimes())})"
         if self.cli == "docker":
             found = self.default_runtime()
             if self.runtime:
@@ -318,16 +325,16 @@ class Engine:
         released = self.released_image("egzo")
         if released:
             return released
-        digest = hashlib.sha256(b"alpine-git:" + Path(binary).read_bytes()).hexdigest()[:12]
+        digest = hashlib.sha256(b"alpine-git-e2fsprogs:" + Path(binary).read_bytes()).hexdigest()[:12]
         tag = f"egzo-spec:{digest}"
         if self.run("image", "inspect", tag).returncode == 0:
             return tag
         with tempfile.TemporaryDirectory() as context:
             shutil.copy(binary, Path(context) / "egzo")
-            # like the published image: CA roots for the proxy, and git (>= 2.47) for the prep role
+            # like the published image: CA roots for the proxy, git (>= 2.47) for the prep role, mkfs.ext4 for disk images
             (Path(context) / "Dockerfile").write_text(
                 "FROM docker.io/library/alpine:3\n"
-                "RUN apk add --no-cache ca-certificates git\n"
+                "RUN apk add --no-cache ca-certificates git e2fsprogs\n"
                 "COPY egzo /egzo\n"
             )
             built = self.run("build", "-t", tag, context)
@@ -473,6 +480,16 @@ class Engine:
         info = self.run("info", "--format", field)
         return info.stdout.strip() if info.returncode == 0 else ""
 
+    def runtimes(self):
+        """The names of the engine's runtimes, as `docker info` lists them."""
+        info = self.run("info", "--format", "{{json .Runtimes}}")
+        return sorted(json.loads(info.stdout)) if info.returncode == 0 and info.stdout.strip() not in ("", "null") else []
+
+    def kata_runtime(self):
+        """The runtime the Kata specs name: the platform's Kata, or the usual name of one on a platform without (where those specs are
+        strict xfails, and the name fails the spawn)."""
+        return self.kata or "kata"
+
     def named_runtime(self):
         """A runtime every engine of this kind has and that is not its default, for a template to name: Docker always has
         io.containerd.runc.v2 next to runc, whatever its default is; Podman has crun and runc."""
@@ -566,6 +583,10 @@ SYSBOX_SETUP = (
     "install the sysbox package (https://github.com/nestybox/sysbox, rootful Docker and systemd on the host), then make "
     'sysbox-runc the default: {"default-runtime": "sysbox-runc"} in /etc/docker/daemon.json'
 )
+KATA_SETUP = (
+    "install Kata Containers (https://github.com/kata-containers/kata-containers/releases) and register it as a runtime named kata, "
+    'not the default: {"runtimes": {"kata": {"runtimeType": "io.containerd.kata.v2"}}} in /etc/docker/daemon.json'
+)
 
 # The runtimes that isolate a container from the host beyond a plain container: a Docker host whose default is one of
 # them is not the plain `docker` platform, and a platform that names one requires it.
@@ -576,6 +597,7 @@ ENGINES = [
     Engine("docker", "docker", "unix:///var/run/docker.sock", setup=DOCKER_SETUP),
     Engine("docker-gvisor", "docker", "unix:///var/run/docker.sock", runtime="runsc", setup=f"{DOCKER_SETUP}; {GVISOR_SETUP}"),
     Engine("docker-sysbox", "docker", "unix:///var/run/docker.sock", runtime="sysbox-runc", setup=f"{DOCKER_SETUP}; {SYSBOX_SETUP}"),
+    Engine("docker-kata", "docker", "unix:///var/run/docker.sock", kata="kata", setup=f"{DOCKER_SETUP}; {KATA_SETUP}"),
     Engine(
         "podman",
         "podman",
