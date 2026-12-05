@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/harness"
 )
 
 func desireProject() *config.Resolved {
@@ -480,6 +482,51 @@ func TestAGitWorkspaceIsMountedAsTwoSiblingVolumes(t *testing.T) {
 	}
 	if spec.WorkingDir != "/workspace/repo/coder" {
 		t.Errorf("working dir = %q", spec.WorkingDir)
+	}
+}
+
+func TestAWorkspaceInCloneModeMountsTheInstancesCloneAndTheBaseReadOnlyUnderIt(t *testing.T) {
+	project := desireProject()
+	project.Workspaces["repo"] = config.ResolvedWorkspace{Git: &config.Git{URL: "https://github.com/acme/shop.git", Layout: config.LayoutClone}}
+	coder := project.Agents["coder"]
+	coder.Workspaces = []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}}
+	coder.Workdir = "/workspace/repo"
+	project.Agents["coder"] = coder
+	spec := findContainer(t, desire(t, project), "proj-coder")
+	for _, want := range []MountSpec{
+		{Source: "proj_ws.repo.clone.coder", Target: "/workspace/repo"},
+		{Source: "proj_ws.repo.base", Target: "/workspace/repo/.base", ReadOnly: true},
+	} {
+		if !slices.Contains(spec.Mounts, want) {
+			t.Errorf("mounts = %+v, want %+v", spec.Mounts, want)
+		}
+	}
+	if !slices.Contains(spec.OwnedVolumes, "proj_ws.repo.clone.coder") || slices.Contains(spec.OwnedVolumes, "proj_ws.repo.base") {
+		t.Errorf("owned volumes = %v", spec.OwnedVolumes)
+	}
+	if spec.WorkingDir != "/workspace/repo" {
+		t.Errorf("working dir = %q", spec.WorkingDir)
+	}
+	var told []harness.Workspace
+	for _, e := range spec.Env {
+		if value, ok := strings.CutPrefix(e, harness.WorkspacesEnv+"="); ok {
+			_ = json.Unmarshal([]byte(value), &told)
+		}
+	}
+	if len(told) != 1 || told[0].Path != "/workspace/repo" || told[0].Layout != "clone" || told[0].Origin != "https://github.com/acme/shop.git" ||
+		told[0].Branch != "egzo/coder" {
+		t.Errorf("the agent is told %+v", told)
+	}
+}
+
+func TestAGitWorkspaceWithoutALayoutChangesNothingThatIsHashed(t *testing.T) {
+	data, _ := json.Marshal(config.Git{URL: "https://github.com/acme/shop.git", Branch: "main"})
+	if string(data) != `{"URL":"https://github.com/acme/shop.git","Branch":"main"}` {
+		t.Errorf("a git source without a layout hashes as %s", data)
+	}
+	described, _ := json.Marshal(harness.Workspace{Name: "repo", Kind: "git", Path: "/workspace/repo/coder", Mode: "rw", Branch: "egzo/coder"})
+	if strings.Contains(string(described), "layout") || strings.Contains(string(described), "origin") {
+		t.Errorf("a worktree is described as %s", described)
 	}
 }
 

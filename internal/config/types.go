@@ -214,7 +214,8 @@ func (e *ServiceEntry) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // Workspace declares a workspace of the project. Without git it is an empty directory kept in an engine volume;
-// with git, a base clone and one worktree per instance, each in a volume. Nothing of it is on the host.
+// with git, a base clone and, per instance, a worktree of it or a clone of its own (Git.Layout), each in a volume. Nothing of it is on the
+// host.
 type Workspace struct {
 	Git *Git `yaml:"git,omitempty"`
 }
@@ -222,7 +223,19 @@ type Workspace struct {
 type Git struct {
 	URL    string `yaml:"url"`
 	Branch string `yaml:"branch,omitempty"`
+	// Layout is how each instance gets the repository: a worktree over the base every agent of the workspace mounts (worktree, or
+	// left out), or a full clone of its own (clone). Left out, it stays empty, so it changes no template that does not name it.
+	Layout string `yaml:"layout,omitempty" json:",omitempty"`
 }
+
+// The layouts of a git workspace.
+const (
+	LayoutWorktree = "worktree"
+	LayoutClone    = "clone"
+)
+
+// Clone says whether each instance gets a full clone of its own rather than a worktree.
+func (g *Git) Clone() bool { return g != nil && g.Layout == LayoutClone }
 
 type Agent struct {
 	Harness     string            `yaml:"harness"`

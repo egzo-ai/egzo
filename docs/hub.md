@@ -394,7 +394,8 @@ network sees its services.
 
 The **Files** section of a project lists its [workspaces](workspaces.md). A directory workspace opens; a git workspace lists the worktree
 of each of its agents, running, stopped or removed ([`agent rm` keeps it](workspaces.md#git-workspaces)), and a worktree opens. A git
-workspace shows the remote and branch it clones from, as text. The base clone has no files checked out and does not open. A folder opens
+workspace shows the remote and branch it clones from, as text. The base clone has no files checked out and does not open. In [clone mode](workspaces.md#clone-mode) a git
+workspace lists the clone of each agent instead, which does not open: a clone belongs to its agent and is not readable by egzo. A folder opens
 a folder at a time. A file opens in a viewer as plain text, with a download; that is all: no upload, no editing, no git.
 
 - **Read only.** Nothing the hub sends can change a file: the project's link serves each workspace from a helper container that mounts

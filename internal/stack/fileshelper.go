@@ -45,6 +45,9 @@ func (t FilesTarget) Volume(project string) string {
 	return WorkspaceVolume(project, t.Workspace)
 }
 
+// NotReadable is what egzo says of an instance's clone, in a workspace in clone mode: it never reads one.
+const NotReadable = "a clone belongs to its agent and is not readable by egzo"
+
 // fileHelperName is the helper's container: one per volume.
 func fileHelperName(volume string) string { return volume + "-files" }
 
@@ -61,6 +64,12 @@ var FilesConnectCommand = []string{"/egzo", "files", "connect", "--announce"}
 func FileHelper(ctx context.Context, c *engine.Client, env func(context.Context) (PrepEnv, error), project string, target FilesTarget) (string, error) {
 	volume := target.Volume(project)
 	inspected, err := c.API.VolumeInspect(ctx, volume)
+	if cerrdefs.IsNotFound(err) && target.Instance != "" {
+		if _, cloneErr := c.API.VolumeInspect(ctx, CloneVolume(project, target.Workspace, target.Instance)); cloneErr == nil {
+			return "", fmt.Errorf("%s is the clone of %s in workspace %s: %s", CloneVolume(project, target.Workspace, target.Instance),
+				target.Instance, target.Workspace, NotReadable)
+		}
+	}
 	switch {
 	case cerrdefs.IsNotFound(err):
 		return "", fmt.Errorf("there is no volume %s", volume)

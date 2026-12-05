@@ -69,8 +69,13 @@
             </tr>
             {#each ws.worktrees as wt (wt.instance)}
               <tr data-worktree={wt.instance}>
-                <td style="padding-left:var(--space-6)"><a class="name" href={at(ws.name, wt.instance)}>{wt.instance}</a></td>
-                <td class="muted">worktree</td>
+                {#if wt.clone}
+                  <td style="padding-left:var(--space-6)"><span class="name" title="A clone belongs to its agent and is not readable by egzo">{wt.instance}</span></td>
+                  <td class="muted" data-clone>clone, its agent's own: not readable by egzo</td>
+                {:else}
+                  <td style="padding-left:var(--space-6)"><a class="name" href={at(ws.name, wt.instance)}>{wt.instance}</a></td>
+                  <td class="muted">worktree</td>
+                {/if}
                 <td><Pill kind={wt.state === "running" ? "running" : "stopped"} label={wt.state === "removed" ? "agent removed" : wt.state} /></td>
                 <td>{wt.creator}</td>
               </tr>

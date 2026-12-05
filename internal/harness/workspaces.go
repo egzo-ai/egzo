@@ -12,6 +12,9 @@ import (
 // WorkspacesEnv is the variable that describes an agent's own workspaces to it.
 const WorkspacesEnv = "EGZO_WORKSPACE_INFO"
 
+// LayoutClone is the Layout of a git workspace in clone mode (config.LayoutClone).
+const LayoutClone = "clone"
+
 // Workspace is one workspace as the agent that lists it sees it. Nothing in it is about another agent or template: what an agent may know of
 // the rest of the project is for the project owner to say in its prompt.
 type Workspace struct {
@@ -26,6 +29,10 @@ type Workspace struct {
 	// Branch is the branch of the worktree, and From the branch of the repository it started from (empty: the repository's default).
 	Branch string `json:"branch,omitempty"`
 	From   string `json:"from,omitempty"`
+	// Layout is clone for a git workspace in clone mode, empty for a worktree. In clone mode Path is a full clone of the agent's own, which
+	// `egzo agent run` makes from the base mounted read-only under it, and Origin is the remote's URL, the clone's origin.
+	Layout string `json:"layout,omitempty"`
+	Origin string `json:"origin,omitempty"`
 }
 
 // ParseWorkspaces reads the value of EGZO_WORKSPACE_INFO. An empty one is no workspaces.
@@ -41,18 +48,25 @@ func ParseWorkspaces(value string) ([]Workspace, error) {
 }
 
 // workspacesInstructions is the paragraph for an agent with workspaces: where each one is, what kind it is, and what that means for working
-// with other agents (their paths differ, and code goes from one to another through commits on a shared base).
+// with other agents (their paths differ, and code goes from one to another through commits on a shared base, or in clone mode through the
+// remote).
 func workspacesInstructions(workspaces []Workspace) string {
 	var lines []string
-	git := false
+	git, clone := false, false
 	for _, ws := range workspaces {
 		switch ws.Kind {
 		case "git":
-			git = true
 			from := "the repository's default branch"
 			if ws.From != "" {
 				from = ws.From
 			}
+			if ws.Layout == LayoutClone {
+				clone = true
+				lines = append(lines, fmt.Sprintf("- %s: your own full git clone of the workspace %q, on the branch %s, started from %s. Nobody else works in it.",
+					ws.Path, ws.Name, ws.Branch, from))
+				continue
+			}
+			git = true
 			lines = append(lines, fmt.Sprintf("- %s: your own git worktree of the workspace %q, on the branch %s, started from %s. Nobody else works in it.",
 				ws.Path, ws.Name, ws.Branch, from))
 		default:
@@ -70,6 +84,11 @@ func workspacesInstructions(workspaces []Workspace) string {
 			"but you all share its base: its branches and commits. To hand code to another agent, commit it and send the branch and the commit; " +
 			"it reads it with git show <commit>:<path> or git log <branch>, without pushing anything. Never run git worktree prune: the other agents' " +
 			"worktrees only look missing from here, and pruning breaks them.\n"
+	}
+	if clone {
+		text += "Your git clones are yours alone: nothing you do in one reaches another agent or egzo, and nobody else's work appears in it. " +
+			"Their origin is the repository's remote. To share your work, push your branch to origin (git push origin <your branch>) if you have " +
+			"been given a way to push, and send its name; otherwise say so to whoever needs the work.\n"
 	}
 	text += "Another agent's paths are not yours: in a message, name a file by its workspace and its path inside it.\n\n"
 	return text

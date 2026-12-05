@@ -268,6 +268,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   - **Git** (`git: {url, branch}`): the base clone in `<project>_ws.<name>.base` (`up` makes it, last, with no files
     checked out) and one worktree per instance in `<project>_ws.<name>.wt.<instance>` (made by `spawn` on the branch
     `egzo/<instance>`, labelled with the instance so removing the instance removes it).
+    In clone mode, a clone per instance instead of a worktree (below).
 - The dot in a volume name cannot appear in a project, workspace or instance name, so a workspace volume never has
   the name of another egzo volume (`control`, `ca`, `ca-private`, `egress`, `<agent>-home`).
 - Mount point: `/workspace/<name>` for a directory. For a git workspace the container sees
@@ -309,6 +310,16 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   whose base was deleted and cloned again points at a git directory that is gone, and `spawn --reuse` refuses it
   (`gitprep.Orphaned`) with the volume to delete, rather than hand the agent a broken worktree. `up` after `down`
   finds them again.
+- **Clone mode** (`git: {url, branch, layout: clone}`; `worktree`, or no layout, is everything above, and an empty layout stays empty in
+  the resolved config so no template hash changes). The same base, cloned by `up` and fetched into by `spawn`. Each instance has one
+  volume, `<project>_ws.<name>.clone.<instance>`, at `/workspace/<name>`, with the base read only under it at `/workspace/<name>/.base`.
+  `spawn` makes the volume empty (`prep git base` readies the base); the agent makes its clone when it starts (`egzo agent run`,
+  `gitprep.MakeClone`, activity `preparing`) when the volume holds no valid repository: it builds the git directory under another name,
+  fetching the base's remote-tracking refs, its tags and the start point as `egzo/<instance>`, sets `origin` to the remote's URL, checks
+  out, and renames it `.git` last, so a clone cut short is not a repository and is cleared and made again. egzo never takes work back:
+  no git server, no fetch from a clone, nothing of a clone mounted in control. A name is taken by its clone volume (no branch in the
+  base); `agent rm` keeps it, `--worktrees` deletes it, `--reuse` continues in it. The link lists a clone with `Clone` set and its
+  `files` verb refuses one (`stack.NotReadable`).
 - **The project lock** is an engine-side lease, not a file: a container `<project>.lock` created and never started
   (creating a container under a name is atomic), labelled with its holder and its expiry (30 minutes). The command
   that took it removes it when it ends; `egzo project unlock` removes one left by a killed command. It is not

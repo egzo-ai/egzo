@@ -203,6 +203,9 @@ agents:
 - A **git** workspace holds a base clone made by `egzo project up` and a worktree per instance, made by `egzo agent spawn`
   on its own branch `egzo/<instance>`. It cannot be `:ro`. `egzo agent rm` keeps the instance's worktree (`--worktrees`
   deletes it); what it committed stays on its branch in the base either way.
+- `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, which the agent makes
+  from the base, mounted read only, when it starts; its origin is the remote, and `egzo agent rm` keeps it. `layout: worktree`, or
+  none, is the worktree per instance above. See [workspaces](workspaces.md#clone-mode) and [security](security.md#clone-mode).
 - Git sources are HTTPS only. The clone and the fetch go through the proxy, which injects the token (the `github`
   service), so agents hold no git credential and push their own work.
 - egzo keeps nothing in the project directory. `egzo project init` puts the secret key in `.env` and, in a git

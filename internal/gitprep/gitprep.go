@@ -87,20 +87,9 @@ func Branch(agent string) string { return "egzo/" + agent }
 // to; a fetch that fails is a warning, and the worktree starts from the base as it is. The links between the
 // worktree and the base are relative, so they resolve wherever the two sit side by side.
 func Worktree(o WorktreeOptions) (warnings []string, err error) {
-	if _, statErr := os.Stat(filepath.Join(o.Base, ".git")); errors.Is(statErr, os.ErrNotExist) {
-		if err := Clone(o.URL, o.Branch, o.Base); err != nil {
-			return nil, err
-		}
-	} else if !o.NoFetch {
-		refspec := "+HEAD:" + fetched
-		if o.Branch != "" {
-			refspec = "+refs/heads/" + o.Branch + ":" + fetched
-		}
-		// The URL of the file, not the remote of the base: the base may be someone's own clone, whose
-		// remote may be one the proxy cannot serve.
-		if _, fetchErr := Git(o.Base, "fetch", "--quiet", "--no-tags", "--", o.URL, refspec); fetchErr != nil {
-			warnings = append(warnings, fmt.Sprintf("could not fetch %s: %s; the worktree starts from the base as it is", o.URL, firstLine(fetchErr.Error())))
-		}
+	warnings, err = ReadyBase(o, "worktree")
+	if err != nil {
+		return warnings, err
 	}
 
 	branch := Branch(o.Agent)
@@ -127,6 +116,105 @@ func Worktree(o WorktreeOptions) (warnings []string, err error) {
 		_, err = Git(o.Base, "worktree", "add", "--relative-paths", "--quiet", "-b", branch, o.Dir, o.startPoint())
 	}
 	return warnings, err
+}
+
+// ReadyBase clones the base in o.Base when it is not there, and fetches the configured branch into it unless told not to. A fetch that
+// fails is a warning: what is made from the base (made: the worktree, or an agent's clone) starts from it as it is.
+func ReadyBase(o WorktreeOptions, made string) (warnings []string, err error) {
+	if _, statErr := os.Stat(filepath.Join(o.Base, ".git")); errors.Is(statErr, os.ErrNotExist) {
+		return nil, Clone(o.URL, o.Branch, o.Base)
+	}
+	if o.NoFetch {
+		return nil, nil
+	}
+	refspec := "+HEAD:" + fetched
+	if o.Branch != "" {
+		refspec = "+refs/heads/" + o.Branch + ":" + fetched
+	}
+	// The URL of the file, not the remote of the base: the base may be someone's own clone, whose
+	// remote may be one the proxy cannot serve.
+	if _, fetchErr := Git(o.Base, "fetch", "--quiet", "--no-tags", "--", o.URL, refspec); fetchErr != nil {
+		warnings = append(warnings, fmt.Sprintf("could not fetch %s: %s; the %s starts from the base as it is", o.URL, firstLine(fetchErr.Error()), made))
+	}
+	return warnings, nil
+}
+
+// BaseName is where the base clone of a git workspace is, under /workspace/<name>: next to the worktrees in worktree mode, and inside the
+// agent's own clone, read only, in clone mode.
+const BaseName = ".base"
+
+// partialClone is where MakeClone builds a clone's git directory, inside the clone's own directory, before it becomes .git.
+const partialClone = ".git.egzo-partial"
+
+// MakeClone is what an agent in clone mode runs when it starts: it makes dir a full clone of its own of the base mounted, read only, at
+// dir/.base, on a new branch egzo/<agent> that starts at the head of the configured branch as the base has it (what `spawn` fetched), with
+// origin set to url, the remote's, so a fetch or a push goes to the remote. A dir that holds a valid repository is the agent's clone
+// already (a restart, a reuse) and is left as it is; anything else in it is what a clone cut short left, and is removed first. The git
+// directory is built under another name and renamed .git last, so a clone is valid only once it is whole. It says whether it cloned.
+func MakeClone(dir, url, branch, agent string) (bool, error) {
+	if ValidRepository(dir) {
+		return false, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if entry.Name() == BaseName {
+			continue // the base's mount point
+		}
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+			return false, err
+		}
+	}
+	base := filepath.Join(dir, BaseName)
+	gitDir := filepath.Join(dir, partialClone)
+	start := WorktreeOptions{Base: base, Branch: branch}.startPoint()
+	own := "refs/heads/" + Branch(agent)
+	in := func(args ...string) error {
+		_, err := Git(dir, append([]string{"--git-dir=" + gitDir, "--work-tree=" + dir}, args...)...)
+		return err
+	}
+	steps := [][]string{
+		{"init", "--quiet", "--bare", gitDir},
+		{"config", "core.bare", "false"},
+		// the base's view of the remote, its tags, and the agent's branch at the start point; not the base's own branches, nor egzo's refs
+		{"fetch", "--quiet", "--no-tags", "--", base, "+refs/remotes/origin/*:refs/remotes/origin/*", "^refs/remotes/origin/HEAD",
+			"+refs/tags/*:refs/tags/*", "+" + start + ":" + own},
+		{"config", "remote.origin.url", url},
+		{"config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
+		{"symbolic-ref", "HEAD", own},
+		{"reset", "--hard", "--quiet"},
+	}
+	for i, step := range steps {
+		if i == 0 {
+			_, err = Git(dir, step...)
+		} else {
+			err = in(step...)
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	if head, err := Git(base, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		if err := in("symbolic-ref", "refs/remotes/origin/HEAD", head); err != nil {
+			return false, err
+		}
+	}
+	// the base under the clone is not the agent's to commit
+	if err := os.WriteFile(filepath.Join(gitDir, "info", "exclude"), []byte("/"+BaseName+"\n"), 0o644); err != nil {
+		return false, err
+	}
+	return true, os.Rename(gitDir, filepath.Join(dir, ".git"))
+}
+
+// ValidRepository says whether dir holds a repository of its own: a .git directory that git takes for one.
+func ValidRepository(dir string) bool {
+	if info, err := os.Stat(filepath.Join(dir, ".git")); err != nil || !info.IsDir() {
+		return false
+	}
+	gitDir, err := Git(dir, "rev-parse", "--absolute-git-dir")
+	return err == nil && gitDir == filepath.Join(dir, ".git")
 }
 
 // Orphaned is what Worktree says of a worktree whose base clone is gone: the base was deleted while the worktree

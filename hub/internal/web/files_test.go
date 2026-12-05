@@ -41,7 +41,8 @@ func filesRig(t *testing.T) (*rig, *browser, *headersSeen) {
 	}
 	f.SetWorkspaces(
 		links.Workspace{Name: "docs", Kind: "directory", Worktrees: []links.Worktree{}},
-		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{Instance: "gone", State: "removed", Actor: rbac.Actor(r.userID("admin"))}},
+		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{Instance: "gone", State: "removed", Actor: rbac.Actor(r.userID("admin"))},
+			{Instance: "solo", State: "running", Actor: rbac.Actor(r.userID("admin")), Clone: true}},
 			Remote: "https://github.com/egzo-ai/egzo.git", Branch: "main"},
 	)
 	b := r.browser()
@@ -90,8 +91,11 @@ func TestWorkspacesAreListedWithTheWorktreesAgentsLeftAndWhoMadeThem(t *testing.
 		t.Errorf("remotes: %v", listed)
 	}
 	worktree := listed[1]["worktrees"].([]any)[0].(map[string]any)
-	if worktree["instance"] != "gone" || worktree["state"] != "removed" || worktree["creator"] != "admin" {
+	if worktree["instance"] != "gone" || worktree["state"] != "removed" || worktree["creator"] != "admin" || worktree["clone"] != nil {
 		t.Errorf("worktree = %v", worktree)
+	}
+	if clone := listed[1]["worktrees"].([]any)[1].(map[string]any); clone["instance"] != "solo" || clone["clone"] != true {
+		t.Errorf("an instance's clone is not said to be one: %v", clone)
 	}
 }
 

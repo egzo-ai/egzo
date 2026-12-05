@@ -47,6 +47,7 @@ describe("format", () => {
     expect(activityKind("idle", true)).toBe("waiting");
     expect(activityLabel("idle", true)).toBe("waiting for you");
     expect(activityKind("working", false)).toBe("working");
+    expect(activityKind("preparing", false)).toBe("starting");
     expect(activityKind("something-new", false)).toBe("neutral");
     // a running agent whose status cannot be read is just running: never "starting", which it is not known to be
     expect(activityLabel("", false)).toBe("running");

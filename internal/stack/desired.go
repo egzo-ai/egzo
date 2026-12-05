@@ -591,7 +591,10 @@ func agentContainer(
 		if !ok {
 			return spec, fmt.Errorf("agent %q: workspace %q is not declared", name, mount.Name)
 		}
-		if declared.Git != nil {
+		if declared.Git.Clone() {
+			spec.Mounts = append(spec.Mounts, cloneMounts(project.Name, mount.Name, name)...)
+			spec.OwnedVolumes = append(spec.OwnedVolumes, CloneVolume(project.Name, mount.Name, name))
+		} else if declared.Git != nil {
 			spec.Mounts = append(spec.Mounts, worktreeMounts(project.Name, mount.Name, name)...)
 			spec.OwnedVolumes = append(spec.OwnedVolumes, WorktreeVolume(project.Name, mount.Name, name))
 		} else {

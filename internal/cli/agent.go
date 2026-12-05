@@ -20,6 +20,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/agentclient"
 	"github.com/egzo-ai/egzo/internal/ahp"
 	"github.com/egzo-ai/egzo/internal/browser"
+	"github.com/egzo-ai/egzo/internal/gitprep"
 	"github.com/egzo-ai/egzo/internal/harness"
 	"github.com/egzo-ai/egzo/internal/portforward"
 	"github.com/egzo-ai/egzo/internal/proxy"
@@ -241,6 +242,9 @@ func runAgent(args []string) error {
 		return err
 	}
 	options.WorkspaceInfo = workspaces
+	if err := makeClones(workspaces, os.Getenv("EGZO_AGENT")); err != nil {
+		return err
+	}
 	if !hasIntegration {
 		// custom has no integration to hand the instructions to: they are written to a file, named by EGZO_INSTRUCTIONS, for the
 		// image's program to give its model. Best effort, like ssh: a program that has no instructions still runs.
@@ -327,6 +331,44 @@ func runAgent(args []string) error {
 	}
 	if code := holder.ExitCode(); code != 0 {
 		return ExitError{Code: code}
+	}
+	return nil
+}
+
+// makeClones makes the agent's own clone of each of its git workspaces in clone mode that holds no valid repository (gitprep.MakeClone),
+// before the harness starts, from the base mounted read only under it; the agent shows as preparing meanwhile. A clone that is there (a
+// restart, a reuse) is left as it is. An agent that cannot have its clone does not start: it would work in an empty directory.
+func makeClones(workspaces []harness.Workspace, agent string) error {
+	api, apiErr := agentclient.FromEnv()
+	activity := func(body map[string]string) {
+		if apiErr != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = api.Do(ctx, "POST", "/v1/activity", body) // best effort: what people see, not what the agent needs
+	}
+	preparing := false
+	defer func() {
+		if preparing {
+			activity(map[string]string{"state": "starting", "if": "preparing"})
+		}
+	}()
+	for _, ws := range workspaces {
+		if ws.Layout != harness.LayoutClone || gitprep.ValidRepository(ws.Path) {
+			continue
+		}
+		if !preparing {
+			activity(map[string]string{"state": "preparing"})
+			preparing = true
+		}
+		cloned, err := gitprep.MakeClone(ws.Path, ws.Origin, ws.From, agent)
+		if err != nil {
+			return fmt.Errorf("could not make the clone of the workspace %s in %s: %w", ws.Name, ws.Path, err)
+		}
+		if cloned {
+			fmt.Fprintf(os.Stderr, "egzo: cloned the workspace %s into %s, on the branch %s\n", ws.Name, ws.Path, ws.Branch)
+		}
 	}
 	return nil
 }

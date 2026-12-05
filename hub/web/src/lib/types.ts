@@ -530,7 +530,8 @@ export type ControlFrame =
 export interface WorkspaceRow {
   name: string;
   kind: "directory" | "git";
-  worktrees: { instance: string; state: "running" | "stopped" | "removed"; creator: string }[];
+  /** clone: the instance's own clone, in a workspace in clone mode, which egzo does not read: it does not open. */
+  worktrees: { instance: string; state: "running" | "stopped" | "removed"; creator: string; clone?: boolean }[];
   /** A git workspace's remote (https, no credential) and branch, as the project was last brought up; absent when the link cannot tell. */
   remote?: string;
   branch?: string;
