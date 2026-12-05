@@ -252,6 +252,18 @@ func TestCapabilitiesAreDroppedUnlessTheFileSaysNot(t *testing.T) {
 	}
 }
 
+func TestCapAddTakesCapabilityNamesAndSecurityOptOnlyWhatDockerInsideNeeds(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, drop_capabilities: false, cap_add: [SYS_ADMIN, cap_net_admin], "+
+		"security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined] }\n")
+	if a := resolved.Agents["a"]; strings.Join(a.CapAdd, ",") != "SYS_ADMIN,NET_ADMIN" || len(a.SecurityOpt) != 3 || !a.KeepCapabilities {
+		t.Errorf("resolved: %+v", a)
+	}
+	wantProblems(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, drop_capabilities: false, cap_add: [sys admin], security_opt: [label=disable, seccomp=/x.json] }\n",
+		`cap_add "sys admin" is not a capability name`, `security_opt "label=disable": egzo takes only these`, `security_opt "seccomp=/x.json"`)
+	wantProblems(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, cap_add: [SYS_ADMIN] }\n", "cap_add needs drop_capabilities: false")
+	wantProblems(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, drop_capabilities: true, cap_add: [SYS_ADMIN] }\n", "cap_add needs drop_capabilities: false")
+}
+
 func TestATemplateSpawnsOnlyTemplatesOfTheProjectOrItself(t *testing.T) {
 	resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  lead: { harness: custom, image: x, spawns: [self, coder] }\n  coder: { harness: custom, image: x }\n")
 	if got := resolved.Agents["lead"].Spawns; strings.Join(got, ",") != "self,coder" || resolved.Agents["coder"].Spawns != nil {

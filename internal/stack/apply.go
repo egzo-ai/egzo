@@ -122,6 +122,23 @@ func removeContainer(ctx context.Context, c *engine.Client, id string) error {
 	return c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
 }
 
+// confine sets what a container may do: every capability dropped and no-new-privileges, unless an agent's template says otherwise with
+// drop_capabilities: false (the engine's own capabilities, and setuid programs may raise privileges), cap_add and security_opt.
+func confine(host *container.HostConfig, spec ContainerSpec) {
+	host.CapDrop, host.SecurityOpt = strslice.StrSlice{"ALL"}, []string{"no-new-privileges"}
+	if spec.KeepCapabilities {
+		host.CapDrop, host.SecurityOpt = nil, nil
+	}
+	host.CapAdd = strslice.StrSlice(spec.CapAdd)
+	for _, option := range spec.SecurityOpt {
+		if option == "systempaths=unconfined" { // a CLI option: the API takes the paths
+			host.MaskedPaths, host.ReadonlyPaths = []string{}, []string{}
+			continue
+		}
+		host.SecurityOpt = append(host.SecurityOpt, option)
+	}
+}
+
 // createContainer creates, starts and waits for a container. It returns the container's id as soon as
 // there is one, even with an error, so that a caller that created it can remove it again.
 func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, prepImage string) (string, error) {
@@ -140,16 +157,11 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 		NetworkMode:    container.NetworkMode(spec.Network),
 		ReadonlyRootfs: spec.ReadonlyRootfs,
 		Sysctls:        spec.Sysctls,
-		CapDrop:        strslice.StrSlice{"ALL"},
-		SecurityOpt:    []string{"no-new-privileges"},
 		Init:           &spec.Init,
 		Runtime:        spec.Runtime,
 		Resources:      container.Resources{NanoCPUs: spec.NanoCPUs, Memory: spec.Memory, MemorySwap: spec.MemorySwap},
 	}
-	if spec.KeepCapabilities {
-		// the engine's own capabilities, and setuid programs may raise privileges: the template said drop_capabilities: false
-		host.CapDrop, host.SecurityOpt = nil, nil
-	}
+	confine(host, spec)
 	if spec.PidsLimit > 0 {
 		limit := spec.PidsLimit
 		host.Resources.PidsLimit = &limit

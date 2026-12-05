@@ -105,6 +105,9 @@ type ContainerSpec struct {
 	// KeepCapabilities starts the container without dropping its capabilities and without no-new-privileges
 	// (drop_capabilities: false, config.ResolvedAgent.KeepCapabilities). Every sidecar drops them.
 	KeepCapabilities bool `json:",omitempty"`
+	// CapAdd and SecurityOpt are an agent's cap_add and security_opt (config.ResolvedAgent); no sidecar or helper has any.
+	CapAdd      []string `json:",omitempty"`
+	SecurityOpt []string `json:",omitempty"`
 	// Runtime is the OCI runtime the template names (config.ResolvedAgent.Runtime); empty is the engine's default, which
 	// every container of egzo's own runs under.
 	Runtime string `json:",omitempty"`
@@ -519,6 +522,8 @@ func agentContainer(
 
 		PidsLimit:        defaultAgentPids,
 		KeepCapabilities: agent.KeepCapabilities,
+		CapAdd:           agent.CapAdd,
+		SecurityOpt:      agent.SecurityOpt,
 	}
 	if agent.Runtime != nil {
 		spec.Runtime = agent.Runtime.Name

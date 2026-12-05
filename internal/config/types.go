@@ -256,6 +256,11 @@ type Agent struct {
 	// DropCapabilities: egzo drops every capability of the agent's container and sets no-new-privileges (the default, true).
 	// false starts it with neither, so a setuid program in its image (sudo) can make the agent root in its container.
 	DropCapabilities *bool `yaml:"drop_capabilities,omitempty"`
+	// CapAdd and SecurityOpt are Compose's cap_add and security_opt for the agent's container (#321): capabilities added to what it
+	// starts with, and the security options in SecurityOpts. They weaken its isolation: meant for a VM runtime such as Kata, where they
+	// stay in the guest; under runc they are root on the host. egzo trusts the file.
+	CapAdd      []string `yaml:"cap_add,omitempty"`
+	SecurityOpt []string `yaml:"security_opt,omitempty"`
 	// Spawns are the templates the agent's instances may spawn: names of templates, or self for another instance of its own.
 	Spawns []string `yaml:"spawns,omitempty"`
 }
@@ -289,8 +294,7 @@ func (b *Build) UnmarshalYAML(node *yaml.Node) error {
 // settings for that kind of runtime. egzo's own containers always run under the engine's default.
 type Runtime struct {
 	Name string `yaml:"name" json:"name"`
-	// Disk is the size of the disk images of an instance's own volumes, for Kata, with no effect under another runtime (#318):
-	// checked as a size, not used yet.
+	// Disk is the size of the disk images of an instance's own volumes, for Kata, with no effect under another runtime (#318).
 	Disk string `yaml:"disk,omitempty" json:"disk,omitempty"`
 }
 

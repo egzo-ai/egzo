@@ -1,20 +1,32 @@
 #!/bin/sh
 # Starts the Docker daemon when this agent can become root (sudo works only when its template says drop_capabilities: false), with its
-# socket in the agent's group, then runs the harness. When it cannot, or the daemon does not come up (it needs an engine whose
-# runtime is sysbox), the harness starts all the same. Why is in /tmp/egzo-docker.log, which the agent can read; the daemon's own
-# log is /var/log/dockerd.log.
+# socket in the agent's group, then runs the harness. When it cannot, or the daemon does not come up (it needs an engine whose runtime
+# is sysbox, or Kata with the cap_add and security_opt of docs/images.md), the harness starts all the same. Why is in
+# /tmp/egzo-docker.log, which the agent can read; the daemon's own log is /var/log/dockerd.log.
 log=/tmp/egzo-docker.log
 say() { echo "egzo-docker: $*" | tee -a "$log" >&2; }
 
 if ! refused=$(sudo -n true 2>&1); then
 	say "no Docker daemon: sudo cannot make this agent root ($refused); its template needs drop_capabilities: false"
 else
-	sudo -n sh -c "dockerd --group $(id -g) >>/var/log/dockerd.log 2>&1 &"
+	# Under Kata the cgroup filesystem is mounted read-only, and SYS_ADMIN lets root remount it.
+	if awk '$2 == "/sys/fs/cgroup" && $4 ~ /^ro(,|$)/ { found = 1 } END { exit !found }' /proc/self/mounts; then
+		sudo -n mount -o remount,rw /sys/fs/cgroup 2>>"$log" || say "could not remount /sys/fs/cgroup read-write"
+	fi
+	# A home that is the root of an ext4 filesystem is a disk of its own (runtime disk:, under Kata): overlayfs works there, not on
+	# a shared folder, and the images outlive the container.
+	data=
+	if awk -v home="$HOME" '$5 == home && $4 == "/" { split($0, tail, " - "); split(tail[2], f, " "); if (f[1] == "ext4") found = 1 }
+		END { exit !found }' /proc/self/mountinfo; then
+		data="--data-root '$HOME/.docker-data'"
+		say "Docker's storage is on the home disk, $HOME/.docker-data"
+	fi
+	sudo -n sh -c "dockerd --group $(id -g) $data >>/var/log/dockerd.log 2>&1 &"
 	tries=0
 	until docker version >/dev/null 2>&1; do
 		tries=$((tries + 1))
 		if [ "$tries" -ge 30 ]; then
-			say "no Docker daemon: dockerd did not come up in 30 s (it needs an engine whose runtime is sysbox); its log:"
+			say "no Docker daemon: dockerd did not come up in 30 s (it needs an engine whose runtime is sysbox, or Kata with cap_add and security_opt); its log:"
 			sudo -n tail -n 20 /var/log/dockerd.log 2>&1 | tee -a "$log" >&2
 			break
 		fi
