@@ -236,7 +236,8 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   (#207, #316). A change makes the template's instances stale and leaves them as they are. A name the engine does not have fails
   the spawn. egzo does not guess before the start what kind of runtime a name is: a setting for one kind (`disk:`, Kata's) has no
   effect under another, and egzo tells from inside the started agent (#318). gVisor or sysbox as the host's default runtime (`default-runtime` in Docker's `daemon.json`) works
-  as before, and the `docker-gvisor` and `docker-sysbox` platforms of the specs are those hosts. Never mount the
+  as before, and the `docker-gvisor` and `docker-sysbox` platforms of the specs are those hosts; `docker-kata` has Kata as a
+  runtime besides runc, which the specs name in every template (docs/kata.md). Never mount the
   socket into agent containers. Engine matrix in specs.
 - No daemon. Everything runs in containers except the `egzo` CLI.
 - Harness control is TUI-first (Scion-style). The native TUI always runs in the agent container
@@ -861,9 +862,10 @@ Claude Code `SessionStart` arrives before its first-run dialogs are answered.
 ## specs/ (pytest)
 
 The suite is the status report: `specs/README.md` explains the done / broken / unsupported model.
-A run tests egzo on one reference platform (docker, docker-gvisor, docker-sysbox, podman, podman-rootless: what the host is
-like, not what egzo is asked; docker-gvisor is Docker with `runsc` as its default runtime and docker-sysbox Docker with
-`sysbox-runc`), named with `--engine` or chosen from the machine by `select_platform.py`; CI runs one machine
+A run tests egzo on one reference platform (docker, docker-gvisor, docker-sysbox, docker-kata, podman, podman-rootless: what the
+host is like, not what egzo is asked; docker-gvisor is Docker with `runsc` as its default runtime and docker-sysbox Docker with
+`sysbox-runc`; docker-kata is Docker with Kata registered as the runtime `kata`, which the specs give every agent template that
+names none, the one thing a platform tells them, #319), named with `--engine` or chosen from the machine by `select_platform.py`; CI runs one machine
 per platform (specs/README.md, "In CI"). It builds its own sidecar and agent images (in CI, it runs on the released images
 of the run instead: `EGZO_SPEC_IMAGES`), and needs the internet for the specs that
 talk to real hosts (they fail when offline) and a registry for the image-name spec (`EGZO_SPEC_REGISTRY`).

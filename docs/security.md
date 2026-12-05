@@ -38,6 +38,8 @@ and [messaging](messaging.md).
 - **Optional gVisor or sysbox** for the engine: egzo runs containers under the engine's default runtime. gVisor is a stronger kernel
   boundary, so make `runsc` the engine's default ([gVisor](gvisor.md)); sysbox puts every container in a user namespace, so root in a
   container is not root on the host ([sysbox](sysbox.md)). A rootless engine maps ids the same way and needs neither.
+- **Optional Kata** for some templates (`runtime: kata`): each agent is a VM with a kernel of its own, behind the hypervisor
+  ([Kata](kata.md)).
 - **Per-agent identity.** Each instance has its own token, used for the proxy and the control sidecar. A token only
   lets an agent act as itself, and the proxy applies that agent's profile, not another's.
 - **Nothing from your host is mounted.** Workspaces are engine volumes, so no directory of yours is exposed to an agent;

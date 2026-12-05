@@ -131,6 +131,12 @@ The same choice, with a different trade: sysbox puts every container in a Linux 
 root on the host, and it virtualizes `/proc` and `/sys`. It is rootful Docker only. [Using sysbox](sysbox.md) covers what that
 gives an egzo agent (and what it does not), the install, and the kernel the link sidecar needs.
 
+### Using Kata Containers
+
+Kata gives each agent a VM with a kernel of its own. It is registered as one more runtime, not the default, and a template names it
+for its agents (`runtime: kata`); egzo's own containers stay on the default. [Using Kata Containers](kata.md) covers the install,
+disks for an agent's own volumes, and what differs under a VM.
+
 ## Check the setup
 
 (When something fails, [troubleshooting](troubleshooting.md) is the next page; [the security model](security.md) explains

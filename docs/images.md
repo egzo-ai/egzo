@@ -122,7 +122,7 @@ agents:
     drop_capabilities: false
 ```
 
-The daemon runs in the agent's own container, which takes an engine whose runtime is sysbox ([sysbox](sysbox.md)), or Kata. Under
+The daemon runs in the agent's own container, which takes an engine whose runtime is sysbox ([sysbox](sysbox.md)), or Kata ([Kata](kata.md)). Under
 Kata the agent needs more than `drop_capabilities: false`: the capabilities and security options the daemon needs, which stay in its
 VM guest ([capabilities](project-file.md#capabilities); under runc they are root on the host), and a home disk:
 
