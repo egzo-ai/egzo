@@ -400,3 +400,23 @@ func TestMakeCloneRefusesARepositoryThatTracksABasePathAndWritesNothingIntoTheBa
 		t.Error("a refused clone is taken for a valid one")
 	}
 }
+
+func TestMakeCloneStartsFromOriginHEADWhenNoBranchIsConfiguredAndNothingWasFetched(t *testing.T) {
+	url := origin(t)
+	dir, base := layout(t)
+	if _, err := ReadyBase(WorktreeOptions{URL: url, Base: base}, "clone"); err != nil { // the clone of `up`; spawn --no-fetch adds nothing
+		t.Fatal(err)
+	}
+	if _, err := Git(base, "rev-parse", "--verify", "--quiet", fetched); err == nil {
+		t.Fatal("the base has a fetched ref: the start point would not be origin/HEAD")
+	}
+	if cloned, err := MakeClone(dir, "https://github.com/acme/shop.git", "", "coder-1"); err != nil || !cloned {
+		t.Fatalf("cloned = %v, err = %v", cloned, err)
+	}
+	if got, _ := Git(dir, "log", "-1", "--format=%s"); got != "first" {
+		t.Errorf("the clone starts at %q, not the head of the remote's default branch", got)
+	}
+	if got, _ := Git(dir, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/main" {
+		t.Errorf("origin/HEAD = %q, not symbolic as in the base", got)
+	}
+}
