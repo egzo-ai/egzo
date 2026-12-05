@@ -276,7 +276,8 @@ func (b *Build) UnmarshalYAML(node *yaml.Node) error {
 // settings for that kind of runtime. egzo's own containers always run under the engine's default.
 type Runtime struct {
 	Name string `yaml:"name" json:"name"`
-	// Disk is the size of the disk images of an instance's own volumes, for Kata only (#318): checked, not used yet.
+	// Disk is the size of the disk images of an instance's own volumes, for Kata, with no effect under another runtime (#318):
+	// checked as a size, not used yet.
 	Disk string `yaml:"disk,omitempty" json:"disk,omitempty"`
 }
 

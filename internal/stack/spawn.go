@@ -164,7 +164,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		if err != nil {
 			return Spawned{}, fmt.Errorf("cannot list the engine's runtimes: %w", err)
 		}
-		if _, ok := engine.FindRuntime(runtimes, runtime.Name); !ok {
+		if !engine.HasRuntime(runtimes, runtime.Name) {
 			return Spawned{}, fmt.Errorf("template %q runs under runtime %q, which the engine does not have (its runtimes: %s)",
 				req.Template, runtime.Name, engine.RuntimeNames(runtimes))
 		}

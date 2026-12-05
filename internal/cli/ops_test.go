@@ -148,9 +148,9 @@ func TestSystemCheckSaysWhatASandboxedRuntimeAlreadyDoesAboutIsolation(t *testin
 	}
 }
 
-func TestSystemCheckListsTheRuntimesWithTheirKind(t *testing.T) {
-	got := runtimeList([]engine.Runtime{{Name: "kata", Kind: "Kata"}, {Name: "kata-qemu"}, {Name: "runc", Kind: "runc", Default: true}})
-	if want := "kata (Kata), kata-qemu (kind not reported by the engine), runc (runc, the default)"; got != want {
+func TestSystemCheckListsTheRuntimesAndTheDefault(t *testing.T) {
+	got := runtimeList([]engine.Runtime{{Name: "kata"}, {Name: "runc", Default: true}})
+	if want := "kata, runc (the default)"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
