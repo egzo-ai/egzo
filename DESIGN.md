@@ -890,9 +890,9 @@ Decisions taken while building (reversible; each is covered by specs):
   volume is deleted; the control sidecar hands them out. Secrets are read before anything is created, so a
   missing secret never leaves half a project behind. `up` leaves the instances alone (it never removes or
   recreates one), re-attaches a recreated sidecar to the networks of the instances, and refuses while one is stale.
-  Spawn creates the instance's network and home volume, attaches control and proxy to the network at their fixed addresses, registers
-  the instance with control and binds it in the proxy, makes its worktrees (through the proxy, as the
-  instance), then creates the container. If any step fails it removes what it made, in reverse, and never a worktree that holds work.
+  Spawn creates the instance's network and home volume, attaches control and proxy to the network at their fixed addresses,
+  registers the instance with control and binds it in the proxy, makes its worktrees (through the proxy, as the instance), then
+  creates the container. If any step fails it removes what it made, in reverse, and never a worktree that holds work.
 - **Staleness is judged against what `up` would publish from `egzo.yaml`.** `up` refuses before it publishes,
   so comparing with the last published templates would never find a stale instance. `ps` and `agent rm --stale`
   compute the hashes from the file. A caller without the file (the hub) compares with the published templates.
