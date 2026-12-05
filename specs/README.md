@@ -29,11 +29,13 @@ properties of the host, which `docker-gvisor` and `docker-sysbox` make true. The
 every engine of its kind has (`io.containerd.runc.v2` on Docker), so they need no other. A `podman-gvisor` or `podman-sysbox` platform would be Podman with that
 runtime as its default in `containers.conf`; there is none yet (sysbox needs rootful Docker and systemd on the host).
 
-A platform describes the host and tells the specs nothing, with one exception: `docker-kata` gives the Kata specs
-(`agent/test_agent_disk.py`, `agent/test_agent_docker_kata.py`) the name of its Kata runtime, as egzo cannot tell a runtime's kind from the engine. On every other platform
-they are strict xfails ("this platform has no Kata runtime"). A machine with a runtime named `kata` is `docker-kata` when chosen
-automatically; run it as `docker` and those specs pass where they are said to fail, which is reported. The CI cell is
-[#319](https://github.com/egzo-ai/egzo/issues/319).
+A platform describes the host and tells the specs nothing, with one exception: `docker-kata` tells them the name of its Kata
+runtime, as Kata is not the engine's default and egzo cannot tell a runtime's kind from the engine. Every agent template the specs
+write (`Project.write` in `conftest.py`) gets `runtime: kata` unless it names a runtime, so the whole suite runs its agents under
+Kata there, and the Kata specs (`agent/test_agent_disk.py`, `agent/test_agent_docker_kata.py`) name it in theirs. On every other
+platform those are strict xfails ("this platform has no Kata runtime"). A machine with a runtime named `kata` is `docker-kata` when
+chosen automatically; run it as `docker` and its agents run under runc, and the Kata specs pass where they are said to fail, which is
+reported. What Kata cannot do is [docs/kata.md](../docs/kata.md#what-differs).
 
 Name the platform with `--engine NAME` (or `EGZO_ENGINE`), as CI does, one machine per platform. With none
 named, `select_platform.py` picks the first one this machine can be, in the order `docker-gvisor`, `docker-sysbox`, `docker-kata`,
@@ -42,7 +44,8 @@ named, `select_platform.py` picks the first one this machine can be, in the orde
 specs with what to set up.
 
 A spec that needs a feature a platform lacks is marked to fail there (strict xfail), so it shows as unsupported on
-that platform. Today none does: one spec checks, from inside an agent, that it runs under gVisor exactly when the platform
+that platform: on `docker-kata`, a pids limit inside the agent and file watching across agents; on `docker-gvisor`, end of input
+typed at the start of a line. One spec checks, from inside an agent, that it runs under gVisor exactly when the platform
 says so, and that its ids are mapped when the platform is sysbox or a rootless engine. Nothing is probed or skipped: egzo is
 asked, and the outcome is the result. CI runs them on every platform: see [In CI](#in-ci).
 
@@ -75,6 +78,7 @@ The specs run on GitHub Actions, one fresh VM per reference platform (`.github/w
 | `docker-arm64` | the same, on arm64 | experimental |
 | `docker-gvisor` | Docker with `runsc` as the engine's default runtime | experimental |
 | `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | experimental |
+| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | experimental, and on pull requests too |
 | `podman-rootless` | a rootless Podman host, no gVisor | experimental |
 | `podman` | a rootful Podman host, no gVisor | experimental, and not a supported platform |
 
@@ -90,13 +94,15 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
 
 - **GitHub Actions, hosted runners.** A matrix cell is a job, a job is a fresh VM, so a cell never shares a kernel, a daemon or
   a network pool with another: Docker and Podman are never on the same machine. `ubuntu-26.04` carries Docker and Podman
-  already (the runner image README lists Docker 29.4.2 and Podman 5.7.0); gVisor, sysbox and the Podman API sockets are set up by
-  `scripts/ci-engine.sh`.
+  already (the runner image README lists Docker 29.4.2 and Podman 5.7.0); gVisor, sysbox, Kata and the Podman API sockets are set up by
+  `scripts/ci-engine.sh`. The hosted amd64 runners have KVM (`/dev/kvm`), which Kata needs: `docker-kata` installs Kata's static
+  release (checked against the digest GitHub publishes), registers it with Docker beside runc with `default_memory` at 1 GB, and
+  fails loudly on a runner without `/dev/kvm`.
 - **When it runs** (`.github/workflows/specs.yml`):
 
   | Event | Platforms | Blocks? |
   |---|---|---|
-  | `pull_request` | `docker` | yes: `specs (docker)` is the required check for merging into `main` |
+  | `pull_request` | `docker`, `docker-kata` | `specs (docker)` only: it is the required check for merging into `main` |
   | a push to `main` | all | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
   | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
@@ -107,7 +113,7 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   shows there. The nightly run catches what no push touched: a new runner image
   (an engine version), a new engine release, an online service the specs reach going away.
 - **Cells that are not proven are `experimental`**: they run and show, and cannot fail the run. `docker` is required from the
-  start. `docker-gvisor`, `docker-sysbox`, `podman-rootless` and `docker-arm64` lose the flag in `specs.yml`, one by one, after a clean history
+  start. `docker-gvisor`, `docker-sysbox`, `docker-kata`, `podman-rootless` and `docker-arm64` lose the flag in `specs.yml`, one by one, after a clean history
   ([#136](https://github.com/egzo-ai/egzo/issues/136)). A cell that is not experimental holds every release (the release gate
   reads the run's conclusion, so nothing else changes); only `specs (docker)` is a required check on pull requests, to keep them
   fast. Docker and rootless Podman are supported platforms.
