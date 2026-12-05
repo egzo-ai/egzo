@@ -230,6 +230,8 @@ agents:
     permissions: bypass           # bypass (default) | default (the harness asks)
     env: { LOG_LEVEL: debug }     # plain settings; secret-looking values are rejected
     drop_capabilities: true       # default; false keeps the container's capabilities, see below
+    cap_add: [SYS_ADMIN]          # optional, as in Compose; needs drop_capabilities: false and weakens isolation, see below
+    security_opt: [seccomp=unconfined]  # optional, as in Compose, three values only; weakens isolation, see below
     runtime: kata                 # optional: the engine's OCI runtime its agents run under, see below
     ports:                        # what the agent may serve, by name; see below
       web: "5173/http"
@@ -254,6 +256,19 @@ can see from it whether the template it spawns can itself delegate further.
 its image such as `sudo` can make the agent, which starts as your uid, root in its container. With sysbox and a harness image with
 Docker inside, that gives an agent Docker in its own sandbox ([images](images.md#docker-inside-an-agent)). Read
 [the security model](security.md) first: on a rootful engine without sysbox, root in the container is root on the host.
+
+`cap_add:` and `security_opt:` are Docker Compose's keys, for the agent's container only (egzo's own containers and helpers never get
+them). `cap_add:` lists capabilities added to the container (`SYS_ADMIN`, `sys_admin` or `CAP_SYS_ADMIN`), on top of the engine's default
+set. It needs `drop_capabilities: false` (egzo refuses it otherwise): by default the agent is not root and `no-new-privileges` keeps it
+from becoming root, so added capabilities would never reach it. Of Compose's `security_opt:` values, egzo takes only three, and refuses
+any other: `seccomp=unconfined` and `apparmor=unconfined` (no seccomp or AppArmor profile) and `systempaths=unconfined` (no masked or
+read-only paths under `/proc` and `/sys`). They apply under any runtime: under runc they are as good as root on the host. A change of either makes the template's agents
+[stale](managing-projects.md#editing-the-file).
+
+**Both weaken the agent's isolation.** They are meant for a runtime that gives the agent a VM, such as Kata, where they stay in its
+guest: [Docker inside an agent](images.md#docker-inside-an-agent) under Kata needs `cap_add: [SYS_ADMIN, NET_ADMIN]` and the three
+`security_opt` values. Under runc, `SYS_ADMIN` with no seccomp or AppArmor profile is as good as root on the host. egzo does not
+check the runtime: it does what the file says, like Compose.
 
 ### Runtime
 

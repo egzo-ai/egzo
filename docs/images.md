@@ -122,10 +122,29 @@ agents:
     drop_capabilities: false
 ```
 
-The daemon runs in the agent's own container, which takes an engine whose runtime is sysbox ([sysbox](sysbox.md)). Without it, or
-without `drop_capabilities: false`, the daemon does not start and the harness runs as usual. Its socket belongs to the agent's group, and `sudo` keeps the proxy and the
+The daemon runs in the agent's own container, which takes an engine whose runtime is sysbox ([sysbox](sysbox.md)), or Kata. Under
+Kata the agent needs more than `drop_capabilities: false`: the capabilities and security options the daemon needs, which stay in its
+VM guest ([capabilities](project-file.md#capabilities); under runc they are root on the host), and a home disk:
+
+```yaml
+agents:
+  builder:
+    harness: claude-code
+    image: ghcr.io/egzo-ai/egzo-harness-claude-code-docker:latest
+    runtime: { name: kata, disk: 16GB }
+    drop_capabilities: false
+    cap_add: [SYS_ADMIN, NET_ADMIN]
+    security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
+```
+
+Under Kata the entrypoint remounts `/sys/fs/cgroup` read-write and puts the daemon's storage on the agent's home, in `~/.docker-data`,
+which `disk:` makes a disk of its own. `disk:` is needed: overlayfs fails on Kata's shared folders, so without a disk the daemon
+starts but no container does. The images last as long as the home. Without sysbox or this recipe the daemon does not start and the
+harness runs as usual.
+
+The daemon's socket belongs to the agent's group, and `sudo` keeps the proxy and the
 project CA, so pulls go through the agent's egress profile: allow the registries it needs. When the daemon does not start,
-`/tmp/egzo-docker.log` says why; the daemon's own log is `/var/log/dockerd.log`. Its images live in the container, so they are gone when the agent is recreated.
+`/tmp/egzo-docker.log` says why; the daemon's own log is `/var/log/dockerd.log`. On sysbox its images live in the container, so they are gone when the agent is recreated.
 
 ## Building the stock images yourself
 

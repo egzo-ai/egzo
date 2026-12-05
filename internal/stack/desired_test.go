@@ -5,10 +5,12 @@ package stack
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 
 	"github.com/egzo-ai/egzo/internal/config"
@@ -628,5 +630,44 @@ func TestOnlyTheAgentWhoseTemplateNamesARuntimeRunsUnderIt(t *testing.T) {
 		if c.Name != "proj-coder" && c.Runtime != "" {
 			t.Errorf("%s runs under %q, not the engine's default", c.Name, c.Runtime)
 		}
+	}
+}
+
+func TestOnlyTheAgentWhoseTemplateSaysSoGetsCapAddAndSecurityOpt(t *testing.T) {
+	project := desireProject()
+	coder := project.Agents["coder"]
+	coder.CapAdd, coder.SecurityOpt = []string{"SYS_ADMIN"}, []string{"seccomp=unconfined"}
+	project.Agents["coder"] = coder
+	d := desire(t, project)
+	if got := findContainer(t, d, "proj-coder"); len(got.CapAdd) != 1 || len(got.SecurityOpt) != 1 {
+		t.Errorf("coder: cap_add %v, security_opt %v", got.CapAdd, got.SecurityOpt)
+	}
+	for _, c := range d.Containers {
+		if c.Name != "proj-coder" && (c.CapAdd != nil || c.SecurityOpt != nil) {
+			t.Errorf("%s: cap_add %v, security_opt %v", c.Name, c.CapAdd, c.SecurityOpt)
+		}
+	}
+}
+
+func TestConfineComposesCapAddAndSecurityOptWithDropCapabilitiesAsDockerDoes(t *testing.T) {
+	options := []string{"seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"}
+	for _, keep := range []bool{false, true} {
+		host := &container.HostConfig{}
+		confine(host, ContainerSpec{KeepCapabilities: keep, CapAdd: []string{"SYS_ADMIN", "NET_ADMIN"}, SecurityOpt: options})
+		wantDrop, wantOpt := "[ALL]", "[no-new-privileges seccomp=unconfined apparmor=unconfined]"
+		if keep {
+			wantDrop, wantOpt = "[]", "[seccomp=unconfined apparmor=unconfined]"
+		}
+		if fmt.Sprint(host.CapDrop) != wantDrop || fmt.Sprint(host.CapAdd) != "[SYS_ADMIN NET_ADMIN]" || fmt.Sprint(host.SecurityOpt) != wantOpt {
+			t.Errorf("keep %v: drop %v add %v opt %v", keep, host.CapDrop, host.CapAdd, host.SecurityOpt)
+		}
+		if host.MaskedPaths == nil || len(host.MaskedPaths) != 0 || host.ReadonlyPaths == nil || len(host.ReadonlyPaths) != 0 {
+			t.Errorf("systempaths=unconfined: masked %#v read-only %#v", host.MaskedPaths, host.ReadonlyPaths)
+		}
+	}
+	host := &container.HostConfig{}
+	confine(host, ContainerSpec{})
+	if fmt.Sprint(host.CapDrop) != "[ALL]" || host.CapAdd != nil || fmt.Sprint(host.SecurityOpt) != "[no-new-privileges]" || host.MaskedPaths != nil {
+		t.Errorf("a plain container: %+v", host)
 	}
 }

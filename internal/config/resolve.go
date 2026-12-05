@@ -141,6 +141,9 @@ type ResolvedAgent struct {
 	// KeepCapabilities is drop_capabilities: false. Stored inverted so that the zero value, in a struct built in code or a template
 	// published before the setting existed, is the hardened one; the resolved YAML says drop_capabilities (MarshalYAML).
 	KeepCapabilities bool `yaml:"-" json:",omitempty"`
+	// CapAdd and SecurityOpt are the file's cap_add and security_opt (see Agent).
+	CapAdd      []string `yaml:"cap_add,omitempty" json:",omitempty"`
+	SecurityOpt []string `yaml:"security_opt,omitempty" json:",omitempty"`
 	// Spawns is what its instances may spawn (see Agent.Spawns): the control sidecar reads it from the published templates.
 	Spawns []string `yaml:"spawns,omitempty" json:",omitempty"`
 }
@@ -396,6 +399,31 @@ func checkRuntime(agent string, r *Runtime, p *problems) {
 	}
 }
 
+// SecurityOpts are the values security_opt takes: what a Docker daemon needs in an agent's container (#321). Anything else is refused.
+var SecurityOpts = []string{"seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"}
+
+var capabilityName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+// checkSecurity checks cap_add and security_opt, and returns cap_add's names as the engine spells them: upper case, without CAP_
+// (Compose and the engine take sys_admin and CAP_SYS_ADMIN too). Whether the kernel knows a capability is the engine's to say.
+func checkSecurity(agent string, capAdd, securityOpt []string, p *problems) []string {
+	var names []string
+	for _, capability := range capAdd {
+		name := strings.TrimPrefix(strings.ToUpper(capability), "CAP_")
+		if !capabilityName.MatchString(name) {
+			p.addf("agent %q: cap_add %q is not a capability name like SYS_ADMIN", agent, capability)
+		}
+		names = append(names, name)
+	}
+	for _, option := range securityOpt {
+		if !slices.Contains(SecurityOpts, option) {
+			p.addf("agent %q: security_opt %q: egzo takes only these of Compose's security_opt values: %s (under any runtime: under runc they are as good as root on the host)",
+				agent, option, strings.Join(SecurityOpts, ", "))
+		}
+	}
+	return names
+}
+
 // MaxPromptBytes is the largest prompt file: the text goes into the published template and an environment variable.
 const MaxPromptBytes = 64 * 1024
 
@@ -541,6 +569,11 @@ func resolveAgent(
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
 	checkResources(name, agent.Resources, p)
 	checkRuntime(name, agent.Runtime, p)
+	capAdd := checkSecurity(name, agent.CapAdd, agent.SecurityOpt, p)
+	if len(capAdd) > 0 && (agent.DropCapabilities == nil || *agent.DropCapabilities) {
+		p.addf("agent %q: cap_add needs drop_capabilities: false: by default the agent is not root and no-new-privileges keeps it from "+
+			"becoming root, so added capabilities would never reach it", name)
+	}
 
 	permissions := agent.Permissions
 	if permissions == "" {
@@ -562,6 +595,8 @@ func resolveAgent(
 		Inject:           resolveInject(name, agent, p),
 		Ports:            resolvePorts(name, agent.Ports, resolved, p),
 		KeepCapabilities: agent.DropCapabilities != nil && !*agent.DropCapabilities,
+		CapAdd:           capAdd,
+		SecurityOpt:      agent.SecurityOpt,
 		Spawns:           checkSpawns(file, name, agent.Spawns, p),
 	}, warnings
 }

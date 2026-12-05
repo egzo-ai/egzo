@@ -30,7 +30,7 @@ every engine of its kind has (`io.containerd.runc.v2` on Docker), so they need n
 runtime as its default in `containers.conf`; there is none yet (sysbox needs rootful Docker and systemd on the host).
 
 A platform describes the host and tells the specs nothing, with one exception: `docker-kata` gives the Kata specs
-(`agent/test_agent_disk.py`) the name of its Kata runtime, as egzo cannot tell a runtime's kind from the engine. On every other platform
+(`agent/test_agent_disk.py`, `agent/test_agent_docker_kata.py`) the name of its Kata runtime, as egzo cannot tell a runtime's kind from the engine. On every other platform
 they are strict xfails ("this platform has no Kata runtime"). A machine with a runtime named `kata` is `docker-kata` when chosen
 automatically; run it as `docker` and those specs pass where they are said to fail, which is reported. The CI cell is
 [#319](https://github.com/egzo-ai/egzo/issues/319).
