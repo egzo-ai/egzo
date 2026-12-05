@@ -11,7 +11,7 @@
 #
 # Node is pinned with the hashes of its two builds (harness/base checks the download against them): a Node bump writes all three,
 # from SHASUMS256.txt once its signature checks against the Node release team's active keys (nodejs/release-keys). sysbox is the
-# same, with the SHA-256 digests GitHub publishes for the release's two packages.
+# same, with the SHA-256 digests GitHub publishes for the release's two packages, and Kata with the one of its static amd64 archive.
 #
 # Deliberately not monitored (each is a decision, or not a dependency of what ships):
 # - The images the specs build as fixtures (specs/**, docker.io/library/alpine:3 and the like, left on a moving tag so the specs
@@ -38,6 +38,7 @@ NODE_VERSION|harness/base/Dockerfile|node|Node
 GO_VERSION|Dockerfile hub/Dockerfile go.mod hub/go.mod tools/go.mod|go|Go
 GVISOR_VERSION|scripts/ci-engine.sh|gvisor|gVisor (the docker-gvisor platform of the CI)
 SYSBOX_VERSION|scripts/ci-engine.sh|sysbox|sysbox (the docker-sysbox platform of the CI)
+KATA_VERSION|scripts/ci-engine.sh|kata|Kata Containers (the docker-kata platform of the CI)
 SPEC_REGISTRY|.github/workflows/specs.yml|digest:registry:2|The test registry of the specs (registry:2)
 EGZO_HUB_VERSION|hub/examples/caddy-github/.env.example|github:egzo-ai/egzo|The hub example: egzo hub
 DEX_VERSION|hub/examples/caddy-github/.env.example|github:dexidp/dex|The hub example: Dex
@@ -134,6 +135,19 @@ sysbox_sha256() {
 		.assets[] | select(.name == $name) | .digest // "" | ltrimstr("sha256:") | select(test("^[0-9a-f]{64}$"))'
 }
 
+# The newest Kata release published before the cutoff whose static amd64 archive has a digest on GitHub.
+latest_kata() {
+	local version
+	version=$(latest_github kata-containers/kata-containers)
+	[ -n "$(kata_sha256 "$version")" ] && echo "$version"
+}
+
+# The SHA-256 GitHub publishes for Kata <version>'s static amd64 archive.
+kata_sha256() {
+	gh api "repos/kata-containers/kata-containers/releases/tags/$1" | jq -r --arg name "kata-static-$1-amd64.tar.zst" '
+		.assets[] | select(.name == $name) | .digest // "" | ltrimstr("sha256:") | select(test("^[0-9a-f]{64}$"))'
+}
+
 # The digest a Docker Hub image tag (registry:2, library images only) points to now. As for Go, the official images are rebuilt by
 # Docker's own infrastructure, so there is no cooldown here.
 latest_digest() {
@@ -147,6 +161,7 @@ latest() {
 	go) latest_go ;;
 	gvisor) latest_gvisor ;;
 	sysbox) latest_sysbox ;;
+	kata) latest_kata ;;
 	github:*) latest_github "${1#github:}" ;;
 	github-tag:*) latest_github_tag "${1#github-tag:}" ;;
 	digest:*) latest_digest "${1#digest:}" ;;
@@ -230,6 +245,14 @@ while IFS='|' read -r arg files source label; do
 			continue
 		}
 		edits+=("s/^SYSBOX_SHA256_AMD64=.*/SYSBOX_SHA256_AMD64=$amd64/" "s/^SYSBOX_SHA256_ARM64=.*/SYSBOX_SHA256_ARM64=$arm64/")
+	fi
+	if [ "$source" = kata ]; then
+		amd64=$(kata_sha256 "$want") && [ -n "$amd64" ] || {
+			echo "  Kata $want: no published digest, not proposed" >&2
+			status=1
+			continue
+		}
+		edits+=("s/^KATA_SHA256_AMD64=.*/KATA_SHA256_AMD64=$amd64/")
 	fi
 	# The CI's setup-go takes its Go from the go directive of go.mod, so the modules move with the images: a Go security release
 	# would otherwise still fail govulncheck in the CI after the images took it.
