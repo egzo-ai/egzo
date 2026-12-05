@@ -46,7 +46,8 @@ def test_a_templates_runtime_reaches_its_instances_containers_and_only_theirs(pr
     by_role = {(c.labels.get(f"{LABEL_PREFIX}kind"), c.labels.get(f"{LABEL_PREFIX}instance") or c.labels.get(f"{LABEL_PREFIX}service")): c
                for c in containers}
     assert engine.runtime_of(engine.instance(p.name, "coder-1")) == named
-    assert engine.runtime_of(engine.instance(p.name, "plain-1")) == default, "a template without one runs under the engine's default"
+    # a template without one runs under the engine's default; on docker-kata the specs give it the platform's Kata (conftest)
+    assert engine.runtime_of(engine.instance(p.name, "plain-1")) == engine.agent_runtime()
     own = [c for c in containers if c.labels.get(f"{LABEL_PREFIX}kind") != "agent"]
     assert {c.labels.get(f"{LABEL_PREFIX}service") for c in own} >= {"control", "proxy"}, by_role
     assert any("relay" in c.name for c in own), "coder declares a port: it has a relay"

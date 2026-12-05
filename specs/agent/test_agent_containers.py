@@ -8,6 +8,7 @@ One project is up for the whole module (`sandbox`), with templates for each kind
 from no instance. What goes in and out of a git workspace is in the workspace specs."""
 
 import os
+import time
 
 import pytest
 
@@ -145,6 +146,61 @@ def test_an_instance_runs_unprivileged_as_the_invoking_user_with_limits_and_bind
     p.ok("events")
     p.up()  # a second `up` on existing volumes
     p.spawn("coder")  # and another instance, whose token comes from the same control volume
+
+
+# Forks children that sleep until it has as many as it can (up to 200), prints how many, and kills them.
+FORK_ALL = """
+import os, signal, time
+children = []
+try:
+    for _ in range(200):
+        pid = os.fork()
+        if pid == 0:
+            time.sleep(60)
+            os._exit(0)
+        children.append(pid)
+except OSError:
+    pass
+print(len(children))
+for pid in children:
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+"""
+
+
+def test_an_instance_cannot_run_more_processes_than_its_pids_limit(sandbox, engine, request):
+    if engine.kata:
+        # the engine sets the limit on the VM's cgroup on the host, not in the guest (pids.max 2380 there with --pids-limit 200)
+        request.applymarker(pytest.mark.xfail(strict=True, reason="under Kata the pids limit applies to the VM on the host, not in its guest"))
+    p = sandbox
+    small = p.spawn("small")
+    forked = run_in(engine, p, small, "python3", "-c", FORK_ALL)
+    assert forked.returncode == 0, forked.stderr
+    assert int(forked.stdout.strip()) < 64, f"small has pids: 64 and forked {forked.stdout.strip()} children"
+
+
+def test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there(sandbox, engine, request):
+    """Tools that watch files (a dev server, a test runner in watch mode) see what another agent changes in a shared workspace."""
+    if engine.kata:
+        # each guest reaches the volume over virtio-fs, and inotify in a guest sees only that guest's own changes
+        request.applymarker(pytest.mark.xfail(strict=True, reason="under Kata inotify sees only its own guest's changes to a shared volume"))
+    p = sandbox
+    coder, reviewer = p.spawn("coder"), p.spawn("reviewer")
+    watcher = engine.instance(p.name, reviewer).name
+    assert engine.exec(watcher, "sh", "-c", "inotifyd - /workspace/data:nw > /tmp/events 2>&1", detach=True).returncode == 0
+
+    def seen(name):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if name in run_in(engine, p, reviewer, "cat", "/tmp/events").stdout:
+                return True
+            time.sleep(0.5)
+        return False
+
+    assert run_in(engine, p, reviewer, "sh", "-c", "echo mine > /workspace/data/from-reviewer").returncode == 0
+    assert seen("from-reviewer"), "the watcher sees its own agent's writes"
+    assert run_in(engine, p, coder, "sh", "-c", "echo theirs > /workspace/data/from-coder").returncode == 0
+    assert seen("from-coder"), "and the other agent's: " + run_in(engine, p, reviewer, "cat", "/tmp/events").stdout
 
 
 def test_workspaces_are_volumes_that_instances_share_and_write_as_the_invoking_user(sandbox, engine):
