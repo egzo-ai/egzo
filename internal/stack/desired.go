@@ -103,6 +103,9 @@ type ContainerSpec struct {
 	// KeepCapabilities starts the container without dropping its capabilities and without no-new-privileges
 	// (drop_capabilities: false, config.ResolvedAgent.KeepCapabilities). Every sidecar drops them.
 	KeepCapabilities bool `json:",omitempty"`
+	// Runtime is the OCI runtime the template names (config.ResolvedAgent.Runtime); empty is the engine's default, which
+	// every container of egzo's own runs under.
+	Runtime string `json:",omitempty"`
 	// Sysctls are the namespaced kernel settings the container starts with (sidecarSysctls for every sidecar).
 	Sysctls  map[string]string `json:",omitempty"`
 	Identity engine.Identity   `json:"-"`
@@ -514,6 +517,9 @@ func agentContainer(
 
 		PidsLimit:        defaultAgentPids,
 		KeepCapabilities: agent.KeepCapabilities,
+	}
+	if agent.Runtime != nil {
+		spec.Runtime = agent.Runtime.Name
 	}
 
 	// Agents reach the world only through the proxy and trust only the project CA on top of the

@@ -567,3 +567,19 @@ func TestOnlyAnAgentWhoseTemplateSaysSoKeepsItsCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheAgentWhoseTemplateNamesARuntimeRunsUnderIt(t *testing.T) {
+	project := desireProject()
+	coder := project.Agents["coder"]
+	coder.Runtime = &config.Runtime{Name: "kata"}
+	project.Agents["coder"] = coder
+	d := desire(t, project)
+	if got := findContainer(t, d, "proj-coder").Runtime; got != "kata" {
+		t.Errorf("coder runs under %q", got)
+	}
+	for _, c := range d.Containers {
+		if c.Name != "proj-coder" && c.Runtime != "" {
+			t.Errorf("%s runs under %q, not the engine's default", c.Name, c.Runtime)
+		}
+	}
+}

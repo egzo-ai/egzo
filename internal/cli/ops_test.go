@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egzo-ai/egzo/internal/engine"
 )
 
 // inProject runs egzo in a directory holding the given egzo.yaml and returns what it printed.
@@ -130,7 +132,7 @@ func TestMinimumGit(t *testing.T) {
 
 func TestSystemCheckSaysWhatASandboxedRuntimeAlreadyDoesAboutIsolation(t *testing.T) {
 	for runtime, sandboxed := range map[string]string{"runsc": "gVisor", "sysbox-runc": "sysbox"} {
-		line := rootfulLine(runtime)
+		line := rootfulLine(runtime, sandboxed)
 		if strings.Contains(line, "consider rootless") {
 			t.Errorf("%s: still advises a sandboxed runtime:\n%s", runtime, line)
 		}
@@ -138,11 +140,18 @@ func TestSystemCheckSaysWhatASandboxedRuntimeAlreadyDoesAboutIsolation(t *testin
 			t.Errorf("%s: does not say what containers run under (%s):\n%s", runtime, sandboxed, line)
 		}
 	}
-	plain := rootfulLine("runc")
+	plain := rootfulLine("runc", "runc")
 	for _, want := range []string{"consider rootless", "gVisor", "sysbox"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("on a plain runtime, %q is missing:\n%s", want, plain)
 		}
+	}
+}
+
+func TestSystemCheckListsTheRuntimesWithTheirKind(t *testing.T) {
+	got := runtimeList([]engine.Runtime{{Name: "kata", Kind: "Kata"}, {Name: "kata-qemu"}, {Name: "runc", Kind: "runc", Default: true}})
+	if want := "kata (Kata), kata-qemu (kind not reported by the engine), runc (runc, the default)"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

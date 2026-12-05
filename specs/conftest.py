@@ -223,8 +223,8 @@ class Engine:
         self.host = host
         self.rootless = rootless
         # The OCI runtime the host makes the engine's default, when it is not the ordinary one: runsc for a gVisor host,
-        # sysbox-runc for a sysbox one. It describes the host: egzo does not choose a runtime, so every container the
-        # engine starts runs under it.
+        # sysbox-runc for a sysbox one. It describes the host: every container the engine starts runs under it, except
+        # agents whose template names a runtime.
         self.runtime = runtime
         self.setup = setup
         self.env = {"DOCKER_HOST": host}
@@ -467,10 +467,22 @@ class Engine:
         return tag
 
     def default_runtime(self):
-        """The engine's default OCI runtime (Docker only): runsc on a gVisor platform, sysbox-runc on a sysbox one,
-        usually runc."""
-        info = self.run("info", "--format", "{{.DefaultRuntime}}")
+        """The engine's default OCI runtime: runsc on a gVisor platform, sysbox-runc on a sysbox one, usually runc (crun on
+        Podman)."""
+        field = "{{.DefaultRuntime}}" if self.cli == "docker" else "{{.Host.OCIRuntime.Name}}"
+        info = self.run("info", "--format", field)
         return info.stdout.strip() if info.returncode == 0 else ""
+
+    def named_runtime(self):
+        """A runtime every engine of this kind has and that is not its default, for a template to name: Docker always has
+        io.containerd.runc.v2 next to runc, whatever its default is; Podman has crun and runc."""
+        if self.cli == "docker":
+            return "io.containerd.runc.v2"
+        return "runc" if self.default_runtime() == "crun" else "crun"
+
+    def runtime_of(self, container):
+        """The OCI runtime a container runs under, as the engine reports it (Podman's own field, else Docker's)."""
+        return container.raw.get("OCIRuntime") or container.raw["HostConfig"]["Runtime"]
 
     def exec(self, container, *command, detach=False):
         flags = ["-d"] if detach else []

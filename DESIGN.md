@@ -217,7 +217,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo message send <agent> "message" [--wait]   # a request from the operator; --wait prints the resolution
     egzo message ls [--kind K] [--state S] [--to X] [--from X] [--all]    # `msg` is an alias of `message`
     egzo message reply <id> <text>                 # answer or close one addressed to a person
-    egzo system check                              # engine, rootless, default runtime (gVisor? sysbox?), network, git: no project file needed
+    egzo system check                              # engine, rootless, runtimes and their kind (gVisor? sysbox? Kata?), network, git: no project file needed
     egzo ps                                        # engine state + status from control sidecar
     egzo start|stop|restart <svc>                  # operate on existing containers (no reconcile)
     egzo logs [-f] <svc>
@@ -229,9 +229,14 @@ Commands are grouped by what they act on. There are no aliases for names that mo
 - Language: Go.
 - Engine access: Docker Engine API (Go docker client). The engine is whatever `DOCKER_HOST` points at
   (default `/var/run/docker.sock`), like the docker CLI: no probing, no engine setting in egzo.yaml.
-  Podman works through its Docker-compat socket (`podman.socket`). egzo never chooses an OCI runtime
-  (no `runtime:` key): containers run under the engine's own default, so gVisor or sysbox is a host setting (`default-runtime` in
-  Docker's `daemon.json`), and the `docker-gvisor` and `docker-sysbox` platforms of the specs are those hosts. Never mount the
+  Podman works through its Docker-compat socket (`podman.socket`). egzo's own containers (control, proxy, link,
+  relay, the prep and files helpers) always run under the engine's default OCI runtime. An agent template may name another
+  (`runtime:`, the engine's name for it, short form or a mapping like `build:`): it sets the agent container's runtime and nothing
+  else, because a microVM runtime such as Kata is for the code nobody vetted, and egzo's own code would pay a guest for nothing
+  (#207, #316). A change makes the template's instances stale and leaves them as they are. What kind a runtime is comes from the
+  engine (the program that runs it), never from its name; a setting its kind cannot honour fails `project check`, a name the engine
+  does not have fails the spawn. gVisor or sysbox as the host's default runtime (`default-runtime` in Docker's `daemon.json`) works
+  as before, and the `docker-gvisor` and `docker-sysbox` platforms of the specs are those hosts. Never mount the
   socket into agent containers. Engine matrix in specs.
 - No daemon. Everything runs in containers except the `egzo` CLI.
 - Harness control is TUI-first (Scion-style). The native TUI always runs in the agent container
@@ -938,7 +943,7 @@ Decisions taken while building (reversible; each is covered by specs):
   decision and a reason code from a fixed list ([docs/sandboxing.md](docs/sandboxing.md), [the reason codes](docs/sandboxing.md#reason-codes)).
 - **Hardening defaults.** Sidecars: read-only root filesystem, all capabilities dropped,
   `no-new-privileges`, tmpfs for `/tmp`. Agents: all capabilities dropped, `no-new-privileges`, an
-  init process, writable root filesystem. Agents are always on an internal-only network, with egress only via the proxy. There is no runtime setting: containers run under the engine's default runtime, which is the host administrator's choice (gVisor or sysbox included).
+  init process, writable root filesystem. Agents are always on an internal-only network, with egress only via the proxy. egzo's own containers run under the engine's default runtime, the host administrator's choice (gVisor or sysbox included); an agent runs under it too, unless its template names a runtime (`runtime:`).
 - **Agents run as the invoking user** (`uid:gid` of whoever runs egzo, whatever the image's `USER` says), so
   what they write on the host belongs to that user. Volumes are created by the engine owned by root, so a prep
   container hands each volume an agent writes to (workspaces, its home) to that user after the agent's container

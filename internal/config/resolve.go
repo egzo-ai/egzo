@@ -126,6 +126,7 @@ type ResolvedAgent struct {
 	Harness     string            `yaml:"harness"`
 	Image       string            `yaml:"image,omitempty"`
 	Build       *ResolvedBuild    `yaml:"build,omitempty"`
+	Runtime     *Runtime          `yaml:"runtime,omitempty" json:",omitempty"` // nil: the engine's default
 	Workdir     string            `yaml:"workdir"`
 	Egress      string            `yaml:"egress"`
 	Workspaces  []Mount           `yaml:"workspaces"`
@@ -380,6 +381,22 @@ func checkResources(agent string, r Resources, p *problems) {
 	}
 }
 
+// checkRuntime checks the form of a template's runtime. Whether the engine has it is the spawn's to find out, and whether
+// its settings suit its kind is `project check`'s: both ask the engine.
+func checkRuntime(agent string, r *Runtime, p *problems) {
+	if r == nil {
+		return
+	}
+	if r.Name == "" || strings.ContainsAny(r.Name, " \t\n/") {
+		p.addf("agent %q: runtime needs the name of one of the engine's runtimes, as `docker info` lists them (like kata)", agent)
+	}
+	if r.Disk != "" {
+		if bytes, err := units.RAMInBytes(r.Disk); err != nil || bytes <= 0 {
+			p.addf("agent %q: runtime disk %q is not a size like 8GB", agent, r.Disk)
+		}
+	}
+}
+
 // MaxPromptBytes is the largest prompt file: the text goes into the published template and an environment variable.
 const MaxPromptBytes = 64 * 1024
 
@@ -524,6 +541,7 @@ func resolveAgent(
 	}
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
 	checkResources(name, agent.Resources, p)
+	checkRuntime(name, agent.Runtime, p)
 
 	permissions := agent.Permissions
 	if permissions == "" {
@@ -533,6 +551,7 @@ func resolveAgent(
 		Harness:          agent.Harness,
 		Image:            agent.Image,
 		Build:            build,
+		Runtime:          agent.Runtime,
 		Workdir:          workdir,
 		Egress:           profileName,
 		Workspaces:       mounts,

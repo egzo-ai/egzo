@@ -178,7 +178,7 @@ def test_a_directory_workspace_survives_down_and_a_new_up_finds_it_and_egzo_leav
 
 
 def test_agents_run_under_the_engines_default_runtime_which_is_gvisor_or_sysbox_only_on_their_platform(sandbox, engine):
-    """egzo never picks a runtime: an agent runs under whatever the engine's default is. Proved from inside the agent."""
+    """An agent whose template names no runtime runs under whatever the engine's default is. Proved from inside the agent."""
     p = sandbox
     plain = p.spawn("plain")
     version = run_in(engine, p, plain, "cat", "/proc/version").stdout.lower()

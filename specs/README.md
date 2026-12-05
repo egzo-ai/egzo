@@ -23,8 +23,9 @@ the host is like; it does not ask egzo for anything:
 | `podman` | a rootful Podman host | `/run/podman/podman.sock` (this user needs access to it) |
 | `podman-rootless` | a rootless Podman host | `$XDG_RUNTIME_DIR/podman/podman.sock` |
 
-egzo never chooses a runtime: containers run under the engine's default one, so gVisor and sysbox are properties of the host,
-which `docker-gvisor` and `docker-sysbox` make true. A `podman-gvisor` or `podman-sysbox` platform would be Podman with that
+egzo's own containers, and agents whose template names no runtime, run under the engine's default one, so gVisor and sysbox are
+properties of the host, which `docker-gvisor` and `docker-sysbox` make true. The specs of a template's `runtime:` name a runtime
+every engine of its kind has (`io.containerd.runc.v2` on Docker), so they need no other. A `podman-gvisor` or `podman-sysbox` platform would be Podman with that
 runtime as its default in `containers.conf`; there is none yet (sysbox needs rootful Docker and systemd on the host).
 
 Name the platform with `--engine NAME` (or `EGZO_ENGINE`), as CI does, one machine per platform. With none

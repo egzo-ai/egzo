@@ -143,6 +143,7 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 		CapDrop:        strslice.StrSlice{"ALL"},
 		SecurityOpt:    []string{"no-new-privileges"},
 		Init:           &spec.Init,
+		Runtime:        spec.Runtime,
 		Resources:      container.Resources{NanoCPUs: spec.NanoCPUs, Memory: spec.Memory, MemorySwap: spec.MemorySwap},
 	}
 	if spec.KeepCapabilities {
