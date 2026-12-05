@@ -320,7 +320,7 @@ func (a *agentAPI) state(w http.ResponseWriter, r *http.Request, agent string) {
 	var body struct {
 		State string `json:"state"`
 	}
-	if json.Unmarshal(payload, &body) != nil || !activities[body.State] {
+	if json.Unmarshal(payload, &body) != nil || !activities[body.State] || body.State == activityPreparing { // preparing is `egzo agent run`'s, before any harness
 		http.Error(w, "state is one of starting, idle, working, blocked", http.StatusBadRequest)
 		return
 	}

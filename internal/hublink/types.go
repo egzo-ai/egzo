@@ -85,7 +85,7 @@ type Agent struct {
 	Template string
 	State    string // running, exited, created...
 	Health   string
-	// Activity is what the agent reports: starting, idle, working, blocked; stopped when its container is not running. It
+	// Activity is what the agent reports: preparing, starting, idle, working, blocked; stopped when its container is not running. It
 	// is empty in what an Engine returns for a running agent (the hub fills it from the status feed).
 	Activity string
 	Status   string
@@ -142,7 +142,7 @@ type StatusLine struct {
 type AgentStatus struct {
 	Agent    string
 	Status   string
-	Activity string // starting, idle, working or blocked
+	Activity string // preparing, starting, idle, working or blocked
 	Open     int
 	Waiting  bool
 	Updated  time.Time
@@ -220,11 +220,13 @@ type Workspace struct {
 	Branch string `json:",omitempty"`
 }
 
-// Worktree is the worktree of one instance in a git workspace.
+// Worktree is the worktree of one instance in a git workspace, or in clone mode its clone.
 type Worktree struct {
 	Instance string
 	State    string // running, stopped or removed
 	Actor    string // who spawned the instance, from the volume's labels
+	// Clone says it is the instance's own clone, in a workspace in clone mode: it belongs to its agent, and egzo does not read it.
+	Clone bool `json:",omitempty"`
 }
 
 // Size is a terminal's size.

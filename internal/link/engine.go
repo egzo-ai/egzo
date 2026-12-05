@@ -784,7 +784,7 @@ func (d *Engine) Spec(ctx context.Context, project string) ([]byte, error) {
 }
 
 // Workspaces lists the project's workspace volumes, from their labels: a directory's volume, a git workspace's base clone and the
-// worktrees of its instances, each with the state of its instance. It reads no file.
+// worktrees (or in clone mode the clones) of its instances, each with the state of its instance. It reads no file.
 func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Workspace, error) {
 	volumes, err := d.client.API.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(
 		filters.Arg("label", engine.LabelProject+"="+project), filters.Arg("label", engine.LabelKind+"=workspace"))})
@@ -822,7 +822,8 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 			if !ok {
 				state = hublink.WorktreeRemoved
 			}
-			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: id.Instance, State: state, Actor: id.Actor})
+			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: id.Instance, State: state, Actor: id.Actor,
+				Clone: v.Name == stack.CloneVolume(project, id.Workspace, id.Instance)})
 		case v.Name == stack.BaseVolume(project, id.Workspace):
 			ws.Kind = hublink.WorkspaceGit
 		}

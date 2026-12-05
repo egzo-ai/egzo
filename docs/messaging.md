@@ -93,8 +93,8 @@ and what each harness adds around it in `specs/harness/prompts` ([pinned harness
 
 So agents can hand work to each other (`message` to `agent:reviewer-1`, end the turn until the reply is announced, then resolve
 their own request). An agent is told not to sleep or loop inside its turn to wait: an agent that never ends its turn is never idle,
-so nothing is announced to it; `list_messages` still shows it the reply if it checks. Agents never share a network: messages, a shared directory workspace and the commits of a git workspace are the only
-paths between them. Each agent is told its own [workspaces](workspaces.md#what-an-agent-is-told) and how to hand over code;
+so nothing is announced to it; `list_messages` still shows it the reply if it checks. Agents never share a network: messages, a shared directory workspace and the commits of a git workspace (in worktree mode; in
+[clone mode](workspaces.md#clone-mode) nothing, unless agents push to the remote) are the only paths between them. Each agent is told its own [workspaces](workspaces.md#what-an-agent-is-told) and how to hand over code;
 `agents` gives the other agents' names, templates, harnesses, activity, who started each and whom each works for, and every template
 with what its agents may spawn. It never shows a template's workspaces, egress, prompt or env: what an agent needs to know about the
 others (for example "to reach service X, ask agent Y") belongs in its prompt.

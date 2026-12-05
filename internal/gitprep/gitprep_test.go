@@ -312,3 +312,63 @@ func TestForgetRemovesOnlyTheGivenWorktreesAndKeepsTheirBranches(t *testing.T) {
 		t.Errorf("forgetting twice is not an error: %v", err)
 	}
 }
+
+func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlone(t *testing.T) {
+	url := origin(t)
+	dir, base := layout(t)
+	o := WorktreeOptions{URL: url, Branch: "side", Base: base}
+	for range 2 { // the clone of `up`, then the fetch of `spawn`
+		if warnings, err := ReadyBase(o, "clone"); err != nil || len(warnings) > 0 {
+			t.Fatalf("warnings %v, err %v", warnings, err)
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "stray"), []byte("left by a clone cut short"), 0o644)
+	remote := "https://github.com/acme/shop.git"
+	if cloned, err := MakeClone(dir, remote, "side", "coder-1"); err != nil || !cloned {
+		t.Fatalf("cloned = %v, err = %v", cloned, err)
+	}
+	for args, want := range map[string]string{
+		"branch --show-current":          "egzo/coder-1",
+		"log -1 --format=%s":             "on side",
+		"remote get-url origin":          remote,
+		"status --porcelain":             "",
+		"rev-parse --is-bare-repository": "false",
+	} {
+		if got, err := Git(dir, strings.Fields(args)...); err != nil || got != want {
+			t.Errorf("git %s = %q (%v), want %q", args, got, err, want)
+		}
+	}
+	if _, err := Git(dir, "rev-parse", "--verify", "refs/remotes/origin/main"); err != nil {
+		t.Error("the clone does not know the remote's branches")
+	}
+	if _, err := Git(dir, "rev-parse", "--verify", "refs/heads/side"); err == nil {
+		t.Error("the clone has a branch of the base's own")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "README")); err != nil {
+		t.Error("the clone has no working files")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "stray")); err == nil {
+		t.Error("what a clone cut short left is still there")
+	}
+	if _, err := os.Stat(filepath.Join(base, ".git")); err != nil {
+		t.Error("the base under the clone was touched")
+	}
+
+	os.WriteFile(filepath.Join(dir, "wip"), []byte("mine"), 0o644)
+	if cloned, err := MakeClone(dir, remote, "side", "coder-1"); err != nil || cloned {
+		t.Errorf("a valid clone was not left alone: cloned = %v, err = %v", cloned, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "wip")); err != nil {
+		t.Error("the agent's work in a valid clone is gone")
+	}
+
+	// half made: a .git that is not a repository
+	os.RemoveAll(filepath.Join(dir, ".git"))
+	os.MkdirAll(filepath.Join(dir, ".git", "objects"), 0o755)
+	if cloned, err := MakeClone(dir, remote, "side", "coder-1"); err != nil || !cloned {
+		t.Fatalf("a half-made clone was not made again: cloned = %v, err = %v", cloned, err)
+	}
+	if got, _ := Git(dir, "status", "--porcelain"); got != "" {
+		t.Errorf("what the half-made clone left is still there: %q", got)
+	}
+}

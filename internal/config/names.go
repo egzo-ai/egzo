@@ -82,7 +82,7 @@ func validBranch(branch string) bool {
 	return true
 }
 
-// checkGit validates a git source: https only, no credentials in the URL, a real branch name.
+// checkGit validates a git source: https only, no credentials in the URL, a real branch name, a known layout.
 func checkGit(name string, git *Git, p *problems) {
 	if !strings.HasPrefix(strings.ToLower(git.URL), "https://") {
 		p.addf("workspace %q: git url %q must be an https URL; ssh URLs and local paths are not supported", name, redact(git.URL))
@@ -93,6 +93,9 @@ func checkGit(name string, git *Git, p *problems) {
 	}
 	if git.Branch != "" && !validBranch(git.Branch) {
 		p.addf("workspace %q: %q is not a valid git branch name", name, git.Branch)
+	}
+	if git.Layout != "" && git.Layout != LayoutWorktree && git.Layout != LayoutClone {
+		p.addf("workspace %q: git layout %q is not one of worktree, clone", name, git.Layout)
 	}
 }
 

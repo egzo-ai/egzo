@@ -202,6 +202,27 @@ def test_a_git_branch_that_is_not_a_branch_name_is_rejected(project, branch):
         assert "branch" in result.stderr
 
 
+def test_a_git_workspace_without_a_layout_gets_none_filled_in_and_clone_is_the_other_layout(project):
+    url = "https://github.com/acme/shop.git"
+    resolved = project.resolved(
+        spec(
+            workspaces={"repo": {"git": {"url": url}}, "own": {"git": {"url": url, "layout": "clone"}}, "tree": {"git": {"url": url, "layout": "worktree"}}},
+            agents={"coder": agent(workspaces=["repo", "own", "tree"])},
+        )
+    )
+    assert resolved["workspaces"]["repo"]["git"] == {"url": url}, "worktree mode, with nothing added that would change what runs"
+    assert resolved["workspaces"]["own"]["git"]["layout"] == "clone"
+    assert resolved["workspaces"]["tree"]["git"]["layout"] == "worktree"
+    assert mounts(resolved, "coder")["/workspace/own"]["mode"] == "rw"
+
+
+def test_a_layout_is_worktree_or_clone(project):
+    git = {"url": "https://github.com/acme/shop.git", "layout": "copy"}
+    result = project.config(spec(workspaces={"repo": {"git": git}}, agents={"coder": agent(workspaces=["repo"])}))
+    assert result.returncode != 0
+    assert "copy" in result.stderr and "worktree" in result.stderr and "clone" in result.stderr
+
+
 @pytest.mark.parametrize("branch", ["main", "release/1.2", "feature/x_y-z", "v1.0.0"])
 def test_ordinary_branch_names_are_accepted(project, branch):
     git = {"url": "https://github.com/acme/shop.git", "branch": branch}

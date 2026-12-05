@@ -44,7 +44,9 @@ func newSpawnCommand(opts *options) *cobra.Command {
 			"is taken fails with exit code 17 and changes nothing. Each git workspace the template lists gives the\n" +
 			"instance a worktree of its base clone on a branch of its own, egzo/NAME, made from a fresh fetch\n" +
 			"(--no-fetch skips it; a fetch that fails only warns). A worktree or a branch that is there already\n" +
-			"fails the spawn; --reuse continues with it.\n" +
+			"fails the spawn; --reuse continues with it. In clone mode (git: {layout: clone}) the instance gets a\n" +
+			"clone of its own instead, which it makes from the base when it starts, and a clone volume that is\n" +
+			"there already fails the spawn the same way.\n" +
 			"The instance's name is printed to stdout. --attach attaches to it; --wait (with -m) waits for the\n" +
 			"message to be resolved, prints the resolution to stdout and exits as `send --wait` does.",
 		Args: cobra.RangeArgs(1, 2),
@@ -242,7 +244,8 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 			"running instance needs --force. The worktrees of its git workspaces stay, with what the agent left\n" +
 			"uncommitted in them: --worktrees deletes them too, with no check first (what the agent committed stays\n" +
 			"on its branch egzo/NAME in the base clone), and `docker volume rm PROJECT_ws.WORKSPACE.wt.NAME` deletes\n" +
-			"one later. Directory workspaces are never touched.\n" +
+			"one later. Directory workspaces are never touched. In clone mode the same goes for its clone\n" +
+			"(PROJECT_ws.WORKSPACE.clone.NAME), which holds whatever the agent did not push.\n" +
 			"\n" +
 			"Instead of names, a filter removes every instance that matches any of them: --stopped (not running),\n" +
 			"--stale (their template changed or is gone) and --older-than DURATION (created longer ago). It lists what\n" +
