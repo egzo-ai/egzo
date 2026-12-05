@@ -53,7 +53,8 @@ Without both flags egzo starts, but things fail in the two ways described next.
 
 ## Why the flags are required
 
-**`--network=host`: names must resolve.** egzo finds its sidecars by name (`control`, `proxy`) on each project's network. On a
+**`--network=host`: names must resolve.** egzo's containers find each other by name on each project's network (an agent finds
+`control` and `proxy` in its `/etc/hosts`, but the relay and the sidecars ask the engine). On a
 Docker network the name is answered by Docker's embedded DNS server, which listens on `127.0.0.11` inside the container's network
 namespace. gVisor's default network (`sandbox`) runs a network stack of its own inside the sandbox, which cannot reach that
 listener: every lookup is refused, and the sidecars could not resolve the hosts the proxy dials either. The gVisor FAQ describes

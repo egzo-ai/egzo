@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/docker/docker/api/types/network"
-
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/gitprep"
@@ -422,7 +420,7 @@ func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Res
 		_ = c.API.NetworkRemove(cleanup, net)                         // best effort cleanup
 	}()
 	for _, peer := range []struct{ container, alias string }{{control, "control"}, {proxy, "proxy"}} {
-		if err := c.API.NetworkConnect(ctx, net, peer.container, &network.EndpointSettings{Aliases: []string{peer.alias}}); err != nil {
+		if err := connectSidecar(ctx, c, net, peer.container, peer.alias); err != nil {
 			return fmt.Errorf("connect %s to %s: %w", peer.container, net, err)
 		}
 	}

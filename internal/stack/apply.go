@@ -104,7 +104,7 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 			}
 		}
 	case "connect network":
-		return c.API.NetworkConnect(ctx, action.Name, action.Peer, &network.EndpointSettings{Aliases: []string{action.Alias}})
+		return connectSidecar(ctx, c, action.Name, action.Peer, action.Alias)
 	case "disconnect network":
 		return c.API.NetworkDisconnect(ctx, action.ID, action.Peer, true)
 	case "start container":
@@ -172,6 +172,13 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 			config.ExposedPorts[port] = struct{}{}
 			host.PortBindings[port] = append(host.PortBindings[port], nat.PortBinding{HostIP: p.HostIP, HostPort: fmt.Sprint(p.HostPort)})
 		}
+	}
+	if spec.Identity.Kind == kindAgent {
+		hosts, err := sidecarHosts(ctx, c, spec.Network)
+		if err != nil {
+			return "", err
+		}
+		host.ExtraHosts = hosts
 	}
 	networking := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{spec.Network: {}}}
 

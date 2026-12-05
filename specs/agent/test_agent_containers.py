@@ -68,6 +68,35 @@ def test_each_instance_has_a_network_of_its_own_and_cannot_reach_the_internet_or
     assert run_in(engine, p, coder, "nc", "-w", "3", reviewer_ip, "8080").returncode != 0
 
 
+def test_an_instance_finds_control_and_the_proxy_in_its_etc_hosts_at_addresses_they_keep_when_up_recreates_them(sandbox, engine):
+    """A microVM runtime's guest cannot reach the engine's resolver, so every agent finds its sidecars in /etc/hosts, at fixed
+    addresses at the top of its network's subnet: sidecars recreated in another order would otherwise swap the engine's."""
+    p = sandbox
+    plain = p.spawn("plain")
+    network = f"{p.name}_{plain}"
+
+    def sidecars():
+        return {
+            r.labels[f"{LABEL_PREFIX}kind"]: (r.raw["Id"], r.raw["NetworkSettings"]["Networks"][network]["IPAddress"])
+            for r in engine.containers(p.name) if r.labels.get(f"{LABEL_PREFIX}kind") in ("control", "proxy")
+        }
+
+    before = sidecars()
+    entries = {tuple(line.split()) for line in run_in(engine, p, plain, "cat", "/etc/hosts").stdout.splitlines()}
+    for kind, (_, address) in before.items():
+        assert (address, kind) in entries, f"{kind} at {address} in /etc/hosts: {sorted(entries)}"
+
+    p.ok("project up --recreate", timeout=300)
+    after = sidecars()
+    assert after.keys() == before.keys() == {"control", "proxy"}
+    for kind in after:
+        assert after[kind][0] != before[kind][0], f"{kind} was recreated"
+        assert after[kind][1] == before[kind][1], f"{kind} kept its address"
+    for host, port in (("control", 7777), ("proxy", 3128)):
+        reached = run_in(engine, p, plain, "nc", "-z", "-w", "3", host, str(port))
+        assert reached.returncode == 0, f"{host}:{port} from the agent after up recreated the sidecars"
+
+
 def test_the_user_an_instance_runs_as_has_a_passwd_entry_and_a_group_so_that_programs_find_who_they_are(sandbox, engine):
     p = sandbox
     coder = p.spawn("coder")
