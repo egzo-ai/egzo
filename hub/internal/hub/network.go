@@ -82,7 +82,7 @@ type auditFollower struct {
 	pending   map[groupKey]*store.Denial
 	fixes     []fix
 	uses      map[string]*store.ServiceUse // how each service's credential went since the last flush, by service
-	dirty     bool // the cursor moved since it was written
+	dirty     bool                         // the cursor moved since it was written
 	// ignored counts the lines that parse as events but are not events the proxy writes (proxy.Event.Check), and lastIgnored
 	// says why the last one was not
 	ignored     int
