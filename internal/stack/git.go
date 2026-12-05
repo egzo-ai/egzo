@@ -288,8 +288,8 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 		}
 		treeIdentity := workspaceIdentity(project.Name, dir, worktree.Workspace, &from, worktree.Instance)
 		madeTree, err := ensureOwnedVolume(ctx, c, env, worktree.Volume, treeIdentity)
-		if err == nil && !madeTree {
-			// a worktree volume that was there (--reuse): hand it to the agent user too, whoever made it
+		if err == nil && !madeTree && !worktree.Clone {
+			// a worktree volume that was there (--reuse): hand it to the agent user too, whoever made it. Not a clone: egzo does not read one
 			err = chownVolumes(ctx, c, env.Image, env.User, []string{worktree.Volume}, treeIdentity)
 		}
 		if madeTree {

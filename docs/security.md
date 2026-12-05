@@ -134,7 +134,10 @@ With `git: {url: ..., layout: clone}` ([workspaces](workspaces.md#clone-mode)) t
 - **Each has a clone of its own**, in a volume no other agent mounts. A commit, a branch, a hook or a git setting one agent makes
   in its clone stays there. egzo never reads a clone, fetches from it or merges it into the base.
 - **The base is read only** for every agent: mounted under its clone at `/workspace/<name>/.base`, it holds what egzo cloned and
-  fetched from the remote, and nothing an agent wrote, so no agent can plant anything in it for the next spawn's prep container.
+  fetched from the remote, so no agent can plant anything in it for the next spawn's prep container. That holds only for a base made
+  in clone mode: one that worktree-mode agents had read-write may carry what they planted, and egzo's prep still runs git in it. When
+  you switch a workspace to clone mode, make a fresh base: `docker volume rm <project>_ws.<name>.base` (after its worktree volumes),
+  then `egzo project up`.
 - **The clone is made inside the agent**, as the agent, by `egzo agent run`, into a git directory it builds from nothing when the
   volume holds no valid repository; egzo's own git runs in no clone after that.
 

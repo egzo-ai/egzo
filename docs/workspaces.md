@@ -126,7 +126,7 @@ workspace) and the base at `/workspace/shop/.base`, never another agent's worktr
 
 ### Clone mode
 
-`layout` says how each instance gets the repository: `worktree` (or left out), everything above, or `clone`:
+`layout` says how each instance gets the repository: `worktree` (or left out: the two are the same), everything above, or `clone`:
 
 ```yaml
 workspaces:
@@ -160,7 +160,12 @@ myproj_ws.shop.clone.coder-2
 - **Looking at an agent's files.** egzo does not read clones: [the hub's Files page](hub.md#files) lists an instance's clone and says
   it belongs to its agent and is not readable by egzo. `docker cp` through a container that mounts the volume still works: it is
   your engine.
-- **Changing the layout** takes `egzo project up`, and applies to the instances spawned after it.
+- **Changing the layout** takes `egzo project up`, and applies to the instances spawned after it. When you switch to clone mode for
+  agents that do not trust each other, make a fresh base first: worktree-mode agents had the old one read-write
+  ([security](security.md#clone-mode)). Delete its worktree volumes, then `docker volume rm <project>_ws.<name>.base`, then
+  `egzo project up` clones it again.
+- **A repository with a `.base` at its root** cannot be cloned in clone mode, where the base is mounted at that path: the agent
+  refuses to start and says so. Use worktree mode for it.
 
 ## What an agent is told
 

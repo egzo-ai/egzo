@@ -479,7 +479,7 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 			if err := removeVolume(ctx, c, project, volume.Name); err != nil {
 				return removed, fmt.Errorf("remove volume %s: %w", volume.Name, err)
 			}
-			if volume.Kind == kindWorkspace {
+			if volume.Kind == kindWorkspace && volume.Name == WorktreeVolume(project, volume.Workspace, name) { // a clone's base has nothing to forget
 				if !slices.Contains(forget, name) {
 					forget = append(forget, name)
 				}

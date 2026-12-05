@@ -574,3 +574,21 @@ func TestAHubThatIsNoAddressIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExplicitWorktreeLayoutResolvesAsNoLayoutAndCloneStays(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), `
+egress:
+  default: { allow: [github.com] }
+workspaces:
+  tree: { git: { url: "https://github.com/acme/shop.git", layout: worktree } }
+  own: { git: { url: "https://github.com/acme/shop.git", layout: clone } }
+agents:
+  coder: { harness: claude-code, workspaces: [tree, own] }
+`)
+	if got := *resolved.Workspaces["tree"].Git; got != (Git{URL: "https://github.com/acme/shop.git"}) {
+		t.Errorf("an explicit worktree layout resolves as %+v, not as none", got)
+	}
+	if !resolved.Workspaces["own"].Git.Clone() {
+		t.Error("a clone layout was lost")
+	}
+}

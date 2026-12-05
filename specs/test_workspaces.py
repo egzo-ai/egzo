@@ -212,7 +212,7 @@ def test_a_git_workspace_without_a_layout_gets_none_filled_in_and_clone_is_the_o
     )
     assert resolved["workspaces"]["repo"]["git"] == {"url": url}, "worktree mode, with nothing added that would change what runs"
     assert resolved["workspaces"]["own"]["git"]["layout"] == "clone"
-    assert resolved["workspaces"]["tree"]["git"]["layout"] == "worktree"
+    assert resolved["workspaces"]["tree"]["git"] == {"url": url}, "worktree written out is the same as none"
     assert mounts(resolved, "coder")["/workspace/own"]["mode"] == "rw"
 
 
