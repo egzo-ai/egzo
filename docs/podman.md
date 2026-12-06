@@ -39,6 +39,11 @@ new container undoes.
 `keep-id` would map you to your own uid inside, like a rootful engine, but it is Podman only and makes container root a subordinate uid.
 So an image's `USER` is ignored here as on a rootful engine ([derived images](images.md)).
 
+egzo refuses a template's [`runtime:`](project-file.md#runtime) on Podman: `egzo project check` fails it and `egzo project up`
+stops before it changes anything. egzo asks for a runtime through Podman's Docker API, which ignores it
+([containers/podman#30082](https://github.com/containers/podman/pull/30082)), so the agent would run under Podman's default runtime
+(crun, usually) instead. Agents on Podman always run under its default.
+
 gVisor on rootless Podman is untested. Sysbox does not apply to Podman at all: it is a runtime registered with rootful Docker
 ([Using sysbox](sysbox.md)).
 

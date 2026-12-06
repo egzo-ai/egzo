@@ -54,6 +54,7 @@ type Engine struct {
 	mu     sync.Mutex
 	abouts map[string]about  // what each control sidecar said of itself, by container id
 	images map[string]string // the release that built each agent's image, by image id: an image does not change
+	limits map[string]limits // each agent's runtime and limits, by container id: a container's do not change
 }
 
 // about is what a control sidecar answered to /v1/about: ErrNoAbout is an answer, another error is not and is asked again.
@@ -64,7 +65,7 @@ type about struct {
 
 // NewEngine wraps an open core engine client.
 func NewEngine(c *engine.Client) *Engine {
-	return &Engine{client: c, abouts: map[string]about{}, images: map[string]string{}}
+	return &Engine{client: c, abouts: map[string]about{}, images: map[string]string{}, limits: map[string]limits{}}
 }
 
 // Close closes the engine connection.

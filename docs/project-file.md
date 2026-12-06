@@ -322,7 +322,9 @@ It sets the runtime of the agent's container and nothing else. A template that n
 `resources.memory` too: Kata's VM does not start with CPUs and no memory limit, and egzo cannot tell a runtime's kind, so it asks this
 of every named runtime ([Kata](kata.md#what-differs)). A change makes the template's agents
 [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
-fails the spawn (`egzo project check` warns about it). A gVisor or
+fails the spawn (`egzo project check` warns about it). On Podman, `egzo project check` and `egzo project up` refuse a template that
+names a runtime: Podman's Docker API ignores it ([containers/podman#30082](https://github.com/containers/podman/pull/30082)) and the
+agent would run under the default runtime ([Podman](podman.md)). A gVisor or
 sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
 
 `disk: SIZE` (`8GB`, `20GiB`) is for Kata. Under Kata every volume reaches the guest over virtio-fs, which is slow on small files (a

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -14,11 +15,8 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
-	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 const (
@@ -32,38 +30,48 @@ const (
 )
 
 // Resources says, for each of the project's agents, its runtime, its memory and CPU limits from its container, and for a running one what
-// it uses now, from one reading of the engine's stats. An agent removed while it is read is left out.
+// it uses now, from one reading of the engine's stats. A container's runtime and limits never change: they are inspected once per
+// container, and each later reading asks only for the stats.
 func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resources, error) {
 	agents, err := d.client.API.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
 		filters.Arg("label", engine.LabelProject+"="+project), filters.Arg("label", engine.LabelKind+"="+kindAgent))})
 	if err != nil {
 		return nil, err
 	}
-	info, err := d.client.API.Info(ctx)
-	if err != nil {
-		return nil, err
-	}
-	engineName, templates := "docker", map[string]string(nil)
+	engineName := "docker"
 	if d.client.IsPodman() {
-		engineName, templates = "podman", d.templateRuntimes(ctx, project)
+		engineName = "podman"
 	}
+	// The engine's default runtime, asked only when a container is inspected for the first time.
+	defaultRuntime := sync.OnceValue(func() string {
+		info, err := d.client.API.Info(ctx)
+		if err != nil {
+			return ""
+		}
+		return info.DefaultRuntime
+	})
 	read := make([]*hublink.Resources, len(agents))
 	slots := make(chan struct{}, resourcesAtOnce)
 	var wg sync.WaitGroup
+	listed := map[string]bool{}
 	for i, a := range agents {
 		id, err := engine.IdentityOf(a.Labels)
 		if err != nil || id.Project != project || id.Instance == "" {
 			continue
 		}
+		listed[a.ID] = true
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			read[i] = d.resourcesOf(ctx, a.ID, id.Instance, engineName, info.DefaultRuntime, templates, id.Service)
+			read[i] = d.resourcesOf(ctx, a.ID, id.Instance, a.State == container.StateRunning, engineName, defaultRuntime)
 		}()
 	}
 	wg.Wait()
+	d.mu.Lock()
+	maps.DeleteFunc(d.limits, func(id string, _ limits) bool { return !listed[id] })
+	d.mu.Unlock()
 	list := []hublink.Resources{}
 	for _, r := range read {
 		if r != nil {
@@ -74,36 +82,41 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 	return list, nil
 }
 
-// templateRuntimes is the runtime each template names ("" for none), from the spec snapshot `up` last applied: nil when it cannot be read.
-func (d *Engine) templateRuntimes(ctx context.Context, project string) map[string]string {
-	data, err := d.Spec(ctx, project)
-	if err != nil {
-		return nil
+// limits is what a container's inspection says of it for the hub: its runtime as the hub shows it, and its memory and CPU limits.
+type limits struct {
+	runtime string
+	memory  int64
+	cpus    float64
+}
+
+// limitsOf is the container's limits, inspected the first time only: false when it is gone.
+func (d *Engine) limitsOf(ctx context.Context, id, engineName string, defaultRuntime func() string) (limits, bool) {
+	d.mu.Lock()
+	l, ok := d.limits[id]
+	d.mu.Unlock()
+	if ok {
+		return l, true
 	}
-	var snapshot stack.Snapshot
-	if err := yaml.Unmarshal(data, &snapshot); err != nil || snapshot.Config == nil {
-		return nil
+	inspected, err := d.client.API.ContainerInspect(ctx, id)
+	if err != nil || inspected.ContainerJSONBase == nil || inspected.HostConfig == nil {
+		return limits{}, false
 	}
-	runtimes := map[string]string{}
-	for name, agent := range snapshot.Config.Agents {
-		if agent.Runtime != nil {
-			runtimes[name] = agent.Runtime.Name
-		} else {
-			runtimes[name] = ""
-		}
-	}
-	return runtimes
+	l = limits{runtime: runtimeOf(engineName, inspected.HostConfig.Runtime, defaultRuntime),
+		memory: inspected.HostConfig.Memory, cpus: float64(inspected.HostConfig.NanoCPUs) / 1e9}
+	d.mu.Lock()
+	d.limits[id] = l
+	d.mu.Unlock()
+	return l, true
 }
 
 // resourcesOf reads one agent: nil when it is gone.
-func (d *Engine) resourcesOf(ctx context.Context, id, agent, engineName, defaultRuntime string, templates map[string]string, template string) *hublink.Resources {
-	inspected, err := d.client.API.ContainerInspect(ctx, id)
-	if err != nil || inspected.ContainerJSONBase == nil || inspected.HostConfig == nil {
+func (d *Engine) resourcesOf(ctx context.Context, id, agent string, running bool, engineName string, defaultRuntime func() string) *hublink.Resources {
+	l, ok := d.limitsOf(ctx, id, engineName, defaultRuntime)
+	if !ok {
 		return nil
 	}
-	r := &hublink.Resources{Agent: agent, Runtime: runtimeOf(engineName, inspected.HostConfig.Runtime, defaultRuntime, templates, template),
-		Memory: inspected.HostConfig.Memory, CPUs: float64(inspected.HostConfig.NanoCPUs) / 1e9}
-	if inspected.State == nil || !inspected.State.Running {
+	r := &hublink.Resources{Agent: agent, Runtime: l.runtime, Memory: l.memory, CPUs: l.cpus}
+	if !running {
 		return r
 	}
 	ctx, cancel := context.WithTimeout(ctx, statsLimit)
@@ -121,15 +134,12 @@ func (d *Engine) resourcesOf(ctx context.Context, id, agent, engineName, default
 	return r
 }
 
-// runtimeOf is the runtime as the hub shows it, engine/runtime: the container's, or the engine's default when it names none. Podman's Docker
-// API says "oci" for every container, which names no runtime: the runtime is then the one the agent's template names in the spec snapshot
-// (the default when it names none), and the engine alone when the snapshot does not say.
-func runtimeOf(engineName, runtime, defaultRuntime string, templates map[string]string, template string) string {
-	if named, ok := templates[template]; ok && runtime == "oci" {
-		runtime = named
-	}
-	if runtime == "" {
-		runtime = defaultRuntime
+// runtimeOf is the runtime as the hub shows it, engine/runtime: the container's as the engine reports it, or the engine's default when
+// it names none. Podman's Docker API says "oci" for a container that runs under Podman's default, the only one egzo lets an agent have
+// there (#353).
+func runtimeOf(engineName, runtime string, defaultRuntime func() string) string {
+	if runtime == "" || runtime == "oci" {
+		runtime = defaultRuntime()
 	}
 	if runtime == "" || runtime == "oci" {
 		return engineName
