@@ -3,7 +3,8 @@
 #
 # GitHub's own badge is per workflow, and a failing experimental cell does not fail the specs run (continue-on-error), so
 # it would show "passing" over a red cell. This reads the conclusion of each `specs (<cell>)` job of a run from the API and
-# writes badges/specs-<cell>.json ({"schemaVersion":1,...}), which the README shows through img.shields.io/endpoint.
+# writes badges/specs-<cell>.json ({"schemaVersion":1,...}), which the README shows through img.shields.io/endpoint. A cell run as
+# shards, `specs (<cell>, <shard>)`, has one badge: failing when a shard failed, passing when every shard passed.
 #
 # Usage: ci-badges.sh <run id> <run attempt>   (GH_TOKEN, GITHUB_REPOSITORY set; needs actions: read, contents: write)
 # A run older than the one that last wrote the badges leaves them alone, as does a cell that was cancelled or skipped.
@@ -38,9 +39,21 @@ if [ -f last-run ] && [[ "$created" < "$(cat last-run)" ]]; then
   exit 0
 fi
 
+# One conclusion per cell: a failed shard fails it; a shard neither passed nor failed (cancelled, skipped) leaves it as it was.
+declare -A cells=()
+while IFS=$'\t' read -r job conclusion; do
+  [ -n "$job" ] || continue
+  cell=${job%%, *}
+  case "$conclusion" in
+    failure | timed_out) cells[$cell]=failure ;;
+    success) [ -n "${cells[$cell]:-}" ] || cells[$cell]=success ;;
+    *) [ "${cells[$cell]:-}" = failure ] || cells[$cell]=$conclusion ;;
+  esac
+done <<<"$jobs"
+
 changed=false
-while IFS=$'\t' read -r cell conclusion; do
-  [ -n "$cell" ] || continue
+for cell in "${!cells[@]}"; do
+  conclusion=${cells[$cell]}
   case "$conclusion" in
     success) message=passing color=brightgreen ;;
     failure | timed_out) message=failing color=red ;;
@@ -50,7 +63,7 @@ while IFS=$'\t' read -r cell conclusion; do
     '{schemaVersion: 1, label: $label, message: $message, color: $color}' >"specs-$cell.json"
   echo "specs ($cell): $message"
   changed=true
-done <<<"$jobs"
+done
 
 $changed || exit 0
 echo "$created" >last-run

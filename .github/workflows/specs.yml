@@ -55,12 +55,16 @@ jobs:
           # The commit, when it is not a release: what `egzo version` says and the tag of the images.
           VERSION: ${{ inputs.version || github.sha }}
         run: |
-          # The docker cell is the `shards` job, which always runs. docker-kata also runs on pull requests, so that one that breaks
-          # agents under Kata shows there, without blocking the merge.
+          # The docker cell is the `shards` job, which always runs. docker-kata is four shards too, the same ones (`cell` names the
+          # platform, the badge of which they make together), and runs on pull requests as well, so that one that breaks agents under
+          # Kata shows there, without blocking the merge.
           cells='[
             {"name":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"timeout":120},
+            {"name":"docker-kata-harness-ahp","cell":"docker-kata","shard":"harness-ahp","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
+            {"name":"docker-kata-harness-tui","cell":"docker-kata","shard":"harness-tui","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
+            {"name":"docker-kata-project","cell":"docker-kata","shard":"project","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
+            {"name":"docker-kata-rest","cell":"docker-kata","shard":"rest","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true}]'
@@ -68,7 +72,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker-kata")]')
+            cells=$(echo "$cells" | jq '[.[] | select(.cell == "docker-kata")]')
           else
             full=true
           fi
@@ -291,16 +295,16 @@ jobs:
             netstate-${{ matrix.name }}.log
           if-no-files-found: warn
 
-  # The experimental platforms: on a push, nightly and by hand, and docker-kata on pull requests too (plan), one job each, never
-  # failing the run.
+  # The experimental platforms: on a push, nightly and by hand, and docker-kata on pull requests too (plan), one job each (a job per
+  # shard for docker-kata), never failing the run.
   specs:
     needs: [plan, images]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.cells != '[]' }}
-    name: specs (${{ matrix.name }})
+    # A shard of a cell is `specs (<cell>, <shard>)`: scripts/ci-badges.sh makes one badge of a cell's shards.
+    name: specs (${{ matrix.cell && format('{0}, {1}', matrix.cell, matrix.shard) || matrix.name }})
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental }}
-    # docker-kata starts a VM per agent: its run takes longer than the others'.
-    timeout-minutes: ${{ matrix.timeout || 60 }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

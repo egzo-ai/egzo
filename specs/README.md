@@ -78,7 +78,7 @@ The specs run on GitHub Actions, one fresh VM per reference platform (`.github/w
 | `docker-arm64` | the same, on arm64 | experimental |
 | `docker-gvisor` | Docker with `runsc` as the engine's default runtime | experimental |
 | `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | experimental |
-| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | experimental, and on pull requests too |
+| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | experimental, four shards like `docker`, and on pull requests too |
 | `podman-rootless` | a rootless Podman host, no gVisor | experimental |
 | `podman` | a rootful Podman host, no gVisor | experimental, and not a supported platform |
 
@@ -131,7 +131,8 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
 - **The docker cell is four shards** ([#299](https://github.com/egzo-ai/egzo/issues/299)): four jobs on four fresh VMs, each
   running one shard's files serially (`pytest --shard <name>`; `SHARDS` in `conftest.py` maps paths to shards, and a file it does
   not name is in `rest`). Only the harness shards download the harness images. The `specs (docker)` job is the required check: it
-  passes only when every shard did.
+  passes only when every shard did. `docker-kata` runs the same four shards, as experimental jobs `specs (docker-kata, <shard>)`;
+  its badge is failing when one of them failed (`scripts/ci-badges.sh`). Unsharded, it took about an hour.
 - **Podman cells.** Things the first runs found that are about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
   the rootful socket is served by `podman system service` in a `/run/podman` the runner user can enter (systemd leaves it
   root-only); the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker
