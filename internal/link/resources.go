@@ -14,8 +14,11 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 const (
@@ -40,9 +43,9 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 	if err != nil {
 		return nil, err
 	}
-	engineName := "docker"
+	engineName, templates := "docker", map[string]string(nil)
 	if d.client.IsPodman() {
-		engineName = "podman"
+		engineName, templates = "podman", d.templateRuntimes(ctx, project)
 	}
 	read := make([]*hublink.Resources, len(agents))
 	slots := make(chan struct{}, resourcesAtOnce)
@@ -57,7 +60,7 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			read[i] = d.resourcesOf(ctx, a.ID, id.Instance, engineName, info.DefaultRuntime)
+			read[i] = d.resourcesOf(ctx, a.ID, id.Instance, engineName, info.DefaultRuntime, templates, id.Service)
 		}()
 	}
 	wg.Wait()
@@ -71,13 +74,34 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 	return list, nil
 }
 
+// templateRuntimes is the runtime each template names ("" for none), from the spec snapshot `up` last applied: nil when it cannot be read.
+func (d *Engine) templateRuntimes(ctx context.Context, project string) map[string]string {
+	data, err := d.Spec(ctx, project)
+	if err != nil {
+		return nil
+	}
+	var snapshot stack.Snapshot
+	if err := yaml.Unmarshal(data, &snapshot); err != nil || snapshot.Config == nil {
+		return nil
+	}
+	runtimes := map[string]string{}
+	for name, agent := range snapshot.Config.Agents {
+		if agent.Runtime != nil {
+			runtimes[name] = agent.Runtime.Name
+		} else {
+			runtimes[name] = ""
+		}
+	}
+	return runtimes
+}
+
 // resourcesOf reads one agent: nil when it is gone.
-func (d *Engine) resourcesOf(ctx context.Context, id, agent, engineName, defaultRuntime string) *hublink.Resources {
+func (d *Engine) resourcesOf(ctx context.Context, id, agent, engineName, defaultRuntime string, templates map[string]string, template string) *hublink.Resources {
 	inspected, err := d.client.API.ContainerInspect(ctx, id)
 	if err != nil || inspected.ContainerJSONBase == nil || inspected.HostConfig == nil {
 		return nil
 	}
-	r := &hublink.Resources{Agent: agent, Runtime: runtimeOf(engineName, inspected.HostConfig.Runtime, defaultRuntime),
+	r := &hublink.Resources{Agent: agent, Runtime: runtimeOf(engineName, inspected.HostConfig.Runtime, defaultRuntime, templates, template),
 		Memory: inspected.HostConfig.Memory, CPUs: float64(inspected.HostConfig.NanoCPUs) / 1e9}
 	if inspected.State == nil || !inspected.State.Running {
 		return r
@@ -98,8 +122,12 @@ func (d *Engine) resourcesOf(ctx context.Context, id, agent, engineName, default
 }
 
 // runtimeOf is the runtime as the hub shows it, engine/runtime: the container's, or the engine's default when it names none. Podman's Docker
-// API says "oci" for every container, which names no runtime: the engine alone is what is known.
-func runtimeOf(engineName, runtime, defaultRuntime string) string {
+// API says "oci" for every container, which names no runtime: the runtime is then the one the agent's template names in the spec snapshot
+// (the default when it names none), and the engine alone when the snapshot does not say.
+func runtimeOf(engineName, runtime, defaultRuntime string, templates map[string]string, template string) string {
+	if named, ok := templates[template]; ok && runtime == "oci" {
+		runtime = named
+	}
 	if runtime == "" {
 		runtime = defaultRuntime
 	}

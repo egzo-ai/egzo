@@ -4,7 +4,7 @@
   import { app, errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
   import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
-  import { poll } from "../lib/live";
+  import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
@@ -52,11 +52,17 @@
   // its runtime, limits and usage (docs/hub.md, "Resources"), read again every minute while the page is visible, and when it starts or stops
   let resources = $state<AgentResources | null>(null);
   const readsResources = $derived(made && !offline && !featureOff(data?.project, "resources"));
-  const running = $derived(!!a?.running);
+  let resourcesPoll: Poll | null = null; // not state: the effects below do not follow it
   $effect(() => {
-    void running;
     if (!readsResources) return;
-    return poll(async () => { resources = (await api.resources(project)).find((r) => r.agent === agent) ?? null; }, resourcesEvery);
+    const p = (resourcesPoll = poll(async () => { resources = (await api.resources(project)).find((r) => r.agent === agent) ?? null; }, resourcesEvery));
+    return () => { p(); resourcesPoll = null; };
+  });
+  const running = $derived(!!a?.running);
+  let lastRunning: boolean | null = null;
+  $effect(() => {
+    if (lastRunning !== null && running !== lastRunning) resourcesPoll?.soon();
+    lastRunning = running;
   });
   // the terminal needs the hub and the project's link both to have it
   const terminalOff = $derived(featureOff(data?.project, "terminal"));

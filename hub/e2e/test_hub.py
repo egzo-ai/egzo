@@ -1311,17 +1311,17 @@ def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_t
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))
     agents = page.locator("[data-testid=template][data-template=coder]").get_by_test_id("agents")
-    expect(agents.locator("thead")).to_contain_text("RuntimeMemoryCPUs")
+    expect(agents.locator("thead")).to_contain_text("RuntimeResources")
     coder = agents.locator("tr[data-agent=coder-1]")
     expect(coder.get_by_test_id("runtime")).to_have_text("docker/runc")
-    expect(coder.get_by_test_id("memory")).to_have_text("312MiB / 4GiB")
-    expect(coder.get_by_test_id("cpu")).to_have_text("0.4 / 2")
-    expect(coder.get_by_test_id("cpu")).to_have_attribute("title", "0.4 / 2 CPUs: 20% of its limit")
+    expect(coder.get_by_test_id("resources")).to_have_text("312MiB · 0.4 CPU")
+    expect(coder.get_by_test_id("resources")).to_have_attribute("title", "memory 312MiB / 4GiB (8% of its limit)\nCPU 0.4 / 2 CPUs (20% of its limit)")
+    # a status line is one line, whole in its tooltip
+    expect(coder.locator(".status")).to_have_attribute("title", "refactoring the parser on local")
     # an agent that does not run has its runtime and limits, and no usage
     reviewer = page.locator("[data-testid=template][data-template=reviewer]").locator("tr[data-agent=reviewer-1]")
     expect(reviewer.get_by_test_id("runtime")).to_have_text("docker/kata")
-    expect(reviewer.get_by_test_id("memory")).to_have_text("no limit")
-    expect(reviewer.get_by_test_id("cpu")).to_have_text("1")
+    expect(reviewer.get_by_test_id("resources")).to_have_text("limit 1 CPU")
     # the same on the agent's own page
     page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
     details = page.get_by_test_id("details")

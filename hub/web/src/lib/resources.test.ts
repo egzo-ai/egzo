@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cpuText, memoryAmount, memoryText, share } from "./resources";
+import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, share } from "./resources";
 
 const MiB = 1024 * 1024;
 
@@ -15,10 +15,14 @@ describe("resources", () => {
     const running = { agent: "a", runtime: "docker/runc", memory: 4096 * MiB, cpus: 2, usage: { memory: 312 * MiB, cpus: 0.4 } };
     expect(memoryText(running)).toBe("312MiB / 4GiB");
     expect(cpuText(running)).toBe("0.4 / 2 CPUs");
-    expect(cpuText(running, false)).toBe("0.4 / 2");
+    expect(resourcesText(running)).toBe("312MiB · 0.4 CPU");
+    expect(resourcesTip(running)).toBe("memory 312MiB / 4GiB (8% of its limit)\nCPU 0.4 / 2 CPUs (20% of its limit)");
     const stopped = { agent: "b", runtime: "docker/kata", memory: 0, cpus: 1, usage: null };
     expect(memoryText(stopped)).toBe("no limit");
     expect(cpuText(stopped)).toBe("1 CPU");
+    expect(resourcesText(stopped)).toBe("limit 1 CPU");
+    expect(resourcesText({ ...stopped, memory: 4096 * MiB, cpus: 2 })).toBe("limit 4GiB · 2 CPUs");
+    expect(resourcesText({ ...stopped, cpus: 0 })).toBe("no limit");
     const unlimited = { agent: "c", runtime: "docker/runc", memory: 0, cpus: 0, usage: { memory: 20 * MiB, cpus: 0.034 } };
     expect(memoryText(unlimited)).toBe("20MiB / no limit");
     expect(cpuText(unlimited)).toBe("0.03 / no limit");
@@ -26,6 +30,7 @@ describe("resources", () => {
 
   it("says only the CPU limit when the engine does not say what is used (Podman)", () => {
     expect(cpuText({ agent: "a", runtime: "podman", memory: 0, cpus: 2, usage: { memory: MiB, cpus: null } })).toBe("2 CPUs");
+    expect(resourcesText({ agent: "a", runtime: "podman", memory: 0, cpus: 2, usage: { memory: MiB, cpus: null } })).toBe("1MiB");
   });
 
   it("gives the share of a limit, and nothing without one", () => {

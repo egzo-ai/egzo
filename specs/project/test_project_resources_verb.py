@@ -34,8 +34,8 @@ def agents(linked, fake_hub):
 
 
 def runtime(engine):
-    # Podman's Docker API names no runtime for a container (it says "oci"): the engine alone is what is known
-    return "podman" if engine.cli == "podman" else f"docker/{engine.default_runtime()}"
+    # Podman's Docker API names no runtime for a container (it says "oci"): the template's is taken, here none, so the engine's default
+    return f"{'podman' if engine.cli == 'podman' else 'docker'}/{engine.default_runtime()}"
 
 
 def test_each_agent_says_its_runtime_and_the_limits_its_template_gives_it(agents, engine):
@@ -52,4 +52,6 @@ def test_a_running_agent_says_what_it_uses_and_a_stopped_one_nothing(agents, eng
     assert usage and 0 < usage["Memory"] < 256 << 20, said[running]
     if engine.cli == "docker":
         assert 0 <= usage["CPUs"] <= 1, "CPUs in use, from the reading and the one before it"
+    else:
+        assert "CPUs" not in usage, "Podman sends no earlier reading with stream=false"
     assert said[stopped].get("Usage") is None

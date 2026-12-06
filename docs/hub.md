@@ -393,17 +393,20 @@ network sees its services.
 
 ## Resources
 
-The agents tables of the **Agents** page have three columns, and each agent's page says the same next to who made it:
+The agents tables of the **Agents** page have two columns for them, and each agent's page says the same in full next to who made it:
 
 - **Runtime**, as `engine/runtime`: `docker/runc`, `docker/runsc`, `docker/kata`, the runtime the template names, or the engine's
-  default. Podman's Docker API does not say a container's runtime, so a Podman project shows `podman`.
-- **Memory**, what the agent uses of its limit (the template's `resources.memory`), as `docker stats` counts it, without the page cache
-  the kernel can take back: `312MiB / 4GiB`, or `no limit`.
-- **CPUs**, the CPUs it uses of its limit (`resources.cpus`): `0.4 / 2` (`0.4 / 2 CPUs` on its page). Podman does not say what was used between two readings,
-  so a Podman project shows the limit only. The tooltip gives the share of the limit.
+  default. Podman's Docker API does not say a container's runtime, so on Podman it is the one the agent's template names in the
+  project's spec (the default when it names none): `podman/crun`.
+- **Resources**, what a running agent uses: memory as `docker stats` counts it, without the page cache the kernel can take back, and CPUs,
+  `312MiB · 0.4 CPU`. Its tooltip, and the agent's page, give each against its limit (the template's `resources.memory` and
+  `resources.cpus`) with the share of it: `312MiB / 4GiB`, `0.4 / 2 CPUs`, or `no limit`. An agent that does not run shows its limits,
+  `limit 4GiB · 2 CPUs`. Podman sends no earlier reading with a single one, which the CPUs used between two readings need, so on Podman
+  the CPU usage is not shown, only its limit.
 
 Only a running agent has usage; the others show their runtime and limits. The project's link reads them from the engine when the page asks,
-in one request for all the project's agents, and the page asks again every minute while it is visible, and not while it is hidden. **Under
+in one request for all the project's agents, and the page asks again every minute while it is visible, not while it is hidden, and a
+couple of seconds after an agent starts or stops. **Under
 Kata** the usage is the container's inside the guest, not the virtual machine's footprint on the host; the memory limit is also the VM's
 RAM. A project whose link is older than the hub has no such columns (the feature `resources`,
 [Features](reference/hub-link.md#features)). Whoever sees the project's agents sees them.
