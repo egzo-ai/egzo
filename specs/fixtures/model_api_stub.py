@@ -2,7 +2,8 @@
 # Copyright (C) Neopeak Internet Solutions inc.
 
 """A stand-in for the model APIs, as api.anthropic.com (POST /v1/messages) and api.openai.com (POST /v1/responses). It does not think. With the
-file /tmp/browse it asks for the browser, once, to open URL, and after that, or without the file, it answers pong. Every model request is a
+file /tmp/browse it asks for the browser to open URL, and after that, or without the file, it answers pong. Told that the browser can take a
+few seconds to start, it does as a model would: while the browser's tools are not there yet, it waits a few seconds and asks again. Every model request is a
 JSON line in the log: the path, whether it carried one of the real keys, the names of the tools it offered, and what a tool answered; and,
 as the request gave it, its system prompt.
 Usage: model_api_stub.py CERT KEY LOG URL REAL_KEY..."""
@@ -11,11 +12,13 @@ import json
 import os
 import ssl
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CERT, KEY, LOG, URL = sys.argv[1:5]
 REAL_KEYS = set(sys.argv[5:])
 CALL = "call_egzo_spec"
+TRIES, PAUSE = 8, 5  # how many times it asks for the browser, and the seconds it waits before asking again
 
 
 def tool_results(request):
@@ -53,16 +56,18 @@ def next_call(request):
     if not os.path.exists("/tmp/browse"):
         return None
     names, done = tool_names(request), tool_results(request)
-    if len(done) >= 2:
+    if len(done) >= TRIES or any("Page URL" in result for result in done):  # Playwright MCP names the page it opened
         return None
     navigate = next((n for n in names if n.endswith("browser_navigate")), None)
     if navigate:
         return navigate, {"url": URL}
-    if "ToolSearch" in names and not done:
+    if done:
+        time.sleep(PAUSE)  # the browser was not there yet: give it a few seconds
+    if "ToolSearch" in names:
         return "ToolSearch", {"query": "select:mcp__playwright__browser_navigate", "max_results": 1}
-    if "execute" in names and not done:
+    if "execute" in names:
         return "execute", {"code": f"return await tools.playwright.browser_navigate({{ url: {json.dumps(URL)} }})"}
-    if "exec" in names and not done:
+    if "exec" in names:
         return "exec", f"text(JSON.stringify(await tools.mcp__playwright__browser_navigate({{ url: {json.dumps(URL)} }})))"
     return None
 
