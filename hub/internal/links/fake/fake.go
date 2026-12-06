@@ -44,6 +44,7 @@ type Engine struct {
 	exposed    map[string][]links.Exposure
 	servers    map[string]*server // what listens in an agent, by "agent:port"
 	workspaces []links.Workspace
+	resources  []links.Resources
 	files      map[string]*server                            // the file server of a workspace, by "workspace/instance"
 	ahps       map[string]func(conn net.Conn, readOnly bool) // the AHP server of an agent: ServeAHP
 	keys       map[string]string                             // the messages sent, and the answers, by actor and key
@@ -951,6 +952,26 @@ func (e *Engine) SetWorkspaces(list ...links.Workspace) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.workspaces = list
+}
+
+// SetResources sets what the project's agents use and may use.
+func (e *Engine) SetResources(list ...links.Resources) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.resources = list
+}
+
+// Resources lists what SetResources set.
+func (e *Engine) Resources(ctx context.Context) ([]links.Resources, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbResources)); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.dropped(); err != nil {
+		return nil, err
+	}
+	return append([]links.Resources{}, e.resources...), nil
 }
 
 // ServeFiles makes handler the file server of a workspace, or of the worktree of instance in it.

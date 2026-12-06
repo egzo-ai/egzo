@@ -325,6 +325,17 @@ html, body { height: 100%; }
 .table.agentcols .c-by { width: 12%; }
 .table.agentcols .c-actions { width: 15rem; }
 .table.agentcols td.actions { width: auto; }
+/* with each agent's runtime, memory and CPUs (docs/hub.md, "Resources"): the other columns give them room */
+.table.agentcols[data-resources] { min-width: 1000px; }
+.table.agentcols[data-resources] .c-agent { width: 13%; }
+.table.agentcols[data-resources] .c-activity { width: 10%; }
+.table.agentcols[data-resources] .c-runtime { width: 6.5rem; }
+.table.agentcols[data-resources] .c-memory { width: 8.5rem; }
+.table.agentcols[data-resources] .c-cpu { width: 6.5rem; }
+.table.agentcols[data-resources] .c-terminal { width: 7%; }
+.table.agentcols[data-resources] .c-by { width: 8%; }
+.table.agentcols[data-resources] .c-actions { width: 13.5rem; }
+.table.agentcols td.res { font-size: var(--text-xs); }
 .counts { display: inline-flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
 .counts > span { display: inline-flex; align-items: center; gap: 6px; }
 .tg-none { margin: 0; font-size: var(--text-xs); }

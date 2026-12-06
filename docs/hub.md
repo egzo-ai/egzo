@@ -8,7 +8,8 @@ spawned with the CLI shows up in the hub.
 
 A project's **Agents** page is by template: each template the project publishes, with its harness, model and egress profile (its image,
 workspaces and ports behind **Details**) and a button to spawn from it, then the agents made from it, or "none made from it yet". A
-template the project no longer publishes keeps a group, marked retired, while it has agents.
+template the project no longer publishes keeps a group, marked retired, while it has agents. Each agent says its
+[resources](#resources): its runtime, and its memory and CPU.
 
 What the hub does on a project (a spawn, a start, a stop, a removal) can take from a second to a minute, so it is a task: the hub
 answers at once and runs it in the background, and the agent shows it while it runs (`spawning`, `stopping`, with the step it is
@@ -389,6 +390,23 @@ How each credential went is kept in the hub's database, from the proxy's audit t
 request the proxy set a service's credential on (`injected`), or swapped its placeholder in (`substituted`), with the status it got. The
 sign-ins' states are read from the project's proxy each time the page asks (every 15 seconds while it shows). Who sees the project's
 network sees its services.
+
+## Resources
+
+The agents tables of the **Agents** page have three columns, and each agent's page says the same next to who made it:
+
+- **Runtime**, as `engine/runtime`: `docker/runc`, `docker/runsc`, `docker/kata`, the runtime the template names, or the engine's
+  default. Podman's Docker API does not say a container's runtime, so a Podman project shows `podman`.
+- **Memory**, what the agent uses of its limit (the template's `resources.memory`), as `docker stats` counts it, without the page cache
+  the kernel can take back: `312MiB / 4GiB`, or `no limit`.
+- **CPUs**, the CPUs it uses of its limit (`resources.cpus`): `0.4 / 2` (`0.4 / 2 CPUs` on its page). Podman does not say what was used between two readings,
+  so a Podman project shows the limit only. The tooltip gives the share of the limit.
+
+Only a running agent has usage; the others show their runtime and limits. The project's link reads them from the engine when the page asks,
+in one request for all the project's agents, and the page asks again every minute while it is visible, and not while it is hidden. **Under
+Kata** the usage is the container's inside the guest, not the virtual machine's footprint on the host; the memory limit is also the VM's
+RAM. A project whose link is older than the hub has no such columns (the feature `resources`,
+[Features](reference/hub-link.md#features)). Whoever sees the project's agents sees them.
 
 ## Files
 

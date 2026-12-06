@@ -6,7 +6,7 @@
   import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
   import { poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
-  import type { AgentAnswer, ChatMessage, Task } from "../lib/types";
+  import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
   import Icon from "../components/Icon.svelte";
   import NetworkView from "../components/NetworkView.svelte";
@@ -17,6 +17,7 @@
   const chatView = () => import("../components/ChatView.svelte");
   import ErrorPage from "./ErrorPage.svelte";
   import { featureOff } from "../lib/features";
+  import { cpuText, memoryText, resourcesEvery, share } from "../lib/resources";
 
   let { project, agent, tab }: { project: string; agent: string; tab: AgentTab } = $props();
 
@@ -48,6 +49,15 @@
   }));
   // an operator with no role on the project sees the agent and its state, and no further
   const overseeing = $derived(data?.project.role === "overseer");
+  // its runtime, limits and usage (docs/hub.md, "Resources"), read again every minute while the page is visible, and when it starts or stops
+  let resources = $state<AgentResources | null>(null);
+  const readsResources = $derived(made && !offline && !featureOff(data?.project, "resources"));
+  const running = $derived(!!a?.running);
+  $effect(() => {
+    void running;
+    if (!readsResources) return;
+    return poll(async () => { resources = (await api.resources(project)).find((r) => r.agent === agent) ?? null; }, resourcesEvery);
+  });
   // the terminal needs the hub and the project's link both to have it
   const terminalOff = $derived(featureOff(data?.project, "terminal"));
   $effect(() => {
@@ -122,6 +132,11 @@
           <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
           <span><span class="k">by</span> {a.creator}</span>
           <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
+          {#if resources}
+            <span data-testid="runtime"><span class="k">runtime</span> {resources.runtime}</span>
+            <span data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> {memoryText(resources)}</span>
+            <span data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> {cpuText(resources)}</span>
+          {/if}
           {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{/if}
         </span>
       </div>

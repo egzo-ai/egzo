@@ -1,7 +1,7 @@
 import type {
   ChatAccount,
   ChatLinkPreview,
-  AgentAnswer, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
+  AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
 
 /** An error answer of the hub: {code, message} with a status. */
@@ -118,6 +118,8 @@ export const api = {
   audit: (id: string) => request<{ entries: AuditEntry[] }>("GET", `${project(id)}/audit`).then((r) => r.entries),
   hubAudit: (before?: number) => request<{ entries: HubAuditEntry[] }>("GET", `/audit${before ? `?before=${before}` : ""}`).then((r) => r.entries),
   services: (id: string) => request<Services>("GET", `${project(id)}/services`),
+  /** Each agent's runtime, its memory and CPU limits, and while it runs what it uses, as the project's link reads them now. */
+  resources: (id: string) => request<{ resources: AgentResources[] }>("GET", `${project(id)}/resources`).then((r) => r.resources),
   network: (id: string, agentName = "") =>
     request<Network>("GET", `${project(id)}/network${agentName ? "?agent=" + enc(agentName) : ""}`),
 

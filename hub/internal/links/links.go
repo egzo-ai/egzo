@@ -41,6 +41,8 @@ type Engine interface {
 	Services(ctx context.Context) (Services, error)
 	// Workspaces lists the project's workspace volumes: directories, and git workspaces with the worktrees of their instances.
 	Workspaces(ctx context.Context) ([]Workspace, error)
+	// Resources says, for each of the project's agents, its runtime, its memory and CPU limits, and while it runs what it uses.
+	Resources(ctx context.Context) ([]Resources, error)
 	// DialFiles connects to the read-only file server of a directory workspace, or of the worktree of instance in a git workspace. It
 	// speaks HTTP, GET only. ctx covers the dial, as with DialPort.
 	DialFiles(ctx context.Context, workspace, instance string) (net.Conn, error)
@@ -93,6 +95,8 @@ type (
 	Event            = hublink.Event
 	Workspace        = hublink.Workspace
 	Worktree         = hublink.Worktree
+	Resources        = hublink.Resources
+	Usage            = hublink.Usage
 	Size             = hublink.Size
 	Terminal         = hublink.Terminal
 	Hello            = hublink.Hello
