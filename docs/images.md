@@ -146,6 +146,21 @@ The daemon's socket belongs to the agent's group, and `sudo` keeps the proxy and
 project CA, so pulls go through the agent's egress profile: allow the registries it needs. When the daemon does not start,
 `/tmp/egzo-docker.log` says why; the daemon's own log is `/var/log/dockerd.log`. On sysbox its images live in the container, so they are gone when the agent is recreated.
 
+The containers the daemon runs and the images it builds reach the world as the agent does: when it starts the daemon, the entrypoint
+writes the agent's proxy into `proxies.default` of `~/.docker/config.json`, which the Docker client hands to every container
+(`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) and every build (as build arguments). The proxy's host name, `proxy`, is known only to the
+agent's `/etc/hosts`, so the file names its address instead. It is written at every start, because the proxy's password is the
+instance's, and the file's other keys (`auths`...) stay. The proxy takes `CONNECT` to port 443 only, as for the agent: plain
+`http://` from a container fails.
+
+The proxy passes HTTPS through untouched, except to the hosts of a service, where it fills in a credential or inspects the
+requests: there it terminates TLS with the project CA, which the agent trusts and its containers do not. HTTPS from a container to
+such a host fails until the container trusts the CA too, for example:
+
+```console
+$ docker run --rm -v /etc/egzo/ca/ca-bundle.crt:/etc/egzo/ca-bundle.crt:ro -e SSL_CERT_FILE=/etc/egzo/ca-bundle.crt alpine/curl https://api.example.com/
+```
+
 ## Building the stock images yourself
 
 (See also [installing](install.md).)
