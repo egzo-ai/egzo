@@ -786,6 +786,8 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		err = engine.Undelivered(ctx, project, request.Message, request.Text)
 	case hublink.VerbWorkspaces:
 		result, err = engine.Workspaces(ctx, project)
+	case hublink.VerbResources:
+		result, err = engine.Resources(ctx, project)
 	case hublink.VerbFiles:
 		l.relay(lines, func(in io.Reader, out, said io.Writer) error {
 			return l.options.Engine.Files(ctx, l.options.Project, request.Workspace, request.Instance, in, out, said)

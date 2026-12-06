@@ -505,6 +505,12 @@ func (p *Peer) Services(ctx context.Context) (Services, error) {
 	return services, p.ask(ctx, Request{Verb: VerbServices}, nil, &services)
 }
 
+// Resources says, for each of the project's agents, its runtime, its limits and, while it runs, what it uses.
+func (p *Peer) Resources(ctx context.Context) ([]Resources, error) {
+	var list []Resources
+	return list, p.ask(ctx, Request{Verb: VerbResources}, nil, &list)
+}
+
 // DialPort connects to a port an agent exposed. As with a net.Dialer, ctx covers the dial and nothing after it: the connection lasts until it
 // is closed or the link goes.
 func (p *Peer) DialPort(ctx context.Context, agent string, port int) (net.Conn, error) {

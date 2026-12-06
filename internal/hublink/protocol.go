@@ -179,6 +179,9 @@ const (
 	// VerbServices lists the services of the project's egress profiles, the credential each uses and the state of each sign-in, and by
 	// template the services of its profile and the one its harness uses for the model (Services). Names and states, never a secret's value.
 	VerbServices = "services"
+	// VerbResources says, for each of the project's agents, its runtime, its memory and CPU limits, and while it runs what it uses
+	// (Resources).
+	VerbResources = "resources"
 )
 
 // The feeds a link pushes.

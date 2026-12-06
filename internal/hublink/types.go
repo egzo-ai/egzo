@@ -220,6 +220,24 @@ type Workspace struct {
 	Branch string `json:",omitempty"`
 }
 
+// Resources is what an agent may use, and while it runs what it uses, as the verb resources says it.
+type Resources struct {
+	Agent string
+	// Runtime is the engine and the OCI runtime the container runs under, docker/runc or docker/kata: the container's, or the engine's
+	// default when it names none. The engine alone when it names no runtime for its containers (Podman's Docker API says "oci").
+	Runtime string
+	Memory  int64   `json:",omitempty"` // the memory limit, in bytes: 0 is none
+	CPUs    float64 `json:",omitempty"` // the CPU limit, in CPUs: 0 is none
+	Usage   *Usage  `json:",omitempty"` // what it uses now: nil when it does not run, or the engine did not say in time
+}
+
+// Usage is what a running agent uses, from one reading of the engine's stats, counted as `docker stats` counts it. Under a microVM runtime
+// (Kata) it is the container's inside the guest, not the VM's on the host.
+type Usage struct {
+	Memory int64    // bytes in use, less the page cache the kernel can take back (inactive files)
+	CPUs   *float64 `json:",omitempty"` // CPUs in use, between the reading and the one before it: nil when the engine gave no earlier one (Podman)
+}
+
 // Worktree is the worktree of one instance in a git workspace, or in clone mode its clone.
 type Worktree struct {
 	Instance string

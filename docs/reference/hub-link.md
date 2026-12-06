@@ -188,6 +188,16 @@ that cover a host its harness calls its model on with a credential (`stack.Model
 tell the sign-ins' states. Names and states only: nothing of a token or a secret's value crosses the link. It is part of `core`
 ([Features](#features)).
 
+## Resources
+
+**`resources`** says, for each of the project's agents, `Agent`, `Runtime` as `engine/runtime` (`docker/runc`, `docker/kata`: the
+container's `HostConfig.Runtime`, or the engine's `DefaultRuntime` when it names none; Podman's Docker API says `oci` for every container,
+which names no runtime, so it is `podman` alone), and the limits from the container: `Memory` in bytes and `CPUs`, absent when there is none.
+A running agent has `Usage`, from one reading of `GET /containers/{id}/stats?stream=false`, counted as `docker stats` counts it: `Memory`
+less the inactive files (cgroup v1's `total_inactive_file`, v2's `inactive_file`), and `CPUs`, the CPUs used between that reading and
+the one before it, which Docker gives with it; Podman gives none, so it has no `CPUs`. The agents are read in parallel, eight at a time,
+and one whose stats take over five seconds has no `Usage`. It is the feature `resources` ([Features](#features)).
+
 ## AHP mode
 
 An agent spawned in AHP mode (`egzo agent spawn --ahp`, or **Rich UI** in the hub; [#227](https://github.com/egzo-ai/egzo/issues/227))
@@ -233,6 +243,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 | `files`       | `workspaces` and `files`                                                                                         |
 | `terminal`    | `attach`                                                                                                         |
 | `previews`    | `forward`, and the preview address in the verdict                                                                |
+| `resources`   | `resources` ([Resources](#resources))                                                                            |
 | `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
 
 - **Who says what.** The link says its features in its `Hello` (`Hello.Features`), less what the project turned off, which it names in
