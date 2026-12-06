@@ -268,7 +268,6 @@ Never use the `request_user_input` tool for permission requests or permission-re
 Deferred tool namespaces:
 - mcp__codex_tui
 - mcp__egzo: How you receive and answer requests in this project. A short line typed in your terminal tells you a message is waiting: fetch it with get_message, do what it asks, and close it with resolve. list_messages shows what you still owe. Only what these...
-- mcp__playwright
 </tools>
 ===== developer[3][0] =====
 <multi_agent_role>You are `/root`, the primary agent in a team of agents collaborating to fulfill the user's goals.

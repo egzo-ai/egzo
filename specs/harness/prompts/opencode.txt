@@ -249,7 +249,6 @@ The catalog is partial. Before calling a tool that is not listed below, find it 
       data?: {} | null,
     }>,
 }> // List the events an MCP server sends. Use one as an automation's event trigger.
-- playwright (25 tools, none shown)
 
 <mcp_instructions>
   <server name="egzo">
