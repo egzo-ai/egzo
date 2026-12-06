@@ -18,7 +18,6 @@ describe("services", () => {
   });
 
   it("names the credential and never more", () => {
-    expect(credentialOf(service({ kind: "header", secret: "main/github/token", header: "Authorization" }))).toBe("vault secret main/github/token in the Authorization header");
     expect(credentialOf(service({ kind: "placeholder", secret: "env/PW", placeholder: "PW" }))).toBe("vault secret env/PW for the placeholder PW");
     expect(credentialOf(service({ kind: "oauth" }))).toBe("OAuth sign-in");
   });

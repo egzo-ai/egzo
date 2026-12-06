@@ -47,7 +47,7 @@ def test_a_reference_declares_the_secret_and_the_resolved_file_lists_it_under_it
 
 def test_a_secret_referred_to_twice_is_listed_once(project):
     document = spec(**uses("env/TOKEN"))
-    document["egress"]["other"] = {"services": {"deploy": {"hosts": ["deploy.example.com"], "inject": {"header": "X-Key"}, "credential": "env/TOKEN"}}}
+    document["egress"]["other"] = {"services": {"deploy": {"hosts": ["deploy.example.com"], "placeholder": "DEPLOY_KEY", "headers": ["X-Key"], "credential": "env/TOKEN"}}}
     assert project.resolved(document)["vaults"]["env"]["secrets"].count("TOKEN") == 1
 
 

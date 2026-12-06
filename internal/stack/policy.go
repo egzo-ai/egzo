@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,8 +22,8 @@ import (
 // BuildPolicy turns the egress profiles agents use into the policy the proxy enforces, one entry per
 // profile. It embeds secret values, so it must only travel through exec stdin, never a label,
 // environment variable or file visible to `inspect`. Which agent uses which profile is a matter of
-// bindings (see BindingFor), which carry no secret.
-func BuildPolicy(project *config.Resolved, secrets, placeholders map[string]string) proxy.Policy {
+// bindings (see BindingFor), which carry no secret; each agent's stand-ins are derived from the secret key (proxy.StandIn).
+func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Policy {
 	policy := proxy.Policy{Project: project.Name, SecretKey: secrets[project.SecretKey], Profiles: map[string]proxy.Profile{}}
 	if project.Proxy != nil && project.Proxy.Upstream != nil {
 		policy.Upstream = &proxy.Upstream{CA: secrets[upstreamCAKey], PrivateHosts: project.Proxy.Upstream.PrivateHosts}
@@ -33,18 +34,11 @@ func BuildPolicy(project *config.Resolved, secrets, placeholders map[string]stri
 		for _, serviceName := range sortedKeys(profile.Services) {
 			service := profile.Services[serviceName]
 			service2 := proxy.Service{Name: serviceName, Hosts: service.Hosts, Paths: service.Paths, Secret: secrets[service.SecretRef()], Inspect: service.Inspect}
-			if service.Inject != nil {
-				service2.Header, service2.Value, service2.BasicUser = service.Inject.Header, service.Inject.Value, service.Inject.BasicUser
-			}
 			if service.OAuth() {
 				service2.OAuth = &proxy.OAuth{TokenURL: service.Credential.TokenURL, RevokeURL: service.Credential.RevokeURL}
 			}
 			if service.Placeholder != "" {
 				service2.Fields, service2.Headers = service.Fields, service.Headers
-				service2.Placeholder = placeholders[service.SecretRef()]
-				if service2.Placeholder == "" {
-					service2.Placeholder = placeholderStandIn
-				}
 			}
 			entry.Services = append(entry.Services, service2)
 		}
@@ -85,13 +79,13 @@ func BindingFor(id, token, profile string) proxy.Binding {
 // same time, from the file. A secret reference always has a '/', this key none.
 const upstreamCAKey = "proxy.upstream.ca"
 
-// ResolveSecrets reads the value of every secret an agent's profile injects, the secret key, and the upstream CA. A
+// ResolveSecrets reads the value of every secret an agent's profile swaps in, the secret key, and the upstream CA. A
 // secret that cannot be read is an error: an agent must not start without the credentials its profile promises.
 func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, error) {
 	needed := map[string]bool{}
 	for _, agent := range project.Agents {
 		for _, service := range project.Egress[agent.Egress].Services {
-			if (service.Inject != nil || service.Placeholder != "") && service.SecretRef() != "" {
+			if service.Placeholder != "" && service.SecretRef() != "" {
 				needed[service.SecretRef()] = true
 			}
 		}
@@ -175,16 +169,16 @@ func checkCredentialKinds(project *config.Resolved, values map[string]string) []
 	seen := map[string]bool{}
 	for _, agent := range project.Agents {
 		for name, service := range project.Egress[agent.Egress].Services {
-			if service.Inject == nil || service.SecretRef() == "" || !contains(service.Hosts, "api.anthropic.com") || seen[name+service.SecretRef()] {
+			if service.Placeholder == "" || service.SecretRef() == "" || !contains(service.Hosts, "api.anthropic.com") || seen[name+service.SecretRef()] {
 				continue
 			}
 			seen[name+service.SecretRef()] = true
 			value := values[service.SecretRef()]
-			bearer := strings.EqualFold(service.Inject.Header, "Authorization")
+			bearer := slices.ContainsFunc(service.Headers, func(header string) bool { return strings.EqualFold(header, "Authorization") })
 			switch {
 			case !bearer && strings.HasPrefix(value, "sk-ant-oat"):
 				problems = append(problems, fmt.Sprintf("secret %s is a Claude subscription (OAuth) token, but service %q sends it as %s, "+
-					"which api.anthropic.com only accepts for API keys: bind the secret to the anthropic-oauth service instead", service.SecretRef(), name, service.Inject.Header))
+					"which api.anthropic.com only accepts for API keys: bind the secret to the anthropic-oauth service instead", service.SecretRef(), name, strings.Join(service.Headers, ", ")))
 			case bearer && strings.HasPrefix(value, "sk-ant-api"):
 				problems = append(problems, fmt.Sprintf("secret %s is an Anthropic API key, but service %q sends it as a bearer token, "+
 					"which api.anthropic.com only accepts for subscription tokens: bind the secret to the anthropic service instead", service.SecretRef(), name))

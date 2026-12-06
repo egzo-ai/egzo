@@ -20,16 +20,12 @@ func (openCode) IdleSignal() string { return "state" }
 // OpenCode's prompt box says "Ask anything…" until the first message.
 func (openCode) ReadyMarkers() []string { return []string{"Ask anything"} }
 
-// openCodeKey is the placeholder OpenCode is given as its OpenCode Go or Console key. It is not a credential either.
-const openCodeKey = "oc_s_egzo-placeholder-0000000000000000000000000000000000"
-
 // ModelHosts are where OpenCode calls its models: Anthropic's API, and OpenCode Go or Console.
 func (openCode) ModelHosts() []string { return []string{"api.anthropic.com", "opencode.ai"} }
 
-func (openCode) ContainerEnv(bool, Providers) map[string]string {
-	// The proxy replaces the credential of every request to api.anthropic.com and to opencode.ai.
-	return map[string]string{"ANTHROPIC_API_KEY": claudeKey, "OPENCODE_API_KEY": openCodeKey}
-}
+// ContainerEnv carries nothing: the agent's stand-ins come in ANTHROPIC_API_KEY and OPENCODE_API_KEY, from the `anthropic` and
+// `opencode` services, which the proxy swaps for the keys.
+func (openCode) ContainerEnv(bool) map[string]string { return map[string]string{} }
 
 // openCodePlugin reports OpenCode's life cycle to the control sidecar as egzo's states. It is an OpenCode 2 plugin: a default
 // export with a setup function, a hook on the prompt and the server's event stream.

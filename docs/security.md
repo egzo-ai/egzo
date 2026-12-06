@@ -17,9 +17,9 @@ and [messaging](messaging.md).
 - **The only way out is the proxy**, which allows only HTTPS to the hosts of the agent's egress profile, refuses
   private and internal addresses (cloud metadata, your network, other agents' networks), limits connections and
   logs every decision. Nothing is allowed unless the profile says so.
-- **No secrets in the agent.** Credentials sit in the proxy, loaded by `egzo project up`, and are added to requests to the hosts
-  of declared services. They are not in the agent's environment, in labels, in `docker inspect` or in any image.
-  The harness gets a placeholder value.
+- **No secrets in the agent.** Credentials sit in the proxy, loaded by `egzo project up`. The agent holds a stand-in of its own
+  instead, and the proxy swaps it for the secret in requests to the hosts of declared services. Secrets are not in the agent's
+  environment, in labels, in `docker inspect` or in any image ([how](#how-secret-injection-works)).
 - **ssh without the key.** An agent can ssh only to the servers its egress profile names, through the proxy, which holds the key and checks a pinned
   host key; forwarding is refused and every session and command is audited ([ssh to servers](sandboxing.md#ssh-to-servers)).
 - **Hardened containers:** all capabilities dropped, `no-new-privileges`, a process limit, sidecars as a non-root uid with a read-only
@@ -52,7 +52,7 @@ Be clear about these before running agents on something you care about.
   Give agents tokens with the narrowest scope the work needs.
 - **What the agent does on a server it can ssh to.** The key is safe; the account is not. Give it a low-privilege account or a forced command.
 - **Data can leave through allowed hosts.** The agent can push your repository to any host you allow (including
-  `github.com` with an injected token, to a repository it chooses). `allow: ["*"]` makes this wide open. Keep
+  `github.com` with its GitHub token, to a repository it chooses). `allow: ["*"]` makes this wide open. Keep
   profiles tight, and keep secrets and private data out of workspaces the agent does not need.
 - **Prompt injection.** Text the agent reads (an issue, a web page, a file) can steer it. The sandbox limits what
   steering can do; it does not stop the agent from being steered.
@@ -81,8 +81,9 @@ Be clear about these before running agents on something you care about.
 - **A `build:` Dockerfile is trusted.** `egzo project up` builds it on the engine, outside the egress proxy, as you would by
   hand ([images](images.md#let-egzo-build-it)).
 - **Agents that share a git workspace in worktree mode trust each other.** Each has the base clone's `.git` mounted read-write, so one
-  can damage the others' history or plant a git setting that runs in the next spawn: see [below](#the-base-clone-of-a-git-workspace).
-  For agents that do not trust each other, give the workspace `layout: clone` ([clone mode](#clone-mode)).
+  can damage the others' history or plant a git setting that runs in another agent's git, with that agent's stand-ins and proxy token:
+  see the [known issues](#known-issues-of-worktree-mode). Worktree mode trades security for speed and disk; for security-sensitive
+  work, or agents that do not trust each other, give the workspace `layout: clone` ([clone mode](#clone-mode)).
 - **A kernel escape** from a normal container is possible in principle; gVisor reduces that risk, it does not remove it. Sysbox does not
   address it either: a sysbox container still uses the host's kernel, but an escape lands as an unprivileged user id rather than root
   ([sysbox](sysbox.md)).
@@ -94,22 +95,38 @@ agent, but it is a view of the base: its `.git` is a file that points into the b
 workspace has the base's `.git` mounted **read-write** (`/workspace/<name>/.base`). Git needs that to commit, create
 branches and move the index of a worktree.
 
-What one agent can do to the others through it:
+Worktree mode is a trade-off: one object store and one fetch for every agent, cheap and fast, against agents that can reach into each
+other's git. Use [clone mode](#clone-mode) for security-sensitive work.
 
-- **Damage shared history.** Delete or rewrite the branches `egzo/<other agent>`, the refs, or the object store. The
-  work an agent committed lives on its branch in the base, so this is also how committed work can be lost.
-- **Plant a hook that runs in another agent.** Hooks live in the base (`.git/hooks`, or wherever the base's config points
-  `core.hooksPath`), so a hook one agent writes runs in another agent at its next `git commit`, `checkout`, `merge` or `push`, as
-  that agent, with its identity and egress. Nothing stops it: the harness images set no `core.hooksPath`, and egzo's own setting
-  (below) covers only the git egzo runs.
-- **Plant a git setting that runs code later.** egzo runs its own git (the prep containers) with `core.hooksPath=/dev/null` and
+### Known issues of worktree mode
+
+What one agent (A) can do to another (B) through the shared base:
+
+- **Plant a git setting that runs in B's own git.** The base's `.git/config` (and any file it includes with `include.path`) is
+  B's repository config. A command it names runs when B's git uses it, as B, with B's environment: its
+  [stand-ins](#how-secret-injection-works), the proxy token in `HTTPS_PROXY`, its egress. That includes a `credential.helper`
+  (which B's `git push` asks before egzo's own helper), `core.sshCommand`, `core.pager`, `core.editor`, `diff.external`,
+  `gpg.program`, a `filter.<name>.smudge`, `.clean` or `.process` command with an attribute line in `.git/info/attributes`
+  that selects it, and `core.fsmonitor`.
+- **Redirect B's git.** `url.<base>.insteadOf` or `pushInsteadOf` sends B's fetch or push to another URL, and
+  `protocol.<name>.allow` turns transports back on. A redirect to another allowed host takes B's push there; B's stand-in
+  sent along stays useless to A (it works only on B's requests), but what B pushes does not.
+- **Plant a hook that runs in B.** Hooks live in the base (`.git/hooks`, or wherever the base's config points
+  `core.hooksPath`), so a hook A writes runs in B at its next `git commit`, `checkout`, `merge` or `push`, as B, with its stand-ins,
+  proxy token and egress. Nothing stops it: the harness images set no `core.hooksPath`, and egzo's own setting (below) covers only
+  the git egzo runs.
+- **Run code in the next spawn's prep container.** egzo runs its own git (the prep containers) with `core.hooksPath=/dev/null` and
   `core.fsmonitor=false`, so a hook or a file-system monitor in the base never runs there. It cannot disable every setting
-  the repository's own `.git/config` or `.git/info/attributes` can carry: a `filter.<name>.smudge` or `.process`
-  command plus an attribute line that selects it, `core.sshCommand`, `credential.helper`, `url.<base>.insteadOf`. Git
-  uses the base's config when egzo makes the next worktree (`git fetch` and `git worktree add`, which checks files
-  out), and then the planted command runs:
-  - in the prep container of the **next spawn**, which is on that instance's network, with its proxy token and its
-    egress profile: agent A's code gets agent B's identity and egress for as long as the job runs.
+  above: git uses the base's config when egzo makes the next worktree (`git fetch` and `git worktree add`, which checks files
+  out), and the planted command runs in the prep container of the **next spawn**, which is on that instance's network, with its
+  proxy token, its stand-ins and its egress profile: A's code gets the new instance's identity and credentials for as long as the
+  job runs.
+- **Tamper with shared objects and refs.** Delete or rewrite the branches `egzo/<B>`, the tags, `refs/stash`, the packed refs or the
+  object store, or drop B's objects that no ref holds yet (`git gc --prune=now`). The work B committed lives on its branch in the
+  base, so this is also how committed work can be lost, and a rewritten branch is what B builds on next.
+- **Tamper with B's worktree state.** B's `HEAD`, index and worktree metadata live in the base (`.git/worktrees/<B>`): A can move
+  B's `HEAD`, rewrite its index, or remove or prune the worktree's entry.
+- **Fill the shared volume.** The base has no quota of its own: A can fill it, and B's commits fail.
 
 The base lives in an engine volume, so no git of yours ever runs in it on your machine: only the prep containers and
 the agents do.
@@ -148,24 +165,52 @@ What agents share, they share through the remote, with the access you give each 
 
 ## How secret injection works
 
-A secret is read by the CLI on your machine, handed to the proxy, and kept in the proxy's memory. The agent gets
-either nothing (`inject`: the proxy sets a header on requests to a service's hosts, replacing whatever the agent
-sent) or a placeholder (`placeholder`: a random string the proxy swaps for the secret in requests to the service's
-hosts, only in the form or JSON fields and headers the service names, never where a site could echo it back). Both apply to the hosts of the service and no others.
+A secret is read by the CLI on your machine, handed to the proxy, and kept in the proxy's memory. The agent gets a
+**stand-in** for it: a value in the variable its client reads its key from (`ANTHROPIC_API_KEY`, `GH_TOKEN`, a service's
+`placeholder`). The client sends the stand-in as if it were the key. The proxy swaps it for the secret only:
 
-What this gives you is that **the agent cannot read the secret**. A prompt-injected agent cannot print it, write it
-into a file, or send it to a host you did not allow, because it never has it.
+- in requests to the service's hosts (and under its `paths`, when it has some);
+- in the headers and the form or JSON fields the service names, never where a site could echo it back. The stand-in can be
+  anywhere in a header (`Bearer <stand-in>`, `token <stand-in>`, the raw key), or it can be the password of an
+  `Authorization: Basic` header, which the proxy decodes and encodes again with the secret, as git over HTTPS needs;
+- when it is **this agent's** stand-in. Each instance has its own for each service, derived from the project's
+  [secret key](project-file.md#the-secret-key), the instance's id and the service. Nothing else can work it out. Another
+  agent's stand-in, a stand-in from an earlier instance of the same name, or a constant is sent as it was.
 
-What it does not give you is that the agent **cannot use** the secret. While it runs, it can make any request that
-the service's hosts accept, and the proxy adds the credential. The secret is hidden, the permission is not: a token
-that may delete repositories lets the agent delete repositories. Limit what a secret can do at its source (a
-fine-grained token, a dedicated account, the least privilege the work needs); egzo limits where it can be sent and who
-can see it. What injection cannot do (signed requests, credentials the client transforms, clients that ignore the proxy or its CA, big
-uploads to a placeholder host) is in [Sandboxing](sandboxing.md#limits-of-secret-injection).
+A request without the stand-in goes as it was sent: the proxy adds no credential to it. The secret goes to the service's hosts and
+no others.
+
+What this gives you:
+
+- **The agent cannot read the secret.** A prompt-injected agent cannot print it, write it into a file, or send it to a host
+  you did not allow, because it never has it. Outside the proxy, the stand-in is worth nothing.
+- **Holding the proxy's address is not enough.** Anything that reaches the proxy as the agent gets no credential unless it
+  holds the stand-in too. That covers a package's install script, a tool that honours `HTTPS_PROXY`, a page the browser
+  loads (which cannot read the agent's environment), and a container the agent starts.
+- **One agent's stand-in is useless to another.** It works only on its own agent's requests. Agents that share a git
+  workspace in worktree mode are the exception: one can make its code run in another's git, as that agent (see the
+  [known issues](#known-issues-of-worktree-mode)). Use clone mode for agents that must not reach each other's credentials.
+
+What it does not give you:
+
+- **The agent can use the secret.** The stand-in is in the agent's environment, and anything the agent runs can read it
+  there and pass it on, a prompt-injected agent included. So can a container the agent starts and hands its environment
+  to. While the agent runs, it can make any request that the service's hosts accept, and the proxy adds the credential.
+  The secret is hidden, the permission is not: a token that may delete repositories lets the agent delete repositories.
+  Limit what a secret can do at its source (a fine-grained token, a dedicated account, the least privilege the work
+  needs). egzo limits where the secret can be sent and who can see it.
+- **Sign-ins are not per agent.** The stand-ins of an [OAuth sign-in](sandboxing.md#oauth-services) belong to the project's
+  sign-in and are shared by every agent of the project: one agent's work on another's requests. A request still needs one,
+  so code that holds only the proxy's address gets no token.
+- **The stand-in lasts as long as the instance.** It changes only when the instance is spawned again, or when the
+  secret key changes.
+
+What injection cannot do (signed requests, credentials the client transforms, clients that ignore the proxy or its CA,
+big uploads to a host whose service swaps fields) is in [Sandboxing](sandboxing.md#limits-of-secret-injection).
 
 ## The proxy and TLS
 
-For hosts with an injected credential, the proxy terminates TLS with a CA that egzo generates per project (ECDSA
+For hosts with a credential, the proxy terminates TLS with a CA that egzo generates per project (ECDSA
 P-256). The CA private key lives in a volume mounted only into the proxy, encrypted with a key derived from the
 project's [secret key](project-file.md#the-secret-key) (XChaCha20-Poly1305), like the proxy's ssh host key: a copy or a
 backup of the volume is useless without the vault secret. The proxy is given the secret key with the policy and keeps it
@@ -175,11 +220,11 @@ against the TLS server name. A client that sends Encrypted Client Hello (every b
 extension can hide the real server name and the proxy cannot tell a harmless one from one that does: the proxy terminates
 TLS for it with the project CA instead, checks the site's real certificate itself, and refuses any request for another
 host. egzo has no setting that accepts a hello it cannot read or a certificate it cannot verify. `egzo project rotate-ca` replaces
-the CA. Clients that pin certificates cannot be intercepted, so they cannot have credentials injected, and a pinning
+the CA. Clients that pin certificates cannot be intercepted, so they cannot have their stand-ins swapped, and a pinning
 client that sends Encrypted Client Hello does not work either.
 
-A secret binds to exact host names, never to a wildcard. A service with a wildcard host cannot have an `inject` or a
-`placeholder`, because the secret would go to every subdomain, whoever controls it.
+A secret binds to exact host names, never to a wildcard. A service with a wildcard host cannot have a `placeholder`,
+because the secret would go to every subdomain, whoever controls it.
 
 ## Messages
 

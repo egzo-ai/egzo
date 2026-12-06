@@ -136,9 +136,6 @@ func TestOfTheEgressProfileOnlyWhatTheAgentContainerGetsMovesTheHash(t *testing.
 		"an inspected service": func(p *config.ResolvedProfile) {
 			service(p, "docs", &config.ResolvedService{Hosts: []string{"docs.example"}, Inspect: true})
 		},
-		"an injecting service": func(p *config.ResolvedProfile) {
-			service(p, "github", &config.ResolvedService{Hosts: []string{"github.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/GH")})
-		},
 		"an ssh server": func(p *config.ResolvedProfile) {
 			p.SSH = map[string]*config.ResolvedSSH{"prod": {Host: "prod.example", Port: 22, User: "ops", Key: "env/KEY"}}
 		},
@@ -149,11 +146,14 @@ func TestOfTheEgressProfileOnlyWhatTheAgentContainerGetsMovesTheHash(t *testing.
 	}
 	// what goes into the agent container: only a new one has it
 	for name, change := range map[string]func(*config.ResolvedProfile){
+		"a GitHub token": func(p *config.ResolvedProfile) {
+			service(p, "github", &config.ResolvedService{Hosts: []string{"github.com"}, Placeholder: "GH_TOKEN", Headers: []string{"Authorization"}, Credential: secret("env/GH")})
+		},
 		"a placeholder variable": func(p *config.ResolvedProfile) {
 			service(p, "site", &config.ResolvedService{Hosts: []string{"site.example"}, Placeholder: "SITE_PASSWORD", Credential: secret("env/SITE")})
 		},
 		"an Anthropic subscription token instead of nothing": func(p *config.ResolvedProfile) {
-			service(p, "anthropic-oauth", &config.ResolvedService{Hosts: []string{"api.anthropic.com"}, Inject: &config.Inject{Header: "Authorization", Value: "Bearer {secret}"}, Credential: secret("env/TOKEN")})
+			service(p, "anthropic-oauth", &config.ResolvedService{Hosts: []string{"api.anthropic.com"}, Placeholder: "VAR_2", Headers: []string{"Authorization"}, Credential: secret("env/TOKEN")})
 		},
 		"a Claude sign-in": func(p *config.ResolvedProfile) {
 			service(p, "claude", &config.ResolvedService{Hosts: []string{"api.anthropic.com"}, Credential: &config.Credential{Method: config.MethodOAuth}})
@@ -163,14 +163,14 @@ func TestOfTheEgressProfileOnlyWhatTheAgentContainerGetsMovesTheHash(t *testing.
 			t.Errorf("%s did not make the instances stale", name)
 		}
 	}
-	// a placeholder's text belongs to its secret: another secret behind the variable is another container
+	// an agent's stand-in belongs to its service, not to the secret: another secret behind the variable reaches the proxy alone
 	withSite := func(ref string) func(*config.ResolvedProfile) {
 		return func(p *config.ResolvedProfile) {
 			service(p, "site", &config.ResolvedService{Hosts: []string{"site.example"}, Placeholder: "SITE_PASSWORD", Credential: secret(ref)})
 		}
 	}
-	if hashAfter(withSite("env/SITE")) == hashAfter(withSite("env/OTHER")) {
-		t.Error("the secret behind a placeholder variable does not count")
+	if hashAfter(withSite("env/SITE")) != hashAfter(withSite("env/OTHER")) {
+		t.Error("the secret behind a placeholder variable made the instances stale")
 	}
 }
 

@@ -84,8 +84,8 @@ def test_an_agent_sees_its_profile_its_services_and_how_to_use_them_and_never_a_
     assert "refused" in access["other_hosts"], "it says that every other host is refused"
     services = {s["name"]: s for s in access["services"]}
     assert set(services) == {"github", "site", "docs"}
-    assert services["github"]["credential"] == "injected" and sorted(services["github"]["hosts"]) == ["api.github.com", "github.com"]
-    assert "GH_TOKEN" in services["github"]["how"], "a hint for the well-known client: any token, the proxy sets the real one"
+    assert services["github"]["credential"] == "placeholder" and sorted(services["github"]["hosts"]) == ["api.github.com", "github.com"]
+    assert services["github"]["variable"] == "GH_TOKEN" and "credential helper" in services["github"]["how"], "gh reads it, git gets it from its helper"
     assert services["site"]["credential"] == "placeholder" and services["site"]["variable"] == "SITE_PASSWORD"
     assert services["site"]["fields"] == ["password"] and "field password" in services["site"]["how"], "where the placeholder goes"
     assert services["docs"]["credential"] == "none" and services["docs"]["inspect"] is True

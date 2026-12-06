@@ -150,7 +150,7 @@ egress:
   default:
     allow: [Platform.Claude.COM., "*.PyPI.org"]
     services:
-      mine: { hosts: [API.Example.com.], inject: { header: x-key }, credential: env/K }
+      mine: { hosts: [API.Example.com.], placeholder: VAR_1, headers: [x-key], credential: env/K }
 agents:
   a: { harness: claude-code }
 `)
@@ -169,7 +169,7 @@ func TestASecretCannotBeBoundToAServiceThatInjectsNothing(t *testing.T) {
 egress:
   base: { services: { plain: { hosts: [example.com] } } }
   child: { extend: base, services: { plain: env/K } }
-`, "neither inject nor placeholder")
+`, "has no placeholder")
 }
 
 func TestUsersIsAnUnknownKeyButAFineName(t *testing.T) {
@@ -210,32 +210,6 @@ func TestSettingsThatDoNothingAreRejected(t *testing.T) {
 	}
 	if resolved, _ := mustResolve(t, t.TempDir(), "{}\n"); resolved.Proxy != nil {
 		t.Errorf("proxy = %+v, want nil when the file says nothing", resolved.Proxy)
-	}
-}
-
-func TestOpenCodeWithASubscriptionTokenIsWarnedAbout(t *testing.T) {
-	yaml := func(service, harness string) string {
-		return "egress:\n  default:\n    allow: [models.opencode.ai]\n    services:\n      " + service + ": env/K\nagents:\n  a: { harness: " + harness + " }\n"
-	}
-	_, warnings := mustResolve(t, t.TempDir(), yaml("anthropic-oauth", "opencode"))
-	found := false
-	for _, w := range warnings {
-		found = found || strings.Contains(w, "opencode") && strings.Contains(w, "bearer")
-	}
-	if !found {
-		t.Errorf("warnings = %q", warnings)
-	}
-	_, warnings = mustResolve(t, t.TempDir(), yaml("anthropic", "opencode"))
-	for _, w := range warnings {
-		if strings.Contains(w, "bearer") {
-			t.Errorf("an API key was flagged: %q", w)
-		}
-	}
-	_, warnings = mustResolve(t, t.TempDir(), yaml("anthropic-oauth", "claude-code"))
-	for _, w := range warnings {
-		if strings.Contains(w, "bearer") {
-			t.Errorf("claude-code takes a subscription token: %q", w)
-		}
 	}
 }
 

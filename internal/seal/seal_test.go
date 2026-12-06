@@ -66,3 +66,21 @@ func TestASecretKeyIsAtLeast32Bytes(t *testing.T) {
 		t.Error("a short key was accepted")
 	}
 }
+
+func TestASumDependsOnTheKeyTheProjectTheUseAndTheData(t *testing.T) {
+	secret := []byte(strings.Repeat("k", MinKeyBytes))
+	base := keys(t, secret, "shop").Sum(UseStandIn, []byte("a"))
+	if !bytes.Equal(base, keys(t, secret, "shop").Sum(UseStandIn, []byte("a"))) {
+		t.Error("the same inputs gave another sum")
+	}
+	for name, other := range map[string][]byte{
+		"data":    keys(t, secret, "shop").Sum(UseStandIn, []byte("b")),
+		"use":     keys(t, secret, "shop").Sum(UseOAuth, []byte("a")),
+		"project": keys(t, secret, "mall").Sum(UseStandIn, []byte("a")),
+		"key":     keys(t, []byte(strings.Repeat("j", MinKeyBytes)), "shop").Sum(UseStandIn, []byte("a")),
+	} {
+		if bytes.Equal(base, other) {
+			t.Errorf("another %s gave the same sum", name)
+		}
+	}
+}

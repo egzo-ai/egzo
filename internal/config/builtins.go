@@ -9,17 +9,20 @@ import (
 )
 
 // builtinServices ship with egzo as data. A profile can bind a secret to one by name, or replace
-// it entirely with its own definition of the same name.
+// it entirely with its own definition of the same name. Each gives the agent its stand-in in the variable its
+// clients read the key from, and the proxy swaps it in the header those clients send it in.
 var builtinServices = map[string]ResolvedService{
 	"anthropic": {
-		Hosts:  []string{"api.anthropic.com"},
-		Inject: &Inject{Header: "x-api-key"},
+		Hosts:       []string{"api.anthropic.com"},
+		Placeholder: "ANTHROPIC_API_KEY",
+		Headers:     []string{"x-api-key"},
 	},
 	// A Claude subscription token (`claude setup-token`, sk-ant-oat...) is not an API key: the API takes it
 	// as a bearer token. Bind it to this service, and an API key to "anthropic".
 	"anthropic-oauth": {
-		Hosts:  []string{"api.anthropic.com"},
-		Inject: &Inject{Header: "Authorization", Value: "Bearer {secret}"},
+		Hosts:       []string{"api.anthropic.com"},
+		Placeholder: "CLAUDE_CODE_OAUTH_TOKEN",
+		Headers:     []string{"Authorization"},
 	},
 	// The key of an OpenCode Go or Console workspace (a service account's) is a bearer token for opencode.ai, which is
 	// also the website and the Console. The paths are where OpenCode sends it (anomalyco/opencode, packages/core/src/plugin/
@@ -27,21 +30,25 @@ var builtinServices = map[string]ResolvedService{
 	// (the workspace's header for the model calls, its models and policies) and web search. Its model list, on
 	// models.opencode.ai, takes none.
 	"opencode": {
-		Hosts:  []string{"opencode.ai"},
-		Paths:  []string{"/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"},
-		Inject: &Inject{Header: "Authorization", Value: "Bearer {secret}"},
+		Hosts:       []string{"opencode.ai"},
+		Paths:       []string{"/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"},
+		Placeholder: "OPENCODE_API_KEY",
+		Headers:     []string{"Authorization"},
 	},
-	// git over HTTPS refuses a bearer token; GitHub takes the token as the password of a Basic credential,
-	// which its API accepts too. This is only what a custom service can say.
+	// gh sends GH_TOKEN as `Authorization: token ...`; git over HTTPS sends it as the password of a Basic credential, from
+	// git's credential helper, which answers x-access-token (GitHub's user name for a token). GitHub takes the token either way.
 	"github": {
-		Hosts:  []string{"github.com", "api.github.com"},
-		Inject: &Inject{Header: "Authorization", BasicUser: "x-access-token"},
+		Hosts:               []string{"github.com", "api.github.com"},
+		Placeholder:         "GH_TOKEN",
+		Headers:             []string{"Authorization"},
+		GitCredentialHelper: &GitCredentialHelper{Username: "x-access-token"},
 	},
 	// An OpenAI API key, sent as a bearer token (platform.openai.com/docs/api-reference/authentication). Codex reads it from
-	// its auth.json, where egzo writes the placeholder.
+	// its auth.json, which egzo writes with the stand-in.
 	"openai": {
-		Hosts:  []string{"api.openai.com"},
-		Inject: &Inject{Header: "Authorization", Value: "Bearer {secret}"},
+		Hosts:       []string{"api.openai.com"},
+		Placeholder: "OPENAI_API_KEY",
+		Headers:     []string{"Authorization"},
 	},
 	// A Claude subscription (Pro, Max, Team, Enterprise), signed in from Claude Code's own /login (its token URL in
 	// @anthropic-ai/claude-code 2.1.310). Claude Code sends the token to api.anthropic.com, for the model and its account, and
@@ -75,9 +82,10 @@ func builtinService(name string) (*ResolvedService, bool) {
 	copied := service
 	copied.Hosts = append([]string(nil), service.Hosts...)
 	copied.Paths = slices.Clone(service.Paths)
-	if service.Inject != nil {
-		inject := *service.Inject
-		copied.Inject = &inject
+	copied.Headers = slices.Clone(service.Headers)
+	if service.GitCredentialHelper != nil {
+		helper := *service.GitCredentialHelper
+		copied.GitCredentialHelper = &helper
 	}
 	if service.Credential != nil {
 		credential := *service.Credential

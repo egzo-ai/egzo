@@ -38,8 +38,8 @@ func inProject(t *testing.T, yaml string, stdin string, args ...string) (string,
 func vaultYAML() string {
 	return "secret_key: env/EGZO_TEST_SECRET_KEY\n" +
 		"egress:\n  default:\n    services:\n" +
-		"      set: { hosts: [set.example.com], inject: { header: X-Key }, credential: env/EGZO_TEST_SET_VARIABLE }\n" +
-		"      unset: { hosts: [unset.example.com], inject: { header: X-Key }, credential: env/EGZO_TEST_UNSET_VARIABLE }\n"
+		"      set: { hosts: [set.example.com], placeholder: SET_KEY, headers: [X-Key], credential: env/EGZO_TEST_SET_VARIABLE }\n" +
+		"      unset: { hosts: [unset.example.com], placeholder: UNSET_KEY, headers: [X-Key], credential: env/EGZO_TEST_UNSET_VARIABLE }\n"
 }
 
 func TestProjectCheckShowsSetAndMissingSecretsAndExitsOneForAMissingOne(t *testing.T) {
@@ -71,7 +71,7 @@ egress:
   default: {allow: [docs.example.org]}
   wide:
     extend: default
-    services: {svc: {hosts: [api.test], inject: {header: x-key}, credential: env/S}}
+    services: {svc: {hosts: [api.test], placeholder: SVC_KEY, headers: [x-key], credential: env/S}}
 agents:
   coder: {harness: custom, image: x}
   reviewer: {harness: custom, image: x, egress: wide}

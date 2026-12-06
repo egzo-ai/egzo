@@ -87,9 +87,15 @@ func TestClaudeCodeBypassesPermissionsAndSkipsEveryFirstRunQuestion(t *testing.T
 	if get(t, state, "projects", "/workspace/repo", "hasTrustDialogAccepted") != true {
 		t.Error("the workspace is not trusted")
 	}
-	approved := get(t, state, "customApiKeyResponses", "approved").([]any)
-	if len(approved) != 1 || approved[0] != claudeKey[len(claudeKey)-20:] {
-		t.Errorf("approved keys = %v", approved)
+	if approved := get(t, state, "customApiKeyResponses", "approved").([]any); len(approved) != 0 {
+		t.Errorf("approved keys = %v without a key", approved)
+	}
+	key := "egzo-ph-0123456789abcdef0123456789abcdef" // the agent's stand-in, from the anthropic service
+	o.Getenv = func(name string) string { return map[string]string{"ANTHROPIC_API_KEY": key}[name] }
+	plan, _ = claudeCode{}.Plan(o, nil)
+	state = decode(t, plan, filepath.Join(o.Home, ".claude.json"))
+	if approved := get(t, state, "customApiKeyResponses", "approved").([]any); len(approved) != 1 || approved[0] != key[len(key)-20:] {
+		t.Errorf("approved keys = %v: the end of the agent's key is approved, so Claude Code does not ask", approved)
 	}
 	if plan.InterruptKey != "\x1b" {
 		t.Error("Claude Code is interrupted with Escape")
@@ -109,11 +115,11 @@ func TestClaudeCodeOptOutOfBypassIsExplicitSoItUndoesAnEarlierRun(t *testing.T) 
 	if strings.Contains(line, "bypassPermissions") || !strings.Contains(line, "--permission-mode default") {
 		t.Errorf("an opt-out asks for the default mode on the command line, not bypass: %q", plan.Command)
 	}
-	if env := (claudeCode{}).ContainerEnv(false, Providers{}); env["IS_SANDBOX"] != "" {
+	if env := (claudeCode{}).ContainerEnv(false); env["IS_SANDBOX"] != "" {
 		t.Errorf("env = %v", env)
 	}
-	if env := (claudeCode{}).ContainerEnv(true, Providers{}); env["IS_SANDBOX"] != "1" || !strings.HasPrefix(env["ANTHROPIC_API_KEY"], "sk-ant-") {
-		t.Errorf("env = %v", env)
+	if env := (claudeCode{}).ContainerEnv(true); env["IS_SANDBOX"] != "1" || len(env) != 1 {
+		t.Errorf("env = %v: no key, the agent's stand-ins come from its services", env)
 	}
 }
 
@@ -305,18 +311,6 @@ func TestEveryIntegrationNamesWhatItsPromptLooksLike(t *testing.T) {
 	}
 }
 
-func TestAClaudeSignInGetsNoCredentialPlaceholderWhichWouldWinOverIt(t *testing.T) {
-	env := claudeCode{}.ContainerEnv(true, Providers{AnthropicSignIn: true, AnthropicBearer: true})
-	for _, key := range []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", EnvClaudeRefreshToken} {
-		if _, present := env[key]; present {
-			t.Errorf("%s is set: %v", key, env)
-		}
-	}
-	if env["IS_SANDBOX"] != "1" {
-		t.Error("bypass mode still needs IS_SANDBOX")
-	}
-}
-
 func TestANewClaudeCodeAgentSignsInWithTheProjectsSignInOnlyWhenItHasNone(t *testing.T) {
 	if env := (claudeCode{}).SignInEnv(SignIn{Access: "egzo-a", Refresh: "egzo-r"}); env != nil {
 		t.Errorf("without a scope, which Claude Code requires: %v", env)
@@ -339,23 +333,6 @@ func TestANewClaudeCodeAgentSignsInWithTheProjectsSignInOnlyWhenItHasNone(t *tes
 	os.WriteFile(filepath.Join(o.Home, ".claude", ".credentials.json"), []byte(`{"claudeAiOauth":{"refreshToken":"egzo-r"}}`), 0o600)
 	if plan, _ := (claudeCode{}).Plan(o, nil); len(plan.Setup) != 0 {
 		t.Errorf("signed in already, it signs in again (the user's own sign-in would be replaced): %v", plan.Setup)
-	}
-}
-
-func TestAClaudeSubscriptionTokenIsGivenAsAnOAuthTokenNotAnAPIKey(t *testing.T) {
-	env := claudeCode{}.ContainerEnv(true, Providers{AnthropicBearer: true})
-	if !strings.HasPrefix(env["CLAUDE_CODE_OAUTH_TOKEN"], "sk-ant-oat01-") {
-		t.Errorf("env = %v", env)
-	}
-	if _, present := env["ANTHROPIC_API_KEY"]; present {
-		t.Error("an API key placeholder next to the token wins, and is sent as x-api-key")
-	}
-	if env["IS_SANDBOX"] != "1" {
-		t.Error("bypass mode still needs IS_SANDBOX")
-	}
-	plain := claudeCode{}.ContainerEnv(true, Providers{})
-	if _, present := plain["CLAUDE_CODE_OAUTH_TOKEN"]; present || plain["ANTHROPIC_API_KEY"] == "" {
-		t.Errorf("an API key setup got %v", plain)
 	}
 }
 

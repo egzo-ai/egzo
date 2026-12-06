@@ -58,9 +58,9 @@ def by_name(answer):
 def test_each_service_says_its_hosts_and_the_kind_of_credential_it_uses(answer):
     services = by_name(answer)
     assert services.keys() == {"openai", "github", "chatgpt", "claude", "own", "docs"}
-    assert services["openai"]["Kind"] == "header" and services["openai"]["Hosts"] == ["api.openai.com"]
-    assert services["openai"]["Secret"] == "env/OPENAI_API_KEY" and services["openai"]["Header"] == "Authorization"
-    assert services["github"]["Kind"] == "header" and services["github"]["Secret"] == "env/GITHUB_TOKEN"
+    assert services["openai"]["Kind"] == "placeholder" and services["openai"]["Hosts"] == ["api.openai.com"]
+    assert services["openai"]["Secret"] == "env/OPENAI_API_KEY" and services["openai"]["Placeholder"] == "OPENAI_API_KEY"
+    assert services["github"]["Kind"] == "placeholder" and services["github"]["Secret"] == "env/GITHUB_TOKEN" and services["github"]["Placeholder"] == "GH_TOKEN"
     assert services["own"]["Kind"] == "placeholder" and services["own"]["Placeholder"] == "OWN_KEY" and services["own"]["Secret"] == "env/OWN_KEY"
     assert services["docs"]["Kind"] == "none" and not services["docs"].get("Secret"), "a service with no credential is an allow entry"
     assert services["chatgpt"]["Kind"] == "oauth" and services["chatgpt"]["Paths"] == ["/backend-api/"]

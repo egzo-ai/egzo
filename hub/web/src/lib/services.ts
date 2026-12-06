@@ -38,7 +38,6 @@ export function statePill(state: CredentialService["state"]): [kind: string, lab
 export function credentialOf(s: CredentialService): string {
   switch (s.kind) {
     case "oauth": return "OAuth sign-in";
-    case "header": return `vault secret ${s.secret} in the ${s.header} header`;
     case "placeholder": return `vault secret ${s.secret} for the placeholder ${s.placeholder}`;
   }
   return "no credential";

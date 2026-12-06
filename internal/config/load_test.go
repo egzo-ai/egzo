@@ -83,7 +83,8 @@ egress:
       anthropic: main/KEY
       custom:
         hosts: [api.example.com]
-        inject: { header: X-Key }
+        placeholder: VAR_1
+        headers: [X-Key]
         credential: main/KEY
         inspect: true
 `))
@@ -98,7 +99,7 @@ egress:
 	if got.Ref != "" || got.Def == nil {
 		t.Fatalf("custom = %+v, want a definition", got)
 	}
-	if got.Def.Hosts[0] != "api.example.com" || got.Def.Inject.Header != "X-Key" || got.Def.Credential.Secret != "main/KEY" || !got.Def.Inspect {
+	if got.Def.Hosts[0] != "api.example.com" || len(got.Def.Headers) != 1 || got.Def.Headers[0] != "X-Key" || got.Def.Credential.Secret != "main/KEY" || !got.Def.Inspect {
 		t.Errorf("custom definition = %+v", got.Def)
 	}
 }

@@ -204,6 +204,11 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		container: func(tokens map[string]string) (ContainerSpec, error) {
 			inputs := published.inputs(instances, tokens, nil)
 			inputs.SignIns = map[string]map[string]string{name: signInEnv(ctx, c, project, view, name)}
+			standIns, err := standInEnv(ctx, c, project, template.Profile, name) // the proxy has bound the instance by now
+			if err != nil {
+				return ContainerSpec{}, err
+			}
+			inputs.StandIns = map[string]map[string]string{name: standIns}
 			full, err := DesireInstance(view, dir, inputs, name, identity)
 			if err != nil {
 				return ContainerSpec{}, err

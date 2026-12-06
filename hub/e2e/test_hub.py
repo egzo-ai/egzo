@@ -1029,7 +1029,7 @@ def test_the_services_tab_says_each_credential_by_name_and_whether_it_works_and_
 
     services = page.get_by_test_id("services")
     github = services.locator('tr[data-service="github"]')
-    expect(github.get_by_test_id("credential")).to_contain_text("vault secret main/github/token in the Authorization header")
+    expect(github.get_by_test_id("credential")).to_contain_text("vault secret main/github/token for the placeholder GH_TOKEN")
     expect(github.get_by_test_id("state")).to_have_text("rejected recently")
     expect(github.get_by_test_id("state-text")).to_contain_text("answered 401")
     expect(github).to_contain_text("coder")

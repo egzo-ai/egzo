@@ -110,7 +110,7 @@ type Mode string
 
 const (
 	ModeTunnel    Mode = "tunnel"    // the proxy sees the host name, never the traffic
-	ModeInject    Mode = "inject"    // TLS is terminated to add a credential or swap a placeholder
+	ModeInject    Mode = "inject"    // TLS is terminated to swap a stand-in for a credential
 	ModeInspect   Mode = "inspect"   // TLS is terminated to log the requests
 	ModeIntercept Mode = "intercept" // TLS is terminated because the client sent Encrypted Client Hello
 )

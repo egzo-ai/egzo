@@ -9,7 +9,7 @@ import pytest
 
 from support import profile, spec
 
-DEPLOY = {"hosts": ["api.deploy.example.com"], "inject": {"header": "Authorization", "value": "Bearer {secret}"}}
+DEPLOY = {"hosts": ["api.deploy.example.com"], "placeholder": "DEPLOY_KEY", "headers": ["Authorization"]}
 OAUTH = {"method": "oauth", "token_url": "https://auth.example.com/oauth/token"}
 
 
@@ -68,22 +68,18 @@ def test_a_secret_credential_needs_its_secret(project):
 # --- method: oauth ----------------------------------------------------------------------------------------------
 
 
-def test_an_oauth_service_names_its_token_url_and_injects_no_header_of_its_own(project):
+def test_an_oauth_service_names_its_token_url_and_has_no_placeholder_of_its_own(project):
     """The proxy swaps the stand-in bearer token the client sends for the real one: there is no header to configure."""
     service = service_of(project, {"idp": {"hosts": ["api.example.com"], "paths": ["/v1/"], "credential": OAUTH}}, "idp")
     assert service["credential"] == OAUTH
     assert service["paths"] == ["/v1/"]
-    assert "inject" not in service and "placeholder" not in service
+    assert "placeholder" not in service and "headers" not in service
 
 
-@pytest.mark.parametrize("extra, word", [
-    ({"inject": {"header": "Authorization"}}, "inject"),
-    ({"placeholder": "IDP_TOKEN"}, "placeholder"),
-])
-def test_an_oauth_service_has_no_inject_and_no_placeholder(project, extra, word):
-    result = project.config(spec(egress={"default": {"services": {"idp": {"hosts": ["api.example.com"], "credential": OAUTH, **extra}}}}))
+def test_an_oauth_service_has_no_placeholder(project):
+    result = project.config(spec(egress={"default": {"services": {"idp": {"hosts": ["api.example.com"], "credential": OAUTH, "placeholder": "IDP_TOKEN"}}}}))
     assert result.returncode != 0
-    assert "idp" in result.stderr and word in result.stderr
+    assert "idp" in result.stderr and "placeholder" in result.stderr
 
 
 @pytest.mark.parametrize("token_url", [None, "http://auth.example.com/oauth/token", "auth.example.com/oauth/token", "https://*.example.com/token", "https://auth.example.com:8443/token"])

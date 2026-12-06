@@ -16,11 +16,6 @@ import (
 	claudemod "github.com/egzo-ai/egzo/internal/claudeahp/mod"
 )
 
-// claudeKey is the placeholder Claude Code is given as its API key. It is not a credential: the
-// proxy replaces the x-api-key header on every request to api.anthropic.com. Claude Code needs
-// some key to skip its login, and a key it was told to approve to skip the question about using it.
-const claudeKey = "sk-ant-api03-egzo-placeholder-0000000000000000000000000000000000000000"
-
 type claudeCode struct{}
 
 func init() { register(claudeCode{}) }
@@ -30,9 +25,6 @@ func (claudeCode) IdleSignal() string { return "state" }
 
 // The footer under Claude Code's prompt names the permission mode, or offers the shortcuts.
 func (claudeCode) ReadyMarkers() []string { return []string{"for shortcuts", "shift+tab to cycle"} }
-
-// claudeOAuthToken is the placeholder for a subscription token; like claudeKey it is replaced by the proxy.
-const claudeOAuthToken = "sk-ant-oat01-egzo-placeholder-0000000000000000000000000000000000000000"
 
 // The variables `claude auth login` signs in with: the stand-in refresh token of the project's sign-in, and its scope.
 // The proxy answers the refresh itself, with the current stand-ins, so the same stand-in works for every agent.
@@ -69,16 +61,11 @@ func claudeSignedIn(home string) bool {
 	return json.Unmarshal(data, &stored) == nil && stored.ClaudeAiOauth.RefreshToken != ""
 }
 
-func (claudeCode) ContainerEnv(bypass bool, providers Providers) map[string]string {
-	// A subscription token comes in CLAUDE_CODE_OAUTH_TOKEN and makes Claude Code send it as a bearer
-	// token; an ANTHROPIC_API_KEY next to it would win and be sent as x-api-key.
-	env := map[string]string{"ANTHROPIC_API_KEY": claudeKey}
-	switch {
-	case providers.AnthropicSignIn:
-		env = map[string]string{}
-	case providers.AnthropicBearer:
-		env = map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": claudeOAuthToken}
-	}
+// ContainerEnv carries no key: the agent's stand-in for its API key comes in ANTHROPIC_API_KEY (the `anthropic` service), for a
+// subscription token in CLAUDE_CODE_OAUTH_TOKEN (`anthropic-oauth`), which Claude Code sends as a bearer token. A profile has at
+// most one of them, or the `claude` sign-in instead.
+func (claudeCode) ContainerEnv(bypass bool) map[string]string {
+	env := map[string]string{}
 	if bypass {
 		// Claude Code refuses bypass mode as root unless it is told it runs in a sandbox, which it does.
 		env["IS_SANDBOX"] = "1"
@@ -118,9 +105,14 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		trusted[dir] = map[string]any{"hasTrustDialogAccepted": true, "hasCompletedProjectOnboarding": true}
 	}
 
+	// Claude Code asks whether to use a key from ANTHROPIC_API_KEY unless the end of the key is approved.
+	approved := []any{}
+	if key := o.env("ANTHROPIC_API_KEY"); len(key) >= 20 {
+		approved = append(approved, key[len(key)-20:])
+	}
 	state := map[string]any{
 		"hasCompletedOnboarding": true,
-		"customApiKeyResponses":  map[string]any{"approved": []any{claudeKey[len(claudeKey)-20:]}, "rejected": []any{}},
+		"customApiKeyResponses":  map[string]any{"approved": approved, "rejected": []any{}},
 		"projects":               trusted,
 		"mcpServers": map[string]any{
 			// Claude Code defers an MCP server's tools behind tool search unless told otherwise. egzo's tools stay on the model's own

@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,32 +87,29 @@ func TestPolicyDecisions(t *testing.T) {
 	agent := Profile{
 		Allow: []string{"*.pypi.org", "example.com"},
 		Services: []Service{
-			{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Header: "x-api-key", Secret: "KEY"},
-			{Name: "github", Hosts: []string{"api.github.com"}, Header: "Authorization", Value: "Bearer {secret}", Secret: "TOK"},
+			{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Headers: []string{"x-api-key"}, Secret: "KEY"},
+			{Name: "github", Hosts: []string{"api.github.com"}, Headers: []string{"Authorization"}, Paths: []string{"/repos/"}, Secret: "TOK"},
 			{Name: "pypi", Hosts: []string{"pypi.org"}},
 		},
 	}
-	if d := agent.Decide("api.anthropic.com"); !d.Allowed || d.Inject == nil || d.Inject.Header != "x-api-key" || d.Inject.Value != "KEY" {
-		t.Errorf("anthropic decision = %+v", d)
+	if d := agent.Decide("api.anthropic.com"); !d.Allowed || !d.Intercepted() ||
+		!reflect.DeepEqual(d.Substitutions, []Substitution{{Service: "anthropic", Secret: "KEY", Headers: []string{"x-api-key"}}}) {
+		t.Errorf("anthropic decision = %+v: the stand-in is the agent's, filled in later", d)
 	}
-	if d := agent.Decide("API.GitHub.com"); !d.Allowed || d.Inject == nil || d.Inject.Value != "Bearer TOK" {
+	if d := agent.Decide("API.GitHub.com"); !d.Allowed || len(d.Substitutions) != 1 || !slices.Equal(d.Substitutions[0].Paths, []string{"/repos/"}) {
 		t.Errorf("github decision = %+v", d)
 	}
-	basic := Profile{Services: []Service{{Name: "git", Hosts: []string{"github.com"}, Header: "Authorization", BasicUser: "x-access-token", Secret: "TOK"}}}
-	if d := basic.Decide("github.com"); d.Inject == nil || d.Inject.Value != "Basic eC1hY2Nlc3MtdG9rZW46VE9L" { // base64("x-access-token:TOK")
-		t.Errorf("basic decision = %+v", d)
+	if d := agent.Decide("pypi.org"); !d.Allowed || d.Intercepted() {
+		t.Errorf("pure allowlist service must not be intercepted: %+v", d)
 	}
-	if d := agent.Decide("pypi.org"); !d.Allowed || d.Inject != nil {
-		t.Errorf("pure allowlist service must not inject: %+v", d)
-	}
-	if d := agent.Decide("files.pypi.org"); !d.Allowed || d.Inject != nil {
+	if d := agent.Decide("files.pypi.org"); !d.Allowed || d.Intercepted() {
 		t.Errorf("allow glob decision = %+v", d)
 	}
 	if d := agent.Decide("evil.example"); d.Allowed {
 		t.Errorf("unlisted host allowed: %+v", d)
 	}
 	everything := Profile{Allow: []string{"*"}}
-	if d := everything.Decide("anything.example"); !d.Allowed || d.Inject != nil {
+	if d := everything.Decide("anything.example"); !d.Allowed || d.Intercepted() {
 		t.Errorf("allow * decision = %+v", d)
 	}
 }

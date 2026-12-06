@@ -258,8 +258,7 @@ type Services struct {
 // The kinds of credential a service uses.
 const (
 	CredentialOAuth       = "oauth"       // a sign-in the proxy keeps: agents hold stand-ins
-	CredentialHeader      = "header"      // a vault secret the proxy sets as a header
-	CredentialPlaceholder = "placeholder" // a vault secret the proxy swaps for the placeholder an agent sends
+	CredentialPlaceholder = "placeholder" // a vault secret the proxy swaps for the stand-in an agent sends
 	CredentialNone        = "none"        // no credential: an allow entry
 )
 
@@ -272,8 +271,7 @@ type ServiceInfo struct {
 	Kind string
 	// Secret is the vault secret's reference, <vault>/<name>: its name, never its value.
 	Secret string `json:",omitempty"`
-	// Header is the header the proxy sets, and Placeholder the variable the agents get that it swaps.
-	Header      string `json:",omitempty"`
+	// Placeholder is the variable that holds each agent's stand-in, which the proxy swaps.
 	Placeholder string `json:",omitempty"`
 	// Profiles are the egress profiles that have it, sorted.
 	Profiles []string

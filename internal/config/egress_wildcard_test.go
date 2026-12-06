@@ -34,7 +34,7 @@ egress:
   child:
     extend: default
     services:
-      deploy-api: { hosts: ['*.example.com'], inject: { header: H }, credential: env/KEY }
+      deploy-api: { hosts: ['*.example.com'], placeholder: VAR_1, headers: [H], credential: env/KEY }
 `, `service "deploy-api"`, "exact", `"*.example.com"`)
 	})
 
@@ -43,11 +43,11 @@ egress:
 egress:
   default:
     services:
-      svc: { hosts: [a.com], inject: { header: H }, credential: env/KEY }
+      svc: { hosts: [a.com], placeholder: VAR_2, headers: [H], credential: env/KEY }
   child:
     extend: default
     services:
-      svc: { hosts: ['*'], inject: { header: H }, credential: env/KEY }
+      svc: { hosts: ['*'], placeholder: VAR_3, headers: [H], credential: env/KEY }
 `, `service "svc"`, "exact")
 	})
 
@@ -61,7 +61,7 @@ egress:
     extend: default
     services:
       browse: env/KEY
-`, `service "browse"`, "inject", "placeholder")
+`, `service "browse"`, "placeholder")
 	})
 
 	t.Run("two services still cannot share an exact host with different injection", func(t *testing.T) {
@@ -69,8 +69,8 @@ egress:
 egress:
   default:
     services:
-      a: { hosts: [x.com], inject: { header: A }, credential: env/KEY }
-      b: { hosts: [x.com], inject: { header: B }, credential: env/KEY }
+      a: { hosts: [x.com], placeholder: VAR_4, headers: [A], credential: env/KEY }
+      b: { hosts: [x.com], placeholder: VAR_5, headers: [B], credential: env/KEY }
 `, "both cover host")
 	})
 }

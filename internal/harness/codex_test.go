@@ -69,11 +69,11 @@ func must(plan Plan, err error) Plan {
 
 func TestCodexGetsAnAuthFileOnlyWhenItHasNone(t *testing.T) {
 	o := options(t)
-	env := map[string]string{"OPENAI_API_KEY": codexKey}
+	env := map[string]string{"OPENAI_API_KEY": "egzo-ph-stand-in"}
 	o.Getenv = func(key string) string { return env[key] }
 	auth := filepath.Join(o.Home, ".codex", "auth.json")
 	plan, _ := codex{}.Plan(o, nil)
-	if got := string(plan.Files[auth].Content); got != `{"OPENAI_API_KEY":"`+codexKey+`","auth_mode":"apikey"}` || plan.Files[auth].Mode != 0o600 {
+	if got := string(plan.Files[auth].Content); got != `{"OPENAI_API_KEY":"egzo-ph-stand-in","auth_mode":"apikey"}` || plan.Files[auth].Mode != 0o600 {
 		t.Errorf("api key auth.json = %s", got)
 	}
 	env[EnvCodexAuth] = CodexAuth("a", "r", "i", "2026-10-27T00:00:00Z")
@@ -86,8 +86,29 @@ func TestCodexGetsAnAuthFileOnlyWhenItHasNone(t *testing.T) {
 	if plan, _ = (codex{}).Plan(o, nil); len(plan.Files) != 0 {
 		t.Error("egzo replaced the auth.json Codex keeps")
 	}
-	if env := (codex{}).ContainerEnv(true, Providers{}); len(env) != 0 {
-		t.Errorf("without the openai service: %v", env)
+	if env := (codex{}).ContainerEnv(true); len(env) != 0 {
+		t.Errorf("the stand-ins come from the services: %v", env)
+	}
+}
+
+func TestCodexReplacesTheStandInOfAnEarlierInstanceItsHomeKept(t *testing.T) {
+	o := options(t)
+	env := map[string]string{"OPENAI_API_KEY": "egzo-ph-new"}
+	o.Getenv = func(key string) string { return env[key] }
+	auth := filepath.Join(o.Home, ".codex", "auth.json")
+	os.MkdirAll(filepath.Dir(auth), 0o755)
+	os.WriteFile(auth, []byte(`{"auth_mode":"apikey","OPENAI_API_KEY":"egzo-ph-old"}`), 0o600)
+	plan, _ := codex{}.Plan(o, nil)
+	if got := string(plan.Files[auth].Content); got != `{"OPENAI_API_KEY":"egzo-ph-new","auth_mode":"apikey"}` {
+		t.Errorf("auth.json = %q, want the new instance's stand-in", got)
+	}
+	os.WriteFile(auth, []byte(`{"auth_mode":"apikey","OPENAI_API_KEY":"egzo-ph-new"}`), 0o600)
+	if plan, _ = (codex{}).Plan(o, nil); len(plan.Files) != 0 {
+		t.Error("an auth.json with the instance's own stand-in is written again")
+	}
+	os.WriteFile(auth, []byte(`{"auth_mode":"apikey","OPENAI_API_KEY":"sk-a-key-of-the-persons-own"}`), 0o600)
+	if plan, _ = (codex{}).Plan(o, nil); len(plan.Files) != 0 {
+		t.Error("egzo replaced a key that is not one of its stand-ins")
 	}
 }
 

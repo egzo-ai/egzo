@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -319,7 +320,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 			cmd = append(cmd, "--reuse")
 		}
 		cmd = append(cmd, target)
-		stdout, err := runGit(ctx, c, project, dir, env, worktree.Instance, tokens[worktree.Instance],
+		stdout, err := runGit(ctx, c, project, dir, env, project.Agents[worktree.Instance].Egress, worktree.Instance, tokens[worktree.Instance],
 			InstanceNetwork(project.Name, worktree.Instance), cmd, mounts)
 		if err != nil {
 			if madeBase {
@@ -341,9 +342,17 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 	return nil
 }
 
-// runGit runs one git job in a prep container on a network the proxy serves, as agent.
-func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, agent, token, network string, cmd []string, mounts []MountSpec) (string, error) {
-	vars := proxyEnv(project.Name, agent, token)
+// runGit runs one git job in a prep container on a network the proxy serves, as agent, which the proxy has bound to profile. The job
+// gets agent's stand-ins and git's credential helper, as the agent does, so the proxy swaps in the token for it alone.
+func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, profile, agent, token, network string, cmd []string, mounts []MountSpec) (string, error) {
+	vars, err := standInEnv(ctx, c, project.Name, project.Egress[profile], agent)
+	if err != nil {
+		return "", err
+	}
+	if vars == nil {
+		vars = map[string]string{}
+	}
+	maps.Copy(vars, proxyEnv(project.Name, agent, token))
 	vars["HOME"] = "/tmp"
 	all := append([]MountSpec{{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true}}, mounts...)
 	return RunPrep(ctx, c, PrepSpec{
@@ -425,7 +434,7 @@ func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, 
 	}
 	cmd = append(cmd, containerBase(name))
 	err = withPrepIdentity(ctx, c, project, dir, profile, func(network, token string) error {
-		_, err := runGit(ctx, c, project, dir, env, prepIdentity, token, network, cmd,
+		_, err := runGit(ctx, c, project, dir, env, profile, prepIdentity, token, network, cmd,
 			[]MountSpec{{Source: volume, Target: containerBase(name)}})
 		return err
 	})

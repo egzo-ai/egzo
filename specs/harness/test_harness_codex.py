@@ -123,14 +123,14 @@ def wait_until(check, what, timeout):
     raise AssertionError(f"timed out waiting for {what}")
 
 
-def test_codex_with_an_api_key_starts_ready_with_egzos_settings_and_a_placeholder_key(sandbox, engine):
+def test_codex_with_an_api_key_starts_ready_with_egzos_settings_and_its_stand_in_for_the_key(sandbox, engine):
     p = sandbox
     name = p.spawn("codex", "codex-1", timeout=900)
     assert in_instance(engine, p, name, "codex --version").returncode == 0
     assert in_instance(engine, p, name, "id -u").stdout.strip() == str(engine.uid)
 
     auth = json.loads(in_instance(engine, p, name, "cat $HOME/.codex/auth.json").stdout)
-    assert auth["auth_mode"] == "apikey" and auth["OPENAI_API_KEY"] != API_KEY and "placeholder" in auth["OPENAI_API_KEY"]
+    assert auth["auth_mode"] == "apikey" and f"OPENAI_API_KEY={auth['OPENAI_API_KEY']}" in engine.instance(p.name, name).raw["Config"]["Env"] and auth["OPENAI_API_KEY"].startswith("egzo-ph-")
     assert API_KEY not in json.dumps(engine.instance(p.name, name).raw["Config"]["Env"])
     assert in_instance(engine, p, name, f"grep -rl '{API_KEY}' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null || true").stdout.strip() == ""
 

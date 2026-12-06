@@ -15,8 +15,7 @@ import (
 
 // Credential kinds of a service.
 const (
-	Injected    = "injected"    // the proxy sets the credential on requests to the service's hosts
-	Placeholder = "placeholder" // the agent has a variable whose text the proxy swaps for the secret
+	Placeholder = "placeholder" // the agent has a variable holding its stand-in, which the proxy swaps for the secret
 	SignIn      = "sign-in"     // an OAuth sign-in, the project's, kept by the proxy
 	None        = "none"        // no credential: the hosts are reachable (and logged when inspected)
 )
@@ -31,11 +30,13 @@ type Service struct {
 	Paths      []string `json:"paths,omitempty"`
 	Credential string   `json:"credential"`
 	Variable   string   `json:"variable,omitempty"` // the placeholder variable
-	// Fields and Headers are where the placeholder is swapped: fields of a form or JSON body, headers.
+	// Fields and Headers are where the stand-in is swapped: fields of a form or JSON body, headers.
 	Fields  []string `json:"fields,omitempty"`
 	Headers []string `json:"headers,omitempty"`
-	Inspect bool     `json:"inspect,omitempty"`
-	How     string   `json:"how"`
+	// GitCredentialHelper says git's credential helper answers with the stand-in for the hosts.
+	GitCredentialHelper bool   `json:"git_credential_helper,omitempty"`
+	Inspect             bool   `json:"inspect,omitempty"`
+	How                 string `json:"how"`
 }
 
 // Access is what an agent may reach.
@@ -60,12 +61,6 @@ func Equal(a, b Access) bool {
 // with a hint for the clients that are known to need one.
 func How(s Service) string {
 	switch s.Credential {
-	case Injected:
-		how := "send any value where the client needs a credential, or none: the proxy sets the real one on requests to these hosts"
-		if s.Name == "github" {
-			how += " (gh: `GH_TOKEN=x gh ...`; git over HTTPS needs nothing)"
-		}
-		return how
 	case Placeholder:
 		var places []string
 		if len(s.Fields) > 0 {
@@ -77,8 +72,12 @@ func How(s Service) string {
 		if places == nil {
 			places = []string{"the places its service names"}
 		}
-		return fmt.Sprintf("use $%s as the secret in %s: the proxy swaps it for the secret there, on requests to these hosts; "+
-			"anywhere else it stays a meaningless string", s.Variable, strings.Join(places, ", or "))
+		how := fmt.Sprintf("use $%s as the secret in %s: the proxy swaps it for the secret there, on your requests to these hosts; "+
+			"anywhere else, and from anyone else, it stays a meaningless string; a request without it gets no credential", s.Variable, strings.Join(places, ", or "))
+		if s.GitCredentialHelper {
+			how += " (git over HTTPS to these hosts gets it from its credential helper)"
+		}
+		return how
 	case SignIn:
 		return "the project's sign-in, kept by the proxy: sign in from the client when it asks, once for every agent of the project"
 	}

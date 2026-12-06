@@ -110,8 +110,8 @@ workspace) and the base at `/workspace/shop/.base`, never another agent's worktr
 - **`egzo agent spawn`** fetches the configured branch into the base through the proxy, as the new instance, and makes the
   worktree on a branch of its own, `egzo/<instance>`, starting at what was fetched. A fetch that fails only warns and
   the worktree starts from the base as it is; `--no-fetch` skips it. A base that is missing is cloned first.
-- **Credentials.** Agents hold none. The `github` service injects the token for `github.com`, so `git push` works
-  from inside the agent. Only HTTPS URLs are accepted. A repository on your disk is not a git source: copy it into a
+- **Credentials.** Agents hold none. The `github` service gives the agent its stand-in in `GH_TOKEN` and git's credential
+  helper, and the proxy swaps the token in for `github.com`, so `git push` works from inside the agent. Only HTTPS URLs are accepted. A repository on your disk is not a git source: copy it into a
   directory workspace with the engine (above).
 - **Looking at an agent's files.** [The hub's Files page](hub.md#files) shows an instance's worktree; `docker cp` copies
   a path of it out, through a container that mounts `myproj_ws.shop.wt.coder-1`. What an agent should keep, it commits
@@ -126,6 +126,10 @@ workspace) and the base at `/workspace/shop/.base`, never another agent's worktr
   continues with them (the branch is checked out again in a fresh worktree). A name egzo picks itself
   (`coder-2`) skips the names that left a worktree volume or a branch behind.
 - A git workspace cannot be `:ro`; git needs to write. For read-only files, use a directory workspace.
+- **Worktrees are shared.** Every agent of the workspace has the base's `.git` read-write, so one can tamper with the others'
+  history or plant a git setting or hook that runs in another agent's git, with its credentials. Worktree mode trades security for
+  speed and disk: use clone mode (below) for security-sensitive work. The [known issues](security.md#known-issues-of-worktree-mode)
+  are listed in security.
 
 ### Clone mode
 
@@ -156,7 +160,7 @@ myproj_ws.shop.clone.coder-2
   `.base` is in the clone's `.git/info/exclude`. A valid clone (a restart, `--reuse`) is left as it is. The agent shows as `preparing`
   until it is done. An image whose entrypoint is not `egzo agent run` gets an empty `/workspace/<name>`.
 - **Sharing work.** Agents share it themselves, with whatever you give them: usually a `git push` to the remote, through the proxy,
-  with a service that injects the token as for worktrees. Nothing of one agent's clone reaches another, or egzo.
+  with the `github` service, as for worktrees. Nothing of one agent's clone reaches another, or egzo.
 - **Removing** an instance keeps its clone volume, with whatever the agent did not push; `--reuse` continues in it, and
   `egzo agent rm --worktrees` deletes it. The branch `egzo/<instance>` exists only in the clone, so a name is taken while its clone
   volume is there, and only then.

@@ -224,9 +224,10 @@ def test_claude_code_is_configured_to_bypass_permissions_trust_its_workspaces_re
     state = read_json(engine, p, scratch, "$HOME/.claude.json")
     assert state["hasCompletedOnboarding"] is True and "IS_SANDBOX=1" in engine.instance(p.name, scratch).raw["Config"]["Env"]
     assert state["projects"]["/workspace/scratch"]["hasTrustDialogAccepted"] is True
-    assert state["customApiKeyResponses"]["approved"], "the placeholder API key must be pre-approved"
     env = env_of(engine, p, scratch)
-    assert env["ANTHROPIC_API_KEY"] and env["ANTHROPIC_API_KEY"] != API_KEY
+    assert env["ANTHROPIC_API_KEY"].startswith("egzo-ph-") and env["ANTHROPIC_API_KEY"] != env_of(engine, p, two)["ANTHROPIC_API_KEY"], \
+        "the agent's own stand-in, from the anthropic service"
+    assert state["customApiKeyResponses"]["approved"] == [env["ANTHROPIC_API_KEY"][-20:]], "the agent's key must be pre-approved"
 
     for hook, reported in (("SessionStart", "idle"), ("UserPromptSubmit", "working"), ("PreToolUse", "working"), ("PostToolUse", "working"), ("Stop", "idle")):
         commands = [h["command"] for group in settings["hooks"][hook] for h in group["hooks"]]
@@ -280,17 +281,18 @@ def test_opencode_is_configured_to_allow_every_tool_report_through_a_plugin_and_
     assert "Always answer in rhyme." in read(engine, p, model, "$HOME/.egzo/instructions.md")
 
     env = env_of(engine, p, default)
-    assert env["OPENCODE_API_KEY"] and env["OPENCODE_API_KEY"] != API_KEY, "a placeholder: the proxy replaces it on opencode.ai"
+    assert env["ANTHROPIC_API_KEY"].startswith("egzo-ph-"), "the agent's stand-in, which the proxy swaps on api.anthropic.com"
+    assert "OPENCODE_API_KEY" not in env, "a profile without the opencode service gives no stand-in for it"
 
     asked = read_json(engine, p, asks, "$HOME/.config/opencode/opencode.json")
     assert "permissions" not in asked and "permission" not in asked, "permissions: default keeps the prompts"
 
 
-def test_claude_code_gets_an_oauth_placeholder_when_the_profile_injects_a_bearer_token(sandbox, engine):
+def test_claude_code_gets_its_stand_in_for_a_subscription_token_in_the_oauth_variable(sandbox, engine):
     name = sandbox.spawn("cc-oauth", timeout=900)
     env = env_of(engine, sandbox, name)
     assert env.get("CLAUDE_CODE_OAUTH_TOKEN"), "Claude Code reads a subscription token from CLAUDE_CODE_OAUTH_TOKEN"
-    assert env["CLAUDE_CODE_OAUTH_TOKEN"] != OAUTH_TOKEN
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"].startswith("egzo-ph-") and env["CLAUDE_CODE_OAUTH_TOKEN"] != OAUTH_TOKEN
     assert "ANTHROPIC_API_KEY" not in env, "an API key placeholder would make Claude Code send x-api-key"
     assert OAUTH_TOKEN not in json.dumps(engine.instance(sandbox.name, name).raw["Config"])
 
@@ -412,7 +414,7 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     assert not any(t.endswith("browser_navigate") for t in offered), f"the browser's tools are kept off the tool list: {offered}"
     assert DEFERRING[harness] in offered and DEFERRED[harness] in told, f"the browser's tools are behind {DEFERRING[harness]}: {around or told[-3000:]}"
     placeholder = env_of(engine, p, name)["ANTHROPIC_API_KEY"]
-    assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the placeholder egzo gave the harness"
+    assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the stand-in egzo gave the harness"
 
     wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report idle when its turn is over", 60, context=context)
     states = [e["text"] for e in mine("state") if e["seq"] > before]

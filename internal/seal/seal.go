@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) Neopeak Internet Solutions inc.
 
-// Package seal encrypts what egzo keeps at rest with keys derived from the project's secret key.
+// Package seal encrypts what egzo keeps at rest with keys derived from the project's secret key, and derives values that must
+// stay the same without being kept (Sum).
 //
 // A key for one use is HKDF-SHA256 of the secret key, with the project as salt and a label per use
 // ("egzo/v1/ca"). A record is sealed with XChaCha20-Poly1305 and a random nonce; its associated data names
@@ -33,6 +34,7 @@ const (
 	UseSSHHostKey = "ssh-host-key"
 	UseOAuth      = "oauth"
 	UseLink       = "link"
+	UseStandIn    = "stand-in"
 )
 
 // ErrWrongKey is a record sealed with another secret key (or for another project).
@@ -128,4 +130,12 @@ func (k *Keys) Open(use string, sealed []byte) ([]byte, error) {
 // Same reports whether two sets of keys come from the same secret key and project.
 func (k *Keys) Same(other *Keys) bool {
 	return other != nil && hmac.Equal(k.check(), other.check())
+}
+
+// Sum is an HMAC-SHA256 of data under the key of use: the same for the same secret key, project and data, and nothing anyone
+// without the secret key can compute.
+func (k *Keys) Sum(use string, data []byte) []byte {
+	mac := hmac.New(sha256.New, k.derive(use))
+	mac.Write(data)
+	return mac.Sum(nil)
 }

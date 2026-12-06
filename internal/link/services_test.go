@@ -75,7 +75,7 @@ func TestServicesSayTheKindTheSecretsNameTheSignInAndEachTemplatesModel(t *testi
 	if g := byName["github"]; g[0].Secret == g[1].Secret || len(g[0].Profiles) != 1 {
 		t.Errorf("github: %+v", g)
 	}
-	if o := byName["openai"][0]; o.Kind != hublink.CredentialHeader || o.Header != "Authorization" || o.Secret != "env/OPENAI_API_KEY" || o.SignIn != nil {
+	if o := byName["openai"][0]; o.Kind != hublink.CredentialPlaceholder || o.Placeholder != "OPENAI_API_KEY" || o.Secret != "env/OPENAI_API_KEY" || o.SignIn != nil {
 		t.Errorf("openai: %+v", o)
 	}
 	if o := byName["own"][0]; o.Kind != hublink.CredentialPlaceholder || o.Placeholder != "OWN_KEY" || o.Secret != "env/OWN_KEY" {

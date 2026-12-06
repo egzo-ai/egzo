@@ -347,7 +347,7 @@ row in the project list, which open its Network page. These marks count the host
   host, and opens again at the next refusal.
 - **Connections** are the latest the hub heard, one row per connection: the host, how it was handled (tunnel, inject, inspect,
   intercept), its requests, the decision and the traffic. A green pill names each service whose credential went with its
-  requests (a key: injected; arrows: a placeholder swapped), and a dashed one counts the requests that went without it,
+  requests (a key: an OAuth token swapped in; arrows: a stand-in swapped), and a dashed one counts the requests that went without it,
   outside the service's `paths`. The steps show the same for each request, with why. A row opens on its steps, with the address it came from and what the
   client says it is (`curl/8.11.1`, Chrome's user agent, an ssh client's version). The agent is shown only when the proxy
   credentials proved it; a connection with wrong ones shows the name it claimed, marked with `?`. Filters keep the refused ones,
@@ -368,8 +368,7 @@ name and kind, the vault secret's name, and the state of each sign-in; the hub a
 answered. Per service:
 
 - its hosts, and the paths its credential is limited to;
-- its credential: an **OAuth sign-in**, a **vault secret** set as a header (with the header's name) or swapped for a placeholder (with the
-  variable), or none (an allow entry), with the secret's reference such as `main/github/token`, and the egress profiles that have it;
+- its credential: an **OAuth sign-in**, a **vault secret** swapped for the agent's stand-in (with the variable it is given in), or none (an allow entry), with the secret's reference such as `main/github/token`, and the egress profiles that have it;
 - its state:
   - a sign-in is **signed in** (the proxy renews it, and says until when the token is good), **not signed in** (new agents will ask to sign
     in, and the first one to do so signs in for every agent of the project), or **sign-in ended**, with why;
@@ -386,7 +385,7 @@ the one its harness uses for the model marked **model**: the sign-in Claude Code
 sign in** next to Spawn.
 
 How each credential went is kept in the hub's database, from the proxy's audit trail as the link pushes it (see [Network](#network)): a
-request the proxy set a service's credential on (`injected`), or swapped its placeholder in (`substituted`), with the status it got. The
+request the proxy swapped a sign-in's token in (`injected`), or a stand-in for a secret (`substituted`), with the status it got. The
 sign-ins' states are read from the project's proxy each time the page asks (every 15 seconds while it shows). Who sees the project's
 network sees its services.
 

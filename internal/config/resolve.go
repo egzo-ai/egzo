@@ -555,17 +555,6 @@ func resolveAgent(
 		}
 	}
 
-	if agent.Harness == "opencode" {
-		if profile != nil {
-			for serviceName, service := range profile.Services {
-				if service.Inject != nil && strings.EqualFold(service.Inject.Header, "Authorization") && slices.Contains(service.Hosts, "api.anthropic.com") {
-					warnings = append(warnings, fmt.Sprintf(
-						"warning: agent %q runs opencode, which sends its Anthropic key as x-api-key; service %q injects a bearer token (a subscription token), which opencode cannot use: bind an API key to the anthropic service",
-						name, serviceName))
-				}
-			}
-		}
-	}
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
 	checkResources(name, agent.Resources, p)
 	checkRuntime(name, agent.Runtime, p)

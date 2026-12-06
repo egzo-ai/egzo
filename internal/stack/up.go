@@ -65,10 +65,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
-	// What the placeholders are so far: a dry run, and the staleness check before anything is changed,
-	// use the stand-in for one that is not made yet.
-	placeholders := ReadPlaceholders(ctx, c, project)
-	published, err := PublishWith(project, dir, opts.Image, opts.HarnessPrefix, AgentUser(c), placeholders)
+	published, err := Publish(project, dir, opts.Image, opts.HarnessPrefix, AgentUser(c))
 	if err != nil {
 		return err
 	}
@@ -131,15 +128,6 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 		}
 	}
 	markFresh(fresh, plan)
-	if !opts.DryRun && len(placeholders) > 0 {
-		// The control sidecar exists now: it makes the placeholders that are missing, once.
-		if placeholders, err = EnsurePlaceholders(ctx, c, project); err != nil {
-			return err
-		}
-		if published, err = PublishWith(project, dir, opts.Image, opts.HarnessPrefix, AgentUser(c), placeholders); err != nil {
-			return err
-		}
-	}
 
 	snapshot, specHash, err := newSnapshot(project, desired)
 	if err != nil {
@@ -154,7 +142,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		pushed, pushErr = pushPolicy(ctx, c, project, desired, secrets, placeholders, opts, fresh[desired.Proxy], out)
+		pushed, pushErr = pushPolicy(ctx, c, project, desired, secrets, opts, fresh[desired.Proxy], out)
 		if pushErr == nil && !opts.DryRun && desired.Proxy != "" {
 			// A proxy that was created, started again or restarted has no bindings: the instances that
 			// exist and are not bound get theirs back.
@@ -368,11 +356,7 @@ func ReloadPolicy(ctx context.Context, c *engine.Client, project *config.Resolve
 	if err != nil {
 		return err
 	}
-	placeholders, err := EnsurePlaceholders(ctx, c, source)
-	if err != nil {
-		return err
-	}
-	body, err := json.Marshal(BuildPolicy(source, secrets, placeholders))
+	body, err := json.Marshal(BuildPolicy(source, secrets))
 	if err != nil {
 		return err
 	}
@@ -405,7 +389,7 @@ func ReloadPolicy(ctx context.Context, c *engine.Client, project *config.Resolve
 // policy carries secret values, so it goes through exec stdin and lives only in the proxy's memory.
 func pushPolicy(
 	ctx context.Context, c *engine.Client, project *config.Resolved, desired Desired,
-	secrets, placeholders map[string]string, opts Options, fresh bool, out io.Writer,
+	secrets map[string]string, opts Options, fresh bool, out io.Writer,
 ) (bool, error) {
 	if desired.Proxy == "" {
 		return false, nil
@@ -421,7 +405,7 @@ func pushPolicy(
 			return true, nil
 		}
 		if secrets != nil {
-			policy := BuildPolicy(project, secrets, placeholders)
+			policy := BuildPolicy(project, secrets)
 			loaded, err := c.Exec(ctx, desired.Proxy, []string{"/egzo", "proxy", "request", "GET", "/policy"}, nil)
 			var current struct {
 				Hash string `json:"hash"`
@@ -438,7 +422,7 @@ func pushPolicy(
 		return false, nil
 	}
 
-	policy := BuildPolicy(project, secrets, placeholders)
+	policy := BuildPolicy(project, secrets)
 
 	// The policy lives in the proxy's memory only: a proxy this run just created has none.
 	if !fresh {

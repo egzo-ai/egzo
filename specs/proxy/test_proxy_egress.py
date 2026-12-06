@@ -68,7 +68,7 @@ def test_a_connect_target_that_is_no_host_name_is_refused_as_such_and_kept_out_o
     assert "host" not in denied, "the audit trail holds host names; what the agent asked for is in the reason's text"
 
 
-def test_inspect_logs_the_method_path_and_status_and_a_wildcard_service_covers_what_its_pattern_says_and_an_exact_one_still_injects(sandbox, probe):
+def test_inspect_logs_the_method_path_and_status_and_a_wildcard_service_covers_what_its_pattern_says_and_an_exact_one_still_swaps(sandbox, probe):
     inspect, wild, wildsub = sandbox.spawn("inspect"), sandbox.spawn("wild"), sandbox.spawn("wildsub")
     probe.curl(inspect, "-o", "/dev/null", "https://example.com/some/page?q=zq9query")
     (request,) = probe.requests_to("example.com", inspect)
@@ -79,8 +79,8 @@ def test_inspect_logs_the_method_path_and_status_and_a_wildcard_service_covers_w
     assert "zq9query" not in json.dumps(probe.audit())
 
     probe.curl(wild, "-o", "/dev/null", "https://example.com/some/page?q=zq9query")
-    echoed = probe.curl(wild, "https://httpbin.org/headers")
-    assert json.loads(echoed.stdout)["headers"]["X-Egzo-Secret"] == SECRET, "the exact service still injects where a wildcard one covers the host"
+    echoed = probe.shell(wild, '-H "X-Egzo-Secret: $DEPLOY_KEY" https://httpbin.org/headers')
+    assert json.loads(echoed.stdout)["headers"]["X-Egzo-Secret"] == SECRET, "the exact service still swaps where a wildcard one covers the host"
     assert [r["path"] for r in probe.requests_to("example.com", wild)] == ["/some/page"]
     assert [r["path"] for r in probe.requests_to("httpbin.org", wild)] == ["/headers"]
     assert "zq9query" not in json.dumps(probe.audit()) and SECRET not in json.dumps(probe.audit())

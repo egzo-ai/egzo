@@ -8,11 +8,11 @@ import pytest
 from support import agent, anthropic_profile, profile, spec
 
 DEPLOY_HOSTS = ["api.deploy.example.com"]
-DEPLOY_INJECT = {"header": "Authorization", "value": "Bearer {secret}"}
+DEPLOY_SWAP = {"placeholder": "DEPLOY_KEY", "headers": ["Authorization"]}  # the agent sends its stand-in as `Authorization: Bearer $DEPLOY_KEY`
 
 
 def deploy_api(**fields):
-    return {"hosts": DEPLOY_HOSTS, "inject": DEPLOY_INJECT, **fields}
+    return {"hosts": DEPLOY_HOSTS, **DEPLOY_SWAP, **fields}
 
 
 # --- defaults: nothing is allowed unless declared ---------------------------------------------
@@ -90,7 +90,7 @@ def test_the_anthropic_oauth_service_is_built_in(project):
     profile_ = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/ANTHROPIC_API_KEY"}}
     service = profile(project.resolved(spec(egress={"default": profile_})), "default")["services"]["anthropic-oauth"]
     assert service["hosts"] == ["api.anthropic.com"]
-    assert service["inject"] == {"header": "Authorization", "value": "Bearer {secret}"}
+    assert service["placeholder"] == "CLAUDE_CODE_OAUTH_TOKEN" and service["headers"] == ["Authorization"], "where Claude Code reads and sends it"
 
 
 def test_the_opencode_service_is_built_in(project):
@@ -100,14 +100,14 @@ def test_the_opencode_service_is_built_in(project):
     service = profile(project.resolved(spec(egress={"default": profile_})), "default")["services"]["opencode"]
     assert service["hosts"] == ["opencode.ai"]
     assert service["paths"] == ["/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"]
-    assert service["inject"] == {"header": "Authorization", "value": "Bearer {secret}"}
+    assert service["placeholder"] == "OPENCODE_API_KEY" and service["headers"] == ["Authorization"]
     assert service["credential"]["secret"] == "env/ANTHROPIC_API_KEY"
 
 
 def test_the_anthropic_service_is_built_in(project):
     service = profile(project.resolved(spec(egress={"default": anthropic_profile()})), "default")["services"]["anthropic"]
     assert service["hosts"] == ["api.anthropic.com"]
-    assert service["inject"]["header"] == "x-api-key"
+    assert service["placeholder"] == "ANTHROPIC_API_KEY" and service["headers"] == ["x-api-key"]
     assert service["credential"]["secret"] == "env/ANTHROPIC_API_KEY"
 
 
@@ -126,7 +126,7 @@ def test_the_openai_service_is_built_in(project):
     resolved = project.resolved(spec(egress={"default": {"services": {"openai": "env/DEPLOY_TOKEN"}}}))
     service = profile(resolved, "default")["services"]["openai"]
     assert service["hosts"] == ["api.openai.com"]
-    assert service["inject"] == {"header": "Authorization", "value": "Bearer {secret}"}
+    assert service["placeholder"] == "OPENAI_API_KEY" and service["headers"] == ["Authorization"]
 
 
 @pytest.mark.parametrize("services, warns", [({}, True), ({"openai": "env/DEPLOY_TOKEN"}, False), ({"chatgpt": {"credential": {"method": "oauth"}}}, False)])
@@ -169,27 +169,51 @@ def test_the_github_service_is_built_in(project):
     assert service["credential"]["secret"] == "env/GITHUB_TOKEN"
 
 
-def test_the_github_service_sends_the_token_as_basic_authentication(project):
-    """git over HTTPS refuses `Authorization: Bearer`; GitHub takes the token as the password of a Basic credential."""
+def test_the_github_service_gives_agents_gh_token_and_swaps_it_in_the_authorization_header(project):
+    """gh reads GH_TOKEN and sends `Authorization: token ...`; git over HTTPS sends it as the password of a Basic credential, which
+    the proxy decodes, swaps and encodes again."""
     resolved = project.resolved(spec(egress={"default": {"services": {"github": "env/GITHUB_TOKEN"}}}))
     service = profile(resolved, "default")["services"]["github"]
-    assert service["inject"] == {"header": "Authorization", "basic_user": "x-access-token"}
+    assert service["placeholder"] == "GH_TOKEN" and service["headers"] == ["Authorization"]
+    assert service["git_credential_helper"] == {"username": "x-access-token"}
 
 
-def test_a_custom_service_can_send_its_secret_as_basic_authentication(project):
-    """The built-in github service is nothing but this: a custom service can say the same."""
-    basic = {"header": "Authorization", "basic_user": "x-access-token"}
-    resolved = project.resolved(
-        spec(egress={"default": {"services": {"git-host": deploy_api(inject=basic, credential="env/DEPLOY_TOKEN")}}})
-    )
-    assert profile(resolved, "default")["services"]["git-host"]["inject"] == basic
+def test_the_github_service_is_a_custom_service_written_out(project):
+    """A built-in service is a shortcut: the same definition, written in the file, resolves the same."""
+    builtin = profile(project.resolved(spec(egress={"default": {"services": {"github": "env/GITHUB_TOKEN"}}})), "default")["services"]["github"]
+    written = {"hosts": ["github.com", "api.github.com"], "credential": "env/GITHUB_TOKEN", "placeholder": "GH_TOKEN",
+               "headers": ["Authorization"], "git_credential_helper": {"username": "x-access-token"}}
+    custom = profile(project.resolved(spec(egress={"default": {"services": {"github": written}}})), "default")["services"]["github"]
+    assert custom == builtin
 
 
-def test_basic_authentication_and_a_value_template_are_exclusive(project):
-    inject = {"header": "Authorization", "value": "Bearer {secret}", "basic_user": "x-access-token"}
-    result = project.config(spec(egress={"default": {"services": {"git-host": deploy_api(inject=inject, credential="env/DEPLOY_TOKEN")}}}))
+def test_any_service_can_have_git_s_credential_helper_answer_with_its_stand_in(project):
+    forge = {"hosts": ["git.example.com"], "credential": "env/FORGE_TOKEN", "placeholder": "FORGE_TOKEN",
+             "headers": ["Authorization"], "git_credential_helper": {"username": "oauth2"}}
+    service = profile(project.resolved(spec(egress={"default": {"services": {"forge": forge}}})), "default")["services"]["forge"]
+    assert service["git_credential_helper"] == {"username": "oauth2"}
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"headers": ["X-Key"]}, ["git_credential_helper", "Authorization"]),
+    ({"git_credential_helper": {"username": "a b"}}, ["git_credential_helper", "username"]),
+    ({"placeholder": None, "headers": None, "credential": None}, ["git_credential_helper", "placeholder"]),
+], ids=["no-authorization", "bad-username", "no-placeholder"])
+def test_git_s_credential_helper_needs_the_authorization_header_a_plain_username_and_a_placeholder(project, change, words):
+    forge = {"hosts": ["git.example.com"], "credential": "env/FORGE_TOKEN", "placeholder": "FORGE_TOKEN",
+             "headers": ["Authorization"], "git_credential_helper": {"username": "oauth2"}}
+    forge = {k: v for k, v in {**forge, **change}.items() if v is not None}
+    result = project.config(spec(egress={"default": {"services": {"forge": forge}}}))
     assert result.returncode != 0
-    assert "basic_user" in result.stderr and "value" in result.stderr
+    assert all(word in result.stderr for word in words), result.stderr
+
+
+def test_inject_is_gone_a_credential_always_takes_the_agents_stand_in(project):
+    """A credential set on every request would reach any code or container the agent runs that knows the proxy's address."""
+    result = project.config(spec(egress={"default": {"services": {"deploy-api": {"hosts": DEPLOY_HOSTS, "inject": {"header": "X-Key"},
+                                                                                    "credential": "env/DEPLOY_TOKEN"}}}}))
+    assert result.returncode != 0
+    assert "inject" in result.stderr
 
 
 # --- a service can be limited to the paths of its API ---------------------------------------------------------
@@ -203,7 +227,7 @@ def test_a_service_can_be_limited_to_path_prefixes(project):
     assert profile(resolved, "default")["services"]["deploy-api"]["paths"] == ["/api/v1/", "/upload"]
 
 
-def test_a_service_without_paths_injects_on_every_path(project):
+def test_a_service_without_paths_swaps_on_every_path(project):
     resolved = project.resolved(spec(egress={"default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}}}))
     assert "paths" not in profile(resolved, "default")["services"]["deploy-api"]
 
@@ -216,21 +240,17 @@ def test_a_path_prefix_is_a_plain_absolute_path(project, prefix):
 
 
 def test_paths_cannot_be_empty(project):
-    """No paths at all would inject nowhere: leave the key out to inject on every path."""
+    """No paths at all would swap nowhere: leave the key out to swap on every path."""
     result = project.config(spec(egress={"default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN", paths=[])}}}))
     assert result.returncode != 0
     assert "paths" in result.stderr
 
 
-@pytest.mark.parametrize("service", [
-    {"hosts": ["app.example.com"], "paths": ["/api/"]},
-    {"hosts": ["app.example.com"], "credential": "env/DEPLOY_TOKEN", "placeholder": "APP_PASSWORD", "fields": ["password"], "paths": ["/login"]},
-], ids=["no-secret", "placeholder"])
-def test_paths_limit_an_injected_header_and_nothing_else(project, service):
-    """A placeholder goes where the agent types it, and a service with nothing to inject has nothing to limit."""
-    result = project.config(spec(egress={"default": {"services": {"app": service}}}))
+def test_paths_limit_a_service_with_a_credential_and_nothing_else(project):
+    """A service with nothing to swap has nothing to limit."""
+    result = project.config(spec(egress={"default": {"services": {"app": {"hosts": ["app.example.com"], "paths": ["/api/"]}}}}))
     assert result.returncode != 0
-    assert "paths" in result.stderr and "inject" in result.stderr
+    assert "paths" in result.stderr and "placeholder" in result.stderr
 
 
 @pytest.mark.parametrize("paths", [["/admin/"], None], ids=["other-paths", "every-path"])
@@ -253,18 +273,18 @@ def test_an_object_defines_a_custom_service(project):
 
 
 def test_a_service_object_needs_hosts(project):
-    result = project.config(spec(egress={"default": {"services": {"deploy-api": {"inject": DEPLOY_INJECT}}}}))
+    result = project.config(spec(egress={"default": {"services": {"deploy-api": DEPLOY_SWAP}}}))
     assert result.returncode != 0
     assert "hosts" in result.stderr
 
 
-def test_a_service_that_injects_needs_a_secret(project):
+def test_a_service_with_a_placeholder_needs_a_secret(project):
     result = project.config(spec(egress={"default": {"services": {"deploy-api": deploy_api()}}}))
     assert result.returncode != 0
     assert "deploy-api" in result.stderr
 
 
-def test_a_service_without_inject_is_a_pure_allowlist_and_needs_no_secret(project):
+def test_a_service_without_a_placeholder_is_a_pure_allowlist_and_needs_no_secret(project):
     resolved = project.resolved(
         spec(egress={"default": {"services": {"pypi": {"hosts": ["pypi.org", "files.pythonhosted.org"]}}}})
     )
@@ -293,7 +313,7 @@ def test_a_service_without_a_secret_may_cover_hosts_with_wildcards(project):
 
 
 @pytest.mark.parametrize("hosts", [["*.example.com"], ["api.example.com", "*"]])
-@pytest.mark.parametrize("secret", [{"inject": DEPLOY_INJECT}, {"placeholder": "SITE_PASSWORD", "fields": ["password"]}])
+@pytest.mark.parametrize("secret", [DEPLOY_SWAP, {"placeholder": "SITE_PASSWORD", "fields": ["password"]}])
 def test_a_secret_binds_to_exact_hosts_never_to_a_wildcard(project, hosts, secret):
     """`*.example.com` would hand the secret to every subdomain, including ones somebody else controls."""
     service = {"hosts": hosts, "credential": "env/DEPLOY_TOKEN", **secret}
@@ -309,7 +329,7 @@ def test_a_secret_cannot_be_bound_to_an_inherited_wildcard_service(project):
     document = spec(egress={"default": {"services": browse}, "other": {"extend": "default", "services": {"browse": "env/DEPLOY_TOKEN"}}})
     result = project.config(document)
     assert result.returncode != 0
-    assert "browse" in result.stderr and "inject" in result.stderr
+    assert "browse" in result.stderr and "placeholder" in result.stderr
 
 
 @pytest.mark.parametrize("key", ["insecure", "skip_verify", "verify", "tls", "ech", "ca"])
@@ -345,7 +365,7 @@ def test_a_secret_reference_names_a_vault_and_a_name_its_backend_can_read(projec
     assert reference.split("/")[-1] in result.stderr
 
 
-def test_two_services_sharing_a_host_with_different_injection_are_ambiguous(project):
+def test_two_services_sharing_a_host_with_different_credentials_are_ambiguous(project):
     shared = {
         "hosts": DEPLOY_HOSTS,
         "credential": "env/DEPLOY_TOKEN",
@@ -355,8 +375,8 @@ def test_two_services_sharing_a_host_with_different_injection_are_ambiguous(proj
             egress={
                 "default": {
                     "services": {
-                        "one": {**shared, "inject": {"header": "Authorization"}},
-                        "two": {**shared, "inject": {"header": "X-Api-Key"}},
+                        "one": {**shared, "placeholder": "ONE_KEY", "headers": ["Authorization"]},
+                        "two": {**shared, "placeholder": "TWO_KEY", "headers": ["X-Api-Key"]},
                     }
                 }
             }
@@ -396,7 +416,7 @@ def test_a_child_string_overrides_only_the_secret(project):
     service = profile(resolved, "staging")["services"]["deploy-api"]
     assert service["credential"]["secret"] == "env/GITHUB_TOKEN"
     assert service["hosts"] == DEPLOY_HOSTS
-    assert service["inject"]["header"] == "Authorization"
+    assert service["headers"] == ["Authorization"]
 
 
 def test_a_child_object_replaces_the_inherited_definition(project):
@@ -409,7 +429,8 @@ def test_a_child_object_replaces_the_inherited_definition(project):
                     "services": {
                         "deploy-api": {
                             "hosts": ["staging.deploy.example.com"],
-                            "inject": {"header": "X-Key"},
+                            "placeholder": "DEPLOY_KEY",
+                            "headers": ["X-Key"],
                             "credential": "env/DEPLOY_TOKEN",
                         }
                     },
@@ -419,7 +440,7 @@ def test_a_child_object_replaces_the_inherited_definition(project):
     )
     service = profile(resolved, "staging")["services"]["deploy-api"]
     assert service["hosts"] == ["staging.deploy.example.com"]
-    assert service["inject"]["header"] == "X-Key"
+    assert service["headers"] == ["X-Key"]
 
 
 def test_a_string_can_bind_a_secret_to_an_inherited_custom_service(project):
@@ -502,7 +523,7 @@ def test_host_names_are_case_insensitive_and_a_trailing_dot_is_ignored(project):
     assert "platform.claude.com" in allow and "api.anthropic.com" in allow
 
 
-def test_a_secret_bound_to_a_service_that_injects_nothing_is_an_error(project):
+def test_a_secret_bound_to_a_service_without_a_placeholder_is_an_error(project):
     document = spec(
         egress={
             "default": {
@@ -515,18 +536,7 @@ def test_a_secret_bound_to_a_service_that_injects_nothing_is_an_error(project):
     )
     result = project.config(document)
     assert result.returncode != 0
-    assert "plain" in result.stderr and "inject" in result.stderr and "placeholder" in result.stderr
-
-
-def test_opencode_with_a_subscription_token_is_warned_about(project):
-    """OpenCode sends its Anthropic credential as x-api-key; a bearer token injected for it cannot work."""
-    document = spec(
-        egress={"default": {"allow": ["models.opencode.ai"], "services": {"anthropic-oauth": "env/ANTHROPIC_API_KEY"}}},
-        agents={"coder": agent(harness="opencode")},
-    )
-    result = project.config(document)
-    assert result.returncode == 0, result.stderr
-    assert "opencode" in result.stderr and "bearer" in result.stderr
+    assert "plain" in result.stderr and "placeholder" in result.stderr
 
 
 # --- placeholders: a secret the agent types, swapped for the real one by the proxy ------------------------------
@@ -542,7 +552,6 @@ def test_a_service_can_give_agents_a_placeholder_for_its_secret(project):
     service = profile(resolved, "default")["services"]["login"]
     assert service["credential"]["secret"] == "env/DEPLOY_TOKEN" and service["placeholder"] == "SITE_PASSWORD"
     assert service["fields"] == ["password"] and service["headers"] == ["X-Api-Key"]
-    assert "inject" not in service
 
 
 def test_a_placeholder_says_in_which_fields_or_headers_it_goes(project):
@@ -559,7 +568,7 @@ def test_a_placeholder_says_in_which_fields_or_headers_it_goes(project):
 
 @pytest.mark.parametrize("extra", [{"fields": ["password"]}, {"headers": ["X-Api-Key"]}])
 def test_only_a_placeholder_has_fields_or_headers(project, extra):
-    service = {"hosts": ["api.example.com"], "inject": DEPLOY_INJECT, "credential": "env/DEPLOY_TOKEN", **extra}
+    service = {"hosts": ["api.example.com"], **extra}
     result = project.config(spec(egress={"default": {"services": {"deploy-api": service}}}))
     assert result.returncode != 0
     assert "deploy-api" in result.stderr and "placeholder" in result.stderr
@@ -570,12 +579,6 @@ def test_a_placeholder_needs_a_secret(project):
     result = project.config(spec(egress={"default": {"services": {"login": document}}}))
     assert result.returncode != 0
     assert "login" in result.stderr and "secret" in result.stderr
-
-
-def test_a_service_injects_or_has_a_placeholder_never_both(project):
-    result = project.config(spec(egress={"default": {"services": {"login": login(inject={"header": "X-Key"})}}}))
-    assert result.returncode != 0
-    assert "inject" in result.stderr and "placeholder" in result.stderr
 
 
 @pytest.mark.parametrize("name", ["1PASSWORD", "MY-PASSWORD", "my password", "HTTPS_PROXY"])
@@ -620,7 +623,7 @@ def test_a_string_can_bind_another_secret_to_an_inherited_placeholder_service(pr
 
 @pytest.mark.parametrize("key", ["path", "method", "methods"])
 def test_a_service_cannot_be_limited_to_a_method(project, key):
-    """Only `paths`, and only for an injected header (above)."""
+    """Only `paths`, and only for a service with a credential (above)."""
     result = project.config(spec(egress={"default": {"services": {"login": login(**{key: ["/login"]})}}}))
     assert result.returncode != 0
     assert key in result.stderr

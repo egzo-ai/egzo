@@ -106,8 +106,6 @@ func serviceInfo(name string, def *config.ResolvedService, statuses map[string]p
 		}
 	case info.Secret != "" && def.Placeholder != "":
 		info.Kind, info.Placeholder = hublink.CredentialPlaceholder, def.Placeholder
-	case info.Secret != "" && def.Inject != nil:
-		info.Kind, info.Header = hublink.CredentialHeader, def.Inject.Header
 	}
 	return info
 }

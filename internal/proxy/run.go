@@ -204,6 +204,14 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 	mux.HandleFunc("GET /agents", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(server.BoundAgents()) // the client went away: nothing to tell it
 	})
+	mux.HandleFunc("GET /agents/{name}/stand-ins", func(w http.ResponseWriter, r *http.Request) {
+		standIns, ok := server.StandInsOf(r.PathValue("name"))
+		if !ok {
+			http.Error(w, "agent "+r.PathValue("name")+" is not bound, or no policy is loaded", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(standIns) // the client went away: nothing to tell it
+	})
 	mux.HandleFunc("PUT /agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
 		if !names.Instance(name) {

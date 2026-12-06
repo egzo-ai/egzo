@@ -111,6 +111,8 @@ $ openssl rand -hex 32 | pass insert --multiline egzo/shop-key
 - **Keep it.** egzo cannot tell a wrong key from a right one until it opens what was sealed: with another key, `egzo
   project up` stops and says so. Give the old key back, or run `egzo project rotate-ca`, which makes a new CA sealed with
   the key the file names now and restarts the agents.
+- The agents' [stand-ins](security.md#how-secret-injection-works) are derived from it too. With another key, the stand-ins
+  that running agents hold get no credential: spawn them again (`egzo agent rm`, then `egzo agent spawn`).
 - A project made by an egzo from before the secret key is refused by `up`: run `egzo project down`, then `egzo project up`, for a
   new CA (the workspaces are kept).
 
@@ -175,9 +177,38 @@ model](security.md)). They are never in an agent's environment, in labels or in 
 
 ## Egress profiles
 
-A profile lists the hosts an agent may reach and the secrets injected into them. An agent uses the profile named by
-its `egress:` key, or `default` if it names none. Anything not listed is denied. See [sandboxing
+A profile lists the hosts an agent may reach and the services whose secrets the proxy uses for it. An agent uses the profile
+named by its `egress:` key, or `default` if it names none. Anything not listed is denied. See [sandboxing
 agents](sandboxing.md).
+
+A service with a secret names the variable the agent's stand-in is given in (`placeholder`), and where the proxy swaps it
+for the secret (`headers`, `fields`, and `paths` to limit it). The proxy adds a credential only to a request that carries the
+agent's own stand-in ([how](security.md#how-secret-injection-works)). The built-in services use the variables their clients
+read: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENCODE_API_KEY`, `OPENAI_API_KEY`, and `GH_TOKEN` with git's
+credential helper ([built-in services](sandboxing.md#built-in-services)).
+
+A built-in service is a shortcut: each can be written out as a service of your own. `github: main/github/token` is exactly:
+
+```yaml
+egress:
+  default:
+    services:
+      github:
+        hosts: [github.com, api.github.com]
+        credential: main/github/token
+        placeholder: GH_TOKEN               # gh reads it, and sends `Authorization: token $GH_TOKEN`
+        headers: [Authorization]            # the only place the proxy swaps it
+        git_credential_helper:              # egzo configures git's credential helper for the hosts
+          username: x-access-token          # it answers this user and $GH_TOKEN as the password
+```
+
+- `git_credential_helper` makes egzo configure git's credential helper for each of the service's hosts, in the agent's
+  environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`). Asked for a credential, it answers
+  `username` and the agent's stand-in as the password. git over HTTPS sends them as `Authorization: Basic`, and the proxy
+  decodes it and swaps the password. egzo's own git jobs for the workspaces (the base clone, the fetch before a worktree) get
+  the same.
+- It needs a `placeholder` and `Authorization` in `headers`. `username` is letters, digits and `. _ @ + -` (what the
+  git host expects for a token, such as `x-access-token` for GitHub or `oauth2` for GitLab).
 
 ## Workspaces
 
@@ -206,8 +237,8 @@ agents:
 - `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, which the agent makes
   from the base, mounted read only, when it starts; its origin is the remote, and `egzo agent rm` keeps it. `layout: worktree`, or
   none, is the worktree per instance above. See [workspaces](workspaces.md#clone-mode) and [security](security.md#clone-mode).
-- Git sources are HTTPS only. The clone and the fetch go through the proxy, which injects the token (the `github`
-  service), so agents hold no git credential and push their own work.
+- Git sources are HTTPS only. The clone and the fetch go through the proxy, which swaps the token in (the `github`
+  service), so agents hold no git credential, only their stand-in, and push their own work.
 - egzo keeps nothing in the project directory. `egzo project init` puts the secret key in `.env` and, in a git
   repository, adds `.env` to `.gitignore` unless git ignores it already. It writes no secret to a `.env` git tracks.
 
