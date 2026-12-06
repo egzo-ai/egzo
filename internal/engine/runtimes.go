@@ -49,3 +49,7 @@ func RuntimeNames(runtimes []Runtime) string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// PodmanIgnoresRuntime is why egzo refuses a template's runtime on Podman: its Docker API drops the runtime a container asks for, and the
+// agent would run under the default one. #353 lifts this once Podman releases containers/podman#30082.
+const PodmanIgnoresRuntime = "Podman's Docker API ignores a container's runtime (containers/podman#30082): the agent would run under the default runtime"

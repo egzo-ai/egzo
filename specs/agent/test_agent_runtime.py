@@ -6,7 +6,9 @@
 the relay, the helpers) run under the engine's default. A change makes the existing instances stale and leaves them as they are.
 
 The specs name a runtime every engine of its kind has and that is not its default (engine.named_runtime()), so that they need no
-Kata and tell an agent's runtime from the default one."""
+Kata and tell an agent's runtime from the default one. On Podman, whose Docker API ignores the runtime a container asks for
+(containers/podman#30082), egzo refuses a template's runtime (#353): there the specs of an agent's runtime do not apply, and one spec
+checks the refusal."""
 
 import pytest
 
@@ -25,12 +27,18 @@ def document(image, runtime, **extra):
 
 @pytest.fixture(scope="module")
 def project(shared_project, engine):
+    if engine.cli == "podman":
+        pytest.skip("egzo refuses a template's runtime on Podman (#353)")
     shared_project.up(document(engine.agent_image(), engine.named_runtime()))
     return shared_project
 
 
 @pytest.fixture(autouse=True)
-def as_the_module_left_it(project, engine):
+def as_the_module_left_it(request, engine):
+    if "project" not in request.fixturenames:
+        yield
+        return
+    project = request.getfixturevalue("project")
     project.write(document(engine.agent_image(), engine.named_runtime()))
     project.retire()
     project.up()
@@ -96,3 +104,19 @@ def test_a_runtime_the_engine_does_not_have_fails_the_spawn_and_leaves_nothing(p
     assert engine.instances(p.name) == []
     assert sorted(r.name for r in engine.resources(p.name)) == before, "a failed spawn leaves nothing behind"
     assert p.spawn("plain") == "plain-1", "other templates spawn as before"
+
+
+def test_on_podman_check_and_up_refuse_a_templates_runtime_and_up_leaves_nothing(live_project, engine):
+    if engine.cli != "podman":
+        pytest.skip("a spec of Podman, whose Docker API ignores the runtime a container asks for")
+    p = live_project
+    p.write(document(engine.agent_image(), "runc"))
+    check = p.sh("project check", env=PROJECT_ENV)
+    assert check.returncode == 1, check.stdout
+    refused = [line for line in check.stdout.splitlines() if line.startswith("fail") and '"coder"' in line]
+    assert refused and "Podman" in refused[0] and "containers/podman#30082" in refused[0] and "default runtime" in refused[0], check.stdout
+    assert not any('"plain"' in line for line in check.stdout.splitlines() if line.startswith("fail")), "plain names no runtime"
+    up = p.run("project", "up", timeout=300)
+    assert up.returncode != 0
+    assert '"coder"' in up.stderr and "runc" in up.stderr and "containers/podman#30082" in up.stderr, up.stderr
+    assert engine.containers(p.name) == [], "a refused up makes nothing"

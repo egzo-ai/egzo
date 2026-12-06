@@ -4,29 +4,80 @@
 package link
 
 import (
+	"context"
+	"fmt"
 	"math"
+	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/docker/docker/api/types/container"
+
+	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func TestTheRuntimeIsTheContainersOrTheEnginesDefault(t *testing.T) {
-	templates := map[string]string{"vm": "kata", "plain": ""}
-	for _, c := range []struct{ engine, runtime, def, template, want string }{
-		{"docker", "kata", "runc", "plain", "docker/kata"},
-		{"docker", "", "runc", "vm", "docker/runc"}, // Docker names the container's own: the snapshot is not asked
-		{"docker", "", "runsc", "", "docker/runsc"},
-		{"podman", "oci", "crun", "vm", "podman/kata"}, // Podman's Docker API names no runtime: the template's
-		{"podman", "oci", "crun", "plain", "podman/crun"},
-		{"podman", "oci", "crun", "gone", "podman"}, // a template the snapshot does not have
-		{"docker", "", "", "", "docker"},
+	for _, c := range []struct{ engine, runtime, def, want string }{
+		{"docker", "kata", "runc", "docker/kata"},
+		{"docker", "", "runsc", "docker/runsc"},
+		{"podman", "oci", "crun", "podman/crun"}, // Podman's Docker API says oci for its default
+		{"podman", "runc", "crun", "podman/runc"},
+		{"docker", "", "", "docker"},
+		{"podman", "oci", "", "podman"},
 	} {
-		if got := runtimeOf(c.engine, c.runtime, c.def, templates, c.template); got != c.want {
-			t.Errorf("runtimeOf(%q, %q, %q, %q) = %q, want %q", c.engine, c.runtime, c.def, c.template, got, c.want)
+		if got := runtimeOf(c.engine, c.runtime, func() string { return c.def }); got != c.want {
+			t.Errorf("runtimeOf(%q, %q, %q) = %q, want %q", c.engine, c.runtime, c.def, got, c.want)
 		}
 	}
-	if got := runtimeOf("podman", "oci", "crun", nil, "vm"); got != "podman" {
-		t.Errorf("no snapshot: %q", got)
+}
+
+func TestAContainersRuntimeAndLimitsAreInspectedOnceAndItsUsageAtEachReading(t *testing.T) {
+	var inspects, infos, stats atomic.Int32
+	agent := map[string]string{engine.LabelProject: "web", engine.LabelKind: kindAgent, engine.LabelInstance: "coder-1"}
+	d := newHostileEngine(t).
+		on("containers/json", containers(agent)).
+		on("/info", func(w http.ResponseWriter, r *http.Request) {
+			infos.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"DefaultRuntime":"runc"}`)
+		}).
+		on("/stats", func(w http.ResponseWriter, r *http.Request) {
+			stats.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"memory_stats":{"usage":1048576}}`)
+		}).
+		on(fmt.Sprintf("/%064d/json", 0), func(w http.ResponseWriter, r *http.Request) {
+			inspects.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"Id":"%064d","State":{"Running":true},"HostConfig":{"Runtime":"kata","Memory":2147483648,"NanoCpus":2000000000}}`, 0)
+		}).dial()
+	want := hublink.Resources{Agent: "coder-1", Runtime: "docker/kata", Memory: 2 << 30, CPUs: 2}
+	for range 3 {
+		list, err := d.Resources(context.Background(), "web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 1 || list[0].Usage == nil || list[0].Usage.Memory != 1<<20 {
+			t.Fatalf("resources: %+v", list)
+		}
+		list[0].Usage = nil
+		if list[0] != want {
+			t.Fatalf("resources: %+v, want %+v", list[0], want)
+		}
+	}
+	if inspects.Load() != 1 || stats.Load() != 3 || infos.Load() > 1 {
+		t.Errorf("three readings made %d inspections, %d readings of stats and %d of info: want 1, 3 and at most 1", inspects.Load(), stats.Load(), infos.Load())
+	}
+	if len(d.limits) != 1 {
+		t.Fatalf("limits kept: %v", d.limits)
+	}
+	d.limits["gone"] = limits{}
+	if _, err := d.Resources(context.Background(), "web"); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := d.limits["gone"]; kept {
+		t.Error("the limits of a container that is no longer listed are kept")
 	}
 }
 

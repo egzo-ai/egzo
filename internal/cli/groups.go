@@ -128,7 +128,7 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 	return nil
 }
 
-// reportRuntimes warns about a runtime a template names that the engine does not have: spawning it fails.
+// reportRuntimes fails a runtime a template names on Podman, and warns about one the engine does not have: spawning either fails.
 func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(level, format string, a ...any)) {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
@@ -141,7 +141,19 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 	}
 	ctx, stop := commandContext(cmd)
 	defer stop()
-	runtimes, err := engineRuntimes(ctx)
+	c, err := engine.Connect(ctx)
+	if err != nil {
+		report("warn", "cannot check the runtimes the templates name: %v", err)
+		return
+	}
+	defer func() { _ = c.Close() }() // done with it: a failed close changes nothing
+	if c.IsPodman() {
+		for _, name := range names {
+			report("fail", "agent %q: runtime %q is refused on Podman: %s", name, project.Agents[name].Runtime.Name, engine.PodmanIgnoresRuntime)
+		}
+		return
+	}
+	runtimes, err := c.Runtimes(ctx)
 	if err != nil {
 		report("warn", "cannot check the runtimes the templates name: %v", err)
 		return
@@ -151,15 +163,6 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 			report("warn", "agent %q: runtime %q is not one of the engine's (%s): spawning it fails", name, named, engine.RuntimeNames(runtimes))
 		}
 	}
-}
-
-func engineRuntimes(ctx context.Context) ([]engine.Runtime, error) {
-	c, err := engine.Connect(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = c.Close() }() // done with it: a failed close changes nothing
-	return c.Runtimes(ctx)
 }
 
 // reportSignIns says, when the proxy runs, how the sign-in of each OAuth service is: none yet is a warning, an ended

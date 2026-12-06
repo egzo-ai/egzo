@@ -394,9 +394,9 @@ network sees its services.
 
 The agents tables of the **Agents** page have two columns for them, and each agent's page says the same in full next to who made it:
 
-- **Runtime**, as `engine/runtime`: `docker/runc`, `docker/runsc`, `docker/kata`, the runtime the template names, or the engine's
-  default. Podman's Docker API does not say a container's runtime, so on Podman it is the one the agent's template names in the
-  project's spec (the default when it names none): `podman/crun`.
+- **Runtime**, as `engine/runtime`: `docker/runc`, `docker/runsc`, `docker/kata`, the container's runtime as the engine reports it, or
+  the engine's default when it names none. On Podman it is the default, the only one egzo lets an agent have there
+  ([`runtime:`](project-file.md#runtime)): `podman/crun`.
 - **Resources**, what a running agent uses: memory as `docker stats` counts it, without the page cache the kernel can take back, and CPUs,
   `312MiB · 0.4 CPU`. Its tooltip, and the agent's page, give each against its limit (the template's `resources.memory` and
   `resources.cpus`) with the share of it: `312MiB / 4GiB`, `0.4 / 2 CPUs`, or `no limit`. An agent that does not run shows its limits,

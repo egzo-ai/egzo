@@ -34,7 +34,7 @@ def agents(linked, fake_hub):
 
 
 def runtime(engine):
-    # Podman's Docker API names no runtime for a container (it says "oci"): the template's is taken, here none, so the engine's default
+    # the container's as the engine reports it: Podman's Docker API says "oci" for its default, which the link names
     # (on docker-kata the specs give every template the platform's Kata: conftest.py)
     return f"{'podman' if engine.cli == 'podman' else 'docker'}/{engine.agent_runtime()}"
 

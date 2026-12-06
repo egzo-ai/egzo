@@ -192,9 +192,9 @@ tell the sign-ins' states. Names and states only: nothing of a token or a secret
 
 **`resources`** says, for each of the project's agents, `Agent`, `Runtime` as `engine/runtime` (`docker/runc`, `docker/kata`: the
 container's `HostConfig.Runtime`, or the engine's `DefaultRuntime` when it names none), and the limits from the container: `Memory` in bytes
-and `CPUs`, absent when there is none. Podman's Docker API says `HostConfig.Runtime: "oci"` for every container, which names no runtime: on
-Podman the link takes the runtime the agent's template names in the spec snapshot (`DefaultRuntime` when it names none), and says `podman`
-alone when the snapshot cannot be read. A running agent has `Usage`, from one reading of `GET /containers/{id}/stats?stream=false`,
+and `CPUs`, absent when there is none. Podman's Docker API says `HostConfig.Runtime: "oci"` for a container under its default, which the
+link takes as `DefaultRuntime`; it says the engine alone when neither names one. A container's runtime and limits never change: the link
+inspects each container once and keeps them while it is listed. A running agent has `Usage`, from one reading of `GET /containers/{id}/stats?stream=false`,
 counted as `docker stats` counts it: `Memory` less the inactive files (cgroup v1's `total_inactive_file`, v2's `inactive_file`), and
 `CPUs`, the CPUs used between that reading and the one before it. Docker sends that earlier reading (`precpu_stats`) with a single one.
 Podman (5.x) does not: it fills `precpu_stats` only for a stream, so a reading has no `CPUs`; its `memory_stats` has no `stats`, as
