@@ -72,7 +72,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.cell == "docker-kata")]')
+            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker-gvisor")]')
           else
             full=true
           fi
@@ -100,7 +100,6 @@ jobs:
       matrix:
         include:
           - { arch: amd64, runner: ubuntu-26.04 }
-          - { arch: arm64, runner: ubuntu-26.04-arm }
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       CACHE_ARCH: ${{ matrix.arch }}
@@ -191,8 +190,7 @@ jobs:
   # `specs (docker)` below is its result. Not continue-on-error, so `needs.shards.result` is the whole cell's.
   shards:
     needs: [plan, images]
-    # Not skipped when the other architecture's images fail. A cell whose own images failed fails at their download.
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: false
     name: specs shard (${{ matrix.shard }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -258,11 +256,19 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) }} \
-            --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log || status=$?
-          # The per-area table that ends the log, on the job's page.
-          { echo '```'; sed -n '/= spec status =/,$p' ../specs-${{ matrix.name }}.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit "${status:-0}"
+          : > ../specs-${{ matrix.name }}.log
+          fails=0
+          for i in 1 2 3 4 5 6; do
+            echo "=== spec iteration $i" | tee -a ../specs-${{ matrix.name }}.log
+            ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} agent/test_agent_containers.py -k pids_limit -p no:cacheprovider 2>&1 | tee -a ../specs-${{ matrix.name }}.log || fails=$((fails+1))
+          done
+          echo "SPEC FAILS: $fails/6" | tee -a ../specs-${{ matrix.name }}.log
+          bash ../scripts/ci-360-variants.sh 2>&1 | tee -a ../specs-${{ matrix.name }}.log
+          sudo dmesg -T | tail -300 > ../dmesg-${{ matrix.name }}.log 2>&1 || true
+          sudo journalctl -u docker --no-pager -n 400 > ../dockerd-${{ matrix.name }}.log 2>&1 || true
+          sudo tar -czf ../runsc-logs.tgz -C /tmp runsc || true
+          sudo chmod 644 ../runsc-logs.tgz || true
+          [ "$fails" = 0 ]
       # What docs/podman.md says confirms its netavark bug: the stale sysctl files and the
       # bridges that have forwarding off. It is what is left at the end of the run, so it is a hint, not a proof.
       - name: Network state of the Podman engine
@@ -293,6 +299,9 @@ jobs:
             specs-${{ matrix.name }}.xml
             engine-${{ matrix.name }}.log
             netstate-${{ matrix.name }}.log
+            dmesg-${{ matrix.name }}.log
+            dockerd-${{ matrix.name }}.log
+            runsc-logs.tgz
           if-no-files-found: warn
 
   # The experimental platforms: on a push, nightly and by hand, and docker-kata on pull requests too (plan), one job each (a job per
@@ -328,7 +337,7 @@ jobs:
   # of this run, on the egzo image of this run, that links itself to it. `make hub-stack` builds both images instead.
   hub-stack:
     needs: [plan, images]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: false
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
