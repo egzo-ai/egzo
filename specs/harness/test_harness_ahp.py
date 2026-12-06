@@ -360,7 +360,10 @@ def test_a_claude_code_agent_in_ahp_mode_keeps_its_main_session_and_its_chat_acr
     ahp.ok("agent stop", name, timeout=300)
     ahp.ok("agent start", name, timeout=300)
     assert in_instance(engine, ahp, name, "cat $HOME/.egzo/main-session").stdout.strip() == main
-    after = eventually(lambda: (lambda s: s["turns"] if s and s.get("turns") else None)(chat_state(ahp, fake_hub, name, chat)), seconds=120)
+    # the transcript has no end for a turn the model never answered: it is the chat's active turn until the restarted TUI's mod says it is
+    # over, which in a VM (Kata) can be after the adapter first answers
+    after = eventually(lambda: (lambda s: s["turns"] if s and len(s.get("turns") or []) >= len(before) else None)(chat_state(ahp, fake_hub, name, chat)),
+                       seconds=120)
     assert [t["message"]["text"] for t in after[:len(before)]] == [t["message"]["text"] for t in before], \
         "the adapter reads the main session's transcript again: the chat has its turns"
     cmdlines = in_instance(engine, ahp, name, "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '").stdout
