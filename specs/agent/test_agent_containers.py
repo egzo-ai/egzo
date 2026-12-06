@@ -168,6 +168,7 @@ for pid in children:
 """
 
 
+# Flaky under gVisor: see egzo #360.
 def test_an_instance_cannot_run_more_processes_than_its_pids_limit(sandbox, engine, request):
     if engine.kata:
         # the engine sets the limit on the VM's cgroup on the host, not in the guest (pids.max 2380 there with --pids-limit 200)
@@ -179,6 +180,7 @@ def test_an_instance_cannot_run_more_processes_than_its_pids_limit(sandbox, engi
     assert int(forked.stdout.strip()) < 64, f"small has pids: 64 and forked {forked.stdout.strip()} children"
 
 
+# Flaky under gVisor: see egzo #361.
 def test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there(sandbox, engine, request):
     """Tools that watch files (a dev server, a test runner in watch mode) see what another agent changes in a shared workspace."""
     if engine.kata:
