@@ -107,6 +107,9 @@ Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
   the configuration file named above). QEMU does not give back memory the guest touched: a demo coder agent held 1049 MB on the host,
   against about 500 MB under runc. Size the host for its agents' limits, not their usage. `docker stats` reports the container's usage
   inside the guest, not the VM's footprint on the host; look at the `qemu` processes for that.
+- **CPUs.** A guest has Kata's `default_vcpus` (1 as Kata ships it), plus the agent's `resources.cpus` (`cpus: 2` gives it 3), where
+  under runc an agent without a limit uses every CPU of the host. A CPU limit needs a memory limit next to it: with `cpus:` and no
+  `memory:` the VM does not start (`failed to connect to Vsock`, Kata 4.4.0), so give both.
 - **`tty` cannot name its terminal.** In `egzo exec` and `docker exec -it`, `tty` says `not a tty` though `[ -t 0 ]` is true and the
   pty works; the terminal is `/dev/pts/0` as the host made it, not an entry of the guest's `/dev/pts`. An agent's own session (its
   harness's TUI, `egzo agent attach`) is on a pty made inside the guest, and is not affected.

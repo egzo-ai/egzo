@@ -106,7 +106,10 @@ def test_a_new_claude_code_agent_starts_signed_in_with_the_stand_ins_of_the_proj
     assert env.get("CLAUDE_CODE_OAUTH_SCOPES") == SCOPE
     assert not [variable for variable in CREDENTIAL_VARIABLES if variable in env]
 
-    stored = credentials(engine, p, second)
+    # `egzo agent run` signs in before it starts the TUI, after the spawn returned: in a VM (Kata) that can take a few seconds more
+    deadline = time.monotonic() + 60
+    while (stored := credentials(engine, p, second)) is None and time.monotonic() < deadline:
+        time.sleep(1)
     assert stored is not None, "egzo agent run signed Claude Code in before its TUI started"
     assert stored["refreshToken"] == held["refresh_token"] and stored["accessToken"].startswith("egzo-")
     assert "user:inference" in stored["scopes"] and stored.get("subscriptionType") == "pro"
