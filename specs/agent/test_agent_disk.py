@@ -123,6 +123,8 @@ def cloned(engine, project, name):
 
 
 def test_disk_under_a_runtime_that_is_not_kata_has_no_effect_and_leaves_no_image(project, engine):
+    if engine.cli == "podman":
+        pytest.skip("egzo refuses a template's runtime on Podman (#353)")
     p = project
     p.write(document(engine.agent_image(), {"name": engine.named_runtime(), "disk": "1GB"}))
     p.up()

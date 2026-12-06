@@ -33,11 +33,14 @@ def test_system_check_reports_the_engine_its_isolation_its_log_and_git_and_needs
         assert runtime.group(2) == engine.runtime, f"it names {engine.runtime} on a {engine.name} platform"
     else:
         assert runtime.group(2) not in SANDBOXED_RUNTIMES, f"{runtime.group(2)} is not this platform's default runtime"
-    # the runtimes a template can name, by name, and which is the default
+    # the runtimes a template can name, by name, and which is the default; on Podman a template can name none (#353)
     listed = re.search(r"^ok\s+runtimes: (.+)$", result.stdout, re.M)
-    assert listed, result.stdout
-    assert f"{runtime.group(2)} (the default)" in listed.group(1).split(", "), listed.group(1)
-    assert engine.named_runtime() in listed.group(1).split(", "), listed.group(1)
+    if engine.cli == "podman":
+        assert not listed and "refuses a template's runtime" in runtime.group(0) + result.stdout, result.stdout
+    else:
+        assert listed, result.stdout
+        assert f"{runtime.group(2)} (the default)" in listed.group(1).split(", "), listed.group(1)
+        assert engine.named_runtime() in listed.group(1).split(", "), listed.group(1)
     assert not re.search(r"^(ok|warn|fail)\s+git.*host", result.stdout, re.M), "it asks nothing of the host's git"
     assert re.search(r"^(ok|warn|fail)\s+git.*(image|prep)", result.stdout, re.M), "it says what it found about git in the image"
 
