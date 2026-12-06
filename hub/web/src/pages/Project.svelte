@@ -5,7 +5,7 @@
   import { operate } from "../lib/agentops";
   import { ask } from "../lib/confirm.svelte";
   import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
-  import { poll } from "../lib/live";
+  import { poll, type Poll } from "../lib/live";
   import { suggestName } from "../lib/names";
   import { templateGroups, templatesKey } from "../lib/templategroups";
   import { href, nav, navigate, type ProjectTab } from "../lib/router.svelte";
@@ -129,12 +129,18 @@
   const showResources = $derived(!!project && !featureOff(project, "resources"));
   let resources = $state<Record<string, AgentResources>>({});
   const readsResources = $derived(tab === "agents" && showResources && !offline);
-  // an agent that starts or stops is read again at once, not at the next minute
-  const runningKey = $derived((project?.agents ?? []).filter((a) => a.running).map((a) => a.name).join(" "));
+  let resourcesPoll: Poll | null = null; // not state: the effects below do not follow it
   $effect(() => {
-    void runningKey;
     if (!readsResources) return;
-    return poll(async () => { resources = Object.fromEntries((await api.resources(id)).map((r) => [r.agent, r])); }, resourcesEvery);
+    const p = (resourcesPoll = poll(async () => { resources = Object.fromEntries((await api.resources(id)).map((r) => [r.agent, r])); }, resourcesEvery));
+    return () => { p(); resourcesPoll = null; };
+  });
+  // an agent that starts or stops is read again shortly after, not at the next minute: one read for a burst of them
+  const runningKey = $derived((project?.agents ?? []).filter((a) => a.running).map((a) => a.name).join(" "));
+  let lastRunning: string | null = null;
+  $effect(() => {
+    if (lastRunning !== null && runningKey !== lastRunning) resourcesPoll?.soon();
+    lastRunning = runningKey;
   });
 
   // a suggestion follows the template; a name the user typed stays
@@ -218,7 +224,7 @@
 </script>
 
 {#snippet agentCols()}
-  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-memory" /><col class="c-cpu" />{/if}<col class="c-terminal" /><col class="c-by" /><col class="c-actions" /></colgroup>
+  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-terminal" /><col class="c-by" /><col class="c-actions" /></colgroup>
 {/snippet}
 
 {#snippet row(a: Agent)}
@@ -234,7 +240,7 @@
                   <td class="wrap" style="white-space:normal;min-width:18ch">
                     {#if a.task && busy}<span class="muted" data-testid="task-step">{a.task.step || "…"} · {a.task.creator}</span>
                     {:else if a.task}<span class="status" style:color="var(--status-error)" data-testid="task-error">{a.task.error}</span>
-                    {:else}<span class="status" style:color={a.waiting ? "var(--status-waiting)" : undefined}>{a.status}</span>{/if}
+                    {:else}<span class="status line" style:color={a.waiting ? "var(--status-waiting)" : undefined} title={a.status || undefined}>{a.status}</span>{/if}
                   </td>
                   {#if showResources}<ResourceCells r={made ? resources[a.name] : undefined} />{/if}
                   <td>{#if !made}<span class="muted">—</span>{:else if a.holder}<span class="presence" data-live><span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{:else}<span class="muted">free</span>{/if}</td>
@@ -340,7 +346,7 @@
                 <div class="table-wrap">
                   <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
                     {@render agentCols()}
-                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Memory</th><th>CPUs</th>{/if}<th>Terminal</th><th>Spawned by</th><th><span class="sr-only">Actions</span></th></tr></thead>
+                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Terminal</th><th>Spawned by</th><th><span class="sr-only">Actions</span></th></tr></thead>
                     <tbody>{#each g.agents as a (a.name)}{@render row(a)}{/each}</tbody>
                   </table>
                 </div>

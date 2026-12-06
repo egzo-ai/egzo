@@ -224,7 +224,8 @@ type Workspace struct {
 type Resources struct {
 	Agent string
 	// Runtime is the engine and the OCI runtime the container runs under, docker/runc or docker/kata: the container's, or the engine's
-	// default when it names none. The engine alone when it names no runtime for its containers (Podman's Docker API says "oci").
+	// default when it names none. Podman's Docker API says "oci" for every container: there it is the runtime the agent's template names
+	// in the spec snapshot (the default when none), and the engine alone when the snapshot cannot be read.
 	Runtime string
 	Memory  int64   `json:",omitempty"` // the memory limit, in bytes: 0 is none
 	CPUs    float64 `json:",omitempty"` // the CPU limit, in CPUs: 0 is none
@@ -235,7 +236,7 @@ type Resources struct {
 // (Kata) it is the container's inside the guest, not the VM's on the host.
 type Usage struct {
 	Memory int64    // bytes in use, less the page cache the kernel can take back (inactive files)
-	CPUs   *float64 `json:",omitempty"` // CPUs in use, between the reading and the one before it: nil when the engine gave no earlier one (Podman)
+	CPUs   *float64 `json:",omitempty"` // CPUs in use, between the reading and the one before it: nil when the engine sent no earlier one (Podman)
 }
 
 // Worktree is the worktree of one instance in a git workspace, or in clone mode its clone.

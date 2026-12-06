@@ -21,9 +21,8 @@ function cpuAmount(cpus: number): string {
   return `${+cpus.toFixed(cpus < 0.1 ? 2 : 1)}`;
 }
 
-function cpuLimit(cpus: number, unit: boolean): string {
-  if (!cpus) return "no limit";
-  return unit ? `${cpuAmount(cpus)} CPU${cpus === 1 ? "" : "s"}` : cpuAmount(cpus);
+function cpus(n: number): string {
+  return `${cpuAmount(n)} CPU${n === 1 ? "" : "s"}`;
 }
 
 /** Memory: what it uses of its limit, "312MiB / 4GiB"; only the limit when it does not run. */
@@ -32,14 +31,27 @@ export function memoryText(r: AgentResources): string {
   return r.usage ? `${memoryAmount(r.usage.memory)} / ${limit}` : limit;
 }
 
-/** CPU: what it uses of its limit, "0.4 / 2 CPUs" ("0.4 / 2" without the unit, under a CPUs heading); only the limit when it does not run,
- * or the engine does not say (Podman). */
-export function cpuText(r: AgentResources, unit = true): string {
-  if (r.usage?.cpus == null) return cpuLimit(r.cpus, unit);
-  return `${cpuAmount(r.usage.cpus)} / ${cpuLimit(r.cpus, unit)}`;
+/** CPU: what it uses of its limit, "0.4 / 2 CPUs"; only the limit when it does not run, or the engine does not say (Podman). */
+export function cpuText(r: AgentResources): string {
+  const limit = r.cpus ? cpus(r.cpus) : "no limit";
+  return r.usage?.cpus == null ? limit : `${cpuAmount(r.usage.cpus)} / ${limit}`;
 }
 
 /** The share of its limit an agent uses, for a tooltip: "8% of its limit", or "" without a limit or a usage. */
 export function share(used: number | null | undefined, limit: number): string {
   return used != null && limit ? `${Math.round((used / limit) * 100)}% of its limit` : "";
+}
+
+/** The agents table's one cell: what a running agent uses, "312MiB · 0.4 CPU" (no CPU when the engine does not say); the limits of one that
+ * does not run, "limit 4GiB · 2 CPUs", or "no limit". */
+export function resourcesText(r: AgentResources): string {
+  if (r.usage) return [memoryAmount(r.usage.memory), r.usage.cpus == null ? "" : `${cpuAmount(r.usage.cpus)} CPU`].filter(Boolean).join(" · ");
+  const limits = [r.memory ? memoryAmount(r.memory) : "", r.cpus ? cpus(r.cpus) : ""].filter(Boolean);
+  return limits.length ? `limit ${limits.join(" · ")}` : "no limit";
+}
+
+/** The cell's tooltip: each of memory and CPU, used of its limit, with the share. */
+export function resourcesTip(r: AgentResources): string {
+  const line = (name: string, text: string, shared: string) => `${name} ${text}${shared ? ` (${shared})` : ""}`;
+  return [line("memory", memoryText(r), share(r.usage?.memory, r.memory)), line("CPU", cpuText(r), share(r.usage?.cpus, r.cpus))].join("\n");
 }

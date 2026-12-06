@@ -11,16 +11,22 @@ import (
 )
 
 func TestTheRuntimeIsTheContainersOrTheEnginesDefault(t *testing.T) {
-	for _, c := range []struct{ engine, runtime, def, want string }{
-		{"docker", "kata", "runc", "docker/kata"},
-		{"docker", "", "runc", "docker/runc"},
-		{"docker", "", "runsc", "docker/runsc"},
-		{"podman", "oci", "crun", "podman"}, // Podman's Docker API names no runtime
-		{"docker", "", "", "docker"},
+	templates := map[string]string{"vm": "kata", "plain": ""}
+	for _, c := range []struct{ engine, runtime, def, template, want string }{
+		{"docker", "kata", "runc", "plain", "docker/kata"},
+		{"docker", "", "runc", "vm", "docker/runc"}, // Docker names the container's own: the snapshot is not asked
+		{"docker", "", "runsc", "", "docker/runsc"},
+		{"podman", "oci", "crun", "vm", "podman/kata"}, // Podman's Docker API names no runtime: the template's
+		{"podman", "oci", "crun", "plain", "podman/crun"},
+		{"podman", "oci", "crun", "gone", "podman"}, // a template the snapshot does not have
+		{"docker", "", "", "", "docker"},
 	} {
-		if got := runtimeOf(c.engine, c.runtime, c.def); got != c.want {
-			t.Errorf("runtimeOf(%q, %q, %q) = %q, want %q", c.engine, c.runtime, c.def, got, c.want)
+		if got := runtimeOf(c.engine, c.runtime, c.def, templates, c.template); got != c.want {
+			t.Errorf("runtimeOf(%q, %q, %q, %q) = %q, want %q", c.engine, c.runtime, c.def, c.template, got, c.want)
 		}
+	}
+	if got := runtimeOf("podman", "oci", "crun", nil, "vm"); got != "podman" {
+		t.Errorf("no snapshot: %q", got)
 	}
 }
 

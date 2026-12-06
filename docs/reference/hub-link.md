@@ -191,12 +191,15 @@ tell the sign-ins' states. Names and states only: nothing of a token or a secret
 ## Resources
 
 **`resources`** says, for each of the project's agents, `Agent`, `Runtime` as `engine/runtime` (`docker/runc`, `docker/kata`: the
-container's `HostConfig.Runtime`, or the engine's `DefaultRuntime` when it names none; Podman's Docker API says `oci` for every container,
-which names no runtime, so it is `podman` alone), and the limits from the container: `Memory` in bytes and `CPUs`, absent when there is none.
-A running agent has `Usage`, from one reading of `GET /containers/{id}/stats?stream=false`, counted as `docker stats` counts it: `Memory`
-less the inactive files (cgroup v1's `total_inactive_file`, v2's `inactive_file`), and `CPUs`, the CPUs used between that reading and
-the one before it, which Docker gives with it; Podman gives none, so it has no `CPUs`. The agents are read in parallel, eight at a time,
-and one whose stats take over five seconds has no `Usage`. It is the feature `resources` ([Features](#features)).
+container's `HostConfig.Runtime`, or the engine's `DefaultRuntime` when it names none), and the limits from the container: `Memory` in bytes
+and `CPUs`, absent when there is none. Podman's Docker API says `HostConfig.Runtime: "oci"` for every container, which names no runtime: on
+Podman the link takes the runtime the agent's template names in the spec snapshot (`DefaultRuntime` when it names none), and says `podman`
+alone when the snapshot cannot be read. A running agent has `Usage`, from one reading of `GET /containers/{id}/stats?stream=false`,
+counted as `docker stats` counts it: `Memory` less the inactive files (cgroup v1's `total_inactive_file`, v2's `inactive_file`), and
+`CPUs`, the CPUs used between that reading and the one before it. Docker sends that earlier reading (`precpu_stats`) with a single one.
+Podman (5.x) does not: it fills `precpu_stats` only for a stream, so a reading has no `CPUs`; its `memory_stats` has no `stats`, as
+its `usage` already leaves out the inactive files. The agents are read in parallel, eight at a time, and one whose stats take over five
+seconds has no `Usage`. It is the feature `resources` ([Features](#features)).
 
 ## AHP mode
 
