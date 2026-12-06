@@ -266,10 +266,10 @@ def test_agents_run_under_the_engines_default_runtime_which_is_gvisor_or_sysbox_
     """An agent whose template names no runtime runs under whatever the engine's default is. Proved from inside the agent."""
     p = sandbox
     plain = p.spawn("plain")
+    # gVisor's kernel is its own (4.19.0-gvisor), not the host's; its kernel log is no proof: since gVisor release-20261123.1
+    # an agent, which has no capabilities, may not read it (scripts/ci-engine.sh checks the same way)
     version = run_in(engine, p, plain, "cat", "/proc/version").stdout.lower()
-    assert ("gvisor" in version) == engine.gvisor
-    if engine.gvisor:
-        assert "Starting gVisor" in run_in(engine, p, plain, "dmesg").stdout
+    assert ("gvisor" in version) == engine.gvisor, version
     # sysbox puts every container in a user namespace, so the ids the agent sees are mapped, not the host's: its uid
     # is not the host's uid even were it root (docs/sysbox.md). A rootless engine maps ids the same way.
     mapping = run_in(engine, p, plain, "cat", "/proc/self/uid_map").stdout.splitlines()
