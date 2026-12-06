@@ -72,23 +72,28 @@ Without `python3-venv`: `python3 -m venv --without-pip specs/.venv`, then bootst
 
 The specs run on GitHub Actions, one fresh VM per reference platform (`.github/workflows/specs.yml`, set up by `scripts/ci-engine.sh`):
 
-| scenario | the host is | in CI |
-|---|---|---|
-| `docker` | a typical rootful Docker host, no gVisor | required |
-| `docker-arm64` | the same, on arm64 | experimental |
-| `docker-gvisor` | Docker with `runsc` as the engine's default runtime | experimental |
-| `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | experimental |
-| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | experimental, four shards like `docker`, and on pull requests too |
-| `podman-rootless` | a rootless Podman host, no gVisor | experimental |
-| `podman` | a rootful Podman host, no gVisor | experimental, and not a supported platform |
+| scenario | the host is | on a pull request | on `main` |
+|---|---|---|---|
+| `docker` | a typical rootful Docker host, no gVisor | smoke set | four shards, required |
+| `docker-arm64` | the same, on arm64 | smoke set | experimental |
+| `docker-gvisor` | Docker with `runsc` as the engine's default runtime | smoke set, four shards | four shards, experimental |
+| `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | smoke set | experimental |
+| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | smoke set, four shards | four shards, experimental |
+| `podman-rootless` | a rootless Podman host, no gVisor | smoke set, four shards | four shards, experimental |
+| `podman` | a rootful Podman host, no gVisor | none | experimental, and not a supported platform |
+
+The smoke set is the specs marked `smoke` (`pytest -m smoke`): one or two per core area, about a minute on Docker. Every job a pull
+request runs is a required check ([#373](https://github.com/egzo-ai/egzo/issues/373)): `specs (<cell>, smoke)` and
+`specs (<cell>, <shard>)`.
 
 Every cell is Ubuntu 26.04, so a green cell reads as "works on Ubuntu 26.04 for that platform" ([#139](https://github.com/egzo-ai/egzo/issues/139)
-for other distributions). Still open: red specs for unbuilt features against the required check
-([#135](https://github.com/egzo-ai/egzo/issues/135)), and the other cells becoming required ([#136](https://github.com/egzo-ai/egzo/issues/136)).
+for other distributions). Still open: red specs for unbuilt features against the required checks
+([#135](https://github.com/egzo-ai/egzo/issues/135)), and the other cells becoming required on `main` ([#136](https://github.com/egzo-ai/egzo/issues/136)).
 
 The README shows one badge per cell (podman left out, as it is not supported) from the last run on `main`. GitHub's own badge is per
-workflow, and an experimental cell that fails does not fail the run, so the `badges` job of specs.yml reads each `specs (<cell>)`
-job's conclusion from the API and writes a shields.io endpoint file per cell to the `badges` branch (`scripts/ci-badges.sh`).
+workflow, and an experimental cell that fails does not fail the run, so the `badges` job of specs.yml reads the conclusion of each
+`specs (<cell>)` job, or of every `specs (<cell>, <shard>)` job of a sharded cell, from the API and writes a shields.io endpoint file
+per cell to the `badges` branch (`scripts/ci-badges.sh`).
 
 ### Decided
 
@@ -102,12 +107,12 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
 
   | Event | Platforms | Blocks? |
   |---|---|---|
-  | `pull_request` | `docker`, `docker-kata` | `specs (docker)` only: it is the required check for merging into `main` |
+  | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | yes: every one of these jobs is a required check for merging into `main` |
   | a push to `main` | all | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
   | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
 
-  A pull request gets the Docker cell, and merges once it passes: `main` is linear (rebase merges only, no merge queue), and a
+  A pull request merges once its jobs pass: `main` is linear (rebase merges only, no merge queue), and a
   pull request need not be up to date with `main` to merge, as "Rebase and merge" rebases it then. The whole matrix runs on
   every push to `main`, after the merge, so what one platform rejects, or two pull requests that pass apart and break together,
   shows there. The nightly run catches what no push touched: a new runner image
@@ -115,8 +120,8 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
 - **Cells that are not proven are `experimental`**: they run and show, and cannot fail the run. `docker` is required from the
   start. `docker-gvisor`, `docker-sysbox`, `docker-kata`, `podman-rootless` and `docker-arm64` lose the flag in `specs.yml`, one by one, after a clean history
   ([#136](https://github.com/egzo-ai/egzo/issues/136)). A cell that is not experimental holds every release (the release gate
-  reads the run's conclusion, so nothing else changes); only `specs (docker)` is a required check on pull requests, to keep them
-  fast. Docker and rootless Podman are supported platforms.
+  reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the smoke set everywhere and the
+  security platforms' whole suite must pass. Docker and rootless Podman are supported platforms.
   Rootful Podman (`podman`) is not supported for now: it has a diagnosed intermittent failure
   ([docs/podman.md](../docs/podman.md), netavark leaves a stale per-bridge sysctl file that switches forwarding off
   on a reused bridge name, containers/netavark#1497). Its cell stays `experimental` and its specs stay red, as they say what is true.
@@ -128,11 +133,11 @@ job's conclusion from the API and writes a shields.io endpoint file per cell to 
   the pool widened the timing-sensitive specs (a terminal's colours, the pty attach, the browser, the stand-in agents' timings)
   failed on three platforms. Serial passes on every Docker cell. Stable runs are preferred to fast ones, so xdist and the pool
   setting are gone; parallel runs stay out ("not for now", [#123](https://github.com/egzo-ai/egzo/issues/123)).
-- **The docker cell is four shards** ([#299](https://github.com/egzo-ai/egzo/issues/299)): four jobs on four fresh VMs, each
-  running one shard's files serially (`pytest --shard <name>`; `SHARDS` in `conftest.py` maps paths to shards, and a file it does
-  not name is in `rest`). Only the harness shards download the harness images. The `specs (docker)` job is the required check: it
-  passes only when every shard did. `docker-kata` runs the same four shards, as experimental jobs `specs (docker-kata, <shard>)`;
-  its badge is failing when one of them failed (`scripts/ci-badges.sh`). Unsharded, it took about an hour.
+- **Four shards** ([#299](https://github.com/egzo-ai/egzo/issues/299)): `docker`, `docker-gvisor`, `docker-kata` and
+  `podman-rootless` run their whole suite as four jobs on four fresh VMs, `specs (<cell>, <shard>)`, each running one shard's files
+  serially (`pytest --shard <name>`; `SHARDS` in `conftest.py` maps paths to shards, and a file it does not name is in `rest`). Only
+  the harness shards and the smoke set download the harness images. A cell's badge is failing when one of its shards failed
+  (`scripts/ci-badges.sh`). Unsharded, docker-kata took about an hour.
 - **Podman cells.** Things the first runs found that are about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
   the rootful socket is served by `podman system service` in a `/run/podman` the runner user can enter (systemd leaves it
   root-only); the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker

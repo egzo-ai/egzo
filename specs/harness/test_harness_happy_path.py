@@ -104,7 +104,7 @@ def model_turns(engine, p):
     return [r for r in asked(engine, p) if "real_key" in r]
 
 
-@pytest.mark.parametrize("harness", HARNESSES)
+@pytest.mark.parametrize("harness", [pytest.param("claude-code", marks=pytest.mark.smoke), "opencode", "codex"])
 def test_a_harness_pinged_calls_home_through_the_proxy_and_shows_the_answer(sandbox, engine, harness):
     p = sandbox
     name = start(p, harness)

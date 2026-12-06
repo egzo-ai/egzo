@@ -53,6 +53,7 @@ def echoed_header(probe, name, script, header="X-Egzo-Secret"):
     return json.loads(echoed.stdout)["headers"].get(header)
 
 
+@pytest.mark.smoke
 def test_the_proxy_swaps_the_agents_stand_in_for_the_credential_and_a_request_without_it_gets_none(sandbox, engine, probe):
     name = sandbox.spawn("echo")
     stand_in = probe.env(name)["DEPLOY_KEY"]

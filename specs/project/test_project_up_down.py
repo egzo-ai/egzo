@@ -4,10 +4,13 @@
 """`egzo project up` and `egzo project down`: reconciliation of the project file with the engine, in one story. `up` makes the
 sidecars and publishes the templates and starts no agent; a second one changes nothing; and `down` removes what egzo made."""
 
+import pytest
+
 from conftest import LABEL_PREFIX
 from support import custom, spec
 
 
+@pytest.mark.smoke
 def test_up_makes_the_sidecars_and_no_agent_and_down_removes_everything_but_refuses_while_an_agent_runs(live_project, engine, agent_image):
     p = live_project
     p.write(spec(agents={"coder": custom(agent_image), "reviewer": custom(agent_image)}))

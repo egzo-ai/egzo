@@ -39,7 +39,26 @@
       "parameters": {
         "strict_required_status_checks_policy": true,
         "do_not_enforce_on_create": true,
-        "required_status_checks": [{ "context": "specs (docker)", "integration_id": 15368 }]
+        "required_status_checks": [
+          { "context": "specs (docker, smoke)", "integration_id": 15368 },
+          { "context": "specs (docker-arm64, smoke)", "integration_id": 15368 },
+          { "context": "specs (docker-gvisor, smoke)", "integration_id": 15368 },
+          { "context": "specs (docker-sysbox, smoke)", "integration_id": 15368 },
+          { "context": "specs (docker-kata, smoke)", "integration_id": 15368 },
+          { "context": "specs (podman-rootless, smoke)", "integration_id": 15368 },
+          { "context": "specs (docker-gvisor, harness-ahp)", "integration_id": 15368 },
+          { "context": "specs (docker-gvisor, harness-tui)", "integration_id": 15368 },
+          { "context": "specs (docker-gvisor, project)", "integration_id": 15368 },
+          { "context": "specs (docker-gvisor, rest)", "integration_id": 15368 },
+          { "context": "specs (docker-kata, harness-ahp)", "integration_id": 15368 },
+          { "context": "specs (docker-kata, harness-tui)", "integration_id": 15368 },
+          { "context": "specs (docker-kata, project)", "integration_id": 15368 },
+          { "context": "specs (docker-kata, rest)", "integration_id": 15368 },
+          { "context": "specs (podman-rootless, harness-ahp)", "integration_id": 15368 },
+          { "context": "specs (podman-rootless, harness-tui)", "integration_id": 15368 },
+          { "context": "specs (podman-rootless, project)", "integration_id": 15368 },
+          { "context": "specs (podman-rootless, rest)", "integration_id": 15368 }
+        ]
       }
     }
   ]

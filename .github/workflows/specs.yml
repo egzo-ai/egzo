@@ -1,14 +1,15 @@
 name: specs
 
-# The images, built once per architecture, and the specs (specs/) run on them on the reference platforms: one job, so one fresh VM,
-# per platform. What runs where:
-#   pull_request   the docker platform, whose `specs (docker)` is the required check for merging into main, and docker-kata;
-#   push           every platform, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
-#   schedule       every platform, nightly, to catch what no push touched (runner images, new engine releases, online services);
-#   dispatch       every platform, by hand;
+# The images, built once per architecture, and the specs (specs/) run on them on the reference platforms: one fresh VM per job.
+# What runs where:
+#   pull_request   the smoke set (`pytest -m smoke`) on every platform but rootful podman, and the whole suite, in four shards, on
+#                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373);
+#   push           every platform's whole suite, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
+#   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
+#   dispatch       the same, by hand;
 #   workflow_call  release.yml, for a tag: the images of that version, pushed by digest, and the platforms that are not experimental.
-# Only the cells that are not `experimental` can fail the run, so every one of them holds a release. A platform loses its
-# `experimental` mark after a clean history; only `specs (docker)` is required on pull requests (#136). See specs/README.md, "In CI".
+# Outside pull requests only the jobs that are not `experimental` can fail the run, so every one of them holds a release. A platform
+# loses its `experimental` mark after a clean history (#136). See specs/README.md, "In CI".
 #
 # The `images` jobs build every image of docker-bake.hcl on a runner of each architecture (no emulation), so a broken Dockerfile
 # shows on the pull request, and hand them to the specs as workflow artifacts (scripts/ci-images.sh): the specs run on the real
@@ -44,7 +45,6 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       cells: ${{ steps.cells.outputs.cells }}
-      full: ${{ steps.cells.outputs.full }}
       version: ${{ steps.cells.outputs.version }}
       release: ${{ steps.cells.outputs.release }}
     steps:
@@ -55,37 +55,33 @@ jobs:
           # The commit, when it is not a release: what `egzo version` says and the tag of the images.
           VERSION: ${{ inputs.version || github.sha }}
         run: |
-          # The docker cell is the `shards` job, which always runs. docker-kata is four shards too, the same ones (`cell` names the
-          # platform, the badge of which they make together), and runs on pull requests as well, so that one that breaks agents under
-          # Kata shows there, without blocking the merge.
-          cells='[
-            {"name":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-kata-harness-ahp","cell":"docker-kata","shard":"harness-ahp","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-kata-harness-tui","cell":"docker-kata","shard":"harness-tui","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-kata-project","cell":"docker-kata","shard":"project","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-kata-rest","cell":"docker-kata","shard":"rest","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true}]'
-          full=false
-          if [ "$RELEASE" = true ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
-          elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.cell == "docker-kata")]')
-          else
-            full=true
-          fi
+          # A platform's whole suite is one job, or four on four VMs at once when `sharded`, each running the files of one shard
+          # (specs/conftest.py, SHARDS); its smoke set (`pytest -m smoke`) is one job. A job's `cell` is its platform, the badge of
+          # which its jobs make together (scripts/ci-badges.sh). `pull_request` is what a pull request runs of it: its smoke set, or
+          # its smoke set and its whole suite.
+          platforms='[
+            {"cell":"docker","engine":"docker","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"smoke"},
+            {"cell":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true,"pull_request":"smoke"},
+            {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"pull_request":"smoke"},
+            {"cell":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true}]'
+          cells=$(jq --arg event "$EVENT" --argjson release "$RELEASE" '
+            def full: if .sharded then . as $p | ("harness-ahp", "harness-tui", "project", "rest") | $p + {name: "\($p.cell)-\(.)", part: ., shard: .}
+              else . + {name: .cell} end;
+            def smoke: . + {name: "\(.cell)-smoke", part: "smoke", smoke: true};
+            [.[] | if $release then select(.experimental == false) | full
+              elif $event == "pull_request" then select(.pull_request) | smoke, (select(.pull_request == "full") | full)
+              else full end]' <<< "$platforms")
           {
             echo "cells=$(echo "$cells" | jq -c .)"
-            echo "full=$full"
             echo "version=$VERSION"
             echo "release=$RELEASE"
           } >> "$GITHUB_OUTPUT"
 
-  # Every image for one architecture. Loaded into the runner's engine and saved as one zstd archive per group (scripts/ci-images.sh)
-  # when a job of this run uses that architecture: amd64 always, arm64 for the docker-arm64 cell (not on a pull request, where it
-  # is only built). A release also pushes each image by digest from this same build, with its provenance: what the specs test
+  # Every image for one architecture, loaded into the runner's engine and saved as one zstd archive per group (scripts/ci-images.sh)
+  # for the jobs of this run. A release also pushes each image by digest from this same build, with its provenance: what the specs test
   # and what `release.yml` tags are one build. The archives live for a day: they are for this run only.
   images:
     needs: plan
@@ -106,7 +102,6 @@ jobs:
       CACHE_ARCH: ${{ matrix.arch }}
       CACHE_WRITE: ${{ github.event_name == 'push' }}
       PUSH_BY_DIGEST: ${{ needs.plan.outputs.release }}
-      SAVE: ${{ matrix.arch == 'amd64' || needs.plan.outputs.full == 'true' || needs.plan.outputs.release == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -118,12 +113,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build every image
         run: |
-          set -- --set '*.platform=linux/${{ matrix.arch }}'
-          if [ "$SAVE" = true ]; then
-            set -- "$@" --set '*.output=type=docker'
-          else
-            set -- "$@" --set '*.output=type=cacheonly'
-          fi
+          set -- --set '*.platform=linux/${{ matrix.arch }}' --set '*.output=type=docker'
           # A second output of the same build. Last, so that the digests of metadata.json are those of the pushed images.
           if [ "$PUSH_BY_DIGEST" = true ]; then
             set -- "$@" --set '*.attest=type=provenance,mode=max' \
@@ -141,12 +131,10 @@ jobs:
             echo "$repo@$digest (loaded as $(docker image inspect --format '{{.Id}}' "$repo:latest"))"
           done
       - name: Save the images
-        if: env.SAVE == 'true'
         run: |
           docker image ls
           scripts/ci-images.sh save "$VERSION" images
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.SAVE == 'true'
         with:
           name: images-${{ matrix.arch }}-egzo
           path: |
@@ -157,7 +145,6 @@ jobs:
           compression-level: 0
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.SAVE == 'true'
         with:
           name: images-${{ matrix.arch }}-hub
           path: |
@@ -168,7 +155,6 @@ jobs:
           compression-level: 0
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.SAVE == 'true'
         with:
           name: images-${{ matrix.arch }}-harness
           path: |
@@ -187,24 +173,21 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The docker cell, as four jobs on four VMs at once, each running the files of one shard (specs/conftest.py, SHARDS); the job
-  # `specs (docker)` below is its result. Not continue-on-error, so `needs.shards.result` is the whole cell's.
-  shards:
+  # Every job of the plan. On a pull request each one can fail the run; otherwise only those that are not `experimental` can.
+  specs:
     needs: [plan, images]
     # Not skipped when the other architecture's images fail. A cell whose own images failed fails at their download.
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
-    name: specs shard (${{ matrix.shard }})
+    # A cell run as jobs is `specs (<cell>, <shard>)` and `specs (<cell>, smoke)`.
+    name: specs (${{ matrix.part && format('{0}, {1}', matrix.cell, matrix.part) || matrix.cell }})
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.experimental && github.event_name != 'pull_request' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { shard: harness-ahp, name: docker-harness-ahp, engine: docker, arch: amd64, runner: ubuntu-26.04 }
-          - { shard: harness-tui, name: docker-harness-tui, engine: docker, arch: amd64, runner: ubuntu-26.04 }
-          - { shard: project, name: docker-project, engine: docker, arch: amd64, runner: ubuntu-26.04 }
-          - { shard: rest, name: docker-rest, engine: docker, arch: amd64, runner: ubuntu-26.04 }
-    steps: &steps
+        include: ${{ fromJSON(needs.plan.outputs.cells) }}
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -222,7 +205,7 @@ jobs:
         with:
           name: images-${{ matrix.arch }}-egzo
           path: images
-      # Only the shards that run a harness image need the 1.8 GB harness archive.
+      # Only the jobs that run a harness image need the 1.8 GB harness archive: the smoke set does.
       - if: ${{ !matrix.shard || startsWith(matrix.shard, 'harness-') }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -258,7 +241,7 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) }} \
+          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }} ${{ matrix.smoke && '-m smoke' || '' }} \
             --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log || status=$?
           # The per-area table that ends the log, on the job's page.
           { echo '```'; sed -n '/= spec status =/,$p' ../specs-${{ matrix.name }}.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -295,35 +278,6 @@ jobs:
             netstate-${{ matrix.name }}.log
           if-no-files-found: warn
 
-  # The experimental platforms: on a push, nightly and by hand, and docker-kata on pull requests too (plan), one job each (a job per
-  # shard for docker-kata), never failing the run.
-  specs:
-    needs: [plan, images]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.cells != '[]' }}
-    # A shard of a cell is `specs (<cell>, <shard>)`: scripts/ci-badges.sh makes one badge of a cell's shards.
-    name: specs (${{ matrix.cell && format('{0}, {1}', matrix.cell, matrix.shard) || matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.experimental }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.cells) }}
-    steps: *steps
-
-  # The required check, and what the release gate and the docker badge read: it passes only when every shard did. `always()`, as a
-  # skipped job counts as a passed check: a failed plan, which skips the shards, must fail it. The jobs API is not read: under
-  # release.yml's workflow_call the shards are named `specs / specs shard (...)`.
-  specs-docker:
-    needs: [plan, shards]
-    if: always()
-    name: specs (docker)
-    runs-on: ubuntu-26.04
-    steps:
-      - env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: jq -e 'map_values(.result) | debug | all(. == "success")' <<< "$NEEDS"
-
   # The whole hub stack (hub/e2e/stack.sh): the hub image of this run with Dex as its single sign-on, and a project of the egzo CLI
   # of this run, on the egzo image of this run, that links itself to it. `make hub-stack` builds both images instead.
   hub-stack:
@@ -355,7 +309,7 @@ jobs:
   # The README's badges per platform (scripts/ci-badges.sh): GitHub's badge is per workflow, and an experimental cell that fails
   # does not fail the run. Written from main's runs only (push, nightly, dispatch on main), never from a pull request's.
   badges:
-    needs: [specs, specs-docker]
+    needs: specs
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:

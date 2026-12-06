@@ -34,8 +34,8 @@ concurrency:
 
 jobs:
   # Nothing is built or pushed unless the tagged commit is on main and the specs passed there on every platform that is not
-  # experimental (specs.yml runs every platform on each push to main, but only `specs (docker)` on a pull request: #136). The
-  # images of a version are another build than main's (the version is in the binary), so `specs` runs those platforms again on them.
+  # experimental (specs.yml runs every platform on each push to main). The images of a version are another build than main's
+  # (the version is in the binary), so `specs` runs those platforms again on them.
   gate:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -47,7 +47,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       # Cells that must have run and passed. The rule itself is the run's conclusion (see below); this list only makes sure a
       # cell was not skipped, which does not fail a run.
-      REQUIRED: specs (docker)
+      REQUIRED: specs (docker, harness-ahp),specs (docker, harness-tui),specs (docker, project),specs (docker, rest)
     steps:
       # The token of this job cannot see drafts, so this only finds a published release: a draft from an earlier attempt is
       # reused by `draft`.

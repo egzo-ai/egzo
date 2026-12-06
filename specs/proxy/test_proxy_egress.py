@@ -34,6 +34,7 @@ def start_from_no_instance(sandbox, engine):
     yield
 
 
+@pytest.mark.smoke
 def test_each_instance_gets_the_profile_of_its_template_and_every_decision_is_in_the_audit_trail(sandbox, probe):
     none, allow, open_ = sandbox.spawn("none"), sandbox.spawn("allow"), sandbox.spawn("open")  # spawned one after the other, long after the policy was loaded
     assert probe.status(allow, "example.com").stdout == "200"
