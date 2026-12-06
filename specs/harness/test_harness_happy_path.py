@@ -18,7 +18,6 @@ from pathlib import Path
 import pexpect
 import pytest
 
-from conftest import browser_race
 from oauthkit import make_certificates
 from support import agent, spec
 
@@ -120,8 +119,7 @@ def test_a_harness_pinged_calls_home_through_the_proxy_and_shows_the_answer(sand
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect(sandbox, engine, harness, internet, request):
-    browser_race(request, engine)
+def test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect(sandbox, engine, harness, internet):
     p = sandbox
     engine.exec(p.stub, "touch", "/tmp/browse")
     name = start(p, harness)
@@ -191,7 +189,6 @@ def pinned(request, harness, got):
 
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_a_harness_gives_its_model_exactly_the_pinned_system_prompt(sandbox, engine, harness, request):
-    browser_race(request, engine)  # the prompt names the browser's tools
     p = sandbox
     name = start(p, harness)
     p.ok("message send", name, "ping")

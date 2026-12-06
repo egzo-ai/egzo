@@ -24,7 +24,6 @@ from pathlib import Path
 import pexpect
 import pytest
 
-from conftest import browser_race
 from support import agent, spec
 
 HARNESSES = ["claude-code", "opencode"]
@@ -370,12 +369,11 @@ def point_opencode_at_the_stub(engine, project, name):
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt(sandbox, engine, harness, request):
+def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt(sandbox, engine, harness):
     """The agent loop of the real harness, on a message: the model asks for a shell command and then for the egzo MCP tool list_messages,
     and the harness runs both without asking anyone (bypass mode works), reaches control's MCP server and the browser's itself (their tools
     are offered to the model: egzo's by name; the browser's behind Claude Code's tool search and OpenCode's Code Mode),
     sends the placeholder key egzo gave it, and reports working and then idle, never blocked."""
-    browser_race(request, engine)
     p = sandbox
     name = p.spawn(SCRIPTED[harness], f"{harness}-scripted", timeout=900)
     if harness == "opencode":
