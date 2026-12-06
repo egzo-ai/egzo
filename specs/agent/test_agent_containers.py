@@ -168,11 +168,13 @@ for pid in children:
 """
 
 
-# Flaky under gVisor: see egzo #360.
 def test_an_instance_cannot_run_more_processes_than_its_pids_limit(sandbox, engine, request):
     if engine.kata:
         # the engine sets the limit on the VM's cgroup on the host, not in the guest (pids.max 2380 there with --pids-limit 200)
         request.applymarker(pytest.mark.xfail(strict=True, reason="under Kata the pids limit applies to the VM on the host, not in its guest"))
+    if engine.gvisor:
+        # the limit also counts the sentry's host stub processes: reaching it panics the sentry ("failed to get clone") (egzo #360)
+        request.applymarker(pytest.mark.xfail(strict=True, reason="under gVisor reaching the pids limit kills the agent instead of failing the fork"))
     p = sandbox
     small = p.spawn("small")
     forked = run_in(engine, p, small, "python3", "-c", FORK_ALL)
@@ -180,12 +182,15 @@ def test_an_instance_cannot_run_more_processes_than_its_pids_limit(sandbox, engi
     assert int(forked.stdout.strip()) < 64, f"small has pids: 64 and forked {forked.stdout.strip()} children"
 
 
-# Flaky under gVisor: see egzo #361.
 def test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there(sandbox, engine, request):
     """Tools that watch files (a dev server, a test runner in watch mode) see what another agent changes in a shared workspace."""
     if engine.kata:
         # each guest reaches the volume over virtio-fs, and inotify in a guest sees only that guest's own changes
         request.applymarker(pytest.mark.xfail(strict=True, reason="under Kata inotify sees only its own guest's changes to a shared volume"))
+    if engine.gvisor:
+        # each agent is its own sandbox, and inotify does not see another sandbox's writes to a shared volume (egzo #361, gVisor's
+        # containerd configuration docs)
+        request.applymarker(pytest.mark.xfail(strict=True, reason="under gVisor inotify sees only its own sandbox's changes to a shared volume"))
     p = sandbox
     coder, reviewer = p.spawn("coder"), p.spawn("reviewer")
     watcher = engine.instance(p.name, reviewer).name

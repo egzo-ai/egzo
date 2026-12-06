@@ -105,6 +105,14 @@ Not a bug of egzo, and not a failure: under gVisor the terminal of an exec is a 
 (`ls -l /proc/self/fd/0` shows `host:[4]`), so `tty` finds no name while `[ -t 0 ]` is true and `stty size` works. The spec
 `test_exec_with_a_terminal_…` tests `[ -t 0 ]`, which says what it means on every engine.
 
+### File watching across agents
+
+Each agent is a sandbox of its own, and gVisor's inotify sees only the changes made in its own sandbox: a change another agent makes to a
+shared workspace is an external one, which a read sees but no inotify event reports. So a dev server or a test runner in watch mode does
+not see what another agent writes; what an agent writes itself is seen. gVisor's mount hints, which carry these events, apply only
+between the containers of one sandbox. The spec
+`test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there` is a strict xfail on `docker-gvisor`.
+
 ### Files copied with `docker cp` are not there
 
 gVisor keeps its own view of the container's root filesystem: a file `docker cp` writes into a running gVisor container is not visible
