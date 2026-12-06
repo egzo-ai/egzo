@@ -35,13 +35,14 @@ def agents(linked, fake_hub):
 
 def runtime(engine):
     # Podman's Docker API names no runtime for a container (it says "oci"): the template's is taken, here none, so the engine's default
-    return f"{'podman' if engine.cli == 'podman' else 'docker'}/{engine.default_runtime()}"
+    # (on docker-kata the specs give every template the platform's Kata: conftest.py)
+    return f"{'podman' if engine.cli == 'podman' else 'docker'}/{engine.agent_runtime()}"
 
 
 def test_each_agent_says_its_runtime_and_the_limits_its_template_gives_it(agents, engine):
     running, stopped, said = agents
     assert said.keys() == {running, stopped}
-    assert said[running]["Runtime"] == runtime(engine) and said[stopped]["Runtime"] == runtime(engine), "the engine's default runtime"
+    assert said[running]["Runtime"] == runtime(engine) and said[stopped]["Runtime"] == runtime(engine), "the engine's default runtime, or the platform's Kata"
     assert said[running]["Memory"] == 256 << 20 and said[running]["CPUs"] == 1
     assert not said[stopped].get("Memory") and not said[stopped].get("CPUs"), "a template without resources has no limit"
 
