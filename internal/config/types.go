@@ -55,7 +55,7 @@ type Features struct {
 }
 
 // Switchable is the features of the link a project may turn off: every one but core, which every link needs.
-var Switchable = []string{"ahp-preview", "files", "messages", "previews", "terminal"}
+var Switchable = []string{"ahp-preview", "files", "messages", "previews", "resources", "terminal"}
 
 // LocalPorts turns on local ports: ports an agent may open on the machine, through a relay. Without it they are off.
 type LocalPorts struct {

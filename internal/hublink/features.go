@@ -31,11 +31,13 @@ const (
 	// FeatureAHPPreview is ahp, a spawn's AHP, and Published.AHP. It is experimental, with no promise between releases; AHP's own version
 	// is agreed inside AHP's initialize, and is not in this name.
 	FeatureAHPPreview = "ahp-preview"
+	// FeatureResources is resources: each agent's runtime, its memory and CPU limits, and what it uses.
+	FeatureResources = "resources"
 )
 
 // Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
 // that approves a project.
-var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureMessages, FeaturePreviews, FeatureTerminal}
+var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -212,6 +214,8 @@ func VerbFeature(verb string) string {
 		return FeatureMessages
 	case VerbAHP:
 		return FeatureAHPPreview
+	case VerbResources:
+		return FeatureResources
 	}
 	return ""
 }

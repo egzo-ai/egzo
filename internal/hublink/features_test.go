@@ -136,6 +136,9 @@ func TestAVerbOfAFeatureNotInUseIsNotAsked(t *testing.T) {
 		!strings.Contains(err.Error(), "upgrade the project") {
 		t.Errorf("workspaces: %v", err)
 	}
+	if _, err := peer.Resources(ctx); !errors.As(err, &unsupported) || unsupported.Feature != FeatureResources {
+		t.Errorf("resources, which an older link lacks: %v", err)
+	}
 	if _, err := peer.DialFiles(ctx, "repo", ""); !errors.As(err, &unsupported) {
 		t.Errorf("files: %v", err)
 	}

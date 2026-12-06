@@ -305,6 +305,9 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 	case hublink.VerbWorkspaces:
 		result, err := peer.Workspaces(ctx)
 		return result, steps, err
+	case hublink.VerbResources:
+		result, err := peer.Resources(ctx)
+		return result, steps, err
 	case hublink.VerbFiles:
 		conn, err := peer.DialFiles(ctx, q.Workspace, q.Instance)
 		if err != nil {
