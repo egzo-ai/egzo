@@ -138,8 +138,8 @@ def version(harness):
 
 
 def normalized(text, p):
-    """What a harness sends, with what changes from one run to the next in a fixed form. This list is all that is replaced: anything else
-    that changes is a difference."""
+    """What a harness sends, with what changes from one run to the next in a fixed form or left out. This list is all that is replaced:
+    anything else that changes is a difference."""
     replacements = [
         (re.escape(p.name), "<project>"),  # the project's name is new for every run
         (r"\b\d{4}-\d{2}-\d{2}\b", "<date>"),  # today, as Claude Code and Codex write it
@@ -148,6 +148,9 @@ def normalized(text, p):
         (r"cch=[0-9a-f]+", "cch=<hash>"),  # Claude Code's billing header carries a hash of the request
         (r"cc_prompt_id=[0-9a-f-]+", "cc_prompt_id=<id>"),  # and an id new for every prompt
         (r"cc_version=\d+\.\d+\.\d+\.[0-9a-f]+", "cc_version=<version>.<hash>"),  # and its version, which a bump changes, with a short hash
+        # the browser's MCP server, as OpenCode and Codex list it: a harness may not have registered it by its first turn, so it is left
+        # out here; test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect waits for the browser's tools
+        (r"(?m)^- (mcp__)?playwright\b.*\n", ""),
     ]
     for pattern, fixed in replacements:
         text = re.sub(pattern, fixed, text)

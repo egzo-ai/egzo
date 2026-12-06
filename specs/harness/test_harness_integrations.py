@@ -32,10 +32,6 @@ STUB_PORT = 8124
 STUB_LOG = "/tmp/model-stub.log"
 # the templates whose harness talks to the scripted model: Claude Code reads its base URL from the environment, OpenCode from its config
 SCRIPTED = {"claude-code": "cc-scripted", "opencode": "oc-scripted"}
-# the tool through which each harness reaches the MCP tools it keeps off the model's tool list (Claude Code's tool search, OpenCode's Code Mode)
-DEFERRING = {"claude-code": "ToolSearch", "opencode": "execute"}
-# how each names the deferred browser to the model: Claude Code by tool, OpenCode by server in its Code Mode catalog
-DEFERRED = {"claude-code": "browser_", "opencode": "- playwright ("}
 ANTHROPIC = {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}
 OAUTH = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/CLAUDE_CODE_OAUTH_TOKEN"}}
 OAUTH_TOKEN = "sk-ant-oat01-egzo-spec-not-a-real-token-" + "0" * 40
@@ -371,9 +367,9 @@ def point_opencode_at_the_stub(engine, project, name):
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt(sandbox, engine, harness):
     """The agent loop of the real harness, on a message: the model asks for a shell command and then for the egzo MCP tool list_messages,
-    and the harness runs both without asking anyone (bypass mode works), reaches control's MCP server and the browser's itself (their tools
-    are offered to the model: egzo's by name; the browser's behind Claude Code's tool search and OpenCode's Code Mode),
-    sends the placeholder key egzo gave it, and reports working and then idle, never blocked."""
+    and the harness runs both without asking anyone (bypass mode works), reaches control's MCP server (its tools are offered to the model
+    by name), sends the placeholder key egzo gave it, and reports working and then idle, never blocked. The browser's tools are left out:
+    a harness may not have registered the browser's MCP server by its first turn; test_harness_happy_path.py's browser spec waits for them."""
     p = sandbox
     name = p.spawn(SCRIPTED[harness], f"{harness}-scripted", timeout=900)
     if harness == "opencode":
@@ -387,7 +383,7 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     def context():
         asked = model_requests(engine, p, name) or []
         seen = "\n".join(f'{e["seq"]} {e["type"]} {e.get("text", "")}' for e in events(p) if e.get("agent") == name)
-        rows = [json.dumps({k: v for k, v in r.items() if k not in ("described", "system", "prompt")}) for r in asked]
+        rows = [json.dumps({k: v for k, v in r.items() if k != "described"}) for r in asked]
         return "the model was asked:\n" + "\n".join(rows) + f"\nthe agent's events:\n{seen}"
 
     wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 45)
@@ -406,13 +402,6 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     turns = [r for r in model_requests(engine, p, name) if r.get("step") is not None]
     offered = turns[0]["tools"]
     assert any(t.endswith("list_messages") for t in offered), f"the egzo MCP tools are offered to the model: {offered}"
-    # the browser's tools are not on the tool list: they are behind the harness's own way to the tools it defers, which names them to the
-    # model (OpenCode's Code Mode catalog in the system prompt, Claude Code's list of deferred tools); egzo's own instructions never name one.
-    # OpenCode's catalog is partial: it lists the browser's server but may show none of its tools (the model finds them with its search).
-    told = (turns[0]["system"] or "") + "\n" + (turns[0]["prompt"] or "")
-    around = told[max(told.find(DEFERRED[harness]), 0):][:1500]
-    assert not any(t.endswith("browser_navigate") for t in offered), f"the browser's tools are kept off the tool list: {offered}"
-    assert DEFERRING[harness] in offered and DEFERRED[harness] in told, f"the browser's tools are behind {DEFERRING[harness]}: {around or told[-3000:]}"
     placeholder = env_of(engine, p, name)["ANTHROPIC_API_KEY"]
     assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the stand-in egzo gave the harness"
 
