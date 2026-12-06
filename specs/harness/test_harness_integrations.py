@@ -111,6 +111,21 @@ def events(project):
     return [json.loads(line) for line in project.ok("events").stdout.splitlines() if line.startswith("{")]
 
 
+def tui_text_diag(project, name, seconds=8):
+    client = project.pty("agent attach --read-only", name, dimensions=(40, 140), timeout=60)
+    shown = b""
+    deadline = time.time() + seconds
+    try:
+        while time.time() < deadline:
+            shown += client.read_nonblocking(65536, timeout=1)
+    except (pexpect.TIMEOUT, pexpect.EOF):
+        pass
+    client.send(b"\x1d")
+    client.expect(pexpect.EOF)
+    text = re.sub(rb"\x1b\[[0-9;?<>=]*[A-Za-z~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b.", b" ", shown).decode("utf-8", "replace")
+    return re.sub(r"\s+", " ", text)
+
+
 def wait_until(check, what, timeout, context=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -386,7 +401,13 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
         rows = [json.dumps({k: v for k, v in r.items() if k != "described"}) for r in asked]
         return "the model was asked:\n" + "\n".join(rows) + f"\nthe agent's events:\n{seen}"
 
-    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 45)
+    def stuck():
+        procs = in_instance(engine, p, name, "ps -eo pid,etime,args | head -40").stdout
+        logs = in_instance(engine, p, name, "ls -la $HOME/.local/share/opencode/log/ 2>&1; for f in $(ls -t $HOME/.local/share/opencode/log/*.log 2>/dev/null | head -2); do echo \"== $f\"; tail -60 $f; done").stdout
+        allev = "\n".join(json.dumps(e) for e in events(p) if e.get("agent") == name)
+        return f"DIAG events:\n{allev}\nDIAG procs:\n{procs}\nDIAG logs:\n{logs}\nDIAG tui:\n{tui_text_diag(p, name)}"
+
+    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 45, context=stuck)
     before = max((e["seq"] for e in events(p)), default=0)
     sent = p.ok("message send", name, "run the scripted check").stdout.split()[1]
 

@@ -72,7 +72,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.cell == "docker-kata")]')
+            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker-gvisor")] | [.[0], (.[0]|.name="docker-gvisor-2"), (.[0]|.name="docker-gvisor-3")]')
           else
             full=true
           fi
@@ -258,8 +258,9 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) }} \
-            --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log || status=$?
+          for i in 1 2 3 4 5; do ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} \
+            "harness/test_harness_integrations.py::test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt[opencode]" \
+            --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee -a ../specs-${{ matrix.name }}.log || status=$?; done
           # The per-area table that ends the log, on the job's page.
           { echo '```'; sed -n '/= spec status =/,$p' ../specs-${{ matrix.name }}.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "${status:-0}"
