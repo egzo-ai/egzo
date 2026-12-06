@@ -20,7 +20,7 @@ proxy.
 
 Browsing tends to need more hosts than a coding task (a page pulls scripts and fonts from a dozen of them), so a browsing
 agent often gets `allow: ["*"]`. That is legal and it is your call; the proxy still audits every connection, refuses
-private addresses and plain HTTP, and injects credentials only for the hosts of declared services. To see what the browser
+private addresses and plain HTTP, and swaps the agent's stand-ins for credentials only for the hosts of declared services. To see what the browser
 actually requested, give a service with no secret a wildcard host and `inspect`:
 
 ```yaml
@@ -32,8 +32,8 @@ egress:
       pages: { hosts: ["*"], inspect: true }       # every request: method, path, status (never the query or a body)
 ```
 
-A service host may be `host`, `*.domain` or `*`, **only when the service holds no secret**: `inject` and `placeholder`
-are for exact hosts, because `*.example.com` would hand the secret to every subdomain, including ones somebody else
+A service host may be `host`, `*.domain` or `*`, **only when the service holds no secret**: a `placeholder`
+is for exact hosts, because `*.example.com` would hand the secret to every subdomain, including ones somebody else
 controls. `egzo project check --resolved` refuses it. `*.domain` covers the names below the domain, not the domain itself. Because a
 wildcard service is an allowlist entry too, it also lets the agent reach what it covers.
 

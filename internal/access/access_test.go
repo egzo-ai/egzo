@@ -12,7 +12,8 @@ func sample() Access {
 	return Access{
 		Profile: "team", Allow: []string{"example.com"}, OtherHosts: OtherHosts,
 		Services: []Service{
-			{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Credential: Injected, How: How(Service{Name: "github", Credential: Injected})},
+			{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Credential: Placeholder, Variable: "GH_TOKEN", Headers: []string{"Authorization"},
+				GitCredentialHelper: true, How: How(Service{Name: "github", Credential: Placeholder, Variable: "GH_TOKEN", Headers: []string{"Authorization"}, GitCredentialHelper: true})},
 			{Name: "site", Hosts: []string{"httpbin.org"}, Credential: Placeholder, Variable: "SITE_PASSWORD", Fields: []string{"password"},
 				How: How(Service{Name: "site", Credential: Placeholder, Variable: "SITE_PASSWORD", Fields: []string{"password"}})},
 		},
@@ -49,7 +50,7 @@ func TestChangesSaysWhatWasAddedAndTakenAway(t *testing.T) {
 
 func TestTextNamesEverythingAndNeverASecretReference(t *testing.T) {
 	text := sample().Text()
-	for _, want := range []string{"egress profile: team", "example.com", "github.com", "GH_TOKEN=x", "$SITE_PASSWORD", "ssh servers: prod", OtherHosts} {
+	for _, want := range []string{"egress profile: team", "example.com", "github.com", "$GH_TOKEN", "credential helper", "$SITE_PASSWORD", "ssh servers: prod", OtherHosts} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the text lacks %q:\n%s", want, text)
 		}

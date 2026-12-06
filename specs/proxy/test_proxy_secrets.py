@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""Secrets and the proxy: the credential is injected by the proxy and the agent never holds it; a placeholder the agent types is swapped
-for the secret on its way out; nothing a secret touches is recorded; and what happens to all of it when the secret is rotated, missing or
-refused. The injection and placeholder specs need httpbin.org, which echoes what it receives, and fail when it cannot be reached. One
-project is up for the whole module for the first specs; the last, which changes the policy and the secrets, has its own."""
+"""Secrets and the proxy: the agent holds its own random stand-in, never the secret, and the proxy swaps the stand-in for the secret on
+its way out, only on that agent's requests and only where the service says; a request without it gets no credential; nothing a secret
+touches is recorded; and what happens to all of it when the secret is rotated, missing or refused. The specs of the swap need
+httpbin.org, which echoes what it receives, and fail when it cannot be reached. One project is up for the whole module for the first
+specs; the last, which changes the policy and the secrets, has its own."""
 
 import base64
 import json
@@ -13,7 +14,7 @@ import re
 import pytest
 
 from conftest import require_reachable
-from proxykit import SECRET, SITE_SECRET, Probe, document
+from proxykit import ECHO, SECRET, SITE_SECRET, Probe, document
 from support import FakePass, anthropic_profile, custom, spec
 
 pytestmark = pytest.mark.usefixtures("httpbin")
@@ -45,37 +46,56 @@ def nothing_of_it_is_recorded(sandbox, engine, probe, secret, name):
     assert secret not in probe.proxy_log()
 
 
-def test_the_proxy_injects_the_credential_the_agent_never_sees_it_and_what_the_agent_sends_never_overrides_it(sandbox, engine, probe):
-    name = sandbox.spawn("echo")
-    echoed = probe.curl(name, "https://httpbin.org/headers")
+def echoed_header(probe, name, script, header="X-Egzo-Secret"):
+    """The value of header that httpbin.org received from a request the instance made with curl arguments script."""
+    echoed = probe.shell(name, script + " https://httpbin.org/headers")
     assert echoed.returncode == 0, echoed.stderr
-    assert json.loads(echoed.stdout)["headers"]["X-Egzo-Secret"] == SECRET
-    forged = probe.curl(name, "-H", "X-Egzo-Secret: forged", "https://httpbin.org/headers")
-    assert json.loads(forged.stdout)["headers"]["X-Egzo-Secret"] == SECRET
+    return json.loads(echoed.stdout)["headers"].get(header)
+
+
+def test_the_proxy_swaps_the_agents_stand_in_for_the_credential_and_a_request_without_it_gets_none(sandbox, engine, probe):
+    name = sandbox.spawn("echo")
+    stand_in = probe.env(name)["DEPLOY_KEY"]
+    assert PLACEHOLDER.fullmatch(stand_in), "the agent holds a random stand-in, never the secret"
+    assert echoed_header(probe, name, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == SECRET
+    # what any other code the agent runs sends, a script or a container that only has the proxy's address: nothing is added
+    assert echoed_header(probe, name, "") is None, "a request without the stand-in gets no credential"
+    assert echoed_header(probe, name, '-H "X-Egzo-Secret: forged"') == "forged", "it goes on as it was sent"
     assert SECRET not in json.dumps(probe.container(name).raw)
     nothing_of_it_is_recorded(sandbox, engine, probe, SECRET, name)
 
-    basic = sandbox.spawn("basic")  # what git over HTTPS needs: base64(user:secret) after `Basic`, built by the proxy
-    sent = json.loads(probe.curl(basic, "https://httpbin.org/headers").stdout)["headers"]["Authorization"]
+    basic = sandbox.spawn("basic")  # what git over HTTPS sends: the stand-in as the password of a Basic credential, which the proxy re-encodes
+    sent = echoed_header(probe, basic, '-u "x-access-token:$DEPLOY_KEY"', "Authorization")
     assert sent == "Basic " + base64.b64encode(f"x-access-token:{SECRET}".encode()).decode()
+    assert echoed_header(probe, basic, '-u "x-access-token:something-else"', "Authorization") == "Basic " + base64.b64encode(b"x-access-token:something-else").decode()
     assert SECRET not in engine.exec(probe.container(basic).name, "env").stdout
 
 
-def test_a_service_limited_to_paths_injects_only_under_them_and_refuses_a_path_that_could_climb_out(sandbox, engine, probe):
+def test_an_agents_stand_in_is_its_own_and_gets_nothing_through_another_agent(sandbox, probe):
+    first, second = sandbox.spawn("echo"), sandbox.spawn("echo")
+    mine, theirs = probe.env(first)["DEPLOY_KEY"], probe.env(second)["DEPLOY_KEY"]
+    assert mine != theirs, "every instance has a stand-in of its own"
+    assert echoed_header(probe, second, f'-H "X-Egzo-Secret: {mine}"') == mine, "another agent's stand-in is a meaningless string"
+    assert echoed_header(probe, second, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == SECRET
+
+
+def test_a_service_limited_to_paths_swaps_only_under_them_and_refuses_a_path_that_could_climb_out(sandbox, engine, probe):
     """httpbin.org/anything/<path> echoes any path: the website and the API on one host, the API under /anything/api/."""
     name = sandbox.spawn("paths")
 
-    def sent(path, *extra):
-        echoed = probe.curl(name, "--path-as-is", *extra, f"https://httpbin.org{path}")
+    stand_in = probe.env(name)["DEPLOY_KEY"]
+
+    def sent(path, header=stand_in):
+        echoed = probe.curl(name, "--path-as-is", "-H", f"X-Egzo-Secret: {header}", f"https://httpbin.org{path}")
         assert echoed.returncode == 0, echoed.stderr
         return json.loads(echoed.stdout)["headers"].get("X-Egzo-Secret")
 
     assert sent("/anything/api/v1/models") == SECRET
     assert sent("/anything/api/") == SECRET
-    assert sent("/anything/console/config") is None, "the host is allowed, the secret stays home"
-    assert sent("/anything/apix") is None, "a prefix matches whole segments"
-    assert sent("/anything/console", "-H", "X-Egzo-Secret: the-agents-own") == "the-agents-own", "a header the agent sends outside the paths is its own"
-    assert sent("/anything/api/v1", "-H", "X-Egzo-Secret: forged") == SECRET
+    assert sent("/anything/console/config") == stand_in, "the host is allowed, the secret stays home"
+    assert sent("/anything/apix") == stand_in, "a prefix matches whole segments"
+    assert sent("/anything/console", "the-agents-own") == "the-agents-own", "a header the agent sends outside the paths is its own"
+    assert sent("/anything/api/v1", "forged") == "forged"
     # what APIs send: an escaped slash in a name (GitLab's group%2Fproject), a space, a colon (Google's :generateContent)
     for legitimate in ("/anything/api/projects/group%2Fproject", "/anything/api/files/my%20file.md", "/anything/api/models/m:generateContent"):
         assert sent(legitimate) == SECRET, legitimate
@@ -92,47 +112,49 @@ def test_a_service_limited_to_paths_injects_only_under_them_and_refuses_a_path_t
     requests = probe.requests_to("httpbin.org", agent=name)
     denied = [e for e in requests if e["decision"] == "deny"]
     assert len(denied) == len(climbing) and {e["reason"]["code"] for e in denied} == {"path"}, denied
-    assert not any("injected" in e for e in denied)
+    assert not any("substituted" in e for e in denied)
     nothing_of_it_is_recorded(sandbox, engine, probe, SECRET, name)
 
 
 def test_the_audit_says_of_each_request_whether_the_credential_went_with_it_and_why_not(sandbox, probe):
-    """The connection names the service; each request names the service whose credential the proxy set, or says why it set none."""
+    """The connection names the service; each request names the service whose stand-in the proxy swapped, or says why it swapped none."""
     name = sandbox.spawn("paths")
+    stand_in = probe.env(name)["DEPLOY_KEY"]
     for path in ("/anything/api/v1", "/anything/console", "/anything/api/projects/group%2Fproject"):
-        assert probe.curl(name, "--path-as-is", f"https://httpbin.org{path}").returncode == 0
-    probe.curl(name, "-H", "X-Egzo-Secret: the-agents-own", "https://httpbin.org/anything/home")
+        assert probe.curl(name, "--path-as-is", "-H", f"X-Egzo-Secret: {stand_in}", f"https://httpbin.org{path}").returncode == 0
 
     events = probe.audit(agent=name, host="httpbin.org")
     connects = [e for e in events if e["event"] == "connect"]
     assert connects and all(e["mode"] == "inject" and e["service"] == "echo" for e in connects), connects
     allowed = {e["path"]: e for e in events if e["event"] == "request" and e["decision"] == "allow"}
-    assert allowed["/anything/api/v1"]["injected"] == "echo" and "reason" not in allowed["/anything/api/v1"]
+    assert allowed["/anything/api/v1"]["substituted"] == ["echo"] and "reason" not in allowed["/anything/api/v1"]
     outside = allowed["/anything/console"]
-    assert "injected" not in outside and outside["reason"]["code"] == "outside-paths" and "echo" in outside["reason"]["text"]
-    assert "X-Egzo-Secret" in allowed["/anything/home"]["reason"]["text"], "the header the agent sent itself is told apart"
+    assert "substituted" not in outside and outside["reason"]["code"] == "outside-paths" and "echo" in outside["reason"]["text"]
     escaped = allowed["/anything/api/projects/group/project"]
-    assert escaped["injected"] == "echo" and escaped["raw_path"] == "/anything/api/projects/group%2Fproject", "what went on the wire"
+    assert escaped["substituted"] == ["echo"] and escaped["raw_path"] == "/anything/api/projects/group%2Fproject", "what went on the wire"
 
     unlimited = sandbox.spawn("echo")
-    probe.curl(unlimited, "https://httpbin.org/headers")
-    request = next(e for e in probe.requests_to("httpbin.org", agent=unlimited))
-    assert request["injected"] == "echo" and "reason" not in request
+    probe.shell(unlimited, '-H "X-Egzo-Secret: $DEPLOY_KEY" https://httpbin.org/headers')
+    probe.curl(unlimited, "https://httpbin.org/anything/without")
+    requests = {e["path"]: e for e in probe.requests_to("httpbin.org", agent=unlimited)}
+    assert requests["/headers"]["substituted"] == ["echo"] and "reason" not in requests["/headers"]
+    assert "substituted" not in requests["/anything/without"], "a request without the stand-in got nothing"
 
 
 def test_spawn_needs_no_secret_because_the_profiles_were_loaded_by_up(sandbox, probe):
-    """Spawn only binds the instance's token to its profile's name: the hub, which never reads secrets, can do it."""
+    """Spawn only binds the instance's token to its profile's name and asks the proxy for its stand-ins: the hub, which never reads
+    secrets, can do it."""
     spawned = sandbox.sh("agent spawn echo", env={"DEPLOY_TOKEN": ""}, timeout=300)  # the secret is unreadable now
     assert spawned.returncode == 0, spawned.stderr
-    echoed = probe.curl("echo-1", "https://httpbin.org/headers")
-    assert json.loads(echoed.stdout)["headers"]["X-Egzo-Secret"] == SECRET
+    assert echoed_header(probe, "echo-1", '-H "X-Egzo-Secret: $DEPLOY_KEY"') == SECRET
     assert SECRET not in spawned.stdout + spawned.stderr
 
 
 def test_the_agent_types_a_placeholder_and_the_proxy_swaps_it_for_the_secret_where_it_should_and_nowhere_else(sandbox, engine, probe):
-    name, other = sandbox.spawn("login"), sandbox.spawn("plain")
+    name, other, second = sandbox.spawn("login"), sandbox.spawn("plain"), sandbox.spawn("login")
     typed = engine.exec(probe.container(name).name, "printenv", "SITE_PASSWORD").stdout.strip()
     assert PLACEHOLDER.fullmatch(typed), "the placeholder is in the environment, the secret is nowhere"
+    assert probe.env(second)["SITE_PASSWORD"] != typed, "each instance has a stand-in of its own"
     nothing_of_it_is_recorded(sandbox, engine, probe, SITE_SECRET, name)
 
     # Swapped only where the service says (fields: [password], headers: [X-Site-Key]): a site may echo any other field back
@@ -159,6 +181,8 @@ def test_the_agent_types_a_placeholder_and_the_proxy_swaps_it_for_the_secret_whe
 
     lacking = probe.shell(other, f'-H "X-Site-Key: {typed}" https://httpbin.org/headers')
     assert json.loads(lacking.stdout)["headers"]["X-Site-Key"] == typed, "not swapped for an agent whose profile lacks the service"
+    borrowed = probe.shell(second, f'-H "X-Site-Key: {typed}" https://httpbin.org/headers')
+    assert json.loads(borrowed.stdout)["headers"]["X-Site-Key"] == typed, "not swapped for another agent of the same profile"
 
     # a request that cannot be scanned is refused with the reason, the same way every time, and the refusal never hands the secret back
     post = 'curl -sS -m 25 -o /dev/null -w "%{http_code}" https://httpbin.org/post'
@@ -193,7 +217,7 @@ def test_up_refuses_a_missing_secret_and_a_token_bound_to_the_wrong_service_befo
     assert "api03" not in api.stderr and not engine.containers(p.name)
 
 
-def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_placeholder_stays_and_pass_is_read_for_its_first_line(live_project, engine, agent_image, tmp_path):
+def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_stand_ins_stay_and_pass_is_read_for_its_first_line(live_project, engine, agent_image, tmp_path):
     p = live_project
     both = document(agent_image, "echo", "login")
     p.write(both)
@@ -205,9 +229,8 @@ def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_
 
     p.ok("project up", env={"DEPLOY_TOKEN": "second-value-0123456789", "SITE_SECRET": "site-second-0123456789"}, timeout=300)
     assert {s: probe.container(s).raw["Id"] for s in ("control", "proxy", echo, login)} == before
-    assert json.loads(probe.curl(echo, "https://httpbin.org/headers").stdout)["headers"]["X-Egzo-Secret"] == "second-value-0123456789"
-    later = p.spawn("login")
-    assert engine.exec(probe.container(later).name, "printenv", "SITE_PASSWORD").stdout.strip() == placeholder, "it never changes, even if the secret is rotated"
+    assert echoed_header(probe, echo, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "second-value-0123456789"
+    assert engine.exec(probe.container(login).name, "printenv", "SITE_PASSWORD").stdout.strip() == placeholder, "it never changes, even if the secret is rotated"
     sent = json.loads(probe.shell(login, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbin.org/headers').stdout)["headers"]["X-Site-Key"]
     assert sent == "site-second-0123456789", "a running agent gets the new value"
 
@@ -215,10 +238,10 @@ def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_
     fake_pass = FakePass(tmp_path / "pass", **{"deploy/token": "first-line-secret-0123456789\nurl: https://example.com\n"})
     passed = spec(
         vaults={"main": {"backend": "pass"}},
-        egress={"default": {"services": {"echo": {"hosts": ["httpbin.org"], "inject": {"header": "X-Egzo-Secret"}, "credential": "main/deploy/token"}}}},
+        egress={"default": {"services": {"echo": {**ECHO, "credential": "main/deploy/token"}}}},
         agents={"coder": custom(agent_image)},
     )
     p.write(passed)
     p.ok("project up", env=fake_pass.env, timeout=300)
     name = p.spawn("coder")
-    assert json.loads(probe.curl(name, "https://httpbin.org/headers").stdout)["headers"]["X-Egzo-Secret"] == "first-line-secret-0123456789"
+    assert echoed_header(probe, name, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "first-line-secret-0123456789"

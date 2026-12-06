@@ -27,7 +27,8 @@ def spec(**sections):
 def uses(*refs, backend="env"):
     """The vault and egress sections of a file that refers to the secrets `refs`: a service per secret, which declares it.
     The env backend is the built-in vault `env` (`env/NAME`, nothing declared); any other is the vault `main` (`main/NAME`)."""
-    services = {f"svc{i}": {"hosts": [f"svc{i}.example.com"], "inject": {"header": "X-Key"}, "credential": ref} for i, ref in enumerate(refs)}
+    services = {f"svc{i}": {"hosts": [f"svc{i}.example.com"], "placeholder": f"SVC{i}_KEY", "headers": ["X-Key"], "credential": ref}
+                for i, ref in enumerate(refs)}
     sections = {"egress": {"default": {"services": services}}}
     if backend != "env":
         sections["vaults"] = {"main": {"backend": backend}}

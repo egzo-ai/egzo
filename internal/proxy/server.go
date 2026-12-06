@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/names"
+	"github.com/egzo-ai/egzo/internal/seal"
 )
 
 const (
@@ -39,6 +40,8 @@ type Server struct {
 	minter *Minter
 	audit  *Audit
 	policy atomic.Pointer[Policy]
+	// keys are derived from the policy's secret key: they make the agents' stand-ins (StandIn). Nil without one.
+	keys atomic.Pointer[seal.Keys]
 	// agents maps each bound agent to its credentials and profile. It is replaced as a whole on every
 	// change (agentsMu orders the changes), so a connection reads it without a lock.
 	agents   atomic.Pointer[map[string]Binding]
@@ -123,6 +126,11 @@ func (s *Server) SetPolicy(policy *Policy) error {
 	if err := s.setUpstream(config); err != nil {
 		return err
 	}
+	keys, err := seal.New([]byte(policy.SecretKey), policy.Project)
+	if err != nil {
+		keys = nil // no stand-in, so nothing is swapped: the operator API refuses such a policy, a test may not
+	}
+	s.keys.Store(keys)
 	s.policy.Store(policy)
 	return nil
 }
@@ -345,6 +353,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if decision.Intercepted() {
+		decision.Substitutions = s.withStandIns(decision.Substitutions, binding.Instance)
 		s.intercept(client, c, decision)
 		return
 	}
@@ -466,8 +475,8 @@ func (c *countingConn) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// intercept terminates the agent's TLS with a certificate from the project CA so the proxy can add
-// the credential, then forwards each request to the real host. Toward the agent it always speaks
+// intercept terminates the agent's TLS with a certificate from the project CA so the proxy can swap
+// the agent's stand-in for the credential, then forwards each request to the real host. Toward the agent it always speaks
 // HTTP/1.1, whatever the upstream speaks.
 func (s *Server) intercept(client net.Conn, c *conn, decision Decision) {
 	s.terminate(client, c, decision, false)
@@ -486,7 +495,7 @@ func (s *Server) terminate(client net.Conn, c *conn, decision Decision, ech bool
 	case ech:
 		c.log(Event{Kind: KindConnect, Decision: OutcomeAllow, Mode: ModeIntercept, Service: c.service,
 			Reason: because(CodeECH, "the client sent Encrypted Client Hello, which can hide the server it asks for, so TLS is terminated here instead of tunneled")})
-	case decision.Inject != nil || len(decision.Substitutions) > 0 || len(decision.Endpoints) > 0:
+	case decision.OAuth != nil || len(decision.Substitutions) > 0 || len(decision.Endpoints) > 0:
 		c.log(Event{Kind: KindConnect, Decision: OutcomeAllow, Mode: ModeInject, Service: c.service})
 	default:
 		c.log(Event{Kind: KindConnect, Decision: OutcomeAllow, Mode: ModeInspect, Service: c.service})
@@ -523,7 +532,7 @@ func (s *Server) terminate(client net.Conn, c *conn, decision Decision, ech bool
 
 	listener := newConnListener(tlsConn)
 	server := &http.Server{
-		Handler:           s.interceptHandler(c, decision, newSwapper(decision.Substitutions), ech),
+		Handler:           s.interceptHandler(c, decision, ech),
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       s.idleTimeout(),
 		ErrorLog:          log.New(io.Discard, "", 0),
@@ -531,17 +540,14 @@ func (s *Server) terminate(client net.Conn, c *conn, decision Decision, ech bool
 	_ = server.Serve(listener) // ends with the connection, which is all it serves
 }
 
-func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, quiet bool) http.Handler {
-	host, inject := c.host, decision.Inject
+func (s *Server) interceptHandler(c *conn, decision Decision, quiet bool) http.Handler {
+	host, oauth := c.host, decision.OAuth
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = "https"
 			r.Out.URL.Host = host
 			r.Out.Host = host
 			r.Out.Header.Del("Proxy-Authorization")
-			if recordOf(r.In).inject {
-				r.Out.Header.Set(inject.Header, inject.Value)
-			}
 		},
 		Transport:     s.transport(),
 		FlushInterval: -1, // stream responses, such as model output, as they arrive
@@ -588,27 +594,38 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 		if escaped := r.URL.EscapedPath(); escaped != (&url.URL{Path: r.URL.Path}).EscapedPath() {
 			record.RawPath = escaped
 		}
-		standIn := false // the request is under the paths of an OAuth service: a stand-in token it carries is swapped
-		if inject != nil {
-			covered, refuse := inject.Covers(r.URL.EscapedPath())
+		// A service with paths swaps only under them, and refuses a path under them that the server may read as another one.
+		under := func(service string, paths []string) (covered, refused bool) {
+			covered, refuse := covers(paths, r.URL.EscapedPath())
 			switch {
 			case refuse != "":
-				reason := "the path " + refuse + ", under the paths the credential of service " + quoteName(inject.Service) + " is limited to: the server may read it as another path"
+				reason := "the path " + refuse + ", under the paths the credential of service " + quoteName(service) + " is limited to: the server may read it as another path"
 				event := record.event(OutcomeDeny)
 				event.Reason = because(CodePath, reason)
 				c.log(event)
 				http.Error(w, "egzo: "+reason, http.StatusBadRequest)
+				return false, true
+			case !covered && record.Reason == nil:
+				record.Reason = because(CodeOutsidePaths, "not under the paths of service "+quoteName(service)+", so sent without its credential")
+			}
+			return covered, false
+		}
+		standIn := false // the request is under the paths of an OAuth service: a stand-in token it carries is swapped
+		if oauth != nil {
+			covered, refused := under(oauth.Service, oauth.Paths)
+			if refused {
 				return
-			case covered && inject.OAuthService != "":
-				standIn = true
-			case covered:
-				record.inject, record.Injected = true, inject.Service
-			default:
-				text := "not under the paths of service " + quoteName(inject.Service) + ", so sent without its credential"
-				if r.Header.Get(inject.Header) != "" {
-					text += "; the " + inject.Header + " header the agent sent went as it was"
-				}
-				record.Reason = because(CodeOutsidePaths, text)
+			}
+			standIn = covered
+		}
+		var subs []Substitution
+		for _, sub := range decision.Substitutions {
+			covered, refused := under(sub.Service, sub.Paths)
+			if refused {
+				return
+			}
+			if covered {
+				subs = append(subs, sub)
 			}
 		}
 		for _, endpoint := range decision.Endpoints {
@@ -637,20 +654,20 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 		if standIn {
 			// A stand-in bearer token becomes the real one; any other token is the client's own.
 			if token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); bearer && isStandIn(token) {
-				real, err := s.signIns.access(r.Context(), inject.OAuthService, inject.OAuth, token)
+				real, err := s.signIns.access(r.Context(), oauth.Service, oauth.OAuth, token)
 				if err != nil {
 					event := record.event(OutcomeDeny)
 					event.Reason = because(CodeSignIn, err.Error())
 					c.log(event)
-					signInError(w, inject.OAuthService, err)
+					signInError(w, oauth.Service, err)
 					return
 				}
 				r.Header.Set("Authorization", "Bearer "+real)
-				record.Injected = inject.Service
+				record.Injected = oauth.Service
 			}
 		}
 		r = r.WithContext(context.WithValue(r.Context(), requestRecordKey{}, record))
-		if swap != nil {
+		if swap := newSwapper(subs); swap != nil {
 			swapped, outside, status, reason := swap.apply(r)
 			if status != 0 {
 				event := record.event(OutcomeDeny)
@@ -680,8 +697,7 @@ func (s *Server) interceptHandler(c *conn, decision Decision, swap *swapper, qui
 // proxy did to it.
 type requestRecord struct {
 	Method, Path, RawPath string
-	inject                bool // the proxy sets the credential's header
-	Injected              string
+	Injected              string // the OAuth service whose token the proxy swapped in
 	Substituted           []string
 	Reason                *Reason
 }

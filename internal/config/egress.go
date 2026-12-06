@@ -25,14 +25,15 @@ type ResolvedProfile struct {
 type ResolvedService struct {
 	Hosts      []string    `yaml:"hosts"`
 	Paths      []string    `yaml:"paths,omitempty"`
-	Inject     *Inject     `yaml:"inject,omitempty"`
 	Credential *Credential `yaml:"credential,omitempty"`
-	// Placeholder is the variable the agents of the profile get, holding a stand-in the proxy swaps for the secret.
+	// Placeholder is the variable each agent of the profile gets, holding its own stand-in, which the proxy swaps for the secret.
 	Placeholder string `yaml:"placeholder,omitempty"`
-	// Fields and Headers are where the proxy swaps the placeholder, and nowhere else.
+	// Fields and Headers are where the proxy swaps the stand-in, and nowhere else.
 	Fields  []string `yaml:"fields,omitempty"`
 	Headers []string `yaml:"headers,omitempty"`
-	Inspect bool     `yaml:"inspect,omitempty"`
+	// GitCredentialHelper, when set, is git's credential helper for the hosts, which the agents of the profile get in their environment.
+	GitCredentialHelper *GitCredentialHelper `yaml:"git_credential_helper,omitempty"`
+	Inspect             bool                 `yaml:"inspect,omitempty"`
 }
 
 // SecretRef is the <vault>/<secret> of a service whose credential is a secret, or "".
@@ -197,14 +198,14 @@ func (r *egressResolver) bindService(profile string, current *ResolvedProfile, n
 		}
 	case credential.Method == MethodOAuth:
 		r.problems.addf("egress profile %q: service %q takes a secret: it cannot be bound to a sign-in (method oauth)", profile, name)
-	case existing.Inject == nil && existing.Placeholder == "":
-		r.problems.addf("egress profile %q: service %q has neither inject nor placeholder, so a secret cannot be bound to it", profile, name)
+	case existing.Placeholder == "":
+		r.problems.addf("egress profile %q: service %q has no placeholder, so a secret cannot be bound to it", profile, name)
 	default:
 		existing.Credential = credential
 	}
 }
 
-// extendService defines a service as a built-in one under another name: the built-in's hosts, paths, injection and
+// extendService defines a service as a built-in one under another name: the built-in's hosts, paths, placeholder and
 // token URLs, which follow egzo's, with a credential, paths and inspect of its own. Under its own name it has its own
 // sign-in. Only a built-in can be extended: a service of the profile, its own or inherited, is in the profile already,
 // where a copy on its hosts would be ambiguous.
@@ -218,17 +219,17 @@ func (r *egressResolver) extendService(profile string, current *ResolvedProfile,
 		}
 		return
 	}
-	if def.Hosts != nil || def.Inject != nil || def.Placeholder != "" || def.Fields != nil || def.Headers != nil {
-		r.problems.addf("egress profile %q: service %q extends %q: it keeps its hosts, inject and placeholder; only credential, paths and inspect can be given", profile, name, def.Extend)
+	if def.Hosts != nil || def.Placeholder != "" || def.Fields != nil || def.Headers != nil || def.GitCredentialHelper != nil {
+		r.problems.addf("egress profile %q: service %q extends %q: it keeps its hosts and placeholder; only credential, paths and inspect can be given", profile, name, def.Extend)
 		return
 	}
-	extended := ServiceDef{Hosts: parent.Hosts, Paths: parent.Paths, Inject: parent.Inject, Placeholder: parent.Placeholder,
-		Fields: parent.Fields, Headers: parent.Headers, Inspect: parent.Inspect || def.Inspect}
+	extended := ServiceDef{Hosts: parent.Hosts, Paths: parent.Paths, Placeholder: parent.Placeholder,
+		Fields: parent.Fields, Headers: parent.Headers, GitCredentialHelper: parent.GitCredentialHelper, Inspect: parent.Inspect || def.Inspect}
 	if def.Paths != nil {
 		extended.Paths = def.Paths
 	}
 	switch credential := def.Credential; {
-	case credential == nil && (parent.OAuth() || parent.Inject != nil || parent.Placeholder != ""):
+	case credential == nil && (parent.OAuth() || parent.Placeholder != ""):
 		hint := "credential: <vault>/<secret>"
 		if parent.OAuth() {
 			hint = "credential: { method: oauth }"
@@ -335,8 +336,8 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 		}
 	}
 	if oauth {
-		if def.Inject != nil || def.Placeholder != "" {
-			r.problems.addf("egress profile %q: service %q: an oauth service has no inject and no placeholder: the proxy swaps the stand-in bearer token the client sends for the real one", profile, name)
+		if def.Placeholder != "" {
+			r.problems.addf("egress profile %q: service %q: an oauth service has no placeholder: the proxy swaps the stand-in bearer token the client sends for the real one", profile, name)
 			valid = false
 		}
 		if def.Credential.TokenURL == "" {
@@ -346,7 +347,7 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 	}
 	// A secret binds to exact hosts: "*.example.com" would hand it to every subdomain, including
 	// ones somebody else controls. A wildcard service without a secret is an allow entry.
-	if def.Inject != nil || def.Placeholder != "" || oauth {
+	if def.Placeholder != "" || oauth {
 		for _, host := range def.Hosts {
 			if strings.HasPrefix(host, "*") {
 				r.problems.addf("egress profile %q: service %q: a secret binds to exact hosts, %q is a wildcard", profile, name, host)
@@ -354,32 +355,21 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 			}
 		}
 	}
-	if def.Inject != nil && def.Inject.Header == "" {
-		r.problems.addf("egress profile %q: service %q: inject needs a header", profile, name)
-		valid = false
-	}
-	if def.Inject != nil && def.Inject.BasicUser != "" && def.Inject.Value != "" {
-		r.problems.addf("egress profile %q: service %q: inject has both basic_user and value; basic_user builds the whole header", profile, name)
-		valid = false
-	}
 	switch {
-	case def.Inject != nil && def.Placeholder != "":
-		r.problems.addf("egress profile %q: service %q has both inject and placeholder; a service has one or the other", profile, name)
-		valid = false
 	case def.Placeholder != "" && def.Credential == nil:
 		r.problems.addf("egress profile %q: service %q has a placeholder but no secret to stand for", profile, name)
 		valid = false
-	case def.Inject == nil && def.Placeholder == "" && def.Credential != nil && !oauth:
-		r.problems.addf("egress profile %q: service %q has a secret but neither inject nor placeholder, so nothing would use it", profile, name)
+	case def.Placeholder == "" && def.Credential != nil && !oauth:
+		r.problems.addf("egress profile %q: service %q has a secret but no placeholder, so no agent could use it", profile, name)
 		valid = false
 	}
 	if def.Paths != nil {
 		switch {
-		case def.Inject == nil && !oauth:
-			r.problems.addf("egress profile %q: service %q: paths limit where inject sets its header or an oauth credential its token, and the service has neither", profile, name)
+		case def.Placeholder == "" && !oauth:
+			r.problems.addf("egress profile %q: service %q: paths limit where a placeholder is swapped or an oauth credential its token, and the service has neither", profile, name)
 			valid = false
 		case len(def.Paths) == 0:
-			r.problems.addf("egress profile %q: service %q: paths is empty, so nothing would be injected; leave it out to inject on every path", profile, name)
+			r.problems.addf("egress profile %q: service %q: paths is empty, so nothing would be swapped; leave it out to swap on every path", profile, name)
 			valid = false
 		}
 		for _, prefix := range def.Paths {
@@ -402,11 +392,7 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 		return
 	}
 	resolved := &ResolvedService{Hosts: slices.Clone(def.Hosts), Paths: slices.Clone(def.Paths), Credential: def.Credential, Placeholder: def.Placeholder,
-		Fields: slices.Clone(def.Fields), Headers: slices.Clone(def.Headers), Inspect: def.Inspect}
-	if def.Inject != nil {
-		inject := *def.Inject
-		resolved.Inject = &inject
-	}
+		Fields: slices.Clone(def.Fields), Headers: slices.Clone(def.Headers), GitCredentialHelper: def.GitCredentialHelper, Inspect: def.Inspect}
 	current.Services[name] = resolved
 }
 
@@ -468,8 +454,8 @@ func vaultList(vaults map[string]Vault) string {
 // service names, so it needs one (a default would swap it where a site echoes it back), and only a placeholder has them.
 func (r *egressResolver) checkPlaceholderPlaces(profile, name string, def ServiceDef) bool {
 	switch {
-	case def.Placeholder == "" && (def.Fields != nil || def.Headers != nil):
-		r.problems.addf("egress profile %q: service %q: fields and headers say where a placeholder goes, and the service has no placeholder", profile, name)
+	case def.Placeholder == "" && (def.Fields != nil || def.Headers != nil || def.GitCredentialHelper != nil):
+		r.problems.addf("egress profile %q: service %q: fields, headers and git_credential_helper say where a placeholder goes, and the service has no placeholder", profile, name)
 		return false
 	case def.Placeholder == "":
 		return true
@@ -491,7 +477,32 @@ func (r *egressResolver) checkPlaceholderPlaces(profile, name string, def Servic
 			valid = false
 		}
 	}
+	if helper := def.GitCredentialHelper; helper != nil {
+		if !slices.ContainsFunc(def.Headers, func(h string) bool { return strings.EqualFold(h, "Authorization") }) {
+			r.problems.addf("egress profile %q: service %q: git_credential_helper: git sends the credential in the Authorization header, "+
+				"and the service's headers do not have it: add Authorization to headers", profile, name)
+			valid = false
+		}
+		if !gitUsername(helper.Username) {
+			r.problems.addf("egress profile %q: service %q: git_credential_helper: username %q must be letters, digits and . _ @ + -", profile, name, helper.Username)
+			valid = false
+		}
+	}
 	return valid
+}
+
+// gitUsername reports whether name can be the user name git's credential helper answers with: not empty, and nothing
+// that could end the helper's line or the shell word it is written in.
+func gitUsername(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._@+-", c)) {
+			return false
+		}
+	}
+	return true
 }
 
 // headerName reports whether name is an HTTP header name (a token, RFC 9110 5.1).
@@ -524,7 +535,7 @@ func (r *egressResolver) checkProfile(name string, profile *ResolvedProfile) {
 	sort.Strings(names)
 	for _, service := range names {
 		resolved := profile.Services[service]
-		if (resolved.Inject != nil || resolved.Placeholder != "") && resolved.SecretRef() == "" {
+		if resolved.Placeholder != "" && resolved.SecretRef() == "" {
 			r.problems.addf("egress profile %q: service %q needs a secret; bind one as %s: <vault>/<secret>", name, service, service)
 		}
 	}
@@ -555,7 +566,7 @@ func (r *egressResolver) checkProfile(name string, profile *ResolvedProfile) {
 				}
 				continue
 			}
-			same := sameInjection(left, right)
+			same := sameSwap(left, right)
 			if same && slices.Equal(left.Paths, right.Paths) {
 				continue
 			}
@@ -566,24 +577,17 @@ func (r *egressResolver) checkProfile(name string, profile *ResolvedProfile) {
 					// One service decides where the credential of a host goes: two would leave the other's paths unused.
 					r.problems.addf("egress profile %q: services %q and %q put the same credential on host %q with different paths; list every prefix in one service", name, a, b, host)
 				default:
-					r.problems.addf("egress profile %q: services %q and %q both cover host %q with different injection", name, a, b, host)
+					r.problems.addf("egress profile %q: services %q and %q both cover host %q with different credentials", name, a, b, host)
 				}
 			}
 		}
 	}
 }
 
-func sameInjection(a, b *ResolvedService) bool {
-	if a.SecretRef() != b.SecretRef() {
-		return false
-	}
-	switch {
-	case a.Inject == nil && b.Inject == nil:
-		return true
-	case a.Inject == nil || b.Inject == nil:
-		return false
-	}
-	return *a.Inject == *b.Inject
+// sameSwap reports whether two services swap the same secret for the same stand-in in the same places.
+func sameSwap(a, b *ResolvedService) bool {
+	return a.SecretRef() == b.SecretRef() && a.Placeholder == b.Placeholder && slices.Equal(a.Fields, b.Fields) && slices.Equal(a.Headers, b.Headers) &&
+		(a.GitCredentialHelper == nil) == (b.GitCredentialHelper == nil) && (a.GitCredentialHelper == nil || *a.GitCredentialHelper == *b.GitCredentialHelper)
 }
 
 // validAllow reports whether entry is a host, *.<host> or *.

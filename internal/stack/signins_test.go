@@ -40,7 +40,7 @@ func TestSignInWarningsNameTheTemplatesThatGetNoSignIn(t *testing.T) {
 		Egress: map[string]*config.ResolvedProfile{
 			"shared": {Services: map[string]*config.ResolvedService{"claude": claude}},
 			"key": {Services: map[string]*config.ResolvedService{"claude": claude,
-				"openai": {Hosts: []string{"api.openai.com"}, Inject: &config.Inject{Header: "Authorization"}}}},
+				"openai": {Hosts: []string{"api.openai.com"}, Placeholder: "VAR_1", Headers: []string{"Authorization"}}}},
 			"none": {Services: map[string]*config.ResolvedService{}},
 		},
 		Agents: map[string]config.ResolvedAgent{
@@ -63,16 +63,16 @@ func TestModelServicesAreTheSignInOrTheServiceThatHoldsTheKey(t *testing.T) {
 		return &config.Credential{Method: config.MethodSecret, Secret: ref}
 	}
 	keys := &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
-		"anthropic": {Hosts: []string{"api.anthropic.com"}, Inject: &config.Inject{Header: "x-api-key"}, Credential: secret("env/A")},
-		"openai":    {Hosts: []string{"api.openai.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/O")},
-		"opencode":  {Hosts: []string{"opencode.ai"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/C")},
-		"github":    {Hosts: []string{"github.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/G")},
+		"anthropic": {Hosts: []string{"api.anthropic.com"}, Placeholder: "VAR_2", Headers: []string{"x-api-key"}, Credential: secret("env/A")},
+		"openai":    {Hosts: []string{"api.openai.com"}, Placeholder: "VAR_3", Headers: []string{"Authorization"}, Credential: secret("env/O")},
+		"opencode":  {Hosts: []string{"opencode.ai"}, Placeholder: "VAR_4", Headers: []string{"Authorization"}, Credential: secret("env/C")},
+		"github":    {Hosts: []string{"github.com"}, Placeholder: "VAR_5", Headers: []string{"Authorization"}, Credential: secret("env/G")},
 		"unbound":   {Hosts: []string{"api.openai.com"}}, // no credential: an allow entry holds no key
 	}}
 	signIns := &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
 		"chatgpt": {Hosts: []string{"chatgpt.com"}, Credential: oauth},
 		"claude":  {Hosts: []string{"api.anthropic.com"}, Credential: oauth},
-		"openai":  {Hosts: []string{"api.openai.com"}, Inject: &config.Inject{Header: "Authorization"}, Credential: secret("env/O")},
+		"openai":  {Hosts: []string{"api.openai.com"}, Placeholder: "VAR_6", Headers: []string{"Authorization"}, Credential: secret("env/O")},
 	}}
 	for _, c := range []struct {
 		profile *config.ResolvedProfile

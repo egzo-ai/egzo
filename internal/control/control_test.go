@@ -337,7 +337,7 @@ func TestTheOperatorAPIIsVersionedAndTheOldPathsAreGone(t *testing.T) {
 	if response := r.asOperator("GET", "/v1/agents", ""); response.StatusCode != http.StatusOK {
 		t.Errorf("GET /v1/agents = %d", response.StatusCode)
 	}
-	for _, path := range []string{"/agents", "/messages", "/events", "/specs", "/templates", "/placeholders", "/tokens/coder"} {
+	for _, path := range []string{"/agents", "/messages", "/events", "/specs", "/templates", "/tokens/coder"} {
 		if response := r.asOperator("GET", path, ""); response.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404: the operator API is under /v1", path, response.StatusCode)
 		}

@@ -205,11 +205,11 @@ vaults:
 egress:
   default:
     services:
-      b: { hosts: [b.example.com], inject: { header: X-Key }, credential: env/B }
-      a: { hosts: [a.example.com], inject: { header: X-Key }, credential: env/A }
+      b: { hosts: [b.example.com], placeholder: VAR_1, headers: [X-Key], credential: env/B }
+      a: { hosts: [a.example.com], placeholder: VAR_2, headers: [X-Key], credential: env/A }
   other:
     services:
-      again: { hosts: [c.example.com], inject: { header: X-Key }, credential: env/A }
+      again: { hosts: [c.example.com], placeholder: VAR_3, headers: [X-Key], credential: env/A }
 `)
 		if want := (ResolvedVault{Backend: "env", Secrets: []string{"A", "B", "KEY"}}); !reflect.DeepEqual(resolved.Vaults["env"], want) {
 			t.Errorf("vault = %v, want %v", resolved.Vaults["env"], want)
@@ -258,7 +258,7 @@ egress:
 			if c.backend == EnvBackend {
 				vaults, vault = "", EnvVault
 			}
-			yaml := vaults + "egress:\n  default:\n    services:\n      s: { hosts: [s.example.com], inject: { header: X-Key }, credential: \"" + vault + "/" + c.secret + "\" }\n"
+			yaml := vaults + "egress:\n  default:\n    services:\n      s: { hosts: [s.example.com], placeholder: VAR_4, headers: [X-Key], credential: \"" + vault + "/" + c.secret + "\" }\n"
 			wantProblems(t, t.TempDir(), yaml, c.want)
 		})
 	}
@@ -289,7 +289,7 @@ vaults:
 egress:
   default:
     services:
-      deploy: { hosts: [api.example.com], inject: { header: X-Key }, credential: main/company/project/test }
+      deploy: { hosts: [api.example.com], placeholder: VAR_5, headers: [X-Key], credential: main/company/project/test }
 `)
 	if want := (SecretRef{Vault: "main", Name: "company/project/test", Backend: "pass"}); resolved.Secrets["main/company/project/test"] != want {
 		t.Errorf("secrets = %v", resolved.Secrets)

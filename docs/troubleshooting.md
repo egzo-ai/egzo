@@ -9,6 +9,7 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 | a secret is missing | `egzo project check`; with `pass`, check that `pass show NAME` works in your shell; with `env`, export the variable. Secrets are read before anything is created, so nothing is half-made. |
 | "stale" instances block `project up` | their template changed (an egress change does only when it changes what the container holds, such as a placeholder variable). `egzo agent rm --stale` (or `egzo agent rm NAME`), `egzo project up`, spawn again. `egzo project up --dry-run` shows the change. |
 | "has a placeholder but no fields or headers" | a placeholder is swapped only where its service says: add `fields: [password]` (the name of the form or JSON field the secret goes in) or `headers: [X-Api-Key]` to the service. [Placeholders](sandboxing.md#secrets-the-agent-has-to-type-placeholders). |
+| 401 from a service host, with nothing denied in `egzo proxy log` | the client did not send the agent's stand-in, so the proxy added no credential ([how](security.md#how-secret-injection-works)). Give the client its key from the service's variable (`$GH_TOKEN`, `$ANTHROPIC_API_KEY`, `egzo agent access` lists them), in a header the service names. A container the agent starts needs the variable passed to it. A request with the stand-in shows the service in `substituted`. |
 | the name is taken (exit 17) | `egzo agent rm NAME`, or pick another. A leftover network or home volume counts as an instance; `agent rm` clears it. |
 | a project of that name exists from another directory | rename with `-p`, `EGZO_PROJECT_NAME` or `name:`, or `egzo project down` the other. |
 | image cannot be pulled | the error names the image and the `image:` override. `make images`, or set `EGZO_HARNESS_PREFIX` ([installing](install.md), [images](images.md)). |
@@ -40,7 +41,7 @@ log is empty and the agent still fails, the tool may not honour `HTTPS_PROXY`.
 
 A `503` from the proxy means it lost its policy after a restart: `egzo restart proxy` or `egzo project up` loads it again.
 
-A TLS error on an injected host usually means the tool pins certificates or ignores the CA bundle egzo provides
+A TLS error on a host with a credential usually means the tool pins certificates or ignores the CA bundle egzo provides
 (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, and similar). `egzo project rotate-ca` issues a new CA and restarts the agents.
 
 ## A browser page does not load

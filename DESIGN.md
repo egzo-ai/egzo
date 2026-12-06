@@ -161,9 +161,10 @@ egress:                        # named profiles; an agent links to one (omitted 
     services:
       deploy-api:              # an object defines a custom service
         hosts: [api.deploy.example.com]
-        inject: { header: Authorization, value: "Bearer {secret}" }
+        placeholder: DEPLOY_TOKEN  # the agent's own stand-in is in this variable
+        headers: [Authorization]   # swapped only in this header (`Bearer $DEPLOY_TOKEN`)
         credential: main/deploy/token
-      example-login:           # a secret the agent types: it gets a placeholder (see Placeholders)
+      example-login:           # a secret the agent types (see Stand-ins)
         hosts: [app.example.com]
         credential: main/sites/example/password
         placeholder: EXAMPLE_PASSWORD
@@ -381,7 +382,7 @@ said in the message. Anything else per instance belongs in another template.
   **stale**: its `ai.egzo.template-hash` differs from the hash of the template in `egzo.yaml` (the hash covers
   everything that went into the instance's container: the agent, the workspaces it lists, its prompt's content, its
   image, and of its egress profile only what the container gets from it: the variables of the credential its harness
-  uses, the placeholder variables and the secret each stands for, the OAuth services whose stand-ins spawn gives it).
+  uses, the placeholder variables, the hosts and user of git's credential helper, the OAuth services whose stand-ins spawn gives it).
   The rest of the profile (allowed hosts, services' hosts and paths, `inspect`, ssh servers, a secret's value) is the
   proxy's policy: `up` reloads it and running instances follow at once, without being stale. A running agent's
   `egzo agent run` follows the ssh servers the proxy publishes and rewrites its `~/.ssh/config`. `up` refuses before it publishes, so the file, not the last published templates, is what
@@ -489,23 +490,13 @@ templates are declared and published by `up`.
   that cannot read a secret fails before it creates anything. `secrets ls` reads nothing it does not have
   to show: it reports `set`, `empty` or `missing` (with the reason pass gave) and never a value.
 
-### Two ways to use a secret
+### Stand-ins
 
-Both keep the value out of the agent: it lives in the proxy and is applied to requests for the hosts of a
-service of the agent's profile, and only those.
-
-- **`inject`**: the proxy sets a header on every request to the service's hosts (or, with `paths`, on the
-  requests under one of those path prefixes), replacing whatever the agent sent. The agent does nothing and never
-  sees anything (API keys, bearer tokens).
-- **`placeholder`**: for a secret the agent has to put somewhere itself, such as a password it types into a
-  login form or a token it writes into a request body. The agent gets an environment variable holding a
-  placeholder, uses it as if it were the secret, and the proxy replaces the placeholder with the secret in
-  requests to the service's hosts, in the fields and headers the service names only.
-
-Neither stops the agent from *using* the secret while it runs (see `docs/security.md`), and both have limits
-([docs/sandboxing.md](docs/sandboxing.md#limits-of-secret-injection)).
-
-### Placeholders
+A secret lives in the proxy. The agent gets a **stand-in** for it, its own, in the variable the service names
+(`placeholder`), and uses it as if it were the secret. The proxy swaps it for the secret in requests to the service's
+hosts, in the fields and headers the service names only. **A request without the agent's stand-in gets no credential**:
+it goes as it was sent. There is no other way to use a secret (no header set on every request): holding the agent's
+proxy address (an install script, a page in the browser, a container the agent starts) is not enough.
 
 ```yaml
 egress:
@@ -520,32 +511,48 @@ egress:
 
 - Every agent whose profile has the service (after `extend`) gets `EXAMPLE_PASSWORD=egzo-ph-<32 hex>` in its
   environment. The name must be a valid variable name that egzo does not set itself, and cannot also be in
-  the agent's `env`. A service has `inject` or `placeholder`, not both.
-- The placeholder is random, made once per secret reference by `up` and kept with the project state on the
-  control volume. It never changes while the project exists (a running agent keeps a working one, and
-  rotating the secret does not change it), it is not derived from the value, and it is not a secret: it may
-  appear in templates, labels and logs.
-- The proxy replaces the placeholder with the secret **only in requests to the hosts of that service, for the
-  agents whose profile has it, and only where the service says**: `fields` (names of fields of an
+  the agent's `env`. Every service with a secret has a `placeholder`; a service without one is an allowlist entry.
+- **Per instance, derived, never stored.** The stand-in is `egzo-ph-` and 16 bytes of an HMAC-SHA256, keyed with a key
+  derived from the project's secret key, of the instance's id and the service's name (`internal/proxy/standins.go`).
+  The proxy computes it for the instance a request's proxy credentials prove, so only that instance's stand-in is
+  swapped: another agent's, an earlier instance's, or a public constant goes unchanged. Spawn asks the proxy for the
+  instance's stand-ins once it has bound the instance (`GET /agents/{name}/stand-ins` on its operator API) and puts them
+  in the container's environment. They survive a proxy restart and a secret's rotation; a new secret key changes them
+  (the instances must be spawned again). Without the secret key the proxy swaps nothing.
+- The built-ins give the variables their clients read: `ANTHROPIC_API_KEY` (`x-api-key`), `CLAUDE_CODE_OAUTH_TOKEN`,
+  `OPENCODE_API_KEY`, `OPENAI_API_KEY` (`Authorization`), and `GH_TOKEN` (`Authorization`). A built-in is only a shortcut
+  for a definition the file could write out.
+- **`git_credential_helper: { username: <user> }`** on a service makes egzo configure git's credential helper for each of
+  its hosts, through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, answering the user and the stand-in's
+  variable, so git over HTTPS sends `Authorization: Basic` with the stand-in as the password. It needs a placeholder and
+  `Authorization` in `headers`; the user name is a plain word (it is written into the helper's shell line). The built-in
+  `github` has it with `x-access-token`. The git jobs egzo runs through the proxy (the base clone, the fetch before a
+  worktree) get the same, as their identity's.
+- The proxy swaps the stand-in **only in requests to the hosts of that service (under its `paths`, when it has some),
+  from the instance it belongs to, and only where the service says**: `fields` (names of fields of an
   `application/x-www-form-urlencoded` body, or of members of a JSON body at any depth, whose whole string value is the
-  placeholder; matched exactly; a form body with a byte a browser would have encoded gets nothing swapped, since a
-  server may read it as JSON or split it on `;`) and `headers` (header names, matched without case). A placeholder service needs one of them
-  (`project check` refuses one without, with no default: a default would keep the hole) and only a placeholder
-  service has them. Anywhere else (another field, the path, the query, another header, a multipart or plain body)
-  the placeholder goes unchanged, and the request's audit event says so (allowed, code `outside-fields`, naming the
-  service, never where it was): a site echoes fields such as a user name, a search or a saved comment back, and a
-  placeholder swapped there would hand the secret to the agent. The same text sent to any other host, or by an
-  agent of another profile, goes through unchanged. The proxy never looks at responses.
+  stand-in; matched exactly; a form body with a byte a browser would have encoded gets nothing swapped, since a
+  server may read it as JSON or split it on `;`) and `headers` (header names, matched without case: the stand-in
+  anywhere in the value, or as the password of `Authorization: Basic`, which is decoded, swapped and encoded again with
+  the same user). A service with a placeholder needs one of them (`project check` refuses one without, with no
+  default: a default would keep the hole) and only such a service has them. Anywhere else (another field, the path,
+  the query, another header, a multipart or plain body) the stand-in goes unchanged, and the request's audit event
+  says so (allowed, code `outside-fields`, naming the service, never where it was): a site echoes fields such as a
+  user name, a search or a saved comment back, and a stand-in swapped there would hand the secret to the agent. The
+  proxy never looks at responses.
 - The value is written the way the place needs it: percent-encoded in a form field, JSON-escaped in a JSON string,
-  as is in a header; every other byte of the body stays as it was. `Content-Length` is recomputed.
-- Bodies are scanned when they are uncompressed and at most 1 MiB. **A request to a placeholder host with a
-  body that cannot be scanned (compressed, or over 1 MiB) is refused**, never forwarded half-handled: the proxy
-  answers `413` (too large) or `415` (compressed, with `Accept-Encoding: identity`, RFC 9110 15.5.16) with a message that names the reason, and logs the request as
-  denied (code `placeholder`) with the same reason. The rule depends only on the request, so a given request always succeeds or always
-  fails, and the failure says why. The reason is a fixed sentence: nothing taken from the request is ever put
-  in it, since the agent controls the request (it could otherwise put its own placeholder there). Hosts of a placeholder service are meant for logins and API calls, not
-  uploads; see [docs/sandboxing.md](docs/sandboxing.md#limits-of-secret-injection).
-- Hosts of a placeholder service are TLS-intercepted, like those of `inject`, and are audited the same way.
+  as is or Basic-encoded in a header; every other byte of the body stays as it was. `Content-Length` is recomputed.
+- Bodies are scanned only for a service with `fields`, when they are uncompressed and at most 1 MiB. **A request to
+  the host of such a service with a body that cannot be scanned (compressed, or over 1 MiB) is refused**, never
+  forwarded half-handled: the proxy answers `413` (too large) or `415` (compressed, with `Accept-Encoding: identity`,
+  RFC 9110 15.5.16) with a message that names the reason, and logs the request as denied (code `placeholder`) with the
+  same reason. The rule depends only on the request, so a given request always succeeds or always fails, and the
+  failure says why. The reason is a fixed sentence: nothing taken from the request is ever put in it, since the agent
+  controls the request. Such hosts are meant for logins and API calls, not uploads; see
+  [docs/sandboxing.md](docs/sandboxing.md#limits-of-secret-injection).
+- Hosts of a service with a secret are TLS-intercepted and audited.
+- None of this stops the agent from *using* the secret while it runs: it reads its own stand-in (see
+  `docs/security.md`, "How secret injection works").
 
 ## Egress policy (decided)
 - Two top-level concerns: `proxy:` is infrastructure (image, audit); `egress:` is policy.
@@ -556,22 +563,22 @@ egress:
 - Profile keys: `extend` (one parent profile), `allow` (hostnames, `*.domain` globs, or `*`),
   `services` (map).
 - `allow: ["*"]` is how full internet access is granted; it is still proxied and audited, and
-  credentials are still injected only for hosts of services in the profile.
+  stand-ins are still swapped only for hosts of services in the profile.
 - A **service** defines *how* to talk to something: `hosts` (required), an optional `credential`, and at most
-  one way to use a secret credential: `inject` (`header`, then `value` containing `{secret}`, or `basic_user` for HTTP Basic
-  authentication with the secret as the password; with neither the raw secret is the header value) or `placeholder` (an environment variable name, with `fields` and/or `headers` saying where it goes, see Placeholders). A service
-  with neither is a pure allowlist and cannot have a secret. Optional `inspect: true` audits request paths.
-  Optional `paths` (path prefixes, matched by whole segments) limits an `inject` to the requests under them, for a
-  host that is also a website or a console; the other paths stay reachable without the header. A prefix is a plain
+  for a secret credential a `placeholder` (an environment variable name, with `fields` and/or `headers` saying where it
+  goes, see Stand-ins). A service without one is a pure allowlist and cannot have a secret. Optional `inspect: true` audits request paths.
+  Optional `paths` (path prefixes, matched by whole segments) limits the swap to the requests under them, for a
+  host that is also a website or a console; the other paths stay reachable, with nothing swapped. A prefix is a plain
   path, and a request under one whose path the server could resolve outside it (a dot segment, a backslash, a needless
   or double escape, an escaped control character or byte outside ASCII) is refused. The audit names on each request the
-  service whose credential went with it (`injected`), or says why none did (`outside-paths`). There is no method scope; a key for it is rejected like any other unknown key.
+  services whose stand-in was swapped (`substituted`), the OAuth service whose token was (`injected`), or says why none
+  was (`outside-paths`). There is no method scope; a key for it is rejected like any other unknown key.
 - **Service hosts are exact, or a wildcard without a secret.** `hosts` take what `allow` takes (`host`, `*.domain`,
-  `*`, folded like any name). A service with `inject` or a `placeholder` may only name exact hosts: a wildcard
+  `*`, folded like any name). A service with a `placeholder` may only name exact hosts: a wildcard
   would hand the secret to every subdomain, including attacker-controlled ones, so `egzo project check --resolved` refuses it (a secret
   bound to an inherited wildcard service fails the same way). A wildcard service without a secret is an allowlist entry
   (it counts for reachability and for the harness-provider warning) and, with `inspect`, audits every request to the
-  hosts it covers. It can sit next to an exact injecting service on a covered host: the exact one injects, `inspect`
+  hosts it covers. It can sit next to an exact service with a secret on a covered host: the exact one swaps, `inspect`
   still applies. `*.domain` does not cover `domain`. There is no key that weakens TLS verification or the Encrypted
   Client Hello rule, and unknown keys stay errors.
 - A **credential** has a `method`: `secret` (`{ method: secret, secret: <vault>/<secret> }`, read from a vault at
@@ -605,17 +612,19 @@ egress:
   it may reach at a private address (never loopback or link-local). For a service inside a company network; the OAuth
   specs put their stub provider behind it.
 - Name resolution for a service: the profile's own definition, then the `extend` chain, then the
-  built-ins. Binding a service that has `inject` or `placeholder` with no secret is a validation error, and
-  so is a secret on a service that has neither.
+  built-ins. Binding a service that has a `placeholder` with no secret is a validation error, and
+  so is a secret on a service without one.
 - `extend` merge: `allow` lists are unioned; `services` are merged by name with the child winning:
-  a string overrides only the secret of the inherited definition (hosts and inject kept), an
+  a string overrides only the secret of the inherited definition (hosts, placeholder and headers kept), an
   object replaces the definition entirely. A child cannot remove anything it inherits. One parent
   only; cycles and unknown parents are errors.
-- **Built-in services** ship with egzo as data. `anthropic-oauth` is for a Claude subscription token (`claude setup-token`, `sk-ant-oat…`), sent as `Authorization: Bearer`; the agent then gets `CLAUDE_CODE_OAUTH_TOKEN` instead of `ANTHROPIC_API_KEY`. A token bound to `anthropic`, or an API key to `anthropic-oauth`, is refused at `up`. Initially `anthropic`: `api.anthropic.com` +
-  `x-api-key`; `github`: `github.com` and `api.github.com` + `Authorization: Basic` with the token as password, which git over HTTPS needs); `opencode`: `opencode.ai` + `Authorization: Bearer`, for the key (a service account's) of an OpenCode Go or Console workspace, and OpenCode agents always get a placeholder `OPENCODE_API_KEY` to make it send one (the model list on `models.opencode.ai` needs no credential), more later
-  (openai, google-ai, package registries). An object with a built-in's name replaces it.
+- **Built-in services** ship with egzo as data. `anthropic-oauth` is for a Claude subscription token (`claude setup-token`, `sk-ant-oat…`), swapped in `Authorization`; the agent then gets its stand-in in `CLAUDE_CODE_OAUTH_TOKEN` instead of `ANTHROPIC_API_KEY`. A token bound to `anthropic`, or an API key to `anthropic-oauth`, is refused at `up`. `anthropic`: `api.anthropic.com`,
+  `ANTHROPIC_API_KEY` in `x-api-key`; `github`: `github.com` and `api.github.com`, `GH_TOKEN` in `Authorization` (`gh`'s `token`, or the
+  password of git's Basic credential, from `git_credential_helper` with `x-access-token`); `opencode`: `opencode.ai` under OpenCode's paths, `OPENCODE_API_KEY` in `Authorization`, for the key
+  (a service account's) of an OpenCode Go or Console workspace (the model list on `models.opencode.ai` needs no credential); `openai`:
+  `api.openai.com`, `OPENAI_API_KEY` in `Authorization`. More later (google-ai, package registries). An object with a built-in's name replaces it.
   `egzo project check --resolved` prints each profile fully resolved.
-- **ssh servers** (`ssh:` in a profile, a map by name) are the ssh analogue of `inject`: the agent runs `ssh <name>`, the proxy
+- **ssh servers** (`ssh:` in a profile, a map by name) are the ssh analogue of a secret service: the agent runs `ssh <name>`, the proxy
   holds the key and re-originates the connection. A server has `host` (one exact name or address, no
   wildcard, no port), `port` (default 22), `user` (fixed here: the agent never picks the remote account), `key` (a
   `<vault>/<secret>` holding an unencrypted private key) and `host_key` (required: a `SHA256:` fingerprint or a public key line,
@@ -624,7 +633,7 @@ egress:
   host. `--resolved` shows the key's reference, never the key.
 - Reachability for an agent = its profile's `allow` plus the hosts of its services (after extend).
 - Validation: unknown profile, unknown parent, cycle, unknown service name (suggest close names),
-  unknown vault secret, two services in one profile sharing a host with different injection
+  unknown vault secret, two services in one profile sharing a host with different credentials
   (ambiguous), and a warning when an agent's profile cannot reach its harness's provider host.
 - The proxy config is compiled per profile and applied per agent through the per-agent proxy
   credential; changing a profile changes the proxy's config hash (proxy recreated, CA kept).
@@ -667,9 +676,9 @@ egress:
   that a trickle of bytes cannot extend; the idle timeout counts after it. Hosts are compared lower case with one
   trailing dot trimmed (CONNECT target and Host header alike), and a Host header that is not a plain name is a 400. Clients that send
   no ECH are tunneled as before. Hosts of services with a
-  `placeholder` are intercepted too. `inspect: true` on a service intercepts its hosts only to audit them
+  a secret are intercepted too. `inspect: true` on a service intercepts its hosts only to audit them
   (off by default): the audit then has a `request` line (method, path, status; never the query string or a
-  body) for every request, which is exactly what an intercepted host with `inject` or `placeholder` already
+  body) for every request, which is exactly what an intercepted host with a secret already
   gets, so `inspect` matters for the hosts of a service with neither. The price is the interception: a client
   that pins its certificate stops working on an inspected host.
 - One CA per project, generated by the proxy when the first policy brings the secret key (ECDSA P-256), private
@@ -936,8 +945,8 @@ Decisions taken while building (reversible; each is covered by specs):
 - **Secrets reach the proxy only through `engine exec` stdin** and live in its memory. The policy
   hash covers the secret values, so rotating a secret re-pushes the policy without recreating any
   container; a restarted proxy denies everything until the next `egzo project up` reloads its policy. The
-  proxy container's `inspect` never holds a secret. Placeholders travel in the same policy, next to the
-  secret each one stands for; the agent environments get only the placeholder.
+  proxy container's `inspect` never holds a secret. Stand-ins are not in the policy: the proxy derives
+  each instance's from the secret key, and the agent environments get only their own.
 - **Operator APIs** are unix sockets inside the sidecar, called through `egzo <role> request METHOD
   PATH` run by exec (scratch images have no curl). Control: tokens, spec snapshots, the queue. Proxy: policy, CA rotation.
 - **CA distribution is a read-only directory mount** (`/etc/egzo/ca` holding `ca.crt` and
@@ -946,10 +955,9 @@ Decisions taken while building (reversible; each is covered by specs):
   mount works the same on Docker and Podman. The CA key stays in a volume only the proxy mounts.
   `egzo project rotate-ca` makes a new CA in the proxy, publishes it and restarts the agents.
 - **Proxy behaviour.** CONNECT only, port 443 only, agent identified by `Proxy-Authorization`
-  (agent name and token). Hosts of services that inject a credential (or set `inspect`) are
+  (agent name and token). Hosts of services with a secret (or `inspect`) are
   intercepted: TLS is terminated with a project-CA certificate whose name must match the CONNECT
-  target, requests for any other host inside the tunnel get 421, the credential replaces whatever
-  the agent sent, the agent is always spoken to in HTTP/1.1, responses stream unbuffered. Every
+  target, requests for any other host inside the tunnel get 421, the agent's stand-in is swapped for the secret, the agent is always spoken to in HTTP/1.1, responses stream unbuffered. Every
   other allowed host is a tunnel, but the proxy reads the TLS ClientHello first and refuses the
   tunnel when the server name is missing or differs from the approved host (domain fronting), and terminates
   instead of tunneling when the hello carries Encrypted Client Hello with the approved name. A CONNECT with no
@@ -985,7 +993,7 @@ Decisions taken while building (reversible; each is covered by specs):
   `<project>_<agent>-home`, so `/resume` and settings survive recreating the agent) and
   `ENTRYPOINT egzo agent run --`. An integration (`internal/harness`) is pure: from the agent's definition it
   produces files (merged into what the harness already keeps in the volume), a command line and the interrupt
-  key. Claude Code starts with `--permission-mode bypassPermissions`, never with `permissions.defaultMode` in the settings (which makes it ask on its first start whether to make auto mode the default; nobody is there to answer in an unattended agent, and an injected Enter would). Claude Code: `~/.claude.json` (onboarding done, each workspace trusted, a placeholder API key
+  key. Claude Code starts with `--permission-mode bypassPermissions`, never with `permissions.defaultMode` in the settings (which makes it ask on its first start whether to make auto mode the default; nobody is there to answer in an unattended agent, and an injected Enter would). Claude Code: `~/.claude.json` (onboarding done, each workspace trusted, the last 20 characters of the agent's stand-in in `ANTHROPIC_API_KEY`
   pre-approved, the `egzo` MCP server), `~/.claude/settings.json` (its bypass prompt skipped, any earlier `defaultMode` removed, hooks
   `egzo state <state> --reason <Name>`), `--model`, `--append-system-prompt` with the platform instructions + the agent's prompt,
   `IS_SANDBOX=1`. OpenCode: `opencode.json` (`permission: {"*": "allow"}`, the MCP server, model,

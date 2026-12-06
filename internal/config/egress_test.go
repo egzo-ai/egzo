@@ -23,11 +23,11 @@ egress:
 	if !reflect.DeepEqual(anthropic.Hosts, []string{"api.anthropic.com"}) || anthropic.SecretRef() != "env/KEY" {
 		t.Errorf("anthropic = %+v", anthropic)
 	}
-	if want := (&Inject{Header: "x-api-key"}); *anthropic.Inject != *want {
-		t.Errorf("anthropic inject = %+v", anthropic.Inject)
+	if anthropic.Placeholder != "ANTHROPIC_API_KEY" || !reflect.DeepEqual(anthropic.Headers, []string{"x-api-key"}) {
+		t.Errorf("anthropic = %+v", anthropic)
 	}
 	github := services["github"]
-	if *github.Inject != (Inject{Header: "Authorization", BasicUser: "x-access-token"}) || github.SecretRef() != "env/OTHER" {
+	if github.Placeholder != "GH_TOKEN" || !reflect.DeepEqual(github.Headers, []string{"Authorization"}) || github.SecretRef() != "env/OTHER" {
 		t.Errorf("github = %+v", github)
 	}
 }
@@ -39,8 +39,8 @@ func TestEgressBindingASecretDoesNotMutateTheBuiltin(t *testing.T) {
 	}
 	copied, _ := builtinService("anthropic")
 	copied.Hosts[0] = "evil.example"
-	copied.Inject.Header = "evil"
-	if builtinServices["anthropic"].Hosts[0] != "api.anthropic.com" || builtinServices["anthropic"].Inject.Header != "x-api-key" {
+	copied.Headers[0] = "evil"
+	if builtinServices["anthropic"].Hosts[0] != "api.anthropic.com" || builtinServices["anthropic"].Headers[0] != "x-api-key" {
 		t.Error("builtinService returned a copy that aliases the original")
 	}
 }
@@ -72,23 +72,25 @@ func TestEgressSecretReferences(t *testing.T) {
 }
 
 func TestEgressCustomServices(t *testing.T) {
-	t.Run("definition with injection", func(t *testing.T) {
+	t.Run("definition with a placeholder in a header", func(t *testing.T) {
 		resolved, _ := mustResolve(t, t.TempDir(), `
 egress:
   default:
     services:
       internal:
         hosts: [api.internal.example]
-        inject: { header: X-Token, value: "tok {secret}" }
+        placeholder: INTERNAL_TOKEN
+        headers: [X-Token]
         credential: env/KEY
         inspect: true
 `)
 		got := resolved.Egress["default"].Services["internal"]
 		want := &ResolvedService{
-			Hosts:      []string{"api.internal.example"},
-			Inject:     &Inject{Header: "X-Token", Value: "tok {secret}"},
-			Credential: &Credential{Method: MethodSecret, Secret: "env/KEY"},
-			Inspect:    true,
+			Hosts:       []string{"api.internal.example"},
+			Placeholder: "INTERNAL_TOKEN",
+			Headers:     []string{"X-Token"},
+			Credential:  &Credential{Method: MethodSecret, Secret: "env/KEY"},
+			Inspect:     true,
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("service = %+v, want %+v", got, want)
@@ -98,7 +100,7 @@ egress:
 	t.Run("a definition replaces the built-in of the same name", func(t *testing.T) {
 		resolved, _ := mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      github: { hosts: [ghe.example] }\n")
 		got := resolved.Egress["default"].Services["github"]
-		if !reflect.DeepEqual(got.Hosts, []string{"ghe.example"}) || got.Inject != nil {
+		if !reflect.DeepEqual(got.Hosts, []string{"ghe.example"}) || got.Placeholder != "" {
 			t.Errorf("github = %+v", got)
 		}
 	})
@@ -107,14 +109,13 @@ egress:
 		{"no hosts", "{ inspect: true }", "needs hosts"},
 		{"mid-host wildcard", "{ hosts: ['a.*.example.com'] }", "invalid host"},
 		{"wildcard without a domain", "{ hosts: ['*..'] }", "invalid host"},
-		{"wildcard host with inject", "{ hosts: ['*.example.com'], inject: { header: H }, credential: env/KEY }", `a secret binds to exact hosts, "*.example.com" is a wildcard`},
-		{"star host with inject", "{ hosts: [a.com, '*'], inject: { header: H }, credential: env/KEY }", `"*" is a wildcard`},
+		{"wildcard host with a header placeholder", "{ hosts: ['*.example.com'], placeholder: VAR_1, headers: [H], credential: env/KEY }", `a secret binds to exact hosts, "*.example.com" is a wildcard`},
+		{"star host with a header placeholder", "{ hosts: [a.com, '*'], placeholder: VAR_2, headers: [H], credential: env/KEY }", `"*" is a wildcard`},
 		{"wildcard host with placeholder", "{ hosts: ['*.Example.COM.'], placeholder: PW, fields: [password], credential: env/KEY }", `"*.example.com" is a wildcard`},
 		{"host with scheme", "{ hosts: ['https://example.com'] }", "invalid host"},
-		{"inject without header", "{ hosts: [a.com], inject: {}, credential: env/KEY }", "inject needs a header"},
-		{"secret without inject", "{ hosts: [a.com], credential: env/KEY }", "neither inject nor placeholder"},
-		{"bad secret", "{ hosts: [a.com], inject: { header: H }, credential: ghost/NOPE }", `unknown vault "ghost"`},
-		{"inject without any secret", "{ hosts: [a.com], inject: { header: H } }", "needs a secret"},
+		{"secret without placeholder", "{ hosts: [a.com], credential: env/KEY }", "no placeholder"},
+		{"bad secret", "{ hosts: [a.com], placeholder: VAR_3, headers: [H], credential: ghost/NOPE }", `unknown vault "ghost"`},
+		{"placeholder without any secret", "{ hosts: [a.com], placeholder: VAR_4, headers: [H] }", "no secret to stand for"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -188,58 +189,40 @@ func TestEgressCycleReportNamesTheLoop(t *testing.T) {
 	}
 }
 
-func TestEgressConflictingInjectionOnOneHost(t *testing.T) {
+func TestEgressConflictingCredentialsOnOneHost(t *testing.T) {
 	wantProblems(t, t.TempDir(), `
 egress:
   default:
     services:
-      one: { hosts: [api.example.com], inject: { header: A }, credential: env/KEY }
-      two: { hosts: [api.example.com], inject: { header: B }, credential: env/KEY }
-`, `both cover host "api.example.com" with different injection`)
-
-	// The same injection on the same host is not a conflict.
+      one: { hosts: [api.example.com], placeholder: VAR_5, headers: [A], credential: env/KEY }
+      two: { hosts: [api.example.com], placeholder: VAR_6, headers: [B], credential: env/KEY }
+`, `both cover host "api.example.com" with different credentials`)
+	// Different hosts are not.
 	mustResolve(t, t.TempDir(), `
 egress:
   default:
     services:
-      one: { hosts: [api.example.com], inject: { header: A }, credential: env/KEY }
-      two: { hosts: [api.example.com], inject: { header: A }, credential: env/KEY }
-`)
-
-	// With different paths it is: only one service would decide where the credential goes.
-	wantProblems(t, t.TempDir(), `
-egress:
-  default:
-    services:
-      one: { hosts: [api.example.com], inject: { header: A }, credential: env/KEY, paths: [/api/] }
-      two: { hosts: [api.example.com], inject: { header: A }, credential: env/KEY }
-`, `services "one" and "two" put the same credential on host "api.example.com" with different paths`)
-	// Nor are different hosts.
-	mustResolve(t, t.TempDir(), `
-egress:
-  default:
-    services:
-      one: { hosts: [a.example.com], inject: { header: A }, credential: env/KEY }
-      two: { hosts: [b.example.com], inject: { header: B }, credential: env/OTHER }
+      one: { hosts: [a.example.com], placeholder: VAR_11, headers: [A], credential: env/KEY }
+      two: { hosts: [b.example.com], placeholder: VAR_12, headers: [B], credential: env/OTHER }
 `)
 }
 
-func TestSameInjection(t *testing.T) {
-	h := func(header string) *Inject { return &Inject{Header: header} }
+func TestSameSwap(t *testing.T) {
+	secret := func(ref string) *Credential { return &Credential{Method: MethodSecret, Secret: ref} }
 	cases := []struct {
 		name string
 		a, b *ResolvedService
 		want bool
 	}{
 		{"both plain", &ResolvedService{}, &ResolvedService{}, true},
-		{"one plain", &ResolvedService{}, &ResolvedService{Inject: h("A")}, false},
-		{"same header and secret", &ResolvedService{Inject: h("A"), Credential: &Credential{Method: MethodSecret, Secret: "v/s"}}, &ResolvedService{Inject: h("A"), Credential: &Credential{Method: MethodSecret, Secret: "v/s"}}, true},
-		{"different header", &ResolvedService{Inject: h("A")}, &ResolvedService{Inject: h("B")}, false},
-		{"different secret", &ResolvedService{Inject: h("A"), Credential: &Credential{Method: MethodSecret, Secret: "v/1"}}, &ResolvedService{Inject: h("A"), Credential: &Credential{Method: MethodSecret, Secret: "v/2"}}, false},
+		{"one plain", &ResolvedService{}, &ResolvedService{Placeholder: "A", Headers: []string{"H"}, Credential: secret("v/s")}, false},
+		{"same everything", &ResolvedService{Placeholder: "A", Headers: []string{"H"}, Credential: secret("v/s")}, &ResolvedService{Placeholder: "A", Headers: []string{"H"}, Credential: secret("v/s")}, true},
+		{"different header", &ResolvedService{Placeholder: "A", Headers: []string{"H"}}, &ResolvedService{Placeholder: "A", Headers: []string{"G"}}, false},
+		{"different secret", &ResolvedService{Placeholder: "A", Credential: secret("v/1")}, &ResolvedService{Placeholder: "A", Credential: secret("v/2")}, false},
 	}
 	for _, c := range cases {
-		if got := sameInjection(c.a, c.b); got != c.want {
-			t.Errorf("%s: sameInjection = %v, want %v", c.name, got, c.want)
+		if got := sameSwap(c.a, c.b); got != c.want {
+			t.Errorf("%s: sameSwap = %v, want %v", c.name, got, c.want)
 		}
 	}
 }
@@ -276,7 +259,7 @@ func TestBuiltinsAreSortedAndComplete(t *testing.T) {
 
 func TestTheAnthropicOAuthServiceIsBuiltInAndSendsABearerToken(t *testing.T) {
 	service, ok := builtinService("anthropic-oauth")
-	if !ok || service.Hosts[0] != "api.anthropic.com" || service.Inject.Header != "Authorization" || service.Inject.Value != "Bearer {secret}" {
+	if !ok || service.Hosts[0] != "api.anthropic.com" || service.Placeholder != "CLAUDE_CODE_OAUTH_TOKEN" || !reflect.DeepEqual(service.Headers, []string{"Authorization"}) {
 		t.Errorf("service = %+v, ok = %v", service, ok)
 	}
 }
@@ -295,7 +278,7 @@ func TestPlaceholderServices(t *testing.T) {
 	t.Run("a placeholder service resolves and prints the variable", func(t *testing.T) {
 		resolved, _ := mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      login: { "+login+" }\n")
 		service := resolved.Egress["default"].Services["login"]
-		if service.Placeholder != "SITE_PASSWORD" || service.SecretRef() != "env/KEY" || service.Inject != nil || !reflect.DeepEqual(service.Fields, []string{"password"}) {
+		if service.Placeholder != "SITE_PASSWORD" || service.SecretRef() != "env/KEY" || !reflect.DeepEqual(service.Fields, []string{"password"}) {
 			t.Errorf("service = %+v", service)
 		}
 	})
@@ -325,15 +308,20 @@ egress:
 		{"empty fields", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD, fields: [] }", `no fields or headers`},
 		{"empty field name", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD, fields: [''] }", `field "" is empty`},
 		{"bad header name", "{ hosts: [a.com], credential: env/KEY, placeholder: SITE_PASSWORD, headers: ['X Key'] }", `header "X Key" is not a header name`},
-		{"fields without a placeholder", "{ hosts: [a.com], credential: env/KEY, inject: { header: X }, fields: [password] }", `fields and headers say where a placeholder goes`},
-		{"headers without a placeholder", "{ hosts: [a.com], headers: [X-Key] }", `fields and headers say where a placeholder goes`},
-		{"inject and placeholder", "{ " + login + ", inject: { header: X } }", "both inject and placeholder"},
-		{"secret with neither", "{ hosts: [a.com], credential: env/KEY }", `service "login" has a secret but neither inject nor placeholder`},
+		{"fields without a placeholder", "{ hosts: [a.com], fields: [password] }", `say where a placeholder goes`},
+		{"headers without a placeholder", "{ hosts: [a.com], headers: [X-Key] }", `say where a placeholder goes`},
+		{"secret without a placeholder", "{ hosts: [a.com], credential: env/KEY }", `service "login" has a secret but no placeholder`},
 		{"dash in the name", "{ hosts: [a.com], credential: env/KEY, placeholder: MY-PASSWORD, fields: [p] }", `"MY-PASSWORD"`},
 		{"leading digit", "{ hosts: [a.com], credential: env/KEY, placeholder: 1PASSWORD, fields: [p] }", `"1PASSWORD"`},
 		{"set by egzo", "{ hosts: [a.com], credential: env/KEY, placeholder: HTTPS_PROXY, fields: [p] }", `"HTTPS_PROXY"`},
 		{"egzo prefix", "{ hosts: [a.com], credential: env/KEY, placeholder: EGZO_TOKEN, fields: [p] }", `"EGZO_TOKEN"`},
 		{"home", "{ hosts: [a.com], credential: env/KEY, placeholder: HOME, fields: [p] }", `"HOME"`},
+		{"git helper without a placeholder", "{ hosts: [a.com], git_credential_helper: { username: u } }", `say where a placeholder goes`},
+		{"git helper without Authorization", "{ hosts: [a.com], credential: env/KEY, placeholder: T, headers: [X-Key], git_credential_helper: { username: u } }",
+			`git sends the credential in the Authorization header`},
+		{"git helper without a username", "{ hosts: [a.com], credential: env/KEY, placeholder: T, headers: [Authorization], git_credential_helper: {} }", `username ""`},
+		{"git helper username a shell could run", "{ hosts: [a.com], credential: env/KEY, placeholder: T, headers: [Authorization], git_credential_helper: { username: 'u;id' } }",
+			`username "u;id"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -373,10 +361,28 @@ agents:
 
 func TestTheOpenCodeServiceIsBuiltInAndSendsABearerTokenToOpenCodeAi(t *testing.T) {
 	service, ok := builtinService("opencode")
-	if !ok || len(service.Hosts) != 1 || service.Hosts[0] != "opencode.ai" || service.Inject.Header != "Authorization" || service.Inject.Value != "Bearer {secret}" {
+	if !ok || len(service.Hosts) != 1 || service.Hosts[0] != "opencode.ai" || service.Placeholder != "OPENCODE_API_KEY" || !reflect.DeepEqual(service.Headers, []string{"Authorization"}) {
 		t.Errorf("service = %+v, ok = %v", service, ok)
 	}
 	if want := []string{"/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"}; !reflect.DeepEqual(service.Paths, want) {
 		t.Errorf("paths = %v, want %v", service.Paths, want)
+	}
+}
+
+func TestTheBuiltInGitHubServiceIsACustomServiceWrittenOut(t *testing.T) {
+	builtin, _ := mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      github: env/GITHUB_TOKEN\n")
+	custom, _ := mustResolve(t, t.TempDir(), `
+egress:
+  default:
+    services:
+      github:
+        hosts: [github.com, api.github.com]
+        credential: env/GITHUB_TOKEN
+        placeholder: GH_TOKEN
+        headers: [Authorization]
+        git_credential_helper: { username: x-access-token }
+`)
+	if got, want := *custom.Egress["default"].Services["github"], *builtin.Egress["default"].Services["github"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("custom = %+v (helper %+v), built-in = %+v (helper %+v)", got, got.GitCredentialHelper, want, want.GitCredentialHelper)
 	}
 }

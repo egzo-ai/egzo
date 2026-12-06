@@ -32,7 +32,7 @@ func TestTheServicesOfAProjectSayTheirCredentialByNameAndWhetherItWorks(t *testi
 		t.Fatalf("services = %v", page)
 	}
 	github := services[2]
-	if github["name"] != "github" || github["kind"] != "header" || github["secret"] != "main/github/token" || github["state"] != "rejected" ||
+	if github["name"] != "github" || github["kind"] != "placeholder" || github["secret"] != "main/github/token" || github["state"] != "rejected" ||
 		at(github, "use", "rejectedStatus") != float64(401) || !strings.Contains(github["text"].(string), "401") {
 		t.Errorf("github = %v", github)
 	}

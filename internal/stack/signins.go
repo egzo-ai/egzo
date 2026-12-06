@@ -52,7 +52,7 @@ func signInEnv(ctx context.Context, c *engine.Client, project string, view *conf
 
 // SignInServices is the rule for which sign-in an agent uses: the OAuth services of its profile that cover the sign-in host of
 // its harness, when the harness's client keeps a sign-in itself (harness.SignsIn), sorted. The config check refuses two services
-// that cover one host with different injection, so there is at most one. A new instance is given its stand-ins (signInEnv), spawn
+// that cover one host with different credentials, so there is at most one. A new instance is given its stand-ins (signInEnv), spawn
 // notes it when it has no sign-in, and a template's hash covers it (agentFacing).
 func SignInServices(profile *config.ResolvedProfile, harnessName string) []string {
 	integration, ok := harness.For(harnessName)
@@ -95,12 +95,12 @@ func SignInsOf(profile *config.ResolvedProfile, harnessName string) []string {
 	return services
 }
 
-// keyHosts is where a harness that signs in can send an API key instead: a profile that injects one there needs no sign-in.
+// keyHosts is where a harness that signs in can send an API key instead: a profile with a service for one there needs no sign-in.
 var keyHosts = map[string]string{"codex": "api.openai.com", "claude-code": "api.anthropic.com"}
 
 // SignInWarnings says which templates get no sign-in although their profile has OAuth services: the harness's client
 // signs in itself (harness.SignsIn) and none of them covers its host (SignInServices), as a profile with only `claude`
-// gives Codex agents. A profile without an OAuth service, or one that injects an API key for the harness, is not warned.
+// gives Codex agents. A profile without an OAuth service, or one with a service for an API key of the harness, is not warned.
 func SignInWarnings(project *config.Resolved) []string {
 	var warnings []string
 	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
@@ -117,7 +117,7 @@ func SignInWarnings(project *config.Resolved) []string {
 		oauth, key := false, false
 		for _, service := range profile.Services {
 			oauth = oauth || service.OAuth()
-			key = key || (service.Inject != nil && slices.Contains(service.Hosts, keyHosts[agent.Harness]))
+			key = key || (service.Placeholder != "" && slices.Contains(service.Hosts, keyHosts[agent.Harness]))
 		}
 		if oauth && !key {
 			warnings = append(warnings, fmt.Sprintf("warning: %s agents of template %q get no sign-in: no OAuth service of egress profile %q covers %s",

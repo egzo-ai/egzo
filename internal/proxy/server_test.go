@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/egzo-ai/egzo/internal/seal"
 )
 
 // syncBuffer is a bytes.Buffer that is safe to read while the proxy writes to it.
@@ -97,7 +100,7 @@ func newRig(t *testing.T, upstreamHandler http.HandlerFunc) *rig {
 
 // setPolicy loads a profile of the agent's own name and binds the agent to it.
 func (r *rig) setPolicy(agent, token string, allow []string, services ...Service) {
-	r.proxy.SetPolicy(&Policy{Hash: "h", Profiles: map[string]Profile{agent: {Allow: allow, Services: services}}})
+	r.proxy.SetPolicy(&Policy{Hash: "h", Project: testProject, SecretKey: testSecretKey, Profiles: map[string]Profile{agent: {Allow: allow, Services: services}}})
 	if err := r.proxy.BindAgent(agent, Binding{Instance: testInstance, Token: token, Profile: agent}); err != nil {
 		panic(err)
 	}
@@ -140,29 +143,99 @@ func body(t *testing.T, response *http.Response) string {
 	return string(data)
 }
 
-var anthropic = Service{Name: "anthropic", Hosts: []string{"example.com"}, Header: "x-api-key", Secret: "REAL-SECRET"}
+var anthropic = Service{Name: "anthropic", Hosts: []string{"example.com"}, Headers: []string{"x-api-key"}, Secret: "REAL-SECRET"}
 
-func TestInjectsTheCredentialAndReplacesWhatTheAgentSent(t *testing.T) {
+const (
+	testProject   = "p"
+	testSecretKey = "0123456789abcdef0123456789abcdef"
+)
+
+// agentStandIn is the stand-in of an instance for a service, under the rig's secret key.
+func agentStandIn(instance, service string) string {
+	keys, err := seal.New([]byte(testSecretKey), testProject)
+	if err != nil {
+		panic(err)
+	}
+	return StandIn(keys, instance, service)
+}
+
+// sendKey sends a request with the x-api-key header set to key, when it is not empty, and returns what the upstream saw there.
+func (r *rig) sendKey(client *http.Client, key string) string {
+	r.t.Helper()
+	request, _ := http.NewRequest("GET", "https://example.com/v1/messages", nil)
+	if key != "" {
+		request.Header.Set("x-api-key", key)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if got := body(r.t, response); got != "upstream says hello" {
+		r.t.Errorf("body = %q", got)
+	}
+	return r.lastHeader().Get("x-api-key")
+}
+
+func TestOnlyARequestWithTheAgentsStandInGetsTheCredential(t *testing.T) {
 	r := newRig(t, nil)
 	r.setPolicy("coder", "tok", nil, anthropic)
+	client := r.client("coder", "tok", r.ca.Cert)
 
-	request, _ := http.NewRequest("GET", "https://example.com/v1/messages", nil)
-	request.Header.Set("x-api-key", "placeholder-from-the-agent")
-	response, err := r.client("coder", "tok", r.ca.Cert).Do(request)
-	if err != nil {
-		t.Fatal(err)
+	mine := agentStandIn(testInstance, "anthropic")
+	if !strings.HasPrefix(mine, "egzo-ph-") || mine == agentStandIn(testInstance, "other") || mine == agentStandIn("01JBX7Q0000000000000000001", "anthropic") {
+		t.Fatalf("stand-ins = %q: one per instance and service", mine)
 	}
-	if got := body(t, response); got != "upstream says hello" {
-		t.Errorf("body = %q", got)
+	if got := r.sendKey(client, mine); got != "REAL-SECRET" {
+		t.Errorf("with the stand-in, upstream saw x-api-key = %q, want the real secret", got)
 	}
-	if got := r.lastHeader().Get("x-api-key"); got != "REAL-SECRET" {
-		t.Errorf("upstream saw x-api-key = %q, want the real secret", got)
+	for _, sent := range []string{"", "something-else", agentStandIn(testInstance, "other"), agentStandIn("01JBX7Q0000000000000000001", "anthropic")} {
+		if got := r.sendKey(client, sent); got != sent {
+			t.Errorf("sent %q, upstream saw %q: a request without the agent's stand-in goes as it was sent", sent, got)
+		}
 	}
 	if strings.Contains(r.audit.String(), "REAL-SECRET") {
 		t.Error("the audit log contains the secret")
 	}
 	if !strings.Contains(r.audit.String(), `"mode":"inject"`) {
 		t.Errorf("audit should record the interception:\n%s", r.audit.String())
+	}
+}
+
+func TestAnAgentsStandInGetsNothingFromAnotherAgent(t *testing.T) {
+	r := newRig(t, nil)
+	r.setPolicy("coder", "tok", nil, anthropic)
+	if err := r.proxy.BindAgent("other", Binding{Instance: "01JBX7Q0000000000000000001", Token: "tok2", Profile: "coder"}); err != nil {
+		t.Fatal(err)
+	}
+	coders := agentStandIn(testInstance, "anthropic")
+	if got := r.sendKey(r.client("other", "tok2", r.ca.Cert), coders); got != coders {
+		t.Errorf("another agent sent coder's stand-in, upstream saw %q", got)
+	}
+	if got := r.sendKey(r.client("other", "tok2", r.ca.Cert), agentStandIn("01JBX7Q0000000000000000001", "anthropic")); got != "REAL-SECRET" {
+		t.Errorf("its own stand-in: upstream saw %q", got)
+	}
+	standIns, ok := r.proxy.StandInsOf("coder")
+	if !ok || !maps.Equal(standIns, map[string]string{"anthropic": coders}) {
+		t.Errorf("StandInsOf(coder) = %v %v", standIns, ok)
+	}
+	if _, ok := r.proxy.StandInsOf("nobody"); ok {
+		t.Error("an agent that is not bound has no stand-ins")
+	}
+}
+
+func TestWithoutTheSecretKeyNothingIsSwapped(t *testing.T) {
+	r := newRig(t, nil)
+	r.proxy.SetPolicy(&Policy{Hash: "h", Profiles: map[string]Profile{"coder": {Services: []Service{anthropic}}}})
+	if err := r.proxy.BindAgent("coder", Binding{Instance: testInstance, Token: "tok", Profile: "coder"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sent := range []string{"", agentStandIn(testInstance, "anthropic")} {
+		if got := r.sendKey(r.client("coder", "tok", r.ca.Cert), sent); got != sent {
+			t.Errorf("sent %q, upstream saw %q", sent, got)
+		}
+	}
+	if _, ok := r.proxy.StandInsOf("coder"); ok {
+		t.Error("no stand-in without the secret key")
 	}
 }
 
@@ -207,16 +280,32 @@ func mustGet(t *testing.T, client *http.Client, url string) *http.Response {
 	return response
 }
 
-func TestInjectsWithAValueTemplate(t *testing.T) {
+func TestSwapsTheStandInInsideAnAuthorizationAndAsThePasswordOfABasicCredential(t *testing.T) {
 	r := newRig(t, nil)
-	r.setPolicy("coder", "tok", nil, Service{Name: "gh", Hosts: []string{"example.com"}, Header: "Authorization", Value: "Bearer {secret}", Secret: "TOK"})
-	response, err := r.client("coder", "tok", r.ca.Cert).Get("https://example.com/")
-	if err != nil {
-		t.Fatal(err)
+	r.setPolicy("coder", "tok", nil, Service{Name: "gh", Hosts: []string{"example.com"}, Headers: []string{"Authorization"}, Secret: "TOK"})
+	mine := agentStandIn(testInstance, "gh")
+	basic := func(user, password string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
 	}
-	body(t, response)
-	if got := r.lastHeader().Get("Authorization"); got != "Bearer TOK" {
-		t.Errorf("Authorization = %q", got)
+	for sent, want := range map[string]string{
+		"Bearer " + mine:                 "Bearer TOK",
+		"token " + mine:                  "token TOK",
+		basic("x-access-token", mine):    basic("x-access-token", "TOK"),
+		basic("anyone", mine):            basic("anyone", "TOK"),
+		basic("x-access-token", "other"): basic("x-access-token", "other"),
+		basic(mine, "other"):             basic(mine, "other"), // only the password
+		"Bearer other":                   "Bearer other",
+	} {
+		request, _ := http.NewRequest("GET", "https://example.com/", nil)
+		request.Header.Set("Authorization", sent)
+		response, err := r.client("coder", "tok", r.ca.Cert).Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body(t, response)
+		if got := r.lastHeader().Get("Authorization"); got != want {
+			t.Errorf("sent %q, upstream saw %q, want %q", sent, got, want)
+		}
 	}
 }
 
@@ -227,8 +316,15 @@ func TestInjectsOnlyUnderTheServicePathsAndRefusesAPathThatCouldClimbOut(t *test
 	r.setPolicy("coder", "tok", nil, limited)
 	client := r.client("coder", "tok", r.ca.Cert)
 
-	for path, want := range map[string]string{"/v1/messages": "REAL-SECRET", "/console": "", "/v1x": "", "/v1/files/a%2Fb": "REAL-SECRET"} {
-		body(t, mustGet(t, client, "https://example.com"+path))
+	mine := agentStandIn(testInstance, "anthropic")
+	for path, want := range map[string]string{"/v1/messages": "REAL-SECRET", "/console": mine, "/v1x": mine, "/v1/files/a%2Fb": "REAL-SECRET"} {
+		request, _ := http.NewRequest("GET", "https://example.com"+path, nil)
+		request.Header.Set("x-api-key", mine)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body(t, response)
 		if got := r.lastHeader().Get("x-api-key"); got != want {
 			t.Errorf("%s: upstream saw x-api-key = %q, want %q", path, got, want)
 		}
@@ -249,16 +345,16 @@ func TestInjectsOnlyUnderTheServicePathsAndRefusesAPathThatCouldClimbOut(t *test
 			requests[event.Path] = event
 		}
 	}
-	if got := requests["/v1/messages"]; got.Injected != "anthropic" || got.Reason != nil || got.RawPath != "" {
-		t.Errorf("injected request = %+v", got)
+	if got := requests["/v1/messages"]; !slices.Equal(got.Substituted, []string{"anthropic"}) || got.Reason != nil || got.RawPath != "" {
+		t.Errorf("swapped request = %+v", got)
 	}
-	if got := requests["/console"]; got.Injected != "" || got.Reason == nil || got.Reason.Code != CodeOutsidePaths || !strings.Contains(got.Reason.Text, `"anthropic"`) {
+	if got := requests["/console"]; got.Substituted != nil || got.Reason == nil || got.Reason.Code != CodeOutsidePaths || !strings.Contains(got.Reason.Text, `"anthropic"`) {
 		t.Errorf("request outside the paths = %+v", got)
 	}
-	if got := requests["/v1/files/a/b"]; got.Injected != "anthropic" || got.RawPath != "/v1/files/a%2Fb" {
+	if got := requests["/v1/files/a/b"]; !slices.Equal(got.Substituted, []string{"anthropic"}) || got.RawPath != "/v1/files/a%2Fb" {
 		t.Errorf("request with an escaped slash = %+v", got)
 	}
-	if got := requests["/v1/../console"]; got.Decision != OutcomeDeny || got.Injected != "" || got.Reason == nil || got.Reason.Code != CodePath {
+	if got := requests["/v1/../console"]; got.Decision != OutcomeDeny || got.Substituted != nil || got.Reason == nil || got.Reason.Code != CodePath {
 		t.Errorf("refused request = %+v", got)
 	}
 }
@@ -280,8 +376,8 @@ func auditEvents(t *testing.T, log string) []Event {
 	return events
 }
 
-func TestAnInjectionCoversWholeSegmentsAndRefusesAmbiguousPathsUnderItsPrefixes(t *testing.T) {
-	inject := Injection{Paths: []string{"/api/", "/upload"}}
+func TestPathsCoverWholeSegmentsAndRefuseAmbiguousPathsUnderTheirPrefixes(t *testing.T) {
+	paths := []string{"/api/", "/upload"}
 	cases := []struct {
 		escaped string
 		covered bool
@@ -324,13 +420,13 @@ func TestAnInjectionCoversWholeSegmentsAndRefusesAmbiguousPathsUnderItsPrefixes(
 		{"/api/{x}", false, "does not carry"},
 	}
 	for _, c := range cases {
-		covered, refuse := inject.Covers(c.escaped)
+		covered, refuse := covers(paths, c.escaped)
 		if covered != c.covered || (c.refuse == "") != (refuse == "") || !strings.Contains(refuse, c.refuse) {
 			t.Errorf("%s: covered %v refuse %q, want %v %q", c.escaped, covered, refuse, c.covered, c.refuse)
 		}
 	}
-	if covered, refuse := (&Injection{}).Covers("/x/../y"); !covered || refuse != "" {
-		t.Error("an injection without paths covers every path")
+	if covered, refuse := covers(nil, "/x/../y"); !covered || refuse != "" {
+		t.Error("a service without paths covers every path")
 	}
 }
 

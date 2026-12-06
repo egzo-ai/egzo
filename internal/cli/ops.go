@@ -224,7 +224,7 @@ func newRotateCACommand(opts *options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rotate-ca",
 		Short: "Issue a new project CA and restart the agents so they trust it",
-		Long: "The proxy holds the project's CA key and intercepts only the hosts that get a credential injected.\n" +
+		Long: "The proxy holds the project's CA key and intercepts only the hosts where it swaps in a credential.\n" +
 			"rotate makes a new CA, publishes its certificate to the agents, and restarts them, because most\n" +
 			"programs read their trust store only when they start. The new CA's key is sealed with the secret key\n" +
 			"the file names now: after the secret key changed, it is how the project moves to the new one.",
@@ -292,9 +292,9 @@ func newProxyRulesCommand(opts *options) *cobra.Command {
 	var only string
 	cmd := &cobra.Command{
 		Use:   "rules",
-		Short: "Show what each agent may reach, and which credentials are injected where",
+		Short: "Show what each agent may reach, and which credentials are swapped in where",
 		Long: "Show the egress policy as egzo.yaml defines it, per agent: the hosts it may reach and the services\n" +
-			"that get a credential injected. Secrets are shown by name, never by value.",
+			"whose credential the proxy swaps for the agent's stand-in. Secrets are shown by name, never by value.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := loadProject(opts)
@@ -331,12 +331,9 @@ func newProxyRulesCommand(opts *options) *cobra.Command {
 				for _, service := range services {
 					definition := profile.Services[service]
 					access := "allowed"
-					if definition.Inject != nil {
-						access = fmt.Sprintf("credential injected as %s (service %s, secret %s)", definition.Inject.Header, service, definition.SecretRef())
-					}
 					if definition.Placeholder != "" {
 						places := append(append([]string{}, definition.Fields...), definition.Headers...)
-						access = fmt.Sprintf("placeholder $%s swapped for the secret in %s only (service %s, secret %s)", definition.Placeholder,
+						access = fmt.Sprintf("the agent's stand-in in $%s swapped for the secret in %s only (service %s, secret %s)", definition.Placeholder,
 							strings.Join(places, ", "), service, definition.SecretRef())
 					}
 					for _, host := range definition.Hosts {

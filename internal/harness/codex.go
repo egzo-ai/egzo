@@ -26,10 +26,6 @@ func (codex) ReadyMarkers() []string {
 	return []string{"describe a task", "Ask Codex to do anything"}
 }
 
-// codexKey is the placeholder Codex is given as its OpenAI API key, when the agent's profile binds the `openai` service:
-// the proxy replaces it on every request to api.openai.com. It is not a credential.
-const codexKey = "sk-proj-egzo-placeholder-000000000000000000000000000000000000000000"
-
 // EnvCodexAuth carries the auth.json of a ChatGPT sign-in into a new agent: the stand-ins of the project's sign-in,
 // which work only through the proxy. Spawn sets it when the project has one.
 const EnvCodexAuth = "EGZO_CODEX_AUTH"
@@ -50,12 +46,8 @@ func (codex) SignInEnv(s SignIn) map[string]string {
 	return map[string]string{EnvCodexAuth: CodexAuth(s.Access, s.Refresh, s.ID, s.Refreshed.UTC().Format(time.RFC3339))}
 }
 
-func (codex) ContainerEnv(_ bool, providers Providers) map[string]string {
-	if providers.OpenAIKey {
-		return map[string]string{"OPENAI_API_KEY": codexKey}
-	}
-	return map[string]string{}
-}
+// ContainerEnv carries nothing: the stand-in of an OpenAI API key comes in OPENAI_API_KEY, from the `openai` service.
+func (codex) ContainerEnv(bool) map[string]string { return map[string]string{} }
 
 // codexHooks are the hooks that report Codex's life cycle as egzo's states. Codex reads a hook's output: a Stop hook
 // that exits 0 must print JSON, so every one prints an empty object. SessionStart runs at the first prompt, not when the
@@ -122,17 +114,18 @@ func (c codex) Plan(o Options, args []string) (Plan, error) {
 	}
 
 	files := map[string]File{}
-	// auth.json is Codex's: it rewrites it at every refresh. egzo writes one only when there is none, with stand-ins
-	// for a ChatGPT sign-in the project has, or the placeholder key of the `openai` service.
+	// auth.json is Codex's: it rewrites it at every refresh. egzo writes one when there is none, with stand-ins
+	// for a ChatGPT sign-in the project has, or the agent's stand-in for the key of the `openai` service. A home kept
+	// from an earlier instance holds that instance's stand-in, which the proxy no longer swaps: it is written again.
 	authPath := filepath.Join(o.Home, ".codex", "auth.json")
-	if _, err := os.Stat(authPath); os.IsNotExist(err) {
-		switch {
-		case o.env(EnvCodexAuth) != "":
-			files[authPath] = File{Content: []byte(o.env(EnvCodexAuth)), Mode: 0o600}
-		case o.env("OPENAI_API_KEY") == codexKey:
-			auth, _ := json.Marshal(map[string]any{"auth_mode": "apikey", "OPENAI_API_KEY": codexKey})
-			files[authPath] = File{Content: auth, Mode: 0o600}
-		}
+	key := o.env("OPENAI_API_KEY")
+	_, err := os.Stat(authPath)
+	switch {
+	case os.IsNotExist(err) && o.env(EnvCodexAuth) != "":
+		files[authPath] = File{Content: []byte(o.env(EnvCodexAuth)), Mode: 0o600}
+	case key != "" && (os.IsNotExist(err) || staleStandIn(authPath, key)):
+		auth, _ := json.Marshal(map[string]any{"auth_mode": "apikey", "OPENAI_API_KEY": key})
+		files[authPath] = File{Content: auth, Mode: 0o600}
 	}
 	return Plan{
 		Files:        files,
@@ -178,4 +171,22 @@ func CodexAuth(access, refresh, id, lastRefresh string) string {
 		"last_refresh":   lastRefresh,
 	})
 	return string(data)
+}
+
+// standInPrefix starts every stand-in the proxy derives (internal/proxy/standins.go).
+const standInPrefix = "egzo-ph-"
+
+// staleStandIn says whether the auth.json at path holds an egzo stand-in for the API key other than key.
+func staleStandIn(path, key string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var auth struct {
+		Key string `json:"OPENAI_API_KEY"`
+	}
+	if json.Unmarshal(data, &auth) != nil {
+		return false
+	}
+	return strings.HasPrefix(auth.Key, standInPrefix) && auth.Key != key
 }

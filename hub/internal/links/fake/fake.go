@@ -1117,9 +1117,9 @@ func (e *Engine) Services(ctx context.Context) (links.Services, error) {
 		signIn = links.SignInStatus{State: "live", Expires: time.Now().Add(6 * time.Hour).UTC()}
 	}
 	out := links.Services{Templates: map[string]links.TemplateServices{}, Services: []links.ServiceInfo{
-		{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Kind: hublink.CredentialHeader, Secret: "main/anthropic/api-key", Header: "x-api-key", Profiles: []string{"locked"}},
+		{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Kind: hublink.CredentialPlaceholder, Secret: "main/anthropic/api-key", Placeholder: "ANTHROPIC_API_KEY", Profiles: []string{"locked"}},
 		{Name: "claude", Hosts: []string{"api.anthropic.com", "mcp-proxy.anthropic.com"}, Kind: hublink.CredentialOAuth, Profiles: []string{"default"}, SignIn: &signIn},
-		{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Kind: hublink.CredentialHeader, Secret: "main/github/token", Header: "Authorization", Profiles: []string{"default"}},
+		{Name: "github", Hosts: []string{"github.com", "api.github.com"}, Kind: hublink.CredentialPlaceholder, Secret: "main/github/token", Placeholder: "GH_TOKEN", Profiles: []string{"default"}},
 	}}
 	for i, t := range e.project.Templates {
 		if i%2 == 1 {

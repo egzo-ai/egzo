@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"maps"
 	"slices"
 
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -30,7 +31,7 @@ func policyProject() *config.Resolved {
 			"default": {
 				Allow: []string{"pypi.org"},
 				Services: map[string]*config.ResolvedService{
-					"anthropic": {Hosts: []string{"api.anthropic.com"}, Inject: &config.Inject{Header: "x-api-key"}, Credential: secretCredential("main/KEY")},
+					"anthropic": {Hosts: []string{"api.anthropic.com"}, Placeholder: "VAR_1", Headers: []string{"x-api-key"}, Credential: secretCredential("main/KEY")},
 					"plain":     {Hosts: []string{"docs.example"}, Inspect: true},
 				},
 			},
@@ -40,14 +41,14 @@ func policyProject() *config.Resolved {
 }
 
 func TestBuildPolicy(t *testing.T) {
-	policy := BuildPolicy(policyProject(), map[string]string{"main/KEY": "s3cret"}, nil)
+	policy := BuildPolicy(policyProject(), map[string]string{"main/KEY": "s3cret"})
 
 	coder := policy.Profiles["default"]
 	if !reflect.DeepEqual(coder.Allow, []string{"pypi.org"}) {
 		t.Errorf("default = %+v", coder)
 	}
 	want := []proxy.Service{
-		{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Header: "x-api-key", Secret: "s3cret"},
+		{Name: "anthropic", Hosts: []string{"api.anthropic.com"}, Headers: []string{"x-api-key"}, Secret: "s3cret"},
 		{Name: "plain", Hosts: []string{"docs.example"}, Inspect: true},
 	}
 	if !reflect.DeepEqual(coder.Services, want) {
@@ -66,7 +67,7 @@ func TestBuildPolicy(t *testing.T) {
 func TestThePolicyHoldsOnlyTheProfilesSomeAgentUses(t *testing.T) {
 	project := policyProject()
 	project.Egress["unused"] = &config.ResolvedProfile{Allow: []string{"never.example"}}
-	policy := BuildPolicy(project, nil, nil)
+	policy := BuildPolicy(project, nil)
 	if _, ok := policy.Profiles["unused"]; ok || len(policy.Profiles) != 2 {
 		t.Errorf("profiles = %v", policy.Profiles)
 	}
@@ -81,7 +82,7 @@ func TestTheBindingOfAnInstanceHoldsNoSecret(t *testing.T) {
 
 func TestBuildPolicyDoesNotAliasTheProfile(t *testing.T) {
 	project := policyProject()
-	policy := BuildPolicy(project, nil, nil)
+	policy := BuildPolicy(project, nil)
 	profile := policy.Profiles["default"]
 	profile.Allow[0] = "mutated.example"
 	if project.Egress["default"].Allow[0] != "pypi.org" {
@@ -91,15 +92,15 @@ func TestBuildPolicyDoesNotAliasTheProfile(t *testing.T) {
 
 func TestBuildPolicyHash(t *testing.T) {
 	secrets := map[string]string{"main/KEY": "one"}
-	base := BuildPolicy(policyProject(), secrets, nil)
+	base := BuildPolicy(policyProject(), secrets)
 
 	if base.Hash == "" || len(base.Hash) != 64 {
 		t.Fatalf("hash = %q, want a sha256 hex digest", base.Hash)
 	}
-	if again := BuildPolicy(policyProject(), secrets, nil); again.Hash != base.Hash {
+	if again := BuildPolicy(policyProject(), secrets); again.Hash != base.Hash {
 		t.Error("the hash is not deterministic")
 	}
-	if changed := BuildPolicy(policyProject(), map[string]string{"main/KEY": "two"}, nil); changed.Hash == base.Hash {
+	if changed := BuildPolicy(policyProject(), map[string]string{"main/KEY": "two"}); changed.Hash == base.Hash {
 		t.Error("a new secret value did not change the hash")
 	}
 }
@@ -115,7 +116,7 @@ func TestResolveSecrets(t *testing.T) {
 		secrets := map[string]config.SecretRef{"v/EGZO_TEST_SECRET_KEY": {Vault: "v", Name: "EGZO_TEST_SECRET_KEY", Backend: "env"}}
 		for _, name := range names {
 			ref := "v/" + name
-			services[ref] = &config.ResolvedService{Inject: &config.Inject{Header: "H"}, Credential: secretCredential(ref)}
+			services[ref] = &config.ResolvedService{Placeholder: "VAR_2", Headers: []string{"H"}, Credential: secretCredential(ref)}
 			secrets[ref] = config.SecretRef{Vault: "v", Name: name, Backend: "env"}
 		}
 		return &config.Resolved{
@@ -176,58 +177,52 @@ func placeholderProject() *config.Resolved {
 }
 
 func TestBuildPolicyForAPlaceholderService(t *testing.T) {
-	ph := map[string]string{"main/TOK": "egzo-ph-aaaa"}
-	policy := BuildPolicy(placeholderProject(), map[string]string{"main/TOK": "real"}, ph)
+	policy := BuildPolicy(placeholderProject(), map[string]string{"main/TOK": "real"})
 	got := policy.Profiles["default"].Services[0]
-	want := proxy.Service{Name: "tokens", Hosts: []string{"api.example"}, Secret: "real", Placeholder: "egzo-ph-aaaa", Headers: []string{"X-Api-Token"}}
+	want := proxy.Service{Name: "tokens", Hosts: []string{"api.example"}, Secret: "real", Headers: []string{"X-Api-Token"}}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("service = %+v, want %+v", got, want)
+		t.Errorf("service = %+v, want %+v: no stand-in, each agent's is derived from the secret key", got, want)
 	}
-	rotated := BuildPolicy(placeholderProject(), map[string]string{"main/TOK": "other"}, ph)
+	rotated := BuildPolicy(placeholderProject(), map[string]string{"main/TOK": "other"})
 	if rotated.Hash == policy.Hash {
 		t.Error("a rotated secret leaves the hash alone")
 	}
-	other := BuildPolicy(placeholderProject(), map[string]string{"main/TOK": "real"}, map[string]string{"main/TOK": "egzo-ph-bbbb"})
-	if other.Hash == policy.Hash {
-		t.Error("another placeholder leaves the hash alone")
-	}
 }
 
-func TestPlaceholdersReachTheTemplateAndTheEnvironmentNotTheSecret(t *testing.T) {
+func TestTheStandInsReachTheEnvironmentNotTheSecretAndGitGetsAHelperWhereAServiceAsksForOne(t *testing.T) {
 	project := placeholderProject()
-	ph := map[string]string{"main/TOK": "egzo-ph-0123456789abcdef0123456789abcdef"}
-	published, err := PublishWith(project, t.TempDir(), "egzo:test", "", "", ph)
+	project.Egress["default"].Services["github"] = &config.ResolvedService{Hosts: []string{"github.com", "api.github.com"}, Credential: secretCredential("main/GH"),
+		Placeholder: "GH_TOKEN", Headers: []string{"Authorization"}, GitCredentialHelper: &config.GitCredentialHelper{Username: "x-access-token"}}
+	project.Egress["default"].Services["forge"] = &config.ResolvedService{Hosts: []string{"git.example.com"}, Credential: secretCredential("main/FORGE"),
+		Placeholder: "FORGE_TOKEN", Headers: []string{"Authorization"}, GitCredentialHelper: &config.GitCredentialHelper{Username: "oauth2"}}
+	published, err := Publish(project, t.TempDir(), "egzo:test", "", "")
 	if err != nil {
 		t.Fatal(err)
-	}
-	template := published.Templates["coder"]
-	if !reflect.DeepEqual(template.Placeholders, map[string]string{"API_TOKEN": ph["main/TOK"]}) {
-		t.Fatalf("placeholders = %v", template.Placeholders)
-	}
-	again, _ := PublishWith(project, t.TempDir(), "egzo:test", "", "", nil)
-	if again.Templates["coder"].Hash != template.Hash {
-		t.Error("the placeholder text moves the hash: an instance would go stale for a text that never changes")
 	}
 	view := published.View(map[string]string{"coder-1": "coder"})
-	spec, err := agentContainer(view, "", "coder-1", view.Agents["coder-1"], "net", published.inputs(map[string]string{"coder-1": "coder"}, map[string]string{"coder-1": "tok"}, nil), engine.Identity{})
+	inputs := published.inputs(map[string]string{"coder-1": "coder"}, map[string]string{"coder-1": "tok"}, nil)
+	env := map[string]string{"API_TOKEN": "egzo-ph-1", "GH_TOKEN": "egzo-ph-2", "FORGE_TOKEN": "egzo-ph-3"}
+	maps.Copy(env, gitCredentialEnv(project.Egress["default"], map[string]string{"github": "GH_TOKEN", "forge": "FORGE_TOKEN", "api": "API_TOKEN"}))
+	inputs.StandIns = map[string]map[string]string{"coder-1": env}
+	spec, err := agentContainer(view, "", "coder-1", view.Agents["coder-1"], "net", inputs, engine.Identity{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(spec.Env, "API_TOKEN="+ph["main/TOK"]) {
-		t.Errorf("env lacks the placeholder: %v", spec.Env)
+	for _, want := range []string{"API_TOKEN=egzo-ph-1", "GH_TOKEN=egzo-ph-2", "GIT_CONFIG_COUNT=3",
+		"GIT_CONFIG_KEY_0=credential.https://git.example.com.helper",
+		`GIT_CONFIG_VALUE_0=!f() { test "$1" = get && echo username=oauth2 && echo "password=$FORGE_TOKEN"; }; f`,
+		"GIT_CONFIG_KEY_1=credential.https://github.com.helper", "GIT_CONFIG_KEY_2=credential.https://api.github.com.helper",
+		`GIT_CONFIG_VALUE_1=!f() { test "$1" = get && echo username=x-access-token && echo "password=$GH_TOKEN"; }; f`} {
+		if !slices.Contains(spec.Env, want) {
+			t.Errorf("env lacks %s: %v", want, spec.Env)
+		}
 	}
-}
-
-func TestPlaceholderRefsAndStandIns(t *testing.T) {
-	refs := PlaceholderRefs(placeholderProject())
-	if !reflect.DeepEqual(refs, []string{"main/TOK"}) {
-		t.Fatalf("refs = %v", refs)
-	}
-	if got := withStandIns(refs, nil)["main/TOK"]; got != placeholderStandIn {
-		t.Errorf("stand-in = %q", got)
-	}
-	if len(placeholderStandIn) != len("egzo-ph-")+32 {
-		t.Errorf("stand-in %q has the wrong shape", placeholderStandIn)
+	base, _ := Publish(placeholderProject(), t.TempDir(), "egzo:test", "", "")
+	other := placeholderProject()
+	other.Egress["default"].Services["tokens"].Placeholder = "OTHER_TOKEN"
+	moved, _ := Publish(other, t.TempDir(), "egzo:test", "", "")
+	if moved.Templates["coder"].Hash == base.Templates["coder"].Hash {
+		t.Error("another variable leaves the hash alone: the instance would keep its stand-in in the old one")
 	}
 }
 
@@ -236,7 +231,7 @@ func TestBuildPolicyCarriesTheSSHServersOfAProfileWithTheirKey(t *testing.T) {
 	project.Egress["default"].SSH = map[string]*config.ResolvedSSH{
 		"prod": {Host: "prod.example", Port: 22, User: "deploy", Key: "main/SSH", HostKey: "SHA256:x"},
 	}
-	policy := BuildPolicy(project, map[string]string{"main/SSH": "KEY-TEXT"}, nil)
+	policy := BuildPolicy(project, map[string]string{"main/SSH": "KEY-TEXT"})
 	want := []proxy.SSHServer{{Name: "prod", Host: "prod.example", Port: 22, User: "deploy", Key: "KEY-TEXT", HostKey: "SHA256:x"}}
 	if !reflect.DeepEqual(policy.Profiles["default"].SSH, want) {
 		t.Errorf("ssh = %+v", policy.Profiles["default"].SSH)

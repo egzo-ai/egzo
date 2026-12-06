@@ -16,9 +16,10 @@ import (
 	"testing"
 )
 
-const (
-	phA = "egzo-ph-0123456789abcdef0123456789abcdef"
-	phB = "egzo-ph-fedcba9876543210fedcba9876543210"
+// The stand-ins of the rig's agent for the services site and other.
+var (
+	phA = agentStandIn(testInstance, "site")
+	phB = agentStandIn(testInstance, "other")
 )
 
 // awkward values: every one of them breaks a naive swap in some place.
@@ -51,7 +52,7 @@ func swapRig(t *testing.T, services ...Service) (*rig, func() seenRequest) {
 
 // ph is a placeholder service whose secret goes in the field password (form or JSON) and the header X-Site-Key.
 func ph(secret string) Service {
-	return Service{Name: "site", Hosts: []string{"example.com"}, Placeholder: phA, Secret: secret, Fields: []string{"password"}, Headers: []string{"X-Site-Key"}}
+	return Service{Name: "site", Hosts: []string{"example.com"}, Secret: secret, Fields: []string{"password"}, Headers: []string{"X-Site-Key"}}
 }
 
 func do(t *testing.T, r *rig, method, target, contentType string, bodyReader io.Reader, headers ...string) *http.Response {
@@ -212,7 +213,7 @@ func TestPlaceholderInAJSONBodyIsEscaped(t *testing.T) {
 }
 
 func TestEachPlaceholderIsSwappedInTheFieldsOfItsOwnService(t *testing.T) {
-	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "two&", Fields: []string{"pin", "password"}, Headers: []string{"X-B"}}
+	second := Service{Name: "other", Hosts: []string{"example.com"}, Secret: "two&", Fields: []string{"pin", "password"}, Headers: []string{"X-B"}}
 	r, seen := swapRig(t, ph("one"), second)
 	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded",
 		strings.NewReader("password="+phA+"&password="+phA+"-"+phB+"&pin="+phB+"&pin="+phA), "X-Site-Key", phA+phB, "X-B", phB+phA))
@@ -224,7 +225,7 @@ func TestEachPlaceholderIsSwappedInTheFieldsOfItsOwnService(t *testing.T) {
 }
 
 func TestASecretContainingAPlaceholderIsNotSwappedAgain(t *testing.T) {
-	second := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "B", Fields: []string{"password"}}
+	second := Service{Name: "other", Hosts: []string{"example.com"}, Secret: "B", Fields: []string{"password"}}
 	r, seen := swapRig(t, ph(phB), second)
 	body(t, do(t, r, "POST", "https://example.com/", "application/x-www-form-urlencoded", strings.NewReader("password="+phA)))
 	if seen().body != "password="+phB {
@@ -335,12 +336,12 @@ func TestIdentityEncodingIsFine(t *testing.T) {
 }
 
 func TestBodyLimitsOnlyApplyToPlaceholderHosts(t *testing.T) {
-	r, seen := swapRig(t, Service{Name: "api", Hosts: []string{"example.com"}, Header: "x-api-key", Secret: "k"})
+	r, seen := swapRig(t, Service{Name: "site", Hosts: []string{"example.com"}, Headers: []string{"x-api-key"}, Secret: "k"})
 	big := strings.Repeat("a", 2<<20)
 	response := do(t, r, "POST", "https://example.com/", "text/plain", strings.NewReader(big), "Content-Encoding", "gzip")
 	body(t, response)
 	if response.StatusCode != 200 || len(seen().body) != len(big) {
-		t.Errorf("status %d: an inject-only host must not be scanned", response.StatusCode)
+		t.Errorf("status %d: a host whose stand-ins go in headers only must not be scanned", response.StatusCode)
 	}
 }
 
@@ -415,14 +416,14 @@ func TestPlaceholderHostsAreInterceptedLikeInjectHosts(t *testing.T) {
 
 func TestDecideCollectsPlaceholdersFromEveryServiceOfTheHost(t *testing.T) {
 	profile := Profile{Services: []Service{
-		{Name: "a", Hosts: []string{"example.com"}, Placeholder: phA, Secret: "1", Fields: []string{"password"}},
-		{Name: "b", Hosts: []string{"*.example.com", "example.com"}, Placeholder: phB, Secret: "2", Headers: []string{"X-Key"}},
-		{Name: "c", Hosts: []string{"unrelated.org"}, Placeholder: "egzo-ph-zzzz", Secret: "3"},
+		{Name: "a", Hosts: []string{"example.com"}, Secret: "1", Fields: []string{"password"}},
+		{Name: "b", Hosts: []string{"*.example.com", "example.com"}, Secret: "2", Headers: []string{"X-Key"}},
+		{Name: "c", Hosts: []string{"unrelated.org"}, Secret: "3", Headers: []string{"X-Key"}},
 	}}
 	decision := profile.Decide("example.com")
-	if !decision.Allowed || decision.Service != "a" || decision.Inject != nil || len(decision.Substitutions) != 2 ||
-		!reflect.DeepEqual(decision.Substitutions[0], Substitution{Service: "a", Placeholder: phA, Secret: "1", Fields: []string{"password"}}) ||
-		!reflect.DeepEqual(decision.Substitutions[1], Substitution{Service: "b", Placeholder: phB, Secret: "2", Headers: []string{"X-Key"}}) {
+	if !decision.Allowed || decision.Service != "a" || decision.OAuth != nil || len(decision.Substitutions) != 2 ||
+		!reflect.DeepEqual(decision.Substitutions[0], Substitution{Service: "a", Secret: "1", Fields: []string{"password"}}) ||
+		!reflect.DeepEqual(decision.Substitutions[1], Substitution{Service: "b", Secret: "2", Headers: []string{"X-Key"}}) {
 		t.Errorf("decision = %+v", decision)
 	}
 	if got := profile.Decide("x.example.com"); len(got.Substitutions) != 1 || got.Substitutions[0].Secret != "2" {
@@ -532,7 +533,7 @@ func auditReasons(r *rig) []string {
 }
 
 func TestTheAuditNamesTheServicesWhosePlaceholderWasSwappedAndOnlyThose(t *testing.T) {
-	other := Service{Name: "other", Hosts: []string{"example.com"}, Placeholder: phB, Secret: "2", Headers: []string{"X-Key"}}
+	other := Service{Name: "other", Hosts: []string{"example.com"}, Secret: "2", Headers: []string{"X-Key"}}
 	r, _ := swapRig(t, ph("1"), other)
 	body(t, do(t, r, "POST", "https://example.com/a", "application/json", strings.NewReader(`{"password":"`+phA+`"}`), "X-Key", phB))
 	body(t, do(t, r, "GET", "https://example.com/b", "", nil, "X-Site-Key", phA, "X-Key", "none"))

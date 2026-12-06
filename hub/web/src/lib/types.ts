@@ -247,9 +247,8 @@ export interface CredentialService {
   name: string;
   hosts: string[];
   paths: string[];
-  kind: "oauth" | "header" | "placeholder" | "none";
+  kind: "oauth" | "placeholder" | "none";
   secret?: string;
-  header?: string;
   placeholder?: string;
   profiles: string[];
   templates: string[];

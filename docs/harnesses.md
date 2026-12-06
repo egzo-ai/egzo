@@ -17,7 +17,8 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
   the boundary. `permissions: default` on an agent turns the harness's prompts back on, for people who want them.
 - **No first-run friction.** Onboarding, theme and workspace-trust dialogs are pre-answered, so a fresh instance
   starts at a prompt.
-- **Credentials stay out.** The harness gets a placeholder credential; the proxy injects the real one.
+- **Credentials stay out.** The harness gets the agent's own stand-in where it reads its key, and the proxy swaps it for
+  the real one ([how](security.md#how-secret-injection-works)). A request without the stand-in gets no credential.
 - **Status and messages.** Each harness reports (Claude Code and Codex through hooks, OpenCode through a plugin) when the agent is working or idle, and an `egzo` MCP server gives it the tools
   to answer requests, ask a person, and message another agent. Messages ([messaging](messaging.md)) are announced by a short line typed into
   the terminal; the agent fetches the content with a tool.
@@ -63,10 +64,11 @@ agents:
     claude` first to sign in with another account.
   - `egzo proxy logout claude` ends the project's sign-in. Claude Code's own `/logout` only forgets its stand-ins.
 - **`anthropic-oauth`, a subscription token.** Run `claude setup-token` on your own machine: it signs in in your browser
-  and prints a token valid for a year, which goes in a vault. The agent gets `CLAUDE_CODE_OAUTH_TOKEN` as a placeholder.
+  and prints a token valid for a year, which goes in a vault. The agent gets its stand-in in `CLAUDE_CODE_OAUTH_TOKEN`.
   Nobody has to sign in from an agent, which suits agents spawned with nobody watching, such as from the hub or a
   script. Make a new token before the year is out.
-- **`anthropic`, an API key.** The agent gets `ANTHROPIC_API_KEY` as a placeholder.
+- **`anthropic`, an API key.** The agent gets its stand-in in `ANTHROPIC_API_KEY`, which Claude Code is set up to accept
+  without asking.
 - With `anthropic` or `anthropic-oauth`, allow `platform.claude.com`, which Claude Code calls without a credential. The
   `claude` service reaches it already: its token URL is there.
 
@@ -91,7 +93,7 @@ OpenCode reports idle through a plugin egzo installs. Its provider host must be 
 any other.
 
 The image carries OpenCode 2 (`@opencode/cli`). Bind the key of an OpenCode Go (or Console) workspace to the built-in
-`opencode` service; the agent only holds a placeholder `OPENCODE_API_KEY`:
+`opencode` service; the agent only holds its stand-in in `OPENCODE_API_KEY`:
 
 ```yaml
 vaults:
@@ -123,7 +125,7 @@ The Console has no page that shows a key to copy. A key is a *service account* o
 
 You can also get a feel for it first with OpenCode itself, in a test agent: `egzo exec <agent> -- opencode auth login opencode`
 offers *OpenCode Console account* (a browser login) and *API key (service account)*. The browser login stores a session in
-the agent's home, which egzo cannot inject; use the key.
+the agent's home, which egzo cannot keep out of the agent; use the key.
 
 ## Codex
 
@@ -151,7 +153,7 @@ agents:
   with Claude Code agents, is not Codex's: its stand-ins never reach a Codex agent, and spawn notes only Codex's own.
   A profile with OAuth services and none for `chatgpt.com` gives Codex no sign-in: `egzo project check` warns, unless the
   profile has an API key for `api.openai.com`.
-- **An API key** goes to the built-in `openai` service; the agent's `auth.json` holds a placeholder.
+- **An API key** goes to the built-in `openai` service; the agent's `auth.json` holds its stand-in, the one in `OPENAI_API_KEY`.
 - **Settings.** egzo starts Codex with its settings on the command line (`-c`): no approval prompts (`permissions:
   default` restores them), Codex's own sandbox off (the container is the sandbox), the workspaces trusted, the `egzo` MCP
   server, the state hooks, egzo's instructions as `developer_instructions`, no update check, and

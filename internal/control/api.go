@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -44,8 +43,6 @@ type server struct {
 	// people keeps what the hub says of the project's starters (people.go).
 	people people
 	key    []byte // the project key, read once
-	// placeholderMu makes reading and making placeholders one step.
-	placeholderMu sync.Mutex
 	// exposureMu makes reading and changing an agent's exposures one step.
 	exposureMu sync.Mutex
 	// localMax is how many ports may be open for the local machine at once in the project; zero means local ports are off.
@@ -107,8 +104,6 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /templates", s.putTemplates)
 	mux.HandleFunc("GET /templates", s.getTemplates)
 	mux.HandleFunc("PUT /preview-template", s.putPreviewTemplate)
-	mux.HandleFunc("GET /placeholders", s.getPlaceholders)
-	mux.HandleFunc("POST /placeholders", s.postPlaceholders)
 	return root
 }
 
@@ -686,110 +681,4 @@ func (s *server) getTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write(data) // the client went away: nothing to tell it
-}
-
-// placeholdersFile keeps the placeholders: one random stand-in per secret reference, made once and kept
-// for as long as the control volume lives. A placeholder is not a secret and not derived from one.
-const placeholdersFile = "placeholders.json"
-
-// PlaceholderPrefix starts every placeholder text.
-const PlaceholderPrefix = "egzo-ph-"
-
-func (s *server) readPlaceholders() (map[string]string, error) {
-	data, err := os.ReadFile(filepath.Join(s.dir, placeholdersFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]string{}, nil
-	} else if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("the placeholders %s are damaged: %w", placeholdersFile, err)
-	}
-	return out, nil
-}
-
-// getPlaceholders lists the placeholders made so far, creating nothing.
-func (s *server) getPlaceholders(w http.ResponseWriter, r *http.Request) {
-	s.placeholderMu.Lock()
-	defer s.placeholderMu.Unlock()
-	all, err := s.readPlaceholders()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(all) // the client went away: nothing to tell it
-}
-
-// postPlaceholders takes a JSON list of secret references and returns the placeholder of each, making
-// the ones that have none. An existing placeholder is never replaced.
-func (s *server) postPlaceholders(w http.ResponseWriter, r *http.Request) {
-	var refs []string
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&refs); err != nil {
-		http.Error(w, "a JSON list of secret references is expected: "+err.Error(), http.StatusBadRequest)
-		return
-	}
-	for _, ref := range refs {
-		if ref == "" || len(ref) > 256 || strings.ContainsFunc(ref, unicode.IsControl) {
-			http.Error(w, fmt.Sprintf("%q is not a secret reference name", ref), http.StatusBadRequest)
-			return
-		}
-	}
-	s.placeholderMu.Lock()
-	defer s.placeholderMu.Unlock()
-	all, err := s.readPlaceholders()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	changed := false
-	for _, ref := range refs {
-		if all[ref] != "" {
-			continue
-		}
-		random := make([]byte, 16)
-		if _, err := rand.Read(random); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		all[ref] = PlaceholderPrefix + hex.EncodeToString(random)
-		changed = true
-	}
-	if changed {
-		data, _ := json.Marshal(all)
-		temp, err := os.CreateTemp(s.dir, "placeholders.*.tmp")
-		if err == nil {
-			defer func() { _ = os.Remove(temp.Name()) }() // best effort: gone already when it worked
-			_, err = temp.Write(data)
-			if err == nil {
-				err = temp.Sync() // a crash must not leave an empty file behind the rename
-			}
-			if closeErr := temp.Close(); err == nil {
-				err = closeErr
-			}
-		}
-		if err == nil {
-			err = os.Chmod(temp.Name(), 0o644)
-		}
-		if err == nil {
-			err = os.Rename(temp.Name(), filepath.Join(s.dir, placeholdersFile))
-		}
-		if err == nil {
-			if dir, openErr := os.Open(s.dir); openErr == nil {
-				_ = dir.Sync()  // best effort: the rename is done; this only hastens it to the disk
-				_ = dir.Close() // read only
-			}
-		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
-	out := map[string]string{}
-	for _, ref := range refs {
-		out[ref] = all[ref]
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out) // the client went away: nothing to tell it
 }

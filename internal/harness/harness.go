@@ -208,18 +208,6 @@ type File struct {
 	Replace [][]string
 }
 
-// Providers is what an agent's egress profile gives its harness, as far as the harness's own setup depends on it.
-type Providers struct {
-	// AnthropicBearer: the Anthropic credential is injected as `Authorization: Bearer` (a subscription token), not as an
-	// API key header.
-	AnthropicBearer bool
-	// OpenAIKey: the `openai` service injects an API key for api.openai.com.
-	OpenAIKey bool
-	// AnthropicSignIn: an OAuth service covers api.anthropic.com (the `claude` sign-in), so the client signs in and keeps
-	// stand-ins itself: no API key or token placeholder, which would win over the sign-in.
-	AnthropicSignIn bool
-}
-
 // SignIn is what a new agent is given of the project's live sign-in to an OAuth service: its stand-ins, which work only
 // through the proxy, never a real token.
 type SignIn struct {
@@ -251,10 +239,9 @@ type Integration interface {
 	IdleSignal() string
 	// ReadyMarkers are texts the TUI draws once it takes input: nothing is typed before one shows.
 	ReadyMarkers() []string
-	// ContainerEnv is what the agent container carries in its definition (so it shows in
-	// `inspect`): placeholders for credentials the proxy replaces, never a real secret. providers says
-	// what the agent's egress profile gives it.
-	ContainerEnv(bypass bool, providers Providers) map[string]string
+	// ContainerEnv is what the agent container carries in its definition (so it shows in `inspect`), never a secret. The
+	// stand-ins of the agent's credentials come from its egress profile, in the variables its services name.
+	ContainerEnv(bypass bool) map[string]string
 	Plan(options Options, args []string) (Plan, error)
 }
 

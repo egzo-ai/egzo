@@ -132,21 +132,28 @@ type ServiceEntry struct {
 }
 
 type ServiceDef struct {
-	// Extend names the built-in service this one is, under its own name: its hosts, paths, injection and token URLs.
+	// Extend names the built-in service this one is, under its own name: its hosts, paths, placeholder and token URLs.
 	Extend     string      `yaml:"extend,omitempty"`
 	Hosts      []string    `yaml:"hosts"`
-	Inject     *Inject     `yaml:"inject,omitempty"`
 	Credential *Credential `yaml:"credential,omitempty"`
-	// Paths limits the injection to requests whose path starts with one of these prefixes (whole segments).
-	// Nil injects on every path.
+	// Paths limits the swap, or an OAuth service's token, to requests whose path starts with one of these prefixes (whole
+	// segments). Nil is every path.
 	Paths []string `yaml:"paths,omitempty"`
-	// Placeholder is the environment variable that holds the stand-in for the secret in the agent.
+	// Placeholder is the environment variable that holds the agent's stand-in for the secret: random, and the agent's own.
 	Placeholder string `yaml:"placeholder,omitempty"`
-	// Fields and Headers are the only places the proxy swaps the placeholder: fields of a form or JSON body, and
+	// Fields and Headers are the only places the proxy swaps the stand-in: fields of a form or JSON body, and
 	// headers, by name. A placeholder service needs one of them.
 	Fields  []string `yaml:"fields,omitempty"`
 	Headers []string `yaml:"headers,omitempty"`
-	Inspect bool     `yaml:"inspect,omitempty"`
+	// GitCredentialHelper makes egzo configure git's credential helper for the service's hosts, in the agent's environment:
+	// it answers with this user name and the agent's stand-in as the password, which git sends as `Authorization: Basic`.
+	GitCredentialHelper *GitCredentialHelper `yaml:"git_credential_helper,omitempty"`
+	Inspect             bool                 `yaml:"inspect,omitempty"`
+}
+
+// GitCredentialHelper is what git's credential helper answers for a service's hosts: Username, and the stand-in as the password.
+type GitCredentialHelper struct {
+	Username string `yaml:"username"`
 }
 
 // The methods of a credential: how the proxy gets what it puts into requests.
@@ -178,15 +185,6 @@ func (c *Credential) UnmarshalYAML(node *yaml.Node) error {
 	}
 	type plain Credential
 	return node.Decode((*plain)(c))
-}
-
-// Inject says how a service's secret is put into a request header. With neither Value nor BasicUser the
-// header is the raw secret; Value is a template around {secret}; BasicUser sends HTTP Basic authentication
-// (the user, and the secret as its password).
-type Inject struct {
-	Header    string `yaml:"header"`
-	Value     string `yaml:"value,omitempty"`
-	BasicUser string `yaml:"basic_user,omitempty"`
 }
 
 // UnmarshalYAML accepts a string (secret reference) or a mapping (definition). Null and any

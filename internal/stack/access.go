@@ -32,8 +32,7 @@ func AccessOf(template Template) access.Access {
 		case service.Placeholder != "" && service.SecretRef() != "":
 			entry.Credential, entry.Variable = access.Placeholder, service.Placeholder
 			entry.Fields, entry.Headers = service.Fields, service.Headers
-		case service.Inject != nil && service.SecretRef() != "":
-			entry.Credential = access.Injected
+			entry.GitCredentialHelper = service.GitCredentialHelper != nil
 		}
 		entry.How = access.How(entry)
 		out.Services = append(out.Services, entry)

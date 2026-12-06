@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -170,8 +169,9 @@ type Inputs struct {
 	Prompts map[string]string
 	// Instances are the names of the instances that exist: the sidecars are attached to their networks.
 	Instances []string
-	// Placeholders maps each instance to the variables it gets and their placeholder texts (not secrets).
-	Placeholders map[string]map[string]string
+	// StandIns maps each instance to the variables of its placeholder services and its stand-ins (not secrets: they work
+	// only through the proxy, for this agent), with git's credential helper when it has one (standInEnv).
+	StandIns map[string]map[string]string
 	// Relay maps an instance to what its relay needs besides its template; an instance without an entry has no relay.
 	Relay map[string]RelayInput
 	// SignIns maps each instance to the variables that carry the stand-ins of its sign-ins (not secrets: they only work
@@ -547,16 +547,14 @@ func agentContainer(
 		env["EGZO_MODEL"] = agent.Model
 	}
 	if integration, ok := harness.For(agent.Harness); ok {
-		providers := harness.Providers{AnthropicBearer: bearerProvider(project, agent), OpenAIKey: openAIKey(project, agent),
-			AnthropicSignIn: signInFor(project, agent, "api.anthropic.com")}
-		for key, value := range integration.ContainerEnv(agent.Permissions != "default", providers) {
+		for key, value := range integration.ContainerEnv(agent.Permissions != "default") {
 			env[key] = value
 		}
 	}
 	for key, value := range agent.Env {
 		env[key] = value
 	}
-	for key, value := range in.Placeholders[name] {
+	for key, value := range in.StandIns[name] {
 		env[key] = value
 	}
 	for key, value := range in.SignIns[name] {
@@ -678,54 +676,6 @@ func hash(spec any) string {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
-}
-
-// openAIKey reports whether an agent's profile injects an API key into api.openai.com.
-func openAIKey(project *config.Resolved, agent config.ResolvedAgent) bool {
-	profile := project.Egress[agent.Egress]
-	if profile == nil {
-		return false
-	}
-	for _, service := range profile.Services {
-		if service.Inject != nil && slices.Contains(service.Hosts, "api.openai.com") {
-			return true
-		}
-	}
-	return false
-}
-
-// signInFor reports whether an agent's profile has an OAuth service for host: its client signs in.
-func signInFor(project *config.Resolved, agent config.ResolvedAgent, host string) bool {
-	profile := project.Egress[agent.Egress]
-	if profile == nil {
-		return false
-	}
-	for _, service := range profile.Services {
-		if service.OAuth() && slices.Contains(service.Hosts, host) {
-			return true
-		}
-	}
-	return false
-}
-
-// bearerProvider reports whether an agent's profile injects the Anthropic credential as a bearer
-// token, which is how a Claude subscription token is sent.
-func bearerProvider(project *config.Resolved, agent config.ResolvedAgent) bool {
-	profile := project.Egress[agent.Egress]
-	if profile == nil {
-		return false
-	}
-	for _, service := range profile.Services {
-		if service.Inject == nil || !strings.EqualFold(service.Inject.Header, "Authorization") {
-			continue
-		}
-		for _, host := range service.Hosts {
-			if host == "api.anthropic.com" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // starterEnv tells the agent who started it, and whether it is unattended: its instructions say so (harness.Starter).

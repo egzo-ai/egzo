@@ -5,6 +5,7 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"mime"
@@ -18,8 +19,9 @@ import (
 // maxScannedBody bounds a request body the proxy buffers to swap placeholders in it.
 const maxScannedBody = 1 << 20
 
-// swapper replaces placeholders with secret values in the requests to one host, only where the service of each says the
-// value may go: a field of a form or JSON body, or a header. Anywhere else (the path, the query, another field, which a
+// swapper replaces an agent's stand-ins (its placeholders) with secret values in its requests to one host, only where the
+// service of each says the value may go: a field of a form or JSON body, or a header, where the password of a Basic
+// credential counts as the header's value. A request without the stand-in goes as it was sent: it gets no credential. Anywhere else (the path, the query, another field, which a
 // site may echo back) a placeholder stays a meaningless string. The value is encoded for the place it lands in, so a
 // secret with a quote, an ampersand or a space cannot break out of a form field or a JSON string.
 type swapper struct {
@@ -27,6 +29,7 @@ type swapper struct {
 }
 
 func newSwapper(subs []Substitution) *swapper {
+	subs = slices.DeleteFunc(slices.Clone(subs), func(sub Substitution) bool { return sub.Placeholder == "" }) // "" is in every text
 	if len(subs) == 0 {
 		return nil
 	}
@@ -117,6 +120,23 @@ func (w *swap) note(text string) {
 
 func raw(secret string) string { return secret }
 
+// header swaps the placeholders in the value of a header: inside the value, as `Bearer <placeholder>` or a raw key, or as the
+// whole password of a Basic credential, which is decoded and encoded again around the secret (git sends its token that way).
+func (w *swap) header(name, value string) string {
+	if scheme, encoded, ok := strings.Cut(value, " "); ok && strings.EqualFold(scheme, "Basic") {
+		if decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded)); err == nil {
+			if user, password, ok := strings.Cut(string(decoded), ":"); ok {
+				w.note(password)
+				if secret, ok := w.whole(password, headerAllowed(name), raw); ok {
+					return scheme + " " + base64.StdEncoding.EncodeToString([]byte(user+":"+secret))
+				}
+			}
+		}
+	}
+	w.note(value)
+	return w.replace(value, headerAllowed(name), raw)
+}
+
 func headerAllowed(name string) func(Substitution) bool {
 	return func(sub Substitution) bool {
 		return slices.ContainsFunc(sub.Headers, func(header string) bool { return strings.EqualFold(header, name) })
@@ -149,7 +169,9 @@ func (s *swapper) apply(r *http.Request) (swapped, outside []string, status int,
 	// Every refusal is decided on the original request, before anything is swapped, and its reason is a fixed
 	// sentence: nothing in it comes from the request, so a refusal can never carry a secret back to the agent.
 	var data []byte
-	scanBody := r.Body != nil && r.Body != http.NoBody && !isUpgrade(r)
+	// Only a service with fields swaps in a body: a host whose stand-ins all go in headers gets its bodies as they are, of any size.
+	fields := slices.ContainsFunc(s.subs, func(sub Substitution) bool { return len(sub.Fields) > 0 })
+	scanBody := fields && r.Body != nil && r.Body != http.NoBody && !isUpgrade(r)
 	if scanBody {
 		// The rule depends on the request alone, never on whether it holds a placeholder: a body the proxy
 		// cannot read must not slip a placeholder through, and must not depend on its content.
@@ -174,7 +196,7 @@ func (s *swapper) apply(r *http.Request) (swapped, outside []string, status int,
 	for name, values := range r.Header {
 		for _, value := range values {
 			probe := &swap{s: s, swapped: make([]bool, len(s.subs)), found: make([]bool, len(s.subs))}
-			if strings.ContainsAny(probe.replace(value, headerAllowed(name), raw), "\r\n") {
+			if strings.ContainsAny(probe.header(name, value), "\r\n") {
 				return nil, nil, http.StatusInternalServerError, "a secret value contains a line break and cannot be sent in a header"
 			}
 		}
@@ -182,8 +204,7 @@ func (s *swapper) apply(r *http.Request) (swapped, outside []string, status int,
 
 	for name, values := range r.Header {
 		for i, value := range values {
-			w.note(value)
-			values[i] = w.replace(value, headerAllowed(name), raw)
+			values[i] = w.header(name, value)
 		}
 	}
 	w.note(r.URL.EscapedPath())

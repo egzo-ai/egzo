@@ -14,19 +14,21 @@ from support import custom, spec
 SECRET = "sk-spec-injected-0123456789abcdef"
 SITE_SECRET = 's3cr"t p&ss=w0rd+/%'  # characters that break a form or a JSON body unless encoded for the place they land in
 ECH_HOST = "ech.egzo-spec.invalid"
+# The agent holds its own stand-in in DEPLOY_KEY and sends it in X-Egzo-Secret; the proxy swaps it for the secret there.
+ECHO = {"hosts": ["httpbin.org"], "placeholder": "DEPLOY_KEY", "headers": ["X-Egzo-Secret"], "credential": "env/DEPLOY_TOKEN"}
 
 PROFILES = {
     "allow": {"allow": ["example.com"]},
     "open": {"allow": ["*"]},
     "none": {},
-    "echo": {"services": {"echo": {"hosts": ["httpbin.org"], "inject": {"header": "X-Egzo-Secret"}, "credential": "env/DEPLOY_TOKEN"}}},
-    "paths": {"services": {"echo": {"hosts": ["httpbin.org"], "paths": ["/anything/api/"], "inject": {"header": "X-Egzo-Secret"}, "credential": "env/DEPLOY_TOKEN"}}},
-    "basic": {"services": {"echo": {"hosts": ["httpbin.org"], "inject": {"header": "Authorization", "basic_user": "x-access-token"}, "credential": "env/DEPLOY_TOKEN"}}},
+    "echo": {"services": {"echo": ECHO}},
+    "paths": {"services": {"echo": {**ECHO, "paths": ["/anything/api/"]}}},
+    "basic": {"services": {"echo": {**ECHO, "headers": ["Authorization"]}}},
     "login": {"allow": ["httpbingo.org"], "services": {"login": {"hosts": ["httpbin.org"], "credential": "env/SITE_SECRET", "placeholder": "SITE_PASSWORD",
                                                                                  "fields": ["password"], "headers": ["X-Site-Key"]}}},
     "plain": {"allow": ["httpbin.org"]},
     "inspect": {"services": {"docs": {"hosts": ["example.com"], "inspect": True}}},
-    "wild": {"services": {"browse": {"hosts": ["*"], "inspect": True}, "echo": {"hosts": ["httpbin.org"], "inject": {"header": "X-Egzo-Secret"}, "credential": "env/DEPLOY_TOKEN"}}},
+    "wild": {"services": {"browse": {"hosts": ["*"], "inspect": True}, "echo": ECHO}},
     "wildsub": {"services": {"docs": {"hosts": ["*.example.com"], "inspect": True}}},
     "ech": {"allow": [ECH_HOST]},
 }

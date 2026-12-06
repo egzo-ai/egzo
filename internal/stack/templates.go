@@ -15,7 +15,6 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
-	"github.com/egzo-ai/egzo/internal/harness"
 )
 
 // publishedVersion is bumped when what Published holds changes in a way an older spawn cannot read.
@@ -35,10 +34,6 @@ type Template struct {
 	// told them, and a change of either makes its instances stale. A template without ports does not depend on them.
 	LocalPorts *config.ResolvedLocalPorts `json:",omitempty"`
 	Hub        bool                       `json:",omitempty"`
-	// Placeholders maps each variable the agent gets to its placeholder text. A placeholder is not a
-	// secret. The text is made once and never changes, so the hash leaves it out: what decides whether
-	// an instance is stale is the profile's service, which names the variable and the secret.
-	Placeholders map[string]string `json:",omitempty"`
 	// Hash fingerprints what goes into an instance of the template: an instance carries the hash of the
 	// template it was spawned from, and when it moves, the instance is stale. Of the egress profile it
 	// covers only what the agent container gets from it (agentFacing): the rest of the profile is the
@@ -46,30 +41,30 @@ type Template struct {
 	Hash string
 }
 
-// agentFacing is what an instance takes from its egress profile, which only a new container can change: the variables
-// the harness is given for the credential it uses (desired.go: bearerProvider, openAIKey, signInFor), the placeholder
-// variables and the secret each stands for, and the OAuth services whose stand-ins spawn gives the client. Whatever
+// agentFacing is what an instance takes from its egress profile, which only a new container can change: the placeholder
+// variables and the services they belong to (the instance's stand-in for each is derived from its id and the service's name,
+// not from the secret), the hosts of git's credential helper, and the OAuth services whose stand-ins spawn gives the client. Whatever
 // agentContainer or a spawn reads from the profile belongs here, and nothing else: hosts, allow, paths, inspect and
 // ssh servers are the proxy's, and a new value of a secret reaches the proxy alone.
 type agentFacing struct {
-	Providers    harness.Providers
-	Placeholders map[string]string `json:",omitempty"` // variable -> secret reference
+	Placeholders map[string]string `json:",omitempty"` // variable -> service
 	SignIns      []string          `json:",omitempty"`
 }
 
 func agentFacingOf(profile *config.ResolvedProfile, agent config.ResolvedAgent) agentFacing {
-	view := &config.Resolved{Egress: map[string]*config.ResolvedProfile{agent.Egress: profile}}
-	facing := agentFacing{Providers: harness.Providers{AnthropicBearer: bearerProvider(view, agent), OpenAIKey: openAIKey(view, agent),
-		AnthropicSignIn: signInFor(view, agent, "api.anthropic.com")}}
+	facing := agentFacing{}
 	if profile == nil {
 		return facing
 	}
-	for _, service := range profile.Services {
+	for name, service := range profile.Services {
 		if service.Placeholder != "" && service.SecretRef() != "" {
 			if facing.Placeholders == nil {
 				facing.Placeholders = map[string]string{}
 			}
-			facing.Placeholders[service.Placeholder] = service.SecretRef()
+			facing.Placeholders[service.Placeholder] = name
+			if helper := service.GitCredentialHelper; helper != nil {
+				facing.Placeholders[service.Placeholder] += " " + helper.Username + "@" + strings.Join(service.Hosts, " ") // git's credential helper
+			}
 		}
 	}
 	facing.SignIns = SignInServices(profile, agent.Harness)
@@ -95,11 +90,6 @@ type Published struct {
 // Publish resolves the templates of a project. It reads the prompt files: the text travels in the template, so a
 // spawn needs no file, and a changed prompt makes its instances stale.
 func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (Published, error) {
-	return PublishWith(project, dir, image, harnessPrefix, user, nil)
-}
-
-// PublishWith is Publish with the placeholders (by secret reference) the agents get.
-func PublishWith(project *config.Resolved, dir, image, harnessPrefix, user string, placeholders map[string]string) (Published, error) {
 	prompts, err := ReadPrompts(project, dir)
 	if err != nil {
 		return Published{}, err
@@ -117,12 +107,11 @@ func PublishWith(project *config.Resolved, dir, image, harnessPrefix, user strin
 			image = plan.Tag
 		}
 		template := Template{
-			Agent:        agent,
-			Profile:      project.Egress[agent.Egress],
-			Workspaces:   map[string]config.ResolvedWorkspace{},
-			PromptText:   prompts[name],
-			Image:        image,
-			Placeholders: templatePlaceholders(project.Egress[agent.Egress], placeholders),
+			Agent:      agent,
+			Profile:    project.Egress[agent.Egress],
+			Workspaces: map[string]config.ResolvedWorkspace{},
+			PromptText: prompts[name],
+			Image:      image,
 		}
 		if len(agent.Ports) > 0 {
 			template.LocalPorts, template.Hub = project.LocalPorts, project.Hub != nil
@@ -140,7 +129,6 @@ func PublishWith(project *config.Resolved, dir, image, harnessPrefix, user strin
 func templateHash(template Template) string {
 	facing := agentFacingOf(template.Profile, template.Agent)
 	template.Hash = ""
-	template.Placeholders = nil
 	template.Profile = nil      // the proxy's: only what the agent takes from it counts
 	template.Agent.Spawns = nil // the control sidecar's policy, read at each spawn: nothing of the container
 	return hash(struct {
@@ -233,13 +221,7 @@ func (p Published) prompts(instances map[string]string) map[string]string {
 
 // inputs is what DesireInstance needs besides the view.
 func (p Published) inputs(instances map[string]string, tokens map[string]string, existing []string) Inputs {
-	placeholders := map[string]map[string]string{}
-	for name, templateName := range instances {
-		if vars := p.Templates[templateName].Placeholders; len(vars) > 0 {
-			placeholders[name] = vars
-		}
-	}
-	return Inputs{Image: p.Image, Tokens: tokens, User: p.User, Prompts: p.prompts(instances), Instances: existing, Placeholders: placeholders}
+	return Inputs{Image: p.Image, Tokens: tokens, User: p.User, Prompts: p.prompts(instances), Instances: existing}
 }
 
 // ErrNotPublished means `up` has not published templates yet.
