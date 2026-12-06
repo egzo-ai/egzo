@@ -119,5 +119,5 @@ Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
 
 The `docker-kata` platform of the specs is a Docker host with Kata registered as a runtime named `kata`, besides the default. It is the
 one platform that tells the specs something: every agent template the specs write gets `runtime: kata` unless it names a runtime, so
-the whole suite runs its agents under Kata, and the specs of `disk:` and of Docker inside an agent run there only. Its CI cell runs on
-pull requests and on `main`, and is experimental ([specs/README.md](../specs/README.md#in-ci)).
+the whole suite runs its agents under Kata, and the specs of `disk:` and of Docker inside an agent run there only. Its CI cell, four shards like
+the docker cell's, runs on pull requests and on `main`, and is experimental ([specs/README.md](../specs/README.md#in-ci)).
