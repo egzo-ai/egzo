@@ -133,13 +133,15 @@ agents:
     image: ghcr.io/egzo-ai/egzo-harness-claude-code-docker:latest
     runtime: { name: kata, disk: 16GB }
     drop_capabilities: false
-    cap_add: [SYS_ADMIN, NET_ADMIN]
+    cap_add: [SYS_ADMIN, NET_ADMIN, SYS_PTRACE]
     security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]
 ```
 
 Under Kata the entrypoint remounts `/sys/fs/cgroup` read-write and puts the daemon's storage on the agent's home, in `~/.docker-data`,
 which `disk:` makes a disk of its own. `disk:` is needed: overlayfs fails on Kata's shared folders, so without a disk the daemon
-starts but no container does. The images last as long as the home. Without sysbox or this recipe the daemon does not start and the
+starts but no container does. `SYS_PTRACE` is for containers that run as a user other than root: the daemon bind-mounts their
+`/proc/<pid>/ns/net`, which the kernel allows across users only with that capability. It also lets the agent trace any process
+in its VM guest, other users' included (it could already trace its own). The images last as long as the home. Without sysbox or this recipe the daemon does not start and the
 harness runs as usual.
 
 The daemon's socket belongs to the agent's group, and `sudo` keeps the proxy and the

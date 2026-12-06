@@ -2,7 +2,7 @@
 # Copyright (C) Neopeak Internet Solutions inc.
 
 """Docker inside an agent under Kata (docs/images.md): `runtime: {name: kata, disk: SIZE}`, `drop_capabilities: false`, Compose's
-`cap_add: [SYS_ADMIN, NET_ADMIN]` and `security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]` give the agent
+`cap_add: [SYS_ADMIN, NET_ADMIN, SYS_PTRACE]` and `security_opt: [seccomp=unconfined, apparmor=unconfined, systempaths=unconfined]` give the agent
 root in its guest with what a Docker daemon needs. The harness image with Docker inside (harness/docker) starts the daemon, and puts its
 storage on the agent's home disk, and gives the containers it runs the agent's proxy. Under runc those powers are root on the host; egzo does what the file says.
 
@@ -16,6 +16,7 @@ import pytest
 from support import agent, anthropic_profile, spec
 
 API_KEY = "sk-ant-egzo-spec-not-a-real-key-0000000000"
+CAP_ADD = ["SYS_ADMIN", "NET_ADMIN", "SYS_PTRACE"]
 SECURITY_OPT = ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
 
 
@@ -57,7 +58,7 @@ def log_of(engine, project, name):
 def test_an_agent_with_the_kata_recipe_runs_docker_in_its_guest_with_its_storage_on_its_home_disk(project, engine, egzo, kata):
     p = project
     image = engine.docker_harness_image("claude-code", egzo.binary)
-    p.write(document(image, {"name": kata, "disk": "4GB"}, drop_capabilities=False, cap_add=["SYS_ADMIN", "NET_ADMIN"], security_opt=SECURITY_OPT))
+    p.write(document(image, {"name": kata, "disk": "4GB"}, drop_capabilities=False, cap_add=CAP_ADD, security_opt=SECURITY_OPT))
     p.up(timeout=900)
     spawned = p.sh("agent spawn docker guest", timeout=300)
     assert spawned.returncode == 0, spawned.stderr
@@ -73,6 +74,9 @@ def test_an_agent_with_the_kata_recipe_runs_docker_in_its_guest_with_its_storage
     # pulled through egzo's proxy, which the daemon reaches with the agent's proxy settings and trusts with the project CA
     ran = in_agent(engine, p, "guest", "docker run --rm hello-world")
     assert ran.returncode == 0 and "Hello from Docker!" in ran.stdout, f"{ran.stderr[-3000:]}\n{log_of(engine, p, 'guest')}"
+    # a container that runs as a user other than root: the daemon reads its /proc/<pid>/ns/net, which takes SYS_PTRACE
+    ran = in_agent(engine, p, "guest", "docker pull -q alpine >/dev/null && docker run --rm --user 100 alpine id -u")
+    assert ran.returncode == 0 and ran.stdout.strip() == "100", f"{ran.stderr[-3000:]}\n{log_of(engine, p, 'guest')}"
 
 
 def wait_for_daemon(engine, project, name):
@@ -98,7 +102,7 @@ def docker_config(engine, project, name, wanted):
 def test_the_containers_of_a_kata_agents_daemon_reach_the_world_through_its_proxy(project, engine, egzo, kata):
     p = project
     image = engine.docker_harness_image("claude-code", egzo.binary)
-    p.write(document(image, {"name": kata, "disk": "4GB"}, drop_capabilities=False, cap_add=["SYS_ADMIN", "NET_ADMIN"], security_opt=SECURITY_OPT))
+    p.write(document(image, {"name": kata, "disk": "4GB"}, drop_capabilities=False, cap_add=CAP_ADD, security_opt=SECURITY_OPT))
     p.up(timeout=900)
     assert p.sh("agent spawn docker guest", timeout=300).returncode == 0
     wait_for_daemon(engine, p, "guest")
