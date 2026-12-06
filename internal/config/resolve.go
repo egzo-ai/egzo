@@ -558,6 +558,12 @@ func resolveAgent(
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
 	checkResources(name, agent.Resources, p)
 	checkRuntime(name, agent.Runtime, p)
+	// Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0, #330). egzo cannot tell a runtime's kind before the start, so
+	// any template that names a runtime is asked for both.
+	if agent.Runtime != nil && agent.Runtime.Name != "" && agent.Resources.CPUs > 0 && agent.Resources.Memory == "" {
+		p.addf("agent %q: resources.cpus needs resources.memory under runtime %s: Kata's VM does not start with CPUs and no memory limit",
+			name, agent.Runtime.Name)
+	}
 	capAdd := checkSecurity(name, agent.CapAdd, agent.SecurityOpt, p)
 	if len(capAdd) > 0 && (agent.DropCapabilities == nil || *agent.DropCapabilities) {
 		p.addf("agent %q: cap_add needs drop_capabilities: false: by default the agent is not root and no-new-privileges keeps it from "+

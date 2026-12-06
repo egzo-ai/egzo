@@ -318,7 +318,9 @@ agents:
       disk: 8GB                   # Kata only: the instance's own volumes are disks of this size
 ```
 
-It sets the runtime of the agent's container and nothing else. A change makes the template's agents
+It sets the runtime of the agent's container and nothing else. A template that names a runtime and sets `resources.cpus` must set
+`resources.memory` too: Kata's VM does not start with CPUs and no memory limit, and egzo cannot tell a runtime's kind, so it asks this
+of every named runtime ([Kata](kata.md#what-differs)). A change makes the template's agents
 [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
 fails the spawn (`egzo project check` warns about it). A gVisor or
 sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
