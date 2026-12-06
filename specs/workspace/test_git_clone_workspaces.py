@@ -100,7 +100,7 @@ def test_a_layout_left_out_is_worktree_and_spawn_mounts_a_clone_of_its_own_and_t
     mounts = {m["Destination"]: m for m in container.raw["Mounts"] if m["Type"] == "volume"}
     assert mounts["/workspace/repo"]["Name"] == clone_volume(p, first) and mounts["/workspace/repo"]["RW"], "its own clone, at the workspace's path"
     assert mounts["/workspace/repo/.base"]["Name"] == p.base_volume("repo") and not mounts["/workspace/repo/.base"]["RW"], "the base, read only"
-    assert not any(second in m["Name"] for m in mounts.values()), "never another instance's clone"
+    assert not any(second in m["Name"].removeprefix(p.name) for m in mounts.values()), "never another instance's clone"
     assert container.raw["Config"]["WorkingDir"] == "/workspace/repo"
     [volume] = [r for r in engine.resources(p.name) if r.name == clone_volume(p, first)]
     labels = {k.removeprefix(LABEL_PREFIX): v for k, v in volume.labels.items()}
