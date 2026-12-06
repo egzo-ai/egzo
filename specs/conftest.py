@@ -583,15 +583,6 @@ class Engine:
                 self.run(command, "rm", "-f", resource.name)
 
 
-def browser_race(request, engine):
-    """The specs whose harness must have the browser in its first turn. A harness reports its session ready before its browser's MCP
-    server has connected, and a first prompt in that window has no browser for the whole session (#334). Under Kata the server takes
-    seconds to connect, so on docker-kata these fail in some runs and not in others: an xfail that is not strict, until egzo waits for
-    the browser."""
-    if engine.kata:
-        request.applymarker(pytest.mark.xfail(
-            strict=False, reason="#334: the harness reports ready before its browser connects, which under Kata a first prompt can beat"))
-
 
 def _rootless_podman_socket():
     return f"unix://{os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')}/podman/podman.sock"
