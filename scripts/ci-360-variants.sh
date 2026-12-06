@@ -16,6 +16,7 @@ try:
             time.sleep(60)
             os._exit(0)
         children.append(pid)
+        print(len(children), end=' ', flush=True)
 except OSError as e:
     print("stopped:", e, flush=True)
 print(len(children), flush=True)
@@ -37,8 +38,5 @@ variant() {
 	done
 	echo "VARIANT-SUMMARY $name ok=$ok bad=$bad"
 }
-variant pids64-mem256 --pids-limit 64 --memory 256m
 variant pids64-nomem --pids-limit 64
-variant nopids-mem256 --memory 256m
-variant pids128-nomem --pids-limit 128
-variant pids1000-nomem --pids-limit 1000
+variant pids32-nomem --pids-limit 32

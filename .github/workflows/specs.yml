@@ -258,11 +258,11 @@ jobs:
           set -o pipefail
           : > ../specs-${{ matrix.name }}.log
           fails=0
-          for i in 1 2 3 4 5 6; do
+          for i in 1 2 3 4; do
             echo "=== spec iteration $i" | tee -a ../specs-${{ matrix.name }}.log
-            ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} agent/test_agent_containers.py -k pids_limit -p no:cacheprovider 2>&1 | tee -a ../specs-${{ matrix.name }}.log || fails=$((fails+1))
+            ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} agent/test_agent_containers.py -k "pids_limit or watching_a_shared_workspace" -p no:cacheprovider 2>&1 | tee -a ../specs-${{ matrix.name }}.log || fails=$((fails+1))
           done
-          echo "SPEC FAILS: $fails/6" | tee -a ../specs-${{ matrix.name }}.log
+          echo "SPEC FAILS: $fails/4" | tee -a ../specs-${{ matrix.name }}.log
           bash ../scripts/ci-360-variants.sh 2>&1 | tee -a ../specs-${{ matrix.name }}.log
           sudo dmesg -T | tail -300 > ../dmesg-${{ matrix.name }}.log 2>&1 || true
           sudo journalctl -u docker --no-pager -n 400 > ../dockerd-${{ matrix.name }}.log 2>&1 || true
