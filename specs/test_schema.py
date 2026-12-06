@@ -275,6 +275,6 @@ def test_a_template_with_a_runtime_and_a_cpu_limit_needs_a_memory_limit(project)
     template that names a runtime."""
     result = project.config(spec(agents={"coder": agent(runtime="kata", resources={"cpus": 2})}))
     assert result.returncode != 0, result.stdout
-    assert 'agent "coder": resources.cpus needs resources.memory under runtime kata' in result.stderr, result.stderr
+    assert 'agent "coder": resources.cpus needs resources.memory when a template names a runtime (kata)' in result.stderr, result.stderr
     assert project.resolved(spec(agents={"coder": agent(runtime="kata", resources={"cpus": 2, "memory": "2g"})}))
     assert project.resolved(spec(agents={"coder": agent(resources={"cpus": 2})})), "without a runtime, a CPU limit alone is fine"

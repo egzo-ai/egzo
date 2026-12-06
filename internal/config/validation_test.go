@@ -249,7 +249,7 @@ func TestATemplateSpawnsOnlyTemplatesOfTheProjectOrItself(t *testing.T) {
 
 func TestACPULimitNeedsAMemoryLimitUnderANamedRuntime(t *testing.T) {
 	wantProblems(t, t.TempDir(), "agents:\n  x: { harness: custom, image: x, runtime: kata, resources: { cpus: 2 } }\n",
-		`agent "x": resources.cpus needs resources.memory under runtime kata: Kata's VM does not start with CPUs and no memory limit`)
+		`agent "x": resources.cpus needs resources.memory when a template names a runtime (kata): egzo cannot tell its kind, and Kata's VM does not start without both`)
 	mustResolve(t, t.TempDir(), "agents:\n  x: { harness: custom, image: x, runtime: kata, resources: { cpus: 2, memory: 2g } }\n"+
 		"  y: { harness: custom, image: x, resources: { cpus: 2 } }\n")
 }
