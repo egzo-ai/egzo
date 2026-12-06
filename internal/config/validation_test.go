@@ -247,6 +247,13 @@ func TestATemplateSpawnsOnlyTemplatesOfTheProjectOrItself(t *testing.T) {
 		`agent "lead": spawns "ghost", which is not a template of this project`, `agent "lead": spawns "self" twice`)
 }
 
+func TestACPULimitNeedsAMemoryLimitUnderANamedRuntime(t *testing.T) {
+	wantProblems(t, t.TempDir(), "agents:\n  x: { harness: custom, image: x, runtime: kata, resources: { cpus: 2 } }\n",
+		`agent "x": resources.cpus needs resources.memory under runtime kata: Kata's VM does not start with CPUs and no memory limit`)
+	mustResolve(t, t.TempDir(), "agents:\n  x: { harness: custom, image: x, runtime: kata, resources: { cpus: 2, memory: 2g } }\n"+
+		"  y: { harness: custom, image: x, resources: { cpus: 2 } }\n")
+}
+
 func TestARuntimeIsANameOrAMappingAndItsDiskASize(t *testing.T) {
 	resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  a: { harness: custom, image: x, runtime: kata }\n  b: { harness: custom, image: x, runtime: { name: kata-fc, disk: 8GB } }\n  c: { harness: custom, image: x }\n")
 	if r := resolved.Agents["a"].Runtime; r == nil || *r != (Runtime{Name: "kata"}) {

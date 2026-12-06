@@ -109,7 +109,8 @@ Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
   inside the guest, not the VM's footprint on the host; look at the `qemu` processes for that.
 - **CPUs.** A guest has Kata's `default_vcpus` (1 as Kata ships it), plus the agent's `resources.cpus` (`cpus: 2` gives it 3), where
   under runc an agent without a limit uses every CPU of the host. A CPU limit needs a memory limit next to it: with `cpus:` and no
-  `memory:` the VM does not start (`failed to connect to Vsock`, Kata 4.4.0), so give both.
+  `memory:` the VM does not start (`failed to connect to Vsock`, Kata 4.4.0), so egzo refuses `resources.cpus` without
+  `resources.memory` in a template that names a runtime.
 - **`tty` cannot name its terminal.** In `egzo exec` and `docker exec -it`, `tty` says `not a tty` though `[ -t 0 ]` is true and the
   pty works; the terminal is `/dev/pts/0` as the host made it, not an entry of the guest's `/dev/pts`. An agent's own session (its
   harness's TUI, `egzo agent attach`) is on a pty made inside the guest, and is not affected.

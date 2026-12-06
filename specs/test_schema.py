@@ -268,3 +268,13 @@ def test_a_templates_runtime_is_a_name_or_a_mapping_like_build(project):
                         ({"name": "kata", "cpus": 2}, "cpus")):
         result = project.config(spec(agents={"coder": agent(runtime=wrong)}))
         assert result.returncode != 0 and says in result.stderr, (wrong, result.stderr)
+
+
+def test_a_template_with_a_runtime_and_a_cpu_limit_needs_a_memory_limit(project):
+    """Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0); egzo cannot tell a runtime's kind, so it asks it of every
+    template that names a runtime."""
+    result = project.config(spec(agents={"coder": agent(runtime="kata", resources={"cpus": 2})}))
+    assert result.returncode != 0, result.stdout
+    assert 'agent "coder": resources.cpus needs resources.memory under runtime kata' in result.stderr, result.stderr
+    assert project.resolved(spec(agents={"coder": agent(runtime="kata", resources={"cpus": 2, "memory": "2g"})}))
+    assert project.resolved(spec(agents={"coder": agent(resources={"cpus": 2})})), "without a runtime, a CPU limit alone is fine"
