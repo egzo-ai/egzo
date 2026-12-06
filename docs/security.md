@@ -32,7 +32,7 @@ and [messaging](messaging.md).
   never mounted into an agent. A template with `drop_capabilities: false` keeps the engine's capabilities and runs without
   `no-new-privileges`, so a setuid program in its image (sudo) makes it root in its container: on a rootful engine without
   sysbox, that root is root on the host. It is how an agent runs Docker inside its sandbox on a sysbox engine ([sysbox](sysbox.md#what-an-egzo-agent-gets-and-what-it-does-not)). A template's
-  `cap_add:` and `security_opt:` go further, for Docker inside an agent under Kata: capabilities such as `SYS_ADMIN` and `NET_ADMIN`,
+  `cap_add:` and `security_opt:` go further, for Docker inside an agent under Kata: capabilities such as `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE`,
   no seccomp or AppArmor profile, no masked or read-only system paths. Under Kata that stays in the agent's VM guest; under runc it is
   root on the host. egzo does not check the runtime ([capabilities](project-file.md#capabilities)).
 - **Optional gVisor or sysbox** for the engine: egzo runs containers under the engine's default runtime. gVisor is a stronger kernel

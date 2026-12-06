@@ -297,7 +297,7 @@ read-only paths under `/proc` and `/sys`). They apply under any runtime: under r
 [stale](managing-projects.md#editing-the-file).
 
 **Both weaken the agent's isolation.** They are meant for a runtime that gives the agent a VM, such as Kata, where they stay in its
-guest: [Docker inside an agent](images.md#docker-inside-an-agent) under Kata needs `cap_add: [SYS_ADMIN, NET_ADMIN]` and the three
+guest: [Docker inside an agent](images.md#docker-inside-an-agent) under Kata needs `cap_add: [SYS_ADMIN, NET_ADMIN, SYS_PTRACE]` and the three
 `security_opt` values. Under runc, `SYS_ADMIN` with no seccomp or AppArmor profile is as good as root on the host. egzo does not
 check the runtime: it does what the file says, like Compose.
 
