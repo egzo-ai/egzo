@@ -181,7 +181,11 @@ func checkEngine(ctx context.Context, c *engine.Client, report func(level, forma
 	}
 	checkInternalNetworks(ctx, c, report)
 	// egzo's own containers run under the engine's default runtime, which is the sysadmin's choice, and agents too unless their
-	// template names one. Shown so that anyone can confirm what they run on; never a warning, most engines run runc.
+	// template names one (never on Podman, #353). Shown so that anyone can confirm what they run on; never a warning, most engines run runc.
+	if c.IsPodman() {
+		report("ok", "runtime: containers and agents run under %s, Podman's default OCI runtime: egzo refuses a template's runtime on Podman", info.DefaultRuntime)
+		return
+	}
 	report("ok", "runtime: containers run under %s, the engine's default OCI runtime, and agents under it unless their template names another", info.DefaultRuntime)
 	if len(runtimes) > 0 {
 		report("ok", "runtimes: %s", runtimeList(runtimes))

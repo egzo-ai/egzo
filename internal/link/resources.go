@@ -42,7 +42,7 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 	if d.client.IsPodman() {
 		engineName = "podman"
 	}
-	// The engine's default runtime, asked only when a container is inspected for the first time.
+	// The engine's default runtime, asked only when a container is inspected for the first time: "" when it cannot be read.
 	defaultRuntime := sync.OnceValue(func() string {
 		info, err := d.client.API.Info(ctx)
 		if err != nil {
@@ -103,6 +103,9 @@ func (d *Engine) limitsOf(ctx context.Context, id, engineName string, defaultRun
 	}
 	l = limits{runtime: runtimeOf(engineName, inspected.HostConfig.Runtime, defaultRuntime),
 		memory: inspected.HostConfig.Memory, cpus: float64(inspected.HostConfig.NanoCPUs) / 1e9}
+	if l.runtime == engineName {
+		return l, true // no runtime: the engine's default could not be read, and is asked again at the next reading
+	}
 	d.mu.Lock()
 	d.limits[id] = l
 	d.mu.Unlock()
