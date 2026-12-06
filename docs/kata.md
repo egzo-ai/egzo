@@ -14,7 +14,8 @@ agents:
 egzo's own containers (the control sidecar, the proxy, the link, the relays, the helpers) always run under the engine's default:
 they are trusted code, and a VM each would cost memory and start time for nothing.
 
-Kata is tested on rootful Docker, with the Rust runtime and QEMU (Kata 4.4.0). On Podman it is untested.
+Kata is tested on rootful Docker, with the Rust runtime and QEMU (Kata 4.4.0). On Podman egzo refuses a template's runtime, Kata
+included ([Podman](podman.md), #353).
 
 ## Why Kata
 

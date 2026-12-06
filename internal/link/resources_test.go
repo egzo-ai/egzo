@@ -81,6 +81,41 @@ func TestAContainersRuntimeAndLimitsAreInspectedOnceAndItsUsageAtEachReading(t *
 	}
 }
 
+func TestARuntimeFromAFailedInfoIsAskedAgainAtTheNextReading(t *testing.T) {
+	var infos atomic.Int32
+	agent := map[string]string{engine.LabelProject: "web", engine.LabelKind: kindAgent, engine.LabelInstance: "coder-1"}
+	d := newHostileEngine(t).
+		on("containers/json", containers(agent)).
+		on("/info", func(w http.ResponseWriter, r *http.Request) {
+			if infos.Add(1) == 1 {
+				http.Error(w, "busy", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"DefaultRuntime":"crun"}`)
+		}).
+		on("/stats", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{}`)
+		}).
+		on(fmt.Sprintf("/%064d/json", 0), func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"Id":"%064d","State":{"Running":true},"HostConfig":{"Runtime":"oci"}}`, 0)
+		}).dial()
+	for _, want := range []string{"docker", "docker/crun", "docker/crun"} {
+		list, err := d.Resources(context.Background(), "web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 1 || list[0].Runtime != want {
+			t.Fatalf("resources: %+v, want runtime %q", list, want)
+		}
+	}
+	if infos.Load() != 2 {
+		t.Errorf("info asked %d times: want 2, once failed and once to cache the runtime", infos.Load())
+	}
+}
+
 func TestMemoryInUseLeavesOutTheInactiveFilesAsDockerStatsDoes(t *testing.T) {
 	var s container.StatsResponse
 	s.MemoryStats = container.MemoryStats{Usage: 300 << 20, Stats: map[string]uint64{"inactive_file": 100 << 20}}
