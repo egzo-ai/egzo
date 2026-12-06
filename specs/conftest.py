@@ -82,7 +82,7 @@ class Project:
         self.egzo = egzo
         self.env = {SECRET_KEY_VARIABLE: SECRET_KEY_VALUE, **(env or {})}
         # The runtime every agent template this project's files write gets when it names none: the platform's Kata on docker-kata
-        # (Engine.templates_runtime), so that the whole suite runs its agents under it. Empty elsewhere.
+        # (Engine.kata), so that the whole suite runs its agents under it. Empty elsewhere.
         self.runtime = runtime
         self.root.mkdir(parents=True)
 
@@ -236,8 +236,9 @@ class Engine:
         # sysbox-runc for a sysbox one. It describes the host: every container the engine starts runs under it, except
         # agents whose template names a runtime.
         self.runtime = runtime
-        # The name of a Kata runtime the engine has besides its default, for the templates of the Kata specs (`runtime: NAME`): the one
-        # thing a platform tells the specs, as egzo cannot tell a runtime's kind from the engine (#316). Empty: the host has no Kata.
+        # The name of a Kata runtime the engine has besides its default, which every agent template the specs write gets when it names
+        # none (`runtime: NAME`, Project.write): the one thing a platform tells the specs, as egzo cannot tell a runtime's kind from the
+        # engine (#316). Empty: the host has no Kata, and templates run under the engine's default.
         self.kata = kata
         self.setup = setup
         self.env = {"DOCKER_HOST": host}
@@ -493,15 +494,9 @@ class Engine:
         info = self.run("info", "--format", "{{json .Runtimes}}")
         return sorted(json.loads(info.stdout)) if info.returncode == 0 and info.stdout.strip() not in ("", "null") else []
 
-    @property
-    def templates_runtime(self):
-        """The runtime the agent templates of the specs get when they name none: the platform's Kata on docker-kata, so that
-        every spec runs its agents under it; empty elsewhere, where they run under the engine's default."""
-        return self.kata
-
     def agent_runtime(self):
         """The runtime an agent of a spec template that names none runs under, as the engine reports it."""
-        return self.templates_runtime or self.default_runtime()
+        return self.kata or self.default_runtime()
 
     def kata_runtime(self):
         """The runtime the Kata specs name: the platform's Kata, or on a platform without one (where those specs are strict xfails) a
@@ -613,7 +608,9 @@ SYSBOX_SETUP = (
 )
 KATA_SETUP = (
     "install Kata Containers (https://github.com/kata-containers/kata-containers/releases) and register it as a runtime named kata, "
-    'not the default: {"runtimes": {"kata": {"runtimeType": "io.containerd.kata.v2"}}} in /etc/docker/daemon.json'
+    'not the default: {"runtimes": {"kata": {"runtimeType": "/opt/kata/runtime-rs/bin/containerd-shim-kata-v2", "options": '
+    '{"ConfigPath": "/opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-runtime-rs.toml"}}}} in /etc/docker/daemon.json '
+    "(docs/kata.md)"
 )
 
 # The runtimes that isolate a container from the host beyond a plain container: a Docker host whose default is one of
@@ -799,7 +796,7 @@ def project(make_project):
 @pytest.fixture
 def live_project(make_project, engine, egzo):
     """A project bound to an engine; everything it created is removed afterwards."""
-    created = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.templates_runtime)
+    created = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.kata)
     yield created
     created.run("project", "down", "--force")
     engine.cleanup(created.name)
@@ -858,7 +855,7 @@ def shared_project(tmp_path_factory, engine, egzo):
     """A project bound to the engine that lasts for a whole module, for the specs that only need it running and take what
     they change from agents of their own. Removed, with everything it made, when the module is done."""
     root = tmp_path_factory.mktemp("shared") / f"spec-{secrets.token_hex(4)}"
-    created = Project(root, egzo, {**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, engine.templates_runtime)
+    created = Project(root, egzo, {**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, engine.kata)
     yield created
     created.run("project", "down", "--force")
     engine.cleanup(created.name)

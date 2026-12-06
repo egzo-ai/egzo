@@ -5,8 +5,7 @@
 #   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | docker-kata | podman | podman-rootless
 #
 # Docker and Podman come with the runner image; this installs gVisor or sysbox as Docker's default runtime, or Kata as a runtime besides
-# it, and starts
-# the Podman API socket the platform names. For podman-rootless the socket's directory is exported through $GITHUB_ENV, as the specs look for it there.
+# it, and starts the Podman API socket the platform names. For podman-rootless the socket's directory is exported through $GITHUB_ENV, as the specs look for it there.
 set -eu
 
 # The gVisor release docker-gvisor installs: a dated release of https://github.com/google/gvisor/releases, without its "release-"
