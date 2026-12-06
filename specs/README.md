@@ -45,8 +45,8 @@ specs with what to set up.
 
 A spec that needs a feature a platform lacks is marked to fail there (strict xfail), so it shows as unsupported on
 that platform: on `docker-kata`, a pids limit inside the agent and file watching across agents; on `docker-gvisor`, end of input
-typed at the start of a line. One spec checks, from inside an agent, that it runs under gVisor exactly when the platform
-says so, and that its ids are mapped when the platform is sysbox or a rootless engine. Nothing is probed or skipped: egzo is
+typed at the start of a line, a pids limit inside the agent and file watching across agents. One spec checks, from inside an
+agent, that it runs under gVisor exactly when the platform says so, and that its ids are mapped when the platform is sysbox or a rootless engine. Nothing is probed or skipped: egzo is
 asked, and the outcome is the result. CI runs them on every platform: see [In CI](#in-ci).
 
 ### Pinned harness prompts
