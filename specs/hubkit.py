@@ -11,35 +11,34 @@ import time
 import urllib.request
 from pathlib import Path
 
+from sshd import host_address
+
 ROOT = Path(__file__).parent.parent
 
 
 def hub_host(engine):
-    """The address the engine's containers reach this machine at: the default network's gateway, and for a rootless Podman the name it
-    defines for the host, because there a container has the host's own address (see sshd.py)."""
+    """The address the engine's containers reach this machine at: its own address (sshd.host_address), and for a rootless Podman
+    the name Podman defines for the host, because there a container has the host's own address (as in sshd.start). Not the default
+    network's gateway: rootful Podman's bridge exists only while a container is on that network, so its gateway is nobody's."""
     if engine.cli == "podman" and engine.rootless:
         return engine.run("run", "--rm", "docker.io/library/alpine:3", "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]
-    network = "podman" if engine.cli == "podman" else "bridge"
-    inspected = json.loads(engine.run("network", "inspect", network).stdout)[0]
-    if "subnets" in inspected:  # Podman's own format: Docker's is IPAM.Config
-        return inspected["subnets"][0]["gateway"]
-    return inspected["IPAM"]["Config"][0]["Gateway"]
+    return host_address()
 
 
 class FakeHub:
-    def __init__(self, directory, gateway):
+    def __init__(self, directory, host):
         directory.mkdir(parents=True, exist_ok=True)
         self.ca = directory / "hub-ca.pem"
         self.binary = directory / "fakehub"
         built = subprocess.run(["go", "build", "-o", str(self.binary), "./specs/fixtures/fakehub"], cwd=ROOT, capture_output=True, text=True)
         assert built.returncode == 0, f"could not build the fake hub:\n{built.stderr}"
-        self.gateway = gateway
+        self.host = host
         self.process = None
         self.start()
 
     def start(self):
         self.process = subprocess.Popen(
-            [str(self.binary), "-host", self.gateway, "-ca", str(self.ca)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+            [str(self.binary), "-host", self.host, "-ca", str(self.ca)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
         )
         found = re.match(r"link=(\S+) control=(\S+)", self.process.stdout.readline())
         assert found, "the fake hub did not start"
