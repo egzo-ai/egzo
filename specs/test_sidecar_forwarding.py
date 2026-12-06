@@ -101,12 +101,16 @@ def listener(project, engine):
 def test_no_sidecar_forwards_ip_packets(project, engine):
     for kind, container in sidecars(engine, project).items():
         # each interface's own setting too: proxy and control join an instance's network after they start, and an interface takes
-        # its setting when it is added
+        # its setting when it is added. One "path:value" line per file: sysbox serves some of /proc/sys without a final newline, which
+        # cat would run into the next file's value
         read = engine.exec(container.name, "sh", "-c",
-                           "cat /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv4/conf/*/forwarding;"
-                           " cat /proc/sys/net/ipv6/conf/*/forwarding 2>/dev/null || true")
+                           "grep -H . /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv4/conf/*/forwarding;"
+                           " grep -H . /proc/sys/net/ipv6/conf/*/forwarding 2>/dev/null || true")
         assert read.returncode == 0, read.stderr
-        assert read.stdout.split() and set(read.stdout.split()) == {"0"}, f"{kind} forwards IP packets: {read.stdout!r}"
+        settings = dict(line.rsplit(":", 1) for line in read.stdout.splitlines())
+        assert "/proc/sys/net/ipv4/ip_forward" in settings, read.stdout
+        forwarding = {path: value for path, value in settings.items() if value != "0"}
+        assert not forwarding, f"{kind} forwards IP packets: {forwarding}"
 
 
 def test_an_agent_that_sends_raw_frames_cannot_route_them_through_a_sidecar(project, engine, listener):
