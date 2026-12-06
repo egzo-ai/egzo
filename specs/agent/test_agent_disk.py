@@ -36,9 +36,10 @@ def project(shared_project):
 @pytest.fixture(autouse=True)
 def retire_after(project):
     """Every spec writes its file and starts from no instance; it leaves none, nor a kept clone, whose image and registration on the host
-    go with it."""
+    go with it. A spec that does not apply to the platform skips before it writes one: there is nothing to retire."""
     yield
-    project.retire()
+    if (project.root / "egzo.yaml").exists():
+        project.retire()
 
 
 @pytest.fixture
