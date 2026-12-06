@@ -45,6 +45,7 @@ def run_in(engine, project, name, *command):
     return engine.exec(engine.instance(project.name, name).name, *command)
 
 
+@pytest.mark.smoke
 def test_each_instance_has_a_network_of_its_own_and_cannot_reach_the_internet_or_another_instance(sandbox, engine):
     p = sandbox
     coder, reviewer = p.spawn("coder"), p.spawn("reviewer")
@@ -113,6 +114,7 @@ def test_the_user_an_instance_runs_as_has_a_passwd_entry_and_a_group_so_that_pro
     assert run_in(engine, p, coder, "sh", "-c", f'[ "$(cd ~ && pwd)" = "{home}" ]').returncode == 0, "~ is the home the entry names"
 
 
+@pytest.mark.smoke
 def test_an_instance_runs_unprivileged_as_the_invoking_user_with_limits_and_binds_nothing_from_the_host(sandbox, engine):
     p = sandbox
     coder, small, limited, solo = p.spawn("coder"), p.spawn("small"), p.spawn("limited"), p.spawn("solo")
@@ -269,6 +271,7 @@ def test_a_directory_workspace_survives_down_and_a_new_up_finds_it_and_egzo_leav
     assert live_project.left_in_directory() == before
 
 
+@pytest.mark.smoke
 def test_agents_run_under_the_engines_default_runtime_which_is_gvisor_or_sysbox_only_on_their_platform(sandbox, engine):
     """An agent whose template names no runtime runs under whatever the engine's default is. Proved from inside the agent."""
     p = sandbox
