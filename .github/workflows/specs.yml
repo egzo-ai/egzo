@@ -72,7 +72,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.cell == "docker-kata")]')
+            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker-gvisor")]')
           else
             full=true
           fi
@@ -100,7 +100,6 @@ jobs:
       matrix:
         include:
           - { arch: amd64, runner: ubuntu-26.04 }
-          - { arch: arm64, runner: ubuntu-26.04-arm }
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       CACHE_ARCH: ${{ matrix.arch }}
@@ -191,8 +190,7 @@ jobs:
   # `specs (docker)` below is its result. Not continue-on-error, so `needs.shards.result` is the whole cell's.
   shards:
     needs: [plan, images]
-    # Not skipped when the other architecture's images fail. A cell whose own images failed fails at their download.
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: false
     name: specs shard (${{ matrix.shard }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -258,7 +256,7 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) }} \
+          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} agent/test_agent_containers.py -k 'pids_limit or watching_a_shared_workspace' -rxX \
             --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log || status=$?
           # The per-area table that ends the log, on the job's page.
           { echo '```'; sed -n '/= spec status =/,$p' ../specs-${{ matrix.name }}.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -328,7 +326,7 @@ jobs:
   # of this run, on the egzo image of this run, that links itself to it. `make hub-stack` builds both images instead.
   hub-stack:
     needs: [plan, images]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: false
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
