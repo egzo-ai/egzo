@@ -1307,6 +1307,29 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page).to_have_url(re.compile(r"/p/[^/]+$"))
 
 
+def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_and_its_own(single_hub, page):
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    agents = page.locator("[data-testid=template][data-template=coder]").get_by_test_id("agents")
+    expect(agents.locator("thead")).to_contain_text("RuntimeMemoryCPUs")
+    coder = agents.locator("tr[data-agent=coder-1]")
+    expect(coder.get_by_test_id("runtime")).to_have_text("docker/runc")
+    expect(coder.get_by_test_id("memory")).to_have_text("312MiB / 4GiB")
+    expect(coder.get_by_test_id("cpu")).to_have_text("0.4 / 2")
+    expect(coder.get_by_test_id("cpu")).to_have_attribute("title", "0.4 / 2 CPUs: 20% of its limit")
+    # an agent that does not run has its runtime and limits, and no usage
+    reviewer = page.locator("[data-testid=template][data-template=reviewer]").locator("tr[data-agent=reviewer-1]")
+    expect(reviewer.get_by_test_id("runtime")).to_have_text("docker/kata")
+    expect(reviewer.get_by_test_id("memory")).to_have_text("no limit")
+    expect(reviewer.get_by_test_id("cpu")).to_have_text("1")
+    # the same on the agent's own page
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    details = page.get_by_test_id("details")
+    expect(details.get_by_test_id("runtime")).to_have_text("runtime docker/runc")
+    expect(details.get_by_test_id("memory")).to_have_text("memory 312MiB / 4GiB")
+    expect(details.get_by_test_id("cpu")).to_have_text("CPU 0.4 / 2 CPUs")
+
+
 def test_a_denied_host_shows_on_the_project_s_network_entry_and_in_the_project_list_until_it_is_fixed(single_hub, page):
     single_hub.world("audit", project="web", agent="coder-1", host="registry.npmjs.org", decision="deny", code="not-in-profile",
                      text="not allowed by the agent's egress profile")

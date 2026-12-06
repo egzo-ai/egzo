@@ -268,6 +268,18 @@ export interface TemplateServices {
   signIn?: "signed-out" | "ended";
 }
 
+/** What an agent may use and, while it runs, uses, as the project's link reads it from the engine (docs/hub.md, "Resources"). */
+export interface AgentResources {
+  agent: string;
+  /** engine/runtime: docker/runc, docker/kata; podman alone when the engine names no runtime */
+  runtime: string;
+  /** limits: 0 is none */
+  memory: number;
+  cpus: number;
+  /** null when it does not run, or the link could not tell; cpus null when the engine does not say (Podman) */
+  usage: { memory: number; cpus: number | null } | null;
+}
+
 export interface Services {
   services: CredentialService[];
   templates: TemplateServices[];

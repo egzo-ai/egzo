@@ -10,7 +10,7 @@
   import { templateGroups, templatesKey } from "../lib/templategroups";
   import { href, nav, navigate, type ProjectTab } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
-  import type { Agent, AuditEntry, Invite, Members, Project, Services, Task, Template } from "../lib/types";
+  import type { Agent, AgentResources, AuditEntry, Invite, Members, Project, Services, Task, Template } from "../lib/types";
   import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
   import AuditTable from "../components/AuditTable.svelte";
   import Icon from "../components/Icon.svelte";
@@ -26,6 +26,8 @@
   import GraphView from "../components/GraphView.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
   import { featureOff } from "../lib/features";
+  import ResourceCells from "../components/ResourceCells.svelte";
+  import { resourcesEvery } from "../lib/resources";
 
   let { id, tab }: { id: string; tab: ProjectTab } = $props();
 
@@ -123,6 +125,17 @@
   // what the project turned off is its choice: the banner is for what an upgrade would bring
   const offToUpgrade = $derived((project?.featuresOff ?? []).filter((f) => f.side !== "project"));
   const filesOff = $derived(featureOff(project, "files"));
+  // each agent's runtime, limits and usage (docs/hub.md, "Resources"): columns of their own, which a link without them does not have
+  const showResources = $derived(!!project && !featureOff(project, "resources"));
+  let resources = $state<Record<string, AgentResources>>({});
+  const readsResources = $derived(tab === "agents" && showResources && !offline);
+  // an agent that starts or stops is read again at once, not at the next minute
+  const runningKey = $derived((project?.agents ?? []).filter((a) => a.running).map((a) => a.name).join(" "));
+  $effect(() => {
+    void runningKey;
+    if (!readsResources) return;
+    return poll(async () => { resources = Object.fromEntries((await api.resources(id)).map((r) => [r.agent, r])); }, resourcesEvery);
+  });
 
   // a suggestion follows the template; a name the user typed stays
   function pickTemplate() {
@@ -205,7 +218,7 @@
 </script>
 
 {#snippet agentCols()}
-  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" /><col class="c-terminal" /><col class="c-by" /><col class="c-actions" /></colgroup>
+  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-memory" /><col class="c-cpu" />{/if}<col class="c-terminal" /><col class="c-by" /><col class="c-actions" /></colgroup>
 {/snippet}
 
 {#snippet row(a: Agent)}
@@ -223,6 +236,7 @@
                     {:else if a.task}<span class="status" style:color="var(--status-error)" data-testid="task-error">{a.task.error}</span>
                     {:else}<span class="status" style:color={a.waiting ? "var(--status-waiting)" : undefined}>{a.status}</span>{/if}
                   </td>
+                  {#if showResources}<ResourceCells r={made ? resources[a.name] : undefined} />{/if}
                   <td>{#if !made}<span class="muted">—</span>{:else if a.holder}<span class="presence" data-live><span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{:else}<span class="muted">free</span>{/if}</td>
                   <td>{a.creator}</td>
                   <td class="actions">
@@ -324,9 +338,9 @@
               {/if}
               {#if g.agents.length}
                 <div class="table-wrap">
-                  <table class="table agentcols" data-testid="agents">
+                  <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
                     {@render agentCols()}
-                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th><th>Terminal</th><th>Spawned by</th><th><span class="sr-only">Actions</span></th></tr></thead>
+                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Memory</th><th>CPUs</th>{/if}<th>Terminal</th><th>Spawned by</th><th><span class="sr-only">Actions</span></th></tr></thead>
                     <tbody>{#each g.agents as a (a.name)}{@render row(a)}{/each}</tbody>
                   </table>
                 </div>

@@ -181,6 +181,11 @@ func (w *world) seed(machine string) error {
 	e.SetAgent(links.Agent{Name: "coder-1", ID: newInstanceID(), Template: "coder", State: "running", Activity: "working", Actor: "operator",
 		Status: "refactoring the parser on " + machine, Created: now})
 	e.SetAgent(links.Agent{Name: "reviewer-1", Template: "reviewer", State: "exited", Activity: "stopped", Actor: "operator", Created: now})
+	cpus := 0.4
+	e.SetResources(
+		links.Resources{Agent: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
+		links.Resources{Agent: "reviewer-1", Runtime: "docker/kata", CPUs: 1},
+	)
 	if err := seedFiles(e); err != nil {
 		return err
 	}
