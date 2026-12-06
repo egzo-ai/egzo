@@ -123,7 +123,8 @@ def test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect(sandbox,
     p = sandbox
     engine.exec(p.stub, "touch", "/tmp/browse")
     name = start(p, harness)
-    p.ok("message send", name, "open the page")
+    # as a person would put it: a harness may still be starting its browser's MCP server when the prompt comes
+    p.ok("message send", name, "Use the playwright tool to open the page (it can take a few seconds to start)")
     log = lambda: "the model API was asked:\n" + "\n".join(json.dumps(r) for r in asked(engine, p)[-5:])
     answers = wait_until(lambda: [text for r in asked(engine, p) for text in r.get("results", []) if LANDED in text], f"the browser to land on {LANDED}", 120, context=log)
     assert answers
