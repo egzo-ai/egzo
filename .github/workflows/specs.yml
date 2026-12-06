@@ -72,7 +72,7 @@ jobs:
           if [ "$RELEASE" = true ]; then
             cells=$(echo "$cells" | jq '[.[] | select(.experimental == false)]')
           elif [ "$EVENT" = pull_request ]; then
-            cells=$(echo "$cells" | jq '[.[] | select(.cell == "docker-kata")]')
+            cells=$(echo "$cells" | jq '[.[] | select(.name == "docker-sysbox")]')
           else
             full=true
           fi
