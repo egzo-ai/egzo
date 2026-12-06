@@ -60,7 +60,7 @@ jobs:
           cells='[
             {"name":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
-            {"name":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
+            {"name":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"timeout":120},
             {"name":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true},
             {"name":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true}]'
@@ -299,7 +299,8 @@ jobs:
     name: specs (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental }}
-    timeout-minutes: 60
+    # docker-kata starts a VM per agent: its run takes longer than the others'.
+    timeout-minutes: ${{ matrix.timeout || 60 }}
     strategy:
       fail-fast: false
       matrix:
