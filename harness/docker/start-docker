@@ -6,6 +6,37 @@
 log=/tmp/egzo-docker.log
 say() { echo "egzo-docker: $*" | tee -a "$log" >&2; }
 
+# The URL with its host name replaced by its IPv4 address from the agent's /etc/hosts: the containers of the agent's daemon have
+# resolvers of their own, which do not know the name `proxy`.
+with_address() {
+	rest=${1#*://}
+	scheme=${1%"$rest"}
+	user=
+	case $rest in *@*) user=${rest%@*}@ rest=${rest##*@} ;; esac
+	host=${rest%%[:/]*}
+	address=$(getent ahostsv4 "$host" | awk '{ print $1; exit }')
+	echo "$scheme$user${address:-$host}${rest#"$host"}"
+}
+
+# The Docker client gives every container it runs and every build the proxies.default of ~/.docker/config.json, so they reach the
+# world as the agent does: through the proxy, as the agent. Written at every start, because the home outlives the container (on a
+# disk:) and the proxy's password is the instance's; the file's other keys stay.
+write_proxies() {
+	[ -n "$HTTP_PROXY$HTTPS_PROXY" ] || return 0
+	config=$HOME/.docker/config.json
+	mkdir -p "$HOME/.docker"
+	[ -s "$config" ] || echo '{}' >"$config"
+	tmp=$(mktemp "$config.XXXXXX") || return 0
+	if jq --arg http "$(with_address "$HTTP_PROXY")" --arg https "$(with_address "$HTTPS_PROXY")" --arg no "$NO_PROXY" \
+		'.proxies.default = ({httpProxy: $http, httpsProxy: $https, noProxy: $no} | with_entries(select(.value != "")))' \
+		"$config" >"$tmp" 2>>"$log" && chmod 0600 "$tmp" && mv "$tmp" "$config"; then
+		say "its containers get the agent's proxy, from $config"
+	else
+		rm -f "$tmp"
+		say "could not write the proxy into $config (is it JSON?): its containers have no internet"
+	fi
+}
+
 if ! refused=$(sudo -n true 2>&1); then
 	say "no Docker daemon: sudo cannot make this agent root ($refused); its template needs drop_capabilities: false"
 else
@@ -21,7 +52,11 @@ else
 		data="--data-root '$HOME/.docker-data'"
 		say "Docker's storage is on the home disk, $HOME/.docker-data"
 	fi
+	# A restarted container keeps its files: the pid files of the last start name processes that are gone, and their numbers may
+	# now be taken, which stops dockerd and its containerd.
+	sudo -n rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid
 	sudo -n sh -c "dockerd --group $(id -g) $data >>/var/log/dockerd.log 2>&1 &"
+	write_proxies
 	tries=0
 	until docker version >/dev/null 2>&1; do
 		tries=$((tries + 1))
