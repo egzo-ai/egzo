@@ -665,6 +665,7 @@ SHARDS = {
     "harness/test_harness_claude_ahp.py": "harness-ahp",
     "harness/test_harness_claude_sign_in.py": "harness-ahp",
     "agent/test_agent_docker.py": "harness-ahp",
+    "agent/test_agent_docker_kata.py": "harness-ahp",
     "session/": "harness-ahp",
     "service/": "harness-ahp",
     "system/": "harness-ahp",
