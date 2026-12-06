@@ -144,8 +144,9 @@ def test_the_harness_runs_as_the_invoking_user_in_its_workspace_with_no_real_cre
 
     # The harness is the program egzo's session holder (`egzo agent run -- <harness>`, the image's entrypoint) started. Its own children
     # can match its name with a cwd of their own (OpenCode's `opencode.exe serve --service` runs in its home), so take the holder's child.
+    # Command lines hold newlines (Claude Code's carries egzo's prompt), so the listing turns them into spaces like the NULs.
     listing = (
-        "for p in /proc/[0-9]*; do c=$(tr '\\0' ' ' < $p/cmdline 2>/dev/null) && [ -n \"$c\" ] || continue; "
+        "for p in /proc/[0-9]*; do c=$(tr '\\0\\n' '  ' < $p/cmdline 2>/dev/null) && [ -n \"$c\" ] || continue; "
         "printf '%s\\t%s\\t%s\\t%s\\n' ${p#/proc/} \"$(awk '/^PPid:/ {print $2}' $p/status)\" \"$(readlink $p/cwd)\" \"$c\"; done"
     )
     processes = [line.split("\t", 3) for line in in_instance(engine, p, name, listing).stdout.splitlines()]
