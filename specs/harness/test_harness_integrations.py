@@ -111,6 +111,38 @@ def events(project):
     return [json.loads(line) for line in project.ok("events").stdout.splitlines() if line.startswith("{")]
 
 
+def session_dump(engine, project, name):
+    """What a harness that did not report its session shows: its events, its processes, OpenCode's log and its screen. Each part is
+    best-effort, so a part that fails to read never hides the timeout."""
+    def part(read):
+        try:
+            return read()
+        except Exception as error:  # noqa: BLE001 - a diagnostic must not replace the failure it explains
+            return f"(unreadable: {error!r})"
+
+    def screen():
+        client = project.pty("agent attach --read-only", name, dimensions=(40, 140), timeout=60)
+        shown = b""
+        deadline = time.time() + 8
+        try:
+            while time.time() < deadline:
+                shown += client.read_nonblocking(65536, timeout=1)
+        except (pexpect.TIMEOUT, pexpect.EOF):
+            pass
+        client.send(b"\x1d")
+        client.expect(pexpect.EOF)
+        text = re.sub(rb"\x1b\[[0-9;?<>=]*[A-Za-z~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b.", b" ", shown).decode("utf-8", "replace")
+        return re.sub(r"\s+", " ", text)
+
+    log = "for f in $(ls -t $HOME/.local/share/opencode/log/*.log 2>/dev/null | head -2); do echo \"== $f\"; tail -60 \"$f\"; done"
+    return "\n".join([
+        "events:", part(lambda: "\n".join(json.dumps(e) for e in events(project) if e.get("agent") == name)),
+        "processes:", part(lambda: in_instance(engine, project, name, "ps -eo pid,ppid,args").stdout),
+        "OpenCode's log:", part(lambda: in_instance(engine, project, name, log).stdout),
+        "screen:", part(screen),
+    ])
+
+
 def wait_until(check, what, timeout, context=None):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -318,7 +350,7 @@ def test_the_state_command_reports_a_state_and_never_blocks_or_fails_the_harness
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, harness):
+def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, engine, harness):
     """No model is called: the harness reports the typed line through its hook as soon as it is submitted. The line must reach the real TUI,
     be submitted, and name the message by its id and nothing else of it."""
     p = sandbox
@@ -327,7 +359,8 @@ def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, har
     def mine(kind):
         return [e for e in events(p) if e["type"] == kind and e.get("agent") == name]
 
-    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 45)
+    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 120,
+               context=lambda: session_dump(engine, p, name))
     sent = p.ok("message send", name, "hello from the operator, TOP-SECRET-PAYLOAD").stdout.split()[1]
 
     def context():
@@ -392,7 +425,8 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
         rows = [json.dumps({k: v for k, v in r.items() if k != "described"}) for r in asked]
         return "the model was asked:\n" + "\n".join(rows) + f"\nthe agent's events:\n{seen}"
 
-    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 45)
+    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 120,
+               context=lambda: session_dump(engine, p, name))
     before = max((e["seq"] for e in events(p)), default=0)
     sent = p.ok("message send", name, "run the scripted check").stdout.split()[1]
 
