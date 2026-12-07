@@ -11,7 +11,7 @@ set -eu
 # The gVisor release docker-gvisor installs: a dated release of https://github.com/google/gvisor/releases, without its "release-"
 # prefix. scripts/bump-pins.sh proposes the newest one weekly, so a gVisor release that breaks the platform fails its bump pull
 # request instead of every run on main.
-GVISOR_VERSION=20261123.1
+GVISOR_VERSION=20261130.0
 
 # The sysbox release docker-sysbox installs (https://github.com/nestybox/sysbox/releases) and the SHA-256 of its two packages,
 # the digests GitHub publishes for the release's assets. scripts/bump-pins.sh proposes the newest release weekly, with its sums.
