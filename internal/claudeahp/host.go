@@ -29,7 +29,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -93,7 +92,6 @@ type Host struct {
 	// the mod: whether it reached the adapter, the load it is (its boot) and the last of its events taken, the commands that wait for it
 	// (each until it says it did it), and what each fill came to
 	modUp    bool
-	lastFill string
 	modBoot  string
 	modSeq   int
 	commands []command
@@ -1054,10 +1052,7 @@ func (h *Host) submit(text string, wait time.Duration) error {
 			}
 		}
 		if time.Now().After(deadline) {
-			h.mu.Lock()
-			d := fmt.Sprintf(" [diag modUp=%v lastFill=%q]", h.modUp, h.lastFill)
-			h.mu.Unlock()
-			return errors.New("the prompt box of Claude Code did not take the prompt (is egzo's mod loaded?)" + d)
+			return errors.New("the prompt box of Claude Code did not take the prompt (is egzo's mod loaded?)")
 		}
 		time.Sleep(500 * time.Millisecond)
 	}

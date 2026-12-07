@@ -60,7 +60,13 @@ jobs:
           # which its jobs make together (scripts/ci-badges.sh). `pull_request` is what a pull request runs of it: its smoke set, or
           # its smoke set and its whole suite.
           platforms='[
-            {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"pull_request":"full"}]'
+            {"cell":"docker","engine":"docker","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"smoke"},
+            {"cell":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true,"pull_request":"smoke"},
+            {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"pull_request":"smoke"},
+            {"cell":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true}]'
           cells=$(jq --arg event "$EVENT" --argjson release "$RELEASE" '
             def full: if .sharded then . as $p | ("harness-ahp", "harness-tui", "project", "rest") | $p + {name: "\($p.cell)-\(.)", part: ., shard: .}
               else . + {name: .cell} end;
@@ -235,7 +241,7 @@ jobs:
           EGZO_SPEC_IMAGES: ghcr.io/egzo-ai/{}:${{ needs.plan.outputs.version }}
         run: |
           set -o pipefail
-          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }} ${{ matrix.smoke && '-m smoke' || '' }} -k 'question or denied or typed_into_the_tui' \
+          ../specs/.venv/bin/pytest --engine ${{ matrix.engine }} ${{ matrix.shard && format('--shard {0}', matrix.shard) || '' }} ${{ matrix.smoke && '-m smoke' || '' }} \
             --junitxml=../specs-${{ matrix.name }}.xml 2>&1 | tee ../specs-${{ matrix.name }}.log || status=$?
           # The per-area table that ends the log, on the job's page.
           { echo '```'; sed -n '/= spec status =/,$p' ../specs-${{ matrix.name }}.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

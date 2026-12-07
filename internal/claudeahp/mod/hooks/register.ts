@@ -108,19 +108,15 @@ async function commands($: EngineInterface): Promise<void> {
 // fill puts a prompt in the prompt box, keeping what a person had typed there for after it was submitted.
 async function fill($: EngineInterface, n: number, text: string): Promise<void> {
   let ok = false
-  let diag = ''
   try {
     const box = await $.prompt.read()
-    diag += 'read=' + JSON.stringify(box).slice(0, 300) + ' '
     const filled = await $.prompt.fill({ text })
-    diag += 'fill=' + JSON.stringify(filled).slice(0, 300)
     ok = filled.isFilled
     if (ok && box.text.trim() !== '' && box.text !== text) drafts.push(box.text)
-  } catch (err) {
-    diag += 'error=' + String(err) + ' ' + String((err as Error)?.stack ?? '').slice(0, 500)
+  } catch {
     ok = false
   }
-  emit($, { kind: 'filled', n, ok, diag })
+  emit($, { kind: 'filled', n, ok })
 }
 
 // answer waits for the chat's answer to an approval or a question: a decision, or nothing when the TUI answered it (or the hook ended).
