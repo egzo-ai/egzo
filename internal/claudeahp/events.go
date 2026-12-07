@@ -61,8 +61,9 @@ type Event struct {
 		CacheCreationInputTokens int64  `json:"cache_creation_input_tokens"`
 		Model                    string `json:"model"`
 	} `json:"usage,omitempty"`
-	N  int  `json:"n,omitempty"`
-	OK bool `json:"ok,omitempty"`
+	N    int    `json:"n,omitempty"`
+	OK   bool   `json:"ok,omitempty"`
+	Diag string `json:"diag,omitempty"`
 }
 
 // Events takes what the mod sent, in order. boot is the mod's load: one it did not see before counts its events from 1 again (a reload,
@@ -174,6 +175,7 @@ func (h *Host) eventLocked(e Event) {
 			h.endLocked("complete", 0, "") // the subagent whose work it showed is done
 		}
 	case "filled":
+		h.lastFill = fmt.Sprintf("ok=%v diag=%s", e.OK, e.Diag)
 		if done := h.filled[e.N]; done != nil {
 			done <- e.OK
 		}
