@@ -1,5 +1,5 @@
 ===== system[0] =====
-x-anthropic-billing-header: cc_version=<version>.<hash>; cc_entrypoint=cli; cch=<hash>; cc_prompt_id=<id>; cc_turn_origin=human; cc_prompt_index=1; cc_turn_index=1;
+x-anthropic-billing-header: cc_version=<version>.<hash>; cc_entrypoint=cli; cch=<hash>; cc_prompt_id=<id>; cc_turn_origin=human; cc_prompt_index=<n>; cc_turn_index=<n>;
 ===== system[1] =====
 You are Claude Code, Anthropic's official CLI for Claude.
 ===== system[2] =====
