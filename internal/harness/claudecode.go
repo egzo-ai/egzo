@@ -212,15 +212,13 @@ func (claudeCode) AHP() AHPMode { return AHPMode{Terminal: true} }
 const claudeAHPPort = 8766
 
 // ClaudeModDir is where egzo writes its Claude Code mod in an agent's home, and ClaudeModSocket the adapter's socket the mod reaches.
+// The socket is in a directory of its own in the temporary directory, named after the home, not in the home: Claude Code's $.http.fetch
+// refuses a socket with more than one link ("where it leads cannot be told"), which is what gVisor says of a socket on a bind mount, as
+// the home is. The container's temporary directory is its own, like the home, and the directory is the agent's alone (0700).
 func ClaudeModDir(home string) string { return filepath.Join(home, ".egzo", "claude-mod") }
 func ClaudeModSocket(home string) string {
-	path := filepath.Join(home, ".egzo", "claude-ahp.sock")
-	if len(path) < 100 {
-		return path
-	}
-	// a Unix socket's path has room for about a hundred bytes: a long home's is in the temporary directory, named after the home
 	sum := sha256.Sum256([]byte(home))
-	return filepath.Join(os.TempDir(), "egzo-claude-ahp-"+hex.EncodeToString(sum[:6])+".sock")
+	return filepath.Join(os.TempDir(), "egzo-claude-ahp-"+hex.EncodeToString(sum[:6]), "mod.sock")
 }
 
 // ClaudeAHPPath is where the adapter serves AHP, under its address.
