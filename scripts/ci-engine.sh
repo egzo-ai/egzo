@@ -15,9 +15,9 @@ GVISOR_VERSION=20261123.1
 
 # The sysbox release docker-sysbox installs (https://github.com/nestybox/sysbox/releases) and the SHA-256 of its two packages,
 # the digests GitHub publishes for the release's assets. scripts/bump-pins.sh proposes the newest release weekly, with its sums.
-SYSBOX_VERSION=0.7.1
-SYSBOX_SHA256_AMD64=9d6d5484f980d0a17f86c492c1262015c2afb66280bdb97215b79fde6a0261c5
-SYSBOX_SHA256_ARM64=04ca894ae0b53f0fa54eaacc173ce40363c9a95ea5450f773716a84ef650a69b
+SYSBOX_VERSION=0.7.2
+SYSBOX_SHA256_AMD64=50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9
+SYSBOX_SHA256_ARM64=b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9
 
 # The Kata release docker-kata installs (https://github.com/kata-containers/kata-containers/releases) and the SHA-256 GitHub publishes
 # for its static amd64 archive. scripts/bump-pins.sh proposes the newest release weekly, with its sum.
