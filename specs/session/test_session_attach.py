@@ -191,6 +191,20 @@ def test_the_program_gets_a_truecolor_terminal_its_signals_and_the_modes_it_set_
     assert exited()
 
 
+def test_attach_ends_every_time_the_program_is_killed(sandbox):
+    """The program and its container end together. Attach ends with them every time, whichever the engine reports first
+    (on Kata the exec's end could come after the container's, and the attach stayed open for good)."""
+    p = sandbox
+    for _ in range(4):
+        name = p.spawn("lines")
+        client = p.pty("agent attach", name)
+        client.expect(b"READY")
+        p.sh(f"exec {name} -- sh -c", "pkill -9 -f '^/bin/sh /usr/local/bin/fake-tui'")
+        client.expect(pexpect.EOF, timeout=15)
+        client.close()
+        p.ok("agent rm --force", name)
+
+
 def test_escape_sequences_pass_through_and_a_clipboard_write_reaches_the_clients_attached_but_is_not_replayed_to_a_later_one(sandbox):
     """A client that attaches gets what the program wrote last, so the screen is not blank. A clipboard write (OSC 52) in it is
     something the program did, not part of the screen: replayed, it would copy stale text again on every attach, in a terminal or a

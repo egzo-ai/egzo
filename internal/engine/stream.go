@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 )
@@ -26,6 +27,9 @@ type Stream struct {
 	// Size reports the caller's terminal size, for TTY commands.
 	Size func() (width, height uint)
 }
+
+// streamGrace is how long a command's stream may stay open after its container stopped.
+var streamGrace = 2 * time.Second
 
 // ExecStream runs command in a container with its streams connected to the caller, and returns the
 // command's exit code. Resizes of the caller's terminal are applied through Resize.
@@ -58,6 +62,28 @@ func (c *Client) ExecStream(ctx context.Context, containerID string, command []s
 		}
 	}()
 
+	// The command cannot outlive its container. Docker ends the stream when it is told the command exited, but Kata's
+	// runtime-rs can report an exec's exit after the container's when both end together, and Docker, which forgets
+	// the container's execs once it has stopped, then never closes that exec's stream (#TBD). So once the container
+	// has stopped, the stream gets a moment to end by itself, then it is closed and the container's exit code is the
+	// command's.
+	stopped := make(chan int, 1)
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	go func() {
+		waiting, errs := c.API.ContainerWait(waitCtx, containerID, container.WaitConditionNotRunning)
+		select {
+		case result := <-waiting:
+			select {
+			case <-time.After(streamGrace):
+				stopped <- int(result.StatusCode)
+				attached.Close()
+			case <-finished:
+			}
+		case <-errs: // the stream ends the usual way
+		}
+	}()
+
 	resize := func() {
 		if s.TTY && s.Size != nil {
 			width, height := s.Size()
@@ -83,6 +109,11 @@ func (c *Client) ExecStream(ctx context.Context, containerID string, command []s
 		_, err = io.Copy(s.Out, attached.Reader)
 	} else {
 		_, err = Demux(s.Out, s.Err, attached.Reader)
+	}
+	select {
+	case code := <-stopped:
+		return code, nil
+	default:
 	}
 	if err != nil && err != io.EOF {
 		return 1, err
