@@ -2,8 +2,8 @@
 
 ## Supported platforms
 
-**Linux** with Docker or rootless Podman is the supported host today. Rootful Podman is not supported for now (see the table below). The specs run on a set of reference platforms in CI; only Docker is a required check so far, and the others are
-reported but cannot fail the run yet ([#136](https://github.com/egzo-ai/egzo/issues/136)).
+**Linux** with Docker or rootless Podman is the supported host today. Rootful Podman is not supported for now (see the table below). The specs run on a set of reference platforms in CI: every pull request runs a smoke set on each of them, and the whole
+suite on gVisor, Kata and rootless Podman.
 
 **Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
 

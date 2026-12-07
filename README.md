@@ -5,8 +5,8 @@
 [![release](https://img.shields.io/github/v/release/egzo-ai/egzo?sort=semver)](https://github.com/egzo-ai/egzo/releases)
 [![license](https://img.shields.io/github/license/egzo-ai/egzo)](LICENSE)
 
-The specs on each reference platform, from the last run on main (every merge, and nightly). Only Docker is a required check so far;
-the others are experimental:
+The specs on each reference platform, from the last run on main (every merge, and nightly). Every pull request runs a smoke set on
+each of them, and the whole suite on gVisor, Kata and rootless Podman:
 
 [![docker](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
@@ -21,11 +21,11 @@ the others are experimental:
 > See [the 1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1) for details.
 
 > [!NOTE]
-> Egzo 0.16.0 is out, and the [Discord integration](docs/hub-bridges.md#discord) is included as a feature preview. We are
-> nearing feature completion for 1.0.
+> Egzo 0.19.0 runs agents in [Kata Containers](docs/kata.md) microVMs, and since 0.18 agents can spawn agents of their own, which the
+> hub draws as a live org chart. We are nearing feature completion for 1.0.
 > [I am looking for beta testers!](https://github.com/egzo-ai/egzo/discussions/209)
 
-![The egzo hub: a project with OpenCode and Codex running, Claude Code spawned next to them, then the files and the network](assets/hub.gif)
+![The egzo hub: a dealer agent spawned with a task starts a randomizer and two players, the randomizer asks to approve its shuffle command, the answer comes from the inbox, and the Graph shows each agent's status](assets/hub.gif)
 
 Egzo is a CLI tool to sandbox coding agents and organize your projects, with an optional [web UI](docs/hub.md),
 to watch and drive them from a browser.
@@ -44,9 +44,12 @@ Egzo isolates agents in standard containers, with all file and network access de
 through a built-in proxy that injects the credentials. Services, allowed hosts and file access are configured in a short
 YAML project file.
 
-Projects can live on different machines and connect out to a central hub over a WebSocket. There you control every agent,
-[link your Discord account](docs/hub-bridges.md#discord) to chat with them, and [invite other people](docs/hub-access.md#invites)
-to collaborate on your projects.
+Agents work as a team: they [message each other](docs/messaging.md), and an agent can [spawn the agents](docs/messaging.md#agents-that-spawn-agents)
+its template lists, to delegate. When one needs you, its question lands in your [inbox](docs/hub.md#the-inbox).
+
+Projects can live on different machines and connect out to a central hub over a WebSocket. There you control every agent, watch
+who talks to whom on the [Graph](docs/hub.md#graph), [link your Discord account](docs/hub-bridges.md#discord) to chat with them,
+and [invite other people](docs/hub-access.md#invites) to collaborate on your projects.
 
 Agents can expose [TCP/UDP ports on your LAN](docs/project-file.md#local-ports), so you can reach the Minecraft mod or game server
 your agent is working on. You can also use [web previews](docs/hub.md#previews) to securely access any web app it is working on,
@@ -55,20 +58,23 @@ through the hub.
 ## Features
 
 - **Claude Code, OpenCode and Codex.** More harnesses planned.
-- **[Real TUIs](docs/managing-projects.md).** The harness's own interface, in your terminal or in the web UI.
+- **[Real TUIs](docs/managing-projects.md).** The harness's own interface, in your terminal or in the web UI. Or a [chat](docs/hub.md#rich-ui)
+  in the web UI, for OpenCode and Claude Code.
 - **[Templates and instances](docs/project-file.md).** Declare an agent once, spawn as many instances as you need, each with its
   own container, network and workspace.
 - **[Isolation by default](docs/security.md).** List the files your agents can reach.
-- **[gVisor, sysbox and rootless Podman](docs/install.md#pick-an-engine).** Supported, for additional security.
+- **[gVisor, Kata, sysbox and rootless Podman](docs/install.md#pick-an-engine).** Supported, for additional security. Under
+  [Kata](docs/kata.md), each agent is a VM with its own kernel, and can run Docker inside it.
 - **[Built-in HTTPS and SSH proxy](docs/sandboxing.md).** List the services your agents can reach, everything else is denied by default.
 - **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak passwords and tokens they don't have access to.
 - **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, environment variables or a `.env` file. More password managers planned.
-- **[Git integration](docs/workspaces.md).** Git worktrees and multiple repos per agent are supported.
+- **[Git integration](docs/workspaces.md).** A worktree or a [full clone](docs/workspaces.md#clone-mode) per agent, and multiple repos per agent.
 - **[Messaging](docs/messaging.md).** User to agent, agent to agent and agent to user. From [Discord](docs/hub-bridges.md#discord) too, through the hub.
+- **[Agents spawn agents](docs/project-file.md#spawns).** A template lists what its agents may start. The children get their own
+  template's access, never their parent's.
 - **[Built-in browser](docs/browser.md).** Batteries included with Chromium and the Playwright MCP pre-installed in our default
   harness images.
 - **[Your own tools](docs/images.md).** Add software to a harness image, or run any image with the `custom` harness.
-- **[Ports](docs/project-file.md#ports).** Declare the ports an agent may serve. It opens one when you need it, on your machine or through the hub.
 - **[The hub](docs/hub.md).** A web UI: every project and agent, terminals in the browser, previews of what agents build, single sign-on and per-project roles.
 
 ## Quick start
@@ -121,6 +127,7 @@ agents:
     harness: claude-code
     workspaces: [repo]
     prompt: ./prompts/architect.md   # "You are a senior software architect..."
+    spawns: [coder]                  # it may start coders, to hand them the work
 
   coder:
     harness: opencode
@@ -181,6 +188,7 @@ The following platforms are tested for each new release and using nightly GitHub
 - Rootless Podman on Linux
 - Docker with [gVisor](docs/install.md#using-gvisor)
 - Docker with [sysbox](docs/install.md#using-sysbox)
+- Docker with [Kata Containers](docs/install.md#using-kata-containers)
 
 All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
 
