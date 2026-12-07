@@ -61,7 +61,7 @@ $ EGZO_BIN=/path/to/egzo specs/.venv/bin/pytest specs/harness/test_harness_happy
 ```
 
 Read the diff before you commit it: a harness that words its prompt differently can stop working with egzo. The tools are not pinned: their schemas are too large to review. Only what
-changes on every run (the project's name, the date, the host's kernel, the version, hashes and prompt id in Claude Code's billing header) is replaced by a fixed
+changes on every run (the project's name, the date, the host's kernel, the version, hashes, prompt id and prompt counts in Claude Code's billing header) is replaced by a fixed
 `<...>`, by `normalized()` in that spec. Exactly what egzo tells an agent is not pinned there but written out in
 `project/test_project_start.py`, which a change to that text starts with.
 

@@ -147,6 +147,7 @@ def normalized(text, p):
         (r"OS Version: [^\n\\\"]*", "OS Version: <host kernel>"),  # the kernel of the machine the specs run on
         (r"cch=[0-9a-f]+", "cch=<hash>"),  # Claude Code's billing header carries a hash of the request
         (r"cc_prompt_id=[0-9a-f-]+", "cc_prompt_id=<id>"),  # and an id new for every prompt
+        (r"cc_(prompt|turn)_index=\d+", r"cc_\1_index=<n>"),  # and which prompt and turn this is: the first to offer egzo's tools may not be the first
         (r"cc_version=\d+\.\d+\.\d+\.[0-9a-f]+", "cc_version=<version>.<hash>"),  # and its version, which a bump changes, with a short hash
         # the browser's MCP server, as OpenCode and Codex list it: a harness may not have registered it by its first turn, so it is left
         # out here; test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect waits for the browser's tools
