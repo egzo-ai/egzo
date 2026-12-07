@@ -115,7 +115,8 @@ class Chat:
                 self.got.get(timeout=0.5)
             except queue.Empty:
                 pass
-        pytest.fail(f"timed out waiting for {what}; the last actions: {[a['type'] for a in self.actions()][-30:]}")
+        errors = [a for a in self.actions() if a['type'] == 'chat/error']
+        pytest.fail(f"timed out waiting for {what}; the last actions: {[a['type'] for a in self.actions()][-30:]}; errors: {errors[-3:]}")
 
     def dispatch(self, action):
         self.seq += 1
