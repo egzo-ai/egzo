@@ -364,7 +364,9 @@ def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, eng
     sent = p.ok("message send", name, "hello from the operator, TOP-SECRET-PAYLOAD").stdout.split()[1]
 
     def context():
-        return "\n".join(f'{e["seq"]} {e["type"]} {e.get("text", "")}' for e in events(p))
+        # the project's events in short, then this agent's in full (an announcement's attempt and deadline), its processes,
+        # OpenCode's log and its screen: whether the line sits unsubmitted in the prompt box, or never reached it
+        return "\n".join(f'{e["seq"]} {e["type"]} {e.get("text", "")}' for e in events(p)) + "\n" + session_dump(engine, p, name)
 
     wait_until(lambda: mine("announced"), "the message to be announced", 40, context=context)
     typed = wait_until(lambda: [e["data"]["prompt"] for e in mine("state") if e.get("data", {}).get("prompt")], "the TUI to submit the typed line", 40, context=context)

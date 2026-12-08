@@ -61,16 +61,26 @@ class Egzo:
         environment.pop("EGZO_PROJECT_NAME", None)
         environment["NO_COLOR"] = "1"
         environment.update(env or {})
-        completed = subprocess.run(
-            [self.binary, *map(str, args)],
-            cwd=cwd,
-            env=environment,
-            input=input,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-        )
+        try:
+            completed = subprocess.run(
+                [self.binary, *map(str, args)],
+                cwd=cwd,
+                env=environment,
+                input=input,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as timedout:
+            # What egzo printed before it was killed says which step it was waiting on: the bare exception drops it.
+            def text(output):
+                return output.decode("utf-8", "replace") if isinstance(output, bytes) else output or ""
+
+            raise AssertionError(
+                f"egzo {' '.join(map(str, args))} did not finish in {timeout} s\n"
+                f"its stdout so far:\n{text(timedout.stdout)}\nits stderr so far:\n{text(timedout.stderr)}"
+            ) from None
         return Result(completed.returncode, completed.stdout, completed.stderr)
 
 
@@ -264,11 +274,11 @@ class Engine:
         """The CLI's argv for talking to this engine's socket (Podman only in remote mode: its local storage is another one)."""
         return [self.cli, *args] if self.cli == "docker" else [self.cli, "--remote", "--url", self.host, *args]
 
-    def run(self, *args, input=None):
+    def run(self, *args, input=None, timeout=None):
         command = self.command(*args)
         # Build output from remote Podman is not always valid UTF-8.
         completed = subprocess.run(
-            command, env={**os.environ, **self.env}, capture_output=True, text=True, errors="replace", input=input
+            command, env={**os.environ, **self.env}, capture_output=True, text=True, errors="replace", input=input, timeout=timeout
         )
         return Result(completed.returncode, completed.stdout, completed.stderr)
 
