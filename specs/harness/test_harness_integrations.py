@@ -111,6 +111,52 @@ def events(project):
     return [json.loads(line) for line in project.ok("events").stdout.splitlines() if line.startswith("{")]
 
 
+def render(output, rows, cols):
+    """The screen a terminal of rows x cols shows after output, as text: the cursor moves and erasures a TUI draws with are
+    followed, anything else that is not text is dropped."""
+    grid = [[" "] * cols for _ in range(rows)]
+    row = col = 0
+    for match in re.finditer(r"\x1b\[([0-9;?<>=]*)([A-Za-z@`~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP.*?\x1b\\|\x1b_.*?\x1b\\|\x1b.|(.)", output, re.S):
+        params, final, char = match.group(1), match.group(2), match.group(3)
+        if char is not None:
+            if char == "\r":
+                col = 0
+            elif char == "\n":
+                row = min(row + 1, rows - 1)
+            elif char >= " ":
+                if col < cols:
+                    grid[row][col] = char
+                col = min(col + 1, cols)
+            continue
+        if final is None or params.startswith("?"):
+            continue
+        numbers = [int(n) if n.isdigit() else 0 for n in params.split(";")]
+        first = numbers[0] or 1
+        if final in "Hf":
+            row = min(max(first, 1), rows) - 1
+            col = min(max(numbers[1] if len(numbers) > 1 and numbers[1] else 1, 1), cols) - 1
+        elif final == "A":
+            row = max(row - first, 0)
+        elif final == "B":
+            row = min(row + first, rows - 1)
+        elif final == "C":
+            col = min(col + first, cols - 1)
+        elif final == "D":
+            col = max(col - first, 0)
+        elif final in "G`":
+            col = min(first, cols) - 1
+        elif final == "d":
+            row = min(first, rows) - 1
+        elif final == "J" and numbers[0] in (2, 3):
+            grid = [[" "] * cols for _ in range(rows)]
+        elif final == "K":
+            start, end = {0: (col, cols), 1: (0, col + 1), 2: (0, cols)}.get(numbers[0], (col, cols))
+            grid[row][start:end] = [" "] * (end - start)
+        elif final == "X":
+            grid[row][col:col + first] = [" "] * len(grid[row][col:col + first])
+    return "\n".join("".join(line).rstrip() for line in grid).strip("\n")
+
+
 def session_dump(engine, project, name):
     """What a harness that did not report its session shows: its events, its processes, OpenCode's log and its screen. Each part is
     best-effort, so a part that fails to read never hides the timeout."""
@@ -121,18 +167,25 @@ def session_dump(engine, project, name):
             return f"(unreadable: {error!r})"
 
     def screen():
-        client = project.pty("agent attach --read-only", name, dimensions=(40, 140), timeout=60)
+        # attach's own warnings go to its stderr, dropped here: what is left is what the TUI draws, its recent output and then
+        # the repaint the holder asks of it for a client that attaches
+        argv = [project.egzo.binary, "agent", "attach", "--read-only", name]
+        environment = {**os.environ, **project.env}
+        environment.pop("EGZO_PROJECT_NAME", None)
+        client = pexpect.spawn("sh", ["-c", 'exec "$@" 2>/dev/null', "sh", *argv], cwd=project.root, env=environment,
+                               dimensions=(40, 140), timeout=60)
         shown = b""
         deadline = time.time() + 8
-        try:
-            while time.time() < deadline:
+        while time.time() < deadline:
+            try:
                 shown += client.read_nonblocking(65536, timeout=1)
-        except (pexpect.TIMEOUT, pexpect.EOF):
-            pass
+            except pexpect.TIMEOUT:
+                continue
+            except pexpect.EOF:
+                break
         client.send(b"\x1d")
         client.expect(pexpect.EOF)
-        text = re.sub(rb"\x1b\[[0-9;?<>=]*[A-Za-z~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b.", b" ", shown).decode("utf-8", "replace")
-        return re.sub(r"\s+", " ", text)
+        return render(shown.decode("utf-8", "replace"), 40, 140)
 
     log = "for f in $(ls -t $HOME/.local/share/opencode/log/*.log 2>/dev/null | head -2); do echo \"== $f\"; tail -60 \"$f\"; done"
     return "\n".join([
