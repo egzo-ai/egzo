@@ -22,6 +22,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -61,27 +62,32 @@ class Egzo:
         environment.pop("EGZO_PROJECT_NAME", None)
         environment["NO_COLOR"] = "1"
         environment.update(env or {})
-        try:
-            completed = subprocess.run(
-                [self.binary, *map(str, args)],
-                cwd=cwd,
-                env=environment,
-                input=input,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired as timedout:
-            # What egzo printed before it was killed says which step it was waiting on: the bare exception drops it.
-            def text(output):
-                return output.decode("utf-8", "replace") if isinstance(output, bytes) else output or ""
-
-            raise AssertionError(
-                f"egzo {' '.join(map(str, args))} did not finish in {timeout} s\n"
-                f"its stdout so far:\n{text(timedout.stdout)}\nits stderr so far:\n{text(timedout.stderr)}"
-            ) from None
-        return Result(completed.returncode, completed.stdout, completed.stderr)
+        with subprocess.Popen(
+            [self.binary, *map(str, args)],
+            cwd=cwd,
+            env=environment,
+            stdin=subprocess.PIPE if input is not None else None,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # What egzo printed says which step it got to, and SIGQUIT makes the Go runtime print every goroutine's stack on
+                # stderr as it exits: where it is waiting. A retried communicate loses none of the output.
+                process.send_signal(signal.SIGQUIT)
+                try:
+                    stdout, stderr = process.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    stdout, stderr = process.communicate()
+                raise AssertionError(
+                    f"egzo {' '.join(map(str, args))} did not finish in {timeout} s; it was sent SIGQUIT\n"
+                    f"its stdout:\n{stdout}\nits stderr, with the stacks of its goroutines:\n{stderr}"
+                ) from None
+        return Result(process.returncode, stdout, stderr)
 
 
 class Project:
