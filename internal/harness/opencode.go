@@ -17,8 +17,10 @@ func init() { register(openCode{}) }
 func (openCode) Name() string       { return "opencode" }
 func (openCode) IdleSignal() string { return "state" }
 
-// OpenCode's prompt box says "Ask anything…" until the first message.
-func (openCode) ReadyMarkers() []string { return []string{"Ask anything"} }
+// OpenCode draws its prompt box ("Ask anything…") before it has loaded its agents and models, and until it has, Enter submits nothing
+// and leaves the typed line in the box. The line under the box, "<agent> · <model> <provider>", is drawn only once both are there: its
+// "·" is the marker.
+func (openCode) ReadyMarkers() []string { return []string{"·"} }
 
 // ModelHosts are where OpenCode calls its models: Anthropic's API, and OpenCode Go or Console.
 func (openCode) ModelHosts() []string { return []string{"api.anthropic.com", "opencode.ai"} }

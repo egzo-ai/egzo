@@ -352,16 +352,17 @@ def test_the_state_command_reports_a_state_and_never_blocks_or_fails_the_harness
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, engine, harness):
     """No model is called: the harness reports the typed line through its hook as soon as it is submitted. The line must reach the real TUI,
-    be submitted, and name the message by its id and nothing else of it."""
+    be submitted, and name the message by its id and nothing else of it. The message is sent while the TUI starts: egzo types the line
+    at the first moment it counts the TUI as ready, and a TUI that draws its prompt box before it takes a prompt loses it."""
     p = sandbox
     name = p.spawn(harness, f"{harness}-2", timeout=900)
+    sent = p.ok("message send", name, "hello from the operator, TOP-SECRET-PAYLOAD").stdout.split()[1]
 
     def mine(kind):
         return [e for e in events(p) if e["type"] == kind and e.get("agent") == name]
 
-    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 120,
+    wait_until(lambda: any(row["text"] == "idle" for row in mine("activity")), "the harness to report that its session started", 120,
                context=lambda: session_dump(engine, p, name))
-    sent = p.ok("message send", name, "hello from the operator, TOP-SECRET-PAYLOAD").stdout.split()[1]
 
     def context():
         return "\n".join(f'{e["seq"]} {e["type"]} {e.get("text", "")}' for e in events(p))
