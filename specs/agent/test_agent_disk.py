@@ -16,6 +16,8 @@ The Kata specs need a platform with a Kata runtime (docker-kata, which names it)
 that is not Kata runs everywhere."""
 
 import base64
+import contextlib
+import subprocess
 import time
 
 import pytest
@@ -93,6 +95,39 @@ def unregister(engine, *volumes):
     folders = " ".join(f"/registry/{key(mountpoint(engine, volume))}" for volume in volumes)
     removed = engine.run("run", "--rm", "-v", f"{REGISTRY}:/registry", "--entrypoint", "sh", engine.agent_image(), "-c", f"rm -rf {folders}")
     assert removed.returncode == 0, removed.stderr
+
+
+@contextlib.contextmanager
+def host_state_on_failure(engine, project):
+    """On a failure, notes the state of the host: the project's containers, the Kata runtime's processes, the disk images and
+    the registrations. Each part has its own time limit and is best-effort, so a part that fails never hides the failure."""
+    try:
+        yield
+    except BaseException as failure:
+        def part(title, read):
+            try:
+                return f"{title}:\n{read()}"
+            except Exception as error:  # noqa: BLE001 - a diagnostic must not replace the failure it explains
+                return f"{title}: (unreadable: {error!r})"
+
+        def engine_output(*args):
+            done = engine.run(*args, timeout=30)
+            return done.stdout + done.stderr
+
+        def host(command):
+            return subprocess.run(command, shell=True, capture_output=True, text=True, errors="replace", timeout=30).stdout
+
+        failure.add_note("\n".join([
+            part("containers", lambda: engine_output("ps", "-a", "--filter", f"label=ai.egzo.project={project.name}", "--format",
+                                                       "{{.Names}} {{.State}} {{.Status}} kind={{.Label \"ai.egzo.kind\"}}")),
+            part("their runtime and state", lambda: engine_output("inspect", "-f", "{{.Name}} {{.HostConfig.Runtime}} {{json .State}}",
+                                                                    *engine_output("ps", "-aq", "--filter", f"label=ai.egzo.project={project.name}").split())),
+            part("Kata processes (shim, VMM, virtiofsd)", lambda: host("ps -eo pid,etime,stat,args | grep -E '[c]ontainerd-shim-kata|[q]emu-system|[v]irtiofsd|[c]loud-hypervisor'")),
+            part("disk images", lambda: images(engine, project)),
+            part("registrations", lambda: engine_output("run", "--rm", "-v", f"{REGISTRY}:/registry:ro", "--entrypoint", "sh", engine.agent_image(),
+                                                         "-c", "ls -la /registry; cat /registry/*/mountInfo.json")),
+        ]))
+        raise
 
 
 def in_agent(engine, project, name, command):
@@ -203,20 +238,21 @@ def test_a_disk_volume_is_never_mounted_in_two_containers(project, engine, kata,
 
 def test_up_and_start_write_the_registrations_again_after_the_host_restarts(project, engine, kata):
     p = project
-    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))
-    p.up()
-    assert p.sh("agent spawn coder again", timeout=300).returncode == 0
-    home = f"{p.name}_again-home"
-    assert in_agent(engine, p, "again", "echo kept > ~/note").returncode == 0
-    p.ok("stop", "again")
+    with host_state_on_failure(engine, p):
+        p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))
+        p.up()
+        assert p.sh("agent spawn coder again", timeout=300).returncode == 0
+        home = f"{p.name}_again-home"
+        assert in_agent(engine, p, "again", "echo kept > ~/note").returncode == 0
+        p.ok("stop", "again")
 
-    unregister(engine, home)
-    assert not registered(engine, home)
-    assert f"register disk {home}" in p.up().stdout
-    assert registered(engine, home)
+        unregister(engine, home)
+        assert not registered(engine, home)
+        assert f"register disk {home}" in p.up().stdout
+        assert registered(engine, home)
 
-    unregister(engine, home)
-    p.ok("start", "again", timeout=300)
-    assert registered(engine, home)
-    assert on_disk(engine, p, "again", "/home/agent")
-    assert in_agent(engine, p, "again", "cat ~/note").stdout.strip() == "kept"
+        unregister(engine, home)
+        p.ok("start", "again", timeout=300)
+        assert registered(engine, home)
+        assert on_disk(engine, p, "again", "/home/agent")
+        assert in_agent(engine, p, "again", "cat ~/note").stdout.strip() == "kept"
