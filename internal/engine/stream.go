@@ -80,7 +80,8 @@ func (c *Client) ExecStream(ctx context.Context, containerID string, command []s
 				attached.Close()
 			case <-finished:
 			}
-		case <-errs: // the stream ends the usual way
+		case err := <-errs:
+			_ = err // the wait failed or was cancelled: the stream ends the usual way
 		}
 	}()
 
