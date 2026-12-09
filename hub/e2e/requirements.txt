@@ -1,5 +1,5 @@
 # Keep playwright in step with the image tag in the Dockerfile: the image ships the matching browsers.
-playwright==1.63.0
-pytest==9.1.1
+playwright==1.65.3
+pytest==9.2.0
 pytest-playwright==0.10.0
 requests==2.34.2
