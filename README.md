@@ -88,25 +88,19 @@ $ egzo system check                   # is your container engine ready?
 
 To read the script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
 
-In a clone of your repository:
-
-```console
-$ egzo project init                   # writes egzo.yaml: one Claude Code agent, your repo as its workspace; the secret key in .env
-$ egzo project up
-$ egzo agent spawn claude --attach    # Claude Code in a sandbox: sign in normally with /login; Ctrl-] detaches
-```
-
-Sign in once with your Claude subscription: the proxy keeps the sign-in, and every agent after the first starts signed in.
-An API key or a `claude setup-token` token works too ([Claude Code](docs/harnesses.md#claude-code)). To clone a private
-repo or push, give the agent a GitHub token: the `github` service ([workspaces](docs/workspaces.md)).
+Then clone [egzo-examples](https://github.com/egzo-ai/egzo-examples) and follow it: a first project with one Claude Code agent
+([`projects/simple`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/simple)), then a hub to try on this machine
+([`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo)). In a repository of your own, `egzo project init` writes a project file like it.
 
 ## Web UI
 
-The hub runs as one container, and your projects link to it. See [the hub](docs/hub.md) to set it up.
+The hub runs as one container, and your projects link to it. Try it with [`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo), or set it up for a
+team with [`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github). See [the hub](docs/hub.md).
 
 ## Example: architect with Claude, code with OpenCode
 
-A GitHub repo and two agents.
+A GitHub repo and two agents. [`projects/multi-providers`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/multi-providers) has Claude Code,
+OpenCode and Codex in one project, ready to run.
 
 ```yaml
 # egzo.yaml

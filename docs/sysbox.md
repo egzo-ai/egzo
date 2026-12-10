@@ -44,7 +44,8 @@ and a harness image with Docker inside, `egzo-harness-<harness>-docker` ([images
 give an agent Docker in its own sandbox. Without `no-new-privileges`, the image's `sudo` makes the agent root in its container:
 root that sysbox maps to an unprivileged host uid, with the mounts and namespaces a Docker daemon needs, and no host socket or
 `--privileged`. The image starts the daemon that way before the harness. What the agent can do as root in its sandbox is in
-[the security model](security.md).
+[the security model](security.md). [`projects/docker-in-docker`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/docker-in-docker) in egzo-examples is a
+project ready to run.
 
 The rest of what sysbox is known for stays out of reach:
 

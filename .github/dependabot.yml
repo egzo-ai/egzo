@@ -2,7 +2,7 @@
 # current here, one pull request a week per group. A release is only proposed once it is a few days old, so one that is pulled
 # soon after it is published (a hijacked package) is not. The versions Dependabot cannot see (the ARG lines of the Dockerfiles:
 # the harness TUIs, Playwright MCP, Node, Go; the gVisor and sysbox releases of scripts/ci-engine.sh; the registry digest in
-# .github/workflows/specs.yml; the versions of hub/examples/caddy-github/.env.example) are bumped by .github/workflows/bump.yml.
+# .github/workflows/specs.yml) are bumped by .github/workflows/bump.yml.
 # What neither keeps current, on purpose, is listed at the top of scripts/bump-pins.sh.
 version: 2
 

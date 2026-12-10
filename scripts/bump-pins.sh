@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The versions pinned where Dependabot cannot see them (.github/dependabot.yml does the rest), and where their releases come from:
-# ARG lines of the Dockerfiles, NAME=version lines of the scripts and of hub/examples/caddy-github/.env.example (a trailing
-# comment stays), and image digests in the workflows' run: lines, found by the image reference wherever it is in the file.
+# ARG lines of the Dockerfiles, NAME=version lines of the scripts (a trailing comment stays), and image digests in the
+# workflows' run: lines, found by the image reference wherever it is in the file.
 # Without arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin on a branch
 # bump/<pin>, from origin/main. .github/workflows/bump.yml runs it weekly with --pr.
 #
@@ -40,10 +40,6 @@ GVISOR_VERSION|scripts/ci-engine.sh|gvisor|gVisor (the docker-gvisor platform of
 SYSBOX_VERSION|scripts/ci-engine.sh|sysbox|sysbox (the docker-sysbox platform of the CI)
 KATA_VERSION|scripts/ci-engine.sh|kata|Kata Containers (the docker-kata platform of the CI)
 SPEC_REGISTRY|.github/workflows/specs.yml|digest:registry:2|The test registry of the specs (registry:2)
-EGZO_HUB_VERSION|hub/examples/caddy-github/.env.example|github:egzo-ai/egzo|The hub example: egzo hub
-DEX_VERSION|hub/examples/caddy-github/.env.example|github:dexidp/dex|The hub example: Dex
-CADDY_VERSION|hub/examples/caddy-github/.env.example|github:caddyserver/caddy|The hub example: Caddy
-CADDY_CLOUDFLARE_VERSION|hub/examples/caddy-github/.env.example|github-tag:caddy-dns/cloudflare|The hub example: the Cloudflare DNS plugin of Caddy
 '
 
 # The newest stable version of an npm package published before the cutoff.
@@ -110,18 +106,6 @@ latest_github() {
 		| .tag_name | ltrimstr("v") | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1
 }
 
-# The newest version tag of a GitHub repository that publishes no releases, whose commit is older than the cutoff.
-latest_github_tag() {
-	local tag date
-	for tag in $(gh api "repos/$1/tags?per_page=100" | jq -r '.[].name | select(test("^v?[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -rV); do
-		date=$(gh api "repos/$1/commits/$tag" -q .commit.committer.date)
-		if [ "$(jq -rn --arg d "$date" '$d | fromdateiso8601')" -le "$cutoff" ]; then
-			echo "${tag#v}"
-			return
-		fi
-	done
-}
-
 # The newest sysbox release published before the cutoff whose two packages have a digest on GitHub.
 latest_sysbox() {
 	local version
@@ -162,8 +146,6 @@ latest() {
 	gvisor) latest_gvisor ;;
 	sysbox) latest_sysbox ;;
 	kata) latest_kata ;;
-	github:*) latest_github "${1#github:}" ;;
-	github-tag:*) latest_github_tag "${1#github-tag:}" ;;
 	digest:*) latest_digest "${1#digest:}" ;;
 	esac
 }
@@ -204,7 +186,7 @@ while IFS='|' read -r arg files source label; do
 		fi
 		edits=("s|$(regex "$image")@sha256:[0-9a-f]{64}|$image@$want|g")
 	else
-		# A pin written with a "v" (DEX_VERSION=v2.46.1) keeps it; the versions compare without it.
+		# A pin written with a "v" (v2.46.1) keeps it; the versions compare without it.
 		prefix=
 		[[ "$have" = v* ]] && prefix=v
 		have=${have#v}

@@ -34,29 +34,22 @@ API](hub-api.md) is what the web app talks to. The design and its reasons are in
 
 ## Quick start
 
-With Docker and its compose plugin:
+[`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) in egzo-examples runs the hub on this machine, with Docker and its compose plugin:
 
 ```sh
-mkdir egzo-hub && cd egzo-hub
-curl -fsSLO https://raw.githubusercontent.com/egzo-ai/egzo/main/hub/compose.yaml
-cat > .env <<EOF
-EGZO_PUBLIC_URL=http://$(hostname -I | cut -d' ' -f1):8080
-EOF
-cat .env                        # review the settings before starting
+git clone https://github.com/egzo-ai/egzo-examples.git
+cd egzo-examples/hub/demo
+cp .env.example .env            # set EGZO_ADMIN_PASSWORD; EGZO_LINK_URL is the address projects name in `hub:`
 docker compose up -d
-docker compose logs hub         # the password of the starter account, admin, printed once
 ```
 
-`EGZO_PUBLIC_URL` is the address of this machine, because a project's link runs in a container and `localhost` there is the link itself.
-`.env` holds the hub's settings ([Settings](#settings)); the other ones are listed, commented, in
-[`hub/.env.example`](../hub/.env.example). Set `EGZO_HUB_VERSION` in `.env` to a release (`0.9.0`) to pin the image; the default is `latest`.
-
-Open that address and sign in as `admin` with that password ([the starter account](hub-access.md#the-starter-account)). `admin` is an
-operator, who may connect projects and [invite people](hub-access.md#invites). Then link a project, on the same machine or any other that reaches the hub, by adding the
-address to its file:
+Open http://localhost:8080 and sign in as `admin` with that password ([the starter account](hub-access.md#the-starter-account)). `admin` is an
+operator, who may connect projects and [invite people](hub-access.md#invites). Then link a project, on the same machine or any other that
+reaches the hub, by adding the hub's link address to its file (on this machine, Docker's bridge gateway: a project's link runs in a container,
+where `localhost` is the link itself; [its README](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) has the address for rootless Podman):
 
 ```yaml
-hub: http://192.168.1.20:8080
+hub: http://172.17.0.1:8080
 ```
 
 ```console
@@ -67,65 +60,15 @@ link: not registered: run `egzo project register`
 
 In the hub, open **Settings, Links** and click **Link a project**. Run `egzo project register` and paste the code it shows. See
 [Linking a project](#linking-a-project). Over plain `http://` anyone on the way can pose as the hub and read the code, and `project check`
-warns: use https for anything but a trial. For a team, see [the example with Caddy and GitHub](#example-caddy-and-github).
+warns: use https for anything but a trial. The hub's other settings are in [Settings](#settings). For a team, see
+[the example with Caddy and GitHub](#example-caddy-and-github).
 
 ## Example: Caddy and GitHub
 
 The hub works behind any proxy that does [what has to be in front](#what-has-to-be-in-front), with any OpenID Connect provider.
-[`hub/examples/caddy-github`](../hub/examples/caddy-github) is one way to put it together, with tools egzo does not ship: Caddy in
-front, sign-in with GitHub through Dex, no password. It uses three host names:
-
-| Host | Serves |
-|---|---|
-| `hub.example.com` | the web UI, and the address projects name in `hub:` |
-| `auth.example.com` | Dex, between the hub and GitHub |
-| `*.egzo-preview.example.net` | the [previews](#previews), on a domain of their own |
-
-Caddy gets every certificate from Let's Encrypt over the DNS challenge at Cloudflare, the wildcard included, so no port has to be open
-for it. Caddy has no DNS provider built in, so compose builds its image with the Cloudflare plugin on this machine, as Caddy's docs
-do ([its README](../hub/examples/caddy-github/README.md#caddy-is-built-here)). GitHub's OAuth apps do not speak OpenID Connect, so Dex sits in between: the hub signs people in at Dex, and Dex sends them to GitHub.
-
-Before starting:
-
-1. **DNS.** Both domains at Cloudflare, a record to this machine for each host, and `*` in the preview domain. Make them DNS only (grey
-   cloud): Cloudflare's proxy would end TLS itself.
-2. **A Cloudflare API token** for both zones, with the permissions [the plugin asks for](https://github.com/caddy-dns/cloudflare#configuration).
-3. **A GitHub OAuth app** (Settings, Developer settings, OAuth Apps, of your organization or your account) with the callback URL
-   `https://auth.example.com/dex/callback`. With `GITHUB_ORG` set, only the organization's members get through, and an organization that
-   restricts third-party access has to approve the app.
-
-```sh
-mkdir egzo-hub && cd egzo-hub
-for f in compose.yaml Caddyfile dex.yaml.tpl .env.example caddy/Dockerfile README.md; do
-  curl -fsSL --create-dirs -o "$f" "https://raw.githubusercontent.com/egzo-ai/egzo/main/hub/examples/caddy-github/$f"
-done
-cp .env.example .env            # the host names, the tokens, the GitHub app, a password for the first start
-docker compose up -d            # the first start builds Caddy: a few minutes
-```
-
-**The first start links `admin` to GitHub.** The password sign-in can only be turned off once an operator signs in with GitHub, so
-`.env` starts with `EGZO_LOCAL_LOGIN=true` and `EGZO_ADMIN_PASSWORD`. Open `https://hub.example.com`, sign in as `admin`, open your
-account (your name at the bottom of the sidebar), click **Link** and sign in with GitHub. Then set `EGZO_LOCAL_LOGIN=false` in `.env`, remove the password and run
-`docker compose up -d` again. The sign-in page now has **Sign in with GitHub** only, and `admin` is your GitHub account.
-
-Then [invite](hub-access.md#invites) the team, and link projects to the hub:
-
-```yaml
-hub: https://hub.example.com
-```
-
-- **Everyone needs a GitHub account**, the viewer of a preview included: with the password off, an invite has no **Create an account**.
-- **The hub reaches Dex through Caddy**, at `https://auth.example.com`, on the compose network (`auth.example.com` is an alias of Caddy
-  there), so the machine does not have to reach its own public address.
-- **`EGZO_TRUSTED_PROXIES` is Caddy's fixed address**, `172.29.80.10`. When `172.29.80.0/24` is taken where it runs, change the subnet
-  and both addresses in `compose.yaml`.
-- **Off the internet**: publish `443` on a private address only (`"100.101.102.103:443:443"` for a tailnet). The certificates still come
-  over DNS; people and projects then need to reach that address. For projects outside it, the link endpoint can have a host of its own,
-  public while the UI is not ([Reaching it](#reaching-it)).
-- **Back up `hub-data`**, the hub's database. Dex and Caddy make theirs again (Caddy asks for new certificates).
-- **To update**, change a version in `.env` (the hub, Dex, Caddy, the Cloudflare plugin) and run `docker compose up -d`; a new Caddy
-  version is built first. See [Updating](../hub/examples/caddy-github/README.md#updating). Before 1.0 a hub release with a new database
-  schema [refuses the old database](#settings).
+[`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github) in egzo-examples is one way to put it together, with tools egzo does not
+ship: Caddy in front, its certificates from Let's Encrypt over Cloudflare's DNS challenge, and sign-in with GitHub through Dex, no
+password. Its README has the whole setup: the DNS records, the Cloudflare token, the GitHub app, the first sign-in and updating.
 
 ## Linking a project
 
