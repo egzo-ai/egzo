@@ -2,7 +2,7 @@ name: bump
 
 # One pull request per pinned version that is behind where Dependabot cannot see it (scripts/bump-pins.sh): the harness TUIs,
 # Playwright MCP, Node and Go in ARG lines, the gVisor and sysbox releases of the CI's platforms (scripts/ci-engine.sh), the specs'
-# registry image digest (specs.yml) and the versions of hub/examples/caddy-github/.env.example. Dependabot does the actions, the
+# registry image digest (specs.yml). Dependabot does the actions, the
 # base images, the Go modules (with the lint tools of tools/go.mod), the web app and the e2e packages (.github/dependabot.yml).
 #
 # The pull requests are opened with a token of the repository's GitHub App (secrets BUMP_APP_CLIENT_ID and BUMP_APP_PRIVATE_KEY;
