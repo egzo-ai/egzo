@@ -114,6 +114,14 @@ Known not to work:
 
 ## Known problems
 
+- **A container with a resource limit fails in an agent sandbox (`cannot enter cgroupv2 ... in threaded mode`).**
+  The agent's cgroup was left threaded: a container of its own Docker ran before the daemon's entrypoint did the
+  cgroup v2 step (`docker:dind`'s: move the processes in the cgroup's root to a child, then publish the controllers), and
+  runC falls back to threaded mode for a container that asks for no memory, io or cpu limit
+  ([fs2/create.go](https://github.com/opencontainers/cgroups/blob/main/fs2/create.go)) — which the kernel never reverts.
+  Restart the agent: with the entrypoint doing the step before dockerd, the fresh cgroup stays a domain and a container
+  with a limit starts. `cat /sys/fs/cgroup/cgroup.type` inside the agent says which state it is in
+  ([Docker inside an agent](images.md#egzo-inside-an-agent)).
 - **Rootful Podman, intermittent loss of outbound connectivity.** The proxy's first outbound connection sometimes
   times out; a project that comes up broken stays broken. It reproduces without egzo, appears host-level and is open
   ([Using Podman](podman.md#rootful-podman-outbound-connections-fail-at-random)). Rootful Podman is not supported for now: use Docker or rootless Podman.
