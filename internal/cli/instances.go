@@ -45,8 +45,8 @@ func newSpawnCommand(opts *options) *cobra.Command {
 			"instance a worktree of its base clone on a branch of its own, egzo/NAME, made from a fresh fetch\n" +
 			"(--no-fetch skips it; a fetch that fails only warns). A worktree or a branch that is there already\n" +
 			"fails the spawn; --reuse continues with it. In clone mode (git: {layout: clone}) the instance gets a\n" +
-			"clone of its own instead, which it makes from the base when it starts, and a clone volume that is\n" +
-			"there already fails the spawn the same way.\n" +
+			"clone of its own instead, inside its home, which it makes from the remote when it starts; spawn does no\n" +
+			"git work for it, and --no-fetch has nothing to skip.\n" +
 			"The instance's name is printed to stdout. --attach attaches to it; --wait (with -m) waits for the\n" +
 			"message to be resolved, prints the resolution to stdout and exits as `send --wait` does.",
 		Args: cobra.RangeArgs(1, 2),

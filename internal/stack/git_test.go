@@ -14,7 +14,7 @@ import (
 )
 
 func gitProject() *config.Resolved {
-	mount := config.Mount{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}
+	mount := config.Mount{Name: "repo", Mount: config.WorkspaceRoot + "/repo", Mode: "rw"}
 	return &config.Resolved{
 		Name: "proj",
 		Workspaces: map[string]config.ResolvedWorkspace{
@@ -22,9 +22,9 @@ func gitProject() *config.Resolved {
 			"data": {},
 		},
 		Agents: map[string]config.ResolvedAgent{
-			"coder":  {Harness: "custom", Image: "x", Workdir: "/workspace/repo", Workspaces: []config.Mount{mount}},
-			"tester": {Harness: "custom", Image: "x", Workdir: "/workspace/repo", Workspaces: []config.Mount{mount}},
-			"docs":   {Harness: "custom", Image: "x", Workdir: "/workspace", Workspaces: []config.Mount{{Name: "data", Mount: "/workspace/data", Mode: "rw"}}},
+			"coder":  {Harness: "custom", Image: "x", Workdir: config.WorkspaceRoot + "/repo", Workspaces: []config.Mount{mount}},
+			"tester": {Harness: "custom", Image: "x", Workdir: config.WorkspaceRoot + "/repo", Workspaces: []config.Mount{mount}},
+			"docs":   {Harness: "custom", Image: "x", Workdir: config.WorkspaceRoot, Workspaces: []config.Mount{{Name: "data", Mount: config.WorkspaceRoot + "/data", Mode: "rw"}}},
 		},
 	}
 }
@@ -71,19 +71,19 @@ func TestAnInstanceMountsItsOwnWorktreeAndTheBaseAsSiblings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []MountSpec{
-		{Source: "proj_ws.repo.wt.coder", Target: "/workspace/repo/coder"},
-		{Source: "proj_ws.repo.base", Target: "/workspace/repo/.base"},
+		{Source: "proj_ws.repo.wt.coder", Target: config.WorkspaceRoot + "/repo/coder"},
+		{Source: "proj_ws.repo.base", Target: config.WorkspaceRoot + "/repo/.base"},
 	}
 	var got []MountSpec
 	for _, m := range spec.Mounts {
-		if strings.HasPrefix(m.Target, "/workspace/") {
+		if strings.HasPrefix(m.Target, config.WorkspaceRoot+"/") {
 			got = append(got, m)
 		}
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("mounts = %+v, want %+v", got, want)
 	}
-	if spec.WorkingDir != "/workspace/repo/coder" {
+	if spec.WorkingDir != config.WorkspaceRoot+"/repo/coder" {
 		t.Errorf("working directory = %q", spec.WorkingDir)
 	}
 	for _, m := range got {
@@ -100,10 +100,10 @@ func TestTheWorkingDirectoryMovesIntoTheWorktreeOnlyForGitWorkspaces(t *testing.
 	project := gitProject()
 	agent := project.Agents["coder"]
 	for workdir, want := range map[string]string{
-		"/workspace/repo":       "/workspace/repo/coder",
-		"/workspace/repo/src":   "/workspace/repo/coder/src",
-		"/workspace":            "/workspace",
-		"/workspace/repository": "/workspace/repository",
+		config.WorkspaceRoot + "/repo":       config.WorkspaceRoot + "/repo/coder",
+		config.WorkspaceRoot + "/repo/src":   config.WorkspaceRoot + "/repo/coder/src",
+		config.WorkspaceRoot:                 config.WorkspaceRoot,
+		config.WorkspaceRoot + "/repository": config.WorkspaceRoot + "/repository",
 	} {
 		agent.Workdir = workdir
 		if got := instanceWorkdir(project, agent, "coder"); got != want {
@@ -111,8 +111,8 @@ func TestTheWorkingDirectoryMovesIntoTheWorktreeOnlyForGitWorkspaces(t *testing.
 		}
 	}
 	docs := project.Agents["docs"]
-	docs.Workdir = "/workspace/data"
-	if got := instanceWorkdir(project, docs, "docs"); got != "/workspace/data" {
+	docs.Workdir = config.WorkspaceRoot + "/data"
+	if got := instanceWorkdir(project, docs, "docs"); got != config.WorkspaceRoot+"/data" {
 		t.Errorf("a directory workspace's working directory moved: %q", got)
 	}
 }
@@ -154,11 +154,11 @@ func TestOnlyBaseVolumesAreBasesAndDownKeepsEveryWorkspaceVolume(t *testing.T) {
 func TestAnInstanceIsToldItsOwnWorkspacesAndNothingAboutOtherAgents(t *testing.T) {
 	project := gitProject()
 	agent := project.Agents["coder"]
-	agent.Workspaces = append(agent.Workspaces, config.Mount{Name: "data", Mount: "/workspace/data", Mode: "ro"})
+	agent.Workspaces = append(agent.Workspaces, config.Mount{Name: "data", Mount: config.WorkspaceRoot + "/data", Mode: "ro"})
 	got := describeWorkspaces(project, agent, "coder-2")
 	want := []harness.Workspace{
-		{Name: "repo", Kind: "git", Path: "/workspace/repo/coder-2", Mode: "rw", Branch: "egzo/coder-2", From: "main"},
-		{Name: "data", Kind: "directory", Path: "/workspace/data", Mode: "ro"},
+		{Name: "repo", Kind: "git", Path: config.WorkspaceRoot + "/repo/coder-2", Mode: "rw", Branch: "egzo/coder-2", From: "main"},
+		{Name: "data", Kind: "directory", Path: config.WorkspaceRoot + "/data", Mode: "ro"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("described %+v\nwant %+v", got, want)

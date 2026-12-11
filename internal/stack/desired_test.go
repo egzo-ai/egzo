@@ -25,17 +25,17 @@ func desireProject() *config.Resolved {
 		Agents: map[string]config.ResolvedAgent{
 			"coder": {
 				Harness:    "claude-code",
-				Workdir:    "/workspace/shared",
+				Workdir:    config.WorkspaceRoot + "/shared",
 				Egress:     "default",
-				Workspaces: []config.Mount{{Name: "shared", Mount: "/workspace/shared", Mode: "rw"}},
+				Workspaces: []config.Mount{{Name: "shared", Mount: config.WorkspaceRoot + "/shared", Mode: "rw"}},
 				Env:        map[string]string{"LOG": "debug"},
 			},
 			"review": {
 				Harness:    "custom",
 				Image:      "example/review:1",
-				Workdir:    "/workspace",
+				Workdir:    config.WorkspaceRoot,
 				Egress:     "default",
-				Workspaces: []config.Mount{{Name: "src", Mount: "/workspace/src", Mode: "ro"}},
+				Workspaces: []config.Mount{{Name: "src", Mount: config.WorkspaceRoot + "/src", Mode: "ro"}},
 			},
 		},
 	}
@@ -125,7 +125,7 @@ func TestDesireLayout(t *testing.T) {
 	for _, v := range d.Volumes {
 		volumes = append(volumes, v.Name)
 	}
-	if want := []string{"proj_control", "proj_ca-private", "proj_ca", "proj_coder-home"}; !slices.Equal(volumes, want) {
+	if want := []string{"proj_control", "proj_ca-private", "proj_ca", "proj_coder-home", "proj_review-home"}; !slices.Equal(volumes, want) {
 		t.Errorf("volumes = %v, want %v", volumes, want)
 	}
 }
@@ -189,7 +189,7 @@ func TestDesireAgentContainer(t *testing.T) {
 	d := desire(t, desireProject())
 	coder := findContainer(t, d, "proj-coder")
 
-	if coder.Network != "proj_coder" || coder.WorkingDir != "/workspace/shared" || coder.Harness != "claude-code" {
+	if coder.Network != "proj_coder" || coder.WorkingDir != config.WorkspaceRoot+"/shared" || coder.Harness != "claude-code" {
 		t.Errorf("coder = %+v", coder)
 	}
 	if want := "ghcr.io/egzo-ai/egzo-harness-claude-code:"; !strings.HasPrefix(coder.Image, want) {
@@ -216,13 +216,13 @@ func TestDesireAgentContainer(t *testing.T) {
 	wantMounts := []MountSpec{
 		{Source: "proj_coder-home", Target: "/home/agent"},
 		{Source: "proj_ca", Target: "/etc/egzo/ca", ReadOnly: true},
-		{Source: "proj_ws.shared", Target: "/workspace/shared"},
+		{Source: "proj_ws.shared", Target: config.WorkspaceRoot + "/shared"},
 	}
 	if !slices.Equal(coder.Mounts, wantMounts) {
 		t.Errorf("mounts = %+v, want %+v", coder.Mounts, wantMounts)
 	}
 	review := findContainer(t, d, "proj-review")
-	if want := (MountSpec{Source: "proj_ws.src", Target: "/workspace/src", ReadOnly: true}); !slices.Contains(review.Mounts, want) {
+	if want := (MountSpec{Source: "proj_ws.src", Target: config.WorkspaceRoot + "/src", ReadOnly: true}); !slices.Contains(review.Mounts, want) {
 		t.Errorf("review mounts = %+v, want %+v", review.Mounts, want)
 	}
 	for _, spec := range []ContainerSpec{coder, review} {
@@ -279,7 +279,7 @@ func TestDesireErrors(t *testing.T) {
 	t.Run("an undeclared workspace", func(t *testing.T) {
 		project := desireProject()
 		agent := project.Agents["coder"]
-		agent.Workspaces = []config.Mount{{Name: "ghost", Mount: "/workspace/ghost", Mode: "rw"}}
+		agent.Workspaces = []config.Mount{{Name: "ghost", Mount: config.WorkspaceRoot + "/ghost", Mode: "rw"}}
 		project.Agents["coder"] = agent
 		if _, err := desireErr(project, "/dir", desireInputs); err == nil || !strings.Contains(err.Error(), "not declared") {
 			t.Errorf("err = %v", err)
@@ -412,8 +412,8 @@ func TestAgentsRunAsTheGivenUserAndTheirHomeIsHandedToIt(t *testing.T) {
 	if got := findContainer(t, d, "proj-coder").OwnedVolumes; !slices.Equal(got, []string{"proj_coder-home", "proj_ws.shared"}) {
 		t.Errorf("volumes handed to the agent = %v", got)
 	}
-	if got := findContainer(t, d, "proj-review").OwnedVolumes; !slices.Equal(got, []string{"proj_ws.src"}) {
-		t.Errorf("a custom agent has no home, only the workspaces it mounts: %v", got)
+	if got := findContainer(t, d, "proj-review").OwnedVolumes; !slices.Equal(got, []string{"proj_review-home", "proj_ws.src"}) {
+		t.Errorf("a custom agent's home holds its workspaces: %v", got)
 	}
 	if d.PrepImage != in.Image {
 		t.Errorf("prep image = %q", d.PrepImage)
@@ -433,7 +433,7 @@ func TestHarnessAgentsCarryTheirIntegrationInTheirDefinition(t *testing.T) {
 	spec := findContainer(t, d, "proj-coder")
 	for _, want := range []string{
 		"EGZO_HARNESS=claude-code", "EGZO_TEMPLATE=coder", "EGZO_MODEL=claude-sonnet-5-5", "EGZO_PERMISSIONS=bypass", "IS_SANDBOX=1",
-		"EGZO_HUMAN_QUIET=30s", "EGZO_ACK_TIMEOUT=60s", "EGZO_IDLE_SIGNAL=state", "EGZO_WORKSPACES=/workspace/shared",
+		"EGZO_HUMAN_QUIET=30s", "EGZO_ACK_TIMEOUT=60s", "EGZO_IDLE_SIGNAL=state", "EGZO_WORKSPACES=" + config.WorkspaceRoot + "/shared",
 	} {
 		if !slices.Contains(spec.Env, want) {
 			t.Errorf("env lacks %s\n%v", want, spec.Env)
@@ -470,44 +470,47 @@ func TestAGitWorkspaceIsMountedAsTwoSiblingVolumes(t *testing.T) {
 	project := desireProject()
 	project.Workspaces["repo"] = config.ResolvedWorkspace{Git: &config.Git{URL: "https://github.com/acme/shop.git"}}
 	coder := project.Agents["coder"]
-	coder.Workspaces = []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}}
-	coder.Workdir = "/workspace/repo"
+	coder.Workspaces = []config.Mount{{Name: "repo", Mount: config.WorkspaceRoot + "/repo", Mode: "rw"}}
+	coder.Workdir = config.WorkspaceRoot + "/repo"
 	project.Agents["coder"] = coder
 	spec := findContainer(t, desire(t, project), "proj-coder")
 	for _, want := range []MountSpec{
-		{Source: "proj_ws.repo.wt.coder", Target: "/workspace/repo/coder"},
-		{Source: "proj_ws.repo.base", Target: "/workspace/repo/.base"},
+		{Source: "proj_ws.repo.wt.coder", Target: config.WorkspaceRoot + "/repo/coder"},
+		{Source: "proj_ws.repo.base", Target: config.WorkspaceRoot + "/repo/.base"},
 	} {
 		if !slices.Contains(spec.Mounts, want) {
 			t.Errorf("mounts = %+v, want %+v", spec.Mounts, want)
 		}
 	}
-	if spec.WorkingDir != "/workspace/repo/coder" {
+	if spec.WorkingDir != config.WorkspaceRoot+"/repo/coder" {
 		t.Errorf("working dir = %q", spec.WorkingDir)
 	}
 }
 
-func TestAWorkspaceInCloneModeMountsTheInstancesCloneAndTheBaseReadOnlyUnderIt(t *testing.T) {
+func TestAWorkspaceInCloneModeHasNoVolumeAndTheInstanceStartsAtTheWorkspaceRoot(t *testing.T) {
 	project := desireProject()
 	project.Workspaces["repo"] = config.ResolvedWorkspace{Git: &config.Git{URL: "https://github.com/acme/shop.git", Layout: config.LayoutClone}}
 	coder := project.Agents["coder"]
-	coder.Workspaces = []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}}
-	coder.Workdir = "/workspace/repo"
+	coder.Workspaces = []config.Mount{{Name: "repo", Mount: config.WorkspaceRoot + "/repo", Mode: "rw"}}
+	coder.Workdir = config.WorkspaceRoot + "/repo"
 	project.Agents["coder"] = coder
 	spec := findContainer(t, desire(t, project), "proj-coder")
-	for _, want := range []MountSpec{
-		{Source: "proj_ws.repo.clone.coder", Target: "/workspace/repo"},
-		{Source: "proj_ws.repo.base", Target: "/workspace/repo/.base", ReadOnly: true},
-	} {
-		if !slices.Contains(spec.Mounts, want) {
-			t.Errorf("mounts = %+v, want %+v", spec.Mounts, want)
+	// the clone is a directory in the home volume, made by `egzo agent run`: no clone volume, no base
+	for _, name := range []string{"proj_ws.repo.clone.coder", "proj_ws.repo.base"} {
+		for _, mount := range spec.Mounts {
+			if mount.Source == name {
+				t.Errorf("a clone mode instance mounts %s: %+v", name, mount)
+			}
+		}
+		if slices.Contains(spec.OwnedVolumes, name) {
+			t.Errorf("owned volumes = %v", spec.OwnedVolumes)
 		}
 	}
-	if !slices.Contains(spec.OwnedVolumes, "proj_ws.repo.clone.coder") || slices.Contains(spec.OwnedVolumes, "proj_ws.repo.base") {
-		t.Errorf("owned volumes = %v", spec.OwnedVolumes)
+	if spec.WorkingDir != config.WorkspaceRoot {
+		t.Errorf("the container starts at %q, not the workspace root: the clone is not there yet", spec.WorkingDir)
 	}
-	if spec.WorkingDir != "/workspace/repo" {
-		t.Errorf("working dir = %q", spec.WorkingDir)
+	if !slices.Contains(spec.Env, "EGZO_WORKDIR="+config.WorkspaceRoot+"/repo") {
+		t.Errorf("the harness is not told where to work: %v", spec.Env)
 	}
 	var told []harness.Workspace
 	for _, e := range spec.Env {
@@ -515,7 +518,7 @@ func TestAWorkspaceInCloneModeMountsTheInstancesCloneAndTheBaseReadOnlyUnderIt(t
 			_ = json.Unmarshal([]byte(value), &told)
 		}
 	}
-	if len(told) != 1 || told[0].Path != "/workspace/repo" || told[0].Layout != "clone" || told[0].Origin != "https://github.com/acme/shop.git" ||
+	if len(told) != 1 || told[0].Path != config.WorkspaceRoot+"/repo" || told[0].Layout != "clone" || told[0].Origin != "https://github.com/acme/shop.git" ||
 		told[0].Branch != "egzo/coder" {
 		t.Errorf("the agent is told %+v", told)
 	}
@@ -526,18 +529,34 @@ func TestAGitWorkspaceWithoutALayoutChangesNothingThatIsHashed(t *testing.T) {
 	if string(data) != `{"URL":"https://github.com/acme/shop.git","Branch":"main"}` {
 		t.Errorf("a git source without a layout hashes as %s", data)
 	}
-	described, _ := json.Marshal(harness.Workspace{Name: "repo", Kind: "git", Path: "/workspace/repo/coder", Mode: "rw", Branch: "egzo/coder"})
+	described, _ := json.Marshal(harness.Workspace{Name: "repo", Kind: "git", Path: config.WorkspaceRoot + "/repo/coder", Mode: "rw", Branch: "egzo/coder"})
 	if strings.Contains(string(described), "layout") || strings.Contains(string(described), "origin") {
 		t.Errorf("a worktree is described as %s", described)
 	}
 }
 
-func TestCustomAgentsGetNoHomeVolume(t *testing.T) {
-	d := desire(t, desireProject())
+func TestACustomAgentGetsAHomeOnlyForItsWorkspaces(t *testing.T) {
+	project := desireProject()
+	custom := project.Agents["review"]
+	custom.Workspaces = nil
+	project.Agents["review"] = custom
+	d := desire(t, project)
 	for _, volume := range d.Volumes {
 		if volume.Name == "proj_review-home" {
-			t.Error("a custom harness image has no egzo home")
+			t.Error("a custom harness image with no workspaces has no egzo home")
 		}
+	}
+	// with a workspace, its home is a volume: the workspaces are directories of it
+	project = desireProject()
+	d = desire(t, project)
+	found := false
+	for _, volume := range d.Volumes {
+		if volume.Name == "proj_review-home" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("a custom agent that lists a workspace has no home volume to hold it")
 	}
 }
 

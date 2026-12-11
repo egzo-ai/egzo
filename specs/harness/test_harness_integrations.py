@@ -237,7 +237,7 @@ def test_the_harness_runs_as_the_invoking_user_in_its_workspace_with_no_real_cre
     processes = [line.split("\t", 3) for line in in_instance(engine, p, name, listing).stdout.splitlines()]
     holders = {pid for pid, _, _, command in processes if command.startswith("/usr/local/bin/egzo agent run ")}
     seen = "\n".join(f"{pid} (parent {ppid}) in {cwd}: {command}" for pid, ppid, cwd, command in processes if re.search("claude|opencode|egzo", command))
-    assert [cwd for _, ppid, cwd, _ in processes if ppid in holders] == ["/workspace/scratch"], f"it starts in its workspace and stays up:\n{seen}"
+    assert [cwd for _, ppid, cwd, _ in processes if ppid in holders] == ["/home/agent/workspace/scratch"], f"it starts in its workspace and stays up:\n{seen}"
     assert engine.instance(p.name, name).raw["State"]["Running"]
 
     assert API_KEY not in json.dumps(engine.instance(p.name, name).raw["Config"]["Env"])
@@ -287,12 +287,12 @@ def test_an_agent_is_told_its_directory_workspaces_and_one_without_workspaces_is
     p = sandbox
     shared, plain = p.spawn("cc-shared", "cc-s", timeout=900), p.spawn("cc-ports", "cc-n", timeout=900)
     told = read(engine, p, shared, "$HOME/.egzo/instructions.md")
-    for needed in ("/workspace/scratch", "/workspace/two", "read-only for you", "you can read and write it", "sees the same files"):
+    for needed in ("/home/agent/workspace/scratch", "/home/agent/workspace/two", "read-only for you", "you can read and write it", "sees the same files"):
         assert needed in told, f"an agent with directory workspaces is not told {needed}"
     assert "git show" not in told, "an agent with no git workspace is not told how to hand over commits"
     assert json.loads(env_of(engine, p, shared)["EGZO_WORKSPACE_INFO"]) == [
-        {"name": "scratch", "kind": "directory", "path": "/workspace/scratch", "mode": "rw"},
-        {"name": "two", "kind": "directory", "path": "/workspace/two", "mode": "ro"},
+        {"name": "scratch", "kind": "directory", "path": "/home/agent/workspace/scratch", "mode": "rw"},
+        {"name": "two", "kind": "directory", "path": "/home/agent/workspace/two", "mode": "ro"},
     ]
     assert "Your workspaces" not in read(engine, p, plain, "$HOME/.egzo/instructions.md")
     assert "EGZO_WORKSPACE_INFO" not in env_of(engine, p, plain)
@@ -310,7 +310,7 @@ def test_claude_code_is_configured_to_bypass_permissions_trust_its_workspaces_re
     assert "--permission-mode bypassPermissions" in cmdline(engine, p, scratch, "claude")
     state = read_json(engine, p, scratch, "$HOME/.claude.json")
     assert state["hasCompletedOnboarding"] is True and "IS_SANDBOX=1" in engine.instance(p.name, scratch).raw["Config"]["Env"]
-    assert state["projects"]["/workspace/scratch"]["hasTrustDialogAccepted"] is True
+    assert state["projects"]["/home/agent/workspace/scratch"]["hasTrustDialogAccepted"] is True
     env = env_of(engine, p, scratch)
     assert env["ANTHROPIC_API_KEY"].startswith("egzo-ph-") and env["ANTHROPIC_API_KEY"] != env_of(engine, p, two)["ANTHROPIC_API_KEY"], \
         "the agent's own stand-in, from the anthropic service"
@@ -333,8 +333,8 @@ def test_claude_code_is_configured_to_bypass_permissions_trust_its_workspaces_re
     several_state = read_json(engine, p, two, "$HOME/.claude.json")
     several_settings = read_json(engine, p, two, "$HOME/.claude/settings.json")
     for workspace in ("one", "two"):
-        assert several_state["projects"][f"/workspace/{workspace}"]["hasTrustDialogAccepted"] is True
-        assert f"/workspace/{workspace}" in several_settings["permissions"]["additionalDirectories"]
+        assert several_state["projects"][f"/home/agent/workspace/{workspace}"]["hasTrustDialogAccepted"] is True
+        assert f"/home/agent/workspace/{workspace}" in several_settings["permissions"]["additionalDirectories"]
 
     assert "--model claude-sonnet-5-5" in cmdline(engine, p, model, "claude")
     text = read(engine, p, model, "$HOME/.egzo/instructions.md")
@@ -469,7 +469,7 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     name = p.spawn(SCRIPTED[harness], f"{harness}-scripted", timeout=900)
     if harness == "opencode":
         point_opencode_at_the_stub(engine, p, name)
-    marker = "/workspace/scratch/ran-by-the-model"
+    marker = "/home/agent/workspace/scratch/ran-by-the-model"
     start_model_stub(engine, p, name, f"touch {marker}")
 
     def mine(kind):

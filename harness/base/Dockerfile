@@ -56,15 +56,16 @@ RUN apt-get update \
  && chmod -R a+rX /opt/ms-playwright \
  && npm cache clean --force
 
-# The agent runs as whatever user egzo gives it (the invoking user), so its home and the workspace
-# root are writable by anyone; the home is a volume, so conversations survive recreating the agent.
+# The agent runs as whatever user egzo gives it (the invoking user), so its home is writable by anyone; the home is a volume,
+# so conversations survive recreating the agent, and under Kata with `disk:` it is the instance's disk. The workspaces are
+# directories of the home (docs/workspaces.md), so the image makes none of its own.
 ENV HOME=/home/agent
-RUN mkdir -p /home/agent /workspace && chmod 0777 /home/agent /workspace
+RUN mkdir -p /home/agent && chmod 0777 /home/agent
 
 COPY --from=egzo /egzo /usr/local/bin/egzo
 # The egzo release that built the image, which every harness image FROM this one inherits: an agent whose image another release built is
 # pointed out (docs/reference/hub-link.md, "Images"). The Makefile and the release build pass VERSION.
 ARG VERSION=dev
 LABEL ai.egzo.release=${VERSION}
-WORKDIR /workspace
+WORKDIR /home/agent
 ENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]

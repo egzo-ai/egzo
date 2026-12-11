@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -794,7 +795,8 @@ func (d *Engine) Spec(ctx context.Context, project string) ([]byte, error) {
 }
 
 // Workspaces lists the project's workspace volumes, from their labels: a directory's volume, a git workspace's base clone and the
-// worktrees (or in clone mode the clones) of its instances, each with the state of its instance. It reads no file.
+// worktrees of its instances, each with the state of its instance. A clone has no volume: it lives in the instance's home, and its
+// row comes from the agent's container and the workspace's layout. It reads no file.
 func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Workspace, error) {
 	volumes, err := d.client.API.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(
 		filters.Arg("label", engine.LabelProject+"="+project), filters.Arg("label", engine.LabelKind+"=workspace"))})
@@ -832,13 +834,33 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 			if !ok {
 				state = hublink.WorktreeRemoved
 			}
-			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: id.Instance, State: state, Actor: id.Actor,
-				Clone: v.Name == stack.CloneVolume(project, id.Workspace, id.Instance)})
+			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: id.Instance, State: state, Actor: id.Actor})
 		case v.Name == stack.BaseVolume(project, id.Workspace):
 			ws.Kind = hublink.WorkspaceGit
 		}
 	}
 	remotes := d.remotes(ctx, project)
+	// A clone has no volume to be found by: it is a directory in its instance's home. The agents' labels say which of their
+	// workspaces they have, and the layout says which of those are clones.
+	for _, a := range agents {
+		instance := a.Labels[engine.LabelInstance]
+		for _, name := range strings.Split(a.Labels[engine.LabelAgentWorkspaces], ",") {
+			git, ok := remotes[name]
+			if instance == "" || name == "" || !ok || !git.Clone() {
+				continue
+			}
+			ws := byName[name]
+			if ws == nil {
+				ws = &hublink.Workspace{Name: name, Kind: hublink.WorkspaceGit, Worktrees: []hublink.Worktree{}}
+				byName[name] = ws
+			}
+			ws.Kind = hublink.WorkspaceGit
+			if slices.ContainsFunc(ws.Worktrees, func(t hublink.Worktree) bool { return t.Instance == instance }) {
+				continue
+			}
+			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: instance, State: states[instance], Actor: a.Labels[engine.LabelActor], Clone: true})
+		}
+	}
 	list := make([]hublink.Workspace, 0, len(byName))
 	for _, ws := range byName {
 		sort.Slice(ws.Worktrees, func(i, j int) bool { return ws.Worktrees[i].Instance < ws.Worktrees[j].Instance })
@@ -875,7 +897,7 @@ func remotesOf(published stack.Published) map[string]config.Git {
 				continue
 			}
 			u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-			remotes[name] = config.Git{URL: u.String(), Branch: ws.Git.Branch}
+			remotes[name] = config.Git{URL: u.String(), Branch: ws.Git.Branch, Layout: ws.Git.Layout}
 		}
 	}
 	return remotes
@@ -886,6 +908,11 @@ func remotesOf(published stack.Published) map[string]config.Git {
 func (d *Engine) Files(ctx context.Context, project, workspace, instance string, in io.Reader, out, said io.Writer) error {
 	if !names.Identifier(workspace) || instance != "" && !names.Instance(instance) {
 		return fmt.Errorf("no workspace %q", workspace)
+	}
+	if instance != "" {
+		if git, ok := d.remotes(ctx, project)[workspace]; ok && git.Clone() {
+			return fmt.Errorf("the clone of %s in workspace %s: %s", instance, workspace, stack.NotReadable)
+		}
 	}
 	env := func(ctx context.Context) (stack.PrepEnv, error) {
 		published, err := stack.ReadPublished(ctx, d.client, project)

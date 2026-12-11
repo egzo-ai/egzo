@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/go-units"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -49,6 +51,9 @@ func DiskKey(mountpoint string) string { return base64.URLEncoding.EncodeToStrin
 type DiskJob struct {
 	Size  int64  `json:"size,omitempty"`  // of the images to make, in bytes
 	Owner string `json:"owner,omitempty"` // "uid:gid" of the root of the images to make
+	// Dirs are the directories the images hold from the start, on top of an empty root: the workspace root, which the agent
+	// needs writable before the guest creates a mount target under it, and which the host cannot add to an image later.
+	Dirs []string `json:"dirs,omitempty"`
 	// Images is the disks volume's folder on the host: a registration names the image <Images>/<name>.img.
 	Images string      `json:"images"`
 	Disks  []DiskEntry `json:"disks"`
@@ -165,11 +170,11 @@ func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir s
 	return result, nil
 }
 
-// ownVolumes lists the volumes of an instance that are its own and can be disks: its home and its clones.
+// ownVolumes lists the volumes of an instance that are its own and can be disks: its home, which holds its workspaces too.
 func ownVolumes(observed Observed, project, name string) []string {
 	var volumes []string
 	for _, r := range observed.Resources {
-		if r.Type == "volume" && r.Instance == name && (r.Name == homeVolume(project, name) || r.Name == CloneVolume(project, r.Workspace, name)) {
+		if r.Type == "volume" && r.Instance == name && r.Name == homeVolume(project, name) {
 			volumes = append(volumes, r.Name)
 		}
 	}
@@ -263,6 +268,33 @@ func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Ob
 	return c.API.VolumeRemove(ctx, disks.Name, true)
 }
 
+// prepareWorkspaceRoot makes the workspace root in an instance's home, writable by the agent. It is where the agent finds its
+// workspaces (config.WorkspaceRoot): a directory workspace or a worktree is mounted under it, and the engine's guest creates the
+// parent of a mount target itself, as root. Without this an agent could not make its clone there, and one that starts at the
+// workspace root could not write in it. A disk gets the same directory in its image (DiskJob.Dirs), and the directory in the
+// volume stays as the fallback for a runtime that turns out not to be Kata: egzo deletes the image then, and the home is the
+// volume, with the workspace root in it.
+func prepareWorkspaceRoot(ctx context.Context, c *engine.Client, p spawnPlan) error {
+	if !hasHome(p.template.Agent) {
+		return nil
+	}
+	owner := p.env.User
+	if owner == "" {
+		owner = "0:0" // the engine maps users itself: the agent is root in its container
+	}
+	_, err := RunPrep(ctx, c, PrepSpec{
+		Image:    p.env.Image,
+		Cmd:      []string{"/egzo", "prep", "mkdir", owner, "/instance/" + filepath.Base(config.WorkspaceRoot)},
+		Mounts:   []MountSpec{{Source: homeVolume(p.project, p.name), Target: "/instance"}},
+		Identity: engine.Identity{Project: p.project, Service: "prep", Kind: "prep", ProjectDir: p.dir},
+		Timeout:  time.Minute,
+	})
+	if err != nil {
+		return fmt.Errorf("agent %q: make the workspace root in its home: %w", p.name, err)
+	}
+	return nil
+}
+
 // diskVolume is an own volume of an instance being spawned: whether the spawn made it, and where the agent mounts it.
 type diskVolume struct {
 	name, target string
@@ -283,6 +315,10 @@ func prepareDisks(ctx context.Context, c *engine.Client, p spawnPlan, volumes []
 		owner = "0:0" // the engine maps users itself: the agent is root in its container
 	}
 	job := DiskJob{Size: size, Owner: owner}
+	if size > 0 {
+		// The workspace root, in the image: the agent's home is the disk, and a mount target under it is made by the guest.
+		job.Dirs = []string{filepath.Base(config.WorkspaceRoot)}
+	}
 	for _, v := range volumes {
 		switch {
 		case v.made && size > 0:

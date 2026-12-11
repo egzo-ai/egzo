@@ -189,11 +189,6 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	for _, volume := range desired.Volumes {
 		own = append(own, diskVolume{name: volume.Name, target: homeDir, made: !homeExisted})
 	}
-	for _, worktree := range worktrees {
-		if worktree.Clone {
-			own = append(own, diskVolume{name: worktree.Volume, target: workspaceRoot + "/" + worktree.Workspace, made: observed.find("volume", worktree.Volume) == nil})
-		}
-	}
 
 	var undo undoStack
 	spawned := Spawned{Name: name, ID: identity.ID, Template: req.Template, Container: InstanceContainer(project, name), Actor: actor, TemplateHash: template.Hash}
@@ -362,6 +357,9 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	}
 	disks, err := prepareDisks(ctx, c, p, p.own, out)
 	if err != nil {
+		return err
+	}
+	if err := prepareWorkspaceRoot(ctx, c, p); err != nil {
 		return err
 	}
 	for _, d := range disks {

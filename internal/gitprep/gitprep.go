@@ -39,6 +39,14 @@ func Git(dir string, args ...string) (string, error) {
 	return text, nil
 }
 
+// Remote says whether url can be read as this process's identity: a clone-mode workspace has no base clone on the host, so
+// this is what tells a wrong URL, a missing credential or an egress profile that does not allow the host before an agent
+// starts. `git ls-remote` writes nothing.
+func Remote(url string) error {
+	_, err := Git("", "ls-remote", "--quiet", "--heads", url)
+	return err
+}
+
 // Clone clones url into dir (which must be empty or not exist), at branch when one is given. Nothing is
 // checked out: the base clone holds no working files, so no branch is checked out in it and every worktree
 // is free to take any branch.
@@ -139,18 +147,20 @@ func ReadyBase(o WorktreeOptions, made string) (warnings []string, err error) {
 	return warnings, nil
 }
 
-// BaseName is where the base clone of a git workspace is, under /workspace/<name>: next to the worktrees in worktree mode, and inside the
-// agent's own clone, read only, in clone mode.
+// BaseName is where the base clone of a git workspace is, under the workspace root: next to the worktrees, in worktree mode.
+// A clone has no base.
 const BaseName = ".base"
 
 // partialClone is where MakeClone builds a clone's git directory, inside the clone's own directory, before it becomes .git.
 const partialClone = ".git.egzo-partial"
 
-// MakeClone is what an agent in clone mode runs when it starts: it makes dir a full clone of its own of the base mounted, read only, at
-// dir/.base, on a new branch egzo/<agent> that starts at the head of the configured branch as the base has it (what `spawn` fetched), with
-// origin set to url, the remote's, so a fetch or a push goes to the remote. A dir that holds a valid repository is the agent's clone
-// already (a restart, a reuse) and is left as it is; anything else in it is what a clone cut short left, and is removed first. The git
-// directory is built under another name and renamed .git last, so a clone is valid only once it is whole. It says whether it cloned.
+// MakeClone is what an agent in clone mode runs when it starts: it makes dir a full clone of its own of url, the remote, on a
+// new branch egzo/<agent> that starts at the head of the configured branch (or of the remote's default when none is named),
+// with origin set to url, so a fetch or a push goes to the remote. It is a plain `git clone` inside the agent's container, so
+// it needs no base clone on the host: the instance's clone lives in its home, which is its disk under Kata. A dir that holds a
+// valid repository is the agent's clone already (a restart, a reuse) and is left as it is; anything else in it is what a clone
+// cut short left, and is removed first. The git directory is built under another name and renamed .git last, so a clone is
+// valid only once it is whole. It says whether it cloned.
 func MakeClone(dir, url, branch, agent string) (bool, error) {
 	if ValidRepository(dir) {
 		return false, nil
@@ -160,29 +170,30 @@ func MakeClone(dir, url, branch, agent string) (bool, error) {
 		return false, err
 	}
 	for _, entry := range entries {
-		if entry.Name() == BaseName {
-			continue // the base's mount point
-		}
 		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
 			return false, err
 		}
 	}
-	base := filepath.Join(dir, BaseName)
 	gitDir := filepath.Join(dir, partialClone)
-	start := WorktreeOptions{Base: base, Branch: branch}.startPoint()
+	start := "refs/remotes/origin/HEAD" // what the remote's HEAD is, when the workspace names no branch
+	if branch != "" {
+		start = "refs/remotes/origin/" + branch
+	}
 	own := "refs/heads/" + Branch(agent)
 	in := func(args ...string) error {
 		_, err := Git(dir, append([]string{"--git-dir=" + gitDir, "--work-tree=" + dir}, args...)...)
 		return err
 	}
+	refspecs := []string{"+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*"}
+	if branch == "" {
+		refspecs = append(refspecs, "+HEAD:refs/remotes/origin/HEAD")
+	}
 	steps := [][]string{
 		{"init", "--quiet", "--bare", gitDir},
 		{"config", "core.bare", "false"},
-		// the base's view of the remote, its tags, and the agent's branch at the start point; not the base's own branches, nor egzo's refs
-		{"fetch", "--quiet", "--no-tags", "--", base, "+refs/remotes/origin/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*",
-			"+" + start + ":" + own},
-		// copied as a plain ref: made symbolic again below, as the base has it
-		{"update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD"},
+		// the remote's branches, its tags, and the agent's branch at the start point; not egzo's refs
+		append([]string{"fetch", "--quiet", "--no-tags", "--", url}, refspecs...),
+		{"update-ref", own, start},
 		{"config", "remote.origin.url", url},
 		{"config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
 		{"symbolic-ref", "HEAD", own},
@@ -197,23 +208,7 @@ func MakeClone(dir, url, branch, agent string) (bool, error) {
 			return false, err
 		}
 	}
-	// the base is mounted, read only, where the repository would have a .base of its own
-	if tracked, err := Git(dir, "--git-dir="+gitDir, "ls-tree", "--name-only", own, "--", BaseName); err != nil {
-		return false, err
-	} else if tracked != "" {
-		return false, fmt.Errorf("the repository has a path %s at its root, where clone mode mounts the base: clone mode cannot hold it; "+
-			"use worktree mode for this repository", BaseName)
-	}
 	if err := in("reset", "--hard", "--quiet"); err != nil {
-		return false, err
-	}
-	if head, err := Git(base, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
-		if err := in("symbolic-ref", "refs/remotes/origin/HEAD", head); err != nil {
-			return false, err
-		}
-	}
-	// the base under the clone is not the agent's to commit
-	if err := os.WriteFile(filepath.Join(gitDir, "info", "exclude"), []byte("/"+BaseName+"\n"), 0o644); err != nil {
 		return false, err
 	}
 	return true, os.Rename(gitDir, filepath.Join(dir, ".git"))

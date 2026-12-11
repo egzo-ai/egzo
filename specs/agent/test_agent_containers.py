@@ -133,7 +133,7 @@ def test_an_instance_runs_unprivileged_as_the_invoking_user_with_limits_and_bind
     host = engine.instance(p.name, limited).raw["HostConfig"]
     assert host["Memory"] == 256 * 1024 * 1024 and host.get("NanoCpus", host.get("NanoCPUs")) == 1_000_000_000
 
-    assert run_in(engine, p, solo, "pwd").stdout.strip() == "/workspace/scratch", "a single workspace is the working directory"
+    assert run_in(engine, p, solo, "pwd").stdout.strip() == "/home/agent/workspace/scratch", "a single workspace is the working directory"
     assert engine.instance(p.name, solo).labels[f"{LABEL_PREFIX}agent.workspaces"] == "scratch"
 
     for service in ("control", "proxy"):  # the sidecars: unprivileged, limited, and still working
@@ -196,7 +196,7 @@ def test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_the
     p = sandbox
     coder, reviewer = p.spawn("coder"), p.spawn("reviewer")
     watcher = engine.instance(p.name, reviewer).name
-    assert engine.exec(watcher, "sh", "-c", "inotifyd - /workspace/data:nw > /tmp/events 2>&1", detach=True).returncode == 0
+    assert engine.exec(watcher, "sh", "-c", "inotifyd - /home/agent/workspace/data:nw > /tmp/events 2>&1", detach=True).returncode == 0
 
     def seen(name):
         deadline = time.monotonic() + 10
@@ -206,9 +206,9 @@ def test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_the
             time.sleep(0.5)
         return False
 
-    assert run_in(engine, p, reviewer, "sh", "-c", "echo mine > /workspace/data/from-reviewer").returncode == 0
+    assert run_in(engine, p, reviewer, "sh", "-c", "echo mine > /home/agent/workspace/data/from-reviewer").returncode == 0
     assert seen("from-reviewer"), "the watcher sees its own agent's writes"
-    assert run_in(engine, p, coder, "sh", "-c", "echo theirs > /workspace/data/from-coder").returncode == 0
+    assert run_in(engine, p, coder, "sh", "-c", "echo theirs > /home/agent/workspace/data/from-coder").returncode == 0
     assert seen("from-coder"), "and the other agent's: " + run_in(engine, p, reviewer, "cat", "/tmp/events").stdout
 
 
@@ -221,9 +221,9 @@ def test_workspaces_are_volumes_that_instances_share_and_write_as_the_invoking_u
 
     coder, reviewer = p.spawn("coder"), p.spawn("reviewer")
     # looked at from the agent: Podman gives a volume to whichever container mounts it, so a helper container would only see itself
-    assert run_in(engine, p, coder, "stat", "-c", "%u:%g", "/workspace/data").stdout.strip() == f"{engine.uid}:{engine.gid}"
-    assert run_in(engine, p, coder, "sh", "-c", "echo one > /workspace/data/a").returncode == 0
-    both = run_in(engine, p, reviewer, "sh", "-c", "echo two >> /workspace/data/a && cat /workspace/data/a")
+    assert run_in(engine, p, coder, "stat", "-c", "%u:%g", "/home/agent/workspace/data").stdout.strip() == f"{engine.uid}:{engine.gid}"
+    assert run_in(engine, p, coder, "sh", "-c", "echo one > /home/agent/workspace/data/a").returncode == 0
+    both = run_in(engine, p, reviewer, "sh", "-c", "echo two >> /home/agent/workspace/data/a && cat /home/agent/workspace/data/a")
     assert both.stdout.split() == ["one", "two"], "two agents share a declared workspace, both writable"
     owner = engine.in_volumes({p.volume("data"): "/w"}, "stat -c %u /w/a")
     assert owner.stdout.strip() == str(engine.uid)
@@ -237,10 +237,10 @@ def test_workspaces_are_volumes_that_instances_share_and_write_as_the_invoking_u
     # removing or stopping an instance leaves the workspace
     p.ok("agent stop", coder)
     p.ok("agent start", coder)
-    assert run_in(engine, p, coder, "cat", "/workspace/data/a").stdout.split() == ["one", "two"], "start gives a stopped agent its workspace back"
+    assert run_in(engine, p, coder, "cat", "/home/agent/workspace/data/a").stdout.split() == ["one", "two"], "start gives a stopped agent its workspace back"
     p.ok("agent rm --force", coder, reviewer)
     assert engine.volume_exists(p.volume("data")), "rm never deletes a directory workspace"
-    assert run_in(engine, p, p.spawn("coder"), "cat", "/workspace/data/a").stdout.split() == ["one", "two"]
+    assert run_in(engine, p, p.spawn("coder"), "cat", "/home/agent/workspace/data/a").stdout.split() == ["one", "two"]
 
 
 def test_a_read_only_workspace_cannot_be_written_by_the_agent(sandbox, engine):
@@ -248,8 +248,8 @@ def test_a_read_only_workspace_cannot_be_written_by_the_agent(sandbox, engine):
     seeded = engine.in_volumes({p.volume("docs"): "/w"}, "printf 'from the host' > /w/readme.txt && chmod a+r /w/readme.txt")
     assert seeded.returncode == 0, seeded.stderr
     reader = p.spawn("reader")
-    assert run_in(engine, p, reader, "cat", "/workspace/docs/readme.txt").stdout.strip() == "from the host"
-    assert run_in(engine, p, reader, "touch", "/workspace/docs/new-file").returncode != 0
+    assert run_in(engine, p, reader, "cat", "/home/agent/workspace/docs/readme.txt").stdout.strip() == "from the host"
+    assert run_in(engine, p, reader, "touch", "/home/agent/workspace/docs/new-file").returncode != 0
 
 
 def test_a_directory_workspace_survives_down_and_a_new_up_finds_it_and_egzo_leaves_nothing_in_the_project_directory(live_project, engine, agent_image):
@@ -259,14 +259,14 @@ def test_a_directory_workspace_survives_down_and_a_new_up_finds_it_and_egzo_leav
     before = live_project.left_in_directory()
     live_project.up()
     name = live_project.spawn("coder")
-    assert engine.exec(engine.instance(live_project.name, name).name, "sh", "-c", "echo kept > /workspace/scratch/note").returncode == 0
+    assert engine.exec(engine.instance(live_project.name, name).name, "sh", "-c", "echo kept > /home/agent/workspace/scratch/note").returncode == 0
     down = live_project.ok("project down --force")
     assert "scratch" in down.stdout, "down says which workspaces it keeps"
     assert f"`docker volume rm {live_project.volume('scratch')}` deletes it" in down.stdout, "and the command that deletes each"
     assert [r.name for r in engine.resources(live_project.name)] == [live_project.volume("scratch")]
     live_project.up()
     name = live_project.spawn("coder")
-    assert engine.exec(engine.instance(live_project.name, name).name, "cat", "/workspace/scratch/note").stdout == "kept\n"
+    assert engine.exec(engine.instance(live_project.name, name).name, "cat", "/home/agent/workspace/scratch/note").stdout == "kept\n"
     live_project.ok("project down --force")
     assert live_project.left_in_directory() == before
 

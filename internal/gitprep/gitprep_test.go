@@ -313,24 +313,20 @@ func TestForgetRemovesOnlyTheGivenWorktreesAndKeepsTheirBranches(t *testing.T) {
 	}
 }
 
-func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlone(t *testing.T) {
+func TestMakeCloneClonesTheRemoteIntoTheInstanceAndLeavesAValidOneAlone(t *testing.T) {
 	url := origin(t)
-	dir, base := layout(t)
-	o := WorktreeOptions{URL: url, Branch: "side", Base: base}
-	for range 2 { // the clone of `up`, then the fetch of `spawn`
-		if warnings, err := ReadyBase(o, "clone"); err != nil || len(warnings) > 0 {
-			t.Fatalf("warnings %v, err %v", warnings, err)
-		}
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, "stray"), []byte("left by a clone cut short"), 0o644)
-	remote := "https://github.com/acme/shop.git"
-	if cloned, err := MakeClone(dir, remote, "side", "coder-1"); err != nil || !cloned {
+	if cloned, err := MakeClone(dir, url, "side", "coder-1"); err != nil || !cloned {
 		t.Fatalf("cloned = %v, err = %v", cloned, err)
 	}
 	for args, want := range map[string]string{
 		"branch --show-current":          "egzo/coder-1",
 		"log -1 --format=%s":             "on side",
-		"remote get-url origin":          remote,
+		"remote get-url origin":          url,
 		"status --porcelain":             "",
 		"rev-parse --is-bare-repository": "false",
 	} {
@@ -342,7 +338,7 @@ func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlo
 		t.Error("the clone does not know the remote's branches")
 	}
 	if _, err := Git(dir, "rev-parse", "--verify", "refs/heads/side"); err == nil {
-		t.Error("the clone has a branch of the base's own")
+		t.Error("the clone has a branch of the remote's own")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "README")); err != nil {
 		t.Error("the clone has no working files")
@@ -350,12 +346,9 @@ func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlo
 	if _, err := os.Stat(filepath.Join(dir, "stray")); err == nil {
 		t.Error("what a clone cut short left is still there")
 	}
-	if _, err := os.Stat(filepath.Join(base, ".git")); err != nil {
-		t.Error("the base under the clone was touched")
-	}
 
 	os.WriteFile(filepath.Join(dir, "wip"), []byte("mine"), 0o644)
-	if cloned, err := MakeClone(dir, remote, "side", "coder-1"); err != nil || cloned {
+	if cloned, err := MakeClone(dir, url, "side", "coder-1"); err != nil || cloned {
 		t.Errorf("a valid clone was not left alone: cloned = %v, err = %v", cloned, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "wip")); err != nil {
@@ -365,7 +358,7 @@ func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlo
 	// half made: a .git that is not a repository
 	os.RemoveAll(filepath.Join(dir, ".git"))
 	os.MkdirAll(filepath.Join(dir, ".git", "objects"), 0o755)
-	if cloned, err := MakeClone(dir, remote, "side", "coder-1"); err != nil || !cloned {
+	if cloned, err := MakeClone(dir, url, "side", "coder-1"); err != nil || !cloned {
 		t.Fatalf("a half-made clone was not made again: cloned = %v, err = %v", cloned, err)
 	}
 	if got, _ := Git(dir, "status", "--porcelain"); got != "" {
@@ -373,7 +366,8 @@ func TestMakeCloneMakesAFullCloneOfItsOwnFromTheBaseUnderItAndLeavesAValidOneAlo
 	}
 }
 
-func TestMakeCloneRefusesARepositoryThatTracksABasePathAndWritesNothingIntoTheBase(t *testing.T) {
+func TestMakeCloneHoldsARepositoryThatTracksABasePathAtItsRoot(t *testing.T) {
+	// A clone has no base mounted in it, so a repository with a .base of its own is no problem any more.
 	work := filepath.Join(t.TempDir(), "work")
 	if out, err := exec.Command("git", "init", "-q", "-b", "main", work).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -385,38 +379,35 @@ func TestMakeCloneRefusesARepositoryThatTracksABasePathAndWritesNothingIntoTheBa
 			t.Fatal(err)
 		}
 	}
-	dir, base := layout(t)
-	if _, err := ReadyBase(WorktreeOptions{URL: work, Base: base}, "clone"); err != nil {
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, err := MakeClone(dir, "https://github.com/acme/shop.git", "", "coder-1")
-	if err == nil || !strings.Contains(err.Error(), ".base") || !strings.Contains(err.Error(), "worktree mode") {
-		t.Fatalf("err = %v", err)
+	if cloned, err := MakeClone(dir, work, "", "coder-1"); err != nil || !cloned {
+		t.Fatalf("cloned = %v, err = %v", cloned, err)
 	}
-	if _, statErr := os.Stat(filepath.Join(base, "file")); statErr == nil {
-		t.Error("the clone wrote into the base")
-	}
-	if _, statErr := os.Stat(filepath.Join(dir, ".git")); statErr == nil {
-		t.Error("a refused clone is taken for a valid one")
+	if data, err := os.ReadFile(filepath.Join(dir, ".base", "file")); err != nil || string(data) != "tracked\n" {
+		t.Errorf("the repository's own .base is not checked out: %q, %v", data, err)
 	}
 }
 
-func TestMakeCloneStartsFromOriginHEADWhenNoBranchIsConfiguredAndNothingWasFetched(t *testing.T) {
+func TestMakeCloneStartsFromOriginHEADWhenNoBranchIsConfigured(t *testing.T) {
 	url := origin(t)
-	dir, base := layout(t)
-	if _, err := ReadyBase(WorktreeOptions{URL: url, Base: base}, "clone"); err != nil { // the clone of `up`; spawn --no-fetch adds nothing
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Git(base, "rev-parse", "--verify", "--quiet", fetched); err == nil {
-		t.Fatal("the base has a fetched ref: the start point would not be origin/HEAD")
-	}
-	if cloned, err := MakeClone(dir, "https://github.com/acme/shop.git", "", "coder-1"); err != nil || !cloned {
+	if cloned, err := MakeClone(dir, url, "", "coder-1"); err != nil || !cloned {
 		t.Fatalf("cloned = %v, err = %v", cloned, err)
 	}
 	if got, _ := Git(dir, "log", "-1", "--format=%s"); got != "first" {
 		t.Errorf("the clone starts at %q, not the head of the remote's default branch", got)
 	}
-	if got, _ := Git(dir, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/main" {
-		t.Errorf("origin/HEAD = %q, not symbolic as in the base", got)
+	head, err := Git(dir, "rev-parse", "--verify", "refs/remotes/origin/HEAD")
+	if err != nil {
+		t.Fatalf("the clone does not know the remote's head: %v", err)
+	}
+	if main, _ := Git(dir, "rev-parse", "--verify", "refs/remotes/origin/main"); head != main {
+		t.Errorf("origin/HEAD = %s, not the remote's default branch %s", head, main)
 	}
 }

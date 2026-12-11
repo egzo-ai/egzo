@@ -11,7 +11,7 @@
       <text x="97" y="116" text-anchor="middle" font-weight="600">real harness TUI</text>
       <text x="97" y="131" text-anchor="middle" fill="#475569">bypass permission mode</text>
       <rect x="12" y="152" width="171" height="42" rx="6" fill="#fff" stroke="#94a3b8"/>
-      <text x="97" y="170" text-anchor="middle" font-weight="600">/workspace/repo</text>
+      <text x="97" y="170" text-anchor="middle" font-weight="600">/home/agent/workspace/repo</text>
       <text x="97" y="185" text-anchor="middle" fill="#475569">own git worktree, pushes itself</text>
       <rect x="12" y="204" width="171" height="40" rx="6" fill="#fff" stroke="#94a3b8"/>
       <text x="97" y="221" text-anchor="middle" font-weight="600">own home + CA bundle</text>

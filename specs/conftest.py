@@ -196,6 +196,10 @@ class Project:
         """The volume of a git workspace's base clone."""
         return f"{self.name}_ws.{workspace}.base"
 
+    def home_volume(self, instance):
+        """The volume of an instance's home, which holds its workspaces and is its disk under Kata with `disk:`."""
+        return f"{self.name}_{instance}-home"
+
     def worktree_volume(self, workspace, instance):
         """The volume of an instance's worktree of a git workspace."""
         return f"{self.name}_ws.{workspace}.wt.{instance}"

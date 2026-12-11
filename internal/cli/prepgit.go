@@ -70,6 +70,12 @@ func newPrepGitCommand() *cobra.Command {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(found)
 		},
 	}
+	remote := &cobra.Command{
+		Use:   "remote",
+		Short: "Check that a repository can be read, and write nothing",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, args []string) error { return gitprep.Remote(url) },
+	}
 	var forgetBase string
 	forget := &cobra.Command{
 		Use:   "forget INSTANCE...",
@@ -79,7 +85,7 @@ func newPrepGitCommand() *cobra.Command {
 	}
 	forget.Flags().StringVar(&forgetBase, "base", "", "the base clone")
 	_ = forget.MarkFlagRequired("base") // fails only for a flag that does not exist
-	for _, c := range []*cobra.Command{clone, worktree, fetch, base} {
+	for _, c := range []*cobra.Command{clone, worktree, fetch, base, remote} {
 		c.Flags().StringVar(&url, "url", "", "the repository (https)")
 		c.Flags().StringVar(&branch, "branch", "", "the branch to start from")
 		_ = c.MarkFlagRequired("url") // fails only for a flag that does not exist
@@ -92,6 +98,6 @@ func newPrepGitCommand() *cobra.Command {
 	worktree.Flags().BoolVar(&options.Reuse, "reuse", false, "continue an existing branch or worktree")
 	_ = worktree.MarkFlagRequired("base")  // fails only for a flag that does not exist
 	_ = worktree.MarkFlagRequired("agent") // fails only for a flag that does not exist
-	cmd.AddCommand(clone, worktree, fetch, base, info, forget)
+	cmd.AddCommand(clone, worktree, fetch, base, info, remote, forget)
 	return cmd
 }

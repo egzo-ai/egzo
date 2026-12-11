@@ -212,8 +212,8 @@ egress:
 
 ## Workspaces
 
-Declared once, project-wide, listed by name in agents. They appear at `/workspace/<name>`. [Workspaces](workspaces.md)
-covers volumes, worktrees, credentials and cleanup.
+Declared once, project-wide, listed by name in agents. They appear at `/home/agent/workspace/<name>`, inside the agent's home.
+[Workspaces](workspaces.md) covers volumes, worktrees, credentials and cleanup.
 
 ```yaml
 workspaces:
@@ -224,7 +224,7 @@ workspaces:
 agents:
   coder:
     harness: claude-code
-    workspaces: [repo, "docs:ro"]   # two or more: the working directory is /workspace
+    workspaces: [repo, "docs:ro"]   # two or more: the working directory is /home/agent/workspace
 ```
 
 - Every workspace is an engine volume: nothing of it is on your machine, and there is no `path:`. Files go in and out
@@ -234,9 +234,11 @@ agents:
 - A **git** workspace holds a base clone made by `egzo project up` and a worktree per instance, made by `egzo agent spawn`
   on its own branch `egzo/<instance>`. It cannot be `:ro`. `egzo agent rm` keeps the instance's worktree (`--worktrees`
   deletes it); what it committed stays on its branch in the base either way.
-- `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, which the agent makes
-  from the base, mounted read only, when it starts; its origin is the remote, and `egzo agent rm` keeps it. `layout: worktree`, or
-  none, is the worktree per instance above. See [workspaces](workspaces.md#clone-mode) and [security](security.md#clone-mode).
+- `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, inside its home, which the
+  agent makes from the remote when it starts; its origin is the remote, and `egzo agent rm` deletes it with the home.
+  `egzo project up` makes no base for it, but checks that the remote can be read under the workspace's egress profile.
+  `layout: worktree`, or none, is the worktree per instance above. See [workspaces](workspaces.md#clone-mode) and
+  [security](security.md#clone-mode).
 - Git sources are HTTPS only. The clone and the fetch go through the proxy, which swaps the token in (the `github`
   service), so agents hold no git credential, only their stand-in, and push their own work.
 - egzo keeps nothing in the project directory. `egzo project init` puts the secret key in `.env` and, in a git
@@ -315,7 +317,7 @@ agents:
   builder:
     runtime:                      # long form: the name, and settings for the runtime
       name: kata
-      disk: 8GB                   # Kata only: the instance's own volumes are disks of this size
+      disk: 8GB                   # Kata only: the instance's home, and its workspaces in it, on a disk of this size
 ```
 
 It sets the runtime of the agent's container and nothing else. A template that names a runtime and sets `resources.cpus` must set
@@ -328,27 +330,29 @@ agent would run under the default runtime ([Podman](podman.md)). A gVisor or
 sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
 
 `disk: SIZE` (`8GB`, `20GiB`) is for Kata. Under Kata every volume reaches the guest over virtio-fs, which is slow on small files (a
-`git status` or an `npm install` takes several times as long). With `disk:`, the instance's own volumes, its home and its
-[clones](workspaces.md#clone-mode), are each an ext4 disk image of that size, which Kata attaches to the VM as a disk: they run at the
-guest's own speed. Shared volumes (directory workspaces, worktrees and their base, the CA) stay as they are. The images are sparse, so a
-generous size costs only what is used; a disk does not grow (make the size large enough).
+`git status` or an `npm install` takes several times as long). With `disk:`, the instance's **home** is one ext4 disk image of that
+size, which Kata attaches to the VM as a disk: it runs at the guest's own speed, and the instance's workspaces live in it, so a
+[clone](workspaces.md#clone-mode) and the harness's caches are on the disk too, not just a directory workspace. Shared volumes
+(directory workspaces, worktrees and their base, the CA) stay as they are, mounted as folders over the tree of the disk. A template
+with several clone-mode workspaces still gets one disk: the size is the instance's, not one per workspace. The image is sparse, so a
+generous size costs only what is used; a disk does not grow (make the size large enough for the home and every clone in it).
 
-- The images live in the project volume `<project>_disks`, one `<volume>.img` per disk volume, and Kata finds each through its
-  registration, `/run/kata-containers/shared/direct-volumes/<key>/mountInfo.json` on the host (the key is the volume's mountpoint in
-  URL-safe base64). `agent spawn` makes both, with a short-lived helper that has no access but the Docker socket, the disks volume and
-  that folder. On a rootless Kata the folder is elsewhere, and egzo does not write it: `disk:` has no effect there.
+- The image lives in the project volume `<project>_disks`, one `<instance>-home.img` per instance, and Kata finds it through its
+  registration, `/run/kata-containers/shared/direct-volumes/<key>/mountInfo.json` on the host (the key is the home volume's mountpoint
+  in URL-safe base64). `agent spawn` makes both, with a short-lived helper that has no access but the Docker socket, the disks volume
+  and that folder. On a rootless Kata the folder is elsewhere, and egzo does not write it: `disk:` has no effect there.
 - egzo cannot tell Kata from the engine before an agent starts, so it always makes the disk, which another runtime ignores. Once the
-  agent runs, egzo reads the agent's own mounts: under a runtime that is not Kata it says `disk: had no effect` and deletes the images,
-  and the volumes are ordinary folders. A volume that was already a disk (a clone kept for `agent spawn --reuse`) keeps its image: only
-  Kata sees its files.
+  agent runs, egzo reads the agent's own mounts: under a runtime that is not Kata it says `disk: had no effect` and deletes the image,
+  and the home is an ordinary folder. A home that was already a disk (an instance kept for `agent spawn --reuse`) keeps its image:
+  only Kata sees its files.
 - `/run` is emptied when the host restarts. `egzo project up`, `egzo start` and `egzo restart`, and a start from the hub, write the
-  missing registrations again before an agent starts; an agent started any other way after a restart sees empty folders.
+  missing registrations again before an agent starts; an agent started any other way after a restart sees an empty home.
 - A disk is mounted by one container at a time (two VMs writing one ext4 image would corrupt it): `agent spawn --reuse` refuses a disk
   volume another container mounts, and names it. From outside the VM a disk volume is an empty folder: `docker cp` and a container
   that mounts the volume do not see its files. egzo never reads a clone, and the hub does not show homes.
-- `agent rm` deletes a disk's image with its volume, and keeps it with a kept clone; `project down` removes `<project>_disks` once it
-  holds no image of a kept clone. Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next
-  spawn that makes a volume of that name replaces them.
+- `agent rm` and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
+  Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next spawn that makes a volume of that
+  name replaces them.
 
 ### Ports
 

@@ -88,8 +88,8 @@ agents:
 	if agent.Egress != "default" {
 		t.Errorf("egress = %q, want default", agent.Egress)
 	}
-	if agent.Workdir != "/workspace" {
-		t.Errorf("workdir = %q, want /workspace", agent.Workdir)
+	if agent.Workdir != WorkspaceRoot {
+		t.Errorf("workdir = %q, want %s", agent.Workdir, WorkspaceRoot)
 	}
 	if len(agent.Workspaces) != 0 {
 		t.Errorf("workspaces = %v, want none", agent.Workspaces)
@@ -393,11 +393,11 @@ agents:
   a: { harness: custom, image: x, workspaces: [shared] }
 `)
 		agent := resolved.Agents["a"]
-		want := []Mount{{Name: "shared", Mount: "/workspace/shared", Mode: "rw"}}
+		want := []Mount{{Name: "shared", Mount: WorkspaceRoot + "/shared", Mode: "rw"}}
 		if !reflect.DeepEqual(agent.Workspaces, want) {
 			t.Errorf("mounts = %+v, want %+v", agent.Workspaces, want)
 		}
-		if agent.Workdir != "/workspace/shared" {
+		if agent.Workdir != WorkspaceRoot+"/shared" {
 			t.Errorf("workdir = %q", agent.Workdir)
 		}
 	})
@@ -409,7 +409,7 @@ agents:
   a: { harness: custom, image: x, workspaces: [one, "two:ro"] }
 `)
 		agent := resolved.Agents["a"]
-		if agent.Workdir != "/workspace" {
+		if agent.Workdir != WorkspaceRoot {
 			t.Errorf("workdir = %q", agent.Workdir)
 		}
 		if agent.Workspaces[1].Mode != "ro" {
@@ -423,7 +423,7 @@ workspaces: { docs: {} }
 agents:
   a: { harness: custom, image: x, workspaces: ["docs:ro"] }
 `)
-		want := Mount{Name: "docs", Mount: "/workspace/docs", Mode: "ro"}
+		want := Mount{Name: "docs", Mount: WorkspaceRoot + "/docs", Mode: "ro"}
 		if got := resolved.Agents["a"].Workspaces[0]; got != want {
 			t.Errorf("mount = %+v, want %+v", got, want)
 		}
@@ -435,7 +435,7 @@ workspaces: { repo: { git: { url: https://x/y.git } } }
 agents:
   a: { harness: custom, image: x, workspaces: [repo] }
 `)
-		want := Mount{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}
+		want := Mount{Name: "repo", Mount: WorkspaceRoot + "/repo", Mode: "rw"}
 		if got := resolved.Agents["a"].Workspaces[0]; got != want {
 			t.Errorf("mount = %+v, want %+v", got, want)
 		}
@@ -452,7 +452,7 @@ agents:
     workdir: %s
 `
 		for workdir, want := range map[string]string{
-			"one":             "/workspace/one",
+			"one":             WorkspaceRoot + "/one",
 			"/one/":           "/one",
 			"/opt/../srv/app": "/srv/app",
 		} {
@@ -472,7 +472,7 @@ agents:
 		{"an inline path is not a workspace", "agents:\n  a: { harness: custom, image: x, workspaces: ['./nope'] }\n", "declare it once under workspaces:"},
 		{"read-only git workspace", "workspaces:\n  r: { git: { url: https://x/y } }\nagents:\n  a: { harness: custom, image: x, workspaces: ['r:ro'] }\n", "cannot be read-only"},
 		{"read-only git workspace points at the alternatives", "workspaces:\n  r: { git: { url: https://x/y } }\nagents:\n  a: { harness: custom, image: x, workspaces: ['r:ro'] }\n", "declare a directory workspace"},
-		{"mount collision", "workspaces: { w: {} }\nagents:\n  a: { harness: custom, image: x, workspaces: [w, 'w'] }\n", "two workspaces mount at /workspace/w"},
+		{"mount collision", "workspaces: { w: {} }\nagents:\n  a: { harness: custom, image: x, workspaces: [w, 'w'] }\n", "two workspaces mount at " + WorkspaceRoot + "/w"},
 		{"another agent's checkout cannot be mounted", "workspaces: { w: {} }\nagents:\n  a: { harness: custom, image: x, workspaces: [w] }\n  b: { harness: custom, image: x, workspaces: ['a/w:ro'] }\n", "unsupported workspace reference"},
 	}
 	for _, c := range cases {

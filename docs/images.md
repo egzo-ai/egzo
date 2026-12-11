@@ -45,7 +45,7 @@ Rules for a derived image:
 - **Install as root, run as nobody in particular.** Egzo picks the agent's user, whatever `USER` says: your uid and gid,
   or on a rootless engine container root, which is you on the host ([who owns an agent's files](podman.md#who-owns-an-agents-files)).
   So tools must be world-readable and executable, and anything the agent writes must go to the workspace, `/tmp` or
-  its home. `/home/agent` and `/workspace` are writable by everyone.
+  its home. `/home/agent` is writable by everyone; the workspaces are directories of it.
 - **Do not bake secrets in.** Credentials come from the proxy. An image is not a place for a token, and nothing
   in it can be injected.
 - **Network is the proxy.** `apt`, `pip` and `npm` at *run* time work only for hosts in the agent's profile ([sandboxing](sandboxing.md))

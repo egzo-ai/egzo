@@ -11,7 +11,12 @@ import (
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
-const workspaceRoot = "/workspace"
+// WorkspaceRoot is where an agent finds its workspaces: under its home, so that a Kata `disk:` (one ext4 image, mounted at
+// /home/agent) holds the harness state and the workspaces together, and none of them needs a volume of its own.
+const WorkspaceRoot = homeDir + "/workspace"
+
+// homeDir is where every harness image keeps the agent's home: a volume, and under Kata with `disk:` the instance's disk.
+const homeDir = "/home/agent"
 
 // ResolvedWorkspace is a declared workspace. A workspace is never on the host: it is an engine volume, an empty
 // directory without Git, or with Git a base clone and one worktree per instance, each in a volume of its own.
@@ -119,7 +124,7 @@ func resolveMounts(
 			p.addf("agent %q: workspace %q is not declared under workspaces:", name, r.target)
 			continue
 		}
-		mount := Mount{Name: r.target, Mount: workspaceRoot + "/" + r.target, Mode: mode}
+		mount := Mount{Name: r.target, Mount: WorkspaceRoot + "/" + r.target, Mode: mode}
 		if declared.Git != nil {
 			if r.readOnly {
 				p.addf("agent %q: workspace %q is a git workspace and cannot be read-only because git needs write access; "+
@@ -137,14 +142,23 @@ func resolveMounts(
 	return mounts, workdir(name, agent, mounts, p)
 }
 
+// oldWorkspaceRoot is where workspaces were mounted before they moved under the home. An absolute workdir there is a
+// project file that a move of the root left behind, and its agent would start in a directory that holds nothing.
+const oldWorkspaceRoot = "/workspace"
+
 // workdir applies the rule: an explicit workdir wins, a single workspace is the working
-// directory, otherwise it is /workspace.
+// directory, otherwise it is the workspace root.
 func workdir(name string, agent Agent, mounts []Mount, p *problems) string {
 	if agent.Workdir != "" {
 		if strings.HasPrefix(agent.Workdir, "/") {
-			return filepath.Clean(agent.Workdir)
+			path := filepath.Clean(agent.Workdir)
+			if path == oldWorkspaceRoot || strings.HasPrefix(path, oldWorkspaceRoot+"/") {
+				p.addf("agent %q: workdir %q is under %s, where workspaces are not any more: they are at %s/<name>",
+					name, agent.Workdir, oldWorkspaceRoot, WorkspaceRoot)
+			}
+			return path
 		}
-		path := filepath.Clean(workspaceRoot + "/" + strings.Trim(agent.Workdir, "/"))
+		path := filepath.Clean(WorkspaceRoot + "/" + strings.Trim(agent.Workdir, "/"))
 		for _, m := range mounts {
 			if m.Mount == path || strings.HasPrefix(path, m.Mount+"/") {
 				return path
@@ -152,14 +166,14 @@ func workdir(name string, agent Agent, mounts []Mount, p *problems) string {
 		}
 		known := make([]string, 0, len(mounts))
 		for _, m := range mounts {
-			known = append(known, strings.TrimPrefix(m.Mount, workspaceRoot+"/"))
+			known = append(known, strings.TrimPrefix(m.Mount, WorkspaceRoot+"/"))
 		}
 		sort.Strings(known)
 		p.addf("agent %q: workdir %q is not one of its workspaces (%s)", name, agent.Workdir, strings.Join(known, ", "))
-		return workspaceRoot
+		return WorkspaceRoot
 	}
 	if len(mounts) == 1 {
 		return mounts[0].Mount
 	}
-	return workspaceRoot
+	return WorkspaceRoot
 }

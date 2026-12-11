@@ -29,7 +29,7 @@ func templateProject(t *testing.T) (*config.Resolved, string) {
 	project.Workspaces["repo"] = config.ResolvedWorkspace{Git: &config.Git{URL: "https://github.com/acme/shop.git"}}
 	coder := project.Agents["coder"]
 	coder.Prompt = "p.md"
-	coder.Workspaces = append(coder.Workspaces, config.Mount{Name: "repo", Mount: "/workspace/repo", Mode: "rw"})
+	coder.Workspaces = append(coder.Workspaces, config.Mount{Name: "repo", Mount: config.WorkspaceRoot + "/repo", Mode: "rw"})
 	project.Agents["coder"] = coder
 	return project, dir
 }
