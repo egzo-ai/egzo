@@ -69,12 +69,12 @@ def test_workspaces_lists_directories_and_git_workspaces_with_the_worktrees_thei
 
 
 def test_the_clone_of_an_instance_is_listed_as_its_agents_own_and_egzo_does_not_read_it(linked, fake_hub):
-    linked.spawn("solo")  # its clone is unreachable, which does not matter: the agent exists and has a home
+    name = linked.spawn("solo")  # its clone is unreachable, which does not matter: the agent exists and has a home
     listed = {w["Name"]: w for w in fake_hub.must(linked.name, "workspaces")}
     assert listed["own"]["Kind"] == "git"
-    rows = [row for row in listed["own"]["Worktrees"] if row["Instance"] == "solo"]
+    rows = [row for row in listed["own"]["Worktrees"] if row["Instance"] == name]
     assert rows and rows[0]["Clone"] is True, listed["own"]["Worktrees"]
-    answer = files(fake_hub, linked, "/wip.txt", workspace="own", instance="solo")
+    answer = files(fake_hub, linked, "/wip.txt", workspace="own", instance=name)
     assert isinstance(answer, str) and "not readable by egzo" in answer, answer
 
 
