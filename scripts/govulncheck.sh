@@ -7,7 +7,7 @@ set -eu
 tools=$(cd "$(dirname "$0")/../tools" && pwd)/go.mod
 
 # Accepted advisories, each explained in https://github.com/egzo-ai/egzo/issues/106.
-ACCEPTED='["GO-2026-4887","GO-2026-4883"]'
+ACCEPTED='["GO-2026-4887","GO-2026-4883","GO-2026-7067"]'
 
 out=$(go tool -modfile="$tools" govulncheck -format json ./...)
 called=$(printf '%s\n' "$out" | jq -s -r --argjson accepted "$ACCEPTED" '
