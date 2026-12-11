@@ -1330,6 +1330,25 @@ def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_t
     expect(details.get_by_test_id("cpu")).to_have_text("CPU 0.4 / 2 CPUs")
 
 
+def test_the_sidebar_lists_every_agent_whatever_its_template_and_opens_the_one_clicked(single_hub, page):
+    """One list of agents under Agents, not one group per template: the quick way from one conversation to another. A box says what each
+    is doing, and the one on screen is the one marked."""
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    side = page.get_by_role("navigation", name="Project")
+    agents = side.get_by_test_id("side-agent")
+    expect(agents).to_have_count(2)
+    expect(agents.nth(0)).to_contain_text("coder-1")
+    expect(agents.nth(1)).to_contain_text("reviewer-1")  # another template, same list
+    expect(side.locator("[data-agent=coder-1]")).to_have_attribute("aria-current", "page")
+    expect(side.locator("[data-agent=reviewer-1]")).not_to_have_attribute("aria-current", "page")
+    expect(side.locator("[data-agent=coder-1] .dot")).to_have_attribute("data-s", "working")
+    expect(side.locator("[data-agent=reviewer-1] .dot")).to_have_attribute("data-s", "stopped")
+    side.locator("[data-agent=reviewer-1]").click()
+    expect(page).to_have_url(re.compile(r"/a/reviewer-1$"))
+    expect(side.locator("[data-agent=reviewer-1]")).to_have_attribute("aria-current", "page")
+
+
 def test_a_denied_host_shows_on_the_project_s_network_entry_and_in_the_project_list_until_it_is_fixed(single_hub, page):
     single_hub.world("audit", project="web", agent="coder-1", host="registry.npmjs.org", decision="deny", code="not-in-profile",
                      text="not allowed by the agent's egress profile")

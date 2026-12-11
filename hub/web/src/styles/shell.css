@@ -40,6 +40,8 @@ html, body { height: 100%; }
 .nav-sub { display: grid; gap: 1px; padding-left: 24px; margin: 1px 0 var(--space-1); }
 .nav-sub .nav-item { grid-template-columns: minmax(0, 1fr) auto; min-height: 24px; font-size: var(--text-xs); padding: 2px var(--space-2); }
 .nav-sub .nav-item[aria-current="page"]::before { left: -8px; }
+.nav-sub .agent-item { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.nav-sub .agent-item .q { font-size: var(--text-2xs); font-weight: 800; color: var(--status-waiting); }
 .qcount { font-size: 10px; font-weight: 800; color: var(--bg); background: var(--status-waiting); height: 14px; min-width: 14px; padding: 0 3px; display: grid; place-items: center; border-radius: var(--radius-1); }
 
 /* Terminal entries: three lines, so the list says what each agent is doing without opening it. */
