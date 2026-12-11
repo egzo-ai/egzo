@@ -168,12 +168,21 @@ $ docker run --rm -v /etc/egzo/ca/ca-bundle.crt:/etc/egzo/ca-bundle.crt:ro -e SS
 An agent with Docker can run egzo itself: a hub, projects of its own, agents of theirs. Two things about the sandbox get
 in the way, and neither is about egzo:
 
-- **A threaded cgroup.** Some sandboxes give the agent a cgroup of type `domain threaded`, and the kernel then enables
-  no memory, cpu or pids controller below it. Every container that asks for a limit dies with `cannot enter cgroupv2
-  "/sys/fs/cgroup/docker" with domain controllers -- it is in threaded mode`, egzo's own sidecars included, so no
-  project comes up. Docker can be given a runtime that drops the limits instead: `runc`, with `.linux.resources`
-  removed from the OCI spec before it runs. Agents then show `docker/nolimits` as their runtime, and a template's
-  `resources:` do nothing.
+- **A threaded cgroup.** The cgroup the sandbox runs in must be a plain domain cgroup. When it is a *threaded domain*
+  (`cat /sys/fs/cgroup/cgroup.type` says `domain threaded`), the kernel enables no memory, cpu or pids controller below
+  it, and every container that asks for a limit dies with `cannot enter cgroupv2 "/sys/fs/cgroup/docker" with domain
+  controllers -- it is in threaded mode`, egzo's own sidecars included, so no project comes up. Nothing inside the
+  sandbox repairs it: the kernel keeps a threaded cgroup threaded ("once threaded, the cgroup can't be made a domain
+  again"), a child of it can only be `threaded` or `domain invalid` and cannot take a process, and its
+  `cgroup.subtree_control` refuses a controller — so the usual fix for Docker in a container (create
+  `/sys/fs/cgroup/init`, move the processes there, enable the controllers, which is also what Kata calls cgroup v2
+  nesting) cannot run. The fix belongs where the VM is made: the container's cgroup has to be created as a domain
+  cgroup inside the guest. A Kata guest runs systemd (`systemd.unit=kata-containers.target` is in its kernel command
+  line) and the first thing to look at is which cgroup manager the agent uses for the container: `cgroupfs`, Kata's
+  default, which writes the cgroup itself, or `--systemd-cgroup`, where systemd creates it as a transient scope. Until
+  that is right, Docker can be given a runtime that drops the limits instead — `runc`, with `.linux.resources` removed
+  from the OCI spec before it runs — which is a stopgap: agents then show `docker/nolimits` as their runtime, memory
+  reads `0KiB`, and a template's `resources:` do nothing.
 - **The agent's proxy.** `up` hands the project's link the CLI's `HTTPS_PROXY`, so that a link can reach a hub a company
   proxy is needed for. In an agent sandbox that proxy cannot reach the sandbox's own gateway, where a hub inside it
   answers, and the link fails with `proxyconnect tcp: lookup proxy`. Run `egzo project up` and `egzo project register`
