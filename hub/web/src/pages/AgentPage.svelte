@@ -13,7 +13,9 @@
   import Pill from "../components/Pill.svelte";
   import TaskTable from "../components/TaskTable.svelte";
   import MessageTable from "../components/MessageTable.svelte";
-  // the chat (AHP's reducers, Markdown) is a chunk of its own, loaded when an agent's chat is first shown
+  // the chat (AHP's reducers, Markdown) is a chunk of its own, loaded when an agent's chat is first shown. Its font comes here too: what
+  // the chat tab says when there is no chat to show is written in it, and ChatView may never be loaded.
+  import "@fontsource-variable/inter/wght.css";
   const chatView = () => import("../components/ChatView.svelte");
   import ErrorPage from "./ErrorPage.svelte";
   import { featureOff } from "../lib/features";
@@ -94,8 +96,11 @@
     }
   }
 
-  // the chat fills the page under the agent's header, as a chat does
-  const chatMode = $derived(shown === "chat" && !!a?.richUI && !overseeing);
+  // whether the template's harness can serve the Rich UI at all: the project lists those templates (docs/hub.md, "Rich UI"), so an agent
+  // without a chat can be told apart from one whose harness has none.
+  const richOffered = $derived(!!a && !!data?.project.richUI?.[a.template]);
+  // the chat fills the page under the agent's header, as a chat does: also when there is no chat to show, which says why in that space
+  const chatMode = $derived(shown === "chat" && !overseeing);
 
   function attach() {
     roomMade(openTerm(project, agent));
@@ -163,15 +168,58 @@
       <p class="muted" data-testid="overseeing">Its activity, logs and network take a role on the project: give yourself one on its <a href={href.project(project, "members")}>Members</a> tab.</p>
     {:else}
     <div class="tabs" class:slim={chatMode} role="tablist">
-      {#if a.richUI}<a class="tab" role="tab" href={href.agent(project, agent, "chat")} aria-selected={shown === "chat"} data-testid="chat-tab">Chat</a>{/if}
+      <a class="tab" role="tab" href={href.agent(project, agent, "chat")} aria-selected={shown === "chat"} data-testid="chat-tab">Chat</a>
       <a class="tab" role="tab" href={href.agent(project, agent, a.richUI ? "activity" : "overview")} aria-selected={shown === "activity"}>Activity</a>
       <a class="tab" role="tab" href={href.agent(project, agent, "network")} aria-selected={tab === "network"}>Network{#if a.denied} <span class="count">{a.denied}</span>{/if}</a>
       <a class="tab" role="tab" href={href.agent(project, agent, "logs")} aria-selected={tab === "logs"}>Logs</a>
     </div>
     {/if}
 
-    {#if shown === "chat" && !overseeing && a.richUI}
-      {#if a.running && !offline}<div class="chat-host">{#await chatView() then m}<m.default {project} {agent} />{/await}</div>{:else}<p class="muted">The chat opens while the agent runs.</p>{/if}
+    {#if shown === "chat" && !overseeing}
+      {#if a.richUI && a.running && !offline}
+        <div class="chat-host">{#await chatView() then m}<m.default {project} {agent} />{/await}</div>
+      {:else if busy && a.task}
+        <!-- a spawn that runs, or a start or stop of one that does not: what it is doing, and where -->
+        <div class="chat-blank" data-testid="chat-blank"><div>
+          <h2>This agent is {taskDoing(a.task.verb)}…</h2>
+          {#if a.task.step}<p>{a.task.step}</p>{/if}
+        </div></div>
+      {:else if !made}
+        <!-- no state at all: a spawn failed, and its banner is above -->
+        <div class="chat-blank" data-testid="chat-blank"><div>
+          <h2>This agent was not created.</h2>
+          <p>The task above says why.</p>
+        </div></div>
+      {:else if !a.richUI}
+        <!-- the tab is here for everyone, so that a missing chat is explained rather than guessed at -->
+        <div class="chat-blank" data-testid="chat-blank"><div>
+          <h2>{richOffered ? "This agent was created without enabling the rich chat interface." : "This agent does not support a rich chat interface."}</h2>
+          <p>Attach its terminal to interact directly.</p>
+          {#if a.canOperate}
+            {#if a.running}
+              <button class="btn" data-variant="primary" data-testid="chat-attach" disabled={offline || busy || !!terminalOff}
+                      title={offline ? "The project is offline" : terminalOff || undefined}
+                      onclick={attach}>{isOpen ? "Go to terminal" : "Attach"}</button>
+            {:else}
+              <!-- the terminal is what is left, and it takes the agent to run: the action that gets there, not a dead button -->
+              <button class="btn" data-variant="primary" data-testid="chat-start" disabled={busy} onclick={() => act("start")}>Start</button>
+            {/if}
+          {/if}
+        </div></div>
+      {:else if offline}
+        <div class="chat-blank" data-testid="chat-blank"><div>
+          <h2>This project is offline.</h2>
+          <p>Its chat opens again when the project's link connects.</p>
+        </div></div>
+      {:else}
+        <div class="chat-blank" data-testid="chat-blank"><div>
+          <h2>This agent is not currently running.</h2>
+          <p>Its chat opens when it runs.</p>
+          {#if a.canOperate}
+            <button class="btn" data-variant="primary" data-testid="chat-start" disabled={busy} onclick={() => act("start")}>Start</button>
+          {/if}
+        </div></div>
+      {/if}
     {:else if shown === "activity" && !overseeing}
       {#if activity && sent}
         <section class="activity" aria-label="Messages"><h2 class="h-section">Messages</h2><MessageTable {agent} messages={sent} /></section>

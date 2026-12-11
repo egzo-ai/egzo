@@ -66,16 +66,50 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     expect(page.get_by_role("button", name="Attach", exact=True)).to_be_visible()
 
 
-def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_agent_has_no_chat(single_hub, page):
+def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_chat_tab_says_it_was_not_enabled(single_hub, page):
+    """A template whose harness has an AHP mode, spawned without it: the Chat tab is there, and says which of the two it is."""
     hub = single_hub
     sign_in(page, hub, "admin")
     hub.world("rich-ui", project="web", text="coder")
     page.goto(hub.url + hub.p("web"))
     spawn(page, "plain", template="coder")
     assert not hub.spawns()[-1].get("AHP"), hub.spawns()[-1]
+    page.goto(hub.url + hub.p("web") + "/a/plain")
+    expect(page.get_by_role("heading", name="plain")).to_be_visible()
+    page.get_by_test_id("chat-tab").click()
+    blank = page.get_by_test_id("chat-blank")
+    expect(blank).to_contain_text("This agent was created without enabling the rich chat interface.")
+    expect(blank).to_contain_text("Attach its terminal to interact directly.")
+    expect(blank.get_by_test_id("chat-attach")).to_be_enabled()
+
+
+def test_a_harness_without_a_rich_ui_says_so_on_its_chat_tab(single_hub, page):
+    """No AHP mode for its harness at all: the same tab, the other sentence."""
+    hub = single_hub
+    sign_in(page, hub, "admin")
     page.goto(hub.url + hub.p("web") + "/a/coder-1")
-    expect(page.get_by_role("heading", name="coder-1")).to_be_visible()
-    expect(page.get_by_test_id("chat-tab")).to_have_count(0)
+    page.get_by_test_id("chat-tab").click()
+    blank = page.get_by_test_id("chat-blank")
+    expect(blank).to_contain_text("This agent does not support a rich chat interface.")
+    expect(blank).to_contain_text("Attach its terminal to interact directly.")
+    expect(blank.get_by_test_id("chat-attach")).to_be_enabled()
+    # a stopped one offers what gets to a terminal — Start — rather than a button that cannot work
+    page.get_by_role("button", name="Stop").click()
+    expect(blank.get_by_test_id("chat-start")).to_be_visible()
+    expect(blank.get_by_test_id("chat-attach")).to_have_count(0)
+
+
+def test_a_rich_agent_that_is_not_running_says_so_in_its_chat_and_can_be_started(single_hub, page):
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="chatty")
+    open_chat(page, hub, "chatty")
+    page.get_by_role("button", name="Stop").click()
+    blank = page.get_by_test_id("chat-blank")
+    expect(blank).to_contain_text("This agent is not currently running.")
+    expect(blank.get_by_test_id("chat-start")).to_be_visible()
+    blank.get_by_test_id("chat-start").click()
+    expect(chat(page)).to_be_visible()
 
 
 def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answer_in_markdown(single_hub, page):
