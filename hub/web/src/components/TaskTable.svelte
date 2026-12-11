@@ -17,7 +17,7 @@
         <tr data-task={t.id}>
           <td title={stamp(t.startedAt)}>{ago(t.startedAt)}</td>
           <td>{t.creator}</td>
-          <td>{verbs[t.verb] ?? t.verb}{#if t.template} <span class="muted">{t.template}</span>{/if}</td>
+          <td>{verbs[t.verb] ?? t.verb}{#if t.template}{" "}<span class="muted">{t.template}</span>{/if}</td>
           {#if agentColumn}<td><a href={href.agent(project, t.agent)}>{t.agent}</a></td>{/if}
           <td>
             {#if t.state === "running"}<Pill kind="starting" label={taskDoing(t.verb)} />
