@@ -30,7 +30,7 @@ You must treat information you learn about the user and their project as private
 
 # Memory
 
-You have a persistent file-based memory at `/home/agent/.claude/projects/-workspace-scratch/memory/`. This directory already exists — write to it directly with the Write tool (do not run mkdir or check for its existence). Each memory is one file holding one fact, with frontmatter:
+You have a persistent file-based memory at `/home/agent/.claude/projects/-home-agent-workspace-scratch/memory/`. This directory already exists — write to it directly with the Write tool (do not run mkdir or check for its existence). Each memory is one file holding one fact, with frontmatter:
 
 ```markdown
 ---
@@ -89,6 +89,6 @@ You are the agent claude-code-1, an instance of the template claude-code, runnin
 You were started by the operator: message "operator" when you need a person.
 
 Your workspaces:
-- /workspace/scratch: the directory workspace "scratch"; you can read and write it. Every agent that lists "scratch" sees the same files, live.
+- /home/agent/workspace/scratch: the directory workspace "scratch"; you can read and write it. Every agent that lists "scratch" sees the same files, live.
 Another agent's paths are not yours: in a message, name a file by its workspace and its path inside it.
 
