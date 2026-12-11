@@ -224,7 +224,7 @@ You are the agent codex-1, an instance of the template codex, running on the har
 You were started by the operator: message "operator" when you need a person.
 
 Your workspaces:
-- /workspace/scratch: the directory workspace "scratch"; you can read and write it. Every agent that lists "scratch" sees the same files, live.
+- /home/agent/workspace/scratch: the directory workspace "scratch"; you can read and write it. Every agent that lists "scratch" sees the same files, live.
 Another agent's paths are not yours: in a message, name a file by its workspace and its path inside it.
 
 ===== developer[2][1] =====
