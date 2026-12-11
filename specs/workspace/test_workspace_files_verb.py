@@ -39,10 +39,7 @@ def linked(shared_project, engine, fake_hub):
     worktree = p.worktree_volume("repo", "gone")  # what `agent rm` leaves of an instance's worktree
     assert engine.run("volume", "create", *[a for label in labels for a in ("--label", label)], worktree).returncode == 0
     assert engine.in_volumes({worktree: "/w"}, "printf 'not committed\\n' > /w/wip.txt && chmod a+r /w/wip.txt").returncode == 0
-    clone = f"{p.name}_ws.own.clone.left"  # what `agent rm` leaves of an instance's clone, in a workspace in clone mode
-    labels = [label.replace("workspace=repo", "workspace=own").replace("instance=gone", "instance=left") for label in labels]
-    assert engine.run("volume", "create", *[a for label in labels for a in ("--label", label)], clone).returncode == 0
-    assert engine.in_volumes({clone: "/w"}, "printf 'my own clone\\n' > /w/wip.txt && chmod a+r /w/wip.txt").returncode == 0
+    # a clone has no volume of its own: it is a directory of the instance's home, and the hub lists the instance from its agent
     return p
 
 
@@ -72,10 +69,12 @@ def test_workspaces_lists_directories_and_git_workspaces_with_the_worktrees_thei
 
 
 def test_the_clone_of_an_instance_is_listed_as_its_agents_own_and_egzo_does_not_read_it(linked, fake_hub):
+    linked.spawn("solo")  # its clone is unreachable, which does not matter: the agent exists and has a home
     listed = {w["Name"]: w for w in fake_hub.must(linked.name, "workspaces")}
     assert listed["own"]["Kind"] == "git"
-    assert listed["own"]["Worktrees"] == [{"Instance": "left", "State": "removed", "Actor": "user:7", "Clone": True}]
-    answer = files(fake_hub, linked, "/wip.txt", workspace="own", instance="left")
+    rows = [row for row in listed["own"]["Worktrees"] if row["Instance"] == "solo"]
+    assert rows and rows[0]["Clone"] is True, listed["own"]["Worktrees"]
+    answer = files(fake_hub, linked, "/wip.txt", workspace="own", instance="solo")
     assert isinstance(answer, str) and "not readable by egzo" in answer, answer
 
 

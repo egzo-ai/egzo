@@ -227,7 +227,10 @@ func runAgent(args []string) error {
 	if workspaces := os.Getenv("EGZO_WORKSPACES"); workspaces != "" {
 		options.Workspaces = strings.Split(workspaces, ":")
 	}
-	options.Workdir, _ = os.Getwd()
+	options.Workdir = os.Getenv("EGZO_WORKDIR")
+	if options.Workdir == "" {
+		options.Workdir, _ = os.Getwd()
+	}
 	if agent, token := os.Getenv("EGZO_AGENT"), os.Getenv("EGZO_TOKEN"); agent != "" && token != "" {
 		options.Authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(agent+":"+token))
 	}
@@ -277,7 +280,7 @@ func runAgent(args []string) error {
 	environment = withDefault(environment, "COLORTERM", "truecolor")
 
 	reportBoot()
-	holder, err := sess.Start(command, environment, "")
+	holder, err := sess.Start(command, environment, options.Workdir)
 	if err != nil {
 		return err
 	}
@@ -336,8 +339,8 @@ func runAgent(args []string) error {
 }
 
 // makeClones makes the agent's own clone of each of its git workspaces in clone mode that holds no valid repository (gitprep.MakeClone),
-// before the harness starts, from the base mounted read only under it; the agent shows as preparing meanwhile. A clone that is there (a
-// restart, a reuse) is left as it is. An agent that cannot have its clone does not start: it would work in an empty directory.
+// before the harness starts, from the workspace's remote; the agent shows as preparing meanwhile. A clone that is there (a restart) is
+// left as it is. An agent that cannot have its clone does not start: it would work in an empty directory.
 func makeClones(workspaces []harness.Workspace, agent string) error {
 	api, apiErr := agentclient.FromEnv()
 	activity := func(body map[string]string) {
@@ -361,6 +364,10 @@ func makeClones(workspaces []harness.Workspace, agent string) error {
 		if !preparing {
 			activity(map[string]string{"state": "preparing"})
 			preparing = true
+		}
+		// the clone is a directory of the instance's own, in its home, which the worker on the disk may not have made
+		if err := os.MkdirAll(ws.Path, 0o755); err != nil {
+			return fmt.Errorf("could not make the directory of the workspace %s in %s: %w", ws.Name, ws.Path, err)
 		}
 		cloned, err := gitprep.MakeClone(ws.Path, ws.Origin, ws.From, agent)
 		if err != nil {

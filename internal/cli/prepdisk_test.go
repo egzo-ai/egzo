@@ -17,7 +17,7 @@ import (
 func TestTheDiskHelperMakesRegistersAndForgetsDiskImages(t *testing.T) {
 	images, registry := t.TempDir(), t.TempDir()
 	var owners []string
-	fakeMkfs := func(image, owner string) error { owners = append(owners, owner); return nil }
+	fakeMkfs := func(image, owner string, dirs []string) error { owners = append(owners, owner); return nil }
 	run := func(job stack.DiskJob) string {
 		t.Helper()
 		var out bytes.Buffer
@@ -78,7 +78,7 @@ func TestTheDiskHelperMakesRegistersAndForgetsDiskImages(t *testing.T) {
 
 func TestADiskThatCannotBeMadeLeavesNothingAndSaysWhy(t *testing.T) {
 	images, registry := t.TempDir(), t.TempDir()
-	failing := func(image, owner string) error { return errors.New("no mkfs.ext4\nhere") }
+	failing := func(image, owner string, dirs []string) error { return errors.New("no mkfs.ext4\nhere") }
 	entry := stack.DiskEntry{Name: "p_coder-1-home", Key: stack.DiskKey("/v/_data"), Do: "make"}
 	var out bytes.Buffer
 	if err := runDiskJob(stack.DiskJob{Size: 1 << 20, Owner: "0:0", Disks: []stack.DiskEntry{entry}}, images, registry, failing, &out); err != nil {

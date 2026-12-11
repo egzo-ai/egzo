@@ -23,7 +23,9 @@ import (
 //	<project>_ws.<name>              a directory workspace
 //	<project>_ws.<name>.base         the base clone of a git workspace
 //	<project>_ws.<name>.wt.<instance>  the worktree of an instance of a git workspace
-//	<project>_ws.<name>.clone.<instance>  the clone of an instance of a git workspace in clone mode
+//
+// A clone, in a workspace in clone mode, has no volume: it is a directory of the instance's own, inside its home, which is
+// the instance's disk under Kata.
 //
 // A dot cannot appear in a project, workspace or instance name, so none of these names can be another egzo
 // volume's (control, ca, ca-private, egress, <agent>-home), whatever the names are.
@@ -45,11 +47,6 @@ func BaseVolume(project, workspace string) string {
 // WorktreeVolume is the volume of the worktree of an instance of a git workspace.
 func WorktreeVolume(project, workspace, instance string) string {
 	return WorkspaceVolume(project, workspace) + ".wt." + instance
-}
-
-// CloneVolume is the volume of the clone of an instance of a git workspace in clone mode.
-func CloneVolume(project, workspace, instance string) string {
-	return WorkspaceVolume(project, workspace) + ".clone." + instance
 }
 
 // PrepEnv is what a prep container needs: the egzo image it runs and the "uid:gid" that owns the volumes (empty

@@ -180,9 +180,9 @@ agents:                        # templates: nothing runs until `egzo agent spawn
   coder:
     harness: claude-code       # claude-code | opencode | pi | custom
     image: ghcr.io/egzo-ai/egzo-harness-claude-code
-    workspaces: [repo, scratch] # at /workspace/<name>; 2+ => workdir is /workspace
+    workspaces: [repo, scratch] # at /home/agent/workspace/<name>; 2+ => workdir is /home/agent/workspace
     egress: default            # profile name; omitted => default
-    # workdir: repo            # optional override (name under /workspace, or a path)
+    # workdir: repo            # optional override (name under /home/agent/workspace, or a path)
     model: claude-sonnet-5-5
     prompt: ./prompts/coder.md
     resources: { cpus: 2, memory: 4g, pids: 4096 }   # pids default 4096
@@ -263,7 +263,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   project directory. Everything that works on agents needs the engine and nothing else, so it works from another
   machine and from the hub.
 - Two kinds, both **engine volumes** (labelled `ai.egzo.kind=workspace`):
-  - **Directory** (no `git`): `<project>_ws.<name>`, mounted at `/workspace/<name>` in every agent that lists it. `up`
+  - **Directory** (no `git`): `<project>_ws.<name>`, mounted at `/home/agent/workspace/<name>` in every agent that lists it. `up`
     creates it empty and owned by the agent user; egzo never deletes it and never looks inside. Files go in and
     out with the engine's own tools (`docker cp`, `docker run -v`, `docker volume rm`): egzo has no command to manage
     workspace volumes, and the hub reads them through the link's `files` verb.
@@ -273,12 +273,12 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     In clone mode, a clone per instance instead of a worktree (below).
 - The dot in a volume name cannot appear in a project, workspace or instance name, so a workspace volume never has
   the name of another egzo volume (`control`, `ca`, `ca-private`, `egress`, `<agent>-home`).
-- Mount point: `/workspace/<name>` for a directory. For a git workspace the container sees
-  `/workspace/<name>/<instance>` (the instance's own worktree volume, its working directory when it is the only
-  workspace) and `/workspace/<name>/.base` (the base volume), as siblings. Never another instance's worktree: it is
+- Mount point: `/home/agent/workspace/<name>` for a directory. For a git workspace the container sees
+  `/home/agent/workspace/<name>/<instance>` (the instance's own worktree volume, its working directory when it is the only
+  workspace) and `/home/agent/workspace/<name>/.base` (the base volume), as siblings. Never another instance's worktree: it is
   not mounted, and one agent cannot reach another's work except by what it pushed.
 - Working directory: exactly one workspace => its directory (a git workspace: the instance's worktree); two or more
-  => `/workspace`. `workdir:` overrides (a workspace name or a path).
+  => `/home/agent/workspace`. `workdir:` overrides (a workspace name or a path).
 - `:ro` on a git workspace is a validation error: git needs write access. For read access use a directory workspace.
 - Git sources are HTTPS only: ssh and local paths are validation errors. A repository on the machine is a directory
   workspace filled with the engine's tools, with no git semantics.
@@ -313,15 +313,15 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   (`gitprep.Orphaned`) with the volume to delete, rather than hand the agent a broken worktree. `up` after `down`
   finds them again.
 - **Clone mode** (`git: {url, branch, layout: clone}`; `worktree`, or no layout, is everything above, and an empty layout stays empty in
-  the resolved config so no template hash changes). The same base, cloned by `up` and fetched into by `spawn`. Each instance has one
-  volume, `<project>_ws.<name>.clone.<instance>`, at `/workspace/<name>`, with the base read only under it at `/workspace/<name>/.base`.
-  `spawn` makes the volume empty (`prep git base` readies the base); the agent makes its clone when it starts (`egzo agent run`,
-  `gitprep.MakeClone`, activity `preparing`) when the volume holds no valid repository: it builds the git directory under another name,
-  fetching the base's remote-tracking refs, its tags and the start point as `egzo/<instance>`, sets `origin` to the remote's URL, checks
-  out, and renames it `.git` last, so a clone cut short is not a repository and is cleared and made again. egzo never takes work back:
-  no git server, no fetch from a clone, nothing of a clone mounted in control. A name is taken by its clone volume (no branch in the
-  base); `agent rm` keeps it, `--worktrees` deletes it, `--reuse` continues in it. The link lists a clone with `Clone` set and its
-  `files` verb refuses one (`stack.NotReadable`).
+  the resolved config so no template hash changes). No base, no clone volume: the instance's workspaces live in its home
+  (`/home/agent/workspace/<name>`), which is one volume, and under Kata one disk (`disk:`). The agent clones the remote itself when it
+  starts (`egzo agent run`, `gitprep.MakeClone`, activity `preparing`) when the directory holds no valid repository: it builds the git
+  directory under another name, fetching the remote's branches, its tags and the start point as `egzo/<instance>`, sets `origin` to
+  the remote's URL, checks out, and renames it `.git` last, so a clone cut short is not a repository and is cleared and made again.
+  `up` makes no base and `spawn` does no git work for a clone workspace; only the first start needs the remote. egzo never takes work
+  back: no git server, no fetch from a clone, nothing of a clone mounted in control. `agent rm` deletes the home and the clone in it,
+  and the name with them. The link lists a clone from the agent's labels with `Clone` set and its `files` verb refuses one
+  (`stack.NotReadable`).
 - **The project lock** is an engine-side lease, not a file: a container `<project>.lock` created and never started
   (creating a container under a name is atomic), labelled with its holder and its expiry (30 minutes). The command
   that took it removes it when it ends; `egzo project unlock` removes one left by a killed command. It is not
@@ -1014,7 +1014,7 @@ Decisions taken while building (reversible; each is covered by specs):
   `custom`) are idle when their output has been quiet for `inject.quiescence`. `egzo ps` shows ACTIVITY, OPEN
   and WAITING next to the reported status.
 - **Git workspaces** (`internal/stack/git.go`, `internal/gitprep`): the CLI decides the layout (a base volume and a
-  worktree volume per instance, mounted side by side as `/workspace/<name>/.base` and `/workspace/<name>/<instance>`)
+  worktree volume per instance, mounted side by side as `/home/agent/workspace/<name>/.base` and `/home/agent/workspace/<name>/<instance>`)
   and a prep container does the git, on the instance's own network so the clone and the fetch go through the proxy
   as that instance (`up`'s base clone, which has no instance, uses a network and a binding of its own under the
   reserved name `prep`). The relative links `git worktree add --relative-paths` writes resolve in every container that

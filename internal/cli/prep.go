@@ -41,6 +41,31 @@ func newPrepCommand() *cobra.Command {
 			return nil
 		},
 	})
+	cmd.AddCommand(&cobra.Command{
+		Use:   "mkdir UID:GID PATH...",
+		Short: "Make directories a user can write to, and their parents",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			uid, gid, err := parseOwner(args[0])
+			if err != nil {
+				return err
+			}
+			for _, path := range args[1:] {
+				if err := os.MkdirAll(path, 0o777); err != nil {
+					return err
+				}
+				if err := os.Chown(path, uid, gid); err != nil {
+					return err
+				}
+				// MkdirAll keeps what is there, and a directory it makes carries the umask: the agent gets the root
+				// of its workspaces writable whatever its mode was.
+				if err := os.Chmod(path, 0o777); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	})
 	cmd.AddCommand(newPrepGitCommand())
 	cmd.AddCommand(newPrepDiskCommand())
 	return cmd

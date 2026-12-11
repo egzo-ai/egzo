@@ -124,7 +124,7 @@ func TestWorkdirCannotClimbOut(t *testing.T) {
 	wantProblems(t, t.TempDir(), yaml("repo/../../etc"), "workdir")
 	wantProblems(t, t.TempDir(), yaml("../x"), "workdir")
 	resolved, _ := mustResolve(t, t.TempDir(), yaml("repo/sub/./dir"))
-	if got := resolved.Agents["a"].Workdir; got != "/workspace/repo/sub/dir" {
+	if got := resolved.Agents["a"].Workdir; got != WorkspaceRoot+"/repo/sub/dir" {
 		t.Errorf("workdir = %q", got)
 	}
 }

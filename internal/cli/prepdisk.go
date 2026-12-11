@@ -38,8 +38,36 @@ func newPrepDiskCommand() *cobra.Command {
 }
 
 // mkfs makes an ext4 filesystem in an image file whose root belongs to owner, with no blocks kept for root: the agent is not root.
-func mkfs(image, owner string) error {
-	out, err := exec.Command("mkfs.ext4", "-q", "-F", "-m", "0", "-E", "root_owner="+owner, image).CombinedOutput()
+// dirs are made in it from the start, empty and writable by owner: the workspace root must be there before the guest makes a
+// mount target under it, and the host cannot add to an image later.
+func mkfs(image, owner string, dirs []string) error {
+	args := []string{"-q", "-F", "-m", "0", "-E", "root_owner=" + owner}
+	if len(dirs) > 0 {
+		staging, err := os.MkdirTemp("", "egzo-disk")
+		if err != nil {
+			return fmt.Errorf("make a staging directory: %w", err)
+		}
+		defer func() { _ = os.RemoveAll(staging) }() // best effort cleanup
+		uid, gid, err := parseOwner(owner)
+		if err != nil {
+			return err
+		}
+		for _, dir := range dirs {
+			path := filepath.Join(staging, dir)
+			if err := os.MkdirAll(path, 0o777); err != nil {
+				return fmt.Errorf("stage %s: %w", dir, err)
+			}
+			if err := os.Chown(path, uid, gid); err != nil {
+				return fmt.Errorf("stage %s: %w", dir, err)
+			}
+			if err := os.Chmod(path, 0o777); err != nil {
+				return fmt.Errorf("stage %s: %w", dir, err)
+			}
+		}
+		args = append(args, "-d", staging)
+	}
+	args = append(args, image)
+	out, err := exec.Command("mkfs.ext4", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mkfs.ext4: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -49,7 +77,12 @@ func mkfs(image, owner string) error {
 // diskFileName is a volume name egzo makes, or a registration key: base64url with its padding.
 var diskFileName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.=-]*$`)
 
-func runDiskJob(job stack.DiskJob, images, registry string, mkfs func(image, owner string) error, out io.Writer) error {
+func runDiskJob(job stack.DiskJob, images, registry string, mkfs func(image, owner string, dirs []string) error, out io.Writer) error {
+	for _, dir := range job.Dirs {
+		if !diskFileName.MatchString(dir) {
+			return fmt.Errorf("invalid disk directory %q", dir)
+		}
+	}
 	for _, d := range job.Disks {
 		// a volume name egzo makes and a key in base64url are plain file names
 		if !diskFileName.MatchString(d.Name) || (d.Key != "" && !diskFileName.MatchString(d.Key)) {
@@ -63,7 +96,7 @@ func runDiskJob(job stack.DiskJob, images, registry string, mkfs func(image, own
 		}
 		switch d.Do {
 		case "make":
-			if err := makeDisk(image, folder, device, job.Size, job.Owner, mkfs); err != nil {
+			if err := makeDisk(image, folder, device, job.Size, job.Owner, job.Dirs, mkfs); err != nil {
 				_ = os.Remove(image)
 				if folder != "" {
 					_ = os.RemoveAll(folder)
@@ -110,7 +143,7 @@ func runDiskJob(job stack.DiskJob, images, registry string, mkfs func(image, own
 	return nil
 }
 
-func makeDisk(image, folder, device string, size int64, owner string, mkfs func(image, owner string) error) error {
+func makeDisk(image, folder, device string, size int64, owner string, dirs []string, mkfs func(image, owner string, dirs []string) error) error {
 	if size <= 0 || folder == "" {
 		return fmt.Errorf("a disk needs a size and a volume")
 	}
@@ -129,7 +162,7 @@ func makeDisk(image, folder, device string, size int64, owner string, mkfs func(
 	if err != nil {
 		return err
 	}
-	if err := mkfs(image, owner); err != nil {
+	if err := mkfs(image, owner, dirs); err != nil {
 		return err
 	}
 	_ = os.RemoveAll(folder)

@@ -29,23 +29,25 @@ import (
 // network of an identity the proxy knows, so the clone and the fetch go through the project's proxy under that
 // identity's egress profile and no credential is ever the CLI's or the agent's. Nothing here touches the host.
 //
-// In clone mode (git.layout: clone) an instance has a clone of its own instead of a worktree:
+// In clone mode (git.layout: clone) an instance has a full clone of its own inside its home, instead of a worktree:
 //
-//	/workspace/<name>               the instance's clone, <project>_ws.<name>.clone.<instance>
-//	/workspace/<name>/.base         the base, read only
+//	<workspace root>/<name>         the instance's clone, made when the agent starts (gitprep.MakeClone)
 //
-// `spawn` readies the base as for a worktree (cloned, fetched into) and makes the clone's volume empty; the agent clones the base into
-// it when it starts (`egzo agent run`, gitprep.MakeClone). egzo never reads a clone, nor takes anything from it.
+// The clone is a plain `git clone` from the remote, run inside the agent's container, so it has no volume and no base: the
+// shared base every worktree starts from would be a second mount under the home, and the home is the instance's disk
+// (`disk:`). The clone lives and dies with the instance's home.
 
 const baseName = gitprep.BaseName
 
 // prepIdentity is the name the base clones of `up` are made under: reserved, so no instance has it.
 const prepIdentity = "prep"
 
-func containerBase(workspace string) string { return workspaceRoot + "/" + workspace + "/" + baseName }
+func containerBase(workspace string) string {
+	return config.WorkspaceRoot + "/" + workspace + "/" + baseName
+}
 
 func containerWorktree(workspace, instance string) string {
-	return workspaceRoot + "/" + workspace + "/" + instance
+	return config.WorkspaceRoot + "/" + workspace + "/" + instance
 }
 
 // worktreeMounts are what a container needs of a git workspace: the instance's own worktree and the base.
@@ -56,21 +58,14 @@ func worktreeMounts(project, workspace, instance string) []MountSpec {
 	}
 }
 
-// cloneMounts are what a container needs of a git workspace in clone mode: the instance's own clone, and the base under it, read only.
-func cloneMounts(project, workspace, instance string) []MountSpec {
-	return []MountSpec{
-		{Source: CloneVolume(project, workspace, instance), Target: workspaceRoot + "/" + workspace},
-		{Source: BaseVolume(project, workspace), Target: containerBase(workspace), ReadOnly: true},
-	}
-}
-
 // instanceWorkdir moves a working directory that is inside a git workspace into the instance's worktree:
-// /workspace/<name> is the directory that holds the base and every worktree, and the agent works in its own.
+// the workspace directory holds the base and every worktree, and the agent works in its own. A clone is at the
+// workspace directory itself, so an instance's working directory there needs no moving.
 func instanceWorkdir(project *config.Resolved, agent config.ResolvedAgent, instance string) string {
 	for _, mount := range agent.Workspaces {
 		ws, ok := project.Workspaces[mount.Name]
 		if !ok || ws.Git == nil || ws.Git.Clone() {
-			continue // a clone is at /workspace/<name> itself
+			continue
 		}
 		if agent.Workdir == mount.Mount || strings.HasPrefix(agent.Workdir, mount.Mount+"/") {
 			return containerWorktree(mount.Name, instance) + strings.TrimPrefix(agent.Workdir, mount.Mount)
@@ -79,22 +74,34 @@ func instanceWorkdir(project *config.Resolved, agent config.ResolvedAgent, insta
 	return agent.Workdir
 }
 
-// Worktree is the worktree a git workspace needs for an instance, or in clone mode its clone.
+// workdirInClone says whether dir is the instance's clone, or inside it: a clone is made by the agent when it starts, so
+// nothing may point the container at it before then.
+func workdirInClone(project *config.Resolved, agent config.ResolvedAgent, dir string) bool {
+	for _, mount := range agent.Workspaces {
+		ws, ok := project.Workspaces[mount.Name]
+		if !ok || !ws.Git.Clone() {
+			continue
+		}
+		if dir == mount.Mount || strings.HasPrefix(dir, mount.Mount+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Worktree is the worktree of an instance of a git workspace, which `spawn` makes before the agent starts. A clone is not
+// one: it is the instance's own repository inside its home, and the agent makes it when it starts (gitprep.MakeClone).
 type Worktree struct {
 	Workspace string
 	Instance  string
-	Volume    string // the worktree's volume, or the clone's
+	Volume    string // the worktree's volume
 	Base      string // the base's volume
 	URL       string
 	Branch    string
-	Clone     bool // clone mode: the instance clones the base into Volume itself, when it starts
 }
 
 // what names what Volume holds, for people.
 func (c Worktree) what() string {
-	if c.Clone {
-		return "clone"
-	}
 	return "worktree"
 }
 
@@ -117,7 +124,8 @@ func listing(project *config.Resolved, workspace string) []string {
 	return agents
 }
 
-// PlanWorktrees lists the worktrees instance needs, one per git workspace it lists.
+// PlanWorktrees lists the worktrees instance needs, one per git workspace it lists in worktree layout. A workspace in clone
+// layout plans nothing: the instance's clone is a plain directory in its home, made when the agent starts.
 func PlanWorktrees(project *config.Resolved, instance string) []Worktree {
 	var plan []Worktree
 	agent, ok := project.Agents[instance]
@@ -126,16 +134,12 @@ func PlanWorktrees(project *config.Resolved, instance string) []Worktree {
 	}
 	for _, mount := range agent.Workspaces {
 		ws, ok := project.Workspaces[mount.Name]
-		if !ok || ws.Git == nil {
+		if !ok || ws.Git == nil || ws.Git.Clone() {
 			continue
 		}
-		volume := WorktreeVolume(project.Name, mount.Name, instance)
-		if ws.Git.Clone() {
-			volume = CloneVolume(project.Name, mount.Name, instance)
-		}
 		plan = append(plan, Worktree{
-			Workspace: mount.Name, Instance: instance, Volume: volume,
-			Base: BaseVolume(project.Name, mount.Name), URL: ws.Git.URL, Branch: ws.Git.Branch, Clone: ws.Git.Clone(),
+			Workspace: mount.Name, Instance: instance, Volume: WorktreeVolume(project.Name, mount.Name, instance),
+			Base: BaseVolume(project.Name, mount.Name), URL: ws.Git.URL, Branch: ws.Git.Branch,
 		})
 	}
 	return plan
@@ -177,8 +181,9 @@ func baseInfo(ctx context.Context, c *engine.Client, env PrepEnv, project, dir, 
 	return info, nil
 }
 
-// CheckWorktrees refuses a plan that would take over what is already there: a worktree or clone volume, or the branch of the
-// instance in the base (worktree mode: a clone's branch is in the clone alone). Both are somebody's work, so only reuse continues with them.
+// CheckWorktrees refuses a plan that would take over what is already there: a worktree volume, or the branch of the
+// instance in the base. Both are somebody's work, so only reuse continues with them. A clone is not planned: it is the
+// instance's own repository in its home, and a spawn of its name is refused while that home exists.
 func CheckWorktrees(ctx context.Context, c *engine.Client, env PrepEnv, project, dir string, plan []Worktree, reuse bool) error {
 	if reuse {
 		return nil
@@ -191,9 +196,6 @@ func CheckWorktrees(ctx context.Context, c *engine.Client, env PrepEnv, project,
 		if exists {
 			return fmt.Errorf("the volume %s already exists: it is the %s of %q in workspace %q; pass --reuse to continue with it, "+
 				"or delete it with `docker volume rm %s`", worktree.Volume, worktree.what(), worktree.Instance, worktree.Workspace, worktree.Volume)
-		}
-		if worktree.Clone {
-			continue
 		}
 		info, err := baseInfo(ctx, c, env, project, dir, worktree.Workspace)
 		if err != nil {
@@ -210,8 +212,9 @@ func CheckWorktrees(ctx context.Context, c *engine.Client, env PrepEnv, project,
 	return nil
 }
 
-// leftOverNames are the instance names that an earlier instance left a worktree or clone volume or a branch under in the
-// git workspaces: such a name is not free for an automatic name, which would fail on it.
+// leftOverNames are the instance names that an earlier instance left a worktree volume or a branch under in the git
+// workspaces: such a name is not free for an automatic name, which would fail on it. A clone leaves nothing: it goes with
+// its instance's home, and the name with it.
 func leftOverNames(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, workspaces map[string]config.ResolvedWorkspace) (map[string]bool, error) {
 	left := map[string]bool{}
 	for _, r := range observed.Resources {
@@ -289,8 +292,8 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 		}
 		treeIdentity := workspaceIdentity(project.Name, dir, worktree.Workspace, &from, worktree.Instance)
 		madeTree, err := ensureOwnedVolume(ctx, c, env, worktree.Volume, treeIdentity)
-		if err == nil && !madeTree && !worktree.Clone {
-			// a worktree volume that was there (--reuse): hand it to the agent user too, whoever made it. Not a clone: egzo does not read one
+		if err == nil && !madeTree {
+			// a worktree volume that was there (--reuse): hand it to the agent user too, whoever made it
 			err = chownVolumes(ctx, c, env.Image, env.User, []string{worktree.Volume}, treeIdentity)
 		}
 		if madeTree {
@@ -305,18 +308,13 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 		cmd := []string{"/egzo", "prep", "git", "worktree", "--url", worktree.URL,
 			"--base", containerBase(worktree.Workspace), "--agent", worktree.Instance}
 		target, mounts := containerWorktree(worktree.Workspace, worktree.Instance), worktreeMounts(project.Name, worktree.Workspace, worktree.Instance)
-		if worktree.Clone {
-			// only the base is readied here: the instance clones it when it starts
-			cmd = []string{"/egzo", "prep", "git", "base", "--url", worktree.URL}
-			target, mounts = containerBase(worktree.Workspace), []MountSpec{{Source: worktree.Base, Target: containerBase(worktree.Workspace)}}
-		}
 		if worktree.Branch != "" {
 			cmd = append(cmd, "--branch", worktree.Branch)
 		}
 		if options.NoFetch {
 			cmd = append(cmd, "--no-fetch")
 		}
-		if options.Reuse && !worktree.Clone {
+		if options.Reuse {
 			cmd = append(cmd, "--reuse")
 		}
 		cmd = append(cmd, target)
@@ -382,14 +380,23 @@ func gitFailure(project *config.Resolved, agent, workspace, rawURL string, err e
 		"the agent's egress profile %q must allow %s", agent, workspace, rawURL, err, profile, host)
 }
 
-// CloneBases makes the base clone of every git workspace an agent lists and that has none yet, as `up`'s last
-// step. A failure is not fatal: it is written to warn, and the next `spawn` tries again.
+// CloneBases makes the base clone of every git workspace in worktree layout that an agent lists and that has none yet, as `up`'s
+// last step. A failure is not fatal: it is written to warn, and the next `spawn` tries again. A workspace in clone layout has
+// no base: each instance clones the remote itself when it starts, so `up` has nothing to fetch for it.
 // The clone goes through the proxy under the egress profile of the first template that lists the workspace.
 func CloneBases(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, out, warn io.Writer) {
 	for _, name := range sortedKeys(project.Workspaces) {
 		ws := project.Workspaces[name]
 		agents := listing(project, name)
 		if ws.Git == nil || len(agents) == 0 {
+			continue
+		}
+		if ws.Git.Clone() {
+			// nothing to clone here: the agent clones the remote itself. `up` still checks that it can be read, so a wrong
+			// URL or an egress profile that does not allow the host is said now, not by the first agent that starts.
+			if err := checkRemote(ctx, c, project, dir, env, name, ws, agents[0]); err != nil {
+				fmt.Fprintf(warn, "warning: workspace %q: %v\n", name, err)
+			}
 			continue
 		}
 		info, err := baseInfo(ctx, c, env, project.Name, dir, name)
@@ -411,6 +418,24 @@ func CloneBases(ctx context.Context, c *engine.Client, project *config.Resolved,
 			fmt.Fprintf(warn, "warning: workspace %q was not cloned: %v\n", name, err)
 		}
 	}
+}
+
+// checkRemote says whether a clone workspace's remote can be read through the proxy as the egress profile `up` runs under.
+// It writes nothing and keeps no volume.
+func checkRemote(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, name string, ws config.ResolvedWorkspace, agent string) error {
+	if err := ensureImage(ctx, c, env.Image); err != nil {
+		return err
+	}
+	profile := project.Agents[agent].Egress
+	cmd := []string{"/egzo", "prep", "git", "remote", "--url", ws.Git.URL}
+	err := withPrepIdentity(ctx, c, project, dir, profile, func(network, token string) error {
+		_, err := runGit(ctx, c, project, dir, env, profile, prepIdentity, token, network, cmd, nil)
+		return err
+	})
+	if err != nil {
+		return gitFailure(project, agent, name, ws.Git.URL, err)
+	}
+	return nil
 }
 
 func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, name string, ws config.ResolvedWorkspace, agent string) error {
@@ -539,7 +564,7 @@ func describeWorkspaces(project *config.Resolved, agent config.ResolvedAgent, in
 			ws.Kind, ws.Path, ws.Mode = "git", containerWorktree(mount.Name, instance), "rw"
 			ws.Branch, ws.From = gitprep.Branch(instance), declared.Git.Branch
 			if declared.Git.Clone() {
-				ws.Path, ws.Layout, ws.Origin = workspaceRoot+"/"+mount.Name, harness.LayoutClone, declared.Git.URL
+				ws.Path, ws.Layout, ws.Origin = config.WorkspaceRoot+"/"+mount.Name, harness.LayoutClone, declared.Git.URL
 			}
 		}
 		out = append(out, ws)

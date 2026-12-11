@@ -26,16 +26,16 @@ def test_an_undeclared_workspace_is_an_error(project):
 
 def test_a_single_workspace_is_the_working_directory(project):
     resolved = project.resolved(spec(workspaces={"docs": {}}, agents={"coder": agent(workspaces=["docs"])}))
-    assert resolved["agents"]["coder"]["workdir"] == "/workspace/docs"
-    assert "/workspace/docs" in mounts(resolved, "coder")
+    assert resolved["agents"]["coder"]["workdir"] == "/home/agent/workspace/docs"
+    assert "/home/agent/workspace/docs" in mounts(resolved, "coder")
 
 
 def test_two_workspaces_make_workspace_the_working_directory(project):
     resolved = project.resolved(
         spec(workspaces=workspaces(scratch={}), agents={"coder": agent(workspaces=["repo", "scratch"])})
     )
-    assert resolved["agents"]["coder"]["workdir"] == "/workspace"
-    assert {"/workspace/repo", "/workspace/scratch"} <= set(mounts(resolved, "coder"))
+    assert resolved["agents"]["coder"]["workdir"] == "/home/agent/workspace"
+    assert {"/home/agent/workspace/repo", "/home/agent/workspace/scratch"} <= set(mounts(resolved, "coder"))
 
 
 def test_workdir_overrides_the_default(project):
@@ -45,7 +45,7 @@ def test_workdir_overrides_the_default(project):
             agents={"coder": agent(workspaces=["repo", "scratch"], workdir="scratch")},
         )
     )
-    assert resolved["agents"]["coder"]["workdir"] == "/workspace/scratch"
+    assert resolved["agents"]["coder"]["workdir"] == "/home/agent/workspace/scratch"
 
 
 def test_an_agent_without_workspaces_mounts_nothing(project):
@@ -91,14 +91,14 @@ def test_a_project_directory_reached_from_anywhere_resolves_the_same_workspaces(
 
 def test_a_directory_workspace_is_mounted_read_write_by_name(project):
     resolved = project.resolved(spec(workspaces={"docs": {}}, agents={"coder": agent(workspaces=["docs"])}))
-    mount = mounts(resolved, "coder")["/workspace/docs"]
+    mount = mounts(resolved, "coder")["/home/agent/workspace/docs"]
     assert (mount["name"], mount["mode"]) == ("docs", "rw")
     assert "host_path" not in mount
 
 
 def test_ro_makes_a_directory_workspace_read_only(project):
     resolved = project.resolved(spec(workspaces={"docs": {}}, agents={"coder": agent(workspaces=["docs:ro"])}))
-    assert mounts(resolved, "coder")["/workspace/docs"]["mode"] == "ro"
+    assert mounts(resolved, "coder")["/home/agent/workspace/docs"]["mode"] == "ro"
 
 
 def test_an_inline_host_path_is_not_a_workspace(project):
@@ -124,7 +124,7 @@ def test_nothing_is_mounted_unless_a_workspace_is_listed(project):
 
 def test_a_git_workspace_is_mounted_as_a_worktree_of_its_base(project):
     resolved = project.resolved(spec(workspaces=workspaces(), agents={"coder": agent(workspaces=["repo"])}))
-    mount = mounts(resolved, "coder")["/workspace/repo"]
+    mount = mounts(resolved, "coder")["/home/agent/workspace/repo"]
     assert mount["mode"] == "rw"
     assert "host_path" not in mount  # the container gets the base and its own worktree volumes
 
@@ -213,7 +213,7 @@ def test_a_git_workspace_without_a_layout_gets_none_filled_in_and_clone_is_the_o
     assert resolved["workspaces"]["repo"]["git"] == {"url": url}, "worktree mode, with nothing added that would change what runs"
     assert resolved["workspaces"]["own"]["git"]["layout"] == "clone"
     assert resolved["workspaces"]["tree"]["git"] == {"url": url}, "worktree written out is the same as none"
-    assert mounts(resolved, "coder")["/workspace/own"]["mode"] == "rw"
+    assert mounts(resolved, "coder")["/home/agent/workspace/own"]["mode"] == "rw"
 
 
 def test_a_layout_is_worktree_or_clone(project):

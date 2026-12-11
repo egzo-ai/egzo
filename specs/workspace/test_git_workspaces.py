@@ -5,8 +5,8 @@
 
 Everything lives in engine volumes, never on the host:
 
-    <project>_ws.repo.base          the base clone, made by `up` (no files checked out), at /workspace/repo/.base
-    <project>_ws.repo.wt.coder-1    the worktree of the instance coder-1 on the branch egzo/coder-1, at /workspace/repo/coder-1
+    <project>_ws.repo.base          the base clone, made by `up` (no files checked out), at /home/agent/workspace/repo/.base
+    <project>_ws.repo.wt.coder-1    the worktree of the instance coder-1 on the branch egzo/coder-1, at /home/agent/workspace/repo/coder-1
 
 Inside the container the two are siblings, so the worktree's relative links resolve. The specs look inside the volumes with a throwaway
 container (`engine.in_volumes`), since the host cannot browse them. They clone a small public repository through the project's proxy
@@ -65,10 +65,10 @@ def remote_head(ref):
 def shell(engine, project, command, instance=None, workspace="repo"):
     """A shell command in a throwaway container that mounts the base and, with an instance, its worktree where an agent has them.
     The working directory is the worktree, or the base."""
-    mounts = {project.base_volume(workspace): f"/workspace/{workspace}/.base"}
-    where = f"/workspace/{workspace}/.base"
+    mounts = {project.base_volume(workspace): f"/home/agent/workspace/{workspace}/.base"}
+    where = f"/home/agent/workspace/{workspace}/.base"
     if instance:
-        where = f"/workspace/{workspace}/{instance}"
+        where = f"/home/agent/workspace/{workspace}/{instance}"
         mounts[project.worktree_volume(workspace, instance)] = where
     return engine.in_volumes(mounts, f"git config --global --add safe.directory '*' && {command}", workdir=where)
 
@@ -95,8 +95,8 @@ def test_an_image_with_a_user_of_its_own_runs_as_the_user_egzo_picks_and_writes_
     name = p.spawn("named")
     assert in_agent(engine, p, name, "echo $(id -u):$(id -g)").stdout.strip() == f"{engine.uid}:{engine.gid}", "the image's USER is not who runs"
 
-    worktree = f"/workspace/repo/{name}"
-    wrote = in_agent(engine, p, name, f"echo note > /workspace/notes/n && echo x > {worktree}/new && cd {worktree} && git status --short")
+    worktree = f"/home/agent/workspace/repo/{name}"
+    wrote = in_agent(engine, p, name, f"echo note > /home/agent/workspace/notes/n && echo x > {worktree}/new && cd {worktree} && git status --short")
     assert wrote.returncode == 0, wrote.stderr
     assert "new" in wrote.stdout, "git works in the worktree, which is the agent's own"
     assert engine.in_volumes({p.volume("notes"): "/w"}, "stat -c %u /w/n").stdout.strip() == str(engine.uid)
@@ -117,12 +117,12 @@ def github_audit(project, agent):
 def test_up_clones_the_base_for_the_workspaces_an_agent_lists_without_a_checkout_and_leaves_it_alone_afterwards(sandbox, engine):
     p = sandbox
     assert git(engine, p, "remote", "get-url", "origin") == REPO
-    assert not has_file(engine, p, "/workspace/repo/.base/README", None), "the base holds no working files"
+    assert not has_file(engine, p, "/home/agent/workspace/repo/.base/README", None), "the base holds no working files"
     assert engine.instances(p.name) == [], "up starts no agent"
     [volume] = [r for r in engine.resources(p.name) if r.name == p.base_volume("repo")]
     assert volume.labels[f"{LABEL_PREFIX}kind"] == "workspace" and volume.labels[f"{LABEL_PREFIX}service"] == "repo"
     assert f"{LABEL_PREFIX}instance" not in volume.labels, "the base belongs to the project"
-    assert shell(engine, p, "stat -c %u /workspace/repo/.base/.git/HEAD").stdout.strip() == str(engine.uid), "and to the invoking user"
+    assert shell(engine, p, "stat -c %u /home/agent/workspace/repo/.base/.git/HEAD").stdout.strip() == str(engine.uid), "and to the invoking user"
     assert engine.volume_exists(p.base_volume("other")) and not engine.volume_exists(p.base_volume("unused")), "only workspaces an agent lists are cloned"
     assert p.left_in_directory() == [], "nothing is made in the project directory"
 
@@ -148,28 +148,28 @@ def test_spawn_gives_each_instance_its_own_worktree_volume_on_its_own_branch_of_
 
     coder = engine.instance(p.name, "w1")
     volumes = {m["Destination"]: m["Name"] for m in coder.raw["Mounts"] if m["Type"] == "volume"}
-    assert volumes["/workspace/repo/.base"] == p.base_volume("repo")
-    assert volumes["/workspace/repo/w1"] == p.worktree_volume("repo", "w1")
-    assert "/workspace/repo" not in volumes and not any("reviewer" in d for d in volumes), "never another instance's worktree"
-    assert coder.raw["Config"]["WorkingDir"] == "/workspace/repo/w1"
-    assert sorted(in_agent(engine, p, "w1", "ls -A /workspace/repo").stdout.split()) == [".base", "w1"]
-    assert "README" in in_agent(engine, p, "w1", "ls /workspace/repo/w1").stdout
+    assert volumes["/home/agent/workspace/repo/.base"] == p.base_volume("repo")
+    assert volumes["/home/agent/workspace/repo/w1"] == p.worktree_volume("repo", "w1")
+    assert "/home/agent/workspace/repo" not in volumes and not any("reviewer" in d for d in volumes), "never another instance's worktree"
+    assert coder.raw["Config"]["WorkingDir"] == "/home/agent/workspace/repo/w1"
+    assert sorted(in_agent(engine, p, "w1", "ls -A /home/agent/workspace/repo").stdout.split()) == [".base", "w1"]
+    assert "README" in in_agent(engine, p, "w1", "ls /home/agent/workspace/repo/w1").stdout
 
     # the links are relative, so git works wherever the two volumes sit side by side
     assert shell(engine, p, "cat .git", instance="w1").stdout.strip() == "gitdir: ../.base/.git/worktrees/w1"
     assert git(engine, p, "status", "--short", instance="w1") == ""
-    inside = in_agent(engine, p, "w1", "cd /workspace/repo/w1 && git status --short && git worktree list")
+    inside = in_agent(engine, p, "w1", "cd /home/agent/workspace/repo/w1 && git status --short && git worktree list")
     assert inside.returncode == 0, inside.stderr
-    assert "/workspace/repo/w1" in inside.stdout and "/workspace/repo/.base" in inside.stdout
+    assert "/home/agent/workspace/repo/w1" in inside.stdout and "/home/agent/workspace/repo/.base" in inside.stdout
 
     # the worktree is the invoking user's, the agent can commit, and what it writes is its own
     assert shell(engine, p, "stat -c %u README", instance="w1").stdout.strip() == str(engine.uid)
-    committed = in_agent(engine, p, "w1", "cd /workspace/repo/w1 && git config user.email a@b.c && git config user.name a && echo x > new && git add new && git commit -qm x && git log --oneline -1")
+    committed = in_agent(engine, p, "w1", "cd /home/agent/workspace/repo/w1 && git config user.email a@b.c && git config user.name a && echo x > new && git add new && git commit -qm x && git log --oneline -1")
     assert committed.returncode == 0, committed.stderr
     assert git(engine, p, "log", "--oneline", "-1", instance="w1").endswith(" x")
-    assert in_agent(engine, p, "w1", "echo mine > /workspace/repo/w1/private").returncode == 0
-    assert in_agent(engine, p, "issue-412", "test -e /workspace/repo/issue-412/private").returncode != 0
-    assert in_agent(engine, p, "w2", "test -e /workspace/repo/w2/private").returncode != 0
+    assert in_agent(engine, p, "w1", "echo mine > /home/agent/workspace/repo/w1/private").returncode == 0
+    assert in_agent(engine, p, "issue-412", "test -e /home/agent/workspace/repo/issue-412/private").returncode != 0
+    assert in_agent(engine, p, "w2", "test -e /home/agent/workspace/repo/w2/private").returncode != 0
     assert shell(engine, p, "echo 'unpushed work' > wip.txt", instance="w1").returncode == 0
     p.spawn("coder", "second")
     assert shell(engine, p, "cat wip.txt", instance="w1").stdout == "unpushed work\n", "an existing worktree is never modified by another spawn"
@@ -178,7 +178,7 @@ def test_spawn_gives_each_instance_its_own_worktree_volume_on_its_own_branch_of_
     assert git(engine, p, "rev-parse", "HEAD", instance=other, workspace="other") == remote_head("refs/heads/test")
 
     refused = p.run("agent", "spawn", "coder", ".base", timeout=400)  # `.base` is the base: no instance may be called that
-    assert refused.returncode != 0 and not has_file(engine, p, "/workspace/repo/.base/README", None)
+    assert refused.returncode != 0 and not has_file(engine, p, "/home/agent/workspace/repo/.base/README", None)
 
 
 def test_an_instance_is_told_its_own_worktrees_their_branches_and_nothing_about_other_agents(sandbox, engine):
@@ -187,8 +187,8 @@ def test_an_instance_is_told_its_own_worktrees_their_branches_and_nothing_about_
     env = dict(e.split("=", 1) for e in engine.instance(p.name, "duo").raw["Config"]["Env"])
     told = json.loads(env["EGZO_WORKSPACE_INFO"])
     assert told == [
-        {"name": "repo", "kind": "git", "path": "/workspace/repo/duo", "mode": "rw", "branch": "egzo/duo"},
-        {"name": "other", "kind": "git", "path": "/workspace/other/duo", "mode": "rw", "branch": "egzo/duo", "from": "test"},
+        {"name": "repo", "kind": "git", "path": "/home/agent/workspace/repo/duo", "mode": "rw", "branch": "egzo/duo"},
+        {"name": "other", "kind": "git", "path": "/home/agent/workspace/other/duo", "mode": "rw", "branch": "egzo/duo", "from": "test"},
     ], "each git workspace is described with the instance's own worktree and branch, and the branch it started from when one is configured"
 
 

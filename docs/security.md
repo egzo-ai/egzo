@@ -94,7 +94,7 @@ Be clear about these before running agents on something you care about.
 
 A git workspace is one base clone (the volume `<project>_ws.<name>.base`) and one worktree per agent. A worktree is private to its
 agent, but it is a view of the base: its `.git` is a file that points into the base, so every agent that lists the
-workspace has the base's `.git` mounted **read-write** (`/workspace/<name>/.base`). Git needs that to commit, create
+workspace has the base's `.git` mounted **read-write** (`/home/agent/workspace/<name>/.base`). Git needs that to commit, create
 branches and move the index of a worktree.
 
 Worktree mode is a trade-off: one object store and one fetch for every agent, cheap and fast, against agents that can reach into each
@@ -153,15 +153,12 @@ or that hold more access than the others (a deployment token), give the workspac
 
 With `git: {url: ..., layout: clone}` ([workspaces](workspaces.md#clone-mode)) the agents of a workspace share nothing through egzo:
 
-- **Each has a clone of its own**, in a volume no other agent mounts. A commit, a branch, a hook or a git setting one agent makes
-  in its clone stays there. egzo never reads a clone, fetches from it or merges it into the base.
-- **The base is read only** for every agent: mounted under its clone at `/workspace/<name>/.base`, it holds what egzo cloned and
-  fetched from the remote, so no agent can plant anything in it for the next spawn's prep container. That holds only for a base made
-  in clone mode: one that worktree-mode agents had read-write may carry what they planted, and egzo's prep still runs git in it. When
-  you switch a workspace to clone mode, make a fresh base: `docker volume rm <project>_ws.<name>.base` (after its worktree volumes),
-  then `egzo project up`.
+- **Each has a clone of its own**, a directory of its own home, in a volume no other agent mounts. A commit, a branch, a hook or a
+  git setting one agent makes in its clone stays there. egzo never reads a clone, fetches from it or merges it into the base.
+- **There is no base at all**: each agent clones the remote itself, through the proxy, as itself. No object store, no mount and no
+  git directory is shared between agents, so nothing one agent writes can reach another through git.
 - **The clone is made inside the agent**, as the agent, by `egzo agent run`, into a git directory it builds from nothing when the
-  volume holds no valid repository; egzo's own git runs in no clone after that.
+  directory holds no valid repository; egzo's own git runs in no clone at all.
 
 What agents share, they share through the remote, with the access you give each one: the proxy decides who can push where.
 

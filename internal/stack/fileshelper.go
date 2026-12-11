@@ -64,12 +64,6 @@ var FilesConnectCommand = []string{"/egzo", "files", "connect", "--announce"}
 func FileHelper(ctx context.Context, c *engine.Client, env func(context.Context) (PrepEnv, error), project string, target FilesTarget) (string, error) {
 	volume := target.Volume(project)
 	inspected, err := c.API.VolumeInspect(ctx, volume)
-	if cerrdefs.IsNotFound(err) && target.Instance != "" {
-		if _, cloneErr := c.API.VolumeInspect(ctx, CloneVolume(project, target.Workspace, target.Instance)); cloneErr == nil {
-			return "", fmt.Errorf("%s is the clone of %s in workspace %s: %s", CloneVolume(project, target.Workspace, target.Instance),
-				target.Instance, target.Workspace, NotReadable)
-		}
-	}
 	switch {
 	case cerrdefs.IsNotFound(err):
 		return "", fmt.Errorf("there is no volume %s", volume)

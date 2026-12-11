@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""Disk images for an instance's own volumes (`runtime: {name: kata, disk: 8GB}`). Under Kata every volume reaches the guest over
-virtio-fs, slow on small files; with disk:, an instance's home and its clones are each an ext4 image of that size, which Kata attaches
-to the VM as a disk of its own. Shared volumes (directory workspaces, the base, the CA) stay as they are.
+"""Disk images for an instance (`runtime: {name: kata, disk: 8GB}`). Under Kata every volume reaches the guest over virtio-fs, slow on
+small files; with disk:, an instance's home is one ext4 image of that size, which Kata attaches to the VM as a disk of its own. The
+instance's workspaces are directories of its home, so a clone and the harness state share the disk; shared volumes (directory
+workspaces, the base, the CA) stay as they are.
 
-    <project>_disks                                             the images, <volume>.img each
+    <project>_disks                                             the images, <instance>-home.img each
     /run/kata-containers/shared/direct-volumes/<key>/mountInfo.json   Kata's registration of a volume, keyed by its mountpoint
 
 egzo cannot tell Kata from the engine before an agent starts, so it always makes the image and its registration, which another runtime
@@ -37,8 +38,8 @@ def project(shared_project):
 
 @pytest.fixture(autouse=True)
 def retire_after(project):
-    """Every spec writes its file and starts from no instance; it leaves none, nor a kept clone, whose image and registration on the host
-    go with it. A spec that does not apply to the platform skips before it writes one: there is nothing to retire."""
+    """Every spec writes its file and starts from no instance; it leaves none, so its image and its registration on the host go with it.
+    A spec that does not apply to the platform skips before it writes one: there is nothing to retire."""
     yield
     if (project.root / "egzo.yaml").exists():
         project.retire()
@@ -152,7 +153,7 @@ def on_disk(engine, project, name, target):
 def cloned(engine, project, name):
     deadline = time.time() + 180
     while time.time() < deadline:
-        if in_agent(engine, project, name, "cd /workspace/repo && git rev-parse --verify -q HEAD >/dev/null").returncode == 0:
+        if in_agent(engine, project, name, "cd /home/agent/workspace/repo && git rev-parse --verify -q HEAD >/dev/null").returncode == 0:
             return
         time.sleep(1)
     pytest.fail(f"{name} has no clone after 3 minutes:\n{engine.run('logs', engine.instance(project.name, name).name).stderr[-3000:]}")
@@ -164,7 +165,7 @@ def test_disk_under_a_runtime_that_is_not_kata_has_no_effect_and_leaves_no_image
     p = project
     p.write(document(engine.agent_image(), {"name": engine.named_runtime(), "disk": "1GB"}))
     p.up()
-    home = f"{p.name}_plain-home"
+    home = p.home_volume("plain")
     spawned = p.sh("agent spawn coder plain", timeout=300)
     assert spawned.returncode == 0, spawned.stderr
     assert NO_EFFECT in spawned.stderr, "egzo says the disk did nothing:\n" + spawned.stderr
@@ -174,7 +175,7 @@ def test_disk_under_a_runtime_that_is_not_kata_has_no_effect_and_leaves_no_image
     assert not registered(engine, home), "and so is its registration"
 
 
-def test_an_instances_home_and_clone_are_disks_of_its_own_and_shared_volumes_are_not(project, engine, kata, session_image, github):
+def test_an_instance_has_one_disk_that_holds_its_home_and_its_clone(project, engine, kata, session_image, github):
     p = project
     p.write(kata_document(session_image, {"name": kata, "disk": "2GB"}))
     p.up()
@@ -182,58 +183,54 @@ def test_an_instances_home_and_clone_are_disks_of_its_own_and_shared_volumes_are
     assert spawned.returncode == 0, spawned.stderr
     assert NO_EFFECT not in spawned.stderr, spawned.stderr
     cloned(engine, p, "disky")
-    home, clone = f"{p.name}_disky-home", f"{p.name}_ws.repo.clone.disky"
+    home = p.home_volume("disky")
+    workspace = "/home/agent/workspace"
 
     assert on_disk(engine, p, "disky", "/home/agent"), mount(engine, p, "disky", "/home/agent")
-    assert on_disk(engine, p, "disky", "/workspace/repo"), mount(engine, p, "disky", "/workspace/repo")
-    for shared in ("/workspace/data", "/etc/egzo/ca", "/workspace/repo/.base"):
+    assert mount(engine, p, "disky", f"{workspace}/repo") is None, "the clone is a directory of the disk, not a mount of its own"
+    for shared in (f"{workspace}/data", "/etc/egzo/ca"):
         assert mount(engine, p, "disky", shared) is not None and not on_disk(engine, p, "disky", shared), f"{shared} is shared, not a disk"
-    assert in_agent(engine, p, "disky", f"{OWNED.format('~')} && {OWNED.format('/workspace/repo')}").returncode == 0, "both are the agent's own"
-    assert images(engine, p) == sorted([f"{home}.img", f"{clone}.img"])
-    assert registered(engine, home) and registered(engine, clone)
-    assert in_agent(engine, p, "disky", "echo kept > ~/note && echo kept > /workspace/repo/note").returncode == 0
+    assert in_agent(engine, p, "disky", f"{OWNED.format('~')} && {OWNED.format(f'{workspace}/repo')}").returncode == 0, \
+        "the home and the clone in it are the agent's own"
+    assert images(engine, p) == [f"{home}.img"], "one image for the instance, whatever it holds"
+    assert registered(engine, home)
+    assert not engine.volume_exists(f"{p.name}_ws.repo.clone.disky"), "and no clone volume"
+    assert in_agent(engine, p, "disky", f"echo kept > ~/note && echo kept > {workspace}/repo/note").returncode == 0
 
     p.ok("stop", "disky")
     p.ok("start", "disky", timeout=300)
-    assert in_agent(engine, p, "disky", "cat ~/note /workspace/repo/note").stdout.split() == ["kept", "kept"], "a new VM finds the files"
-    assert on_disk(engine, p, "disky", "/home/agent") and on_disk(engine, p, "disky", "/workspace/repo")
+    assert in_agent(engine, p, "disky", f"cat ~/note {workspace}/repo/note").stdout.split() == ["kept", "kept"], "a new VM finds the files"
+    assert on_disk(engine, p, "disky", "/home/agent")
 
     p.ok("agent rm --force", "disky")
-    assert images(engine, p) == [f"{clone}.img"], "the home goes with its image; the kept clone keeps its"
-    assert not registered(engine, home) and registered(engine, clone)
-
-    assert p.sh("agent spawn coder disky --reuse", timeout=300).returncode == 0
-    assert in_agent(engine, p, "disky", "cat /workspace/repo/note").stdout.strip() == "kept", "the clone survives the instance"
-    assert on_disk(engine, p, "disky", "/workspace/repo")
-
-    p.ok("agent rm --force --worktrees", "disky")
-    assert images(engine, p) == [] and not registered(engine, clone)
+    assert images(engine, p) == [], "the disk goes with the instance, and the clone in it"
+    assert not registered(engine, home)
 
 
-def test_a_disk_volume_is_never_mounted_in_two_containers(project, engine, kata, session_image, github):
+def test_a_disk_that_a_container_mounts_is_not_removed_with_its_instance(project, engine, kata, session_image, github):
     p = project
     p.write(kata_document(session_image, {"name": kata, "disk": "2GB"}))
     p.up()
     assert p.sh("agent spawn coder twice", timeout=300).returncode == 0
     cloned(engine, p, "twice")
-    assert in_agent(engine, p, "twice", "echo kept > /workspace/repo/note").returncode == 0
-    home, clone = f"{p.name}_twice-home", f"{p.name}_ws.repo.clone.twice"
+    assert in_agent(engine, p, "twice", "echo kept > /home/agent/workspace/repo/note").returncode == 0
+    home = p.home_volume("twice")
+    p.ok("stop", "twice")
     other = f"{p.name}-intruder"  # a container of the default runtime: it sees the empty folder of the volume
-    started = engine.run("run", "-d", "--name", other, "-v", f"{clone}:/x", engine.agent_image())
+    started = engine.run("run", "-d", "--name", other, "-v", f"{home}:/x", engine.agent_image())
     assert started.returncode == 0, started.stderr
     try:
-        assert p.sh("agent rm --force --worktrees", "twice").returncode != 0, "the clone is mounted, and is not removed"
-        left = images(engine, p)
-        assert engine.volume_exists(clone) and f"{clone}.img" in left and registered(engine, clone), "the clone's files stay in its image"
-        assert (f"{home}.img" in left) == engine.volume_exists(home), "an image goes exactly when its volume did"
+        assert p.sh("agent rm --force", "twice").returncode != 0, "the disk is mounted, and is not removed"
+        assert engine.volume_exists(home) and f"{home}.img" in images(engine, p) and registered(engine, home), \
+            "the instance's files stay in its image"
         refused = p.sh("agent spawn coder twice --reuse", timeout=300)
-        assert refused.returncode != 0 and other in refused.stderr and clone in refused.stderr, refused.stderr
+        assert refused.returncode != 0 and other in refused.stderr and home in refused.stderr, refused.stderr
         assert engine.instance(p.name, "twice") is None
     finally:
         engine.run("rm", "-f", other)
     assert p.sh("agent spawn coder twice --reuse", timeout=300).returncode == 0, "once it is the only one, the agent gets its disk"
-    assert on_disk(engine, p, "twice", "/workspace/repo")
-    assert in_agent(engine, p, "twice", "cat /workspace/repo/note").stdout.strip() == "kept"
+    assert on_disk(engine, p, "twice", "/home/agent")
+    assert in_agent(engine, p, "twice", "cat /home/agent/workspace/repo/note").stdout.strip() == "kept"
 
 
 def test_up_and_start_write_the_registrations_again_after_the_host_restarts(project, engine, kata):

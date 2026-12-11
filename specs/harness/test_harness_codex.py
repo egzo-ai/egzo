@@ -137,7 +137,7 @@ def test_codex_with_an_api_key_starts_ready_with_egzos_settings_and_its_stand_in
     command = codex_cmdline(engine, p, name)
     assert "--dangerously-bypass-hook-trust" in command
     for setting in ('approval_policy="never"', "features.use_agent_identity=false", "check_for_update_on_startup=false",
-                    'projects."/workspace/scratch".trust_level="trusted"'):
+                    'projects."/home/agent/workspace/scratch".trust_level="trusted"'):
         assert setting in command, f"{setting} not in {command}"
     assert any(s.startswith("mcp_servers.egzo.url=") for s in command)
     config = in_instance(engine, p, name, "cat $HOME/.codex/config.toml 2>/dev/null || true").stdout

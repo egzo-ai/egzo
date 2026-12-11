@@ -33,10 +33,11 @@ and `docker volume`, `docker cp` and `docker run -v` (or Podman's same commands)
 | `<project>_ws.<name>` | a directory workspace | `ai.egzo.project=<project>`, `ai.egzo.kind=workspace`, `ai.egzo.workspace=<name>` |
 | `<project>_ws.<name>.base` | the base clone of a git workspace | the same |
 | `<project>_ws.<name>.wt.<instance>` | the worktree of an instance in a git workspace | the same, and `ai.egzo.instance=<instance>` |
-| `<project>_ws.<name>.clone.<instance>` | the clone of an instance in a git workspace in [clone mode](#clone-mode) | the same, and `ai.egzo.instance=<instance>` |
 
-Under Kata with [`disk:`](project-file.md#runtime), an instance's clone (and its home) is an ext4 disk image in `<project>_disks`, which the
-VM mounts as a disk: from outside, the volume is an empty folder.
+A clone, in a workspace in [clone mode](#clone-mode), has no volume: it is a directory of the instance's own home, at
+`/home/agent/workspace/<name>`. Under Kata with [`disk:`](project-file.md#runtime), an instance's home is one ext4 disk image of
+that size in `<project>_disks`, which the VM mounts as a disk: from outside, the volume is an empty folder, so the clone in it is
+not visible either.
 
 ```console
 $ docker volume ls --filter label=ai.egzo.project=myproj --filter label=ai.egzo.kind=workspace
@@ -49,7 +50,7 @@ local     myproj_ws.shop.wt.coder-2
 
 ## Directory workspaces
 
-No `git`: one volume, `<project>_ws.<name>`, mounted at `/workspace/<name>` in every agent that lists it, all of them
+No `git`: one volume, `<project>_ws.<name>`, mounted at `/home/agent/workspace/<name>` in every agent that lists it, all of them
 seeing the same files (`:ro` makes it read-only for an agent). `egzo project up` creates it, empty and owned by the
 user the agents run as. egzo never looks inside it and never deletes it on its own.
 
@@ -98,8 +99,8 @@ myproj_ws.shop.wt.coder-2
 ```
 
 Inside an agent they are mounted next to each other, so the links git keeps between a worktree and its base (relative
-paths) resolve: it sees its own worktree at `/workspace/shop/coder-1` (its working directory when it lists only that
-workspace) and the base at `/workspace/shop/.base`, never another agent's worktree, which is not mounted at all.
+paths) resolve: it sees its own worktree at `/home/agent/workspace/shop/coder-1` (its working directory when it lists only that
+workspace) and the base at `/home/agent/workspace/shop/.base`, never another agent's worktree, which is not mounted at all.
 
 - **`egzo project up`** clones the base last, through the proxy, as the egress profile of the first template that lists the
   workspace. A clone that fails (the host is not allowed, the repository is private and no service has its token) is
@@ -146,33 +147,31 @@ In clone mode each instance has a full clone of its own, and nothing of one agen
 share one object store. egzo never takes an agent's work back: it does not read a clone, fetch from it or merge it into the base.
 
 ```
-myproj_ws.shop.base             the base clone, made by `egzo project up`, read only at /workspace/shop/.base
-myproj_ws.shop.clone.coder-1    the clone of coder-1, at /workspace/shop in its container
-myproj_ws.shop.clone.coder-2
+<project>_<instance>-home       the instance's home, and the clone at /home/agent/workspace/shop in it
 ```
 
-- **`egzo project up`** clones the base, and **`egzo agent spawn`** fetches into it through the proxy as the new instance
-  (`--no-fetch` skips it), as in worktree mode; spawn makes the instance's clone volume, empty.
-- **The agent clones it itself.** `egzo agent run`, the entrypoint of every harness image, clones the base, mounted read only under
-  the clone at `/workspace/<name>/.base`, into the clone volume before the harness starts, when that volume holds no valid repository
-  (what a clone cut short left is cleared and it is made again). It checks out a new branch `egzo/<instance>` from the configured
-  branch as spawn fetched it, and sets `origin` to the remote's URL, so `git fetch` and `git push` go to the remote through the proxy.
-  `.base` is in the clone's `.git/info/exclude`. A valid clone (a restart, `--reuse`) is left as it is. The agent shows as `preparing`
-  until it is done. An image whose entrypoint is not `egzo agent run` gets an empty `/workspace/<name>`.
+There is no base clone and no clone volume. The clone lives in the instance's home, and lives and dies with it.
+
+- **`egzo project up`** makes no base for a clone workspace, and checks that the remote can be read through the proxy under the
+  workspace's egress profile (a warning, not a failure). **`egzo agent spawn`** does no git work and no network for one: there is
+  nothing to fetch on the host.
+- **The agent clones the remote itself.** `egzo agent run`, the entrypoint of every harness image, makes the clone with `git clone`
+  from the workspace's URL, through the proxy as the instance, when its directory holds no valid repository (what a clone cut short
+  left is cleared and it is made again). It checks out a new branch `egzo/<instance>` from the configured branch (or the remote's
+  default), and sets `origin` to the remote's URL, so `git fetch` and `git push` go to the remote through the proxy. A valid clone
+  (a restart) is left as it is. The agent shows as `preparing` until it is done. An image whose entrypoint is not `egzo agent run`
+  gets an empty `/home/agent/workspace/<name>`.
 - **Sharing work.** Agents share it themselves, with whatever you give them: usually a `git push` to the remote, through the proxy,
   with the `github` service, as for worktrees. Nothing of one agent's clone reaches another, or egzo.
-- **Removing** an instance keeps its clone volume, with whatever the agent did not push; `--reuse` continues in it, and
-  `egzo agent rm --worktrees` deletes it. The branch `egzo/<instance>` exists only in the clone, so a name is taken while its clone
-  volume is there, and only then.
-- **Looking at an agent's files.** egzo does not read clones: [the hub's Files page](hub.md#files) lists an instance's clone and says
-  it belongs to its agent and is not readable by egzo. `docker cp` through a container that mounts the volume still works: it is
-  your engine.
+- **Removing** an instance deletes the clone with its home: what the agent did not push is gone. `--worktrees` has nothing to do for
+  a clone, and `--reuse` only continues in an instance that still exists.
+- **Looking at an agent's files.** egzo does not read clones: [the hub's Files page](hub.md#files) says an instance's clone belongs to
+  its agent and is not readable by egzo. `docker cp` sees nothing of a home either: it is a volume, and under Kata with `disk:` an
+  empty folder.
 - **Changing the layout** takes `egzo project up`, and applies to the instances spawned after it. When you switch to clone mode for
   agents that do not trust each other, make a fresh base first: worktree-mode agents had the old one read-write
   ([security](security.md#clone-mode)). Delete its worktree volumes, then `docker volume rm <project>_ws.<name>.base`, then
   `egzo project up` clones it again.
-- **A repository with a `.base` at its root** cannot be cloned in clone mode, where the base is mounted at that path: the agent
-  refuses to start and says so. Use worktree mode for it.
 
 ## What an agent is told
 
@@ -180,7 +179,7 @@ Each agent is told its own workspaces when it starts, in its instructions: the p
 files for every agent that lists it, read-only with `:ro`) or a git worktree (its own, on the branch `egzo/<instance>`, started from the
 configured branch), and how to hand code to another agent: commit it and send the branch and commit, which the other reads with
 `git show` from the shared base, without a push. In clone mode it is told instead that the workspace is a full clone of its own, at
-`/workspace/<name>` on the branch `egzo/<instance>`, that nothing it does there reaches another agent or egzo, and that to share work
+`/home/agent/workspace/<name>` on the branch `egzo/<instance>`, that nothing it does there reaches another agent or egzo, and that to share work
 it pushes to the remote (`origin`) if it was given a way to; nothing about a shared base. It is never told which other templates list a workspace, or anything else about them:
 what agents need to know to work together (who can reach what, whom to ask) belongs in their [prompts](project-file.md). A `custom`
 image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`, `path`, `mode`, for a git workspace `branch` and
@@ -188,15 +187,15 @@ image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`
 
 ## What removes what
 
-| | directory volume | base clone | worktree or clone volume |
-|---|---|---|---|
-| `egzo agent rm` | kept | kept | kept |
-| `egzo agent rm --worktrees` | kept | kept | removed |
-| `egzo project down` | kept | kept | kept |
-| `docker volume rm VOLUME` | removed | removed | removed |
+| | directory volume | base clone | worktree volume | an instance's home |
+|---|---|---|---|---|
+| `egzo agent rm` | kept | kept | kept | removed, with its clone |
+| `egzo agent rm --worktrees` | kept | kept | removed | removed, with its clone |
+| `egzo project down` | kept | kept | kept | removed, with its clone |
+| `docker volume rm VOLUME` | removed | removed | removed | removed, with its clone |
 
-A clone that is a disk image ([`disk:`](project-file.md#runtime)) has its image deleted or kept with it; `docker volume rm` leaves the image
-in `<project>_disks` until a volume of that name is made again.
+A home that is a disk image ([`disk:`](project-file.md#runtime)) has its image deleted when the home is; `docker volume rm` leaves the
+image in `<project>_disks` until a volume of that name is made again.
 
 `down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the

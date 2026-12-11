@@ -28,7 +28,6 @@ import (
 const revision = 1
 
 const (
-	workspaceRoot  = "/workspace"
 	controlService = "control"
 	proxyService   = "proxy"
 	linkService    = "link"
@@ -502,7 +501,11 @@ type relayPort struct {
 // as conversations to resume, outlives recreating the agent.
 const homeDir = "/home/agent"
 
-func hasHome(agent config.ResolvedAgent) bool { return agent.Harness != "custom" }
+// hasHome says whether an agent gets a home volume at homeDir. A custom harness image brings its own home, and egzo does not
+// put one there, unless the agent lists workspaces: they live in the home, so it must be a volume of its own.
+func hasHome(agent config.ResolvedAgent) bool {
+	return agent.Harness != "custom" || len(agent.Workspaces) > 0
+}
 
 func homeVolume(project, agent string) string { return project + "_" + agent + "-home" }
 
@@ -580,13 +583,11 @@ func agentContainer(
 		if in.User != "" {
 			spec.OwnedVolumes = append(spec.OwnedVolumes, homeVolume(project.Name, name))
 		}
-		// An engine gives a user with no passwd entry the home "/", which nobody can write.
-		if _, set := agent.Env["HOME"]; !set {
+		// An engine gives a user with no passwd entry the home "/", which nobody can write. A custom image keeps its own
+		// HOME: egzo mounted the volume for the workspaces, not to hand the agent a home.
+		if _, set := agent.Env["HOME"]; !set && agent.Harness != "custom" {
 			env["HOME"] = homeDir
 		}
-	}
-	for _, key := range sortedKeys(env) {
-		spec.Env = append(spec.Env, key+"="+env[key])
 	}
 	spec.Mounts = append(spec.Mounts, MountSpec{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true})
 
@@ -596,20 +597,32 @@ func agentContainer(
 		if !ok {
 			return spec, fmt.Errorf("agent %q: workspace %q is not declared", name, mount.Name)
 		}
-		if declared.Git.Clone() {
-			spec.Mounts = append(spec.Mounts, cloneMounts(project.Name, mount.Name, name)...)
-			spec.OwnedVolumes = append(spec.OwnedVolumes, CloneVolume(project.Name, mount.Name, name))
-		} else if declared.Git != nil {
+		switch {
+		case declared.Git.Clone():
+			// The clone is a directory inside the instance's home: no volume, no mount. `egzo agent run` makes it.
+		case declared.Git != nil:
 			spec.Mounts = append(spec.Mounts, worktreeMounts(project.Name, mount.Name, name)...)
 			spec.OwnedVolumes = append(spec.OwnedVolumes, WorktreeVolume(project.Name, mount.Name, name))
-		} else {
+		default:
 			volume := WorkspaceVolume(project.Name, mount.Name)
 			spec.Mounts = append(spec.Mounts, MountSpec{Source: volume, Target: mount.Mount, ReadOnly: mount.Mode == "ro"})
 			spec.OwnedVolumes = append(spec.OwnedVolumes, volume)
 		}
-		workspaceNames = append(workspaceNames, strings.TrimPrefix(mount.Mount, "/workspace/"))
+		workspaceNames = append(workspaceNames, strings.TrimPrefix(mount.Mount, config.WorkspaceRoot+"/"))
 	}
+	// The instance's working directory, as the agent sees it, and where the container starts. A clone's directory is made by
+	// `egzo agent run`, after the container started, so the container starts at the workspace root (which exists) and the
+	// harness is put in its working directory there (EGZO_WORKDIR).
 	spec.WorkingDir = instanceWorkdir(project, agent, name)
+	if hasHome(agent) {
+		env["EGZO_WORKDIR"] = spec.WorkingDir
+	}
+	if workdirInClone(project, agent, spec.WorkingDir) {
+		spec.WorkingDir = config.WorkspaceRoot
+	}
+	for _, key := range sortedKeys(env) {
+		spec.Env = append(spec.Env, key+"="+env[key])
+	}
 
 	if agent.Resources.CPUs > 0 {
 		spec.NanoCPUs = int64(agent.Resources.CPUs * 1e9)

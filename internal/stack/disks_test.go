@@ -54,16 +54,16 @@ func TestAVolumeIsOnADiskWhenItIsTheRootOfAnExt4Filesystem(t *testing.T) {
 	}
 }
 
-func TestAnInstancesOwnVolumesAreItsHomeAndItsClones(t *testing.T) {
+func TestAnInstancesOwnVolumeIsItsHome(t *testing.T) {
 	observed := Observed{Resources: []Resource{
 		{Type: "volume", Name: "p_coder-1-home", Instance: "coder-1", Kind: kindAgent},
-		{Type: "volume", Name: "p_ws.repo.clone.coder-1", Instance: "coder-1", Kind: kindWorkspace, Workspace: "repo"},
+		{Type: "volume", Name: "p_ws.repo.wt.coder-1", Instance: "coder-1", Kind: kindWorkspace, Workspace: "repo"},
 		{Type: "volume", Name: "p_ws.tree.wt.coder-1", Instance: "coder-1", Kind: kindWorkspace, Workspace: "tree"},
-		{Type: "volume", Name: "p_ws.repo.clone.coder-2", Instance: "coder-2", Kind: kindWorkspace, Workspace: "repo"},
+		{Type: "volume", Name: "p_ws.repo.wt.coder-2", Instance: "coder-2", Kind: kindWorkspace, Workspace: "repo"},
 		{Type: "volume", Name: "p_ws.data", Kind: kindWorkspace, Workspace: "data"},
 	}}
 	got := ownVolumes(observed, "p", "coder-1")
-	if len(got) != 2 || got[0] != "p_coder-1-home" || got[1] != "p_ws.repo.clone.coder-1" {
+	if len(got) != 1 || got[0] != "p_coder-1-home" {
 		t.Fatalf("ownVolumes = %v", got)
 	}
 }

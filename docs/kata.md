@@ -71,8 +71,8 @@ starts. `scripts/ci-engine.sh` does all of this for the `docker-kata` platform o
 ## Disks: `disk:`
 
 Under Kata every volume reaches the guest over virtio-fs, which is slow on small files: a `git status` or an `npm install` takes
-several times as long. The long form of `runtime:` gives the instance's own volumes, its home and its [clones](workspaces.md#clone-mode),
-an ext4 disk image each, which the VM mounts as a disk and uses at its own speed:
+several times as long. The long form of `runtime:` gives the instance's **home** an ext4 disk image, which the VM mounts as a disk and
+uses at its own speed:
 
 ```yaml
 agents:
@@ -80,9 +80,12 @@ agents:
     runtime: { name: kata, disk: 8GB }
 ```
 
-Shared volumes (directory workspaces, worktrees and their base) stay virtio-fs folders. The images are sparse, and a disk does not grow.
-Where the images live, how they are registered with Kata, and what happens after a host restart are in
-[the project file](project-file.md#runtime). On a rootless Kata `disk:` has no effect.
+The instance's workspaces are directories of that home (`/home/agent/workspace/<name>`), so a
+[clone](workspaces.md#clone-mode) and the harness's caches are on the disk, and an agent with three clone-mode workspaces still has
+**one** disk of that size, not three. Clone mode is the layout to use under Kata: a worktree, its base and a directory workspace are
+shared volumes and stay virtio-fs folders, mounted over the tree of the disk, which works but is the slow path this setting avoids.
+The image is sparse, and a disk does not grow. Where the image lives, how it is registered with Kata, and what happens after a host
+restart are in [the project file](project-file.md#runtime). On a rootless Kata `disk:` has no effect.
 
 ## Docker inside an agent
 
@@ -102,7 +105,8 @@ Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
   `test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there` is a strict xfail on `docker-kata`.
 - **Files page.** [The hub's Files page](hub.md#files) reads shared workspaces as on any runtime: its helper runs under the engine's
   default and mounts the volume on the host. An instance's clone does not open, as in [clone mode](workspaces.md#clone-mode) on any
-  runtime; with `disk:` it is a disk image, and from outside the VM its volume is an empty folder (so is the home's, to `docker cp`).
+  runtime, and with `disk:` its home is a disk image, which from outside the VM is an empty folder (so is the clone in it, to
+  `docker cp`).
 - **Memory.** Each agent is a VM, and its RAM is the agent's memory limit: `resources: { memory: 2g }` gives the guest 2 GB (its
   `MemTotal`, and its cgroup's `memory.max`). Without a limit the guest gets Kata's `default_memory` (2048 MB as Kata ships it; set in
   the configuration file named above). QEMU does not give back memory the guest touched: a demo coder agent held 1049 MB on the host,
