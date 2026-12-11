@@ -371,6 +371,12 @@ func makeClones(workspaces []harness.Workspace, agent string) error {
 		}
 		cloned, err := gitprep.MakeClone(ws.Path, ws.Origin, ws.From, agent)
 		if err != nil {
+			// One retry: a remote or the proxy dropping a connection once is not a reason for the agent to start with no
+			// workspace. A URL or an egress profile that is wrong fails again, and the second error is the one reported.
+			time.Sleep(2 * time.Second)
+			cloned, err = gitprep.MakeClone(ws.Path, ws.Origin, ws.From, agent)
+		}
+		if err != nil {
 			return fmt.Errorf("could not make the clone of the workspace %s in %s: %w", ws.Name, ws.Path, err)
 		}
 		if cloned {
