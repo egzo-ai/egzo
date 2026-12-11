@@ -146,6 +146,8 @@ func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir s
 			{Source: disks, Target: DiskImages},
 			{Source: KataDirectVolumes, Target: DiskRegistry, Bind: true, Create: true},
 		},
+		// the image's starting directories (DiskJob.Dirs) belong to the agent, and the helper runs with every capability dropped
+		CapAdd:   []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"},
 		Identity: engine.Identity{Project: project, Service: "prep", Kind: "prep", ProjectDir: dir},
 		Timeout:  2 * time.Minute,
 	})
@@ -286,6 +288,7 @@ func prepareWorkspaceRoot(ctx context.Context, c *engine.Client, p spawnPlan) er
 		Image:    p.env.Image,
 		Cmd:      []string{"/egzo", "prep", "mkdir", owner, "/instance/" + filepath.Base(config.WorkspaceRoot)},
 		Mounts:   []MountSpec{{Source: homeVolume(p.project, p.name), Target: "/instance"}},
+		CapAdd:   []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"},
 		Identity: engine.Identity{Project: p.project, Service: "prep", Kind: "prep", ProjectDir: p.dir},
 		Timeout:  time.Minute,
 	})
