@@ -8,6 +8,7 @@
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
+  import AttachButton from "../components/AttachButton.svelte";
   import Icon from "../components/Icon.svelte";
   import NetworkView from "../components/NetworkView.svelte";
   import Pill from "../components/Pill.svelte";
@@ -124,7 +125,7 @@
           {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
         </div>
         <span class="btn-group">
-          {#if a.canOperate && a.running && !offline}<button class="btn" data-size="sm" data-variant="primary" data-key="a" aria-label={isOpen ? "Go to terminal" : "Attach"} aria-keyshortcuts="a" disabled={busy || !!terminalOff} title={terminalOff || undefined} onclick={attach}><Icon name="attach" size="sm" /><span class="lbl">{isOpen ? "Go to terminal" : "Attach"}</span> <span class="kbd">a</span></button>{/if}
+          {#if a.canOperate && a.running && !offline}<AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} shortcut onclick={attach} />{/if}
           {#if a.canOperate && made && !offline}
             {#if a.running}<button class="btn" data-size="sm" aria-label="Stop" disabled={busy} onclick={() => act("stop")}><Icon name="stop" size="sm" /><span class="lbl">Stop</span></button>
             {:else}<button class="btn" data-size="sm" aria-label="Start" disabled={busy} onclick={() => act("start")}><Icon name="play" size="sm" /><span class="lbl">Start</span></button>{/if}
@@ -197,9 +198,8 @@
           <p>Attach its terminal to interact directly.</p>
           {#if a.canOperate}
             {#if a.running}
-              <button class="btn" data-variant="primary" data-testid="chat-attach" disabled={offline || busy || !!terminalOff}
-                      title={offline ? "The project is offline" : terminalOff || undefined}
-                      onclick={attach}>{isOpen ? "Go to terminal" : "Attach"}</button>
+              <AttachButton open={isOpen} disabled={offline || busy || !!terminalOff} testid="chat-attach"
+                            title={offline ? "The project is offline" : terminalOff || undefined} onclick={attach} />
             {:else}
               <!-- the terminal is what is left, and it takes the agent to run: the action that gets there, not a dead button -->
               <button class="btn" data-variant="primary" data-testid="chat-start" disabled={busy} onclick={() => act("start")}>Start</button>
