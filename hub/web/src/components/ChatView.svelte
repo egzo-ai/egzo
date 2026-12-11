@@ -442,7 +442,7 @@
 
   .head { flex: none; position: relative; z-index: 1; }
   .head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 20px; background: linear-gradient(to top, transparent, var(--bg)); pointer-events: none; }
-  .headrow { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+  .headrow { display: flex; align-items: center; gap: 12px; min-height: 34px; }
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
   .model { flex: none; font-size: 12.5px; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
   .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
@@ -452,7 +452,7 @@
   .status[data-tone="down"] .dot { background: var(--status-error); }
 
   .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
-  .turns { display: flex; flex-direction: column; gap: 40px; padding-top: 32px; padding-bottom: 48px; }
+  .turns { display: flex; flex-direction: column; gap: 36px; padding-top: 24px; padding-bottom: 40px; }
   .empty { margin: 14vh auto 0; text-align: center; max-width: 34rem; color: var(--text-2); }
   .empty h2 { font-family: var(--chat-font); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 0 0 10px; }
   .empty p { margin: 0; font-size: 15px; }
@@ -500,7 +500,8 @@
   @media (max-width: 720px) {
     .chat { --chat-gutter: 14px; }
     .hint { display: none; }
-    .turns { gap: 28px; padding-top: 20px; }
+    .turns { gap: 28px; padding-top: 14px; }
+    .headrow { min-height: 28px; }
     .empty { margin-top: 8vh; }
     .empty h2 { font-size: 22px; }
     .bar { justify-content: flex-end; }

@@ -233,3 +233,19 @@ img.avatar { object-fit: cover; padding: 0; }
 .about a:hover { color: var(--text-2); }
 .side-foot .about { padding: 0 var(--space-1); }
 .home-about { margin-top: var(--space-6); text-align: center; }
+
+/* ── Previews as chips ──────────────────────────────────────────────── */
+/* An agent's chat takes its height, so the previews are one row of chips rather than a panel with a heading. */
+.previews-line { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+.previews-line .lbl { flex: none; font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); padding-right: var(--space-1); }
+.previews-chips { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
+.previews-chips::-webkit-scrollbar { display: none; }
+.previews-chips li { flex: none; display: inline-flex; align-items: center; min-width: 0; }
+.previews-chips .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface-1); color: var(--text-2); font-size: var(--text-xs); text-decoration: none; white-space: nowrap; max-width: 22rem; }
+.previews-chips a.chip:hover { border-color: var(--border-strong); color: var(--text); }
+.previews-chips .chip b { color: var(--text); font-weight: var(--weight-medium); }
+.previews-chips .chip code { font-family: var(--font-mono); font-size: var(--text-2xs); overflow: hidden; text-overflow: ellipsis; }
+.previews-chips .chip svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.7; }
+.previews-chips .chip .x { font: inherit; font-size: var(--text-2xs); color: var(--text-3); background: none; border: 0; border-left: 1px solid var(--border); padding: 0 0 0 8px; margin-left: 2px; cursor: pointer; }
+.previews-chips .chip .x:hover { color: var(--text); }
