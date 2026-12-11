@@ -2,7 +2,7 @@
 # egzo proxy serve, egzo prep), plus CA roots for the proxy, git (>= 2.48, for relative worktree links) for the prep role, and
 # mkfs.ext4 (e2fsprogs) for the disk images of runtime disk: (Kata).
 # The harness images copy the binary out of this image (see harness/*/Dockerfile).
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 # BuildKit sets it; the legacy builder needs it passed (the Makefile does).
 ARG BUILDPLATFORM
 # The build runs on the builder's own architecture and cross-compiles, so an arm64 image is not compiled under emulation.
