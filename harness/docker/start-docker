@@ -44,6 +44,32 @@ else
 	if awk '$2 == "/sys/fs/cgroup" && $4 ~ /^ro(,|$)/ { found = 1 } END { exit !found }' /proc/self/mounts; then
 		sudo -n mount -o remount,rw /sys/fs/cgroup 2>>"$log" || say "could not remount /sys/fs/cgroup read-write"
 	fi
+	# Docker's containers need the memory, cpu and pids controllers below this container's cgroup, and cgroup v2 refuses to enable them
+	# while processes sit in its root ("no internal processes"). docker:dind moves what runs there into /sys/fs/cgroup/init before its
+	# daemon starts, then publishes the controllers on the root, and so do we. The order matters: runC falls back to *threaded* mode for a
+	# container that asks for no memory, io or cpu limit (opencontainers/cgroups fs2/create.go), which turns this cgroup into a threaded
+	# domain for good, and every container with a limit then fails with the error this step exists to prevent.
+	if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
+		kind=$(cat /sys/fs/cgroup/cgroup.type 2>/dev/null)
+		if [ "$kind" = "domain" ]; then
+			sudo -n mkdir -p /sys/fs/cgroup/init 2>>"$log" || true
+			for pid in $(cat /sys/fs/cgroup/cgroup.procs); do
+				sudo -n sh -c "echo $pid > /sys/fs/cgroup/init/cgroup.procs" 2>/dev/null || true
+			done
+			# one write each: a controller this kernel or engine cannot give must not stop the others (memory, cpu, pids) being published
+			for controller in $(cat /sys/fs/cgroup/cgroup.controllers); do
+				sudo -n sh -c "echo +$controller > /sys/fs/cgroup/cgroup.subtree_control" 2>/dev/null || true
+			done
+			if grep -qw memory /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null; then
+				say "cgroup v2: the daemon's containers can have resource limits ($(cat /sys/fs/cgroup/cgroup.subtree_control))"
+			else
+				say "cgroup v2: the controllers could not be published, so a container with a resource limit will fail"
+			fi
+		else
+			say "cgroup v2: this container's cgroup is $kind: a container of the daemon ran before this step, and left it so"
+			say "  only a restart of the agent starts a cgroup that is a domain again; until then, a container with a resource limit fails"
+		fi
+	fi
 	# A home that is the root of an ext4 filesystem is a disk of its own (runtime disk:, under Kata): overlayfs works there, not on
 	# a shared folder, and the images outlive the container.
 	data=
