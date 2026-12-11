@@ -163,6 +163,27 @@ such a host fails until the container trusts the CA too, for example:
 $ docker run --rm -v /etc/egzo/ca/ca-bundle.crt:/etc/egzo/ca-bundle.crt:ro -e SSL_CERT_FILE=/etc/egzo/ca-bundle.crt alpine/curl https://api.example.com/
 ```
 
+### egzo inside an agent
+
+An agent with Docker can run egzo itself: a hub, projects of its own, agents of theirs. Two things about the sandbox get
+in the way, and neither is about egzo:
+
+- **A threaded cgroup.** Some sandboxes give the agent a cgroup of type `domain threaded`, and the kernel then enables
+  no memory, cpu or pids controller below it. Every container that asks for a limit dies with `cannot enter cgroupv2
+  "/sys/fs/cgroup/docker" with domain controllers -- it is in threaded mode`, egzo's own sidecars included, so no
+  project comes up. Docker can be given a runtime that drops the limits instead: `runc`, with `.linux.resources`
+  removed from the OCI spec before it runs. Agents then show `docker/nolimits` as their runtime, and a template's
+  `resources:` do nothing.
+- **The agent's proxy.** `up` hands the project's link the CLI's `HTTPS_PROXY`, so that a link can reach a hub a company
+  proxy is needed for. In an agent sandbox that proxy cannot reach the sandbox's own gateway, where a hub inside it
+  answers, and the link fails with `proxyconnect tcp: lookup proxy`. Run `egzo project up` and `egzo project register`
+  there with `HTTPS_PROXY` unset: the link then dials the hub directly, and the Docker client's own `proxies.default`
+  can stay, so plain `docker run` in the agent keeps using the proxy.
+
+[`hub/egzo-in-egzo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/egzo-in-egzo) is the whole recipe, scripts
+included: a hub with a password, a demo project whose agents need no model and no credential, and the port exposed to
+people.
+
 ## Building the stock images yourself
 
 (See also [installing](install.md).)

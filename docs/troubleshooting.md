@@ -114,6 +114,12 @@ Known not to work:
 
 ## Known problems
 
+- **A container with a resource limit fails in an agent sandbox (`cannot enter cgroupv2 ... domain controllers`).**
+  The sandbox's cgroup is threaded, so the kernel enables no memory, cpu or pids controller below it, and Docker
+  refuses every container that asks for a limit — egzo's own sidecars are such containers, so `project up` stops on the
+  runc error. Give Docker a runtime that drops the limits instead, as
+  [`hub/egzo-in-egzo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/egzo-in-egzo) does
+  ([Docker inside an agent](images.md#egzo-inside-an-agent)).
 - **Rootful Podman, intermittent loss of outbound connectivity.** The proxy's first outbound connection sometimes
   times out; a project that comes up broken stays broken. It reproduces without egzo, appears host-level and is open
   ([Using Podman](podman.md#rootful-podman-outbound-connections-fail-at-random)). Rootful Podman is not supported for now: use Docker or rootless Podman.
