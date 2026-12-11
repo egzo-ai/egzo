@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
-  import { taskDoing } from "../lib/format";
+  import { activityKind, taskDoing } from "../lib/format";
   import { href, nav } from "../lib/router.svelte";
   import { closeTerm, scopedTerms, showPage, showTerm, workspace, type Term } from "../lib/workspace.svelte";
   import AboutLine from "./AboutLine.svelte";
@@ -113,9 +113,23 @@
       <div class="side-list" style="padding-top:var(--space-2)">
         {#each sections.list as [tab, name, count]}
           {@const ic = ({ agents: "users", graph: "graph", files: "folder", network: "swap", spec: "list", audit: "shield", members: "key", advanced: "more" } as Record<string, string>)[tab] ?? "list"}
-          <a class="nav-item" href={href.project(p.id, tab)} title={name} aria-current={onPage && ((route.name === "project" && (route.tab === tab || ((route.tab === "spec" || route.tab === "audit") && tab === "advanced") || (route.tab === "services" && tab === "network"))) || (route.name === "agent" && tab === "agents")) ? "page" : undefined} onclick={showPage}>
+          <a class="nav-item" href={href.project(p.id, tab)} title={name} aria-current={onPage && route.name === "project" && (route.tab === tab || ((route.tab === "spec" || route.tab === "audit") && tab === "advanced") || (route.tab === "services" && tab === "network")) ? "page" : undefined} onclick={showPage}>
             <span class="ic"><Icon name={ic} size="sm" /></span><span class="nm">{name}</span><span class="end">{#if tab === "network" && count}<span class="pill" data-s="error" data-testid="denied" style="height:16px;font-size:10px" title="hosts the proxy refused the agents in the last hour">{count} denied</span>{:else}<span class="n">{count ?? ""}</span>{/if}</span>
           </a>
+          {#if tab === "agents" && p.agents.length}
+            <!-- Every agent, whatever its template, one click from its chat: a box says what it is doing. -->
+            <div class="nav-sub" role="group" aria-label="Agents of {p.name}">
+              {#each p.agents as a (a.name)}
+                <a class="nav-item agent-item" href={href.agent(p.id, a.name)} data-agent={a.name} data-testid="side-agent" onclick={showPage}
+                   aria-current={route.name === "agent" && route.project === p.id && route.agent === a.name ? "page" : undefined}
+                   title="{a.name} · {a.template}{a.status ? " · " + a.status : ""}{a.running ? "" : " · stopped"}">
+                  <span class="dot" data-s={activityKind(a.activity, a.waiting)} aria-hidden="true"></span>
+                  <span class="nm">{a.name}</span>
+                  <span class="end">{#if a.waiting}<span class="q" title="waiting for an answer">?</span>{/if}</span>
+                </a>
+              {/each}
+            </div>
+          {/if}
         {/each}
       </div>
     {/if}
