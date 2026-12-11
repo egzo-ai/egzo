@@ -468,3 +468,20 @@ def test_the_chat_waits_for_the_harness_to_know_the_main_session(single_hub, pag
     expect(chat(page).get_by_role("alert")).to_have_count(0)
     subscribes = [m for m in heard(hub, "early") if m.get("method") == "subscribe" and m["params"]["channel"].startswith("ahp-chat:")]
     assert len(subscribes) == 3, subscribes
+
+
+def test_a_chat_keeps_its_height_its_details_are_hidden_and_a_preview_is_a_chip(single_hub, page):
+    """The chat fills the page: the agent's metaline (the Agents page's business) is not above it, the tabs are one slim row, and a
+    preview port is a chip with its link rather than a panel with a heading."""
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="chatty")
+    hub.world("expose", project="web", agent="chatty", port=8000, text="demo")
+    open_chat(page, hub, "chatty")
+    expect(page.get_by_test_id("details")).to_be_hidden()
+    line = page.get_by_test_id("previews")
+    expect(line.locator("ul.previews-chips")).to_have_count(1)
+    expect(line.get_by_role("heading")).to_have_count(0)
+    link = line.locator("li[data-port='8000']").get_by_role("link", name=re.compile("demo"))
+    expect(link).to_be_visible()
+    assert link.get_attribute("href"), "a chip keeps the preview's address"
