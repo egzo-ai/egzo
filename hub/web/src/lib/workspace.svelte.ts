@@ -41,6 +41,8 @@ export function fillPanes(ids: string[], panes: string[], layout: Layout): strin
 // The agent's details are a column beside the page where there is room for one, and a drawer where there is not: open there by default.
 const wideScreen = (): boolean =>
   typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1280px)").matches;
+const phoneScreen = (): boolean =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches;
 
 export const workspace = $state({
   terms: [] as Term[],
@@ -51,6 +53,8 @@ export const workspace = $state({
   focusPane: 0,
   fullscreen: false,
   panel: wideScreen(),
+  /** A phone: the top bar is the page's header, and the details icon lives there with the search. */
+  phone: phoneScreen(),
   navOpen: false,
   /** The project the nav is dedicated to: the one of the terminal in view, else the one of the page. Null on hub pages. */
   scope: null as string | null,
@@ -61,6 +65,9 @@ export const workspace = $state({
 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
   window.matchMedia("(min-width: 1280px)").addEventListener("change", (e) => {
     if (!e.matches) workspace.panel = false;
+  });
+  window.matchMedia("(max-width: 720px)").addEventListener("change", (e) => {
+    workspace.phone = e.matches;
   });
 }
 

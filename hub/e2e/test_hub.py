@@ -1366,6 +1366,10 @@ def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(sin
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(url)
     expect(details).to_be_hidden()
+    # the top bar names the agent once and carries the details icon beside the search; the page does not repeat either
+    expect(page.get_by_role("heading", name="coder-1")).to_have_count(0)
+    expect(page.get_by_test_id("activity")).to_have_count(0)
+    expect(page.get_by_test_id("details-toggle")).to_be_visible()
     page.get_by_test_id("details-toggle").click()
     expect(details).to_be_visible()
     page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
@@ -1382,12 +1386,14 @@ def test_every_section_has_the_same_compact_tabs_in_the_same_place(single_hub, p
     assert first, "the tabs are laid out"
     expect(tabs.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
     expect(tabs.get_by_role("tab", name="Chat")).to_have_css("border-radius", "999px")
+    expect(page.get_by_test_id("activity")).to_have_count(0)  # the chat's own footer says what it is doing
     for section in ("activity", "network", "logs"):
         page.goto(base + "/" + section)
         box = page.get_by_role("tablist").bounding_box()
         assert box, section
         assert (round(box["y"]), round(box["height"])) == (round(first["y"]), round(first["height"])), (section, box, first)
         expect(page.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
+    expect(page.get_by_test_id("activity")).to_be_visible()  # the header says it where the chat does not
 
 
 def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub, page):
