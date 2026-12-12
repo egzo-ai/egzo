@@ -173,7 +173,6 @@
     void visible;
     void workspace.layout;
     void workspace.fullscreen;
-    void workspace.rail;
     requestAnimationFrame(refit);
   });
   $effect(() => {

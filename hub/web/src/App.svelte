@@ -28,7 +28,7 @@
     startRouter();
     const stopKeys = startKeyboard();
     // anything that navigates shows the page; the terminals stay open and mounted
-    const onNavigate = () => showPage();
+    const onNavigate = () => { workspace.navOpen = false; showPage(); };
     window.addEventListener("egzo:navigate", onNavigate);
     void boot().then(() => {
       if (app.user) restore();
@@ -85,7 +85,7 @@
 {:else if nav.route.name === "chat-link"}
   {#if app.ready}<ChatLink />{/if}
 {:else if app.ready && app.user}
-  <div class="app" data-hub={workspace.scope === null ? "" : undefined} data-rail={workspace.rail ? "" : undefined} data-fullscreen={workspace.fullscreen && workspace.active ? "" : undefined} data-nav-open={workspace.navOpen ? "" : undefined}>
+  <div class="app" data-hub={workspace.scope === null ? "" : undefined} data-fullscreen={workspace.fullscreen && workspace.active ? "" : undefined} data-nav-open={workspace.navOpen ? "" : undefined}>
     {#if workspace.scope !== null}<Sidebar onsignout={leave} />{/if}
     <main class="stage">
       {#if workspace.scope === null}<HubBar onsignout={leave} />{:else}<Mbar />{/if}

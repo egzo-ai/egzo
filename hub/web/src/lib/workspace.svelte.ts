@@ -45,7 +45,6 @@ export const workspace = $state({
   layout: 1 as Layout,
   panes: [] as string[],
   focusPane: 0,
-  rail: false,
   fullscreen: false,
   navOpen: false,
   /** The project the nav is dedicated to: the one of the terminal in view, else the one of the page. Null on hub pages. */
@@ -139,6 +138,8 @@ export function showTerm(id: string): void {
 export function showPage(): void {
   workspace.active = null;
   workspace.fullscreen = false;
+  // on a phone the pages are behind the drawer: a menu item closes it, so the page it opened is what you see
+  workspace.navOpen = false;
 }
 
 export function closeTerm(id: string): void {

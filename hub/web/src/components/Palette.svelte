@@ -34,7 +34,6 @@
       }
     }
     out.push({ group: "Actions", label: "Switch theme", run: toggleTheme });
-    out.push({ group: "Actions", label: workspace.rail ? "Expand the sidebar" : "Collapse the sidebar", run: () => (workspace.rail = !workspace.rail) });
     out.push({ group: "Actions", label: "Change the terminal layout", run: cycleLayout });
     out.push({ group: "Actions", label: "Keyboard shortcuts", run: () => (app.keyref = true) });
     return out;
