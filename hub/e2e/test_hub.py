@@ -771,6 +771,11 @@ def test_the_pages_fit_a_phone(single_hub, browser):
     expect(section(page, "Files")).to_be_visible()
     page.get_by_role("button", name="Close menu").click()
     assert page.evaluate("document.documentElement.scrollWidth") <= 392, "the project page scrolls sideways on a phone"
+    # a menu item closes the drawer, so the page it opens is what you see
+    page.get_by_role("button", name="Open menu").click()
+    section(page, "Files").click()
+    expect(page.get_by_role("heading", name="Files")).to_be_visible()
+    expect(page.locator("nav.side")).not_to_be_visible()
     context.close()
 
 

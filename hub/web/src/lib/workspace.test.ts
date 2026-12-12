@@ -33,6 +33,12 @@ describe("the workspace", () => {
     expect(workspace.terms).toHaveLength(1);
   });
 
+  it("closes the drawer when a page is shown, as a menu item on a phone does", () => {
+    workspace.navOpen = true;
+    showPage();
+    expect(workspace.navOpen).toBe(false);
+  });
+
   it("closing the one in view shows another, and the last one returns to the page", () => {
     openTerm("web", "a");
     openTerm("web", "b");

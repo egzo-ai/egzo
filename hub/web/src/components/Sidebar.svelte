@@ -93,9 +93,6 @@
     {:else}
       <span class="proj-title"><span class="who"><b>{workspace.scope}</b></span></span>
     {/if}
-    <button class="btn collapse" data-variant="quiet" data-size="sm" data-icon-only aria-label="{workspace.rail ? 'Expand' : 'Collapse'} sidebar" title="{workspace.rail ? 'Expand' : 'Collapse'} sidebar (Ctrl+] b)" onclick={() => (workspace.rail = !workspace.rail)}>
-      <Icon name={workspace.rail ? "chev-r" : "single"} size="sm" />
-    </button>
     <button class="btn close-nav" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close menu" onclick={() => (workspace.navOpen = false)}><Icon name="x" /></button>
   </div>
   <button class="goto" aria-label="Go to a project or agent" onclick={() => (app.palette = true)}>
@@ -184,9 +181,9 @@
         {#if app.user}<Avatar user={app.user} me />{/if}<span class="t">{app.user?.username}{#if app.user?.isOperator}&nbsp;· operator{/if}</span>
       </a>
       <span class="grow"></span>
-      <button class="btn hide-rail" data-variant="quiet" data-size="sm" data-icon-only aria-label="Switch theme" onclick={toggleTheme}><Icon name="sun" /></button>
-      <button class="btn hide-rail" data-variant="quiet" data-size="sm" data-icon-only aria-label="Sign out" title="Sign out" onclick={onsignout}><Icon name="signout" /></button>
+      <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Switch theme" onclick={toggleTheme}><Icon name="sun" /></button>
+      <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Sign out" title="Sign out" onclick={onsignout}><Icon name="signout" /></button>
     </div>
-    <AboutLine class="hide-rail" />
+    <AboutLine />
   </div>
 </nav>

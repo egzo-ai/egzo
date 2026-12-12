@@ -7,7 +7,6 @@ export type LeaderAction =
   | { type: "step"; delta: 1 | -1 }
   | { type: "back" }
   | { type: "sidebar" }
-  | { type: "rail" }
   | { type: "layout" }
   | { type: "pane" }
   | { type: "fullscreen" }
@@ -37,7 +36,6 @@ export function actionFor(e: KeyLike): LeaderAction | null {
     case "ArrowUp": case "ArrowLeft": return { type: "step", delta: -1 };
     case "h": return { type: "back" };
     case "n": return { type: "sidebar" };
-    case "b": return { type: "rail" };
     case "s": return { type: "layout" };
     case "o": return { type: "pane" };
     case "f": return { type: "fullscreen" };
@@ -74,6 +72,6 @@ export class Leader {
 
 export const LEADER_KEYS: [string, string][] = [
   ["1–9", "go to terminal n"], ["↑ ↓", "previous / next terminal"], ["h", "back to the last page"], ["n", "focus the sidebar"],
-  ["b", "collapse / expand the sidebar"], ["s", "layout: single → split → grid"], ["o", "focus the other pane"], ["f", "full screen on / off"],
+  ["s", "layout: single → split → grid"], ["o", "focus the other pane"], ["f", "full screen on / off"],
   ["d", "detach and close the terminal"], [":", "command menu"], ["]", "send a literal Ctrl+] to the agent"], ["?", "all shortcuts"], ["Esc", "cancel"],
 ];

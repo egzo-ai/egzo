@@ -39,7 +39,7 @@ describe("the leader chord", () => {
   it("maps the documented keys", () => {
     const cases: [string, unknown][] = [
       ["ArrowDown", { type: "step", delta: 1 }], ["ArrowUp", { type: "step", delta: -1 }], ["h", { type: "back" }], ["n", { type: "sidebar" }],
-      ["b", { type: "rail" }], ["s", { type: "layout" }], ["o", { type: "pane" }], ["f", { type: "fullscreen" }], ["d", { type: "detach" }],
+      ["s", { type: "layout" }], ["o", { type: "pane" }], ["f", { type: "fullscreen" }], ["d", { type: "detach" }],
       [":", { type: "palette" }], ["]", { type: "literal" }], ["?", { type: "help" }],
     ];
     for (const [k, want] of cases) expect(actionFor(key(k))).toEqual(want);

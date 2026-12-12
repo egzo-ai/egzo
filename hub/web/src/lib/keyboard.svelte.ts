@@ -17,12 +17,10 @@ function run(action: LeaderAction): void {
       if (nav.route.name === "login") navigate(href.home());
       break;
     case "sidebar": {
-      workspace.rail = false;
       workspace.navOpen = true;
       queueMicrotask(() => document.querySelector<HTMLElement>('.side [tabindex="0"], .side a')?.focus());
       break;
     }
-    case "rail": workspace.rail = !workspace.rail; break;
     case "layout": cycleLayout(); break;
     case "pane": focusOtherPane(); break;
     case "fullscreen": if (workspace.active) workspace.fullscreen = !workspace.fullscreen; break;
