@@ -163,7 +163,7 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 			report("warn", "agent %q: runtime %q is not one of the engine's (%s): spawning it fails", name, named, engine.RuntimeNames(runtimes))
 		}
 	}
-	reportKataMemory(ctx, c, project, report)
+	reportKataMemory(ctx, c, project, runtimes, report)
 }
 
 // reportSignIns says, when the proxy runs, how the sign-in of each OAuth service is: none yet is a warning, an ended

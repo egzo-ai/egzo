@@ -136,9 +136,9 @@ def test_check_refuses_an_ssh_git_remote_and_says_https(project):
 
 # --- Kata's shared memory ----------------------------------------------------------------------------------
 # Kata's QEMU keeps all of a VM's memory in a file on the host's /dev/shm; a /dev/shm too small for the VMs freezes or kills one with no
-# OOM message (docs/kata.md, "Host memory"). The check reads /dev/shm on the engine's host for the templates that run under Kata. These
-# specs need a platform with a Kata runtime (docker-kata); elsewhere they are strict xfails. The spec of a runtime that is not Kata runs
-# everywhere.
+# OOM message (docs/kata.md, "Host memory"). The check probes each runtime a template names (a short container under it reads its own
+# mounts) and, under one whose VMs share their files over virtio-fs, reads /dev/shm on the engine's host. These specs need a platform
+# with a Kata runtime (docker-kata); elsewhere they are strict xfails. The spec of a runtime that is not Kata runs everywhere.
 
 
 @pytest.fixture
@@ -163,7 +163,7 @@ def test_check_says_how_much_the_hosts_shared_memory_holds_for_kata_agents(proje
 
 def test_check_warns_when_the_hosts_shared_memory_cannot_hold_a_vm_of_each_kata_template(project, kata):
     """A template whose memory is larger than /dev/shm on the host cannot get it: the check warns, and does not fail (a warning cannot
-    block anyone, and egzo reads the runtime's kind from its name)."""
+    block anyone)."""
     shm = os.statvfs("/dev/shm")
     too_much = f"{2 * shm.f_frsize * shm.f_blocks // 2**20}m"
     project.write(spec(agents={"coder": agent(runtime=kata, resources={"memory": too_much})}))
