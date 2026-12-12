@@ -1,0 +1,47 @@
+<script lang="ts">
+  import { app } from "../lib/app.svelte";
+  import { agentView } from "../lib/agentview.svelte";
+  import { featureOff } from "../lib/features";
+  import { ago, initials, stamp } from "../lib/format";
+  import { href } from "../lib/router.svelte";
+  import { cpuText, memoryText, share } from "../lib/resources";
+  import { workspace } from "../lib/workspace.svelte";
+  import Icon from "./Icon.svelte";
+  import Previews from "./Previews.svelte";
+
+  // The agent's details: a column of the app beside the page, as the left nav is one, opened from the page's header. It reads what the
+  // agent's page polled (lib/agentview), so the two always say the same thing.
+  let { project, agent }: { project: string; agent: string } = $props();
+
+  const mine = $derived(agentView.project === project && agentView.agent === agent);
+  const data = $derived(mine ? agentView.data : null);
+  const resources = $derived(mine ? agentView.resources : null);
+  const a = $derived(data?.agent);
+</script>
+
+<button class="details-scrim" aria-label="Close the details" onclick={() => (workspace.panel = false)}></button>
+<aside class="details" id="agent-details" data-testid="agent-panel" aria-label="Details of {a?.name ?? agent}">
+  <header class="details-head">
+    <h2 class="h-section">Details</h2>
+    <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Hide details" title="Hide its details"
+            onclick={() => (workspace.panel = false)}><Icon name="x" size="sm" /></button>
+  </header>
+  <div class="details-body">
+    {#if data && a}
+      <div class="metaline" data-testid="details">
+        <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
+        <span><span class="k">by</span> {a.creator}</span>
+        <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
+        {#if resources}
+          <span data-testid="runtime"><span class="k">runtime</span> {resources.runtime}</span>
+          <span data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> {memoryText(resources)}</span>
+          <span data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> {cpuText(resources)}</span>
+        {/if}
+        {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{/if}
+      </div>
+      {#if a.previews?.length}<Previews agent={a.name} previews={a.previews} off={featureOff(data.project, "previews")} />{/if}
+    {:else}
+      <p class="muted">Loading…</p>
+    {/if}
+  </div>
+</aside>

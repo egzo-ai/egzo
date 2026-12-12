@@ -4,7 +4,7 @@
   import Modal from "./Modal.svelte";
 
   const pages: [string, string][] = [
-    [": or Ctrl+K", "command menu"], ["/", "filter the list"], ["j k", "move between projects, in the list view"], ["Enter", "open the project"], ["a", "attach, on an agent's page"],
+    [": or Ctrl+K", "command menu"], ["/", "filter the list"], ["j k", "move between projects, in the list view"], ["Enter", "open the project"],
     ["g p", "go to the projects"], ["g l", "go to the links"], ["g i", "go to the invites (operator)"], ["g u", "go to the users (operator)"], ["?", "this reference"],
   ];
 </script>

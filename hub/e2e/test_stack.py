@@ -118,9 +118,12 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     page.get_by_role("button", name="Close terminal").click()
     expect(page.get_by_test_id("activity")).not_to_have_text("stopped")
 
-    page.get_by_role("button", name="Stop", exact=True).click()
-    expect(page.get_by_test_id("activity")).to_have_text("stopped", timeout=20000)
-    page.get_by_role("button", name="Remove", exact=True).click()
+    # the actions are on its row in the project's list, not on its page
+    page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name=PROJECT).click()
+    row = page.locator(f"tr[data-agent={agent}]")
+    row.get_by_role("button", name=f"Stop {agent}").click()
+    expect(row).to_contain_text("stopped", timeout=20000)
+    row.get_by_role("button", name=f"Remove {agent}").click()
     page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_test_id("agents")).to_have_count(0, timeout=60000)
     expect(page.get_by_test_id("template").first).to_contain_text("none made from it yet")

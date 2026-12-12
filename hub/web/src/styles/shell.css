@@ -326,3 +326,33 @@ html, body { height: 100%; }
 .viewer-name { font-size: var(--text-md); margin: 0; overflow-wrap: anywhere; }
 .viewer-note { font-size: var(--text-xs); margin: 0 0 var(--space-2); }
 .spec mark.bidi { background: var(--status-error-soft); color: var(--status-error); border-radius: 2px; padding: 0 2px; }
+
+/* ═══ An agent's details ═══
+   A column of the app beside the page, built as the left nav is: a head row, a scrolling body, the app's full height whatever the page
+   holds. Narrower than 1280px there is no room beside the page: it is a drawer over it, opened from the page's header. */
+.app[data-details] { grid-template-columns: var(--nav-w) minmax(0, 1fr) var(--details-w); }
+.details { display: none; }
+.app[data-details] .details { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--surface-1);
+  border-left: 1px solid var(--border); padding-right: env(safe-area-inset-right, 0px); }
+.details-head { display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--border); }
+.details-head .h-section { flex: 1; margin: 0; }
+.details-body { overflow-y: auto; min-height: 0; padding: var(--space-3); display: grid; align-content: start; gap: var(--space-4); }
+.details-body .metaline { display: grid; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-2); min-width: 0; }
+.details-body .metaline > span { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.details-body .metaline .k { flex: none; }
+.details-scrim { display: none; }
+@media (max-width: 1279px) {
+  .app[data-details] { grid-template-columns: var(--nav-w) minmax(0, 1fr); }
+  .app[data-details] .details { position: fixed; z-index: var(--z-dialog); top: 0; right: 0; bottom: 0; width: min(92vw, 340px);
+    border-left: 1px solid var(--border); box-shadow: var(--shadow-float);
+    padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .app[data-details] .details-scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-dialog) - 1);
+    background: rgb(0 0 0 / 0.28); border: 0; padding: 0; }
+}
+@media (max-width: 1024px) {
+  .app[data-details] { grid-template-columns: var(--nav-w-md) minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .app[data-details] { grid-template-columns: minmax(0, 1fr); }
+}
