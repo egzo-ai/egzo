@@ -49,6 +49,22 @@
     <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Hide details" title="Hide its details"
             onclick={() => (workspace.panel = false)}><Icon name="x" size="sm" /></button>
   </header>
+  {#if a?.canOperate && made && !offline}
+    <div class="details-actions" data-testid="panel-actions">
+      {#if running}
+        <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" onclick={attach} />
+        <button class="btn" data-size="sm" data-testid="panel-stop" disabled={busy} onclick={() => act("stop")}>
+          <Icon name="stop" size="sm" /><span class="lbl">Stop</span>
+        </button>
+      {:else}
+        <StartButton testid="panel-start" disabled={busy} onclick={() => act("start")} />
+      {/if}
+      <span class="grow"></span>
+      <button class="btn" data-variant="danger" data-size="sm" data-testid="panel-remove" disabled={busy} onclick={() => act("rm")}>
+        <Icon name="trash" size="sm" /><span class="lbl">Remove</span>
+      </button>
+    </div>
+  {/if}
   <div class="details-body">
     {#if data && a}
       <div class="metaline" data-testid="details">
@@ -73,20 +89,4 @@
       <p class="muted">Loading…</p>
     {/if}
   </div>
-  {#if a?.canOperate && made && !offline}
-    <footer class="details-actions" data-testid="panel-actions">
-      {#if running}
-        <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" onclick={attach} />
-        <button class="btn" data-size="sm" data-testid="panel-stop" disabled={busy} onclick={() => act("stop")}>
-          <Icon name="stop" size="sm" /><span class="lbl">Stop</span>
-        </button>
-      {:else}
-        <StartButton testid="panel-start" disabled={busy} onclick={() => act("start")} />
-      {/if}
-      <span class="grow"></span>
-      <button class="btn" data-variant="danger" data-size="sm" data-testid="panel-remove" disabled={busy} onclick={() => act("rm")}>
-        <Icon name="trash" size="sm" /><span class="lbl">Remove</span>
-      </button>
-    </footer>
-  {/if}
 </aside>
