@@ -62,8 +62,9 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     expect(page.get_by_test_id("chat-tab")).to_have_attribute("aria-selected", "true")
     expect(chat(page).get_by_text("It is a recursive descent parser.")).to_be_visible()
     expect(page.locator(".tpane")).to_have_count(0)
-    # and its terminal is still there
-    expect(page.get_by_role("button", name="Attach", exact=True)).to_be_visible()
+    # and its terminal is still there: Attach on its row in the project's list
+    page.goto(hub.url + hub.p("web"))
+    expect(page.locator("tr[data-agent=rich]").get_by_role("button", name="Attach rich")).to_be_visible()
 
 
 def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_chat_tab_says_it_was_not_enabled(single_hub, page):
@@ -94,7 +95,9 @@ def test_a_harness_without_a_rich_ui_says_so_on_its_chat_tab(single_hub, page):
     expect(blank).to_contain_text("Attach its terminal to interact directly.")
     expect(blank.get_by_test_id("chat-attach")).to_be_enabled()
     # a stopped one offers what gets to a terminal — Start — rather than a button that cannot work
-    page.get_by_role("button", name="Stop").click()
+    page.goto(hub.url + hub.p("web"))
+    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Stop coder-1").click()
+    page.goto(hub.url + hub.p("web") + "/a/coder-1/chat")
     expect(blank.get_by_test_id("chat-start")).to_be_visible()
     expect(blank.get_by_test_id("chat-attach")).to_have_count(0)
 
@@ -104,7 +107,10 @@ def test_a_rich_agent_that_is_not_running_says_so_in_its_chat_and_can_be_started
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="chatty")
     open_chat(page, hub, "chatty")
-    page.get_by_role("button", name="Stop").click()
+    # stopped from its row in the project's list, where the actions are
+    page.goto(hub.url + hub.p("web"))
+    page.locator("tr[data-agent=chatty]").get_by_role("button", name="Stop chatty").click()
+    page.goto(hub.url + hub.p("web") + "/a/chatty")
     blank = page.get_by_test_id("chat-blank")
     expect(blank).to_contain_text("This agent is not currently running.")
     expect(blank.get_by_test_id("chat-start")).to_be_visible()
@@ -508,18 +514,25 @@ def test_the_chat_waits_for_the_harness_to_know_the_main_session(single_hub, pag
     assert len(subscribes) == 3, subscribes
 
 
-def test_a_chat_keeps_its_height_its_details_are_hidden_and_a_preview_is_a_chip(single_hub, page):
-    """The chat fills the page: the agent's metaline (the Agents page's business) is not above it, the tabs are one slim row, and a
-    preview port is a chip with its link rather than a panel with a heading."""
+def test_a_chat_keeps_its_height_and_its_details_are_a_panel_of_their_own(single_hub, page):
+    """The chat fills the page: its details, and any preview, are in a panel of their own, shut where there is no room beside the page."""
     hub = single_hub
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="chatty")
     hub.world("expose", project="web", agent="chatty", port=8000, text="demo")
     open_chat(page, hub, "chatty")
+    # the page's header is one row: no metaline above the conversation
     expect(page.get_by_test_id("details")).to_be_hidden()
-    line = page.get_by_test_id("previews")
-    expect(line.locator("ul.previews-chips")).to_have_count(1)
-    expect(line.get_by_role("heading")).to_have_count(0)
-    link = line.locator("li[data-port='8000']").get_by_role("link", name=re.compile("demo"))
+    # the details are behind the toggle, with the previews that are open
+    page.get_by_test_id("details-toggle").click()
+    details = page.get_by_test_id("details")
+    expect(details).to_be_visible()
+    expect(details).to_contain_text("template")
+    previews = page.get_by_test_id("previews")
+    expect(previews).to_be_visible()
+    link = previews.locator("li[data-port='8000']").get_by_role("link", name="Open")
     expect(link).to_be_visible()
-    assert link.get_attribute("href"), "a chip keeps the preview's address"
+    assert link.get_attribute("href"), "a preview keeps its address"
+    # and its X hides it again
+    page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
+    expect(page.get_by_test_id("details")).to_be_hidden()

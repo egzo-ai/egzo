@@ -14,6 +14,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import TermView from "./components/TermView.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import AgentDetails from "./components/AgentDetails.svelte";
   import AgentPage from "./pages/AgentPage.svelte";
   import ErrorPage from "./pages/ErrorPage.svelte";
   import Home from "./pages/Home.svelte";
@@ -60,6 +61,9 @@
     workspace.scope = termById(workspace.active)?.project ?? (r.name === "project" || r.name === "agent" ? r.project : null);
   });
 
+  // the agent's details are a column of the app, beside the page, where there is room for one; a drawer over it where there is not
+  const panelOpen = $derived(nav.route.name === "agent" && workspace.panel && workspace.active === null);
+
   const routeKey = $derived.by(() => {
     const r = nav.route;
     return r.name === "project" ? `p:${r.project}` : r.name === "agent" ? `a:${r.project}/${r.agent}` : r.name;
@@ -85,7 +89,8 @@
 {:else if nav.route.name === "chat-link"}
   {#if app.ready}<ChatLink />{/if}
 {:else if app.ready && app.user}
-  <div class="app" data-hub={workspace.scope === null ? "" : undefined} data-fullscreen={workspace.fullscreen && workspace.active ? "" : undefined} data-nav-open={workspace.navOpen ? "" : undefined}>
+  <div class="app" data-hub={workspace.scope === null ? "" : undefined} data-fullscreen={workspace.fullscreen && workspace.active ? "" : undefined}
+       data-nav-open={workspace.navOpen ? "" : undefined} data-details={panelOpen ? "" : undefined}>
     {#if workspace.scope !== null}<Sidebar onsignout={leave} />{/if}
     <main class="stage">
       {#if workspace.scope === null}<HubBar onsignout={leave} />{:else}<Mbar />{/if}
@@ -107,6 +112,10 @@
         <TermView hidden={workspace.active === null} />
       </div>
     </main>
+    {#if panelOpen}
+      {@const r = nav.route}
+      {#if r.name === "agent"}<AgentDetails project={r.project} agent={r.agent} />{/if}
+    {/if}
   </div>
 {/if}
 

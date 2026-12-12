@@ -1,13 +1,14 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { api } from "../lib/api";
-  import Previews from "../components/Previews.svelte";
-  import { app, errorText, toast } from "../lib/app.svelte";
+  import { errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
-  import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
+  import { activityKind, activityLabel, ago, taskDoing, taskFailedLabel } from "../lib/format";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
+  import { agentView } from "../lib/agentview.svelte";
   import AttachButton from "../components/AttachButton.svelte";
   import StartButton from "../components/StartButton.svelte";
   import Icon from "../components/Icon.svelte";
@@ -21,7 +22,7 @@
   const chatView = () => import("../components/ChatView.svelte");
   import ErrorPage from "./ErrorPage.svelte";
   import { featureOff } from "../lib/features";
-  import { cpuText, memoryText, resourcesEvery, share } from "../lib/resources";
+  import { resourcesEvery } from "../lib/resources";
 
   let { project, agent, tab }: { project: string; agent: string; tab: AgentTab } = $props();
 
@@ -104,6 +105,20 @@
   // the chat fills the page under the agent's header, as a chat does: also when there is no chat to show, which says why in that space
   const chatMode = $derived(shown === "chat" && !overseeing);
 
+  // the agent its details panel shows is this page's: it is a column of the app, not of the page, and must not poll it twice
+  $effect(() => {
+    agentView.project = project;
+    agentView.agent = agent;
+    agentView.data = data;
+    agentView.resources = resources;
+  });
+  onDestroy(() => {
+    if (agentView.project === project && agentView.agent === agent) {
+      agentView.data = null;
+      agentView.resources = null;
+    }
+  });
+
   function attach() {
     roomMade(openTerm(project, agent));
   }
@@ -113,7 +128,7 @@
   <ErrorPage error={failure} />
 {:else if data && a}
   <div class="page agent" data-chat={chatMode || undefined}>
-    <!-- one dense header for every section: where it is, the agent and its state, what it is about, and what can be done to it -->
+    <!-- one dense header for every section: where it is, the agent and its state; its details and what can be done to it are elsewhere -->
     <header class="ahead">
       <div class="arow">
         <div class="who">
@@ -125,14 +140,13 @@
           {#if a.stale}<span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}
           {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
         </div>
-        <span class="btn-group">
-          {#if a.canOperate && a.running && !offline}<AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} shortcut onclick={attach} />{/if}
-          {#if a.canOperate && made && !offline}
-            {#if a.running}<button class="btn" data-size="sm" aria-label="Stop" disabled={busy} onclick={() => act("stop")}><Icon name="stop" size="sm" /><span class="lbl">Stop</span></button>
-            {:else}<StartButton disabled={busy} onclick={() => act("start")} />{/if}
-            <button class="btn" data-size="sm" data-variant="danger" aria-label="Remove" disabled={busy} onclick={() => act("rm")}><Icon name="trash" size="sm" /><span class="lbl">Remove</span></button>
-          {/if}
-        </span>
+        <!-- its details are a panel of their own: a column where there is room, a drawer over the page where there is not -->
+        <button class="btn" data-variant="quiet" data-size="sm" data-icon-only data-testid="details-toggle" aria-expanded={workspace.panel} aria-controls={workspace.panel ? "agent-details" : undefined}
+                aria-label={workspace.panel ? "Hide details" : "Details"}
+                title={workspace.panel ? "Hide its details" : "Its details: template, runtime, memory, CPU, previews"}
+                onclick={() => (workspace.panel = !workspace.panel)}>
+          <Icon name="sidebar" size="sm" />
+        </button>
       </div>
       <div class="sub">
         {#if a.task && busy}
@@ -141,17 +155,6 @@
         {#if a.status}
           <span class="now" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span>
         {/if}
-        <span class="metaline" data-testid="details">
-          <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
-          <span><span class="k">by</span> {a.creator}</span>
-          <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
-          {#if resources}
-            <span data-testid="runtime"><span class="k">runtime</span> {resources.runtime}</span>
-            <span data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> {memoryText(resources)}</span>
-            <span data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> {cpuText(resources)}</span>
-          {/if}
-          {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{/if}
-        </span>
       </div>
     </header>
 
@@ -164,17 +167,15 @@
       <div class="banner" data-tone="info" role="status"><span class="tag">? Waiting for an answer</span><div class="body">The agent asked a question and nobody has answered it. Answer it in the terminal, or from a messaging client.</div></div>
     {/if}
 
-    {#if a.previews?.length}<Previews agent={a.name} previews={a.previews} off={featureOff(data.project, "previews")} compact={chatMode} />{/if}
-
     {#if overseeing}
       <p class="muted" data-testid="overseeing">Its activity, logs and network take a role on the project: give yourself one on its <a href={href.project(project, "members")}>Members</a> tab.</p>
     {:else}
-    <div class="tabs" class:slim={chatMode} role="tablist">
-      <a class="tab" role="tab" href={href.agent(project, agent, "chat")} aria-selected={shown === "chat"} data-testid="chat-tab">Chat</a>
-      <a class="tab" role="tab" href={href.agent(project, agent, a.richUI ? "activity" : "overview")} aria-selected={shown === "activity"}>Activity</a>
-      <a class="tab" role="tab" href={href.agent(project, agent, "network")} aria-selected={tab === "network"}>Network{#if a.denied} <span class="count">{a.denied}</span>{/if}</a>
-      <a class="tab" role="tab" href={href.agent(project, agent, "logs")} aria-selected={tab === "logs"}>Logs</a>
-    </div>
+      <div class="tabs" class:slim={chatMode} role="tablist">
+        <a class="tab" role="tab" href={href.agent(project, agent, "chat")} aria-selected={shown === "chat"} data-testid="chat-tab">Chat</a>
+        <a class="tab" role="tab" href={href.agent(project, agent, a.richUI ? "activity" : "overview")} aria-selected={shown === "activity"}>Activity</a>
+        <a class="tab" role="tab" href={href.agent(project, agent, "network")} aria-selected={tab === "network"}>Network{#if a.denied} <span class="count">{a.denied}</span>{/if}</a>
+        <a class="tab" role="tab" href={href.agent(project, agent, "logs")} aria-selected={tab === "logs"}>Logs</a>
+      </div>
     {/if}
 
     {#if shown === "chat" && !overseeing}

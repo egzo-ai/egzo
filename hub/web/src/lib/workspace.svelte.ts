@@ -38,6 +38,10 @@ export function fillPanes(ids: string[], panes: string[], layout: Layout): strin
   return out;
 }
 
+// The agent's details are a column beside the page where there is room for one, and a drawer where there is not: open there by default.
+const wideScreen = (): boolean =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1280px)").matches;
+
 export const workspace = $state({
   terms: [] as Term[],
   /** The terminal in view, or null when a page is shown. */
@@ -46,10 +50,19 @@ export const workspace = $state({
   panes: [] as string[],
   focusPane: 0,
   fullscreen: false,
+  panel: wideScreen(),
   navOpen: false,
   /** The project the nav is dedicated to: the one of the terminal in view, else the one of the page. Null on hub pages. */
   scope: null as string | null,
 });
+
+// Narrowing the window takes the column away: the details must not turn into a drawer over the page by themselves. Opening it there is
+// the header's icon, as it is on a phone.
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  window.matchMedia("(min-width: 1280px)").addEventListener("change", (e) => {
+    if (!e.matches) workspace.panel = false;
+  });
+}
 
 /** The open terminals of the project in scope (all of them when none is). */
 export function scopedTerms(project: string | null = workspace.scope): Term[] {
@@ -140,6 +153,8 @@ export function showPage(): void {
   workspace.fullscreen = false;
   // on a phone the pages are behind the drawer: a menu item closes it, so the page it opened is what you see
   workspace.navOpen = false;
+  // the details are a drawer there too: it closes with the page it was opened on, while the column of a wide screen stays
+  if (!wideScreen()) workspace.panel = false;
 }
 
 export function closeTerm(id: string): void {
@@ -231,4 +246,5 @@ export function reset(): void {
   workspace.layout = 1;
   workspace.focusPane = 0;
   workspace.fullscreen = false;
+  workspace.panel = wideScreen();
 }

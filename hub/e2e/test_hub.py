@@ -76,6 +76,7 @@ def test_a_preview_opens_from_its_panel_and_a_person_who_is_not_signed_in_signs_
     single_hub.world("expose", project="web", agent="coder-1", port=3000, text="shop")
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    page.get_by_test_id("details-toggle").click()  # the previews are one of its details
     panel = page.get_by_test_id("previews")
     expect(panel).to_contain_text("shop")
     expect(panel).to_contain_text("3000/http")
@@ -99,6 +100,7 @@ def test_a_port_on_the_project_s_machine_is_an_address_to_copy_and_no_link(singl
     single_hub.world("expose-local", project="web", agent="coder-1", port=5432, text="db")
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    page.get_by_test_id("details-toggle").click()  # the previews are one of its details
     row = page.get_by_test_id("previews").locator("li[data-where=local]")
     expect(row).to_contain_text("db")
     expect(row).to_contain_text("127.0.0.1:20417")
@@ -330,16 +332,19 @@ def test_spawn_stop_start_and_remove_an_agent(single_hub, page):
     expect(page.get_by_test_id("activity")).to_have_text("idle")
     expect(page.get_by_test_id("task")).to_have_count(0)
 
-    page.get_by_role("button", name="Stop", exact=True).click()
-    expect(page.get_by_test_id("activity")).to_have_text("stopped")
-    expect(page.get_by_role("button", name=re.compile("^(Attach|Go to terminal)$"))).to_have_count(0)
-    page.get_by_role("button", name="Start", exact=True).click()
-    expect(page.get_by_test_id("activity")).to_have_text("idle")
+    # it is stopped, started and removed from its row in the project's list: its page carries no action, only its details
+    page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
+    row = page.locator("tr[data-agent=fix-bug]")
+    row.get_by_role("button", name="Stop fix-bug").click()
+    expect(row).to_contain_text("stopped")
+    expect(row.get_by_role("button", name=re.compile("^Attach"))).to_be_disabled()
+    row.get_by_role("button", name="Start fix-bug").click()
+    expect(row).to_contain_text("idle")
 
-    page.get_by_role("button", name="Remove", exact=True).click()
+    row.get_by_role("button", name="Remove fix-bug").click()
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
-    expect(page.get_by_role("heading", name="fix-bug")).to_be_visible()  # still here: the confirmation was refused
-    page.get_by_role("button", name="Remove", exact=True).click()
+    expect(row).to_be_visible()  # still here: the confirmation was refused
+    row.get_by_role("button", name="Remove fix-bug").click()
     page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
     # the project's list, where the agent is until it is gone; that was seen, so no toast says it
     expect(page.locator("tr[data-agent=fix-bug]")).to_have_count(0)
@@ -469,13 +474,12 @@ def test_there_is_no_messaging_in_the_web_ui(single_hub, page):
     expect(page.get_by_role("heading", name="coder-1")).to_be_visible()
     expect(page.locator("textarea")).to_have_count(0)
     expect(page.get_by_role("button", name=re.compile("send", re.I))).to_have_count(0)
-    expect(page.get_by_role("button", name="Attach", exact=True)).to_be_visible()
 
 
 def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(hub, page, new_person):
     sign_in(page, hub, "admin")
-    page.goto(hub.url + hub.p("web") + "/a/coder-1")
-    page.get_by_role("button", name="Attach", exact=True).click()
+    page.goto(hub.url + hub.p("web"))
+    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
     expect(terminal_state(page)).to_have_text("connected")
     terminal = terminal_text(page)
     expect(terminal).to_contain_text("attached to web/coder-1")
@@ -486,12 +490,13 @@ def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(
     # the terminal is in the sidebar and the agent page says who holds it
     expect(page.get_by_role("option", name=re.compile("^coder-1, web"))).to_be_visible()
     page.get_by_role("link", name="Agent page").click()
+    page.get_by_test_id("details-toggle").click()  # who holds it is one of its details
     expect(page.get_by_test_id("presence")).to_contain_text("you", timeout=8000)
 
     alice = new_person("alice")
     hub.world("grant", project="web", user="alice", role="admin")
-    alice.goto(hub.url + hub.p("web") + "/a/coder-1")
-    alice.get_by_role("button", name="Attach", exact=True).click()
+    alice.goto(hub.url + hub.p("web"))
+    alice.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
     expect(terminal_state(alice)).to_have_text("in use by someone else")
     expect(alice.get_by_role("status")).to_contain_text("admin is at this terminal")
     expect(terminal_text(alice)).not_to_contain_text("attached to")
@@ -552,9 +557,9 @@ def test_a_user_who_may_not_operate_the_agent_has_no_terminal(hub, page, new_per
     sign_in(page, hub, "admin")
     bob = new_person("bob")
     hub.world("grant", project="web", user="bob", role="user")
-    bob.goto(hub.url + hub.p("web") + "/a/coder-1")
-    expect(bob.get_by_role("heading", name="coder-1")).to_be_visible()
-    expect(bob.get_by_role("button", name="Attach", exact=True)).to_have_count(0)
+    bob.goto(hub.url + hub.p("web"))
+    expect(bob.get_by_role("heading", name="Agents")).to_be_visible()
+    expect(bob.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1")).to_have_count(0)
 
 
 def test_a_user_cannot_touch_an_agent_the_operator_spawned(hub, page, new_person):
@@ -1329,10 +1334,64 @@ def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_t
     expect(reviewer.get_by_test_id("resources")).to_have_text("limit 1 CPU")
     # the same on the agent's own page
     page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    page.get_by_test_id("details-toggle").click()
     details = page.get_by_test_id("details")
     expect(details.get_by_test_id("runtime")).to_have_text("runtime docker/runc")
     expect(details.get_by_test_id("memory")).to_have_text("memory 312MiB / 4GiB")
     expect(details.get_by_test_id("cpu")).to_have_text("CPU 0.4 / 2 CPUs")
+
+
+def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(single_hub, page):
+    """The details are beside the page where there is room for a column, open by default; on a phone they are a drawer behind an icon, shut."""
+    sign_in(page, single_hub, "admin")
+    url = single_hub.url + single_hub.p("web") + "/a/coder-1/chat"
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(url)
+    details = page.get_by_test_id("details")
+    expect(details).to_be_visible()
+    expect(page.get_by_test_id("details-toggle")).to_have_attribute("aria-expanded", "true")
+    page.get_by_test_id("details-toggle").click()
+    expect(details).to_be_hidden()
+    page.get_by_test_id("details-toggle").click()
+    expect(details).to_be_visible()
+    # the page keeps its room for the conversation: the column is beside it, not over it
+    chat = page.get_by_test_id("chat-blank")
+    expect(chat).to_be_visible()
+    expect(page.get_by_test_id("agent-panel")).to_be_visible()
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(url)
+    expect(details).to_be_hidden()
+    page.get_by_test_id("details-toggle").click()
+    expect(details).to_be_visible()
+    page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
+    expect(details).to_be_hidden()
+
+
+def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub, page):
+    """The panel is a column of the app, not a card in the page: it takes the app's height even on a page with little in it."""
+    sign_in(page, single_hub, "admin")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1/activity")
+    panel = page.get_by_test_id("agent-panel")
+    expect(panel).to_be_visible()
+    box = panel.bounding_box()
+    assert box, "the panel is laid out"
+    assert round(box["y"]) == 0, box
+    assert round(box["height"]) == page.viewport_size["height"], box
+
+
+def test_narrowing_the_window_hides_the_details_instead_of_laying_them_over_the_chat(single_hub, page):
+    """A column that no longer fits goes away on a resize; it comes back as a drawer only when the header's icon asks for it."""
+    sign_in(page, single_hub, "admin")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1/chat")
+    expect(page.get_by_test_id("details")).to_be_visible()
+    page.set_viewport_size({"width": 1100, "height": 800})
+    expect(page.get_by_test_id("details")).to_be_hidden()
+    expect(page.get_by_test_id("details-toggle")).to_have_attribute("aria-expanded", "false")
+    page.get_by_test_id("details-toggle").click()
+    expect(page.get_by_test_id("details")).to_be_visible()
 
 
 def test_the_sidebar_lists_every_agent_whatever_its_template_and_opens_the_one_clicked(single_hub, page):

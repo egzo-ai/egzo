@@ -116,6 +116,7 @@
   --nav-w:        272px;  /* sidebar */
   --nav-w-md:     232px;  /* sidebar at tablet widths */
   --content-max:  1200px;
+  --details-w:    320px;  /* the agent's details, a column beside its page */
 
   /* ── Shape: squared, like a monitor bezel ─────────────────────────── */
   --radius-0: 0;
