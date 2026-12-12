@@ -404,7 +404,10 @@ def test_a_slow_spawn_is_one_agent_from_the_start_and_its_page_shows_the_steps(s
     single_hub.world("hold", project="web")
     spawn(page, "slow-one")
     expect(page.get_by_test_id("task")).to_have_text("spawning")
+    # what it is doing is one of its details, as what it says is
+    page.get_by_test_id("details-toggle").click()
     expect(page.get_by_test_id("task-step")).to_have_text("create network web-slow-one")
+    page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
     # the project lists it once, as the agent it will be, with who asked
     page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
     row = page.locator("tr[data-agent=slow-one]")
@@ -462,6 +465,7 @@ def test_the_page_follows_the_agent_without_reloading(single_hub, page):
     expect(row).to_contain_text("waiting for you")
     row.get_by_role("link", name="coder-1").click()
     expect(page.get_by_test_id("waiting")).to_be_visible()
+    page.get_by_test_id("details-toggle").click()  # its status line is one of its details
     expect(page.get_by_test_id("status")).to_have_text("writing the tests")
     single_hub.world("set-agent", project="web", agent="coder-1", state="idle", text="done")
     expect(page.get_by_test_id("status")).to_have_text("done", timeout=8000)
@@ -1366,6 +1370,24 @@ def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(sin
     expect(details).to_be_visible()
     page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
     expect(details).to_be_hidden()
+
+
+def test_every_section_has_the_same_compact_tabs_in_the_same_place(single_hub, page):
+    """One compact strip on Chat, Activity, Network and Logs: a 26 px pill for the current section, at the same place on each."""
+    sign_in(page, single_hub, "admin")
+    base = single_hub.url + single_hub.p("web") + "/a/coder-1"
+    page.goto(base + "/chat")
+    tabs = page.get_by_role("tablist")
+    first = tabs.bounding_box()
+    assert first, "the tabs are laid out"
+    expect(tabs.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
+    expect(tabs.get_by_role("tab", name="Chat")).to_have_css("border-radius", "999px")
+    for section in ("activity", "network", "logs"):
+        page.goto(base + "/" + section)
+        box = page.get_by_role("tablist").bounding_box()
+        assert box, section
+        assert (round(box["y"]), round(box["height"])) == (round(first["y"]), round(first["height"])), (section, box, first)
+        expect(page.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
 
 
 def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub, page):
