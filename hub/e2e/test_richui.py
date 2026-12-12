@@ -117,8 +117,8 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="chatty")
     open_chat(page, hub, "chatty")
-    # the history comes first, with the session's title, the model and what each turn cost
-    expect(chat(page).get_by_test_id("chat-title")).to_have_text("Explain the parser")
+    # the history comes first, with the model and what each turn cost (the chat has no title of its own: its page names the agent)
+    expect(chat(page).get_by_test_id("chat-model")).to_have_text("glm-5.3-flash")
     first = chat(page).locator("article.turn").first
     expect(first.locator("strong")).to_have_text("recursive descent")
     expect(first.get_by_test_id("turn-meta")).to_contain_text("glm-5.3-flash")
@@ -157,8 +157,12 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     expect(turn.locator(".thought")).to_contain_text("Looking at the repository first.")
     expect(turn.get_by_test_id("turn-meta")).to_contain_text("2s")
     expect(turn.get_by_test_id("turn-meta")).to_contain_text("12k in · 310 out")
-    # the session got a title from its first turn
-    expect(chat(page).get_by_test_id("chat-title")).to_have_text("Build the project")
+    # the model and the live status sit under the composer, where they are read while writing
+    expect(chat(page).get_by_test_id("chat-model")).to_have_text("glm-5.3-flash")
+    # and the composer is one line while it is empty, with the keys in its placeholder, not on a line under it
+    expect(chat(page).locator(".hint")).to_have_count(0)
+    expect(box).to_have_attribute("placeholder", re.compile("Enter to send"))
+    assert box.bounding_box()["height"] <= 32, "the empty composer is one line"
 
     started = [a for a in dispatched(hub, "chatty") if a["type"] == "chat/turnStarted"]
     assert started and started[-1]["message"]["text"] == "Read the README", started
