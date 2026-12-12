@@ -519,5 +519,6 @@
     .empty { margin-top: 8vh; }
     .empty h2 { font-size: 22px; }
     .bar { justify-content: flex-end; }
+    .dock { padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
   }
 </style>

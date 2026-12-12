@@ -128,13 +128,15 @@
   <ErrorPage error={failure} />
 {:else if data && a}
   <div class="page agent" data-chat={chatMode || undefined}>
-    <!-- one dense header for every section: where it is, the agent and its state; its details and what can be done to it are elsewhere -->
+    <!-- one dense header for every section: where it is, the agent and its state; its details and what can be done to it are elsewhere.
+         On a phone the top bar is that header, and the details icon is beside its search. -->
+    {#if !workspace.phone}
     <header class="ahead">
       <div class="arow">
         <div class="who">
           <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agents</a> /</nav>
           <h1 class="h-page">{a.name}</h1>
-          {#if made}<Pill kind={activityKind(a.activity, a.waiting)} label={activityLabel(a.activity, a.waiting)} testid="activity" />{/if}
+          {#if made && !chatMode}<Pill kind={activityKind(a.activity, a.waiting)} label={activityLabel(a.activity, a.waiting)} testid="activity" />{/if}
           {#if a.task}{#if busy}<Pill kind="starting" label={taskDoing(a.task.verb)} testid="task" />{:else}<Pill kind="error" label={taskFailedLabel(a.task.verb, a.task.state)} testid="task" />{/if}{/if}
           {#if a.waiting}<span class="pill" data-s="waiting" data-testid="waiting">waiting for an answer</span>{/if}
           {#if a.stale}<span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}
@@ -149,6 +151,7 @@
         </button>
       </div>
     </header>
+    {/if}
 
     {#if a.task && !busy}
       <div class="banner" role="alert"><span class="tag">! {taskFailedLabel(a.task.verb, a.task.state)}</span>
