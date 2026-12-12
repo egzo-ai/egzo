@@ -124,14 +124,25 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .table .name:hover { color: var(--accent-text); text-decoration: underline; }
 
 /* ── Page tabs ──────────────────────────────────────────────────────── */
-.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--space-3); font: inherit; font-size: var(--text-sm);
-  color: var(--text-2); background: none; border: 0; cursor: pointer; white-space: nowrap; text-decoration: none; }
+/* One compact strip everywhere: a pill for the section on screen, no rule under it. */
+.tabs { display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 var(--space-2); font: inherit; font-size: var(--text-xs);
+  color: var(--text-2); background: none; border: 0; border-radius: 999px; cursor: pointer; white-space: nowrap; text-decoration: none; }
 .tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { color: var(--text); }
-.tab[aria-selected="true"]::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); bottom: -1px; height: 2px; background: var(--accent); box-shadow: var(--glow-accent); }
+.tab[aria-selected="true"] { color: var(--text); background: var(--surface-2); }
 .tab .count { font-size: var(--text-2xs); color: var(--text-3); }
 .tab .key { font-size: var(--text-2xs); color: var(--text-3); }
+
+/* ── Previews ───────────────────────────────────────────────────────── */
+.previews { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.preview { display: grid; gap: 4px; min-width: 0; }
+.preview .p-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.preview .p-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview .p-head .muted { flex: none; }
+.preview .p-head .grow { flex: 1; min-width: var(--space-2); }
+.preview code { display: block; padding: 0; background: none; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.preview .note { font-size: var(--text-2xs); color: var(--text-3); }
 
 /* ── Forms ──────────────────────────────────────────────────────────── */
 .field { display: grid; gap: var(--space-1); min-width: 0; }

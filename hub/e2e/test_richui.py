@@ -53,7 +53,7 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     box.check()
     dialog.get_by_label("Name").fill("rich")
     dialog.get_by_role("button", name="Spawn", exact=True).click()
-    expect(page.get_by_role("heading", name="rich")).to_be_visible()
+    expect(page.get_by_role("heading", name="rich", exact=True)).to_be_visible()
     assert hub.spawns()[-1]["AHP"] is True, hub.spawns()[-1]
 
     # the agent opens on its chat, not on a terminal
@@ -76,7 +76,7 @@ def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_chat_tab_says_it_was_
     spawn(page, "plain", template="coder")
     assert not hub.spawns()[-1].get("AHP"), hub.spawns()[-1]
     page.goto(hub.url + hub.p("web") + "/a/plain")
-    expect(page.get_by_role("heading", name="plain")).to_be_visible()
+    expect(page.get_by_role("heading", name="plain", exact=True)).to_be_visible()
     page.get_by_test_id("chat-tab").click()
     blank = page.get_by_test_id("chat-blank")
     expect(blank).to_contain_text("This agent was created without enabling the rich chat interface.")
