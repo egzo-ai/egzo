@@ -11,7 +11,7 @@
   import { agentView } from "../lib/agentview.svelte";
   import AttachButton from "../components/AttachButton.svelte";
   import StartButton from "../components/StartButton.svelte";
-  import Icon from "../components/Icon.svelte";
+  import DetailsToggle from "../components/DetailsToggle.svelte";
   import NetworkView from "../components/NetworkView.svelte";
   import Pill from "../components/Pill.svelte";
   import TaskTable from "../components/TaskTable.svelte";
@@ -127,6 +127,12 @@
 {#if failure}
   <ErrorPage error={failure} />
 {:else if data && a}
+  <!-- what a phone's top bar leaves out: the warnings that have no banner of their own -->
+  {#snippet warnings()}
+    {#if a.task}{#if busy}<Pill kind="starting" label={taskDoing(a.task.verb)} testid="task" />{:else}<Pill kind="error" label={taskFailedLabel(a.task.verb, a.task.state)} testid="task" />{/if}{/if}
+    {#if a.stale}<span class="pill" data-s="warn" data-testid="stale" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}
+    {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
+  {/snippet}
   <div class="page agent" data-chat={chatMode || undefined}>
     <!-- one dense header for every section: where it is, the agent and its state; its details and what can be done to it are elsewhere.
          On a phone the top bar is that header, and the details icon is beside its search. -->
@@ -137,20 +143,17 @@
           <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agents</a> /</nav>
           <h1 class="h-page">{a.name}</h1>
           {#if made && !chatMode}<Pill kind={activityKind(a.activity, a.waiting)} label={activityLabel(a.activity, a.waiting)} testid="activity" />{/if}
-          {#if a.task}{#if busy}<Pill kind="starting" label={taskDoing(a.task.verb)} testid="task" />{:else}<Pill kind="error" label={taskFailedLabel(a.task.verb, a.task.state)} testid="task" />{/if}{/if}
+          {@render warnings()}
           {#if a.waiting}<span class="pill" data-s="waiting" data-testid="waiting">waiting for an answer</span>{/if}
-          {#if a.stale}<span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}
-          {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
         </div>
         <!-- its details are a panel of their own: a column where there is room, a drawer over the page where there is not -->
-        <button class="btn" data-variant="quiet" data-size="sm" data-icon-only data-testid="details-toggle" aria-expanded={workspace.panel} aria-controls={workspace.panel ? "agent-details" : undefined}
-                aria-label={workspace.panel ? "Hide details" : "Details"}
-                title={workspace.panel ? "Hide its details" : "Its details: template, runtime, memory, CPU, previews"}
-                onclick={() => (workspace.panel = !workspace.panel)}>
-          <Icon name="sidebar" size="sm" />
-        </button>
+        <DetailsToggle />
       </div>
     </header>
+    {/if}
+
+    {#if workspace.phone && (a.stale || a.denied || (a.task && busy))}
+      <div class="alerts" data-testid="alerts">{@render warnings()}</div>
     {/if}
 
     {#if a.task && !busy}

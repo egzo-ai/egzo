@@ -1,3 +1,5 @@
+import { PHONE_QUERY } from "./breakpoints";
+
 /** What the visual viewport says, as much as the keyboard logic needs. */
 export interface ViewportMetrics {
   height: number;
@@ -35,7 +37,7 @@ export function startKeyboardViewport(): () => void {
     typeof navigator !== "undefined" &&
     navigator.maxTouchPoints > 0 &&
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(max-width: 720px)").matches;
+    window.matchMedia(PHONE_QUERY).matches;
   let baseline = window.innerHeight;
   const update = () => {
     const open = keyboardOpen(window.innerHeight, vv, baseline, phone());

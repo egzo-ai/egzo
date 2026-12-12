@@ -1,6 +1,7 @@
 // The workspace: the open terminals and how they are shown. It lives above the router, so a terminal survives every navigation;
 // only closing one destroys it. The list of open terminals is kept in sessionStorage and reattached on a reload.
 import { projectName, toast } from "./app.svelte";
+import { PHONE_QUERY, WIDE_QUERY } from "./breakpoints";
 import type { TermState } from "./termsession";
 
 export type Layout = 1 | 2 | 4;
@@ -40,9 +41,9 @@ export function fillPanes(ids: string[], panes: string[], layout: Layout): strin
 
 // The agent's details are a column beside the page where there is room for one, and a drawer where there is not: open there by default.
 const wideScreen = (): boolean =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1280px)").matches;
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(WIDE_QUERY).matches;
 const phoneScreen = (): boolean =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches;
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(PHONE_QUERY).matches;
 
 export const workspace = $state({
   terms: [] as Term[],
@@ -63,10 +64,10 @@ export const workspace = $state({
 // Narrowing the window takes the column away: the details must not turn into a drawer over the page by themselves. Opening it there is
 // the header's icon, as it is on a phone.
 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-  window.matchMedia("(min-width: 1280px)").addEventListener("change", (e) => {
+  window.matchMedia(WIDE_QUERY).addEventListener("change", (e) => {
     if (!e.matches) workspace.panel = false;
   });
-  window.matchMedia("(max-width: 720px)").addEventListener("change", (e) => {
+  window.matchMedia(PHONE_QUERY).addEventListener("change", (e) => {
     workspace.phone = e.matches;
   });
 }
