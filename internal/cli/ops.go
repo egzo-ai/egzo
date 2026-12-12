@@ -90,12 +90,11 @@ func gitAtLeast(output string) (version string, ok bool) {
 	return version, major > minimumGit[0] || (major == minimumGit[0] && minor >= minimumGit[1])
 }
 
-// checkImageGit asks the egzo image, which runs every git job, for its git. It does not pull the image.
+// checkImageGit asks the egzo image, which runs every git job, for its git. It does not pull the image, and says nothing when it is not there.
 func checkImageGit(ctx context.Context, c *engine.Client, report func(level, format string, a ...any)) {
 	image := imageRef()
 	if _, err := c.API.ImageInspect(ctx, image); err != nil {
-		report("warn", "git in the egzo image: not checked, %s is not available locally (egzo project up pulls it)", image)
-		return
+		return // not pulled yet (egzo project up pulls it): nothing to say about it
 	}
 	output, err := stack.RunPrep(ctx, c, stack.PrepSpec{
 		Image: image, Cmd: []string{"git", "--version"},
