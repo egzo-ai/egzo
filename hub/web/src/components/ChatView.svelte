@@ -5,7 +5,7 @@
   // was missed, from the last serverSeq seen.
   import type { ActionEnvelope, Snapshot } from "@microsoft/agent-host-protocol";
   import { api, chatURL } from "../lib/api";
-  import { apply, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, titleOf, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
+  import { apply, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
   import type { ChatMessage } from "../lib/types";
   import "@fontsource-variable/inter/wght.css";
   import ChatPrompt from "./chat/ChatPrompt.svelte";
@@ -268,7 +268,6 @@
   const turns = $derived(turnsOf(chat.state));
   const turn = $derived(running(chat));
   const pending = $derived(pendingOf(chat.state));
-  const title = $derived(titleOf(chat));
   const model = $derived(modelName([...turns].reverse().find((t) => t.usage?.model)?.usage?.model));
   const canSend = $derived(!!chat.channel && status === "live");
 
@@ -323,10 +322,14 @@
     if (turn) send(messages.cancel(chat.channel, turn.id));
   }
 
-  // the box grows with what is typed, up to a third of the screen
+  // the box is one line while it is empty, and grows with what is typed, up to a third of the screen
   $effect(() => {
     void draft;
     if (!box) return;
+    if (!draft) {
+      box.style.height = "";
+      return;
+    }
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, Math.round(window.innerHeight * 0.33))}px`;
   });
@@ -337,6 +340,21 @@
     submit(turn && e.altKey ? "queued" : turn ? "steering" : "prompt");
   }
 
+  // A phone has no Shift or Alt: the keys go in the placeholder, and its hint, only where there are keys to press.
+  let keys = $state(true);
+  $effect(() => {
+    const wide = window.matchMedia("(min-width: 721px)");
+    const sync = () => (keys = wide.matches);
+    sync();
+    wide.addEventListener("change", sync);
+    return () => wide.removeEventListener("change", sync);
+  });
+  const placeholder = $derived(
+    !chat.channel ? "Waiting for the agent's first session…"
+      : turn ? (keys ? "Steer the running turn — Enter steers, Alt+Enter queues" : "Steer the running turn…")
+      : (keys ? `Message ${agent}… — Enter to send, Shift+Enter for a new line` : `Message ${agent}…`),
+  );
+
   const liveWord = $derived(status === "live" ? (turn ? "Working" : "Ready") : status === "reconnecting" ? "Reconnecting" : status === "waiting" ? "Waiting" : "Connecting");
   const liveTone = $derived(status === "live" ? (turn ? "working" : "ready") : status === "reconnecting" ? "down" : "starting");
   const shownOutgoing = $derived(outgoing.filter((o) => o.kind === "prompt"));
@@ -344,14 +362,6 @@
 </script>
 
 <section class="chat" data-testid="rich-chat" aria-label="Chat with {agent}">
-  <header class="head">
-    <div class="col headrow">
-      <span class="title" data-testid="chat-title">{title || agent}</span>
-      {#if model}<span class="model" data-testid="chat-model" title="the model of the last turn">{model}</span>{/if}
-      <span class="status" data-tone={liveTone} data-testid="chat-status"><span class="dot" aria-hidden="true"></span>{liveWord}</span>
-    </div>
-  </header>
-
   <div class="scroll" bind:this={scroller} onscroll={onScroll}>
     <div class="col turns" aria-live="polite">
       {#if status === "connecting" && !turns.length}
@@ -401,27 +411,35 @@
               {/each}
             </ul>
           {/if}
-          <textarea
-            rows="1"
-            bind:this={box}
-            bind:value={draft}
-            onkeydown={keydown}
-            disabled={!canSend}
-            aria-label="Prompt"
-            placeholder={!chat.channel ? "Waiting for the agent's first session…" : turn ? "Steer the running turn, or queue what comes next…" : `Message ${agent}…`}
-          ></textarea>
-          <div class="bar">
-            <span class="hint">{turn ? "Enter steers · Alt+Enter queues" : "Enter to send · Shift+Enter for a new line"}</span>
+          <div class="line">
+            <textarea
+              rows="1"
+              bind:this={box}
+              bind:value={draft}
+              onkeydown={keydown}
+              disabled={!canSend}
+              aria-label="Prompt"
+              {placeholder}
+            ></textarea>
             {#if turn}
-              <button type="button" class="ghost" disabled={!draft.trim() || !canSend} onclick={() => submit("queued")}>Queue</button>
               <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Steer" title="Steer the running turn (Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
-              <button type="button" class="round stop" onclick={stop} aria-label="Stop" title="Stop the running turn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg></button>
             {:else}
               <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Send" title="Send (Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
             {/if}
           </div>
+          {#if turn}
+            <div class="bar">
+              <button type="button" class="ghost" disabled={!draft.trim() || !canSend} onclick={() => submit("queued")}>Queue</button>
+              <button type="button" class="round stop" onclick={stop} aria-label="Stop" title="Stop the running turn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg></button>
+            </div>
+          {/if}
         </form>
       {/if}
+
+      <div class="meta">
+        {#if model}<span class="model" data-testid="chat-model" title="the model of the last turn">{model}</span>{/if}
+        <span class="status" data-tone={liveTone} data-testid="chat-status"><span class="dot" aria-hidden="true"></span>{liveWord}</span>
+      </div>
     </div>
   </div>
 </section>
@@ -440,10 +458,7 @@
   }
   .col { width: 100%; max-width: calc(var(--chat-col) + 2 * var(--chat-gutter)); margin-inline: auto; padding-inline: var(--chat-gutter); }
 
-  .head { flex: none; position: relative; z-index: 1; }
-  .head::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 20px; background: linear-gradient(to top, transparent, var(--bg)); pointer-events: none; }
-  .headrow { display: flex; align-items: center; gap: 12px; min-height: 34px; }
-  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  /* No header: the model and the live status sit under the composer, where they are read while writing. */
   .model { flex: none; font-size: 12.5px; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
   .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
   .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-stopped); }
@@ -469,14 +484,15 @@
   .note[data-tone="down"] { background: var(--status-unreachable-soft); }
   .note button { font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 12px; cursor: pointer; }
   .readonly { margin: 0; text-align: center; font-size: 14px; color: var(--text-3); padding: 14px 0 4px; }
+  .meta { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 10px; min-height: 20px; }
 
-  .composer { display: grid; gap: 4px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 24px; padding: 10px 10px 10px 18px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.10), 0 1px 2px rgb(0 0 0 / 0.06); transition: border-color var(--dur-fast); }
+  .composer { display: grid; gap: 4px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 24px; padding: 8px 8px 8px 16px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.10), 0 1px 2px rgb(0 0 0 / 0.06); transition: border-color var(--dur-fast); }
   .composer:focus-within { border-color: var(--text-3); }
-  .composer textarea { width: 100%; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 16px; line-height: 1.55; padding: 6px 0 2px; min-height: 30px; max-height: 33vh; overflow-y: auto; }
+  .line { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+  .composer textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 16px; line-height: 1.5; padding: 4px 0 2px; min-height: 24px; max-height: 33vh; overflow-y: auto; }
   .composer textarea::placeholder { color: var(--text-3); }
   .composer textarea:disabled { cursor: not-allowed; }
-  .bar { display: flex; align-items: center; gap: 8px; }
-  .hint { flex: 1; font-size: 12.5px; color: var(--text-3); }
+  .bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   .round { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; transition: background var(--dur-fast), opacity var(--dur-fast); }
   .round.send { background: var(--accent); color: var(--on-accent); }
   .round.send:hover:not(:disabled) { background: var(--accent-hover); }
@@ -499,9 +515,7 @@
   @media (prefers-reduced-motion: reduce) { .status .dot, .spin { animation: none !important; } }
   @media (max-width: 720px) {
     .chat { --chat-gutter: 14px; }
-    .hint { display: none; }
     .turns { gap: 28px; padding-top: 14px; }
-    .headrow { min-height: 28px; }
     .empty { margin-top: 8vh; }
     .empty h2 { font-size: 22px; }
     .bar { justify-content: flex-end; }
