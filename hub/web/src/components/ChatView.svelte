@@ -292,6 +292,15 @@
     void outgoing.length;
     if (stuck) queueMicrotask(() => scroller?.scrollTo({ top: scroller.scrollHeight }));
   });
+  // the keyboard shrinks the room above the composer: the newest turn stays in view if the reader was at the bottom
+  $effect(() => {
+    if (!scroller) return;
+    const ro = new ResizeObserver(() => {
+      if (stuck) scroller!.scrollTop = scroller!.scrollHeight;
+    });
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  });
 
   function submit(kind: "prompt" | "steering" | "queued") {
     const text = draft.trim();

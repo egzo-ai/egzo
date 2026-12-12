@@ -5,6 +5,7 @@
   import { keys, startKeyboard } from "./lib/keyboard.svelte";
   import { nav, navigate, startRouter } from "./lib/router.svelte";
   import { reset, restore, showPage, termById, workspace } from "./lib/workspace.svelte";
+  import { startKeyboardViewport } from "./lib/viewport";
   import HubBar from "./components/HubBar.svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
   import KeyRef from "./components/KeyRef.svelte";
@@ -28,6 +29,7 @@
   onMount(() => {
     startRouter();
     const stopKeys = startKeyboard();
+    const stopViewport = startKeyboardViewport();
     // anything that navigates shows the page; the terminals stay open and mounted
     const onNavigate = () => { workspace.navOpen = false; showPage(); };
     window.addEventListener("egzo:navigate", onNavigate);
@@ -36,6 +38,7 @@
     });
     return () => {
       stopKeys();
+      stopViewport();
       window.removeEventListener("egzo:navigate", onNavigate);
     };
   });
