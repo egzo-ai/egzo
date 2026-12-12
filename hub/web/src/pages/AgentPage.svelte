@@ -9,6 +9,7 @@
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
   import AttachButton from "../components/AttachButton.svelte";
+  import StartButton from "../components/StartButton.svelte";
   import Icon from "../components/Icon.svelte";
   import NetworkView from "../components/NetworkView.svelte";
   import Pill from "../components/Pill.svelte";
@@ -128,7 +129,7 @@
           {#if a.canOperate && a.running && !offline}<AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} shortcut onclick={attach} />{/if}
           {#if a.canOperate && made && !offline}
             {#if a.running}<button class="btn" data-size="sm" aria-label="Stop" disabled={busy} onclick={() => act("stop")}><Icon name="stop" size="sm" /><span class="lbl">Stop</span></button>
-            {:else}<button class="btn" data-size="sm" aria-label="Start" disabled={busy} onclick={() => act("start")}><Icon name="play" size="sm" /><span class="lbl">Start</span></button>{/if}
+            {:else}<StartButton disabled={busy} onclick={() => act("start")} />{/if}
             <button class="btn" data-size="sm" data-variant="danger" aria-label="Remove" disabled={busy} onclick={() => act("rm")}><Icon name="trash" size="sm" /><span class="lbl">Remove</span></button>
           {/if}
         </span>
@@ -202,7 +203,7 @@
                             title={offline ? "The project is offline" : terminalOff || undefined} onclick={attach} />
             {:else}
               <!-- the terminal is what is left, and it takes the agent to run: the action that gets there, not a dead button -->
-              <button class="btn" data-variant="primary" data-testid="chat-start" disabled={busy} onclick={() => act("start")}>Start</button>
+              <StartButton testid="chat-start" disabled={busy} onclick={() => act("start")} />
             {/if}
           {/if}
         </div></div>
@@ -216,7 +217,7 @@
           <h2>This agent is not currently running.</h2>
           <p>Its chat opens when it runs.</p>
           {#if a.canOperate}
-            <button class="btn" data-variant="primary" data-testid="chat-start" disabled={busy} onclick={() => act("start")}>Start</button>
+            <StartButton testid="chat-start" disabled={busy} onclick={() => act("start")} />
           {/if}
         </div></div>
       {/if}
