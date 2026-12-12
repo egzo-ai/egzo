@@ -3,8 +3,9 @@
    Pages scroll inside the stage; terminal views fill it and stay mounted when hidden.
    ≤720px the sidebar becomes the full-screen nav and the stage gets a one-line bar. */
 html, body { height: 100%; }
-.app { height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); min-height: 420px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-width: 0; }
+.app { height: var(--app-height, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); min-height: 420px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-width: 0; }
 .app[data-fullscreen] { grid-template-columns: 0 minmax(0, 1fr); }
+html[data-keyboard] .app { min-height: 0; }
 .app[data-fullscreen] .side { overflow: hidden; border: 0; }
 
 .side { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);

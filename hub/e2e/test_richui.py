@@ -536,3 +536,31 @@ def test_a_chat_keeps_its_height_and_its_details_are_a_panel_of_their_own(single
     # and its X hides it again
     page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
     expect(page.get_by_test_id("details")).to_be_hidden()
+
+
+def test_a_phone_keyboard_keeps_the_composer_above_it(single_hub, page):
+    """A phone's keyboard shrinks only the visual viewport: the app follows it, so the composer stays where it is typed."""
+    page.add_init_script("""
+      const vv = new EventTarget();
+      vv.height = 844;
+      vv.offsetTop = 0;
+      vv.scale = 1;
+      Object.defineProperty(window, "__vv", { configurable: true, get: () => vv });
+      Object.defineProperty(window, "visualViewport", { configurable: true, get: () => vv });
+    """)
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    page.set_viewport_size({"width": 390, "height": 844})
+    hub.world("rich-agent", project="web", agent="chatty")
+    open_chat(page, hub, "chatty")
+    expect(chat(page)).to_be_visible()
+    page.evaluate("window.__vv.height = 500; window.__vv.dispatchEvent(new Event('resize'))")
+    expect(page.locator("html")).to_have_attribute("data-keyboard", "")
+    app = page.locator(".app").bounding_box()
+    assert app and round(app["height"]) == 500, app
+    composer = page.locator(".composer").bounding_box()
+    assert composer and 400 < composer["y"] + composer["height"] <= 500, composer
+    # closing the keyboard gives the page its height back
+    page.evaluate("window.__vv.height = 844; window.__vv.dispatchEvent(new Event('resize'))")
+    expect(page.locator("html")).not_to_have_attribute("data-keyboard", "")
+    expect(page.locator(".app")).to_have_css("height", "844px")
