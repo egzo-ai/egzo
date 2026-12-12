@@ -3,13 +3,14 @@
    Pages scroll inside the stage; terminal views fill it and stay mounted when hidden.
    ≤720px the sidebar becomes the full-screen nav and the stage gets a one-line bar. */
 html, body { height: 100%; }
-.app { height: var(--app-height, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); min-height: 420px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-width: 0; }
+.app { height: var(--app-height, calc(100dvh - env(safe-area-inset-top, 0px))); min-height: 420px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-width: 0; }
 .app[data-fullscreen] { grid-template-columns: 0 minmax(0, 1fr); }
 html[data-keyboard] .app { min-height: 0; }
 .app[data-fullscreen] .side { overflow: hidden; border: 0; }
 
 .side { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);
-  border-right: 1px solid var(--border); padding-left: env(safe-area-inset-left, 0px); z-index: var(--z-tabbar); }
+  border-right: 1px solid var(--border); padding-left: env(safe-area-inset-left, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px); z-index: var(--z-tabbar); }
 .side-head { display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; flex: 1; min-width: 0; }
 .brand svg { width: 20px; height: 20px; flex: none; }
@@ -89,13 +90,13 @@ html[data-keyboard] .app { min-height: 0; }
 .mbar { display: none; grid-row: 1; }
 .viewport { position: relative; min-height: 0; grid-row: 2; }
 .hubview { position: absolute; inset: 0; overflow: auto; }
-.termview { position: absolute; inset: 0; display: grid; gap: 1px; background: var(--border); }
+.termview { position: absolute; inset: 0; display: grid; gap: 1px; background: var(--border); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .termview[data-layout="1"] { grid-template-columns: 1fr; }
 .termview[data-layout="2"] { grid-template-columns: 1fr 1fr; }
 .termview[data-layout="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 
 /* ═══ Hub pages ═══ */
-.page { max-width: var(--content-max); margin: 0 auto; padding-block: var(--space-5) var(--space-8);
+.page { max-width: var(--content-max); margin: 0 auto; padding-block: var(--space-5) max(var(--space-8), env(safe-area-inset-bottom, 0px));
   padding-left: max(var(--space-5), env(safe-area-inset-left, 0px)); padding-right: max(var(--space-5), env(safe-area-inset-right, 0px)); display: grid; gap: var(--space-4); align-content: start; }
 .page[data-narrow] { max-width: 760px; }
 .crumbs { font-size: var(--text-xs); color: var(--text-3); display: flex; gap: var(--space-1); flex-wrap: wrap; align-items: center; }
