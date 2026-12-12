@@ -138,8 +138,7 @@ func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Res
 	}
 	image := imageRef()
 	if _, err := c.API.ImageInspect(ctx, image); err != nil {
-		report("warn", "kata: the runtimes the templates name not probed: %s is not available locally (egzo project up pulls it)", image)
-		return
+		return // not pulled yet (egzo project up pulls it): nothing to probe with, and nothing to say about it
 	}
 	run := func(spec stack.PrepSpec) (string, error) {
 		spec.Image, spec.Timeout = image, time.Minute
