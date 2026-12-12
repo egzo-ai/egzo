@@ -147,7 +147,7 @@
           {#if a.waiting}<span class="pill" data-s="waiting" data-testid="waiting">waiting for an answer</span>{/if}
         </div>
         <!-- its details are a panel of their own: a column where there is room, a drawer over the page where there is not -->
-        <DetailsToggle />
+        <DetailsToggle size="sm" />
       </div>
     </header>
     {/if}
