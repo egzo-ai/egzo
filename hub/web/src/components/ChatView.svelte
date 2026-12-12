@@ -530,8 +530,7 @@
     .bar { justify-content: flex-end; }
     /* the home indicator takes less room here than it asks for: the status row is small and on the right */
     .dock { padding-bottom: max(2px, calc(env(safe-area-inset-bottom, 0px) * 0.5)); }
-    /* the keyboard covers that indicator: the room the composer had, plus 5px of air above the keys. Focus as well as the detected
-       keyboard, because with interactive-widget=resizes-content the layout viewport shrinks and the visual viewport never overlaps. */
-    .dock:focus-within, :global(html[data-keyboard]) .dock { padding-bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 5px); }
+    /* the keyboard covers that indicator: the room the composer had, plus 5px of air above the keys */
+    :global(html[data-keyboard]) .dock { padding-bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 5px); }
   }
 </style>
