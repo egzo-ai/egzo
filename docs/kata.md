@@ -66,7 +66,46 @@ Kata needs KVM: `/dev/kvm` on the host (a bare-metal machine, or a VM with neste
    `egzo system check` lists `kata` among the engine's runtimes.
 
 The name is yours: egzo takes the runtime's name as the engine has it, and does not tell what kind of runtime a name is before an agent
-starts. `scripts/ci-engine.sh` does all of this for the `docker-kata` platform of the specs.
+starts (one check aside: [host memory](#host-memory)). `scripts/ci-engine.sh` does all of this for the `docker-kata` platform of the specs.
+
+## Host memory
+
+virtio-fs needs the VM's memory to be shared with the host, so Kata's QEMU keeps **all of a VM's memory in a file on the host's
+`/dev/shm`**. That file is as large as the VM's memory and fills as the guest touches pages. Two settings decide whether a host can run its
+agents:
+
+1. **`/dev/shm` must hold the memory of every Kata VM that runs at once.** It is a tmpfs, half the host's RAM by default, and that
+   silently caps the memory of all Kata VMs together at half the RAM. When it is full, the next page a guest touches cannot be given:
+   the VM freezes or dies. Nothing says why: the guest has free memory, its cgroup counts no OOM, the host's kernel logs no OOM (a
+   tmpfs is not the OOM killer's). Make it larger, here for VMs of 10 GB in all:
+
+   ```console
+   $ sudo mount -o remount,size=10G /dev/shm
+   ```
+
+   and in `/etc/fstab`, so a restart keeps it: `tmpfs /dev/shm tmpfs defaults,size=10G 0 0`. `/dev/shm` takes RAM only as it fills,
+   so its size is a ceiling, not a reservation; the host still needs the RAM, plus about 60 MB a VM for QEMU itself and what its
+   virtiofsd holds (it grew to 3.5 GB for a VM that ran for a day of builds).
+
+2. **`reclaim_guest_freed_memory = true`** in Kata's configuration file (the `ConfigPath` above). Without it a VM never gives a page
+   back: memory its guest freed stays in `/dev/shm` until the VM stops, so an agent that once ran a large build keeps that much for the
+   rest of its life, up to its whole memory. With it, the guest reports the pages it frees (virtio-balloon free page reporting) and
+   QEMU returns them to the host. It applies to the VMs that start after the change. Measured on Kata 4.4.0: a guest that took 1.5 GB
+   and freed it gave about 1 GB back within a minute; without the setting, one that took 500 MB kept all of it. A VM still settles a
+   little above what its guest uses (its page cache, and pages freed in blocks smaller than 2 MB, stay).
+
+`egzo project check` reads `/dev/shm` on the engine's host for the templates that run under Kata: it warns when `/dev/shm` is smaller
+than one VM of each of them (a template's `resources.memory`, or Kata's `default_memory`), and when the configuration file the engine
+names does not set `reclaim_guest_freed_memory = true`. It tells a Kata runtime by the shim the engine runs it with
+(`containerd-shim-kata-v2`), only to warn. Every further instance of a template takes its memory again: size `/dev/shm` for the agents
+you run at once, not for the templates.
+
+What a VM holds is QEMU's `RssShmem` on the host, not what `docker stats` (or the hub) says, which is the guest's own use:
+
+```console
+$ for p in $(pgrep -f qemu-system-x86_64); do echo "$p $(grep RssShmem /proc/$p/status)"; done
+$ df -h /dev/shm
+```
 
 ## Disks: `disk:`
 
@@ -84,6 +123,9 @@ The instance's workspaces are directories of that home (`/home/agent/workspace/<
 [clone](workspaces.md#clone-mode) and the harness's caches are on the disk, and an agent with three clone-mode workspaces still has
 **one** disk of that size, not three. Clone mode is the layout to use under Kata: a worktree, its base and a directory workspace are
 shared volumes and stay virtio-fs folders, mounted over the tree of the disk, which works but is the slow path this setting avoids.
+The rest of the guest's filesystem, `/` and so `/tmp`, stays a virtio-fs folder: a build that writes there (a temporary directory,
+a cache set to a path under `/tmp`) takes the slow path, and the guest's copy of every file it writes counts against the VM's memory. Point
+such directories into the home: a tool's own cache setting, or `TMPDIR` to a directory of the home that exists.
 The image is sparse, and a disk does not grow. Where the image lives, how it is registered with Kata, and what happens after a host
 restart are in [the project file](project-file.md#runtime). On a rootless Kata `disk:` has no effect.
 
@@ -109,9 +151,10 @@ Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
   `docker cp`).
 - **Memory.** Each agent is a VM, and its RAM is the agent's memory limit: `resources: { memory: 2g }` gives the guest 2 GB (its
   `MemTotal`, and its cgroup's `memory.max`). Without a limit the guest gets Kata's `default_memory` (2048 MB as Kata ships it; set in
-  the configuration file named above). QEMU does not give back memory the guest touched: a demo coder agent held 1049 MB on the host,
-  against about 500 MB under runc. Size the host for its agents' limits, not their usage. `docker stats` reports the container's usage
-  inside the guest, not the VM's footprint on the host; look at the `qemu` processes for that.
+  the configuration file named above). Unless Kata reclaims what guests free, QEMU does not give back memory the guest touched: a demo
+  coder agent held 1049 MB on the host, against about 500 MB under runc. Size the host, and its `/dev/shm`, for its agents' limits, not
+  their usage ([host memory](#host-memory)). `docker stats` reports the container's usage inside the guest, not the VM's footprint on
+  the host; look at the `qemu` processes for that.
 - **CPUs.** A guest has Kata's `default_vcpus` (1 as Kata ships it), plus the agent's `resources.cpus` (`cpus: 2` gives it 3), where
   under runc an agent without a limit uses every CPU of the host. A CPU limit needs a memory limit next to it: with `cpus:` and no
   `memory:` the VM does not start (`failed to connect to Vsock`, Kata 4.4.0), so egzo refuses `resources.cpus` without
