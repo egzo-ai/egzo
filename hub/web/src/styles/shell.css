@@ -334,12 +334,12 @@ html[data-keyboard] .app { min-height: 0; }
    holds. Narrower than 1280px there is no room beside the page: it is a drawer over it, opened from the page's header. */
 .app[data-details] { grid-template-columns: var(--nav-w) minmax(0, 1fr) var(--details-w); }
 .details { display: none; }
-.app[data-details] .details { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);
+.app[data-details] .details { display: flex; flex-direction: column; min-height: 0; background: var(--surface-1);
   border-left: 1px solid var(--border); padding-right: env(safe-area-inset-right, 0px); }
-.details-head { display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3);
+.details-head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--border); }
 .details-head .h-section { flex: 1; margin: 0; }
-.details-body { overflow-y: auto; min-height: 0; padding: var(--space-3); display: grid; align-content: start; gap: var(--space-4); }
+.details-body { flex: 1; overflow-y: auto; min-height: 0; padding: var(--space-3); display: grid; align-content: start; gap: var(--space-4); }
 .details-body .metaline { display: grid; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-2); min-width: 0; }
 .details-body .metaline > span { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .details-body .metaline .k { flex: none; }
@@ -349,7 +349,7 @@ html[data-keyboard] .app { min-height: 0; }
 .details-body .panel { border: 0; border-radius: 0; background: none; }
 .details-body .panel > header { height: auto; padding: 0; border: 0; }
 .details-body .panel > .pad { padding: 0; }
-.details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--border); }
+.details-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--border); }
 .details-actions .grow { flex: 1; }
 .details-scrim { display: none; }
 @media (max-width: 1279px) {
