@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, share } from "./resources";
+import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, share, usagePercent, usageTone } from "./resources";
 
 const MiB = 1024 * 1024;
 
@@ -37,5 +37,25 @@ describe("resources", () => {
     expect(share(0.5, 2)).toBe("25% of its limit");
     expect(share(0.5, 0)).toBe("");
     expect(share(null, 2)).toBe("");
+  });
+});
+
+describe("resource gauges", () => {
+  it("says how full a limit is, and nothing without a usage or a limit", () => {
+    expect(usagePercent(312 * MiB, 4096 * MiB)).toBe(8);
+    expect(usagePercent(0.4, 2)).toBe(20);
+    expect(usagePercent(5, 2)).toBe(100);
+    expect(usagePercent(null, 2)).toBe(null);
+    expect(usagePercent(1, 0)).toBe(null);
+    expect(usagePercent(undefined, 0)).toBe(null);
+  });
+
+  it("turns warning at 70% and red at 90%", () => {
+    expect(usageTone(0)).toBe("ok");
+    expect(usageTone(69)).toBe("ok");
+    expect(usageTone(70)).toBe("warn");
+    expect(usageTone(89)).toBe("warn");
+    expect(usageTone(90)).toBe("high");
+    expect(usageTone(100)).toBe("high");
   });
 });

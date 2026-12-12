@@ -345,6 +345,14 @@ html[data-keyboard] .app { min-height: 0; }
 .details-body .metaline .k { flex: none; }
 .details-body .metaline .v { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .details-body .metaline .q { color: var(--status-waiting); }
+.details-body .metaline > .usage { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "k v" "g g";
+  column-gap: var(--space-2); row-gap: 4px; align-items: baseline; }
+.details-body .metaline > .usage .k { grid-area: k; }
+.details-body .metaline > .usage .v { grid-area: v; }
+.details-body .metaline .gauge { grid-area: g; height: 3px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.details-body .metaline .gauge i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.details-body .metaline .gauge[data-tone="warn"] i { background: var(--status-warn); }
+.details-body .metaline .gauge[data-tone="high"] i { background: var(--status-error); }
 /* a preview is part of these details, not a card inside them */
 .details-body .panel { border: 0; border-radius: 0; background: none; }
 .details-body .panel > header { height: auto; padding: 0; border: 0; }

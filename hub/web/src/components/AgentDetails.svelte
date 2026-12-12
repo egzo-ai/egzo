@@ -6,7 +6,7 @@
   import { featureOff } from "../lib/features";
   import { ago, initials, stamp } from "../lib/format";
   import { href, navigate } from "../lib/router.svelte";
-  import { cpuText, memoryText, share } from "../lib/resources";
+  import { cpuText, memoryText, share, usagePercent, usageTone } from "../lib/resources";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
   import AttachButton from "./AttachButton.svelte";
   import Icon from "./Icon.svelte";
@@ -20,6 +20,8 @@
   const mine = $derived(agentView.project === project && agentView.agent === agent);
   const data = $derived(mine ? agentView.data : null);
   const resources = $derived(mine ? agentView.resources : null);
+  const memoryPct = $derived(resources ? usagePercent(resources.usage?.memory, resources.memory) : null);
+  const cpuPct = $derived(resources ? usagePercent(resources.usage?.cpus, resources.cpus) : null);
   const a = $derived(data?.agent);
   const made = $derived(!!a?.state);
   const running = $derived(!!a?.running);
@@ -79,8 +81,8 @@
         {/if}
         {#if resources}
           <span data-testid="runtime"><span class="k">runtime</span> {resources.runtime}</span>
-          <span data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> {memoryText(resources)}</span>
-          <span data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> {cpuText(resources)}</span>
+          <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
+          <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
         {/if}
         {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{/if}
       </div>
