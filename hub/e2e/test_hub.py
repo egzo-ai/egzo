@@ -1370,6 +1370,10 @@ def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(sin
     expect(page.get_by_role("heading", name="coder-1")).to_have_count(0)
     expect(page.get_by_test_id("activity")).to_have_count(0)
     expect(page.get_by_test_id("details-toggle")).to_be_visible()
+    # it is the right-most icon, to the right of the search
+    icon = page.get_by_test_id("details-toggle").bounding_box()
+    search = page.get_by_role("button", name="Go to").bounding_box()
+    assert icon and search and icon["x"] > search["x"], (icon, search)
     page.get_by_test_id("details-toggle").click()
     expect(details).to_be_visible()
     page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
