@@ -1342,8 +1342,14 @@ def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_t
     page.get_by_test_id("details-toggle").click()
     details = page.get_by_test_id("details")
     expect(details.get_by_test_id("runtime")).to_have_text("runtime docker/runc")
-    expect(details.get_by_test_id("memory")).to_have_text("memory 312MiB / 4GiB")
-    expect(details.get_by_test_id("cpu")).to_have_text("CPU 0.4 / 2 CPUs")
+    memory = details.get_by_test_id("memory")
+    expect(memory).to_have_text("memory 312MiB / 4GiB")
+    expect(memory.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "8")
+    expect(memory.get_by_role("progressbar")).to_have_attribute("data-tone", "ok")
+    cpu = details.get_by_test_id("cpu")
+    expect(cpu).to_have_text("CPU 0.4 / 2 CPUs")
+    expect(cpu.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "20")
+    expect(cpu.get_by_role("progressbar")).to_have_attribute("data-tone", "ok")
 
 
 def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(single_hub, page):

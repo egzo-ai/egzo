@@ -42,6 +42,17 @@ export function share(used: number | null | undefined, limit: number): string {
   return used != null && limit ? `${Math.round((used / limit) * 100)}% of its limit` : "";
 }
 
+/** How full its limit is, in whole percent, for a gauge: null without a usage or a limit. Clamped to 100. */
+export function usagePercent(used: number | null | undefined, limit: number): number | null {
+  if (used == null || !limit) return null;
+  return Math.min(100, Math.max(0, Math.round((used / limit) * 100)));
+}
+
+/** A gauge's tone: warning from 70%, red from 90%. */
+export function usageTone(percent: number): "ok" | "warn" | "high" {
+  return percent >= 90 ? "high" : percent >= 70 ? "warn" : "ok";
+}
+
 /** The agents table's one cell: what a running agent uses, "312MiB · 0.4 CPU" (no CPU when the engine does not say); the limits of one that
  * does not run, "limit 4GiB · 2 CPUs", or "no limit". */
 export function resourcesText(r: AgentResources): string {
