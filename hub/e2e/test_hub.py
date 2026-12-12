@@ -1413,6 +1413,21 @@ def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub
     assert round(box["height"]) == page.viewport_size["height"], box
 
 
+def test_a_phone_keeps_the_warnings_that_have_no_banner_of_their_own(single_hub, page):
+    """The page's header is the top bar on a phone; a denied agent still says so, in a slim row above the tabs."""
+    hub = single_hub
+    hub.world("audit", project="web", agent="coder-1", host="registry.npmjs.org", decision="deny", code="not-in-profile",
+              text="not allowed by the agent's egress profile")
+    sign_in(page, hub, "admin")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(hub.url + hub.p("web") + "/a/coder-1/chat")
+    alerts = page.get_by_test_id("alerts")
+    expect(alerts).to_be_visible()
+    expect(alerts).to_contain_text("1 denied")
+    # the agent is named once, in the top bar: the warning row is not a second header
+    expect(page.get_by_role("heading", name="coder-1")).to_have_count(0)
+
+
 def test_narrowing_the_window_hides_the_details_instead_of_laying_them_over_the_chat(single_hub, page):
     """A column that no longer fits goes away on a resize; it comes back as a drawer only when the header's icon asks for it."""
     sign_in(page, single_hub, "admin")

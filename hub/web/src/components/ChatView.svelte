@@ -7,6 +7,7 @@
   import { api, chatURL } from "../lib/api";
   import { apply, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
   import type { ChatMessage } from "../lib/types";
+  import { workspace } from "../lib/workspace.svelte";
   import "@fontsource-variable/inter/wght.css";
   import ChatPrompt from "./chat/ChatPrompt.svelte";
   import ChatTurn from "./chat/ChatTurn.svelte";
@@ -350,14 +351,7 @@
   }
 
   // A phone has no Shift or Alt: the keys go in the placeholder, and its hint, only where there are keys to press.
-  let keys = $state(true);
-  $effect(() => {
-    const wide = window.matchMedia("(min-width: 721px)");
-    const sync = () => (keys = wide.matches);
-    sync();
-    wide.addEventListener("change", sync);
-    return () => wide.removeEventListener("change", sync);
-  });
+  const keys = $derived(!workspace.phone);
   const placeholder = $derived(
     !chat.channel ? "Waiting for the agent's first session…"
       : turn ? (keys ? "Steer the running turn — Enter steers, Alt+Enter queues" : "Steer the running turn…")
@@ -455,13 +449,12 @@
 
 <style>
   .chat {
-    --chat-font: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --chat-col: 48rem;
     --chat-gutter: 24px;
     --bubble: var(--surface-3);
     --card: var(--surface-1);
     position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0;
-    font-family: var(--chat-font); font-size: 16px; line-height: 1.65; font-variant-numeric: normal; font-variant-ligatures: normal;
+    font-family: var(--font-chat); font-size: 16px; line-height: 1.65; font-variant-numeric: normal; font-variant-ligatures: normal;
     font-feature-settings: "cv11", "ss01"; letter-spacing: -0.006em;
     margin-inline: calc(-1 * max(var(--space-5), env(safe-area-inset-left, 0px)));
   }
@@ -478,7 +471,7 @@
   .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 36px; padding-top: 24px; padding-bottom: 40px; }
   .empty { margin: 14vh auto 0; text-align: center; max-width: 34rem; color: var(--text-2); }
-  .empty h2 { font-family: var(--chat-font); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 0 0 10px; }
+  .empty h2 { font-family: var(--font-chat); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 0 0 10px; }
   .empty p { margin: 0; font-size: 15px; }
   .spin { width: 22px; height: 22px; margin: 0 auto 12px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: rot 0.9s linear infinite; }
 

@@ -1,8 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
 
-  // The hub's one Start button: the agent header's, and what its chat tab offers when the agent is not running. Same size and variant as
-  // the header's Stop and Remove beside it.
+  // The hub's one Start button: what an agent's chat offers when it is not running. The project's list carries the agent's others.
   let { disabled = false, title, testid, onclick }: {
     disabled?: boolean;
     title?: string;
