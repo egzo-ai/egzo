@@ -66,7 +66,7 @@ Kata needs KVM: `/dev/kvm` on the host (a bare-metal machine, or a VM with neste
    `egzo system check` lists `kata` among the engine's runtimes.
 
 The name is yours: egzo takes the runtime's name as the engine has it, and does not tell what kind of runtime a name is before an agent
-starts (one check aside: [host memory](#host-memory)). `scripts/ci-engine.sh` does all of this for the `docker-kata` platform of the specs.
+starts. `scripts/ci-engine.sh` does all of this for the `docker-kata` platform of the specs.
 
 ## Host memory
 
@@ -94,11 +94,12 @@ agents:
    and freed it gave about 1 GB back within a minute; without the setting, one that took 500 MB kept all of it. A VM still settles a
    little above what its guest uses (its page cache, and pages freed in blocks smaller than 2 MB, stay).
 
-`egzo project check` reads `/dev/shm` on the engine's host for the templates that run under Kata: it warns when `/dev/shm` is smaller
-than one VM of each of them (a template's `resources.memory`, or Kata's `default_memory`), and when the configuration file the engine
-names does not set `reclaim_guest_freed_memory = true`. It tells a Kata runtime by the shim the engine runs it with
-(`containerd-shim-kata-v2`), only to warn. Every further instance of a template takes its memory again: size `/dev/shm` for the agents
-you run at once, not for the templates.
+`egzo project check` warns before it happens. The engine does not say what runs a runtime, so the check asks each runtime a template
+names: a short probe container under it reads its own mounts and devices. Under a runtime whose `/` is virtio-fs (Kata) it reads
+`/dev/shm` on the engine's host, and warns when it is smaller than one VM of each such template (a template's `resources.memory`, or
+the probe's own memory, which is Kata's `default_memory`); it also warns when the probe's VM has no virtio-balloon that reports free
+pages, which is `reclaim_guest_freed_memory` off. Each probe starts a VM, a few seconds. Every further instance of a template takes
+its memory again: size `/dev/shm` for the agents you run at once, not for the templates.
 
 What a VM holds is QEMU's `RssShmem` on the host, not what `docker stats` (or the hub) says, which is the guest's own use:
 

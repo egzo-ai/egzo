@@ -30,6 +30,8 @@ type PrepSpec struct {
 	Network  string // "" has no network at all
 	Identity engine.Identity
 	Timeout  time.Duration
+	// Runtime is the OCI runtime it runs under: "" is the engine's default, as for every prep container but a probe of a runtime.
+	Runtime string
 }
 
 // RunPrep runs a prep container to completion and returns what it printed. A non-zero exit is an
@@ -47,6 +49,7 @@ func RunPrep(ctx context.Context, c *engine.Client, spec PrepSpec) (string, erro
 		CapAdd:      strslice.StrSlice(spec.CapAdd),
 		SecurityOpt: []string{"no-new-privileges"},
 		Init:        boolPointer(true),
+		Runtime:     spec.Runtime,
 	}
 	if spec.Network == "" {
 		host.NetworkMode = "none"
