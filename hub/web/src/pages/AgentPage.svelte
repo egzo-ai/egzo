@@ -3,7 +3,7 @@
   import { api } from "../lib/api";
   import { errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
-  import { activityKind, activityLabel, ago, taskDoing, taskFailedLabel } from "../lib/format";
+  import { activityKind, activityLabel, taskDoing, taskFailedLabel } from "../lib/format";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
@@ -148,14 +148,6 @@
           <Icon name="sidebar" size="sm" />
         </button>
       </div>
-      <div class="sub">
-        {#if a.task && busy}
-          <span class="now" data-testid="task-step">{a.task.step || "…"}</span><span class="muted">· {a.task.creator}, started {ago(a.task.startedAt)}</span>
-        {/if}
-        {#if a.status}
-          <span class="now" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span>
-        {/if}
-      </div>
     </header>
 
     {#if a.task && !busy}
@@ -170,7 +162,7 @@
     {#if overseeing}
       <p class="muted" data-testid="overseeing">Its activity, logs and network take a role on the project: give yourself one on its <a href={href.project(project, "members")}>Members</a> tab.</p>
     {:else}
-      <div class="tabs" class:slim={chatMode} role="tablist">
+      <div class="tabs slim" role="tablist">
         <a class="tab" role="tab" href={href.agent(project, agent, "chat")} aria-selected={shown === "chat"} data-testid="chat-tab">Chat</a>
         <a class="tab" role="tab" href={href.agent(project, agent, a.richUI ? "activity" : "overview")} aria-selected={shown === "activity"}>Activity</a>
         <a class="tab" role="tab" href={href.agent(project, agent, "network")} aria-selected={tab === "network"}>Network{#if a.denied} <span class="count">{a.denied}</span>{/if}</a>

@@ -32,6 +32,12 @@
         <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
         <span><span class="k">by</span> {a.creator}</span>
         <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
+        {#if a.status}
+          <span><span class="k">status</span> <span class="v" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span></span>
+        {/if}
+        {#if a.task?.state === "running" && a.task.step}
+          <span><span class="k">doing</span> <span class="v" data-testid="task-step">{a.task.step}</span></span>
+        {/if}
         {#if resources}
           <span data-testid="runtime"><span class="k">runtime</span> {resources.runtime}</span>
           <span data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> {memoryText(resources)}</span>
