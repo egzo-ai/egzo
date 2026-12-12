@@ -334,7 +334,7 @@ html[data-keyboard] .app { min-height: 0; }
    holds. Narrower than 1280px there is no room beside the page: it is a drawer over it, opened from the page's header. */
 .app[data-details] { grid-template-columns: var(--nav-w) minmax(0, 1fr) var(--details-w); }
 .details { display: none; }
-.app[data-details] .details { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--surface-1);
+.app[data-details] .details { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);
   border-left: 1px solid var(--border); padding-right: env(safe-area-inset-right, 0px); }
 .details-head { display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--border); }
@@ -345,6 +345,12 @@ html[data-keyboard] .app { min-height: 0; }
 .details-body .metaline .k { flex: none; }
 .details-body .metaline .v { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .details-body .metaline .q { color: var(--status-waiting); }
+/* a preview is part of these details, not a card inside them */
+.details-body .panel { border: 0; border-radius: 0; background: none; }
+.details-body .panel > header { height: auto; padding: 0; border: 0; }
+.details-body .panel > .pad { padding: 0; }
+.details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--border); }
+.details-actions .grow { flex: 1; }
 .details-scrim { display: none; }
 @media (max-width: 1279px) {
   .app[data-details] { grid-template-columns: var(--nav-w) minmax(0, 1fr); }

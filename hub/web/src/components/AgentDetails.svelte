@@ -1,13 +1,17 @@
 <script lang="ts">
+  import { api } from "../lib/api";
   import { app } from "../lib/app.svelte";
   import { agentView } from "../lib/agentview.svelte";
+  import { operate } from "../lib/agentops";
   import { featureOff } from "../lib/features";
   import { ago, initials, stamp } from "../lib/format";
-  import { href } from "../lib/router.svelte";
+  import { href, navigate } from "../lib/router.svelte";
   import { cpuText, memoryText, share } from "../lib/resources";
-  import { workspace } from "../lib/workspace.svelte";
+  import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
+  import AttachButton from "./AttachButton.svelte";
   import Icon from "./Icon.svelte";
   import Previews from "./Previews.svelte";
+  import StartButton from "./StartButton.svelte";
 
   // The agent's details: a column of the app beside the page, as the left nav is one, opened from the page's header. It reads what the
   // agent's page polled (lib/agentview), so the two always say the same thing.
@@ -17,6 +21,25 @@
   const data = $derived(mine ? agentView.data : null);
   const resources = $derived(mine ? agentView.resources : null);
   const a = $derived(data?.agent);
+  const made = $derived(!!a?.state);
+  const running = $derived(!!a?.running);
+  const busy = $derived(a?.task?.state === "running");
+  const offline = $derived(!!data?.project.offlineSince);
+  const terminalOff = $derived(data ? featureOff(data.project, "terminal") : false);
+  const isOpen = $derived(workspace.terms.some((t) => t.id === termId(project, agent)));
+
+  function attach() {
+    roomMade(openTerm(project, agent));
+  }
+
+  async function act(verb: "start" | "stop" | "rm") {
+    if (!(await operate(project, agent, verb))) return;
+    if (verb === "rm") {
+      navigate(href.project(project));
+      return;
+    }
+    agentView.data = await api.agent(project, agent);
+  }
 </script>
 
 <button class="details-scrim" aria-label="Close the details" onclick={() => (workspace.panel = false)}></button>
@@ -50,4 +73,20 @@
       <p class="muted">Loading…</p>
     {/if}
   </div>
+  {#if a?.canOperate && made && !offline}
+    <footer class="details-actions" data-testid="panel-actions">
+      {#if running}
+        <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" onclick={attach} />
+        <button class="btn" data-size="sm" data-testid="panel-stop" disabled={busy} onclick={() => act("stop")}>
+          <Icon name="stop" size="sm" /><span class="lbl">Stop</span>
+        </button>
+      {:else}
+        <StartButton testid="panel-start" disabled={busy} onclick={() => act("start")} />
+      {/if}
+      <span class="grow"></span>
+      <button class="btn" data-variant="danger" data-size="sm" data-testid="panel-remove" disabled={busy} onclick={() => act("rm")}>
+        <Icon name="trash" size="sm" /><span class="lbl">Remove</span>
+      </button>
+    </footer>
+  {/if}
 </aside>

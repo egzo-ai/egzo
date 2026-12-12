@@ -80,6 +80,7 @@ def test_a_preview_opens_from_its_panel_and_a_person_who_is_not_signed_in_signs_
     panel = page.get_by_test_id("previews")
     expect(panel).to_contain_text("shop")
     expect(panel).to_contain_text("3000/http")
+    expect(panel.get_by_role("button", name="Copy link")).to_be_visible()
     address = panel.get_by_role("link", name="Open").get_attribute("href")
     with page.context.expect_page() as opened:
         panel.get_by_role("link", name="Open").click()
@@ -1439,6 +1440,52 @@ def test_narrowing_the_window_hides_the_details_instead_of_laying_them_over_the_
     expect(page.get_by_test_id("details-toggle")).to_have_attribute("aria-expanded", "false")
     page.get_by_test_id("details-toggle").click()
     expect(page.get_by_test_id("details")).to_be_visible()
+
+
+def test_the_details_panel_carries_the_agents_actions(single_hub, page):
+    """Attach, Stop/Start and Remove are in the panel too, and each does what its button in the project's list does."""
+    sign_in(page, single_hub, "admin")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    panel = page.get_by_test_id("agent-panel")
+    expect(panel).to_be_visible()
+    expect(panel.get_by_test_id("panel-attach")).to_be_visible()
+    expect(panel.get_by_test_id("panel-remove")).to_be_visible()
+
+    panel.get_by_test_id("panel-stop").click()
+    expect(page.get_by_test_id("activity")).to_have_text("stopped", timeout=20000)
+    # stopped: Start is the way to a terminal, as on the chat's blank state
+    panel.get_by_test_id("panel-start").click()
+    expect(page.get_by_test_id("activity")).to_have_text("idle", timeout=20000)
+
+    # Attach opens the terminal; the panel goes with the page, and comes back when the terminal closes
+    panel.get_by_test_id("panel-attach").click()
+    expect(terminal_state(page)).to_have_text("connected")
+    expect(page.get_by_test_id("agent-panel")).to_have_count(0)
+    close_terminal(page, "coder-1")
+    expect(panel).to_be_visible()
+
+    # Remove asks first, and lands on the project's page, where the agent ends
+    panel.get_by_test_id("panel-remove").click()
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("heading", name="coder-1")).to_be_visible()
+    panel.get_by_test_id("panel-remove").click()
+    page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
+    expect(page).to_have_url(single_hub.url + single_hub.p("web"))
+    expect(page.locator("tr[data-agent=coder-1]")).to_have_count(0, timeout=20000)
+
+
+def test_the_projects_section_tabs_are_the_same_compact_strip(single_hub, page):
+    """Network's Traffic/Services and Advanced's sections use the one tab look: a 26 px pill."""
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web") + "/network")
+    network = page.get_by_role("tablist", name="Network sections")
+    expect(network.get_by_role("tab", name="Traffic")).to_have_css("height", "26px")
+    expect(network.get_by_role("tab", name="Traffic")).to_have_css("border-radius", "999px")
+    page.goto(single_hub.url + single_hub.p("web") + "/advanced")
+    advanced = page.get_by_role("tablist", name="Advanced sections")
+    expect(advanced.get_by_role("tab", name="Health")).to_have_css("height", "26px")
+    expect(advanced.get_by_role("tab", name="Health")).to_have_css("border-radius", "999px")
 
 
 def test_the_sidebar_lists_every_agent_whatever_its_template_and_opens_the_one_clicked(single_hub, page):
