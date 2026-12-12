@@ -528,6 +528,8 @@
     .empty { margin-top: 8vh; }
     .empty h2 { font-size: 22px; }
     .bar { justify-content: flex-end; }
-    .dock { padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+    .dock { padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)); }
+    /* the keyboard covers the home indicator: a little room above the keys, and no inset */
+    :global(html[data-keyboard]) .dock { padding-bottom: 13px; }
   }
 </style>
