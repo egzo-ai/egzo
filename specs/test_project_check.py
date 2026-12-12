@@ -4,6 +4,7 @@
 """`egzo project check` (is the file valid, can every secret be read, and what `--resolved` prints) and `egzo system check` (what egzo
 depends on, outside any project). The other command groups are in the specs of what they do: `agent/`, `message/`, `workspace/`."""
 
+import os
 import re
 
 import pytest
@@ -131,6 +132,50 @@ def test_check_refuses_an_ssh_git_remote_and_says_https(project):
     result = project.sh("project check")
     assert result.returncode == 1
     assert "https" in result.stdout + result.stderr
+
+
+# --- Kata's shared memory ----------------------------------------------------------------------------------
+# Kata's QEMU keeps all of a VM's memory in a file on the host's /dev/shm; a /dev/shm too small for the VMs freezes or kills one with no
+# OOM message (docs/kata.md, "Host memory"). The check reads /dev/shm on the engine's host for the templates that run under Kata. These
+# specs need a platform with a Kata runtime (docker-kata); elsewhere they are strict xfails. The spec of a runtime that is not Kata runs
+# everywhere.
+
+
+@pytest.fixture
+def kata(request, engine):
+    """The Kata runtime the platform names; on a platform without one, the spec is a strict xfail."""
+    if not engine.kata:
+        request.applymarker(pytest.mark.xfail(strict=True, reason="this platform has no Kata runtime (docker-kata)"))
+    return engine.kata_runtime()
+
+
+def shm_lines(output):
+    return [line for line in output.splitlines() if "/dev/shm" in line]
+
+
+def test_check_says_how_much_the_hosts_shared_memory_holds_for_kata_agents(project, kata):
+    project.write(spec(agents={"coder": agent(runtime=kata, resources={"memory": "64m"})}))
+    result = project.sh("project check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = shm_lines(result.stdout)
+    assert len(lines) == 1 and lines[0].startswith("ok") and "coder" in lines[0], result.stdout
+
+
+def test_check_warns_when_the_hosts_shared_memory_cannot_hold_a_vm_of_each_kata_template(project, kata):
+    """A template whose memory is larger than /dev/shm on the host cannot get it: the check warns, and does not fail (a warning cannot
+    block anyone, and egzo reads the runtime's kind from its name)."""
+    shm = os.statvfs("/dev/shm")
+    too_much = f"{2 * shm.f_frsize * shm.f_blocks // 2**20}m"
+    project.write(spec(agents={"coder": agent(runtime=kata, resources={"memory": too_much})}))
+    result = project.sh("project check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = shm_lines(result.stdout)
+    assert len(lines) == 1 and lines[0].startswith("warn") and "coder" in lines[0], result.stdout
+
+
+def test_check_says_nothing_of_shared_memory_for_a_runtime_that_is_not_kata(project, engine):
+    project.write(spec(agents={"coder": agent(runtime=engine.named_runtime())}))
+    assert not shm_lines(project.sh("project check").stdout)
 
 
 # --- system check ------------------------------------------------------------------------------------------
