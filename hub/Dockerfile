@@ -6,7 +6,7 @@ ARG BUILDPLATFORM
 
 # The web build and the Go build run on the builder's own architecture: the web output is the same everywhere and Go
 # cross-compiles, so an arm64 image is not built under emulation.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web
 WORKDIR /src/hub/web
 COPY hub/web/package.json hub/web/package-lock.json hub/web/.npmrc ./
 RUN npm ci --no-audit --no-fund
