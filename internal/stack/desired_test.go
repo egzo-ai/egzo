@@ -652,6 +652,45 @@ func TestOnlyTheAgentWhoseTemplateNamesARuntimeRunsUnderIt(t *testing.T) {
 	}
 }
 
+func TestEveryAgentHasTmpAndVarTmpInATmpfsOfHalfItsMemoryLimit(t *testing.T) {
+	project := desireProject()
+	coder := project.Agents["coder"]
+	coder.Resources.Memory = "2g"
+	project.Agents["coder"] = coder
+	d := desire(t, project)
+	agents := 0
+	for _, c := range d.Containers {
+		if c.Identity.Kind != kindAgent {
+			continue
+		}
+		agents++
+		for _, target := range []string{"/tmp", "/var/tmp"} {
+			options := c.Tmpfs[target]
+			if options == "" {
+				t.Fatalf("%s has no tmpfs at %s: %v", c.Name, target, c.Tmpfs)
+			}
+			for _, want := range []string{"exec", "mode=1777", "nosuid", "nodev"} {
+				if !strings.Contains(strings.ReplaceAll(options, "noexec", ""), want) {
+					t.Errorf("%s %s: %q lacks %s", c.Name, target, options, want)
+				}
+			}
+			if strings.Contains(options, "noexec") {
+				t.Errorf("%s %s: %q is noexec, and programs run from /tmp", c.Name, target, options)
+			}
+			size := strings.Contains(options, "size=")
+			switch {
+			case c.Name == "proj-coder" && !strings.Contains(options, fmt.Sprintf("size=%d", int64(1)<<30)):
+				t.Errorf("%s %s: %q is not half its 2g limit", c.Name, target, options)
+			case c.Name != "proj-coder" && c.Memory == 0 && size:
+				t.Errorf("%s %s: %q has a size without a memory limit", c.Name, target, options)
+			}
+		}
+	}
+	if agents < 2 {
+		t.Fatalf("%d agents", agents)
+	}
+}
+
 func TestOnlyTheAgentWhoseTemplateSaysSoGetsCapAddAndSecurityOpt(t *testing.T) {
 	project := desireProject()
 	coder := project.Agents["coder"]

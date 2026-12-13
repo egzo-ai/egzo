@@ -253,3 +253,19 @@ def test_up_and_start_write_the_registrations_again_after_the_host_restarts(proj
         assert registered(engine, home)
         assert on_disk(engine, p, "again", "/home/agent")
         assert in_agent(engine, p, "again", "cat ~/note").stdout.strip() == "kept"
+
+
+def test_under_kata_tmp_is_a_tmpfs_of_the_guest_beside_the_disk(project, engine, kata):
+    """With disk:, the home is the VM's own disk, and /tmp and /var/tmp a tmpfs of the guest (half the agent's memory, as on every
+    runtime): neither a build's home nor its temporary files go over virtio-fs."""
+    p = project
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}, resources={"memory": "2g"}))
+    p.up()
+    with host_state_on_failure(engine, p):
+        spawned = p.sh("agent spawn coder scratch", timeout=300)
+        assert spawned.returncode == 0, spawned.stderr
+        assert on_disk(engine, p, "scratch", "/home/agent")
+        for target in ("/tmp", "/var/tmp"):
+            assert mount(engine, p, "scratch", target) == ("/", "tmpfs"), target
+            size = in_agent(engine, p, "scratch", f"df -k {target} | awk 'NR==2 {{print $2}}'").stdout.strip()
+            assert size == str(1024 * 1024), f"{target} is {size} kB"

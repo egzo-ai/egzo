@@ -124,11 +124,24 @@ The instance's workspaces are directories of that home (`/home/agent/workspace/<
 [clone](workspaces.md#clone-mode) and the harness's caches are on the disk, and an agent with three clone-mode workspaces still has
 **one** disk of that size, not three. Clone mode is the layout to use under Kata: a worktree, its base and a directory workspace are
 shared volumes and stay virtio-fs folders, mounted over the tree of the disk, which works but is the slow path this setting avoids.
-The rest of the guest's filesystem, `/` and so `/tmp`, stays a virtio-fs folder: a build that writes there (a temporary directory,
-a cache set to a path under `/tmp`) takes the slow path, and the guest's copy of every file it writes counts against the VM's memory. Point
-such directories into the home: a tool's own cache setting, or `TMPDIR` to a directory of the home that exists.
+The rest of the guest's filesystem, `/` but for [`/tmp` and `/var/tmp`](#tmp-and-vartmp), stays a virtio-fs folder: a build that
+writes elsewhere there (a cache set to a path outside the home) takes the slow path, and the guest's copy of every file it writes counts
+against the VM's memory. Point such directories into the home with the tool's own cache setting.
 The image is sparse, and a disk does not grow. Where the image lives, how it is registered with Kata, and what happens after a host
 restart are in [the project file](project-file.md#runtime). On a rootless Kata `disk:` has no effect.
+
+## `/tmp` and `/var/tmp`
+
+What the image does not put on a disk, its root file system included, reaches the guest over virtio-fs: slow on small files, and
+backed by the VM's memory file in the host's `/dev/shm`. A build that wrote its temporary files there (`go test`, a compiler, a
+package manager) would be slow, and could fill `/dev/shm` until the VM freezes. Every agent has `/tmp` and `/var/tmp` in a tmpfs
+([the project file](project-file.md#tmp-and-vartmp)), which under Kata is the guest's own memory: half of the agent's
+`resources.memory`, or of Kata's `default_memory` without one. Like all of the guest's memory, what it holds is in the VM's file in
+`/dev/shm` ([Host memory](#host-memory)), within the VM's size and not on top of it. A build that needs more temporary space can point
+`TMPDIR` to a directory of the home that exists.
+
+Put the rest on `disk:`: with it the home, and the workspaces in it, are a disk of the VM, and nothing a build touches often goes over
+virtio-fs.
 
 ## Docker inside an agent
 

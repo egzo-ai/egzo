@@ -124,7 +124,7 @@ def test_an_instance_runs_unprivileged_as_the_invoking_user_with_limits_and_bind
     assert "CapEff:\t0000000000000000" in status and "NoNewPrivs:\t1" in status
 
     mounts = engine.instance(p.name, coder).raw["Mounts"]
-    assert mounts and all(m["Type"] == "volume" for m in mounts), [(m["Type"], m["Destination"]) for m in mounts]
+    assert mounts and all(m["Type"] in ("volume", "tmpfs") for m in mounts), [(m["Type"], m["Destination"]) for m in mounts]
 
     default = engine.instance(p.name, coder).raw["HostConfig"]
     assert default["PidsLimit"] and 0 < default["PidsLimit"] <= 100000, "an agent cannot fork without limit"
@@ -148,6 +148,35 @@ def test_an_instance_runs_unprivileged_as_the_invoking_user_with_limits_and_bind
     p.ok("events")
     p.up()  # a second `up` on existing volumes
     p.spawn("coder")  # and another instance, whose token comes from the same control volume
+
+
+def mounted(engine, project, name, target):
+    """The file system type of target in the instance, when it is a mount point of its own; None when it is in its parent."""
+    info = run_in(engine, project, name, "cat", "/proc/self/mountinfo").stdout
+    for line in info.splitlines():
+        before, _, after = line.partition(" - ")
+        fields = before.split()
+        if len(fields) > 4 and fields[4] == target:
+            return after.split()[0]
+    return None
+
+
+def test_every_instance_has_tmp_and_var_tmp_in_a_tmpfs_of_half_its_memory_limit_that_it_writes_and_runs_programs_from(sandbox, engine):
+    """The same on every runtime. Under Kata a root file system reaches the VM over virtio-fs, slow on a build's small files and
+    kept in the host's /dev/shm, which a build in /tmp can fill until the VM freezes; a tmpfs is the agent's own memory. With a
+    memory limit it holds half of it; without one, the kernel sizes it (half the memory of the host, or of the guest)."""
+    p = sandbox
+    plain, limited = p.spawn("plain"), p.spawn("limited")
+    for name in (plain, limited):
+        for target in ("/tmp", "/var/tmp"):
+            assert mounted(engine, p, name, target) == "tmpfs", f"{name} {target}"
+            done = run_in(engine, p, name, "sh", "-c",
+                          f"f=$(mktemp -p {target}) && printf '#!/bin/sh\\necho ran\\n' > $f && chmod +x $f && $f && stat -c %a {target}")
+            assert done.returncode == 0, done.stderr
+            assert done.stdout.split() == ["ran", "1777"], done.stdout
+    for target in ("/tmp", "/var/tmp"):
+        size = run_in(engine, p, limited, "sh", "-c", f"df -k {target} | awk 'NR==2 {{print $2}}'").stdout.strip()
+        assert size == str(128 * 1024), f"{target} of a 256m agent is {size} kB"
 
 
 # Forks children that sleep until it has as many as it can (up to 200), prints how many, and kills them.

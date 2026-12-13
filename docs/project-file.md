@@ -272,6 +272,13 @@ agents:
     spawns: [self, reviewer]      # what its agents may spawn; see below
 ```
 
+### `/tmp` and `/var/tmp`
+
+Every agent has `/tmp` and `/var/tmp` in a tmpfs, whatever its runtime: memory, not disk, writable by everyone (`mode=1777`), and
+programs can run from it. With `resources.memory` each holds up to half of it, and what it holds counts toward the limit; without
+one, the kernel sizes it at half the memory of the host (of the VM under [Kata](kata.md#tmp-and-vartmp)). Its contents are gone when the agent's
+container restarts. A build that needs more temporary space than that can point `TMPDIR` into the home.
+
 ### Spawns
 
 `spawns:` lists the templates whose agents an agent of this template may start with `spawn_agent`

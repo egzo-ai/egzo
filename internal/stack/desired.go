@@ -497,6 +497,23 @@ type relayPort struct {
 	Protocol string `json:"protocol"`
 }
 
+// agentTmpfs is /tmp and /var/tmp of every agent, whatever its runtime. Under Kata a root file system reaches the guest over
+// virtio-fs: slow on the small files builds write there, and its pages live in the host's /dev/shm, which a build in /tmp can
+// fill until the VM freezes. A tmpfs is the agent's own memory there, and the same on every runtime. Programs run from it (go
+// test, compilers): exec is explicit, as engines and runtimes differ in what they add to a tmpfs that does not say (Docker's own
+// default is noexec, and gVisor and Kata applied it). Its size is agentTmpfsSize.
+const agentTmpfs = "rw,exec,nosuid,nodev,mode=1777"
+
+// agentTmpfsSize is the size option of an agent's /tmp and /var/tmp: half its memory limit, so what it may hold means the same on
+// every runtime (its pages count toward the limit under runc; under Kata the limit is the guest's memory). Without a limit there
+// is no option, and the kernel gives half the memory of what mounts it: the host's, or the guest's.
+func agentTmpfsSize(memory int64) string {
+	if memory <= 0 {
+		return agentTmpfs
+	}
+	return fmt.Sprintf("%s,size=%d", agentTmpfs, memory/2)
+}
+
 // homeDir is where a harness image keeps its home. It is a volume, so the harness's own state, such
 // as conversations to resume, outlives recreating the agent.
 const homeDir = "/home/agent"
@@ -638,6 +655,8 @@ func agentContainer(
 	if agent.Resources.Pids > 0 {
 		spec.PidsLimit = agent.Resources.Pids
 	}
+	tmpfs := agentTmpfsSize(spec.Memory)
+	spec.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs}
 
 	if len(workspaceNames) > 0 {
 		var paths []string
