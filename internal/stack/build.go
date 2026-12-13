@@ -39,7 +39,7 @@ import (
 const BuildRepository = "localhost/egzo-build/"
 
 // buildFormat is in every build hash: changing what the hash covers changes it.
-const buildFormat = "egzo build 1"
+const buildFormat = "egzo build 2"
 
 // buildPlan is one agent's build: what the engine is sent, and the tag the content gives it.
 type buildPlan struct {
@@ -49,8 +49,10 @@ type buildPlan struct {
 	args           map[string]string
 	target         string
 	harnessImage   string // the stock image of the harness, given to the build as config.HarnessImageArg; empty for custom
-	files          []contextFile
-	Tag            string
+	// harnessDockerImage is the stock image of the harness with Docker inside, given as config.HarnessDockerImageArg; empty for custom
+	harnessDockerImage string
+	files              []contextFile
+	Tag                string
 }
 
 // contextFile is one entry of the build context, in the order it is sent.
@@ -71,6 +73,7 @@ func planBuild(project, dir, name string, agent config.ResolvedAgent, harnessPre
 	}
 	if agent.Harness != "custom" {
 		plan.harnessImage = harnessImage(agent.Harness, harnessPrefix)
+		plan.harnessDockerImage = harnessImage(agent.Harness+"-docker", harnessPrefix)
 	}
 	files, err := readContext(plan.root, plan.dockerfile)
 	if err != nil {
@@ -80,7 +83,7 @@ func planBuild(project, dir, name string, agent config.ResolvedAgent, harnessPre
 
 	h := sha256.New()
 	field := func(s string) { fmt.Fprintf(h, "%d:%s", len(s), s) }
-	for _, s := range []string{buildFormat, project, name, plan.dockerfile, plan.target, plan.harnessImage} {
+	for _, s := range []string{buildFormat, project, name, plan.dockerfile, plan.target, plan.harnessImage, plan.harnessDockerImage} {
 		field(s)
 	}
 	for _, key := range sortedKeys(plan.args) {
@@ -274,6 +277,7 @@ func runBuild(ctx context.Context, c *engine.Client, plan *buildPlan, out io.Wri
 	}
 	if plan.harnessImage != "" {
 		args[config.HarnessImageArg] = &plan.harnessImage
+		args[config.HarnessDockerImageArg] = &plan.harnessDockerImage
 	}
 	response, err := c.API.ImageBuild(ctx, reader, build.ImageBuildOptions{
 		Tags:        []string{plan.Tag},
