@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/version"
 )
 
 func readArchive(t *testing.T, data []byte) map[string]*tar.Header {
@@ -120,6 +121,30 @@ func TestTheTagFollowsTheContentNotTheTimestamps(t *testing.T) {
 	os.WriteFile(note, []byte("two"), 0o644)
 	if tag(buildAgent(nil)) == first {
 		t.Error("a changed file did not change the tag")
+	}
+}
+
+func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n"})
+	const prefix = "registry.example/team/egzo-harness-"
+	plan, err := planBuild("shop", dir, "coder", buildAgent(nil), prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := prefix + "claude-code:" + version.Version; plan.harnessImage != want {
+		t.Errorf("the harness image = %q, want %q", plan.harnessImage, want)
+	}
+	if want := prefix + "claude-code-docker:" + version.Version; plan.harnessDockerImage != want {
+		t.Errorf("the Docker harness image = %q, want %q", plan.harnessDockerImage, want)
+	}
+
+	custom := buildAgent(nil)
+	custom.Harness = "custom"
+	if plan, err := planBuild("shop", dir, "coder", custom, ""); err != nil {
+		t.Fatal(err)
+	} else if plan.harnessImage != "" || plan.harnessDockerImage != "" {
+		t.Errorf("a custom harness got stock images: %q, %q", plan.harnessImage, plan.harnessDockerImage)
 	}
 }
 

@@ -81,6 +81,9 @@ def test_a_dockerfile_outside_its_context_and_an_argument_egzo_sets_are_refused(
     result = project.config(spec(agents={"coder": agent(build={"context": "./agent", "args": {"EGZO_HARNESS_IMAGE": "x"}})}))
     assert result.returncode != 0 and "EGZO_HARNESS_IMAGE" in result.stderr
 
+    result = project.config(spec(agents={"coder": agent(build={"context": "./agent", "args": {"EGZO_HARNESS_DOCKER_IMAGE": "x"}})}))
+    assert result.returncode != 0 and "EGZO_HARNESS_DOCKER_IMAGE" in result.stderr
+
 
 def test_the_custom_harness_takes_a_build_instead_of_an_image(project):
     write_context(project, "FROM scratch\n")
@@ -208,19 +211,26 @@ def test_the_harness_image_reaches_the_build_and_the_built_agent_runs_the_harnes
     version = live_project.sh("version").stdout.split()[-1]
     prefix = f"egzo-spec-local/{secrets.token_hex(4)}-"
     harness = f"{prefix}opencode:{version}"
+    docker_harness = f"{prefix}opencode-docker:{version}"
     assert engine.run("tag", session_image, harness).returncode == 0
+    assert engine.run("tag", session_image, docker_harness).returncode == 0
     try:
         live_project.env["EGZO_HARNESS_PREFIX"] = prefix
         write_context(
             live_project,
-            "ARG EGZO_HARNESS_IMAGE\nFROM ${EGZO_HARNESS_IMAGE}\nARG EGZO_HARNESS_IMAGE\nRUN echo \"$EGZO_HARNESS_IMAGE\" > /harness-image\n",
+            "ARG EGZO_HARNESS_IMAGE\nARG EGZO_HARNESS_DOCKER_IMAGE\n"
+            "FROM ${EGZO_HARNESS_IMAGE}\n"
+            "ARG EGZO_HARNESS_IMAGE\nARG EGZO_HARNESS_DOCKER_IMAGE\n"
+            "RUN echo \"$EGZO_HARNESS_IMAGE\" > /harness-image\n"
+            "RUN echo \"$EGZO_HARNESS_DOCKER_IMAGE\" > /docker-image\n",
         )
         live_project.up(spec(agents={"coder": agent(harness="opencode", build={"context": "./agent"}, env={"FAKE_TUI": "cat"})}))
         live_project.spawn("coder", timeout=600)
         assert read(engine, live_project, "coder-1", "/harness-image") == harness
+        assert read(engine, live_project, "coder-1", "/docker-image") == docker_harness
         assert engine.instance(live_project.name, "coder-1").raw["State"]["Running"], "the session holder runs from the built image"
     finally:
-        engine.run("image", "rm", "-f", harness)
+        engine.run("image", "rm", "-f", harness, docker_harness)
 
 
 def test_a_spawn_after_the_image_was_removed_says_to_run_up_again(live_project, engine, agent_image):

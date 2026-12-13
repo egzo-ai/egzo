@@ -85,10 +85,11 @@ RUN apt-get update \
 ```
 
 - **`EGZO_HARNESS_IMAGE`** is a build argument egzo sets to the stock image of the agent's harness, at the CLI's version, so
-  the `egzo` binary in the image always matches the CLI. The `custom` harness has none, and takes a `build:` instead of an
-  `image:`. `build:` and `image:` exclude each other.
+  the `egzo` binary in the image always matches the CLI. **`EGZO_HARNESS_DOCKER_IMAGE`** is the same image with Docker
+  inside (`egzo-harness-<harness>-docker`), for a build that extends [Docker inside an agent](#docker-inside-an-agent).
+  The `custom` harness has neither, and takes a `build:` instead of an `image:`. `build:` and `image:` exclude each other.
 - **Built by content.** The image is tagged `localhost/egzo-build/<project>-<agent>:<hash>`, the hash covering the context (less
-  what `.dockerignore` excludes), the Dockerfile, the arguments, the target and the harness image. `up` builds only when that
+  what `.dockerignore` excludes), the Dockerfile, the arguments, the target and the harness images. `up` builds only when that
   tag is not on the engine, so an unchanged context is not built again. A changed one makes the agent's instances stale, as
   a new `image:` does. `up` removes the images earlier builds of the project left, and `project down` removes the project's.
 - **Through the engine.** egzo sends the context to the engine's build endpoint: Docker builds with BuildKit, Podman with
@@ -102,6 +103,32 @@ RUN apt-get update \
   image prune`), the spawn says to run `egzo project up` again.
 
 The rules above for a derived image apply to a built one too.
+
+To build on the variant with Docker inside, start from `EGZO_HARNESS_DOCKER_IMAGE` instead and give the template what the
+daemon needs ([Docker inside an agent](#docker-inside-an-agent)):
+
+```yaml
+agents:
+  builder:
+    harness: claude-code
+    build: ./builder
+    drop_capabilities: false
+    # under Kata, also: runtime: { name: kata, disk: 16GB }
+```
+
+```dockerfile
+# builder/Dockerfile
+ARG EGZO_HARNESS_DOCKER_IMAGE
+FROM ${EGZO_HARNESS_DOCKER_IMAGE}
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential postgresql-client \
+ && rm -rf /var/lib/apt/lists/*
+```
+
+Both variables name an image at the CLI's version, so an extended image keeps matching the CLI. `EGZO_HARNESS_PREFIX` moves
+both names, for a team that mirrors the stock images. Keep the variant's `ENTRYPOINT`: it starts the daemon before the
+harness.
 
 ## Pin it
 

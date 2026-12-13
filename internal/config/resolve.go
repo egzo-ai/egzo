@@ -328,6 +328,10 @@ type ResolvedBuild struct {
 // HarnessImageArg is the build argument that carries the stock image of the agent's harness, at the CLI's version.
 const HarnessImageArg = "EGZO_HARNESS_IMAGE"
 
+// HarnessDockerImageArg is the build argument that carries the stock image of the agent's harness with Docker inside, at the
+// CLI's version: what an extended -docker image starts from.
+const HarnessDockerImageArg = "EGZO_HARNESS_DOCKER_IMAGE"
+
 // ResolvedInject is how messages reach the agent's terminal, with defaults applied.
 type ResolvedInject struct {
 	HumanQuiet string `yaml:"human_quiet"`
@@ -630,8 +634,14 @@ func resolveBuild(name string, agent Agent, dir string, p *problems) *ResolvedBu
 	if build.Dockerfile == "" {
 		build.Dockerfile = "Dockerfile"
 	}
-	if _, set := build.Args[HarnessImageArg]; set {
-		p.addf("agent %q: build argument %s is set by egzo (the stock image of the harness)", name, HarnessImageArg)
+	// egzo sets both harness images as build arguments: a Dockerfile may not set them itself.
+	for _, set := range []struct{ arg, what string }{
+		{HarnessImageArg, "the stock image of the harness"},
+		{HarnessDockerImageArg, "the stock image of the harness with Docker inside"},
+	} {
+		if _, given := build.Args[set.arg]; given {
+			p.addf("agent %q: build argument %s is set by egzo (%s)", name, set.arg, set.what)
+		}
 	}
 	context := BuildContext(dir, build.Context)
 	if info, err := os.Stat(context); err != nil || !info.IsDir() {
