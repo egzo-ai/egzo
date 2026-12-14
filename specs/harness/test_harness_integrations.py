@@ -100,7 +100,18 @@ def read_json(engine, project, name, path):
 
 
 def cmdline(engine, project, name, process):
-    return in_instance(engine, project, name, f"tr '\\0' ' ' < /proc/$(pgrep -n -x {process})/cmdline").stdout
+    # The harness itself is the process whose parent is not another process of the same name: a child it just forked still
+    # has the parent's comm until it execs its own program (Claude Code runs `rg --version` at startup), so pgrep -n could
+    # read that child's command line instead of the TUI's.
+    script = (
+        f"for p in /proc/[0-9]*; do "
+        f"[ \"$(cat \"$p/comm\" 2>/dev/null)\" = \"{process}\" ] || continue; "
+        f"ppid=$(awk '/^PPid:/ {{print $2}}' \"$p/status\" 2>/dev/null); "
+        f"[ -n \"$ppid\" ] && [ \"$(cat \"/proc/$ppid/comm\" 2>/dev/null)\" = \"{process}\" ] && continue; "
+        f"tr '\\0' ' ' < \"$p/cmdline\" 2>/dev/null; break; "
+        f"done"
+    )
+    return in_instance(engine, project, name, script).stdout
 
 
 def env_of(engine, project, name):

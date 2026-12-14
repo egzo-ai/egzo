@@ -65,8 +65,15 @@ def credentials(engine, project, name):
     return json.loads(text).get("claudeAiOauth") if text.strip() else None
 
 
-def screen_of(project, name, ready):
+def screen_of(project, engine, name, ready):
     """What the TUI shows once it is drawn, read through `agent attach`."""
+    # egzo agent run writes the sign-in before it starts the session holder: wait until the socket exists, not only until
+    # the credentials file does, so attach does not run in the gap before the TUI is served.
+    container = engine.instance(project.name, name).name
+    deadline = time.monotonic() + 60
+    while engine.exec(container, "test", "-S", "/tmp/egzo-session/agent.sock").returncode != 0:
+        assert time.monotonic() < deadline, "egzo agent run did not open its session socket"
+        time.sleep(0.2)
     client = project.pty("agent attach", name, dimensions=(40, 140), timeout=90)
     client.expect(ready, timeout=90)
     time.sleep(1)
@@ -90,7 +97,7 @@ def test_without_a_sign_in_claude_code_offers_its_own_login_holds_no_credential_
     assert not [variable for variable in CREDENTIAL_VARIABLES if variable in env], "a placeholder would win over the sign-in"
     assert "CLAUDE_CODE_OAUTH_REFRESH_TOKEN" not in env, "the project has no sign-in to give"
     assert credentials(engine, p, name) is None
-    assert re.search(LOGIN, screen_of(p, name, LOGIN))
+    assert re.search(LOGIN, screen_of(p, engine, name, LOGIN))
 
 
 def test_a_new_claude_code_agent_starts_signed_in_with_the_stand_ins_of_the_projects_sign_in(sandbox, engine):
@@ -114,7 +121,7 @@ def test_a_new_claude_code_agent_starts_signed_in_with_the_stand_ins_of_the_proj
     assert stored["refreshToken"] == held["refresh_token"] and stored["accessToken"].startswith("egzo-")
     assert "user:inference" in stored["scopes"] and stored.get("subscriptionType") == "pro"
 
-    screen = screen_of(p, second, READY)
+    screen = screen_of(p, engine, second, READY)
     assert not re.search(LOGIN, screen), "with the project's sign-in, Claude Code starts signed in"
     stand_ins = {held["access_token"], held["refresh_token"], stored["accessToken"]}
     assert all(token not in json.dumps(r) for r in p.stub.requests() for token in stand_ins), "a stand-in never reaches the provider"

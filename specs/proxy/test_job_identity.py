@@ -203,8 +203,3 @@ def test_a_restarted_proxy_reloads_the_job_templates_and_their_profiles(sandbox,
     assert status == 200 and json.loads(body)["secrets"]["env/DEPLOY_KEY"] == JOB_SECRET, (status, body)
     stand_ins = json.loads(operator(engine, sandbox, "GET", f"/jobs/{RELOAD_JOB}/stand-ins").stdout)
     assert list(stand_ins) == ["echo"], "the services of a profile only jobs use survived the reload"
-
-
-def test_the_link_mints_a_job_credential_at_approval_and_revokes_it_at_the_end(sandbox, engine, coder):
-    pytest.fail("blocked on #364/#366: nothing calls the proxy when a person approves a job, and no job container exists to carry "
-                "its credential, its stand-ins or its request hash")

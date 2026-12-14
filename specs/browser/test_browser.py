@@ -231,11 +231,12 @@ def test_with_everything_audited_the_pages_the_browser_loads_are_logged_and_a_pa
         [
             navigate("https://httpbin.org/forms/post"),
             evaluate(fill),
-            {"name": "browser_wait_for", "arguments": {"text": "custname"}},  # the echoed form, once the POST has come back
+            {"name": "browser_wait_for", "arguments": {"text": "custname", "time": 30}},  # the echoed form, once the POST has come back
             evaluate("() => JSON.parse(document.body.innerText).form.custtel"),
             evaluate("() => JSON.parse(document.body.innerText).form.custname"),
         ],
     )
+    assert not results[2].get("isError"), results[2]
     assert json.dumps(PASSWORD)[1:-1] in results[-2]["text"], results[-2]
     assert placeholder in results[-1]["text"] and json.dumps(PASSWORD)[1:-1] not in results[-1]["text"], results[-1]
     assert PASSWORD not in json.dumps(engine.instance(p.name, login).raw) and PASSWORD not in engine.exec(container, "env").stdout
