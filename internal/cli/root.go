@@ -51,6 +51,7 @@ func New() *cobra.Command {
 		newControlCommand(),
 		newRelayCommand(),
 		newLinkCommand(),
+		newJobCommand(),
 		newPrepCommand(),
 		newFilesCommand(),
 		newStateCommand(),

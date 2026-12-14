@@ -919,3 +919,141 @@ func TestFinishedRecordsLoadedFromAnOldJobsFileDropTheirBundles(t *testing.T) {
 		t.Errorf("the pending record lost its bundle: %+v", pending)
 	}
 }
+
+// approvedJob makes one request, resolves it and has a person approve it: the state the link runs.
+func approvedJob(t *testing.T, r *rig) (string, string) {
+	t.Helper()
+	stream, stop := r.followJobs()
+	defer stop()
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	id := result["id"].(string)
+	if prepared := <-stream; prepared.Job != id {
+		t.Fatalf("the link is asked to resolve %+v", prepared)
+	}
+	if code := r.resolve(id, testDigest); code != http.StatusNoContent {
+		t.Fatalf("resolve: %d", code)
+	}
+	event, ok := r.jobEvent("job.request", id)
+	if !ok {
+		t.Fatal("no job.request event")
+	}
+	var feed jobFeed
+	if err := json.Unmarshal(event.Data, &feed); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := r.decide("approve", id, feed.Request, "user:7", ""); code != http.StatusOK {
+		t.Fatalf("approve: %d %s", code, body)
+	}
+	if code, body := r.decide("approved", id, feed.Request, "user:7", ""); code != http.StatusNoContent {
+		t.Fatalf("commit: %d %s", code, body)
+	}
+	return id, feed.Request
+}
+
+func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
+	r := jobbing(t)
+	r.register("coder")
+	id, request := approvedJob(t, r)
+
+	// The run's record carries the bundle and what the approval covers.
+	response := r.asOperator("GET", "/v1/jobs/"+id, "")
+	var run jobRun
+	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&run) != nil {
+		t.Fatalf("read the run: %d", response.StatusCode)
+	}
+	response.Body.Close()
+	if run.ID != id || run.Request != request || run.Digest != testDigest || run.Files["deploy.sh"] == "" || run.Runtime != "" {
+		t.Errorf("run = %+v", run)
+	}
+
+	// One link claims it; a second loses, and the hub hears it runs.
+	approved := r.asOperator("GET", "/v1/jobs/approved", "")
+	var ids []string
+	_ = json.NewDecoder(approved.Body).Decode(&ids)
+	approved.Body.Close()
+	if !slices.Contains(ids, id) {
+		t.Errorf("approved jobs = %v, want %s", ids, id)
+	}
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/running", ""); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("claim: %d", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/running", ""); response.StatusCode != http.StatusConflict {
+		t.Errorf("a second claim = %d, want 409", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	if event, ok := r.jobEvent("job.running", id); !ok || event.Type != "job.running" {
+		t.Errorf("the hub did not hear of the run: %+v", event)
+	}
+
+	// Only a hub user kills it, only with the request's hash, and only while it runs.
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/kill", `{"request":"`+request+`","actor":"agent:coder"}`); response.StatusCode != http.StatusBadRequest {
+		t.Errorf("an agent killing = %d, want 400", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/kill", `{"request":"`+strings.Repeat("a", 64)+`","actor":"user:7"}`); response.StatusCode != http.StatusConflict {
+		t.Errorf("a wrong hash killing = %d, want 409", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/kill", `{"request":"`+request+`","actor":"user:7"}`); response.StatusCode != http.StatusNoContent {
+		t.Errorf("kill = %d, want 204", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+
+	// The end carries the exit code, the output's hash, and tells the agent; the bundle is dropped, its names kept.
+	end := `{"state":"killed","exit":137,"stdout":"secret-ok\n","stderr":"","hash":"` + strings.Repeat("b", 64) + `","actor":"user:7","reason":"killed"}`
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/done", end); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("end: %d", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	jobs := r.srv.listJobs("coder")
+	if len(jobs) != 1 || jobs[0].State != jobKilled || jobs[0].Exit != 137 || !slices.Equal(jobs[0].Files, []string{"deploy.sh"}) {
+		t.Errorf("jobs = %+v", jobs)
+	}
+	r.srv.jobs.mu.Lock()
+	if record := r.srv.jobs.records[id]; record == nil || record.Files != nil || record.KilledBy != "user:7" {
+		t.Errorf("the finished record = %+v", record)
+	}
+	r.srv.jobs.mu.Unlock()
+	event, ok := r.jobEvent("job.killed", id)
+	if !ok {
+		t.Fatal("no job.killed event")
+	}
+	var feed jobFeed
+	if err := json.Unmarshal(event.Data, &feed); err != nil {
+		t.Fatal(err)
+	}
+	if feed.Exit != 137 || feed.OutputHash != strings.Repeat("b", 64) {
+		t.Errorf("the end's event = %+v", feed)
+	}
+	// A retried end is not an error; a second end after the record settled is.
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/done", end); response.StatusCode != http.StatusConflict {
+		t.Errorf("a second end = %d, want 409", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	if response := r.asOperator("GET", "/v1/jobs/"+id, ""); response.StatusCode != http.StatusConflict {
+		t.Errorf("reading a finished run = %d, want 409", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	if response := r.asOperator("GET", "/v1/jobs/approved", ""); response.StatusCode != http.StatusOK {
+		t.Errorf("approved jobs = %d", response.StatusCode)
+	} else {
+		ids = nil
+		_ = json.NewDecoder(response.Body).Decode(&ids)
+		response.Body.Close()
+		if slices.Contains(ids, id) {
+			t.Errorf("a finished job is listed as approved: %v", ids)
+		}
+	}
+}

@@ -92,6 +92,18 @@ type Link struct {
 	featuresMu    sync.Mutex
 	features      []string
 	featuresKnown bool
+	// jobsCtx is the life of the link's work on its own: a job that was approved keeps running while the hub connection comes
+	// and goes, and ends with the process.
+	jobsCtx context.Context
+	// jobs are the runs in flight, by job id: the cancel that stops one, and who asked, when an approver did.
+	jobsMu sync.Mutex
+	jobs   map[string]*runningJob
+}
+
+// runningJob is a job's run in flight: how to stop it, and who asked to.
+type runningJob struct {
+	cancel context.CancelFunc
+	actor  string // the hub user who killed it, "" otherwise
 }
 
 // registering is one `egzo project register`. The code stays in memory, and only until the hub answers: it is never in a Status, a log
@@ -106,6 +118,7 @@ func New(options Options) *Link {
 	return &Link{
 		options: options, status: Status{Hub: options.Hub, State: hublink.StateLocked},
 		changed: make(chan struct{}), unlock: make(chan struct{}), wake: make(chan struct{}, 1), gone: make(chan struct{}),
+		jobs: map[string]*runningJob{},
 	}
 }
 
@@ -316,6 +329,7 @@ func (l *Link) Run(ctx context.Context) error {
 	if l.options.Engine != nil {
 		operating, stop := context.WithCancel(ctx)
 		defer stop()
+		l.jobsCtx = operating
 		go l.followOperations(operating)
 		go l.followJobs(operating)
 	}
@@ -799,8 +813,13 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		result, err = engine.Resources(ctx, project)
 	case hublink.VerbApproveJob:
 		err = engine.ApproveJob(ctx, project, request.Job, request.Request, request.Actor)
+		if err == nil {
+			go l.startJob(l.jobsCtx, project, request.Job)
+		}
 	case hublink.VerbDenyJob:
 		err = engine.DenyJob(ctx, project, request.Job, request.Request, request.Actor, request.Reason)
+	case hublink.VerbKillJob:
+		err = l.KillJob(ctx, project, request.Job, request.Request, request.Actor)
 	case hublink.VerbFiles:
 		l.relay(lines, func(in io.Reader, out, said io.Writer) error {
 			return l.options.Engine.Files(ctx, l.options.Project, request.Workspace, request.Instance, in, out, said)

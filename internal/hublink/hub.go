@@ -685,3 +685,9 @@ func (p *Peer) ApproveJob(ctx context.Context, job, request, actor string) error
 func (p *Peer) DenyJob(ctx context.Context, job, request, actor, reason string) error {
 	return p.ask(ctx, Request{Verb: VerbDenyJob, Job: job, Request: request, Actor: actor, Reason: reason}, nil, nil)
 }
+
+// KillJob is one of the hub's users stopping a running job: the job's id, the hash of the request they approved, and their actor.
+// The link checks with the project that it is running, kills its container, and the agent is told.
+func (p *Peer) KillJob(ctx context.Context, job, request, actor string) error {
+	return p.ask(ctx, Request{Verb: VerbKillJob, Job: job, Request: request, Actor: actor}, nil, nil)
+}

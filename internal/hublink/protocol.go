@@ -187,6 +187,9 @@ const (
 	VerbApproveJob = "approve_job"
 	// VerbDenyJob is a person denying a job request: as approve, with Reason, which goes back to the agent.
 	VerbDenyJob = "deny_job"
+	// VerbKillJob is a person of the hub stopping a running job (#366): Job, Request (the hash they approved) and their Actor. The
+	// link checks with control that it is running, then kills the container; the agent gets a reply saying so.
+	VerbKillJob = "kill_job"
 )
 
 // The feeds a link pushes.

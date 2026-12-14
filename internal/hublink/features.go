@@ -33,7 +33,7 @@ const (
 	FeatureAHPPreview = "ahp-preview"
 	// FeatureResources is resources: each agent's runtime, its memory and CPU limits, and what it uses.
 	FeatureResources = "resources"
-	// FeatureJobs is jobs: approve_job and deny_job, the hub's decisions on the job requests agents make (#362, #364). A pending
+	// FeatureJobs is jobs: approve_job, deny_job and kill_job, the hub's decisions on the job requests agents make (#362, #364, #366). A pending
 	// request reaches the hub as job.* events on the events feed, which is core.
 	FeatureJobs = "jobs"
 )
@@ -219,7 +219,7 @@ func VerbFeature(verb string) string {
 		return FeatureAHPPreview
 	case VerbResources:
 		return FeatureResources
-	case VerbApproveJob, VerbDenyJob:
+	case VerbApproveJob, VerbDenyJob, VerbKillJob:
 		return FeatureJobs
 	}
 	return ""

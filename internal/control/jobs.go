@@ -94,12 +94,15 @@ type jobRecord struct {
 	// Runtime is the job template's runtime, its name; empty is the engine's default.
 	Runtime string `json:"runtime,omitempty"`
 	// Reference is where the image resolved to: the repository at the digest the approval covers (repo@sha256:...).
-	Reference string    `json:"reference,omitempty"`
-	State     string    `json:"state"`
-	Reason    string    `json:"reason,omitempty"`
-	Actor     string    `json:"actor,omitempty"` // who approved or denied it
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
+	Reference string `json:"reference,omitempty"`
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+	Actor     string `json:"actor,omitempty"` // who approved or denied it
+	// KilledBy is the hub user who stopped a running job, when one did; Exit is the command's code once it ended.
+	KilledBy string    `json:"killed_by,omitempty"`
+	Exit     int       `json:"exit,omitempty"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated"`
 }
 
 // jobResult is what run_job and cancel_job answer.
@@ -130,6 +133,7 @@ type jobSummary struct {
 	Resources config.Resources `json:"resources,omitempty"`
 	Runtime   string           `json:"runtime,omitempty"`
 	Reason    string           `json:"reason,omitempty"`
+	Exit      int              `json:"exit,omitempty"`
 }
 
 // jobFeed is what a job.* event carries to the hub (#367): the names and the hash a person decides on, never the bundle's
@@ -150,6 +154,9 @@ type jobFeed struct {
 	Services  []string         `json:"services,omitempty"`
 	State     string           `json:"state"`
 	Reason    string           `json:"reason,omitempty"`
+	// Exit and OutputHash are the end of a run: the command's code, and sha256 of what it wrote (#366).
+	Exit       int    `json:"exit,omitempty"`
+	OutputHash string `json:"output_hash,omitempty"`
 }
 
 // feedOf is a record as an event carries it.
@@ -157,7 +164,7 @@ func feedOf(record *jobRecord) jobFeed {
 	return jobFeed{Template: record.Template, Image: record.Image, Digest: record.Digest, Reference: record.Reference,
 		Request: record.Request, Egress: record.Egress, Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime,
 		Command: record.Command, Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services, State: record.State,
-		Reason: record.Reason}
+		Reason: record.Reason, Exit: record.Exit}
 }
 
 // fileNamesOf is a record's bundle paths, sorted: FileNames, or the keys of Files for a record written before FileNames existed.
@@ -628,7 +635,7 @@ func (s *server) listJobs(agent string) []jobSummary {
 		out = append(out, jobSummary{ID: record.ID, Template: record.Template, State: record.State, Created: record.Created,
 			Updated: record.Updated, Image: record.Image, Digest: record.Digest, Reference: record.Reference, Request: record.Request,
 			Egress: record.Egress, Command: record.Command, Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services,
-			Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime, Reason: record.Reason})
+			Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime, Reason: record.Reason, Exit: record.Exit})
 	}
 	return out
 }
@@ -1053,6 +1060,253 @@ func (s *server) jobFailed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// approvedJobIDs is what a link that starts (or comes back) runs: every job a person approved and no link has claimed yet.
+func (s *server) approvedJobIDs() []string {
+	s.jobs.mu.Lock()
+	defer s.jobs.mu.Unlock()
+	out := []string{}
+	for i := len(s.jobs.order) - 1; i >= 0; i-- {
+		record := s.jobs.records[s.jobs.order[i]]
+		if record != nil && record.State == jobApproved {
+			out = append(out, record.ID)
+		}
+	}
+	return out
+}
+
+// jobRun is the approved request the link runs, with the bundle it read before the job ended (#366). It carries what the proxy
+// credential was minted for, so the link can re-mint it after a proxy restart, and the bundle's contents, which control drops once
+// the job ends.
+type jobRun struct {
+	ID        string            `json:"id"`
+	Agent     string            `json:"agent"`
+	Template  string            `json:"template"`
+	Image     string            `json:"image"`
+	Digest    string            `json:"digest"`
+	Request   string            `json:"request"`
+	Egress    string            `json:"egress"`
+	Command   []string          `json:"command"`
+	Files     map[string]string `json:"files"`
+	Secrets   []string          `json:"secrets,omitempty"`
+	Services  []string          `json:"services,omitempty"`
+	Timeout   string            `json:"timeout"`
+	Runtime   string            `json:"runtime,omitempty"`
+	Reference string            `json:"reference,omitempty"`
+	State     string            `json:"state"`
+}
+
+func jobRunOf(record *jobRecord) jobRun {
+	files := make(map[string]string, len(record.Files))
+	for path, content := range record.Files {
+		files[path] = content
+	}
+	return jobRun{ID: record.ID, Agent: record.Agent, Template: record.Template, Image: record.Image, Digest: record.Digest, Request: record.Request,
+		Egress: record.Egress, Command: record.Command, Files: files, Secrets: record.Secrets, Services: record.Services,
+		Timeout: record.Timeout, Runtime: record.Runtime, Reference: record.Reference, State: record.State}
+}
+
+// jobRunRecord is the approved job the link runs: its bundle and what the approval covers. Only an approved (or a running) job is
+// readable here: a pending one has no decision, and a finished one has no bundle.
+func (s *server) jobRunRecord(w http.ResponseWriter, r *http.Request) {
+	s.jobs.mu.Lock()
+	record := s.jobs.records[r.PathValue("id")]
+	var run jobRun
+	if record != nil {
+		run = jobRunOf(record)
+	}
+	state := ""
+	if record != nil {
+		state = record.State
+	}
+	s.jobs.mu.Unlock()
+	switch {
+	case record == nil:
+		http.Error(w, "no such job", http.StatusNotFound)
+	case state != jobApproved && state != jobRunning:
+		http.Error(w, fmt.Sprintf("job %s is %s: only an approved job can run", record.ID, state), http.StatusConflict)
+	default:
+		reply(w, http.StatusOK, run)
+	}
+}
+
+// jobApprovedList is the approved jobs control holds, for the link to run: those approved while no link ran them, and those whose
+// link died before it started.
+func (s *server) jobApprovedList(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, s.approvedJobIDs())
+}
+
+// jobRunning is the link claiming an approved job to run it: one runner wins, and a retried claim loses. It records the state the
+// hub shows and wakes the jobs stream.
+func (s *server) jobRunning(w http.ResponseWriter, r *http.Request) {
+	s.jobs.mu.Lock()
+	record := s.jobs.records[r.PathValue("id")]
+	if record == nil {
+		s.jobs.mu.Unlock()
+		http.Error(w, "no such job", http.StatusNotFound)
+		return
+	}
+	if record.State != jobApproved {
+		state := record.State
+		s.jobs.mu.Unlock()
+		http.Error(w, fmt.Sprintf("job %s is %s: it cannot start", record.ID, state), http.StatusConflict)
+		return
+	}
+	record.State, record.Updated = jobRunning, time.Now().UTC()
+	s.saveJobs()
+	data, _ := json.Marshal(feedOf(record))
+	_, _ = s.events.append(Event{Type: "job.running", Agent: record.Agent, Actor: egzoSender, ID: record.ID, Text: record.Template, Data: data})
+	s.jobs.mu.Unlock()
+	s.signalJobs()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// jobEnd is how the link says a job ended: done or killed, the command's exit code, and what it wrote. The output is truncated to
+// what a message carries; Hash covers all of it, and the event keeps the hash, never the output.
+type jobEnd struct {
+	State     string `json:"state"` // done or killed
+	Exit      int    `json:"exit"`
+	Stdout    string `json:"stdout,omitempty"`
+	Stderr    string `json:"stderr,omitempty"`
+	Hash      string `json:"hash,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	// Error is why the job did not run at all, when it could not (the image, the container, the proxy).
+	Error  string `json:"error,omitempty"`
+	Reason string `json:"reason,omitempty"` // the timeout, or who killed it
+	Actor  string `json:"actor,omitempty"`
+}
+
+// jobEnded records the end of a run, tells the agent, and drops the bundle: a finished job keeps its names and its output's hash,
+// not the files. A retried end is the same end.
+func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
+	var body jobEnd
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
+		http.Error(w, `expected {"state": "done"|"killed", "exit": 7, "stdout": ..., "stderr": ..., "hash": ...}`, http.StatusBadRequest)
+		return
+	}
+	if body.State != jobDone && body.State != jobKilled {
+		http.Error(w, `state is "done" or "killed"`, http.StatusBadRequest)
+		return
+	}
+	s.jobs.mu.Lock()
+	record := s.jobs.records[r.PathValue("id")]
+	if record == nil {
+		s.jobs.mu.Unlock()
+		http.Error(w, "no such job", http.StatusNotFound)
+		return
+	}
+	if record.State != jobRunning && record.State != jobApproved {
+		state := record.State
+		s.jobs.mu.Unlock()
+		http.Error(w, fmt.Sprintf("job %s is %s: it has ended", record.ID, state), http.StatusConflict)
+		return
+	}
+	record.State, record.Exit, record.Updated = body.State, body.Exit, time.Now().UTC()
+	record.Reason = clip(strings.TrimSpace(body.Error+" "+body.Reason), maxJobReason)
+	if !isUser(body.Actor) {
+		body.Actor = ""
+	}
+	record.KilledBy = body.Actor
+	record.Files = nil
+	s.saveJobs()
+	feed := feedOf(record)
+	feed.OutputHash = body.Hash
+	data, _ := json.Marshal(feed)
+	_, _ = s.events.append(Event{Type: "job." + body.State, Agent: record.Agent, Actor: egzoSender, ID: record.ID, Text: record.Template, Data: data})
+	copied := *record
+	s.jobs.mu.Unlock()
+	s.jobResult(&copied, body)
+	s.signalJobs()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// jobKill checks that a person may stop a running job: the request hash must be the one they saw, and the state running. The link
+// cancels the run and reports it killed; an approver cannot stop a job that has not started.
+func (s *server) jobKill(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Request, Actor string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
+		http.Error(w, `expected {"request": the request's hash, "actor": user:<id>}`, http.StatusBadRequest)
+		return
+	}
+	s.jobs.mu.Lock()
+	record := s.jobs.records[r.PathValue("id")]
+	if record == nil {
+		s.jobs.mu.Unlock()
+		http.Error(w, "no such job", http.StatusNotFound)
+		return
+	}
+	if !isUser(body.Actor) {
+		s.jobs.mu.Unlock()
+		http.Error(w, fmt.Sprintf("%q is not a user of the hub: only a person kills a job", body.Actor), http.StatusBadRequest)
+		return
+	}
+	if body.Request != record.Request {
+		s.jobs.mu.Unlock()
+		http.Error(w, "the request hash is not the one this job was approved with", http.StatusConflict)
+		return
+	}
+	state := record.State
+	s.jobs.mu.Unlock()
+	if state != jobRunning {
+		http.Error(w, fmt.Sprintf("job %s is %s: only a running job can be killed", r.PathValue("id"), state), http.StatusConflict)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// jobResult tells the agent how its job ended: the exit code, both streams and the hash of the whole output.
+func (s *server) jobResult(record *jobRecord, end jobEnd) {
+	var text strings.Builder
+	if end.State == jobKilled {
+		switch {
+		case record.KilledBy != "":
+			fmt.Fprintf(&text, "Your %s job %s was killed by %s. Nothing else runs.\n", record.Template, record.ID, record.KilledBy)
+		case record.Reason != "":
+			fmt.Fprintf(&text, "Your %s job %s was killed: %s.\n", record.Template, record.ID, record.Reason)
+		default:
+			fmt.Fprintf(&text, "Your %s job %s was killed.\n", record.Template, record.ID)
+		}
+	} else {
+		fmt.Fprintf(&text, "Your %s job %s ended.\n", record.Template, record.ID)
+	}
+	if end.Error != "" {
+		fmt.Fprintf(&text, "It did not run: %s\n", end.Error)
+	}
+	fmt.Fprintf(&text, "Exit code: %d.\n", end.Exit)
+	if end.Hash != "" {
+		fmt.Fprintf(&text, "Output sha256: %s.\n", end.Hash)
+	}
+	if end.Stdout != "" {
+		fmt.Fprintf(&text, "\n--- stdout ---\n%s\n", end.Stdout)
+	}
+	if end.Stderr != "" {
+		fmt.Fprintf(&text, "\n--- stderr ---\n%s\n", end.Stderr)
+	}
+	if end.Truncated {
+		text.WriteString("\n(The output was too long: each stream is cut to what a message carries; the hash covers all of it.)\n")
+	}
+	subject := "Job done: " + record.Template
+	if end.State == jobKilled {
+		subject = "Job killed: " + record.Template
+	}
+	if end.Error != "" {
+		subject = "Job failed: " + record.Template
+	}
+	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: clip(subject, maxSubject), Text: clipText(text.String(), maxTextSize),
+		Key: "job:" + record.ID, Notice: noticeJob})
+}
+
+// clipText shortens a text to at most n bytes, at a rune boundary.
+func clipText(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
 }
 
 // featuresFile is where the features the link has in use are kept, so a control restart keeps refusing a tool the hub cannot approve.

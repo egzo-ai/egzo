@@ -313,6 +313,8 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		return nil, steps, peer.ApproveJob(ctx, q.Job, q.Request, q.Actor)
 	case hublink.VerbDenyJob:
 		return nil, steps, peer.DenyJob(ctx, q.Job, q.Request, q.Actor, q.Reason)
+	case hublink.VerbKillJob:
+		return nil, steps, peer.KillJob(ctx, q.Job, q.Request, q.Actor)
 	case hublink.VerbFiles:
 		conn, err := peer.DialFiles(ctx, q.Workspace, q.Instance)
 		if err != nil {

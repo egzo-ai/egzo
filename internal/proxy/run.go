@@ -262,6 +262,14 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 	mux.HandleFunc("GET /jobs", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(server.BoundJobs()) // the client went away: nothing to tell it
 	})
+	mux.HandleFunc("GET /jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		binding, ok := server.JobBindingOf(r.PathValue("id"))
+		if !ok {
+			http.Error(w, "job "+r.PathValue("id")+" has no credential", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(binding) // the client went away: nothing to tell it
+	})
 	mux.HandleFunc("GET /jobs/{id}/stand-ins", func(w http.ResponseWriter, r *http.Request) {
 		standIns, ok := server.JobStandIns(r.PathValue("id"))
 		if !ok {

@@ -16,6 +16,19 @@ import (
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
+// ImageAtDigest is the reference a job runs: the repository of ref, by the digest it was approved at, so a tag that moved since
+// the check runs nothing but the image the person saw (#362, #364).
+func ImageAtDigest(ref, digest string) (string, error) {
+	if !names.Digest(digest) {
+		return "", fmt.Errorf("image digest %q is not sha256:<64 lowercase hex>", digest)
+	}
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return "", fmt.Errorf("image %q: %w", ref, err)
+	}
+	return reference.Domain(named) + "/" + reference.Path(named) + "@" + digest, nil
+}
+
 // ResolveImageDigest resolves an image reference to the digest it stands for now: the manifest digest the engine knows for a
 // local image, or the one the registry gives it, without pulling the image. A job's check resolves the tag it runs with this, so
 // the approval covers exactly one image and the job runs exactly that digest (#362, #364). A reference that already names a
@@ -62,17 +75,4 @@ func ResolveImageDigest(ctx context.Context, c *engine.Client, ref string) (stri
 		return "", fmt.Errorf("the registry gave %q digest %q, which is not sha256", ref, digest)
 	}
 	return digest, nil
-}
-
-// ImageAtDigest is the reference an approval shows and a run uses: the repository of ref, by the digest it was resolved to, so a
-// tag that moved since the check cannot make the job run another image (#362, #364).
-func ImageAtDigest(ref, digest string) (string, error) {
-	if !names.Digest(digest) {
-		return "", fmt.Errorf("image digest %q is not sha256:<64 lowercase hex>", digest)
-	}
-	named, err := reference.ParseNormalizedNamed(ref)
-	if err != nil {
-		return "", fmt.Errorf("image %q: %w", ref, err)
-	}
-	return reference.Domain(named) + "/" + reference.Path(named) + "@" + digest, nil
 }

@@ -142,6 +142,26 @@ func confine(host *container.HostConfig, spec ContainerSpec) {
 // createContainer creates, starts and waits for a container. It returns the container's id as soon as
 // there is one, even with an error, so that a caller that created it can remove it again.
 func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, prepImage string) (string, error) {
+	id, err := createContainerSpec(ctx, c, spec, prepImage)
+	if err != nil {
+		return id, err
+	}
+	if err := c.API.ContainerStart(ctx, id, container.StartOptions{}); err != nil {
+		return id, err
+	}
+	if err := WaitHealthy(ctx, c, id); err != nil {
+		return id, err
+	}
+	if spec.Identity.Kind == kindAgent {
+		return id, settle(ctx, c, id)
+	}
+	return id, nil
+}
+
+// createContainerSpec creates a container and gives it what it needs before it starts: the passwd entry of the user it runs as,
+// its volumes, and the hosts of the sidecars on its network. It does not start it, so a job can put its bundle and egzo's helper
+// in it first (#366).
+func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSpec, prepImage string) (string, error) {
 	config := &container.Config{
 		Image:      spec.Image,
 		Cmd:        strslice.StrSlice(spec.Cmd),
@@ -149,6 +169,9 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 		Env:        spec.Env,
 		Labels:     spec.Identity.Labels(),
 		WorkingDir: spec.WorkingDir,
+	}
+	if spec.SetEntrypoint {
+		config.Entrypoint = strslice.StrSlice(spec.Entrypoint)
 	}
 	if len(spec.Healthcheck) > 0 {
 		config.Healthcheck = healthConfig(spec.Healthcheck, c.APIAtLeast("1.44"))
@@ -185,7 +208,7 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 			host.PortBindings[port] = append(host.PortBindings[port], nat.PortBinding{HostIP: p.HostIP, HostPort: fmt.Sprint(p.HostPort)})
 		}
 	}
-	if spec.Identity.Kind == kindAgent {
+	if spec.Identity.Kind == kindAgent || spec.Identity.Kind == kindJob {
 		hosts, err := sidecarHosts(ctx, c, spec.Network)
 		if err != nil {
 			return "", err
@@ -198,7 +221,7 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 	if err != nil {
 		return "", err
 	}
-	if spec.Identity.Kind == kindAgent {
+	if spec.Identity.Kind == kindAgent || spec.Identity.Kind == kindJob {
 		if err := ensureUserEntry(ctx, c, created.ID, spec.Env); err != nil {
 			_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 			return "", err
@@ -213,15 +236,6 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 			_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
 			return "", err
 		}
-	}
-	if err := c.API.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		return created.ID, err
-	}
-	if err := WaitHealthy(ctx, c, created.ID); err != nil {
-		return created.ID, err
-	}
-	if spec.Identity.Kind == kindAgent {
-		return created.ID, settle(ctx, c, created.ID)
 	}
 	return created.ID, nil
 }
@@ -322,6 +336,12 @@ func ResolveImages(ctx context.Context, c *engine.Client, desired *Desired) {
 			desired.ImageIDs[spec.Image] = ""
 		}
 	}
+}
+
+// EnsureImage pulls image when it is not already present, with the credentials of the Docker configuration for its registry
+// when it has any. A job runs the digest its approval covers, so the link makes sure that exact image is on the engine first.
+func EnsureImage(ctx context.Context, c *engine.Client, ref string) error {
+	return ensureImage(ctx, c, ref)
 }
 
 // ensureImage pulls image when it is not already present, with the credentials of the Docker

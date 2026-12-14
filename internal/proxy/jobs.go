@@ -221,6 +221,20 @@ func liveJobServices(policy *Policy, job *JobBinding) (services []string, known 
 	return services, true
 }
 
+// JobBindingOf returns a job's binding for the link that runs it: the token the job's container gets as its proxy credential. It is
+// never an agent's credential and never a secret's value, and the operator socket is the only place it is readable.
+func (s *Server) JobBindingOf(id string) (JobBinding, bool) {
+	now := time.Now()
+	s.jobsMu.RLock()
+	current := s.jobs[id]
+	var binding JobBinding
+	if current != nil && now.Before(current.Expires) {
+		binding = *current
+	}
+	s.jobsMu.RUnlock()
+	return binding, binding.ID != ""
+}
+
 // BoundJobs lists the jobs whose credentials the proxy holds, sorted: a job that ended and was revoked is gone.
 func (s *Server) BoundJobs() []string {
 	now := time.Now()

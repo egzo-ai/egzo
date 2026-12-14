@@ -42,6 +42,9 @@ const (
 	kindLink    = "link"
 	kindAgent   = "agent"
 	kindRelay   = "relay"
+	// kindJob is a job's throwaway container and its network (#366): made for one run, removed at its end, and left alone by
+	// `up`, as instances are.
+	kindJob = "job"
 
 	// localPortsService names the project's network for local ports: the relays of its instances share it, so a project uses one address pool.
 	localPortsService = "local-ports"
@@ -110,8 +113,12 @@ type ContainerSpec struct {
 	// every container of egzo's own runs under.
 	Runtime string `json:",omitempty"`
 	// Sysctls are the namespaced kernel settings the container starts with (sidecarSysctls for every sidecar).
-	Sysctls  map[string]string `json:",omitempty"`
-	Identity engine.Identity   `json:"-"`
+	Sysctls map[string]string `json:",omitempty"`
+	// Entrypoint replaces the image's entrypoint when SetEntrypoint is true (a job runs egzo's helper, then the bundle's command,
+	// and not whatever the image would have started). An empty Entrypoint with SetEntrypoint clears it.
+	Entrypoint    []string        `json:",omitempty"`
+	SetEntrypoint bool            `json:",omitempty"`
+	Identity      engine.Identity `json:"-"`
 }
 
 // PublishedPort is a port of the container published on a host address.
