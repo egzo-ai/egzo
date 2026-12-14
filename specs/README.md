@@ -265,6 +265,7 @@ jobs:
     timeout: <duration>                          # 10m when left out
     egress: <profile>                            # default when left out
     runtime: { name }                            # only when the file names one
+    resources: { cpus, memory, pids }            # only when the file names them
 ```
 
 `agents:` entries are templates; there is no `depends_on`, no cross-agent workspace reference and no host path.
@@ -281,7 +282,7 @@ it covers and how the project it runs on is shared.
 | `test_spec_fixtures.py` | the servers the specs bring along (the ssh server) do what the specs rely on |
 | `test_meta.py` | the status model itself; every command line a spec writes is one egzo has; every command and flag of egzo is run by a spec |
 | `test_schema.py` | validation of `egzo.yaml` (`egzo project check --resolved`), no users in files, no secrets in output, the `inject` section |
-| `test_jobs.py` | the `jobs:` map of job templates and a template's `jobs:`: their secrets and services, image, timeout, egress, runtime |
+| `test_jobs.py` | the `jobs:` map of job templates and a template's `jobs:`: their secrets and services, image, timeout, egress, runtime, resources |
 | `test_egress_ssh.py` | ssh servers in a profile: fields, the pinned host key, the key reference, extend |
 | `test_egress.py` | profiles, services (wildcards only without a secret), built-ins, extend, placeholders, by-host rules, reachability warnings |
 | `test_secrets.py` | vaults, the `env` and `pass` backends (with a stand-in `pass`) |

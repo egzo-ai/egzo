@@ -133,6 +133,11 @@ func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Res
 			named[agent.Runtime.Name] = true
 		}
 	}
+	for _, job := range project.Jobs {
+		if job.Runtime != nil && engine.HasRuntime(runtimeNames, job.Runtime.Name) {
+			named[job.Runtime.Name] = true
+		}
+	}
 	if len(named) == 0 {
 		return
 	}
@@ -167,6 +172,17 @@ func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Res
 		}
 		memory, _ := units.RAMInBytes(agent.Resources.Memory) // valid, or empty: the file was checked
 		templates = append(templates, kataTemplate{name: name, runtime: agent.Runtime.Name, memory: max(0, memory)})
+	}
+	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
+		job := project.Jobs[name]
+		if job.Runtime == nil {
+			continue
+		}
+		if _, ok := runtimes[job.Runtime.Name]; !ok {
+			continue
+		}
+		memory, _ := units.RAMInBytes(job.Resources.Memory) // valid, or empty: the file was checked
+		templates = append(templates, kataTemplate{name: fmt.Sprintf("job %q", name), runtime: job.Runtime.Name, memory: max(0, memory)})
 	}
 	if len(templates) == 0 {
 		return

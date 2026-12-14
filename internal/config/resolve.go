@@ -58,6 +58,8 @@ type ResolvedJob struct {
 	// Egress is the profile the job's container reaches the network under: `default` when the file names none.
 	Egress  string   `yaml:"egress"`
 	Runtime *Runtime `yaml:"runtime,omitempty"` // nil: the engine's default
+	// Resources are the limits of the job's container, as in an agent template.
+	Resources Resources `yaml:"resources,omitempty" json:"resources,omitempty"`
 }
 
 // DefaultJobTimeout is how long a job may run when its timeout is left out.
@@ -379,6 +381,9 @@ func resolveJob(file *File, name string, job Job, egress map[string]*ResolvedPro
 		p.addf("job %q: runtime disk %q has no effect: a job has no volumes, only its bundle mounted read-only", name, job.Runtime.Disk)
 	}
 	resolved.Runtime = job.Runtime
+	checkResources(fmt.Sprintf("job %q", name), job.Resources, p)
+	checkRuntimeResources(fmt.Sprintf("job %q", name), job.Runtime, job.Resources, p)
+	resolved.Resources = job.Resources
 	resolved.Secrets = resolveJobSecrets(name, job.Secrets, file, secrets, p)
 	// A service the job's own profile does not declare with a credential would give it nothing: the proxy makes the job's
 	// stand-ins from that profile (#365). The egress error above already covers a profile that is not there.
@@ -502,17 +507,26 @@ func resolveInject(name string, agent Agent, p *problems) ResolvedInject {
 	return inject
 }
 
-func checkResources(agent string, r Resources, p *problems) {
+func checkResources(subject string, r Resources, p *problems) {
 	if r.CPUs < 0 {
-		p.addf("agent %q: resources.cpus must not be negative", agent)
+		p.addf("%s: resources.cpus must not be negative", subject)
 	}
 	if r.Pids < 0 {
-		p.addf("agent %q: resources.pids must not be negative", agent)
+		p.addf("%s: resources.pids must not be negative", subject)
 	}
 	if r.Memory != "" {
 		if bytes, err := units.RAMInBytes(r.Memory); err != nil || bytes <= 0 {
-			p.addf("agent %q: resources.memory %q is not a size like 512m or 4g", agent, r.Memory)
+			p.addf("%s: resources.memory %q is not a size like 512m or 4g", subject, r.Memory)
 		}
+	}
+}
+
+// checkRuntimeResources applies the rule a named runtime has: Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0,
+// #330). egzo cannot tell a runtime's kind before the start, so any template that names a runtime is asked for both.
+func checkRuntimeResources(subject string, runtime *Runtime, r Resources, p *problems) {
+	if runtime != nil && runtime.Name != "" && r.CPUs > 0 && r.Memory == "" {
+		p.addf("%s: resources.cpus needs resources.memory when a template names a runtime (%s): egzo cannot tell its kind, and "+
+			"Kata's VM does not start without both", subject, runtime.Name)
 	}
 }
 
@@ -690,14 +704,9 @@ func resolveAgent(
 	}
 
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
-	checkResources(name, agent.Resources, p)
+	checkResources(fmt.Sprintf("agent %q", name), agent.Resources, p)
 	checkRuntime(fmt.Sprintf("agent %q", name), agent.Runtime, p)
-	// Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0, #330). egzo cannot tell a runtime's kind before the start, so
-	// any template that names a runtime is asked for both.
-	if agent.Runtime != nil && agent.Runtime.Name != "" && agent.Resources.CPUs > 0 && agent.Resources.Memory == "" {
-		p.addf("agent %q: resources.cpus needs resources.memory when a template names a runtime (%s): egzo cannot tell its kind, and "+
-			"Kata's VM does not start without both", name, agent.Runtime.Name)
-	}
+	checkRuntimeResources(fmt.Sprintf("agent %q", name), agent.Runtime, agent.Resources, p)
 	capAdd := checkSecurity(name, agent.CapAdd, agent.SecurityOpt, p)
 	if len(capAdd) > 0 && (agent.DropCapabilities == nil || *agent.DropCapabilities) {
 		p.addf("agent %q: cap_add needs drop_capabilities: false: by default the agent is not root and no-new-privileges keeps it from "+

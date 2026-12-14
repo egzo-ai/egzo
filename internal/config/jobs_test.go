@@ -37,8 +37,8 @@ func TestAJobTemplateResolvesWithItsDefaults(t *testing.T) {
 	if !ok {
 		t.Fatal("no resolved job template")
 	}
-	if job.Image != "alpine:3" || job.Timeout != DefaultJobTimeout || job.Egress != "prod" || job.Runtime != nil {
-		t.Errorf("job = %+v, want alpine:3, 10m, profile prod and the engine's default runtime", job)
+	if job.Image != "alpine:3" || job.Timeout != DefaultJobTimeout || job.Egress != "prod" || job.Runtime != nil || job.Resources != (Resources{}) {
+		t.Errorf("job = %+v, want alpine:3, 10m, profile prod, no resources and the engine's default runtime", job)
 	}
 	if got := job.Secrets["env/DEPLOY_KEY"]; got != "SSH private key for deploy@prod, PEM" {
 		t.Errorf("secrets = %v", job.Secrets)
@@ -83,6 +83,38 @@ func TestAJobRuntimeTakesATemplatesShortAndLongForms(t *testing.T) {
 			t.Errorf("runtime %q resolved to %+v, want kata", runtime, job.Runtime)
 		}
 	}
+}
+
+func TestAJobTemplateResolvesItsResourcesLikeATemplates(t *testing.T) {
+	yaml := strings.Replace(jobsBase, "    image: alpine:3\n", "    image: alpine:3\n    resources: { cpus: 1.5, memory: 512m, pids: 64 }\n", 1)
+	resolved, _ := mustResolve(t, t.TempDir(), yaml)
+	if got := resolved.Jobs["prod-deploy"].Resources; got != (Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
+		t.Errorf("resources = %+v", got)
+	}
+}
+
+func TestAJobTemplateResourcesAreValidatedLikeATemplates(t *testing.T) {
+	with := func(resources string) string {
+		return strings.Replace(jobsBase, "    image: alpine:3\n", "    image: alpine:3\n    resources: "+resources+"\n", 1)
+	}
+	for resources, want := range map[string]string{
+		"{ cpus: -1 }":     `job "prod-deploy": resources.cpus must not be negative`,
+		"{ memory: lots }": `job "prod-deploy": resources.memory "lots" is not a size like 512m or 4g`,
+		"{ memory: -4g }":  `job "prod-deploy": resources.memory "-4g" is not a size like 512m or 4g`,
+		"{ pids: -1 }":     `job "prod-deploy": resources.pids must not be negative`,
+	} {
+		wantProblems(t, t.TempDir(), with(resources), want)
+	}
+}
+
+func TestAJobWithARuntimeAndACPUCountNeedsMemory(t *testing.T) {
+	with := func(extra string) string {
+		return strings.Replace(jobsBase, "    image: alpine:3\n", "    image: alpine:3\n"+extra, 1)
+	}
+	wantProblems(t, t.TempDir(), with("    runtime: kata\n    resources: { cpus: 2 }\n"),
+		`job "prod-deploy": resources.cpus needs resources.memory when a template names a runtime (kata): egzo cannot tell its kind, and Kata's VM does not start without both`)
+	mustResolve(t, t.TempDir(), with("    runtime: kata\n    resources: { cpus: 2, memory: 2g }\n"))
+	mustResolve(t, t.TempDir(), with("    resources: { cpus: 2 }\n"))
 }
 
 func TestAJobTemplateRefusesWhatCannotWork(t *testing.T) {
