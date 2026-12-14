@@ -148,9 +148,9 @@ def test_a_job_runs_under_its_templates_profile_and_gets_stand_ins_for_its_appro
                           "-x", f"http://{auth}@proxy:3128", "-H", f"X-Egzo-Secret: {stand_ins['echo']}",
                           "https://example.com/")
     assert reached.stdout.strip() == "200", reached.stderr
-    refused = engine.exec(sandbox.container(coder), "curl", "-sS", "-m", "25", "-o", "/dev/null", "-w", "%{http_code}",
+    refused = engine.exec(sandbox.container(coder), "curl", "-sS", "-m", "25",
                           "-x", f"http://{auth}@proxy:3128", "https://example.net/")
-    assert refused.stdout.strip() == "403", "a host outside the job's profile is refused"
+    assert refused.returncode != 0 and "403" in refused.stderr, "a host outside the job's profile is refused"
 
     [request] = [event for event in audit(sandbox, event="request", job=EGRESS_JOB, host="example.com") if event.get("substituted")]
     assert request["substituted"] == ["echo"] and request["profile"] == "jobnet"
