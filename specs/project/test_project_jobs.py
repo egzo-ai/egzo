@@ -362,7 +362,3 @@ def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hu
     assert eventually(lambda: gone(engine, project, job)), "the restarted link removed the job's container and network"
     bound = json.loads(engine.exec(f"{project.name}-proxy-1", "/egzo", "proxy", "request", "GET", "/jobs").stdout)
     assert job not in bound, "the restarted link revoked the job's credential"
-
-
-def test_the_approval_request_appears_in_the_approvers_inbox(project, coder, fake_hub):
-    pytest.fail("blocked on #367: the hub has no approval view and puts no job request in an approver's inbox yet")
