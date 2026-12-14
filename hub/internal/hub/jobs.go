@@ -17,6 +17,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
@@ -75,9 +76,9 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		return nil
 	}
 	job := store.Job{ID: event.ID, Project: project, Agent: event.Agent, Template: j.Template, Image: j.Image, Digest: j.Digest,
-		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Command: j.Command, Files: j.Files,
-		Secrets: j.Secrets, Services: j.Services, State: state, Reason: j.Reason, Exit: j.Exit, OutputHash: j.OutputHash,
-		HasExit: state == JobDone || state == JobKilled, Created: at, Updated: at}
+		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Resources: j.Resources,
+		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: j.Reason, Exit: j.Exit,
+		OutputHash: j.OutputHash, HasExit: state == JobDone || state == JobKilled, Created: at, Updated: at}
 	if state == JobApproved || state == JobDenied || state == JobCancelled {
 		job.Actor, job.DecidedAt = event.Actor, at
 	}
@@ -90,39 +91,40 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 // jobView is a job as the inbox, the list and the approval view show it. Project and ProjectName are set in the inbox (which
 // spans projects); Activity and Status are the requesting agent's now.
 type JobView struct {
-	ID           string     `json:"id"`
-	Project      string     `json:"project,omitempty"`
-	ProjectName  string     `json:"projectName,omitempty"`
-	Agent        string     `json:"agent"`
-	Template     string     `json:"template"`
-	Image        string     `json:"image"`
-	ImageDigest  string     `json:"imageDigest,omitempty"`
-	Digest       string     `json:"digest,omitempty"`
-	Reference    string     `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
-	Request      string     `json:"request,omitempty"`
-	Egress       string     `json:"egress"`
-	Timeout      string     `json:"timeout,omitempty"`
-	Runtime      string     `json:"runtime,omitempty"`
-	Command      []string   `json:"command"`
-	Files        []string   `json:"files"`
-	Secrets      []string   `json:"secrets,omitempty"`
-	Services     []string   `json:"services,omitempty"`
-	State        string     `json:"state"`
-	Reason       string     `json:"reason,omitempty"`
-	Actor        string     `json:"actor,omitempty"`
-	ActorName    string     `json:"actorName,omitempty"`
-	DecidedAt    *time.Time `json:"decidedAt,omitempty"`
-	KilledBy     string     `json:"killedBy,omitempty"`
-	KilledByName string     `json:"killedByName,omitempty"`
-	KilledAt     *time.Time `json:"killedAt,omitempty"`
-	Exit         *int       `json:"exit,omitempty"`
-	OutputHash   string     `json:"outputHash,omitempty"`
-	Created      time.Time  `json:"created"`
-	Updated      time.Time  `json:"updated"`
-	Activity     string     `json:"activity,omitempty"`
-	Status       string     `json:"status,omitempty"`
-	CanDecide    bool       `json:"canDecide,omitempty"`
-	CanKill      bool       `json:"canKill,omitempty"`
+	ID           string           `json:"id"`
+	Project      string           `json:"project,omitempty"`
+	ProjectName  string           `json:"projectName,omitempty"`
+	Agent        string           `json:"agent"`
+	Template     string           `json:"template"`
+	Image        string           `json:"image"`
+	ImageDigest  string           `json:"imageDigest,omitempty"`
+	Digest       string           `json:"digest,omitempty"`
+	Reference    string           `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
+	Request      string           `json:"request,omitempty"`
+	Egress       string           `json:"egress"`
+	Timeout      string           `json:"timeout,omitempty"`
+	Runtime      string           `json:"runtime,omitempty"`
+	Resources    config.Resources `json:"resources,omitempty"`
+	Command      []string         `json:"command"`
+	Files        []string         `json:"files"`
+	Secrets      []string         `json:"secrets,omitempty"`
+	Services     []string         `json:"services,omitempty"`
+	State        string           `json:"state"`
+	Reason       string           `json:"reason,omitempty"`
+	Actor        string           `json:"actor,omitempty"`
+	ActorName    string           `json:"actorName,omitempty"`
+	DecidedAt    *time.Time       `json:"decidedAt,omitempty"`
+	KilledBy     string           `json:"killedBy,omitempty"`
+	KilledByName string           `json:"killedByName,omitempty"`
+	KilledAt     *time.Time       `json:"killedAt,omitempty"`
+	Exit         *int             `json:"exit,omitempty"`
+	OutputHash   string           `json:"outputHash,omitempty"`
+	Created      time.Time        `json:"created"`
+	Updated      time.Time        `json:"updated"`
+	Activity     string           `json:"activity,omitempty"`
+	Status       string           `json:"status,omitempty"`
+	CanDecide    bool             `json:"canDecide,omitempty"`
+	CanKill      bool             `json:"canKill,omitempty"`
 }
 
 // JobDetail is one job with what the approval view adds: the bundle's files (read on demand for a pending job, bound to its hash),
@@ -149,7 +151,7 @@ func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job,
 		imageDigest = imageRepoDigest(job.Image, job.Digest)
 	}
 	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
-		Request: job.Request, ImageDigest: imageDigest, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime,
+		Request: job.Request, ImageDigest: imageDigest, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: job.Resources,
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
 		Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash, Created: job.Created, Updated: job.Updated,
 		KilledBy: job.KilledBy, KilledByName: killedByName}

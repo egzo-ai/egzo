@@ -7,13 +7,15 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
 	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Job: &hublink.JobEvent{
 		Template: "prod-deploy", Image: "docker.io/library/alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata", Command: []string{"./deploy.sh"},
+		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata",
+		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}, Command: []string{"./deploy.sh"},
 		Files: []string{"deploy.sh"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state, Reason: reason,
 	}}
 }
@@ -57,6 +59,9 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	if at(json_(job), "bundle", "deploy.sh") != "#!/bin/sh\necho hi\n" || at(json_(job), "secretDescriptions", "env/DEPLOY_KEY") != "SSH private key for deploy@prod, PEM" ||
 		at(json_(job), "serviceDescriptions", "db") != "the production database" {
 		t.Errorf("the approval view = %v", job)
+	}
+	if at(json_(job), "resources", "cpus") != 1.5 || at(json_(job), "resources", "memory") != "512m" || at(json_(job), "resources", "pids") != float64(64) {
+		t.Errorf("resources = %v", at(json_(job), "resources"))
 	}
 	if hosts, _ := at(json_(job), "allowedHosts").([]any); len(hosts) != 3 || hosts[0] != "db.example.com" || hosts[1] != "github.com" || hosts[2] != "api.github.com" {
 		t.Errorf("allowed hosts = %v", at(json_(job), "allowedHosts"))

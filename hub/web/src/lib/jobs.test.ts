@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageRef, jobStateKind, jobStateLabel, mainFileOf } from "./jobs";
+import { imageRef, jobResourcesText, jobStateKind, jobStateLabel, mainFileOf } from "./jobs";
 
 describe("jobs", () => {
   it("shows an image as its repository at the resolved digest", () => {
@@ -21,5 +21,14 @@ describe("jobs", () => {
     expect(mainFileOf(["./deploy.sh", "--now"])).toBe("deploy.sh");
     expect(mainFileOf(["scripts/run.py"])).toBe("scripts/run.py");
     expect(mainFileOf([])).toBe("");
+  });
+
+  it("says a job template's resource limits, and no limits when it sets none", () => {
+    expect(jobResourcesText({ cpus: 1.5, memory: "512m", pids: 64 })).toBe("1.5 CPUs · memory 512m · pids 64");
+    expect(jobResourcesText({ cpus: 1 })).toBe("1 CPU");
+    expect(jobResourcesText({ memory: "4g" })).toBe("memory 4g");
+    expect(jobResourcesText({ pids: 64 })).toBe("pids 64");
+    expect(jobResourcesText({})).toBe("no limits");
+    expect(jobResourcesText(undefined)).toBe("no limits");
   });
 });

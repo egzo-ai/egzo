@@ -4,12 +4,14 @@
 package hub
 
 import (
+	"math"
 	"net"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	corenames "github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -219,11 +221,24 @@ func cleanList(list []string, limit, size int) []string {
 func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
 	out := hublink.JobEvent{Template: word(j.Template, maxJobField), Image: word(j.Image, maxJobField), Digest: word(j.Digest, maxJobField),
 		Reference: word(j.Reference, maxJobField), Request: word(j.Request, maxJobField), Egress: word(j.Egress, maxJobField), Timeout: word(j.Timeout, maxJobField),
-		Runtime: word(j.Runtime, maxJobField), Reason: word(j.Reason, maxText), State: word(j.State, maxWord),
+		Runtime: word(j.Runtime, maxJobField), Resources: cleanJobResources(j.Resources), Reason: word(j.Reason, maxText), State: word(j.State, maxWord),
 		KilledBy: word(j.KilledBy, maxJobField), OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit}
 	out.Command = cleanList(j.Command, maxJobArgs, maxJobArg)
 	out.Files = cleanList(j.Files, maxJobFiles, maxJobField)
 	out.Secrets = cleanList(j.Secrets, maxJobSecrets, maxJobField)
 	out.Services = cleanList(j.Services, maxJobSecrets, maxJobField)
 	return &out
+}
+
+// cleanJobResources keeps the job template's limits as the link says them: a negative or non-finite number is no limit, and memory
+// is one word. A job without limits is all zero, which the view shows as no limits.
+func cleanJobResources(r config.Resources) config.Resources {
+	if !(r.CPUs > 0) || math.IsInf(r.CPUs, 0) {
+		r.CPUs = 0
+	}
+	r.Memory = word(r.Memory, maxWord)
+	if r.Pids < 0 {
+		r.Pids = 0
+	}
+	return r
 }

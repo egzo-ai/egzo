@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/config"
 )
 
 // Job is one job request of a project, as the hub heard of it from the events feed and as people decided it (#367). It holds
@@ -22,6 +24,7 @@ type Job struct {
 	Egress     string
 	Timeout    string
 	Runtime    string
+	Resources  config.Resources // the limits the job template asked for: part of the approval
 	Command    []string
 	Files      []string // the bundle's paths, never its contents
 	Secrets    []string
@@ -39,7 +42,7 @@ type Job struct {
 	Updated    time.Time
 }
 
-const jobColumns = `id, project, agent, template, image, digest, reference, request, egress, timeout, runtime, command, files, secrets, services,
+const jobColumns = `id, project, agent, template, image, digest, reference, request, egress, timeout, runtime, resources, command, files, secrets, services,
 	state, reason, actor, decided_at, killed_by, killed_at, exit, has_exit, output_hash, created_at, updated_at`
 
 func jsonList(list []string) string {
@@ -58,14 +61,30 @@ func cleanJSONList(text string) []string {
 	return list
 }
 
+func jsonResources(r config.Resources) string {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return "{}"
+	}
+	return string(data)
+}
+
+func cleanJSONResources(text string) config.Resources {
+	var r config.Resources
+	if text == "" || json.Unmarshal([]byte(text), &r) != nil {
+		return config.Resources{}
+	}
+	return r
+}
+
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
-	var command, files, secrets, services string
+	var resources, command, files, secrets, services string
 	var decided, killedAt sql.NullInt64
 	var hasExit int
 	var created, updated int64
 	if err := row.Scan(&j.ID, &j.Project, &j.Agent, &j.Template, &j.Image, &j.Digest, &j.Reference, &j.Request, &j.Egress, &j.Timeout,
-		&j.Runtime, &command, &files, &secrets, &services, &j.State, &j.Reason, &j.Actor, &decided, &j.KilledBy, &killedAt, &j.Exit, &hasExit,
+		&j.Runtime, &resources, &command, &files, &secrets, &services, &j.State, &j.Reason, &j.Actor, &decided, &j.KilledBy, &killedAt, &j.Exit, &hasExit,
 		&j.OutputHash, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Job{}, ErrNotFound
@@ -73,6 +92,7 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 		return Job{}, err
 	}
 	j.Command, j.Files, j.Secrets, j.Services = cleanJSONList(command), cleanJSONList(files), cleanJSONList(secrets), cleanJSONList(services)
+	j.Resources = cleanJSONResources(resources)
 	if decided.Valid {
 		j.DecidedAt = time.UnixMilli(decided.Int64).UTC()
 	}
@@ -101,16 +121,17 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 		mergeJob(&j, old)
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (project, id) DO UPDATE SET
 			agent = excluded.agent, template = excluded.template, image = excluded.image, digest = excluded.digest,
 			reference = excluded.reference, request = excluded.request, egress = excluded.egress, timeout = excluded.timeout, runtime = excluded.runtime,
+			resources = excluded.resources,
 			command = excluded.command, files = excluded.files, secrets = excluded.secrets, services = excluded.services,
 			state = excluded.state, reason = excluded.reason, actor = excluded.actor, decided_at = excluded.decided_at,
 			killed_by = excluded.killed_by, killed_at = excluded.killed_at,
 			exit = excluded.exit, has_exit = excluded.has_exit, output_hash = excluded.output_hash,
 			created_at = MIN(jobs.created_at, excluded.created_at), updated_at = excluded.updated_at`,
-		j.ID, j.Project, j.Agent, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime,
+		j.ID, j.Project, j.Agent, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime, jsonResources(j.Resources),
 		jsonList(j.Command), jsonList(j.Files), jsonList(j.Secrets), jsonList(j.Services), j.State, j.Reason, j.Actor,
 		nullTime(j.DecidedAt), j.KilledBy, nullTime(j.KilledAt), j.Exit, boolInt(j.HasExit), j.OutputHash, j.Created.UnixMilli(), j.Updated.UnixMilli())
 	return err
@@ -145,6 +166,9 @@ func mergeJob(next *Job, old Job) {
 	}
 	if next.Runtime == "" {
 		next.Runtime = old.Runtime
+	}
+	if next.Resources == (config.Resources{}) {
+		next.Resources = old.Resources
 	}
 	if len(next.Command) == 0 {
 		next.Command = old.Command

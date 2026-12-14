@@ -1,5 +1,5 @@
 // How the hub describes a job request (#367).
-import type { JobView } from "./types";
+import type { JobResources, JobView } from "./types";
 
 /** The Pill kind of a job's state. */
 export function jobStateKind(state: string): string {
@@ -61,4 +61,13 @@ export function imageRef(j: Pick<JobView, "image" | "digest" | "imageDigest" | "
 /** The main file a command runs: its first argument without the leading "./". */
 export function mainFileOf(command: string[] = []): string {
   return (command[0] ?? "").replace(/^\.\//, "");
+}
+
+/** The resource limits a job template asks for, in one line: `1.5 CPUs · memory 512m · pids 64`, or `no limits`. */
+export function jobResourcesText(r: JobResources | undefined): string {
+  const limits: string[] = [];
+  if (r?.cpus) limits.push(`${r.cpus} ${r.cpus === 1 ? "CPU" : "CPUs"}`);
+  if (r?.memory) limits.push(`memory ${r.memory}`);
+  if (r?.pids) limits.push(`pids ${r.pids}`);
+  return limits.length ? limits.join(" · ") : "no limits";
 }

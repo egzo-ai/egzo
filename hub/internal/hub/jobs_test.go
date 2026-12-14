@@ -13,13 +13,15 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
 	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Time: time.Now(), Job: &hublink.JobEvent{
 		Template: "prod-deploy", Image: "docker.io/library/alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata", Command: []string{"./deploy.sh", "--now"},
+		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata",
+		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}, Command: []string{"./deploy.sh", "--now"},
 		Files: []string{"deploy.sh", "notes/plan.txt"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state, Reason: reason,
 	}}
 }
@@ -50,8 +52,8 @@ func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T
 		t.Fatalf("the job card = %+v", it)
 	}
 	if j := it.Job; j.Template != "prod-deploy" || j.ImageDigest != "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" ||
-		j.Egress != "prod" || j.Timeout != "10m" || j.Runtime != "kata" || len(j.Command) != 2 || len(j.Files) != 2 ||
-		len(j.Secrets) != 1 || len(j.Services) != 1 || !j.CanDecide || j.State != JobPending {
+		j.Egress != "prod" || j.Timeout != "10m" || j.Runtime != "kata" || j.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) ||
+		len(j.Command) != 2 || len(j.Files) != 2 || len(j.Secrets) != 1 || len(j.Services) != 1 || !j.CanDecide || j.State != JobPending {
 		t.Errorf("the job = %+v", j)
 	}
 	// A user of the project is not an approver, and neither is an operator who holds no role there.
@@ -224,6 +226,9 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 	if detail.Bundle["deploy.sh"] != "#!/bin/sh\necho hi\n" || detail.Bundle["notes/plan.txt"] != "plan\n" || detail.BundleError != "" {
 		t.Errorf("bundle = %+v %q", detail.Bundle, detail.BundleError)
 	}
+	if detail.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
+		t.Errorf("resources = %+v", detail.Resources)
+	}
 	if detail.SecretDescriptions["env/DEPLOY_KEY"] != "SSH private key for deploy@prod, PEM" ||
 		detail.ServiceDescriptions["db"] != "the production database" {
 		t.Errorf("descriptions = %v %v (spec error %q)", detail.SecretDescriptions, detail.ServiceDescriptions, detail.SpecError)
@@ -369,7 +374,7 @@ func TestAJobRequestSurvivesTheHubAndRecordsAnOldEvent(t *testing.T) {
 	id := r.id("web")
 	// An event without the newer fields still records without losing what was known.
 	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.request", ID: "j1", Agent: "coder-1", Actor: "agent:coder-1", Time: time.Now(),
-		Job: &hublink.JobEvent{Template: "deploy", State: "pending"}}); err != nil {
+		Job: &hublink.JobEvent{Template: "deploy", State: "pending", Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.approved", ID: "j1", Agent: "coder-1", Actor: "user:u1", Time: time.Now(),
@@ -377,8 +382,20 @@ func TestAJobRequestSurvivesTheHubAndRecordsAnOldEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	job, err := r.store.JobByID(ctx, id, "j1")
-	if err != nil || job.Template != "deploy" || job.State != JobApproved || job.Actor != "user:u1" {
+	if err != nil || job.Template != "deploy" || job.State != JobApproved || job.Actor != "user:u1" ||
+		job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("job after sparse events = %+v %v", job, err)
 	}
 	_ = web
+}
+
+func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
+	out := cleanJobEvent(hublink.JobEvent{Resources: config.Resources{CPUs: -1, Memory: strings.Repeat("x", maxWord+20), Pids: -3}})
+	if out.Resources.CPUs != 0 || out.Resources.Pids != 0 || len(out.Resources.Memory) != maxWord {
+		t.Errorf("cleaned resources = %+v", out.Resources)
+	}
+	kept := cleanJobEvent(hublink.JobEvent{Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}})
+	if kept.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
+		t.Errorf("kept resources = %+v", kept.Resources)
+	}
 }

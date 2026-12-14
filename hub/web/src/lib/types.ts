@@ -81,6 +81,13 @@ export interface InboxItem {
   job?: JobView;
 }
 
+/** The limits a job template asks for its container (#363, #367): CPU, memory and process count. Empty or zero is no limit. */
+export interface JobResources {
+  cpus?: number;
+  memory?: string;
+  pids?: number;
+}
+
 /** A job request an agent made for a person to approve (#367), as the hub keeps it: names, command and hash, never a bundle's
  * contents or a secret's value. */
 export interface JobView {
@@ -100,6 +107,8 @@ export interface JobView {
   egress: string;
   timeout?: string;
   runtime?: string;
+  /** The job template's resource limits: CPU, memory and process count. */
+  resources?: JobResources;
   command: string[];
   files: string[];
   secrets?: string[];

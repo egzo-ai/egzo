@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/config"
 )
 
 func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
@@ -12,7 +14,8 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	created := now.Add(-time.Minute)
 	if err := s.SaveJob(ctx, Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
-		Command: []string{"./run.sh"}, Files: []string{"run.sh"}, State: "pending", Created: created, Updated: created}); err != nil {
+		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64},
+		Command:   []string{"./run.sh"}, Files: []string{"run.sh"}, State: "pending", Created: created, Updated: created}); err != nil {
 		t.Fatal(err)
 	}
 	// A later event with only a few fields keeps the rest.
@@ -20,7 +23,8 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 		t.Fatal(err)
 	}
 	job, err := s.JobByID(ctx, web, "j1")
-	if err != nil || job.Template != "deploy" || job.Request != "hash" || len(job.Command) != 1 || len(job.Files) != 1 || !job.Created.Equal(created) {
+	if err != nil || job.Template != "deploy" || job.Request != "hash" || job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) ||
+		len(job.Command) != 1 || len(job.Files) != 1 || !job.Created.Equal(created) {
 		t.Fatalf("job = %+v %v", job, err)
 	}
 	if pending, _ := s.PendingJobsOf(ctx, web); len(pending) != 1 || pending[0].ID != "j1" {

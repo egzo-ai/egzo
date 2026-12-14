@@ -271,8 +271,9 @@ owners** approve or deny that request; agents are never approvers.
     control sidecar for this view only, bound to the request hash, never kept by the hub or sent on the events feed;
   - the main command, with `command[0]` marked as the main file of the bundle;
   - the secret references and services the request names, each with the description the job template gives it;
-  - the image as `repository@digest`, the runtime (or the engine's default), the timeout and the egress profile with every host
-    it reaches: its allow list, its SSH servers, and each service's hosts labelled by the service;
+  - the image as `repository@digest`, the runtime (or the engine's default), the timeout, the job template's resource limits
+    (CPU, memory and processes, or no limits) and the egress profile with every host it reaches: its allow list, its SSH servers,
+    and each service's hosts labelled by the service;
   - the requesting agent, its activity and status line, and its recent job requests.
 - **Approve and Deny.** Both are for the project's admins and owners. Each decision is bound to the request hash shown in the
   view and recorded with who made it, when, and that hash (and, for a denial, the optional reason), in the job's record and the

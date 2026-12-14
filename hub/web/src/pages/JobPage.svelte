@@ -3,7 +3,7 @@
   import { errorText, refreshSession, toast } from "../lib/app.svelte";
   import { activityKind, activityLabel, ago, stamp } from "../lib/format";
   import { highlight, languageOf } from "../lib/highlight";
-  import { imageRef, jobStateKind, jobStateLabel, mainFileOf } from "../lib/jobs";
+  import { imageRef, jobResourcesText, jobStateKind, jobStateLabel, mainFileOf } from "../lib/jobs";
   import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
   import type { JobDetail } from "../lib/types";
@@ -11,8 +11,8 @@
   import Pill from "../components/Pill.svelte";
 
   // The approval view of one job request (#367): the bundle's files with syntax highlighting, the main command (command[0] the
-  // main file), the secret references and services with their descriptions, the image at its digest, the runtime, timeout and
-  // egress hosts, the requesting agent and its recent requests. Admins and owners approve, deny (with an optional reason) or kill
+  // main file), the secret references and services with their descriptions, the image at its digest, the runtime, timeout, resource
+  // limits and egress hosts, the requesting agent and its recent requests. Admins and owners approve, deny (with an optional reason) or kill
   // a running job; the decision is bound to the request hash shown here.
   let { project, job }: { project: string; job: string } = $props();
 
@@ -34,6 +34,7 @@
   $effect(() => poll(load));
 
   const mainFile = $derived(mainFileOf(detail?.command ?? []));
+  const resourceLimits = $derived(jobResourcesText(detail?.resources));
   const files = $derived(Object.keys(detail?.bundle ?? {}).sort((a, b) => (a === mainFile ? -1 : b === mainFile ? 1 : a.localeCompare(b))));
   $effect(() => {
     if (!detail) return;
@@ -176,6 +177,8 @@
             <dd data-testid="job-runtime">{detail.runtime || "engine default"}</dd>
             <dt>Timeout</dt>
             <dd data-testid="job-timeout">{detail.timeout || "10m"}</dd>
+            <dt>Resources</dt>
+            <dd data-testid="job-resources">{resourceLimits}</dd>
             <dt>Egress</dt>
             <dd data-testid="job-egress">{detail.egress || "default"}</dd>
             <dt>Request hash</dt>

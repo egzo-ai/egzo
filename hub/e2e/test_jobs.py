@@ -14,6 +14,7 @@ DIGEST = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde
 def seed_job(hub, **fields):
     defaults = dict(project="web", agent="coder-1", job="job-1", request="req-hash", template="prod-deploy",
                     image="docker.io/library/alpine:3", digest=DIGEST, egress="prod", timeout="10m", runtime="kata",
+                    resources={"cpus": 1.5, "memory": "512m", "pids": 64},
                     command=["./deploy.sh", "--now"], files=["deploy.sh", "notes/plan.txt"],
                     secrets=["env/DEPLOY_KEY"], services=["db"],
                     bundle={"deploy.sh": "#!/bin/sh\nset -eu\necho deploy\n", "notes/plan.txt": "# the plan\n"})
@@ -46,6 +47,7 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
     expect(page.get_by_test_id("job-image")).to_have_text("docker.io/library/alpine@" + DIGEST)
     expect(page.get_by_test_id("job-runtime")).to_have_text("kata")
     expect(page.get_by_test_id("job-timeout")).to_have_text("10m")
+    expect(page.get_by_test_id("job-resources")).to_have_text("1.5 CPUs · memory 512m · pids 64")
     expect(page.get_by_test_id("job-egress")).to_have_text("prod")
     expect(page.get_by_test_id("job-hash")).to_have_text("req-hash")
     expect(page.get_by_test_id("job-command").locator("button.main")).to_have_text("./deploy.sh")

@@ -31,6 +31,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 	"github.com/egzo-ai/egzo/hub/internal/web"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/files"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/proxy"
@@ -240,6 +241,7 @@ type command struct {
 	Egress     string            `json:"egress"`
 	Timeout    string            `json:"timeout"`
 	Runtime    string            `json:"runtime"`
+	Resources  config.Resources  `json:"resources"`
 	Command    []string          `json:"command"`
 	Files      []string          `json:"files"`
 	Secrets    []string          `json:"secrets"`
@@ -503,7 +505,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				Template: template, Image: orDefault(c.Image, "docker.io/library/alpine:3"),
 				Digest:  orDefault(c.Digest, "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
 				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
-				Runtime: c.Runtime, Command: c.Command, Files: c.Files, Secrets: c.Secrets, Services: c.Services, State: state,
+				Runtime: c.Runtime, Resources: c.Resources, Command: c.Command, Files: c.Files, Secrets: c.Secrets, Services: c.Services, State: state,
 				Reason: c.Reason, KilledBy: c.KilledBy, Exit: c.Exit, OutputHash: c.OutputHash}}
 			if len(job.Job.Command) == 0 {
 				job.Job.Command = []string{"./deploy.sh"}

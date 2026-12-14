@@ -22,7 +22,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 9
+const schemaVersion = 10
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -256,6 +256,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	egress TEXT NOT NULL DEFAULT '',
 	timeout TEXT NOT NULL DEFAULT '',
 	runtime TEXT NOT NULL DEFAULT '',
+	resources TEXT NOT NULL DEFAULT '{}',   -- JSON object of the job template's limits: cpus, memory, pids
 	command TEXT NOT NULL DEFAULT '[]',    -- JSON list of argv strings
 	files TEXT NOT NULL DEFAULT '[]',      -- JSON list of bundle file names
 	secrets TEXT NOT NULL DEFAULT '[]',    -- JSON list of secret references
