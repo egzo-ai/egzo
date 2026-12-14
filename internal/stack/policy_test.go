@@ -145,6 +145,27 @@ func TestResolveSecrets(t *testing.T) {
 		}
 	})
 
+	t.Run("reads the secrets a job may request, though no profile swaps them in", func(t *testing.T) {
+		t.Setenv("EGZO_TEST_JOB", "job-value")
+		p := project()
+		p.Secrets["v/EGZO_TEST_JOB"] = config.SecretRef{Vault: "v", Name: "EGZO_TEST_JOB", Backend: "env"}
+		p.Jobs = map[string]config.ResolvedJob{"deploy": {Secrets: map[string]string{"v/EGZO_TEST_JOB": "a secret a job may request"}}}
+		got, err := ResolveSecrets(p, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got["v/EGZO_TEST_JOB"] != "job-value" {
+			t.Errorf("the job's secret is not read: %v", got)
+		}
+
+		p.Secrets["v/EGZO_TEST_JOB_MISSING"] = config.SecretRef{Vault: "v", Name: "EGZO_TEST_JOB_MISSING", Backend: "env"}
+		p.Jobs["deploy"] = config.ResolvedJob{Secrets: map[string]string{"v/EGZO_TEST_JOB_MISSING": "gone"}}
+		_, err = ResolveSecrets(p, dir)
+		if err == nil || !strings.Contains(err.Error(), "secret v/EGZO_TEST_JOB_MISSING (a job may request it)") {
+			t.Errorf("a missing job secret did not fail the run: %v", err)
+		}
+	})
+
 	t.Run("reports every unreadable secret", func(t *testing.T) {
 		p := project("EGZO_TEST_MISSING", "EGZO_TEST_EMPTY", "viapass")
 		p.Secrets["v/viapass"] = config.SecretRef{Vault: "v", Name: "viapass", Backend: "pass"}

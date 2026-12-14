@@ -41,8 +41,27 @@ type Resolved struct {
 	Workspaces map[string]ResolvedWorkspace `yaml:"workspaces"`
 	Agents     map[string]ResolvedAgent     `yaml:"agents"`
 	Egress     map[string]*ResolvedProfile  `yaml:"egress"`
-	Proxy      *ResolvedProxy               `yaml:"proxy,omitempty"`
+	// Jobs are the job templates an agent may request, by name; nil when the file has no jobs section.
+	Jobs  map[string]ResolvedJob `yaml:"jobs,omitempty"`
+	Proxy *ResolvedProxy         `yaml:"proxy,omitempty"`
 }
+
+// ResolvedJob is one job template with its defaults: what a request of it may name, and how its container runs.
+type ResolvedJob struct {
+	// Secrets and Services are the allowlists, by reference and by name, with the description agents read. A job secret's
+	// reference is itself the declaration: the value is one egzo reads at `up`, for the jobs feature to hand out only to an
+	// approved job.
+	Secrets  map[string]string `yaml:"secrets,omitempty"`
+	Services map[string]string `yaml:"services,omitempty"`
+	Image    string            `yaml:"image"`
+	Timeout  string            `yaml:"timeout"`
+	// Egress is the profile the job's container reaches the network under: `default` when the file names none.
+	Egress  string   `yaml:"egress"`
+	Runtime *Runtime `yaml:"runtime,omitempty"` // nil: the engine's default
+}
+
+// DefaultJobTimeout is how long a job may run when its timeout is left out.
+const DefaultJobTimeout = "10m"
 
 // UnusedVaults are the warnings `project check` gives about the vaults nothing refers to. They are not warnings
 // of Resolve: every command would print them, and only the check is about the file.
@@ -146,6 +165,8 @@ type ResolvedAgent struct {
 	SecurityOpt []string `yaml:"security_opt,omitempty" json:",omitempty"`
 	// Spawns is what its instances may spawn (see Agent.Spawns): the control sidecar reads it from the published templates.
 	Spawns []string `yaml:"spawns,omitempty" json:",omitempty"`
+	// Jobs is what its instances may request (see Agent.Jobs): the control sidecar reads it from the published templates.
+	Jobs []string `yaml:"jobs,omitempty" json:",omitempty"`
 }
 
 // MarshalYAML writes the agent as the file would, with drop_capabilities filled in.
@@ -316,6 +337,113 @@ func resolvePorts(agent string, ports map[string]string, resolved *Resolved, p *
 	return out
 }
 
+// resolveJobs checks the jobs section (#363): one job template per name, each with the allowlists of secrets and services a
+// request of it may name, and how its container runs. It adds the secrets the allowlists declare to secrets, so that `project
+// check` reads their values and `up` has them ready for the jobs feature. A nil section is no jobs, and no agent may request one.
+func resolveJobs(file *File, egress map[string]*ResolvedProfile, secrets map[string]SecretRef, p *problems) map[string]ResolvedJob {
+	if len(file.Jobs) == 0 {
+		return nil
+	}
+	resolved := make(map[string]ResolvedJob, len(file.Jobs))
+	for _, name := range slices.Sorted(maps.Keys(file.Jobs)) {
+		resolved[name] = resolveJob(file, name, file.Jobs[name], egress, secrets, p)
+	}
+	return resolved
+}
+
+// resolveJob checks one job template: what a request of it may name, and how its container runs.
+func resolveJob(file *File, name string, job Job, egress map[string]*ResolvedProfile, secrets map[string]SecretRef, p *problems) ResolvedJob {
+	resolved := ResolvedJob{Timeout: DefaultJobTimeout, Egress: defaultProfile}
+	if job.Image == "" {
+		p.addf("job %q: image is required: the image a job's container runs, like alpine:3", name)
+	} else if strings.ContainsAny(job.Image, " \t\n") {
+		p.addf("job %q: image %q is not an image name", name, job.Image)
+	}
+	resolved.Image = job.Image
+	if job.Timeout != "" {
+		if timeout, err := time.ParseDuration(job.Timeout); err != nil || timeout <= 0 {
+			p.addf("job %q: timeout %q is not a positive duration like 30s or 10m", name, job.Timeout)
+		} else {
+			resolved.Timeout = job.Timeout
+		}
+	}
+	if job.Egress != "" {
+		resolved.Egress = job.Egress
+	}
+	profile, ok := egress[resolved.Egress]
+	if !ok {
+		p.addf("job %q: egress profile %q is not defined under egress:", name, resolved.Egress)
+	}
+	checkRuntime(fmt.Sprintf("job %q", name), job.Runtime, p)
+	if job.Runtime != nil && job.Runtime.Disk != "" {
+		p.addf("job %q: runtime disk %q has no effect: a job has no volumes, only its bundle mounted read-only", name, job.Runtime.Disk)
+	}
+	resolved.Runtime = job.Runtime
+	resolved.Secrets = resolveJobSecrets(name, job.Secrets, file, secrets, p)
+	// A service the job's own profile does not declare with a credential would give it nothing: the proxy makes the job's
+	// stand-ins from that profile (#365). The egress error above already covers a profile that is not there.
+	if profile != nil {
+		resolved.Services = resolveJobServices(name, resolved.Egress, job.Services, profile, p)
+	}
+	return resolved
+}
+
+// resolveJobSecrets checks the secrets a job may request. Each is named by its full reference, <vault>/<name>, like every other
+// secret of the file: the list is the declaration, so `project check` reads the values and `up` has them ready. The description
+// is what an agent knows of a secret before it writes a job.
+func resolveJobSecrets(job string, raw map[string]string, file *File, secrets map[string]SecretRef, p *problems) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	resolved := map[string]string{}
+	for _, ref := range slices.Sorted(maps.Keys(raw)) {
+		description := raw[ref]
+		if strings.TrimSpace(description) == "" {
+			p.addf("job %q: secrets: %s needs a description: what an agent may expect of it", job, ref)
+		}
+		if ref == file.SecretKey {
+			p.addf("job %q: secrets: %s is the project's secret key: it seals what egzo keeps at rest, and is not for jobs", job, ref)
+			continue
+		}
+		if problem, ok := declareSecret(file, secrets, ref); !ok {
+			if problem != "" { // a vault with an invalid backend is reported once, by the vault
+				p.addf("job %q: secrets: %s", job, problem)
+			}
+			continue
+		}
+		resolved[ref] = description
+	}
+	return resolved
+}
+
+// resolveJobServices checks the services a job may request: service names its egress profile declares with a credential, each
+// with the description an agent knows of it. A job gets a stand-in made for it alone, which the proxy swaps for the service's
+// credential (#365), so a service without one would give the job nothing.
+func resolveJobServices(job, egress string, raw map[string]string, profile *ResolvedProfile, p *problems) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	resolved := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(raw)) {
+		description := raw[name]
+		if strings.TrimSpace(description) == "" {
+			p.addf("job %q: services: %q needs a description: what an agent may expect of it", job, name)
+		}
+		service := profile.Services[name]
+		switch {
+		case service == nil:
+			p.addf("job %q: services: %q is not a service the job's egress profile %q declares: name it under that profile's "+
+				"services with its credential", job, name, egress)
+		case service.Credential == nil:
+			p.addf("job %q: services: %q is declared without a credential: a job gets a stand-in for it, which the proxy swaps "+
+				"for the service's credential", job, name)
+		default:
+			resolved[name] = description
+		}
+	}
+	return resolved
+}
+
 // ResolvedBuild is an agent's build with its defaults: the context as the file wrote it (relative to the project
 // file) and the Dockerfile relative to the context.
 type ResolvedBuild struct {
@@ -388,17 +516,18 @@ func checkResources(agent string, r Resources, p *problems) {
 	}
 }
 
-// checkRuntime checks the form of a template's runtime. Whether the engine has it is the spawn's to find out.
-func checkRuntime(agent string, r *Runtime, p *problems) {
+// checkRuntime checks the form of a runtime a template or the jobs section names. Whether the engine has it is the start's to
+// find out. where is the subject of the message: `agent "coder"` or `jobs`.
+func checkRuntime(where string, r *Runtime, p *problems) {
 	if r == nil {
 		return
 	}
 	if r.Name == "" || strings.ContainsAny(r.Name, " \t\n/") {
-		p.addf("agent %q: runtime needs the name of one of the engine's runtimes, as `docker info` lists them (like kata)", agent)
+		p.addf("%s: runtime needs the name of one of the engine's runtimes, as `docker info` lists them (like kata)", where)
 	}
 	if r.Disk != "" {
 		if bytes, err := units.RAMInBytes(r.Disk); err != nil || bytes <= 0 {
-			p.addf("agent %q: runtime disk %q is not a size like 8GB", agent, r.Disk)
+			p.addf("%s: runtime disk %q is not a size like 8GB", where, r.Disk)
 		}
 	}
 }
@@ -457,6 +586,7 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 	resolved.Hub, warnings = resolveHub(file.Hub, dir, p)
 	resolved.LocalPorts = resolveLocalPorts(file.LocalPorts, p)
 	resolved.FeaturesOff = resolveFeaturesOff(file.Features.Off, p)
+	resolved.Jobs = resolveJobs(file, egress, secrets, p)
 	if file.Proxy.Image != "" || file.Proxy.Upstream != nil {
 		resolved.Proxy = &ResolvedProxy{Image: file.Proxy.Image, Upstream: resolveUpstream(file.Proxy.Upstream, dir, p)}
 	}
@@ -561,7 +691,7 @@ func resolveAgent(
 
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
 	checkResources(name, agent.Resources, p)
-	checkRuntime(name, agent.Runtime, p)
+	checkRuntime(fmt.Sprintf("agent %q", name), agent.Runtime, p)
 	// Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0, #330). egzo cannot tell a runtime's kind before the start, so
 	// any template that names a runtime is asked for both.
 	if agent.Runtime != nil && agent.Runtime.Name != "" && agent.Resources.CPUs > 0 && agent.Resources.Memory == "" {
@@ -597,6 +727,7 @@ func resolveAgent(
 		CapAdd:           capAdd,
 		SecurityOpt:      agent.SecurityOpt,
 		Spawns:           checkSpawns(file, name, agent.Spawns, p),
+		Jobs:             checkAgentJobs(file, name, agent.Jobs, p),
 	}, warnings
 }
 
@@ -616,6 +747,22 @@ func checkSpawns(file *File, name string, spawns []string, p *problems) []string
 		seen[spawned] = true
 	}
 	return spawns
+}
+
+// checkAgentJobs checks that a template requests only job templates of the project, each named once. A template without jobs:
+// requests none.
+func checkAgentJobs(file *File, name string, jobs []string, p *problems) []string {
+	seen := map[string]bool{}
+	for _, job := range jobs {
+		if _, ok := file.Jobs[job]; !ok {
+			p.addf("agent %q: jobs %q, which is not a job template of this project (use a name under jobs:)", name, job)
+		}
+		if seen[job] {
+			p.addf("agent %q: jobs %q twice", name, job)
+		}
+		seen[job] = true
+	}
+	return jobs
 }
 
 // resolveBuild applies the defaults of an agent's build and checks that its context and Dockerfile exist, the

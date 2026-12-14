@@ -5,8 +5,10 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -57,6 +59,11 @@ func checkNames(file *File, p *problems) {
 	for _, name := range sortedWorkspaceNames(file) {
 		if !names.Identifier(name) {
 			p.addf("workspace %q: a name is %s", name, names.IdentifierRule)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(file.Jobs)) {
+		if !names.Identifier(name) {
+			p.addf("job %q: a name is %s", name, names.IdentifierRule)
 		}
 	}
 }

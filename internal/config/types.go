@@ -26,7 +26,29 @@ type File struct {
 	Egress     map[string]Profile   `yaml:"egress"`
 	Workspaces map[string]Workspace `yaml:"workspaces"`
 	Agents     map[string]Agent     `yaml:"agents"`
-	Control    Control              `yaml:"control"`
+	// Jobs are the kinds of one-off privileged job an agent may ask a person to approve, by name, the way Agents are the kinds of
+	// agent a spawn makes. An agent's own jobs: lists the names it may request.
+	Jobs    map[string]Job `yaml:"jobs,omitempty"`
+	Control Control        `yaml:"control"`
+}
+
+// Job is one kind of one-off privileged job (#362, #363): the secrets and services a request of it may name, what each is, and how
+// the container runs. Nothing here makes an agent privileged: a job runs only when a person approves the request, and one approval
+// covers one run.
+type Job struct {
+	// Secrets and Services are the allowlists, each with a description agents read before they write a job. A secret is named by
+	// its full reference (main/deploy-key), which is itself its declaration; a service by a service the job's egress profile
+	// declares, with a credential.
+	Secrets  map[string]string `yaml:"secrets,omitempty"`
+	Services map[string]string `yaml:"services,omitempty"`
+	// Image is what a job's container runs; any image, with egzo adding what agents get (CA, proxy settings, /etc/hosts).
+	Image string `yaml:"image,omitempty"`
+	// Timeout is how long a job may run; 10m when left out.
+	Timeout string `yaml:"timeout,omitempty"`
+	// Egress is the profile a job's container reaches the network under; default when left out, as for an agent.
+	Egress string `yaml:"egress,omitempty"`
+	// Runtime is the OCI runtime a job's container runs under, in a template's short and long forms; nil is the engine's default.
+	Runtime *Runtime `yaml:"runtime,omitempty"`
 }
 
 // Hub is the hub a project links to: its address, or a mapping that also names the CA of its certificate.
@@ -261,6 +283,8 @@ type Agent struct {
 	SecurityOpt []string `yaml:"security_opt,omitempty"`
 	// Spawns are the templates the agent's instances may spawn: names of templates, or self for another instance of its own.
 	Spawns []string `yaml:"spawns,omitempty"`
+	// Jobs are the job templates its instances may request: names under jobs:. Without it its agents cannot request a job.
+	Jobs []string `yaml:"jobs,omitempty"`
 }
 
 // Build is an image `up` builds from a Dockerfile, in Compose's terms. The context is relative to the project

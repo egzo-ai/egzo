@@ -79,8 +79,9 @@ func BindingFor(id, token, profile string) proxy.Binding {
 // same time, from the file. A secret reference always has a '/', this key none.
 const upstreamCAKey = "proxy.upstream.ca"
 
-// ResolveSecrets reads the value of every secret an agent's profile swaps in, the secret key, and the upstream CA. A
-// secret that cannot be read is an error: an agent must not start without the credentials its profile promises.
+// ResolveSecrets reads the value of every secret an agent's profile swaps in, the values a job may request, the secret key, and
+// the upstream CA. A secret that cannot be read is an error: an agent must not start without the credentials its profile promises,
+// and a job must not be approvable when its secret is gone.
 func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, error) {
 	needed := map[string]bool{}
 	for _, agent := range project.Agents {
@@ -129,6 +130,25 @@ func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, er
 		value, err := ReadSecret(project.Secrets[ref], dir)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("secret %s: %v", ref, err))
+			continue
+		}
+		values[ref] = value
+	}
+	// The secrets a job may request, which no profile need swap in (#363). A job gets the value itself, so it is read whole:
+	// one of them can be a multi-line ssh key. A secret a profile or an ssh server already uses keeps how it was read.
+	jobSecrets := map[string]bool{}
+	for _, job := range project.Jobs {
+		for ref := range job.Secrets {
+			jobSecrets[ref] = true
+		}
+	}
+	for _, ref := range sortedKeys(jobSecrets) {
+		if _, read := values[ref]; read {
+			continue
+		}
+		value, err := ReadSecretText(project.Secrets[ref], dir)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("secret %s (a job may request it): %v", ref, err))
 			continue
 		}
 		values[ref] = value
