@@ -23,7 +23,9 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/go-units"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -67,6 +69,8 @@ type JobRun struct {
 	Files   map[string]string
 	// Timeout is how long the container may run; the link enforces it, and kills the container at its end.
 	Timeout time.Duration
+	// Resources are the limits of the job template: CPU, memory and processes. Without pids, egzo's default process limit applies.
+	Resources config.Resources
 	// Runtime is the OCI runtime the template names; empty is the engine's default.
 	Runtime string
 	// User is the user agents run as (published.User): the job's own fixed non-root user is picked from it by jobRunUser, so it
@@ -132,7 +136,10 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 			return JobOutcome{}, fmt.Errorf("attach %s to the job's network: %w", sidecar, err)
 		}
 	}
-	spec := jobContainer(run, network, identity)
+	spec, err := jobContainer(run, network, identity)
+	if err != nil {
+		return JobOutcome{}, err
+	}
 	id, err := createContainerSpec(setup, c, spec, "")
 	if err != nil {
 		if ctx.Err() != nil { // a kill cancelled a create that may have made the container: remove it by its labels
@@ -307,8 +314,9 @@ func removeJobNetwork(ctx context.Context, c *engine.Client, project, network st
 	}
 }
 
-// jobContainer is a job's container as an agent's is made: the same network namespace rules, confinement, tmpfs and hosts.
-func jobContainer(run JobRun, network string, identity engine.Identity) ContainerSpec {
+// jobContainer is a job's container as an agent's is made: the same network namespace rules, confinement, tmpfs, limits and
+// hosts.
+func jobContainer(run JobRun, network string, identity engine.Identity) (ContainerSpec, error) {
 	env := proxyEnv(run.Project, run.ID, run.Token)
 	env["EGZO_JOB_REQUEST"] = run.Request
 	env["EGZO_JOB_SECRETS"] = jobSecretsDir
@@ -317,8 +325,7 @@ func jobContainer(run JobRun, network string, identity engine.Identity) Containe
 	for name, value := range run.StandIns {
 		env[name] = value
 	}
-	tmpfs := map[string]string{"/tmp": agentTmpfsSize(0), "/var/tmp": agentTmpfsSize(0), "/run/egzo": jobStateTmpfs}
-	return ContainerSpec{
+	spec := ContainerSpec{
 		Name:  JobContainer(run.Project, run.ID),
 		Image: run.Image,
 		// egzo's helper fetches the secrets, then the command replaces it; the image's own entrypoint never runs.
@@ -328,7 +335,6 @@ func jobContainer(run JobRun, network string, identity engine.Identity) Containe
 		User:          jobRunUser(run.User),
 		Env:           envList(env),
 		Mounts:        []MountSpec{{Source: run.Project + "_ca", Target: caAgentDir, ReadOnly: true}},
-		Tmpfs:         tmpfs,
 		Network:       network,
 		WorkingDir:    jobDir,
 		Init:          true,
@@ -336,6 +342,27 @@ func jobContainer(run JobRun, network string, identity engine.Identity) Containe
 		Runtime:       run.Runtime,
 		Identity:      identity,
 	}
+	// The job template's limits, applied as an agent's are: CPU, memory with swap counted once, and the same default process
+	// limit when pids is left out. Its /tmp and /var/tmp are sized from its memory limit.
+	if run.Resources.CPUs > 0 {
+		spec.NanoCPUs = int64(run.Resources.CPUs * 1e9)
+	}
+	if run.Resources.Memory != "" {
+		memory, err := units.RAMInBytes(run.Resources.Memory)
+		if err != nil {
+			return spec, fmt.Errorf("job %s: invalid memory %q: %w", run.ID, run.Resources.Memory, err)
+		}
+		if memory > 0 {
+			spec.Memory = memory
+			spec.MemorySwap = memory
+		}
+	}
+	if run.Resources.Pids > 0 {
+		spec.PidsLimit = run.Resources.Pids
+	}
+	tmpfs := agentTmpfsSize(spec.Memory)
+	spec.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs, "/run/egzo": jobStateTmpfs}
+	return spec, nil
 }
 
 // jobRunUser is the uid:gid a job's command runs as. On a rootful engine that is the agents' user (published.User, never root);

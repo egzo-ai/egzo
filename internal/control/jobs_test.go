@@ -966,7 +966,8 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 		t.Fatalf("read the run: %d", response.StatusCode)
 	}
 	response.Body.Close()
-	if run.ID != id || run.Request != request || run.Digest != testDigest || run.Files["deploy.sh"] == "" || run.Runtime != "" {
+	if run.ID != id || run.Request != request || run.Digest != testDigest || run.Files["deploy.sh"] == "" || run.Runtime != "" ||
+		run.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("run = %+v", run)
 	}
 

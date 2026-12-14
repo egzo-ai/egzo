@@ -1112,6 +1112,7 @@ type jobRun struct {
 	Secrets   []string          `json:"secrets,omitempty"`
 	Services  []string          `json:"services,omitempty"`
 	Timeout   string            `json:"timeout"`
+	Resources config.Resources  `json:"resources,omitempty"`
 	Runtime   string            `json:"runtime,omitempty"`
 	Reference string            `json:"reference,omitempty"`
 	State     string            `json:"state"`
@@ -1124,7 +1125,7 @@ func jobRunOf(record *jobRecord) jobRun {
 	}
 	return jobRun{ID: record.ID, Agent: record.Agent, Template: record.Template, Image: record.Image, Digest: record.Digest, Request: record.Request,
 		Egress: record.Egress, Command: record.Command, Files: files, Secrets: record.Secrets, Services: record.Services,
-		Timeout: record.Timeout, Runtime: record.Runtime, Reference: record.Reference, State: record.State}
+		Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime, Reference: record.Reference, State: record.State}
 }
 
 // jobRunRecord is the approved job the link runs: its bundle and what the approval covers. Only an approved (or a running) job is

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -66,9 +67,28 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 	}
 	run := JobRun{Project: "p", ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Template: "deploy", Request: strings.Repeat("a", 64),
 		Image: "alpine@sha256:" + strings.Repeat("b", 64), Command: []string{"./run.sh"}, User: "0:0", Token: "t"}
-	spec := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if spec.User != jobUser || strings.HasPrefix(spec.User, "0:") || spec.User == "0" {
 		t.Errorf("a job on a rootless engine runs as %q, want the fixed non-zero %q", spec.User, jobUser)
+	}
+	if spec.PidsLimit != defaultAgentPids || spec.NanoCPUs != 0 || spec.Memory != 0 || spec.MemorySwap != 0 {
+		t.Errorf("a job without resources = pids %d cpus %d memory %d/%d, want the default pids and no cpu/memory limit",
+			spec.PidsLimit, spec.NanoCPUs, spec.Memory, spec.MemorySwap)
+	}
+
+	run.Resources = config.Resources{CPUs: 1.5, Memory: "256m", Pids: 64}
+	spec, err = jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.NanoCPUs != 1_500_000_000 || spec.Memory != 256<<20 || spec.MemorySwap != spec.Memory || spec.PidsLimit != 64 {
+		t.Errorf("job limits = cpus %d memory %d swap %d pids %d", spec.NanoCPUs, spec.Memory, spec.MemorySwap, spec.PidsLimit)
+	}
+	if got := spec.Tmpfs["/tmp"]; !strings.Contains(got, "size=134217728") {
+		t.Errorf("/tmp tmpfs = %q, want half the memory limit (128 MiB)", got)
 	}
 }
 

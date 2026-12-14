@@ -33,7 +33,7 @@ def document(engine, egzo, hub):
             # A template whose run cannot outlive the spec: the timeout kills it.
             "slow": job(timeout="2s", services={}),
             # A template that would wait long enough for a person to kill it.
-            "long": job(timeout="10m", services={}),
+            "long": job(timeout="10m", services={}, resources={"cpus": 1, "memory": "256m", "pids": 64}),
         },
     )
 
@@ -301,6 +301,22 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
     [message] = result_message(fake_hub, project, job)
     assert "killed by user:7" in message["Text"], message["Text"]
+    assert eventually(lambda: gone(engine, project, job))
+
+
+def test_a_job_container_gets_its_templates_resource_limits(project, coder, fake_hub, engine):
+    """The job's container carries the job template's memory, CPU and process limits, like an agent's container."""
+    job, request = approve(fake_hub, project, coder, template="long",
+                           files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
+    assert eventually(lambda: status(coder, job)["state"] == "running")
+    host = eventually(lambda: next((r.raw["HostConfig"] for r in engine.resources(project.name)
+                                   if r.kind == "container" and r.labels.get(f"{LABEL_PREFIX}instance-id") == job), None), 30)
+    assert host, "the job's container appeared"
+    assert host["Memory"] == 256 * 1024 * 1024 and host["MemorySwap"] == host["Memory"], host
+    assert host.get("NanoCpus", host.get("NanoCPUs")) == 1_000_000_000, host
+    assert host["PidsLimit"] == 64, host
+    fake_hub.must(project.name, "kill_job", Job=job, Request=request, Actor="user:7")
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
     assert eventually(lambda: gone(engine, project, job))
 
 

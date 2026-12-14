@@ -361,6 +361,7 @@ type JobRun struct {
 	Secrets   []string
 	Services  []string
 	Timeout   string
+	Resources config.Resources
 	Runtime   string
 	Reference string
 	State     string
@@ -632,7 +633,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 
 	outcome, runErr := stack.RunJob(runCtx, engine.Client(), stack.JobRun{
 		Project: project, ID: job, Template: run.Template, Request: run.Request, Image: image, Command: run.Command, Files: run.Files,
-		Timeout: timeout, Runtime: run.Runtime, User: published.User, Token: token, StandIns: env,
+		Timeout: timeout, Resources: run.Resources, Runtime: run.Runtime, User: published.User, Token: token, StandIns: env,
 		Dir: published.Dir,
 	}, os.Stderr)
 	actor := l.killer(job)
