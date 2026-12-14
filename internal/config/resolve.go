@@ -51,13 +51,13 @@ type ResolvedJob struct {
 	// Secrets and Services are the allowlists, by reference and by name, with the description agents read. A job secret's
 	// reference is itself the declaration: the value is one egzo reads at `up`, for the jobs feature to hand out only to an
 	// approved job.
-	Secrets  map[string]string `yaml:"secrets,omitempty"`
-	Services map[string]string `yaml:"services,omitempty"`
-	Image    string            `yaml:"image"`
-	Timeout  string            `yaml:"timeout"`
+	Secrets  map[string]string `yaml:"secrets,omitempty" json:"secrets,omitempty"`
+	Services map[string]string `yaml:"services,omitempty" json:"services,omitempty"`
+	Image    string            `yaml:"image" json:"image"`
+	Timeout  string            `yaml:"timeout" json:"timeout"`
 	// Egress is the profile the job's container reaches the network under: `default` when the file names none.
-	Egress  string   `yaml:"egress"`
-	Runtime *Runtime `yaml:"runtime,omitempty"` // nil: the engine's default
+	Egress  string   `yaml:"egress" json:"egress"`
+	Runtime *Runtime `yaml:"runtime,omitempty" json:"runtime,omitempty"` // nil: the engine's default
 	// Resources are the limits of the job's container, as in an agent template.
 	Resources Resources `yaml:"resources,omitempty" json:"resources,omitempty"`
 }

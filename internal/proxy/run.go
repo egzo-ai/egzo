@@ -238,6 +238,47 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 		server.UnbindAgent(name)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// A job's credential, minted when a person approves the job and revoked when its run ends (#365). The link calls these;
+	// the job's container never reaches this socket.
+	mux.HandleFunc("POST /jobs", func(w http.ResponseWriter, r *http.Request) {
+		var request JobRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&request); err != nil {
+			http.Error(w, "expected {\"job\": ..., \"template\": ..., \"request\": ..., \"secrets\": [...], \"services\": [...]}: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		binding, err := server.BindJob(request)
+		if errors.Is(err, ErrJobConflict) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(binding) // the client went away: nothing to tell it
+	})
+	mux.HandleFunc("GET /jobs", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(server.BoundJobs()) // the client went away: nothing to tell it
+	})
+	mux.HandleFunc("GET /jobs/{id}/stand-ins", func(w http.ResponseWriter, r *http.Request) {
+		standIns, ok := server.JobStandIns(r.PathValue("id"))
+		if !ok {
+			http.Error(w, "job "+r.PathValue("id")+" has no credential, or no policy is loaded", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(standIns) // the client went away: nothing to tell it
+	})
+	mux.HandleFunc("DELETE /jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !names.InstanceID(id) {
+			http.Error(w, "invalid job id", http.StatusBadRequest)
+			return
+		}
+		server.RevokeJob(id)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("PUT /policy", func(w http.ResponseWriter, r *http.Request) {
 		var policy Policy
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&policy); err != nil {

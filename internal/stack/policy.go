@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -24,7 +25,7 @@ import (
 // environment variable or file visible to `inspect`. Which agent uses which profile is a matter of
 // bindings (see BindingFor), which carry no secret; each agent's stand-ins are derived from the secret key (proxy.StandIn).
 func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Policy {
-	policy := proxy.Policy{Project: project.Name, SecretKey: secrets[project.SecretKey], Profiles: map[string]proxy.Profile{}}
+	policy := proxy.Policy{Project: project.Name, SecretKey: secrets[project.SecretKey], Profiles: map[string]proxy.Profile{}, Jobs: map[string]proxy.JobPolicy{}}
 	if project.Proxy != nil && project.Proxy.Upstream != nil {
 		policy.Upstream = &proxy.Upstream{CA: secrets[upstreamCAKey], PrivateHosts: project.Proxy.Upstream.PrivateHosts}
 	}
@@ -50,18 +51,36 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 		}
 		policy.Profiles[name] = entry
 	}
+	// The job templates and their allowlists, with the values the proxy alone serves to an approved job (#365). The profiles
+	// only jobs use are in the policy too: a job signs in under its template's profile like an agent under its own.
+	for _, name := range sortedKeys(project.Jobs) {
+		job := project.Jobs[name]
+		entry := proxy.JobPolicy{Profile: job.Egress, Services: sortedKeys(job.Services), Secrets: map[string]string{}}
+		for ref := range job.Secrets {
+			entry.Secrets[ref] = secrets[ref]
+		}
+		if timeout, err := time.ParseDuration(job.Timeout); err == nil {
+			entry.TimeoutMs = timeout.Milliseconds()
+		}
+		policy.Jobs[name] = entry
+	}
 	data, _ := json.Marshal(policy)
 	sum := sha256.Sum256(data)
 	policy.Hash = hex.EncodeToString(sum[:])
 	return policy
 }
 
-// usedProfiles lists, sorted, the egress profiles some agent of the project runs under.
+// usedProfiles lists, sorted, the egress profiles some agent or job template of the project runs under.
 func usedProfiles(project *config.Resolved) []string {
 	seen := map[string]bool{}
 	for _, agent := range project.Agents {
 		if project.Egress[agent.Egress] != nil {
 			seen[agent.Egress] = true
+		}
+	}
+	for _, job := range project.Jobs {
+		if project.Egress[job.Egress] != nil {
+			seen[job.Egress] = true
 		}
 	}
 	return sortedKeys(seen)
@@ -79,21 +98,31 @@ func BindingFor(id, token, profile string) proxy.Binding {
 // same time, from the file. A secret reference always has a '/', this key none.
 const upstreamCAKey = "proxy.upstream.ca"
 
-// ResolveSecrets reads the value of every secret an agent's profile swaps in, the values a job may request, the secret key, and
-// the upstream CA. A secret that cannot be read is an error: an agent must not start without the credentials its profile promises,
-// and a job must not be approvable when its secret is gone.
+// ResolveSecrets reads the value of every secret the services and ssh servers of an agent's or a job's profile need, the values
+// a job may request, the secret key, and the upstream CA. A secret that cannot be read is an error: an agent must not start
+// without the credentials its profile promises, and a job must not be approvable when its secret is gone.
 func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, error) {
-	needed := map[string]bool{}
+	// Every profile an agent or a job template runs under: a profile only jobs use holds the credentials of their services too.
+	profiles := map[string]bool{}
 	for _, agent := range project.Agents {
-		for _, service := range project.Egress[agent.Egress].Services {
+		profiles[agent.Egress] = true
+	}
+	for _, job := range project.Jobs {
+		profiles[job.Egress] = true
+	}
+	needed := map[string]bool{}
+	keys := map[string]bool{}
+	for name := range profiles {
+		profile := project.Egress[name]
+		if profile == nil {
+			continue
+		}
+		for _, service := range profile.Services {
 			if service.Placeholder != "" && service.SecretRef() != "" {
 				needed[service.SecretRef()] = true
 			}
 		}
-	}
-	keys := map[string]bool{}
-	for _, agent := range project.Agents {
-		for _, server := range project.Egress[agent.Egress].SSH {
+		for _, server := range profile.SSH {
 			keys[server.Key] = true
 		}
 	}

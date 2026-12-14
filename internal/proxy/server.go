@@ -46,6 +46,10 @@ type Server struct {
 	// change (agentsMu orders the changes), so a connection reads it without a lock.
 	agents   atomic.Pointer[map[string]Binding]
 	agentsMu sync.Mutex
+	// jobs are the credentials of approved jobs, by job id, from approval to the end of the run (see jobs.go). jobsMu orders
+	// them; a lookup copies the binding under the read lock.
+	jobs   map[string]*JobBinding
+	jobsMu sync.RWMutex
 
 	// Transport and Dial, when set, reach the upstream of intercepted and tunnelled hosts instead of what the policy's
 	// upstream says. Tests set them.
@@ -84,6 +88,7 @@ func NewServer(ca *CA, audit *Audit) *Server {
 		HandshakeTimeout: defaultHandshakeTimeout,
 		minter:           NewMinter(ca),
 		audit:            audit,
+		jobs:             map[string]*JobBinding{},
 	}
 	if err := s.setUpstream(Upstream{}); err != nil {
 		panic(err) // the public internet and the system roots: nothing to fail
@@ -252,6 +257,11 @@ func (s *Server) PolicyHash() string {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A job fetches its approved secrets from the proxy itself, on the listener HTTPS_PROXY names: that request reaches no host.
+	if r.URL.Path == JobSecretsPath {
+		s.serveJobSecrets(w, r)
+		return
+	}
 	if r.Method != http.MethodConnect {
 		http.Error(w, "egzo proxy supports CONNECT only", http.StatusMethodNotAllowed)
 		return
@@ -285,8 +295,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var agentPolicy *Profile
 	var binding Binding
+	var job *JobBinding
 	if hasCredentials {
-		agentPolicy, binding = s.authenticate(policy, agent, token)
+		agentPolicy, job = s.jobFor(policy, agent, token)
+		if job == nil {
+			agentPolicy, binding = s.authenticate(policy, agent, token)
+		}
 	}
 	if agentPolicy == nil {
 		if _, sent := r.Header["Proxy-Authorization"]; !sent {
@@ -300,7 +314,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
-	c.from(agent, binding.Instance, binding.Profile)
+	instance := binding.Instance
+	if job != nil {
+		c.fromJob(job.ID, job.Template, job.Profile)
+		instance = job.ID
+	} else {
+		c.from(agent, binding.Instance, binding.Profile)
+	}
 
 	if !isHost {
 		c.decide(KindConnect, OutcomeDeny, because(CodeHost, "the CONNECT target "+quoteName(clip(host))+" is not a host name or address"))
@@ -313,6 +333,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	decision := agentPolicy.Decide(host)
+	// A job gets the stand-ins and OAuth credentials of the services it was approved for, and of no other service of its profile.
+	if job != nil {
+		decision = approvedDecision(decision, job.Services)
+	}
 	c.service = decision.Service
 	if !decision.Allowed {
 		c.decide(KindConnect, OutcomeDeny, because(CodeNotInProfile, decision.Reason))
@@ -353,7 +377,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if decision.Intercepted() {
-		decision.Substitutions = s.withStandIns(decision.Substitutions, binding.Instance)
+		decision.Substitutions = s.withStandIns(decision.Substitutions, instance)
 		s.intercept(client, c, decision)
 		return
 	}

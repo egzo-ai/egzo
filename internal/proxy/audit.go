@@ -31,10 +31,15 @@ type Event struct {
 	Mode     Mode     `json:"mode,omitempty"`     // on an allowed https connect
 
 	// Who, once the proxy credentials (or, for ssh, the key's signature) are checked: the agent's name, its instance's id and the
-	// profile that decided. Never set otherwise.
-	Agent    string `json:"agent,omitempty"`
-	Instance string `json:"instance,omitempty"`
-	Profile  string `json:"profile,omitempty"`
+	// profile that decided. Never set otherwise. A job has no agent: Job is its id and JobTemplate the job template that gave it
+	// its profile and allowlists.
+	Agent       string `json:"agent,omitempty"`
+	Instance    string `json:"instance,omitempty"`
+	Profile     string `json:"profile,omitempty"`
+	Job         string `json:"job,omitempty"`
+	JobTemplate string `json:"job_template,omitempty"`
+	// Secrets are the references of the secrets a job fetched: names, never values.
+	Secrets []string `json:"secrets,omitempty"`
 	// ClaimedAgent is the name the client sent in its proxy credentials, right or wrong (https only: an ssh client sends no name).
 	ClaimedAgent string `json:"claimed_agent,omitempty"`
 	// Client is the address the connection came from, and UserAgent what the client says it is: the User-Agent of a CONNECT, an
@@ -92,6 +97,8 @@ const (
 	KindShell    Kind = "shell"   // an ssh shell
 	KindSFTP     Kind = "sftp"    // an sftp session (scp too)
 	KindChannel  Kind = "channel" // an ssh channel that is not a session
+	// KindFetch is a job fetching the secrets of the request it was approved for: once, or refused.
+	KindFetch Kind = "fetch"
 )
 
 // Outcome is what the proxy decided.
@@ -158,6 +165,12 @@ const (
 	CodeSession        Code = "session"         // ssh: the server did not open a session
 	CodeConfig         Code = "config"          // ssh: the listener has no host key
 	CodeIdle           Code = "idle"            // ssh: closed after being idle
+	// CodeJob is a job's request the proxy will not serve: not a credential it holds, or one that expired or was revoked.
+	CodeJob Code = "job"
+	// CodeJobHash is a job's fetch for another request than the one it was approved for.
+	CodeJobHash Code = "job-hash"
+	// CodeJobSecrets is a job's fetch refused: the secrets were already fetched, or the policy no longer holds them.
+	CodeJobSecrets Code = "job-secrets"
 )
 
 func because(code Code, text string) *Reason { return &Reason{Code: code, Text: text} }
@@ -226,6 +239,8 @@ func (e Event) Check() error {
 		{"mode", string(e.Mode), optional(string(e.Mode), names.Identifier)},
 		{"agent", e.Agent, optional(e.Agent, names.Instance)},
 		{"instance", e.Instance, optional(e.Instance, names.InstanceID)},
+		{"job", e.Job, optional(e.Job, names.InstanceID)},
+		{"job_template", e.JobTemplate, optional(e.JobTemplate, names.Identifier)},
 		{"profile", e.Profile, clipped(e.Profile)},
 		{"claimed_agent", e.ClaimedAgent, optional(e.ClaimedAgent, names.Instance)},
 		{"client", e.Client, optional(e.Client, func(a string) bool { return net.ParseIP(a) != nil })},
@@ -238,6 +253,7 @@ func (e Event) Check() error {
 		{"service", e.Service, clipped(e.Service)},
 		{"injected", e.Injected, clipped(e.Injected)},
 		{"substituted", strings.Join(e.Substituted, ","), len(e.Substituted) <= maxSubstituted && allClipped(e.Substituted)},
+		{"secrets", strings.Join(e.Secrets, ","), len(e.Secrets) <= maxSubstituted && allClipped(e.Secrets)},
 		{"command", e.Command, clipped(e.Command)},
 		{"reason", code, reason},
 		{"counts", fmt.Sprint(e.Status, e.BytesUp, e.BytesDown, e.DurationMs), e.Status >= 0 && e.BytesUp >= 0 && e.BytesDown >= 0 && e.DurationMs >= 0},
@@ -290,6 +306,8 @@ type conn struct {
 	agent     string
 	instance  string
 	profile   string
+	job       string
+	jobTmpl   string
 	host      string
 	service   string // the service of the profile that covers host, once decided
 	server    string
@@ -332,11 +350,19 @@ func (c *conn) from(agent, instance, profile string) {
 	c.agent, c.instance, c.profile = agent, instance, profile
 }
 
+// fromJob says which job a connection is from: a job has no agent name, its id and job template are who it is.
+func (c *conn) fromJob(job, template, profile string) {
+	c.job, c.jobTmpl, c.profile = job, template, profile
+}
+
 // log writes e as an event of this connection.
 func (c *conn) log(e Event) {
 	e.Conn, e.Protocol = c.id, c.protocol
 	e.Client, e.UserAgent, e.ClaimedAgent = c.client, c.userAgent, c.claimed
 	e.Agent, e.Instance, e.Profile = c.agent, c.instance, c.profile
+	if e.Job == "" {
+		e.Job, e.JobTemplate = c.job, c.jobTmpl
+	}
 	if e.Host == "" {
 		e.Host = c.host
 	}

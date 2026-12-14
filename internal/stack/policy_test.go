@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/egzo-ai/egzo/internal/engine"
 	"reflect"
@@ -70,6 +71,37 @@ func TestThePolicyHoldsOnlyTheProfilesSomeAgentUses(t *testing.T) {
 	policy := BuildPolicy(project, nil)
 	if _, ok := policy.Profiles["unused"]; ok || len(policy.Profiles) != 2 {
 		t.Errorf("profiles = %v", policy.Profiles)
+	}
+}
+
+func TestThePolicyCarriesTheJobTemplatesAndTheirSecretValues(t *testing.T) {
+	project := policyProject()
+	project.Secrets = map[string]config.SecretRef{
+		"main/DEPLOY_KEY": {Vault: "main", Name: "DEPLOY_KEY", Backend: "env"},
+	}
+	project.Egress["jobnet"] = &config.ResolvedProfile{Allow: []string{"db.example.com"}}
+	project.Jobs = map[string]config.ResolvedJob{"prod-deploy": {
+		Image: "alpine:3", Timeout: "10m", Egress: "jobnet",
+		Secrets:  map[string]string{"main/DEPLOY_KEY": "for the deploy"},
+		Services: map[string]string{"db": "the production database"},
+	}}
+	policy := BuildPolicy(project, map[string]string{"main/DEPLOY_KEY": "s3cret"})
+
+	job, ok := policy.Jobs["prod-deploy"]
+	if !ok {
+		t.Fatalf("jobs = %v", policy.Jobs)
+	}
+	if job.Profile != "jobnet" || job.TimeoutMs != (10*time.Minute).Milliseconds() {
+		t.Errorf("job = %+v, want the template's profile and timeout", job)
+	}
+	if job.Secrets["main/DEPLOY_KEY"] != "s3cret" {
+		t.Errorf("the policy holds no value for the job's secret: %v", job.Secrets)
+	}
+	if !slices.Equal(job.Services, []string{"db"}) {
+		t.Errorf("services = %v, want the template's allowed names", job.Services)
+	}
+	if _, ok := policy.Profiles["jobnet"]; !ok {
+		t.Error("a profile only a job runs under is not in the policy")
 	}
 }
 
@@ -163,6 +195,23 @@ func TestResolveSecrets(t *testing.T) {
 		_, err = ResolveSecrets(p, dir)
 		if err == nil || !strings.Contains(err.Error(), "secret v/EGZO_TEST_JOB_MISSING (a job may request it)") {
 			t.Errorf("a missing job secret did not fail the run: %v", err)
+		}
+	})
+
+	t.Run("reads the services of a profile only a job runs under", func(t *testing.T) {
+		t.Setenv("EGZO_TEST_JOB_SERVICE", "job-service")
+		p := project()
+		p.Secrets["v/EGZO_TEST_JOB_SERVICE"] = config.SecretRef{Vault: "v", Name: "EGZO_TEST_JOB_SERVICE", Backend: "env"}
+		p.Egress["jobnet"] = &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
+			"echo": {Placeholder: "VAR", Headers: []string{"H"}, Credential: secretCredential("v/EGZO_TEST_JOB_SERVICE")},
+		}}
+		p.Jobs = map[string]config.ResolvedJob{"deploy": {Egress: "jobnet"}}
+		got, err := ResolveSecrets(p, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got["v/EGZO_TEST_JOB_SERVICE"] != "job-service" {
+			t.Errorf("the credential of a job's service is not read: %v", got)
 		}
 	})
 

@@ -11,9 +11,9 @@ import (
 )
 
 // Policy is what the CLI pushes to the proxy through its operator API: the egress profiles, with the
-// secret values their services swap in. It only ever travels through exec stdin and lives in the proxy's
-// memory. Who may use which profile is a separate matter (Binding): an instance is bound to a profile
-// when it is spawned, by name and token alone, so spawning never needs a secret.
+// secret values their services swap in, and the job templates with the secret values a job may fetch (#365). It only ever
+// travels through exec stdin and lives in the proxy's memory. Who may use which profile is a separate matter (Binding): an
+// instance is bound to a profile when it is spawned, by name and token alone, so spawning never needs a secret.
 type Policy struct {
 	// Hash identifies the policy, secret values included, so the CLI can tell whether the proxy
 	// already has it without ever reading a secret back.
@@ -22,7 +22,23 @@ type Policy struct {
 	Project   string             `json:"project"`
 	SecretKey string             `json:"secret_key"`
 	Profiles  map[string]Profile `json:"profiles"`
-	Upstream  *Upstream          `json:"upstream,omitempty"`
+	// Jobs are the job templates of the file, by name: what a job credential may ask for, and the profile its container uses.
+	Jobs     map[string]JobPolicy `json:"jobs,omitempty"`
+	Upstream *Upstream            `json:"upstream,omitempty"`
+}
+
+// JobPolicy is one job template as the proxy enforces it (#363, #365): the egress profile a job of it runs under, its timeout,
+// the secrets a request may name with the values the proxy alone holds, and the services a request may name. The proxy checks a
+// request against these itself, so the hub's approval alone cannot get a secret or service outside them.
+type JobPolicy struct {
+	Profile string `json:"profile"`
+	// TimeoutMs is how long a job may run: with it the proxy bounds the job's credential, should the link never revoke it.
+	TimeoutMs int64 `json:"timeout_ms,omitempty"`
+	// Secrets maps each reference the template allows to its value: a value never leaves the proxy except through a job's one
+	// fetch of the request that was approved.
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// Services are the names of the services a request may name; the proxy makes the job's stand-ins for the approved ones.
+	Services []string `json:"services,omitempty"`
 }
 
 // Profile is one egress profile: what an agent bound to it may reach, and what is swapped in on the way.

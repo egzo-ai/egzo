@@ -67,6 +67,31 @@ func TestPublishResolvesEveryTemplateWithWhatAnInstanceNeeds(t *testing.T) {
 	}
 }
 
+func TestThePublishedJobsSurviveAReload(t *testing.T) {
+	project, dir := templateProject(t)
+	project.Jobs = map[string]config.ResolvedJob{"prod-deploy": {
+		Image: "alpine:3", Timeout: "10m", Egress: "default",
+		Secrets:  map[string]string{"main/DEPLOY_KEY": "SSH key for deploy@prod"},
+		Services: map[string]string{"github": "push to the deploy repo"},
+	}}
+	published := publish(t, project, dir)
+	data, err := published.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParsePublished(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []*config.Resolved{project, nil} {
+		view := parsed.AsProject(file)
+		job, ok := view.Jobs["prod-deploy"]
+		if !ok || job.Egress != "default" || job.Secrets["main/DEPLOY_KEY"] != "SSH key for deploy@prod" {
+			t.Errorf("the jobs after a reload (file %v) = %+v", file != nil, view.Jobs)
+		}
+	}
+}
+
 func TestPublishFailsForAPromptItCannotRead(t *testing.T) {
 	project, dir := templateProject(t)
 	os.Remove(filepath.Join(dir, "p.md"))
