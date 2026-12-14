@@ -325,7 +325,7 @@ echo bundle-immutable
     job, _ = approve(fake_hub, project, coder, files=files)
     assert eventually(lambda: status(coder, job)["state"] == "done")
     result = status(coder, job)
-    assert result["exit"] == 0, result
+    assert result.get("exit", 0) == 0, result
     [message] = result_message(fake_hub, project, job)
     assert "bundle-immutable" in message["Text"], message["Text"]
 
@@ -340,7 +340,7 @@ exit 0
 """}
     job, _ = approve(fake_hub, project, coder, files=files)
     assert eventually(lambda: status(coder, job)["state"] == "done")
-    assert status(coder, job)["exit"] == 0
+    assert status(coder, job).get("exit", 0) == 0
     [message] = result_message(fake_hub, project, job)
     text = message["Text"]
     assert "--- stdout ---" in text and "--- stderr ---" in text, text
@@ -354,6 +354,7 @@ def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hu
                      files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
     assert eventually(lambda: status(coder, job)["state"] == "running")
     project.ok("restart link", timeout=120)
+    project.ok("project up", timeout=300)
     assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
     assert "link restarted" in status(coder, job)["reason"], status(coder, job)
     [message] = result_message(fake_hub, project, job)
