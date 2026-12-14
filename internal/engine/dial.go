@@ -38,7 +38,9 @@ func Dial(ctx context.Context, target Target) (*Client, error) {
 	}
 	options := []client.Opt{client.WithHost(host), client.WithAPIVersionNegotiation()}
 	if target.DialContext != nil {
-		options = append(options, client.WithDialContext(target.DialContext))
+		// A DialContext makes every connection itself: the HTTP proxy in the environment (an egzo agent has one) must not
+		// take it over, or the client dials the proxy instead of the engine.
+		options = append(options, client.WithDialContext(target.DialContext), withoutProxy)
 	}
 	if strings.HasPrefix(host, "tcp://") && (len(target.CA) > 0 || len(target.Cert) > 0) {
 		config := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -153,4 +155,14 @@ func (c *Client) IsRootless() bool {
 		})
 	}
 	return c.Rootless
+}
+
+// withoutProxy makes the engine client ignore HTTP_PROXY and HTTPS_PROXY.
+func withoutProxy(c *client.Client) error {
+	transport, ok := c.HTTPClient().Transport.(*http.Transport)
+	if !ok {
+		return fmt.Errorf("cannot turn the proxy off on transport %T", c.HTTPClient().Transport)
+	}
+	transport.Proxy = nil
+	return nil
 }
