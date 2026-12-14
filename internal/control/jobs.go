@@ -175,6 +175,9 @@ type jobMint struct {
 	Request  string   `json:"request"`
 	Secrets  []string `json:"secrets,omitempty"`
 	Services []string `json:"services,omitempty"`
+	// Committed is true when a same-actor retry reached a job already approved or past approving: the decision stands, and
+	// the link has nothing to mint or commit.
+	Committed bool `json:"committed,omitempty"`
 }
 
 // jobs is the sidecar's job store, and the stream that tells the link which images to resolve.
@@ -205,13 +208,42 @@ func (s *server) loadJobs() {
 	}
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
+	changed := false
 	for _, record := range saved.Jobs {
 		if record == nil || record.ID == "" || s.jobs.records[record.ID] != nil {
 			continue
 		}
+		if record.Files != nil && jobFinished(record.State) {
+			if len(record.FileNames) == 0 {
+				record.FileNames = fileNamesOf(record)
+			}
+			record.Files = nil // an old finished record keeps its file names, not its bundle
+			changed = true
+		}
 		s.jobs.records[record.ID] = record
 		s.jobs.order = append(s.jobs.order, record.ID)
 	}
+	if changed {
+		s.saveJobs()
+	}
+}
+
+// jobFinished reports whether a job will never run again: its bundle is no longer needed.
+func jobFinished(state string) bool {
+	switch state {
+	case jobDenied, jobCancelled, jobDone, jobKilled:
+		return true
+	}
+	return false
+}
+
+// jobPastApproving reports whether an approval stood and its record moved on: nothing may revoke its credential on a retry.
+func jobPastApproving(state string) bool {
+	switch state {
+	case jobApproved, jobRunning, jobDone, jobKilled:
+		return true
+	}
+	return false
 }
 
 // saveJobs writes the records, oldest first. It runs under jobs.mu.
@@ -315,7 +347,11 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeatureJobs) {
 		return jobResult{}, &apiError{http.StatusForbidden, "the project turned the jobs feature off (features.off): this template cannot request a job"}
 	}
-	if features, known := s.linkFeatures(); known && !hublink.HasFeature(features, hublink.FeatureJobs) {
+	features, known := s.linkFeatures()
+	if !known {
+		return jobResult{}, &apiError{http.StatusForbidden, "the hub link has not reported its features yet; try again shortly"}
+	}
+	if !hublink.HasFeature(features, hublink.FeatureJobs) {
 		return jobResult{}, &apiError{http.StatusForbidden, "the hub does not have the jobs feature: upgrade the hub to one that can approve a job"}
 	}
 	identity, _ := s.readIdentity(agent)
@@ -690,8 +726,9 @@ func (s *server) approveJob(id, request, actor string) (jobMint, error) {
 	if err != nil {
 		return jobMint{}, err
 	}
+	committed := false
 	switch record.State {
-	case jobApproving, jobApproved:
+	case jobApproving:
 		if record.Actor != actor {
 			return jobMint{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s by %s: a decision is already being carried out",
 				id, record.State, record.Actor)}
@@ -701,9 +738,17 @@ func (s *server) approveJob(id, request, actor string) (jobMint, error) {
 		record.State, record.Actor, record.Updated = jobApproving, actor, time.Now().UTC()
 		s.saveJobs()
 	default:
+		if jobPastApproving(record.State) {
+			if record.Actor != actor {
+				return jobMint{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s was approved by another person", id)}
+			}
+			committed = true // a retry after the decision stood: nothing left to mint or commit
+			break
+		}
 		return jobMint{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: there is nothing to decide", id, record.State)}
 	}
-	return jobMint{Job: record.ID, Template: record.Template, Request: record.Request, Secrets: record.Secrets, Services: record.Services}, nil
+	return jobMint{Job: record.ID, Template: record.Template, Request: record.Request, Secrets: record.Secrets, Services: record.Services,
+		Committed: committed}, nil
 }
 
 // commitJob records that a person approved a request, once the proxy minted the job's credential.
@@ -714,15 +759,15 @@ func (s *server) commitJob(id, request, actor string) error {
 		s.jobs.mu.Unlock()
 		return err
 	}
-	switch record.State {
-	case jobApproved:
+	switch {
+	case jobPastApproving(record.State):
 		if record.Actor == actor {
 			s.jobs.mu.Unlock()
-			return nil // a retried commit
+			return nil // a retried commit, including one that arrives once the job is already running or finished
 		}
 		s.jobs.mu.Unlock()
 		return &apiError{http.StatusConflict, fmt.Sprintf("job %s was approved by another person", id)}
-	case jobApproving:
+	case record.State == jobApproving:
 		if record.Actor != actor {
 			s.jobs.mu.Unlock()
 			return &apiError{http.StatusConflict, fmt.Sprintf("job %s is being approved by another person", id)}
@@ -863,6 +908,55 @@ func clip(text string, n int) string {
 		return text
 	}
 	return string([]rune(text)[:n-1]) + "…"
+}
+
+// approvingJob is one record whose approval is in flight: what the link needs to re-drive its mint and commit on startup.
+type approvingJob struct {
+	Job     string `json:"job"`
+	Request string `json:"request"`
+	Actor   string `json:"actor"`
+}
+
+// approvingJobs lists the records whose decision is in flight, oldest first. It runs under jobs.mu.
+func (s *server) approvingJobs() []approvingJob {
+	s.jobs.mu.Lock()
+	defer s.jobs.mu.Unlock()
+	out := []approvingJob{}
+	for _, id := range s.jobs.order {
+		record := s.jobs.records[id]
+		if record != nil && record.State == jobApproving {
+			out = append(out, approvingJob{Job: record.ID, Request: record.Request, Actor: record.Actor})
+		}
+	}
+	return out
+}
+
+// listApprovingJobs answers the link on startup: the jobs whose approval was in flight when the previous link ended, so it can
+// re-drive the mint and commit or deny them with a reason.
+func (s *server) listApprovingJobs(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, s.approvingJobs())
+}
+
+// jobState is one record's state and actor, as a link checks whether its approval already stood before revoking a credential.
+type jobStateReply struct {
+	State string `json:"state"`
+	Actor string `json:"actor,omitempty"`
+}
+
+func (s *server) getJobState(w http.ResponseWriter, r *http.Request) {
+	s.jobs.mu.Lock()
+	record := s.jobs.records[r.PathValue("id")]
+	var answer jobStateReply
+	ok := record != nil
+	if ok {
+		answer = jobStateReply{State: record.State, Actor: record.Actor}
+	}
+	s.jobs.mu.Unlock()
+	if !ok {
+		http.Error(w, "no such job", http.StatusNotFound)
+		return
+	}
+	reply(w, http.StatusOK, answer)
 }
 
 // jobResolved is the link saying which digest a request's image stands for, or why it could not: {"digest", "error"}.

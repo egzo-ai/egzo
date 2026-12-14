@@ -6,8 +6,10 @@ package stack
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -29,9 +31,54 @@ func ControlRequest(ctx context.Context, c *engine.Client, project, method, path
 		if message == "" {
 			message = strings.TrimSpace(string(result.Stdout))
 		}
-		return nil, fmt.Errorf("control sidecar: %s", message)
+		return nil, sidecarError("control sidecar", message, method, path)
 	}
 	return result.Stdout, nil
+}
+
+// SidecarError is an answer a sidecar's operator API gave with a non-2xx HTTP status. A transport error, or an answer whose
+// status cannot be read, is a plain error: a caller that must distinguish a definite refusal from a lost answer asks Refused.
+type SidecarError struct {
+	Sidecar string
+	Status  int
+	Message string
+}
+
+func (e *SidecarError) Error() string { return e.Sidecar + ": " + e.Message }
+
+// Refused reports whether the sidecar definitely refused the request (an HTTP 4xx answer), as opposed to failing temporarily
+// or never answering.
+func (e *SidecarError) Refused() bool { return e.Status >= 400 && e.Status < 500 }
+
+// sidecarError reads the HTTP status out of the error `egzo control request` (or `proxy request`) printed for non-2xx. The
+// operator client formats it as "<METHOD> <PATH>: <STATUS> <TEXT>...", after main's "Error: " prefix.
+func sidecarError(name, message, method, path string) error {
+	text := strings.TrimSpace(message)
+	text = strings.TrimPrefix(text, "Error: ")
+	prefix := method + " " + path + ": "
+	if strings.HasPrefix(text, prefix) {
+		rest := strings.TrimPrefix(text, prefix)
+		status, _, _ := strings.Cut(rest, " ")
+		if code, err := strconv.Atoi(status); err == nil && code >= 100 && code <= 599 {
+			return &SidecarError{Sidecar: name, Status: code, Message: message}
+		}
+	}
+	return fmt.Errorf("%s: %s", name, message)
+}
+
+// IsSidecarRefusal reports whether err is a definite HTTP 4xx refusal by a sidecar.
+func IsSidecarRefusal(err error) bool {
+	var refusal *SidecarError
+	return errors.As(err, &refusal) && refusal.Refused()
+}
+
+// SidecarStatus returns the HTTP status a sidecar answered with, or 0 when it did not answer with one.
+func SidecarStatus(err error) int {
+	var sidecar *SidecarError
+	if errors.As(err, &sidecar) {
+		return sidecar.Status
+	}
+	return 0
 }
 
 // ControlStream runs a streaming request in the control sidecar and copies its output to out.
@@ -62,7 +109,7 @@ func ProxyRequest(ctx context.Context, c *engine.Client, project, method, path s
 		if message == "" {
 			message = strings.TrimSpace(string(result.Stdout))
 		}
-		return nil, fmt.Errorf("proxy sidecar: %s", message)
+		return nil, sidecarError("proxy sidecar", message, method, path)
 	}
 	return result.Stdout, nil
 }

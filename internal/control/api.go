@@ -112,6 +112,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /operations", s.streamOperations)
 	mux.HandleFunc("POST /operations/{id}/done", s.operationDone)
 	mux.HandleFunc("GET /jobs/unresolved", s.streamUnresolvedJobs)
+	mux.HandleFunc("GET /jobs/approving", s.listApprovingJobs)
+	mux.HandleFunc("GET /jobs/{id}/state", s.getJobState)
 	mux.HandleFunc("PUT /features", s.putFeatures)
 	mux.HandleFunc("PUT /jobs/{id}/resolved", s.jobResolved)
 	mux.HandleFunc("POST /jobs/{id}/approve", s.jobApprove)

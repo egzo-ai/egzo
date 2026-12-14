@@ -25,8 +25,18 @@ import (
 
 const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// jobbing publishes a project with a job template `prod-deploy` that coder may request, and one `plain` that may not.
+// jobbing publishes a project with a job template `prod-deploy` that coder may request, and one `plain` that may not, and has
+// the link report that the hub supports the jobs feature. jobbingRaw leaves the features unreported.
 func jobbing(t *testing.T) *rig {
+	t.Helper()
+	r := jobbingRaw(t)
+	if code := r.put("/v1/features", `{"features":["core","messages","jobs"]}`); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	return r
+}
+
+func jobbingRaw(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
 	data, _ := json.Marshal(map[string]any{
@@ -135,12 +145,8 @@ func (r *rig) decide(verb, job, request, actor, reason string) (int, string) {
 	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor, "reason": reason})
 	response := r.asOperator("POST", "/v1/jobs/"+job+"/"+verb, string(body))
 	defer response.Body.Close()
-	var message strings.Builder
-	if response.StatusCode >= 300 {
-		text, _ := io.ReadAll(response.Body)
-		message.Write(text)
-	}
-	return response.StatusCode, message.String()
+	text, _ := io.ReadAll(response.Body)
+	return response.StatusCode, string(text)
 }
 
 func (r *rig) jobEvent(kind, id string) (Event, bool) {
@@ -684,5 +690,159 @@ func TestTheJobRecordsAreCappedEvenWhenTheyAreAllApproved(t *testing.T) {
 	r.srv.jobs.mu.Unlock()
 	if kept != maxJobs {
 		t.Errorf("kept %d records, want %d", kept, maxJobs)
+	}
+}
+
+func TestTheHubLinkMustReportItsFeaturesBeforeARequest(t *testing.T) {
+	r := jobbingRaw(t)
+	_, refused := r.runJob("coder", deploy(nil))
+	if !strings.Contains(refused, "the hub link has not reported its features yet; try again shortly") {
+		t.Fatalf("with unreported features: %q", refused)
+	}
+	if jobs := r.srv.listJobs("coder"); len(jobs) != 0 {
+		t.Errorf("a request was taken while the features were unknown: %+v", jobs)
+	}
+}
+
+func TestTheFeaturesControlHeardSurviveARestart(t *testing.T) {
+	r := jobbing(t)
+	response := r.asOperator("PUT", "/v1/features", `{"features":["core","messages"]}`)
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("put features: %d", response.StatusCode)
+	}
+	reopened, err := newServer(r.srv.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	features, known := reopened.linkFeatures()
+	if !known || !slices.Equal(features, []string{"core", "messages"}) {
+		t.Fatalf("features after a restart: %v known=%v", features, known)
+	}
+	reopened.ops.mu.Lock()
+	reopened.ops.follower = 1 // as if a link were following
+	reopened.ops.mu.Unlock()
+	_, refused := reopened.runJob("coder", jobInput{Template: "prod-deploy", Files: map[string]string{"deploy.sh": "#!/bin/sh\n"},
+		Command: []string{"./deploy.sh"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}})
+	if refused == nil || !strings.Contains(refused.Error(), "hub does not have the jobs feature") {
+		t.Errorf("after the restart a hub without jobs was not refused: %v", refused)
+	}
+}
+
+func TestAnApprovalInFlightIsListedAndASameActorRetryReDrivesIt(t *testing.T) {
+	r := jobbing(t)
+	id, request := resolvedRequest(t, r)
+	code, body := r.decide("approve", id, request, "user:7", "")
+	if code != http.StatusOK {
+		t.Fatalf("first approve: %d %s", code, body)
+	}
+	var first jobMint
+	if err := json.Unmarshal([]byte(body), &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Committed || first.Job != id || first.Request != request {
+		t.Fatalf("first mint: %+v", first)
+	}
+	listed := r.srv.approvingJobs()
+	if len(listed) != 1 || listed[0].Job != id || listed[0].Request != request || listed[0].Actor != "user:7" {
+		t.Fatalf("approving jobs: %+v", listed)
+	}
+	response := r.asOperator("GET", "/v1/jobs/approving", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("approving endpoint: %d", response.StatusCode)
+	}
+	var served []approvingJob
+	decode(t, response, &served)
+	if len(served) != 1 || served[0].Job != id || served[0].Actor != "user:7" {
+		t.Errorf("approving endpoint answered %+v", served)
+	}
+	// The same person retrying while approving gets the same mint, so the link mints and commits again.
+	code, body = r.decide("approve", id, request, "user:7", "")
+	if code != http.StatusOK {
+		t.Fatalf("retried approve: %d %s", code, body)
+	}
+	var second jobMint
+	if err := json.Unmarshal([]byte(body), &second); err != nil {
+		t.Fatal(err)
+	}
+	if second.Job != first.Job || second.Template != first.Template || second.Request != first.Request ||
+		second.Committed != first.Committed || !slices.Equal(second.Secrets, first.Secrets) || !slices.Equal(second.Services, first.Services) {
+		t.Errorf("the retry got a different mint: %+v, want %+v", second, first)
+	}
+	response = r.asOperator("GET", "/v1/jobs/"+id+"/state", "")
+	var state jobStateReply
+	decode(t, response, &state)
+	if state.State != jobApproving || state.Actor != "user:7" {
+		t.Errorf("state while approving: %+v", state)
+	}
+	if code, body := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
+		t.Fatalf("commit: %d %s", code, body)
+	}
+	// Once the decision stood, a retry says committed and does not re-emit job.approved.
+	code, body = r.decide("approve", id, request, "user:7", "")
+	if code != http.StatusOK || !strings.Contains(body, `"committed":true`) {
+		t.Fatalf("retry after approval: %d %s", code, body)
+	}
+	approvedEvents := 0
+	for _, event := range r.srv.events.all() {
+		if event.Type == "job.approved" && event.ID == id {
+			approvedEvents++
+		}
+	}
+	if approvedEvents != 1 {
+		t.Errorf("job.approved events = %d, want 1", approvedEvents)
+	}
+}
+
+func TestACommitIsIdempotentPastApprovingForTheSameActor(t *testing.T) {
+	r := jobbing(t)
+	id, request := resolvedRequest(t, r)
+	if code, _ := r.decide("approve", id, request, "user:7", ""); code != http.StatusOK {
+		t.Fatal("approve")
+	}
+	if code, _ := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
+		t.Fatal("commit")
+	}
+	for _, state := range []string{jobApproved, jobRunning, jobDone, jobKilled} {
+		r.srv.jobs.mu.Lock()
+		r.srv.jobs.records[id].State = state
+		r.srv.jobs.mu.Unlock()
+		if code, body := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
+			t.Errorf("commit with the job %s: %d %s", state, code, body)
+		}
+		if code, body := r.decide("approve", id, request, "user:7", ""); code != http.StatusOK || !strings.Contains(body, `"committed":true`) {
+			t.Errorf("approve with the job %s: %d %s", state, code, body)
+		}
+		if code, _ := r.decide("approved", id, request, "user:8", ""); code != http.StatusConflict {
+			t.Errorf("another person's commit with the job %s: %d, want 409", state, code)
+		}
+	}
+}
+
+func TestFinishedRecordsLoadedFromAnOldJobsFileDropTheirBundles(t *testing.T) {
+	r := jobbing(t)
+	old := map[string]any{"jobs": []map[string]any{
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "agent": "coder", "template": "prod-deploy", "state": jobDenied,
+			"files": map[string]string{"deploy.sh": "secret"}, "file_names": []string{}, "created": "2026-12-14T00:00:00Z", "updated": "2026-12-14T00:00:00Z"},
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "agent": "coder", "template": "prod-deploy", "state": jobPending,
+			"files": map[string]string{"deploy.sh": "keep"}, "file_names": []string{"deploy.sh"}, "created": "2026-12-14T00:00:00Z", "updated": "2026-12-14T00:00:00Z"},
+	}}
+	data, _ := json.Marshal(old)
+	if err := os.WriteFile(r.srv.jobsFile(), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := newServer(r.srv.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened.jobs.mu.Lock()
+	finished := reopened.jobs.records["01ARZ3NDEKTSV4RRFFQ69G5FAV"]
+	pending := reopened.jobs.records["01ARZ3NDEKTSV4RRFFQ69G5FAW"]
+	reopened.jobs.mu.Unlock()
+	if finished == nil || finished.Files != nil || !slices.Equal(finished.FileNames, []string{"deploy.sh"}) {
+		t.Errorf("the old finished record: %+v", finished)
+	}
+	if pending == nil || len(pending.Files) != 1 {
+		t.Errorf("the pending record lost its bundle: %+v", pending)
 	}
 }

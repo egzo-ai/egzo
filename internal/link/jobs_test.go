@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) Neopeak Internet Solutions inc.
+
+package link
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egzo-ai/egzo/internal/stack"
+)
+
+const (
+	jobTestID      = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	jobTestRequest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+)
+
+func sidecarAnswer(status int, message string) error {
+	return &stack.SidecarError{Sidecar: "control sidecar", Status: status, Message: message}
+}
+
+// fakeSidecars plays control and proxy for ApproveJob's requests, recording each call.
+type fakeSidecars struct {
+	mu             sync.Mutex
+	control, proxy func(method, path string, body []byte) ([]byte, error)
+	calls          []string
+}
+
+func (f *fakeSidecars) note(who, method, path string) {
+	f.mu.Lock()
+	f.calls = append(f.calls, who+" "+method+" "+path)
+	f.mu.Unlock()
+}
+
+func (f *fakeSidecars) count(call string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, got := range f.calls {
+		if got == call {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeSidecars) engine() *Engine {
+	return &Engine{
+		controlCall: func(_ context.Context, _, method, path string, body []byte) ([]byte, error) {
+			f.note("control", method, path)
+			return f.control(method, path, body)
+		},
+		proxyCall: func(_ context.Context, _, method, path string, body []byte) ([]byte, error) {
+			f.note("proxy", method, path)
+			return f.proxy(method, path, body)
+		},
+	}
+}
+
+func jobMintJSON() []byte {
+	data, _ := json.Marshal(jobMintReply{Job: jobTestID, Template: "prod-deploy", Request: jobTestRequest,
+		Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}})
+	return data
+}
+
+func approvePath() string { return "/v1/jobs/" + url.PathEscape(jobTestID) }
+
+func TestApproveJobRetriesALostCommitAndNeverRevokesWhatStood(t *testing.T) {
+	f := &fakeSidecars{}
+	commits := 0
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == approvePath()+"/approve":
+			return jobMintJSON(), nil
+		case method == "POST" && path == approvePath()+"/approved":
+			commits++
+			if commits == 1 {
+				return nil, errors.New("control sidecar: the answer was lost")
+			}
+			return nil, nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		if method == "POST" && path == "/jobs" {
+			return []byte(`{"id":"` + jobTestID + `","token":"t"}`), nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	if err := f.engine().ApproveJob(context.Background(), "web", jobTestID, jobTestRequest, "user:7"); err != nil {
+		t.Fatal(err)
+	}
+	if commits != 2 {
+		t.Errorf("commit attempts = %d, want 2", commits)
+	}
+	if n := f.count("proxy POST /jobs"); n != 1 {
+		t.Errorf("proxy mints = %d, want 1", n)
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
+		t.Errorf("DELETE calls = %d, want 0", n)
+	}
+	if n := f.count("control POST " + approvePath() + "/failed"); n != 0 {
+		t.Errorf("/failed calls = %d, want 0", n)
+	}
+}
+
+func TestApproveJobNeitherRevokesNorDeniesWhenControlNeverAnswersTheCommit(t *testing.T) {
+	f := &fakeSidecars{}
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == approvePath()+"/approve":
+			return jobMintJSON(), nil
+		case method == "POST" && path == approvePath()+"/approved":
+			return nil, errors.New("control sidecar: connection reset")
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		if method == "POST" && path == "/jobs" {
+			return []byte(`{"id":"` + jobTestID + `"}`), nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if err := f.engine().ApproveJob(ctx, "web", jobTestID, jobTestRequest, "user:7"); err == nil {
+		t.Fatal("a commit that never got an answer returned nil")
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
+		t.Errorf("DELETE calls = %d, want 0: a lost answer must not revoke a decision that may have stood", n)
+	}
+	if n := f.count("control POST " + approvePath() + "/failed"); n != 0 {
+		t.Errorf("/failed calls = %d, want 0", n)
+	}
+}
+
+func TestApproveJobRevokesOnADefiniteRefusalOfTheCommit(t *testing.T) {
+	f := &fakeSidecars{}
+	var failedReason string
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == approvePath()+"/approve":
+			return jobMintJSON(), nil
+		case method == "POST" && path == approvePath()+"/approved":
+			return nil, sidecarAnswer(409, "job was denied: nothing to commit")
+		case method == "GET" && path == approvePath()+"/state":
+			return []byte(`{"state":"approving","actor":"user:7"}`), nil
+		case method == "POST" && path == approvePath()+"/failed":
+			var got struct{ Reason string }
+			_ = json.Unmarshal(body, &got)
+			failedReason = got.Reason
+			return nil, nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == "/jobs":
+			return []byte(`{"id":"` + jobTestID + `"}`), nil
+		case method == "DELETE" && path == "/jobs/"+url.PathEscape(jobTestID):
+			return nil, nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	if err := f.engine().ApproveJob(context.Background(), "web", jobTestID, jobTestRequest, "user:7"); err == nil {
+		t.Fatal("a definite commit refusal returned nil")
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 1 {
+		t.Errorf("DELETE calls = %d, want 1", n)
+	}
+	if !strings.Contains(failedReason, "could not be recorded") {
+		t.Errorf("the denial reason = %q", failedReason)
+	}
+}
+
+func TestApproveJobDoesNotRevokeOnceTheJobIsPastApproving(t *testing.T) {
+	f := &fakeSidecars{}
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == approvePath()+"/approve":
+			return jobMintJSON(), nil
+		case method == "POST" && path == approvePath()+"/approved":
+			return nil, sidecarAnswer(409, "job is running")
+		case method == "GET" && path == approvePath()+"/state":
+			return []byte(`{"state":"running","actor":"user:7"}`), nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		if method == "POST" && path == "/jobs" {
+			return []byte(`{"id":"` + jobTestID + `"}`), nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	if err := f.engine().ApproveJob(context.Background(), "web", jobTestID, jobTestRequest, "user:7"); err != nil {
+		t.Fatalf("a job already past approving was not accepted as committed: %v", err)
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
+		t.Errorf("DELETE calls = %d, want 0", n)
+	}
+	if n := f.count("control POST " + approvePath() + "/failed"); n != 0 {
+		t.Errorf("/failed calls = %d, want 0", n)
+	}
+}
+
+func TestASameActorRetryWhileApprovingReDrivesMintAndCommit(t *testing.T) {
+	f := &fakeSidecars{}
+	var mu sync.Mutex
+	commitOpen := false
+	commits := 0
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == approvePath()+"/approve":
+			return jobMintJSON(), nil
+		case method == "POST" && path == approvePath()+"/approved":
+			mu.Lock()
+			defer mu.Unlock()
+			commits++
+			if !commitOpen {
+				return nil, errors.New("control sidecar: connection reset")
+			}
+			return nil, nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		if method == "POST" && path == "/jobs" {
+			return []byte(`{"id":"` + jobTestID + `","token":"same"}`), nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	// The first attempt's commit answer never arrives: the record stays approving and the mint stays in place.
+	first, cancel := context.WithTimeout(context.Background(), 130*time.Millisecond)
+	defer cancel()
+	if err := f.engine().ApproveJob(first, "web", jobTestID, jobTestRequest, "user:7"); err == nil {
+		t.Fatal("first attempt should not have finished its commit")
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
+		t.Fatalf("first attempt revoked: %d", n)
+	}
+	// The same person retries approve_job: control hands back the same mint, the proxy returns the same token, and the
+	// commit finally stands.
+	mu.Lock()
+	commitOpen = true
+	mu.Unlock()
+	if err := f.engine().ApproveJob(context.Background(), "web", jobTestID, jobTestRequest, "user:7"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if n := f.count("control POST " + approvePath() + "/approve"); n != 2 {
+		t.Errorf("/approve calls = %d, want 2", n)
+	}
+	if n := f.count("proxy POST /jobs"); n != 2 {
+		t.Errorf("proxy mints = %d, want 2 (idempotent re-mint)", n)
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
+		t.Errorf("DELETE calls = %d, want 0", n)
+	}
+}
+
+func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
+	second := "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	f := &fakeSidecars{}
+	var denied map[string]string
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "GET" && path == "/v1/jobs/approving":
+			data, _ := json.Marshal([]jobApproving{
+				{Job: jobTestID, Request: jobTestRequest, Actor: "user:7"},
+				{Job: second, Request: strings.Repeat("b", 64), Actor: "user:8"},
+			})
+			return data, nil
+		case method == "POST" && path == "/v1/jobs/"+jobTestID+"/approve":
+			return jobMintJSON(), nil
+		case method == "POST" && path == "/v1/jobs/"+jobTestID+"/approved":
+			return nil, nil
+		case method == "POST" && path == "/v1/jobs/"+second+"/approve":
+			data, _ := json.Marshal(jobMintReply{Job: second, Template: "prod-deploy", Request: strings.Repeat("b", 64)})
+			return data, nil
+		case method == "POST" && path == "/v1/jobs/"+second+"/failed":
+			var got struct{ Reason string }
+			_ = json.Unmarshal(body, &got)
+			if denied == nil {
+				denied = map[string]string{}
+			}
+			if denied[second] == "" {
+				denied[second] = got.Reason // a retried /failed leaves the first reason, as control does
+			}
+			return nil, nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "POST" && path == "/jobs":
+			var mint struct{ Job string }
+			_ = json.Unmarshal(body, &mint)
+			if mint.Job == second {
+				return nil, sidecarAnswer(409, "job was already approved for another request: its credential was revoked or expired")
+			}
+			return []byte(`{"id":"` + jobTestID + `"}`), nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	err := f.engine().RecoverApprovingJobs(context.Background(), "web")
+	if err == nil || !strings.Contains(err.Error(), "recover approving job "+second) {
+		t.Fatalf("recover error = %v", err)
+	}
+	if n := f.count("control POST /v1/jobs/" + jobTestID + "/approved"); n != 1 {
+		t.Errorf("recovered job's commits = %d, want 1", n)
+	}
+	if !strings.Contains(denied[second], "proxy refused to mint") {
+		t.Errorf("the unrecoverable record was not denied with a reason: %v", denied)
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
+		t.Errorf("DELETE calls = %d, want 0", n)
+	}
+}

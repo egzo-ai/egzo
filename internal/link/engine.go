@@ -53,6 +53,10 @@ type (
 type Engine struct {
 	client *engine.Client
 
+	// controlCall and proxyCall, when set by a test, stand in for stack's requests to the sidecars.
+	controlCall func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
+	proxyCall   func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
+
 	mu     sync.Mutex
 	abouts map[string]about  // what each control sidecar said of itself, by container id
 	images map[string]string // the release that built each agent's image, by image id: an image does not change
