@@ -20,6 +20,7 @@ HASH_JOB = "01J00000000000000000000010"
 EGRESS_JOB = "01J00000000000000000000012"
 REVOKED_JOB = "01J00000000000000000000013"
 TWICE_JOB = "01J00000000000000000000014"
+RELOAD_JOB = "01J00000000000000000000015"
 REQUEST = "a" * 64
 OTHER_REQUEST = "b" * 64
 JOB_SECRET = "deploy-key-value"
@@ -178,6 +179,17 @@ def test_the_same_approval_minted_twice_keeps_one_credential_and_one_fetch(sandb
 
     other = mint(engine, sandbox, job=TWICE_JOB, request=OTHER_REQUEST)
     assert other.returncode != 0 and "409" in other.stdout + other.stderr, "another request for the same job is refused"
+
+
+def test_a_restarted_proxy_reloads_the_job_templates_and_their_profiles(sandbox, engine, coder):
+    """A restarted proxy rebuilds its policy from the published templates: the jobs section, a profile only jobs use, and the
+    values of a job's secrets must all still be there."""
+    sandbox.ok("restart proxy", timeout=300)
+    job = credential(engine, sandbox, job=RELOAD_JOB)
+    status, body = fetch(engine, sandbox, coder, job["token"], job=RELOAD_JOB)
+    assert status == 200 and json.loads(body)["secrets"]["env/DEPLOY_KEY"] == JOB_SECRET, (status, body)
+    stand_ins = json.loads(operator(engine, sandbox, "GET", f"/jobs/{RELOAD_JOB}/stand-ins").stdout)
+    assert list(stand_ins) == ["echo"], "the services of a profile only jobs use survived the reload"
 
 
 def test_the_link_mints_a_job_credential_at_approval_and_revokes_it_at_the_end(sandbox, engine, coder):

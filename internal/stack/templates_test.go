@@ -69,8 +69,9 @@ func TestPublishResolvesEveryTemplateWithWhatAnInstanceNeeds(t *testing.T) {
 
 func TestThePublishedJobsSurviveAReload(t *testing.T) {
 	project, dir := templateProject(t)
+	project.Egress["jobnet"] = &config.ResolvedProfile{Allow: []string{"db.example.com"}}
 	project.Jobs = map[string]config.ResolvedJob{"prod-deploy": {
-		Image: "alpine:3", Timeout: "10m", Egress: "default",
+		Image: "alpine:3", Timeout: "10m", Egress: "jobnet",
 		Secrets:  map[string]string{"main/DEPLOY_KEY": "SSH key for deploy@prod"},
 		Services: map[string]string{"github": "push to the deploy repo"},
 	}}
@@ -86,9 +87,16 @@ func TestThePublishedJobsSurviveAReload(t *testing.T) {
 	for _, file := range []*config.Resolved{project, nil} {
 		view := parsed.AsProject(file)
 		job, ok := view.Jobs["prod-deploy"]
-		if !ok || job.Egress != "default" || job.Secrets["main/DEPLOY_KEY"] != "SSH key for deploy@prod" {
+		if !ok || job.Egress != "jobnet" || job.Secrets["main/DEPLOY_KEY"] != "SSH key for deploy@prod" {
 			t.Errorf("the jobs after a reload (file %v) = %+v", file != nil, view.Jobs)
 		}
+		if view.Egress["jobnet"] == nil {
+			t.Errorf("a profile only jobs use is lost from the reloaded view (file %v)", file != nil)
+		}
+	}
+	policy := BuildPolicy(parsed.AsProject(nil), map[string]string{"main/DEPLOY_KEY": "value"})
+	if _, ok := policy.Profiles["jobnet"]; !ok {
+		t.Error("a profile only jobs use is not in the policy a restarted proxy builds")
 	}
 }
 

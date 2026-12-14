@@ -140,6 +140,38 @@ func TestAJobTemplateRefusesWhatCannotWork(t *testing.T) {
 	}
 }
 
+func TestAnEmptyJobsSectionIsNoJobs(t *testing.T) {
+	for _, jobs := range []string{"jobs: {}\n", "jobs:\n"} {
+		resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  coder: { harness: custom, image: alpine }\n"+jobs)
+		if resolved.Jobs != nil {
+			t.Errorf("%q: jobs = %v, want none", jobs, resolved.Jobs)
+		}
+	}
+}
+
+func TestAnAgentJobsListNeedsAJobsSection(t *testing.T) {
+	wantProblems(t, t.TempDir(), "agents:\n  coder: { harness: custom, image: alpine, jobs: [deploy] }\n",
+		`agent "coder": jobs "deploy", which is not a job template of this project`)
+}
+
+func TestAJobRefusesAnOAuthService(t *testing.T) {
+	// A job has no sign-in: the proxy would have no token to put in the stand-in's place.
+	wantProblems(t, t.TempDir(), `
+secret_key: env/KEY
+egress:
+  prod:
+    services:
+      login: { hosts: [example.com], credential: { method: oauth, token_url: https://example.com/token } }
+agents:
+  coder: { harness: custom, image: alpine, jobs: [deploy] }
+jobs:
+  deploy:
+    image: alpine:3
+    egress: prod
+    services: { login: "the team's sign-in" }
+`, "is an OAuth service")
+}
+
 func TestAJobServiceNeedsACredential(t *testing.T) {
 	yaml := strings.Replace(jobsBase, "  prod:\n    services:\n", "  prod:\n    services:\n      bare: { hosts: [x.example.com] }\n", 1)
 	yaml = strings.Replace(yaml, "      db: \"the production database\"", "      bare: \"a bare service\"", 1)

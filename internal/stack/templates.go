@@ -85,6 +85,9 @@ type Published struct {
 	// Jobs are the job templates `up` published, so a proxy restarted without `up` still knows which job templates exist and what
 	// a request of one may name. They are not templates an instance can be made of.
 	Jobs map[string]config.ResolvedJob `json:",omitempty"`
+	// JobProfiles are the egress profiles those job templates run under, by name: a profile only jobs use is in no agent's
+	// template, so it would be lost by a proxy that reloads the policy from the published templates.
+	JobProfiles map[string]*config.ResolvedProfile `json:",omitempty"`
 	// Spec is the hash of the spec snapshot `up` stored with these templates: it changes with any change to the project, also one no
 	// template hash covers (a profile's allow list), so whoever shows what the snapshot says knows to read it again.
 	Spec string `json:",omitempty"`
@@ -98,7 +101,12 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		return Published{}, err
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
-		Jobs: project.Jobs}
+		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}}
+	for _, job := range project.Jobs {
+		if profile := project.Egress[job.Egress]; profile != nil {
+			published.JobProfiles[job.Egress] = profile
+		}
+	}
 	for _, name := range sortedKeys(project.Agents) {
 		agent := project.Agents[name]
 		image := agentImage(agent, harnessPrefix)
@@ -190,6 +198,9 @@ func (p Published) View(instances map[string]string) *config.Resolved {
 			view.Egress[agent.Egress] = template.Profile
 		}
 	}
+	for name, profile := range p.JobProfiles {
+		view.Egress[name] = profile
+	}
 	return view
 }
 
@@ -209,6 +220,13 @@ func (p Published) AsProject(file *config.Resolved) *config.Resolved {
 		view.Secrets, view.SecretKey = file.Secrets, file.SecretKey
 		if len(view.Jobs) == 0 {
 			view.Jobs = file.Jobs // published before the jobs section existed: the file's, so their secrets are still read
+		}
+		for _, job := range view.Jobs {
+			if view.Egress[job.Egress] == nil {
+				if profile := file.Egress[job.Egress]; profile != nil {
+					view.Egress[job.Egress] = profile // published before job profiles were: the file's
+				}
+			}
 		}
 		if file.Proxy != nil && file.Proxy.Upstream != nil {
 			view.Proxy = &config.ResolvedProxy{Upstream: file.Proxy.Upstream} // for the policy: the image is not the view's

@@ -151,6 +151,30 @@ def test_an_agents_jobs_list_names_job_templates_of_the_project(project):
         assert says in result.stderr, result.stderr
 
 
+@pytest.mark.parametrize("jobs", [{}, None], ids=["an empty map", "null"])
+def test_no_jobs_section_means_no_job(project, jobs):
+    """`jobs: {}` and `jobs:` are no jobs section: nothing resolves, and no agent may request one."""
+    resolved = project.resolved(spec(agents={"coder": custom("alpine")}, jobs=jobs))
+    assert "jobs" not in resolved, "no jobs section, no job"
+    assert "jobs" not in resolved["agents"]["coder"]
+
+
+def test_an_agents_jobs_list_needs_a_top_level_jobs_section(project):
+    result = project.config(spec(agents={"coder": custom("alpine", jobs=["deploy"])}))
+    assert result.returncode != 0, result.stdout
+    assert 'agent "coder": jobs "deploy", which is not a job template of this project' in result.stderr
+
+
+def test_a_job_refuses_an_oauth_service(project):
+    """A job has no sign-in, so the proxy would have no token to put in its stand-in's place."""
+    document_ = document(services={"login": "the team's sign-in"})
+    document_["egress"]["prod"]["services"]["login"] = {
+        "hosts": ["example.com"], "credential": {"method": "oauth", "token_url": "https://example.com/token"}}
+    result = project.config(document_)
+    assert result.returncode != 0, result.stdout
+    assert "is an OAuth service" in result.stderr, result.stderr
+
+
 def test_check_warns_about_a_job_runtime_the_engine_does_not_have(project, engine):
     if engine.cli == "podman":
         pytest.skip("on Podman egzo refuses a runtime instead (the spec below)")

@@ -442,6 +442,9 @@ func resolveJobServices(job, egress string, raw map[string]string, profile *Reso
 		case service.Credential == nil:
 			p.addf("job %q: services: %q is declared without a credential: a job gets a stand-in for it, which the proxy swaps "+
 				"for the service's credential", job, name)
+		case service.OAuth():
+			p.addf("job %q: services: %q is an OAuth service: a job has no sign-in, so the proxy has no token to put in its "+
+				"stand-in's place. Name a service with a secret credential", job, name)
 		default:
 			resolved[name] = description
 		}
