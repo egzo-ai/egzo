@@ -78,6 +78,26 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
     expect(page.get_by_test_id("inbox-item")).to_have_count(0)
 
 
+def test_the_approval_request_appears_in_the_approvers_inbox(single_hub, page, new_person):
+    seed_job(single_hub, job="job-inbox", request="req-inbox")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + "/inbox")
+    card = page.get_by_test_id("inbox-item")
+    expect(card).to_have_count(1, timeout=10000)
+    expect(card).to_contain_text("prod-deploy")
+    expect(card).to_contain_text("coder-1")
+    expect(card).to_contain_text("asks to run ./deploy.sh --now")
+    card.get_by_test_id("review-job").click()
+    expect(page).to_have_url(re.compile(r"/approvals/job-inbox$"))
+    expect(page.get_by_test_id("job-state")).to_have_text("waiting for approval")
+
+    # It is for the project's admins and owners, not for a user.
+    alice = new_person("alice", single_hub)
+    single_hub.world("grant", project="web", user="alice", role="user")
+    alice.goto(single_hub.url + "/inbox")
+    expect(alice.get_by_test_id("inbox-item")).to_have_count(0)
+
+
 def test_a_job_is_denied_with_an_optional_reason_and_a_running_one_is_killed(single_hub, page):
     seed_job(single_hub, job="job-2", request="req-2")
     sign_in(page, single_hub, "admin")
