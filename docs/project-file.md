@@ -444,8 +444,9 @@ reads it when an agent asks.
 
 `egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
 resolve (an unknown vault, an invalid name) or is the project's `secret_key`, a service the job's egress profile does not declare
-with a credential, an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under `jobs:`
-or appears twice.
+with a credential, a service that is an OAuth sign-in (a job has no sign-in, so the proxy would have no token to put in its
+stand-in's place), an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under
+`jobs:` or appears twice.
 
 ## One file, several harnesses
 

@@ -42,6 +42,9 @@ type Event struct {
 	Secrets []string `json:"secrets,omitempty"`
 	// ClaimedAgent is the name the client sent in its proxy credentials, right or wrong (https only: an ssh client sends no name).
 	ClaimedAgent string `json:"claimed_agent,omitempty"`
+	// ClaimedJob is the job id the client sent in its proxy credentials, right or wrong: the one name a denied job credential still
+	// leaves in the trail, since job means proved.
+	ClaimedJob string `json:"claimed_job,omitempty"`
 	// Client is the address the connection came from, and UserAgent what the client says it is: the User-Agent of a CONNECT, an
 	// ssh client's identification string. What the proxy saw, never proof of who.
 	Client    string `json:"client,omitempty"`
@@ -80,6 +83,9 @@ type Protocol string
 const (
 	HTTPS Protocol = "https"
 	SSH   Protocol = "ssh"
+	// HTTP is a request the proxy answers itself on its data listener, plain HTTP on the instance's own network: a job's fetch of
+	// its secrets (#365) reaches no host and is never TLS.
+	HTTP Protocol = "http"
 )
 
 // Kind is the step of a connection an event is about.
@@ -243,6 +249,7 @@ func (e Event) Check() error {
 		{"job_template", e.JobTemplate, optional(e.JobTemplate, names.Identifier)},
 		{"profile", e.Profile, clipped(e.Profile)},
 		{"claimed_agent", e.ClaimedAgent, optional(e.ClaimedAgent, names.Instance)},
+		{"claimed_job", e.ClaimedJob, optional(e.ClaimedJob, names.InstanceID)},
 		{"client", e.Client, optional(e.Client, func(a string) bool { return net.ParseIP(a) != nil })},
 		{"user_agent", e.UserAgent, clipped(e.UserAgent)},
 		{"host", e.Host, optional(e.Host, names.Host)},
@@ -297,20 +304,21 @@ func (a *Audit) Log(event Event) {
 // conn is one connection as the audit sees it: what every event of it carries. The fields after client are filled in as
 // they become known (who it is from once the credentials are checked, the server once an ssh user is signed in).
 type conn struct {
-	audit     *Audit
-	id        string
-	protocol  Protocol
-	client    string
-	userAgent string
-	claimed   string
-	agent     string
-	instance  string
-	profile   string
-	job       string
-	jobTmpl   string
-	host      string
-	service   string // the service of the profile that covers host, once decided
-	server    string
+	audit      *Audit
+	id         string
+	protocol   Protocol
+	client     string
+	userAgent  string
+	claimed    string
+	claimedJob string
+	agent      string
+	instance   string
+	profile    string
+	job        string
+	jobTmpl    string
+	host       string
+	service    string // the service of the profile that covers host, once decided
+	server     string
 }
 
 // newConn starts the audit of a connection from remote, the client's address and port.
@@ -330,11 +338,15 @@ func clientAddress(remote string) string {
 	return ""
 }
 
-// claims records the name the client sent in its credentials, when it is a name an instance can have: anything else may be a
-// token typed in the wrong place, and is not logged.
-func (c *conn) claims(agent string) {
-	if names.Instance(agent) {
-		c.claimed = agent
+// claims records the name the client sent in its credentials, when it is a name egzo knows: an agent's name or a job's id.
+// Anything else may be a token typed in the wrong place, and is not logged. A job id is a ULID, and it lives in claimed_job:
+// claimed_agent stays the form only an agent has.
+func (c *conn) claims(name string) {
+	switch {
+	case names.Instance(name):
+		c.claimed = name
+	case names.InstanceID(name):
+		c.claimedJob = name
 	}
 }
 
@@ -359,6 +371,7 @@ func (c *conn) fromJob(job, template, profile string) {
 func (c *conn) log(e Event) {
 	e.Conn, e.Protocol = c.id, c.protocol
 	e.Client, e.UserAgent, e.ClaimedAgent = c.client, c.userAgent, c.claimed
+	e.ClaimedJob = c.claimedJob
 	e.Agent, e.Instance, e.Profile = c.agent, c.instance, c.profile
 	if e.Job == "" {
 		e.Job, e.JobTemplate = c.job, c.jobTmpl

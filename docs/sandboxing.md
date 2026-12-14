@@ -548,7 +548,8 @@ Each event is one step of one connection:
 - A job has no agent: `job` is the job's id, and `job_template` the job template that gave it its profile and allowlists
   ([jobs](project-file.md#jobs)). Its events carry them where an agent's carry `agent` and `instance`.
 - `claimed_agent` is the name the client sent in its proxy credentials, right or wrong: on wrong credentials it is the only
-  name (https only; an ssh client sends none).
+  name (https only; an ssh client sends none). `claimed_job` is the job id it sent, when that is the name it used: a denied
+  job credential is still audited with its id, where `job` means one the proxy proved.
 - `secrets` are the references of the secrets a job fetched (`event: fetch`): names, never values.
 - `client` is the address the connection came from, and `user_agent` what the client says it is (the `User-Agent` of the
   CONNECT, or an ssh client's version, such as `SSH-2.0-OpenSSH_9.6p1`). Both are what the proxy saw, never proof of who.
@@ -567,7 +568,7 @@ Each event is one step of one connection:
 | `https` | `connect` | the decision about a CONNECT. Allowed, its `mode` says how: `tunnel` (the proxy sees the host name, never the traffic), `inject` (a service may swap a stand-in for a credential), `inspect` (`inspect: true`), or `intercept` (the client sent Encrypted Client Hello, [browsing](browser.md)). Denied: not in the profile, not port 443, a private address, a TLS server name that differs from the host, wrong proxy credentials, too many connections. An error: the host did not answer, or the client left |
 | `https` | `handshake` | the client's TLS handshake with the proxy failed on a terminated host: it does not trust the project CA |
 | `https` | `request` | one request to a terminated host: method, path (never the query), status, and the credentials that went with it; or a request refused (another host, a stand-in that cannot be swapped, a path that could climb out of a service's `paths`) or failed upstream |
-| `https` | `fetch` | a job asking the proxy for the secrets of the request it was approved for: `allow` once, with the secret `secrets` names, or `deny` (another request's hash, a second fetch, an expired or revoked credential) |
+| `http` | `fetch` | a job asking the proxy for the secrets of the request it was approved for: `allow` once, with the secret `secrets` names, or `deny` (another request's hash, a second fetch, an expired or revoked credential; `claimed_job` names the id it sent). The request is plain HTTP on the instance's own network: it reaches no host, and the proxy never publishes that port |
 | both | `close` | the end of an allowed connection, with `bytes_up`, `bytes_down` and `duration_ms` |
 | `ssh` | `connect` | an agent's ssh connection to a server of its profile (`server` is its name, `host` the real one), or a refused one (an identity or server that is not the agent's, too many connections; `server` is then the one asked for), or an error when the client left before it signed in |
 | `ssh` | `upstream` | the server did not answer, refused the key, presented another host key than the pinned one, or would not open a session |
@@ -601,7 +602,7 @@ then the proxy answers 503. `egzo project rotate-ca` issues a new project CA and
 | `sign-in` | deny | an OAuth stand-in the proxy cannot serve (the sign-in ended), or a grant that would replace or go around a live sign-in; on an allowed request, a revoke from an agent, which ends nothing |
 | `outside-fields` | allow | a stand-in was in the request, but outside the `fields` and `headers` of its service, so it went as it was (the text names the service, never where it was) |
 | `outside-paths` | allow | why a request to the host of a service with `paths` went without its credential: outside them |
-| `job` | deny | a job's credential the proxy does not hold: unknown, expired, or revoked when the job ended |
+| `job` | deny | a job's credential the proxy does not hold: unknown, expired, or revoked when the job ended (the id the client sent is in `claimed_job`) |
 | `job-hash` | deny | a job's fetch for another request than the one its credential was minted for |
 | `job-secrets` | deny | a job's secrets were already fetched once, or the policy no longer holds one of them |
 | `aborted` | error | the client left before the handshake (clients open connections ahead of time); for ssh, before it tried to sign in |

@@ -4,13 +4,17 @@
 package proxy
 
 import (
+	"bufio"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -20,6 +24,7 @@ const (
 	testJobTemplate = "prod-deploy"
 	testJobRequest  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	testJobSecret   = "deploy-key-value"
+	testOtherSecret = "other-key-value"
 	testServiceKey  = "SERVICE-SECRET"
 )
 
@@ -37,7 +42,7 @@ func jobRig(t *testing.T) *rig {
 		Profiles: map[string]Profile{"jobnet": {Services: services}},
 		Jobs: map[string]JobPolicy{testJobTemplate: {
 			Profile: "jobnet", TimeoutMs: (10 * time.Minute).Milliseconds(),
-			Secrets:  map[string]string{"env/DEPLOY_KEY": testJobSecret},
+			Secrets:  map[string]string{"env/DEPLOY_KEY": testJobSecret, "env/OTHER_KEY": testOtherSecret},
 			Services: []string{"echo"},
 		}},
 	}
@@ -64,13 +69,36 @@ func (r *rig) mint(t *testing.T, change func(*JobRequest)) JobBinding {
 
 // fetch posts the job's one fetch of its secrets, with the given token and request hash.
 func (r *rig) fetch(token, request string) *httptest.ResponseRecorder {
+	return r.fetchAs(testJob, token, request)
+}
+
+// fetchAs is fetch, for the id the client names in its proxy credentials.
+func (r *rig) fetchAs(job, token, request string) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
 	post := httptest.NewRequest(http.MethodPost, JobSecretsPath, nil)
 	post.RemoteAddr = "10.0.0.9:5555"
-	post.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(testJob+":"+token)))
+	post.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(job+":"+token)))
 	post.Header.Set(JobRequestHeader, request)
 	r.proxy.ServeHTTP(recorder, post)
 	return recorder
+}
+
+// connectAs sends one CONNECT with the credentials the job's container would send, and returns the proxy's status.
+func (r *rig) connectAs(job, token string) int {
+	r.t.Helper()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(r.front.URL, "http://"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer conn.Close()
+	authorization := base64.StdEncoding.EncodeToString([]byte(job + ":" + token))
+	_, _ = io.WriteString(conn, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic "+authorization+"\r\n\r\n")
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer response.Body.Close()
+	return response.StatusCode
 }
 
 // events decodes every audit event the rig wrote.
@@ -195,6 +223,9 @@ func TestAJobFetchesItsApprovedSecretsOnceAndEveryAttemptIsAudited(t *testing.T)
 	if allowed.Decision != OutcomeAllow || allowed.Job != testJob || allowed.JobTemplate != testJobTemplate || allowed.Agent != "" {
 		t.Errorf("the fetch event = %+v", allowed)
 	}
+	if allowed.Protocol != HTTP {
+		t.Errorf("the fetch event's protocol = %q: the fetch is plain HTTP on the proxy's data listener", allowed.Protocol)
+	}
 	if !slices.Equal(allowed.Secrets, []string{"env/DEPLOY_KEY"}) {
 		t.Errorf("the fetch event's secrets = %v: names, once", allowed.Secrets)
 	}
@@ -303,6 +334,159 @@ func TestRevokingAJobEndsItsCredential(t *testing.T) {
 	}
 }
 
+// TestRevokingAJobIsFinal: an id names one run. A revoke ends it, and the id is spent, so a link that retries an approval, or a
+// bug that mints again after the end, cannot put a fresh credential and a fresh fetch back on an id that already ran.
+func TestRevokingAJobIsFinal(t *testing.T) {
+	r := jobRig(t)
+	binding := r.mint(t, nil)
+	r.proxy.RevokeJob(testJob)
+
+	for name, request := range map[string]string{
+		"the same approval again":    testJobRequest,
+		"another request for the id": strings.Repeat("b", 64),
+	} {
+		_, err := r.proxy.BindJob(JobRequest{Job: testJob, Template: testJobTemplate, Request: request,
+			Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"echo"}})
+		if !errors.Is(err, ErrJobConflict) {
+			t.Errorf("%s after the revoke = %v, want ErrJobConflict", name, err)
+		}
+	}
+	if got := r.fetch(binding.Token, testJobRequest); got.Code != http.StatusProxyAuthRequired {
+		t.Errorf("the old credential fetches after a refused re-mint = %d, want 407", got.Code)
+	}
+}
+
+// TestAFetchCannotReadANewBindingForTheSameId is the race between the fetch and a re-mint of its id: the fetch authenticated one
+// binding, and the one fetch must be that binding's, not whatever holds the id by the time it takes the lock.
+func TestAFetchCannotReadANewBindingForTheSameId(t *testing.T) {
+	r := jobRig(t)
+	binding := r.mint(t, nil)
+	policy := r.proxy.policy.Load()
+	_, inFlight := r.proxy.jobFor(policy, testJob, binding.Token)
+	if inFlight == nil {
+		t.Fatal("the minted token does not authenticate")
+	}
+
+	// What a re-mint of the same id for another request would leave in the map. RevokeJob's tombstone refuses it through the
+	// operator API; the lock must refuse it even if it were there.
+	token, err := newJobToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := &JobBinding{ID: testJob, Template: testJobTemplate, Request: strings.Repeat("b", 64), Profile: "jobnet",
+		Secrets: []string{"env/OTHER_KEY"}, Services: []string{"echo"}, Token: token, Expires: time.Now().Add(time.Hour), life: time.Hour}
+	r.proxy.jobsMu.Lock()
+	r.proxy.jobs[testJob] = replacement
+	r.proxy.jobsMu.Unlock()
+
+	values, reason := r.proxy.takeJobSecrets(policy, inFlight)
+	if values != nil || reason == nil || reason.Code != CodeJob {
+		t.Fatalf("the old credential's fetch = %v, %v: it must not read the new approval", values, reason)
+	}
+	if replacement.fetched {
+		t.Error("the old credential used up the new approval's one fetch")
+	}
+	values, reason = r.proxy.takeJobSecrets(policy, replacement)
+	if reason != nil || values["env/OTHER_KEY"] != testOtherSecret {
+		t.Errorf("the new approval's own fetch = %v, %v", values, reason)
+	}
+}
+
+// TestConcurrentFetchesServeTheSecretsOnce pins the one-fetch property under contention: the lock, not luck, decides the winner.
+func TestConcurrentFetchesServeTheSecretsOnce(t *testing.T) {
+	r := jobRig(t)
+	binding := r.mint(t, nil)
+	const fetches = 16
+	codes := make([]int, fetches)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i] = r.fetch(binding.Token, testJobRequest).Code
+		}(i)
+	}
+	wg.Wait()
+	allowed := 0
+	for _, code := range codes {
+		if code == http.StatusOK {
+			allowed++
+		}
+	}
+	if allowed != 1 {
+		t.Errorf("fetches = %v: exactly one wins, the rest are refused", codes)
+	}
+}
+
+// TestARevokedJobsCredentialIsAuditedWithItsId is the trail an incident responder reads: a credential that keeps trying after its
+// job ended, or one that never existed, is a denial that still says which job id the client named.
+func TestARevokedJobsCredentialIsAuditedWithItsId(t *testing.T) {
+	r := jobRig(t)
+	binding := r.mint(t, nil)
+	r.proxy.RevokeJob(testJob)
+	const unknown = "01JBX7Q0000000000000000004"
+
+	if got := r.fetch(binding.Token, testJobRequest); got.Code != http.StatusProxyAuthRequired {
+		t.Errorf("a revoked credential fetches = %d, want 407", got.Code)
+	}
+	if got := r.connectAs(testJob, binding.Token); got != http.StatusProxyAuthRequired {
+		t.Errorf("a revoked credential connects = %d, want 407", got)
+	}
+	if got := r.fetchAs(unknown, "nope", testJobRequest); got.Code != http.StatusProxyAuthRequired {
+		t.Errorf("an unknown job fetches = %d, want 407", got.Code)
+	}
+
+	var denied []Event
+	for _, event := range r.allEvents(t) {
+		if event.Decision == OutcomeDeny {
+			denied = append(denied, event)
+		}
+	}
+	if len(denied) != 3 {
+		t.Fatalf("denials = %+v, want the revoked fetch and connect and the unknown id", denied)
+	}
+	for _, event := range denied[:2] {
+		if event.ClaimedJob != testJob || event.Job != "" || event.Agent != "" || event.Instance != "" {
+			t.Errorf("the denial of a revoked credential = %+v: it names the claimed job id, and no proved one", event)
+		}
+	}
+	if unknownEvent := denied[2]; unknownEvent.ClaimedJob != unknown || unknownEvent.Reason.Code != CodeJob {
+		t.Errorf("the denial of an unknown job = %+v", unknownEvent)
+	}
+}
+
+// TestAReloadDropsTheStandInOfAServiceTheJobTemplateNoLongerAllows: a mint fixes the approval, not what the live policy still
+// allows, as takeJobSecrets re-checks the secrets; a reload that removes a service ends its stand-in at once.
+func TestAReloadDropsTheStandInOfAServiceTheJobTemplateNoLongerAllows(t *testing.T) {
+	r := jobRig(t)
+	binding := r.mint(t, nil)
+	reloaded := &Policy{
+		Hash: "h2", Project: testProject, SecretKey: testSecretKey,
+		Profiles: map[string]Profile{"jobnet": {Services: []Service{
+			{Name: "echo", Hosts: []string{"example.com"}, Headers: []string{"X-Egzo-Secret"}, Secret: testServiceKey},
+		}}},
+		Jobs: map[string]JobPolicy{testJobTemplate: {
+			Profile: "jobnet", TimeoutMs: (10 * time.Minute).Milliseconds(),
+			Secrets: map[string]string{"env/DEPLOY_KEY": testJobSecret},
+		}},
+	}
+	if err := r.proxy.SetPolicy(reloaded); err != nil {
+		t.Fatal(err)
+	}
+	if standIns, ok := r.proxy.JobStandIns(testJob); !ok || len(standIns) != 0 {
+		t.Errorf("JobStandIns after the reload = %v %v, want none: the job template no longer names echo", standIns, ok)
+	}
+	// The connect path filters with the same live services: no substitution, so the host is tunnelled and the credential stays put.
+	live, known := liveJobServices(reloaded, &binding)
+	if !known || len(live) != 0 {
+		t.Errorf("liveJobServices after the reload = %v %v", live, known)
+	}
+	profile := reloaded.Profiles["jobnet"]
+	if decision := approvedDecision(profile.Decide("example.com"), live); len(decision.Substitutions) != 0 || decision.Intercepted() {
+		t.Errorf("the job would still have echo's credential swapped: %+v", decision)
+	}
+}
+
 func TestAnExpiredJobCredentialIsRefused(t *testing.T) {
 	r := jobRig(t)
 	binding := r.mint(t, nil)
@@ -320,6 +504,9 @@ func TestAnExpiredJobCredentialIsRefused(t *testing.T) {
 	last := events[len(events)-1]
 	if last.Kind != KindFetch || last.Decision != OutcomeDeny || last.Reason == nil || last.Reason.Code != CodeJob {
 		t.Errorf("the refusal's event = %+v", last)
+	}
+	if last.ClaimedJob != testJob || last.Job != "" {
+		t.Errorf("an expired credential's denial = %+v: it names the claimed job id", last)
 	}
 }
 

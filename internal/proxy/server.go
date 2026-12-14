@@ -47,9 +47,11 @@ type Server struct {
 	agents   atomic.Pointer[map[string]Binding]
 	agentsMu sync.Mutex
 	// jobs are the credentials of approved jobs, by job id, from approval to the end of the run (see jobs.go). jobsMu orders
-	// them; a lookup copies the binding under the read lock.
-	jobs   map[string]*JobBinding
-	jobsMu sync.RWMutex
+	// them; a lookup copies the binding under the read lock. jobTombs remembers the ids whose credential ended, until no credential
+	// of them could live, so an approval cannot be minted again for one.
+	jobs     map[string]*JobBinding
+	jobTombs map[string]time.Time
+	jobsMu   sync.RWMutex
 
 	// Transport and Dial, when set, reach the upstream of intercepted and tunnelled hosts instead of what the policy's
 	// upstream says. Tests set them.
@@ -89,6 +91,7 @@ func NewServer(ca *CA, audit *Audit) *Server {
 		minter:           NewMinter(ca),
 		audit:            audit,
 		jobs:             map[string]*JobBinding{},
+		jobTombs:         map[string]time.Time{},
 	}
 	if err := s.setUpstream(Upstream{}); err != nil {
 		panic(err) // the public internet and the system roots: nothing to fail
@@ -333,9 +336,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	decision := agentPolicy.Decide(host)
-	// A job gets the stand-ins and OAuth credentials of the services it was approved for, and of no other service of its profile.
+	// A job gets the stand-ins and OAuth credentials of the services it was approved for, and of no other service of its profile;
+	// a reload that drops one from the job template ends it here at once.
 	if job != nil {
-		decision = approvedDecision(decision, job.Services)
+		services, _ := liveJobServices(policy, job)
+		decision = approvedDecision(decision, services)
 	}
 	c.service = decision.Service
 	if !decision.Allowed {

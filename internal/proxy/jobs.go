@@ -35,6 +35,10 @@ const (
 // of the same id is refused rather than silently replacing the first.
 var ErrJobConflict = errors.New("the job was already approved for another request")
 
+// ErrJobSpent is a job id whose credential the proxy already held and ended, revoked or expired: an id names one run, so it is
+// never approved again, and a tombstone keeps that true for as long as a credential of it could have lived.
+var ErrJobSpent = fmt.Errorf("%w: its credential was revoked or expired", ErrJobConflict)
+
 // JobRequest is what the link asks the proxy to mint when a person approves a job (#364, #366): the job's id, the job template
 // it was approved under, the hash of the request, and the secrets and services the person approved. The proxy checks each
 // against the loaded policy itself; the link never sends a secret value.
@@ -63,6 +67,9 @@ type JobBinding struct {
 	Expires  time.Time `json:"expires"`
 	// fetched is set by the one fetch of the approved secrets: a second is refused and audited.
 	fetched bool
+	// life is how long a credential of this job lives: its template's timeout and the grace, which is also how long the tombstone
+	// of its end keeps the id from being approved again.
+	life time.Duration
 }
 
 // JobSecrets is what a job fetches once: the values of the secrets its approved request named, by reference. It holds no service
@@ -105,12 +112,12 @@ func (s *Server) BindJob(request JobRequest) (JobBinding, error) {
 
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
-	// A credential the link never revoked ends at its own expiry: a new mint sweeps those, so the map stays what is live.
+	// A credential the link never revoked ends at its own expiry, and its id stays spent: a new mint sweeps both maps, so the maps
+	// stay what is live and what is still remembered.
 	now := time.Now()
-	for id, existing := range s.jobs {
-		if now.After(existing.Expires) {
-			delete(s.jobs, id)
-		}
+	s.sweepLocked(now)
+	if _, spent := s.jobTombs[request.Job]; spent {
+		return JobBinding{}, fmt.Errorf("job %s: %w", request.Job, ErrJobSpent)
 	}
 	if existing := s.jobs[request.Job]; existing != nil {
 		if existing.Template == request.Template && existing.Request == request.Request &&
@@ -123,20 +130,50 @@ func (s *Server) BindJob(request JobRequest) (JobBinding, error) {
 	if err != nil {
 		return JobBinding{}, fmt.Errorf("mint the job's token: %w", err)
 	}
-	expires := time.Now().Add(jobCredentialLife(template))
+	life := jobCredentialLife(template)
+	expires := time.Now().Add(life)
 	s.jobs[request.Job] = &JobBinding{
 		ID: request.Job, Template: request.Template, Request: request.Request, Profile: template.Profile,
-		Secrets: secrets, Services: services, Token: token, Expires: expires,
+		Secrets: secrets, Services: services, Token: token, Expires: expires, life: life,
 	}
 	return *s.jobs[request.Job], nil
 }
 
-// RevokeJob ends a job's credential, when its run ends (exit, timeout or kill): the token reaches nothing through the proxy again.
-// An unknown id is fine, so the end of a job that never started is not a failure.
+// RevokeJob ends a job's credential, when its run ends (exit, timeout or kill): the token reaches nothing through the proxy again,
+// and the id is spent for as long as a credential of it could have lived, so a later approval cannot mint it again. An unknown id
+// is fine, so the end of a job that never started is not a failure.
 func (s *Server) RevokeJob(id string) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
-	delete(s.jobs, id)
+	s.revokeLocked(s.jobs[id], time.Now())
+}
+
+// revokeLocked ends a job under jobsMu: it forgets the credential and remembers the id for as long as the credential could have
+// lived, so a link that retries an approval, or a container that replays a token, cannot re-arm the id.
+func (s *Server) revokeLocked(job *JobBinding, now time.Time) {
+	if job == nil {
+		return
+	}
+	delete(s.jobs, job.ID)
+	until := now.Add(job.life)
+	if existing, ok := s.jobTombs[job.ID]; ok && existing.After(until) {
+		until = existing
+	}
+	s.jobTombs[job.ID] = until
+}
+
+// sweepLocked forgets the credentials that expired, and the tombstones of ids whose credential could no longer live.
+func (s *Server) sweepLocked(now time.Time) {
+	for _, job := range s.jobs {
+		if now.After(job.Expires) {
+			s.revokeLocked(job, now)
+		}
+	}
+	for id, until := range s.jobTombs {
+		if !now.Before(until) {
+			delete(s.jobTombs, id)
+		}
+	}
 }
 
 // JobStandIns maps each service the job was approved for, and that swaps, to the job's stand-in for it: what the link puts in the
@@ -147,11 +184,12 @@ func (s *Server) JobStandIns(id string) (standIns map[string]string, ok bool) {
 	s.jobsMu.RLock()
 	job := s.jobs[id]
 	var approved []string
+	var known bool
 	if job != nil {
-		approved = slices.Clone(job.Services)
+		approved, known = liveJobServices(policy, job)
 	}
 	s.jobsMu.RUnlock()
-	if policy == nil || keys == nil || job == nil || time.Now().After(job.Expires) {
+	if policy == nil || keys == nil || job == nil || time.Now().After(job.Expires) || !known {
 		return nil, false
 	}
 	standIns = map[string]string{}
@@ -163,17 +201,34 @@ func (s *Server) JobStandIns(id string) (standIns map[string]string, ok bool) {
 	return standIns, true
 }
 
+// liveJobServices is what a job is still approved for under the loaded policy: the services of its binding that its job template
+// still allows. A reload that drops one ends that service's stand-in and OAuth injection at once, as it ends a secret the policy no
+// longer holds; known is false when the policy no longer has the job template at all, which ends all of them.
+func liveJobServices(policy *Policy, job *JobBinding) (services []string, known bool) {
+	if policy == nil {
+		return nil, false
+	}
+	template, ok := policy.Jobs[job.Template]
+	if !ok {
+		return nil, false
+	}
+	services = make([]string, 0, len(job.Services))
+	for _, name := range job.Services {
+		if slices.Contains(template.Services, name) {
+			services = append(services, name)
+		}
+	}
+	return services, true
+}
+
 // BoundJobs lists the jobs whose credentials the proxy holds, sorted: a job that ended and was revoked is gone.
 func (s *Server) BoundJobs() []string {
 	now := time.Now()
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
+	s.sweepLocked(now)
 	ids := make([]string, 0, len(s.jobs))
-	for id, job := range s.jobs {
-		if now.After(job.Expires) {
-			delete(s.jobs, id)
-			continue
-		}
+	for id := range s.jobs {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
@@ -184,21 +239,22 @@ func (s *Server) BoundJobs() []string {
 // reads the binding without the lock; the one fetch of the secrets takes the lock itself.
 func (s *Server) jobFor(policy *Policy, id, token string) (*Profile, *JobBinding) {
 	s.jobsMu.RLock()
+	var job JobBinding
 	current := s.jobs[id]
-	var job *JobBinding
 	if current != nil {
-		copied := *current
-		job = &copied
+		job = *current
 	}
 	s.jobsMu.RUnlock()
-	// No real token is this long, and a huge value costs nothing to refuse.
-	if job == nil || len(token) > maxToken {
+	// No real token is this long: refuse before hashing, so a huge value costs nothing.
+	if len(token) > maxToken {
 		return nil, nil
 	}
-	// An unknown job takes the same path as a wrong token: the comparison always runs, on digests.
+	// An unknown job takes the same path as a wrong token: the comparison always runs, on digests, so neither the answer's timing
+	// nor the token's length tells which jobs exist.
 	expected := sha256.Sum256([]byte(job.Token))
 	given := sha256.Sum256([]byte(token))
-	if job.Token == "" || subtle.ConstantTimeCompare(expected[:], given[:]) != 1 {
+	match := subtle.ConstantTimeCompare(expected[:], given[:]) == 1
+	if current == nil || job.Token == "" || !match {
 		return nil, nil
 	}
 	if time.Now().After(job.Expires) {
@@ -209,13 +265,13 @@ func (s *Server) jobFor(policy *Policy, id, token string) (*Profile, *JobBinding
 	if !ok {
 		return nil, nil
 	}
-	return &profile, job
+	return &profile, &job
 }
 
 // serveJobSecrets answers a job's one fetch of the secrets its approved request named. The credential must be the job's, the hash
 // must be the approved request's, and the secrets are served once: every refusal, like the fetch itself, is audited as the job.
 func (s *Server) serveJobSecrets(w http.ResponseWriter, r *http.Request) {
-	c := newConn(s.audit, HTTPS, r.RemoteAddr)
+	c := newConn(s.audit, HTTP, r.RemoteAddr)
 	c.userAgent = r.Header.Get("User-Agent")
 	id, token, hasCredentials := proxyCredentials(r)
 	if hasCredentials {
@@ -265,12 +321,27 @@ func (s *Server) serveJobSecrets(w http.ResponseWriter, r *http.Request) {
 }
 
 // takeJobSecrets marks the job's one fetch as used and returns the values of the approved secrets, under the lock, so that two
-// fetches at once cannot both succeed. A policy that no longer holds an approved secret serves nothing rather than part of them.
+// fetches at once cannot both succeed. Under that same lock it checks that the binding is still the one that authenticated: a
+// revoke and a re-mint of the same id for another request, or an expiry since, must not let the holder of the old token read the
+// new approval's secrets or use up its one fetch. A policy that no longer holds an approved secret serves nothing rather than part.
 func (s *Server) takeJobSecrets(policy *Policy, job *JobBinding) (map[string]string, *Reason) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
+	now := time.Now()
 	current := s.jobs[job.ID]
-	if current == nil || current.fetched {
+	if current == nil {
+		return nil, because(CodeJob, "the job is no longer bound: its credential was revoked or ended")
+	}
+	expected := sha256.Sum256([]byte(current.Token))
+	given := sha256.Sum256([]byte(job.Token))
+	if subtle.ConstantTimeCompare(expected[:], given[:]) != 1 || current.Request != job.Request {
+		return nil, because(CodeJob, "the job is no longer bound to this credential and request")
+	}
+	if now.After(current.Expires) {
+		s.revokeLocked(current, now)
+		return nil, because(CodeJob, "the job's credential has expired")
+	}
+	if current.fetched {
 		return nil, because(CodeJobSecrets, "the secrets of this job were already fetched")
 	}
 	template, ok := policy.Jobs[current.Template]
