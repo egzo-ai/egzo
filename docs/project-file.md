@@ -432,6 +432,13 @@ agents:
 - **`runtime:`** is the OCI runtime a job's container runs under, in [a template's short and long forms](#runtime): `kata`, or
   `{name: kata}`. Without it, the engine's default. `runtime: {name: ..., disk: ...}` is refused: a job has no volumes for a
   disk. `egzo project check` warns about a runtime the engine does not have and, on Podman, refuses one, as it does for a template.
+- **At run**, the container is made as an agent's: the same fixed non-root user, the CA, the proxy (with the job's own
+  credential), `/etc/hosts`, the tmpfs `/tmp` and `/var/tmp`, and every capability dropped. Its bundle is copied in root-owned
+  and read-only (0555), and the image's entrypoint never runs: egzo's helper fetches the approved secrets once and writes each to
+  `$EGZO_JOB_SECRETS/<vault>/<name>` (mode 0400, in a tmpfs), then becomes the main command. An approved service's stand-in is
+  the variable its `placeholder:` names. At the template's `timeout:` the container is killed; a person may kill it sooner from
+  the hub. Every end revokes its proxy credential and removes its container and network. The agent gets a message with the exit
+  code and the output (each stream cut to what a message carries), and the event carries the sha256 of the first 8 MB of output.
 
 The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
 `cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,

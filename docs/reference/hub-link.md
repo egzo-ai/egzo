@@ -187,12 +187,16 @@ link carries the decision:
   cannot cancel and nobody else can decide, and a mint that succeeds but cannot be recorded is revoked at the proxy. One approval
   covers exactly one run.
 - **`deny_job`** carries the same, and `Reason`, an optional why that reaches the agent as a message.
+- **`kill_job`** carries `Job`, `Request` and `Actor`: a person stopping a job that is running (#366). Control checks that the
+  request is the one they approved and that the job is running; the link kills the container, and the agent gets a message saying so.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
   (core). Each carries a `Job`: the job template, the image and the digest it resolved to (`Reference`, the repository at the
   digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
   secret references and service names. The hash covers the template, the reference, the egress profile, the timeout, the resource
   limits (`cpus`, `memory`, `pids`, effective: a template without `pids` carries the default 4096), the runtime, the command, the
-  files, the secrets and the services. It never carries the bundle's contents or a secret value.
+  files, the secrets and the services. It never carries the bundle's contents or a secret value. A run adds `job.running`, then
+  `job.done` or `job.killed`, with the command's `Exit` code and `OutputHash` (sha256 of its output): the output itself goes to the
+  agent as a message, never to the feed.
 
 ## Services
 
@@ -265,7 +269,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 | `terminal`    | `attach`                                                                                                         |
 | `previews`    | `forward`, and the preview address in the verdict                                                                |
 | `resources`   | `resources` ([Resources](#resources))                                                                            |
-| `jobs`        | `approve_job`, `deny_job` ([Jobs](#jobs))                                                                        |
+| `jobs`        | `approve_job`, `deny_job`, `kill_job` ([Jobs](#jobs))                                                            |
 | `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
 
 - **Who says what.** The link says its features in its `Hello` (`Hello.Features`), less what the project turned off, which it names in

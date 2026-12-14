@@ -11,6 +11,7 @@ import json
 import pytest
 
 from agentapi import Agent
+from conftest import LABEL_PREFIX
 from hubkit import eventually
 from support import custom, spec
 
@@ -21,17 +22,19 @@ PROD = {"services": {"db": {
 def document(engine, egzo, hub):
     image = engine.session_image(egzo.binary)
     worker = lambda **extra: custom(image, env={"FAKE_TUI": "cat"}, **extra)
+    job = lambda **extra: {"image": "docker.io/library/alpine:3", "egress": "prod", "secrets": {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
+                           "services": {"db": "the production database"}, **extra}
     return spec(
         hub={"url": hub.url, "ca": str(hub.ca)},
         egress={"default": {}, "prod": PROD},
-        agents={"coder": worker(jobs=["prod-deploy"]), "plain": worker()},
-        jobs={"prod-deploy": {
-            "image": "docker.io/library/alpine:3",
-            "egress": "prod",
-            "resources": {"cpus": 1.5, "memory": "512m", "pids": 64},
-            "secrets": {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
-            "services": {"db": "the production database"},
-        }},
+        agents={"coder": worker(jobs=["prod-deploy", "slow", "long"]), "plain": worker()},
+        jobs={
+            "prod-deploy": job(resources={"cpus": 1.5, "memory": "512m", "pids": 64}),
+            # A template whose run cannot outlive the spec: the timeout kills it.
+            "slow": job(timeout="2s", services={}),
+            # A template that would wait long enough for a person to kill it.
+            "long": job(timeout="10m", services={}),
+        },
     )
 
 
@@ -175,9 +178,9 @@ def test_the_agent_can_cancel_a_pending_request_and_the_hub_hears_it(project, co
 def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, coder):
     listed, error = tool(coder, "agents")
     assert error is None, error
-    assert listed["you"]["can_run_jobs"] == ["prod-deploy"]
+    assert listed["you"]["can_run_jobs"] == ["prod-deploy", "slow", "long"]
     templates = {t["name"]: t for t in listed["templates"]}
-    assert templates["coder"]["can_run_jobs"] == ["prod-deploy"] and templates["plain"]["can_run_jobs"] == []
+    assert templates["coder"]["can_run_jobs"] == ["prod-deploy", "slow", "long"] and templates["plain"]["can_run_jobs"] == []
     job = listed["job_templates"]["prod-deploy"]
     assert job["egress"] == "prod" and job["timeout"] == "10m"
     assert job["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
@@ -224,3 +227,81 @@ def test_a_hub_without_the_jobs_feature_refuses_the_request(project, coder, fake
         project.ok("restart link", timeout=120)
         project.ok("project up", timeout=300)
         assert eventually(lambda: "off: jobs" not in link_status(project)), link_status(project)
+
+
+
+def approve(hub, project, caller, template="prod-deploy", files=None, command=None, **extra):
+    """Request a job with the given bundle, wait for the hub's job.request, and approve the hash a person saw."""
+    accepted, error = tool(caller, "run_job", template=template, files=files or {"run.sh": "#!/bin/sh\ntrue\n"},
+                           command=command or ["./run.sh"], **extra)
+    assert error is None, error
+    [event] = requested(hub, project, accepted["id"])
+    decide(hub, project, "approve_job", accepted["id"], event["Job"]["Request"])
+    return accepted["id"], event["Job"]["Request"]
+
+
+def result_message(hub, project, job):
+    """The message the agent got about a job's end."""
+    return eventually(lambda: [e for e in hub.feed(project.name, "events")
+                               if e["Type"] == "message" and job in (e.get("Text") or "") and "Exit code:" in (e.get("Text") or "")])
+
+
+def gone(engine, project, job):
+    """True once nothing the job ran is left: no container and no network carries its id."""
+    return not [r for r in engine.resources(project.name) if r.labels.get(f"{LABEL_PREFIX}instance-id") == job]
+
+
+def test_an_approved_job_runs_and_its_result_comes_back(project, coder, fake_hub, engine):
+    files = {"run.sh": """#!/bin/sh
+set -eu
+test "$(cat "$EGZO_JOB_SECRETS/env/DEPLOY_KEY")" = "a-deploy-key"
+echo secret-ok
+test -n "${DB_URL:-}"
+echo "standin=$DB_URL"
+echo exit-7 >&2
+exit 7
+"""}
+    job, request = approve(fake_hub, project, coder, files=files, secrets=["env/DEPLOY_KEY"], services=["db"])
+    assert eventually(lambda: status(coder, job)["state"] == "done")
+    result = status(coder, job)
+    assert result["exit"] == 7 and result["files"] == ["run.sh"], result
+
+    [message] = result_message(fake_hub, project, job)
+    text = message["Text"]
+    assert "secret-ok" in text and "exit-7" in text and "Exit code: 7" in text, text
+    assert "a-deploy-key" not in text, "the result message holds no secret value"
+    assert "standin=egzo-ph-" in text, "the job got its stand-in for the approved service"
+    assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.done" and e["ID"] == job])
+    [done] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.done" and e["ID"] == job]
+    assert done["Job"]["Exit"] == 7 and len(done["Job"]["OutputHash"]) == 64, done
+
+    # The run's container and network are gone, and the proxy no longer holds its credential.
+    assert eventually(lambda: gone(engine, project, job)), "the job's container and network were removed"
+    bound = json.loads(engine.exec(f"{project.name}-proxy-1", "/egzo", "proxy", "request", "GET", "/jobs").stdout)
+    assert job not in bound, "the credential was revoked at the end"
+
+
+def test_a_job_is_killed_at_its_templates_timeout(project, coder, fake_hub, engine):
+    job, _ = approve(fake_hub, project, coder, template="slow",
+                     files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    [message] = result_message(fake_hub, project, job)
+    assert "timeout" in message["Text"], message["Text"]
+    [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
+    assert "timeout" in event["Job"]["Reason"], event
+    assert eventually(lambda: gone(engine, project, job))
+
+
+def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
+    job, request = approve(fake_hub, project, coder, template="long",
+                           files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
+    assert eventually(lambda: status(coder, job)["state"] == "running")
+    fake_hub.must(project.name, "kill_job", Job=job, Request=request, Actor="user:7")
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    [message] = result_message(fake_hub, project, job)
+    assert "killed by user:7" in message["Text"], message["Text"]
+    assert eventually(lambda: gone(engine, project, job))
+
+
+def test_the_approval_request_appears_in_the_approvers_inbox(project, coder, fake_hub):
+    pytest.fail("blocked on #367: the hub has no approval view and puts no job request in an approver's inbox yet")
