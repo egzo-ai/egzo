@@ -143,7 +143,8 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     assert "another hash" in response["error"], response
 
     decide(fake_hub, project, "approve_job", accepted["id"], job["Request"])
-    assert status(coder, accepted["id"])["state"] == "approved"
+    # With #366 the run starts at once: approved, running or already done are all the approval that was asked for.
+    assert eventually(lambda: status(coder, accepted["id"])["state"] in {"approved", "running", "done"}), status(coder, accepted["id"])
     assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
                                if e["Type"] == "job.approved" and e["ID"] == accepted["id"] and e["Actor"] == "user:7"])
 
