@@ -161,7 +161,10 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	runCtx, cancel := context.WithTimeout(ctx, run.Timeout)
 	defer cancel()
 	outcome := JobOutcome{}
-	exit, killed := waitJob(runCtx, c, id)
+	exit, killed, err := waitJob(runCtx, c, id)
+	if err != nil {
+		return JobOutcome{}, err
+	}
 	outcome.Exit, outcome.Killed = int(exit), killed
 	outcome.TimedOut = killed && ctx.Err() == nil
 
@@ -205,13 +208,13 @@ func jobContainer(run JobRun, network string, identity engine.Identity) Containe
 
 // waitJob waits for the container to end, or kills it when ctx does. An engine can report the exit after the kill, so a killed
 // job's code is the one the engine gives it.
-func waitJob(ctx context.Context, c *engine.Client, id string) (exit int64, killed bool) {
+func waitJob(ctx context.Context, c *engine.Client, id string) (exit int64, killed bool, err error) {
 	waiting, errs := c.API.ContainerWait(ctx, id, container.WaitConditionNotRunning)
 	select {
 	case result := <-waiting:
-		return result.StatusCode, false
-	case <-errs:
-		return -1, false
+		return result.StatusCode, false, nil
+	case err := <-errs:
+		return -1, false, err
 	case <-ctx.Done():
 	}
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
@@ -220,11 +223,15 @@ func waitJob(ctx context.Context, c *engine.Client, id string) (exit int64, kill
 	waiting, errs = c.API.ContainerWait(cleanup, id, container.WaitConditionNotRunning)
 	select {
 	case result := <-waiting:
-		return result.StatusCode, true
-	case <-errs:
-		return -1, true
+		return result.StatusCode, true, nil
+	case err := <-errs:
+		// The kill stands; an engine that cannot say the code has nothing more to tell.
+		if err != nil {
+			return -1, true, nil
+		}
+		return -1, true, nil
 	case <-cleanup.Done():
-		return -1, true
+		return -1, true, nil
 	}
 }
 
