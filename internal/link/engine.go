@@ -612,6 +612,7 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 			Services  []string         `json:"services"`
 			State     string           `json:"state"`
 			Reason    string           `json:"reason"`
+			KilledBy  string           `json:"killed_by"`
 			Exit      int              `json:"exit"`
 			Hash      string           `json:"output_hash"`
 		} `json:"data"`
@@ -634,7 +635,8 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 		event.Job = &JobEvent{Template: raw.Data.Template, Image: raw.Data.Image, Digest: raw.Data.Digest, Reference: raw.Data.Reference,
 			Request: raw.Data.Request, Egress: raw.Data.Egress, Timeout: raw.Data.Timeout, Resources: raw.Data.Resources,
 			Runtime: raw.Data.Runtime, Command: raw.Data.Command, Files: raw.Data.Files, Secrets: raw.Data.Secrets,
-			Services: raw.Data.Services, State: raw.Data.State, Reason: raw.Data.Reason, Exit: raw.Data.Exit, OutputHash: raw.Data.Hash}
+			Services: raw.Data.Services, State: raw.Data.State, Reason: raw.Data.Reason, KilledBy: raw.Data.KilledBy,
+			Exit: raw.Data.Exit, OutputHash: raw.Data.Hash}
 	}
 	switch {
 	case withText[raw.Type]:

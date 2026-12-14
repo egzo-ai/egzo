@@ -55,6 +55,9 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
     expect(page.get_by_test_id("job-services")).to_contain_text("db")
     expect(page.get_by_test_id("job-services")).to_contain_text("the production database")
     expect(page.get_by_test_id("job-hosts")).to_contain_text("db.example.com")
+    expect(page.get_by_test_id("job-hosts")).to_contain_text("github.com")
+    expect(page.get_by_test_id("job-hosts")).to_contain_text("api.github.com")
+    expect(page.get_by_test_id("job-hosts")).to_contain_text("via github")
     # The agent, and its recent job requests.
     expect(page.locator("a[href$='/a/coder-1']").first).to_contain_text("coder-1")
     expect(page.get_by_test_id("recent-jobs")).to_contain_text("prod-deploy")
@@ -87,6 +90,9 @@ def test_a_job_is_denied_with_an_optional_reason_and_a_running_one_is_killed(sin
     assert len(calls) == 1 and calls[0].endswith(" not on a Sunday"), single_hub.calls()
 
     seed_job(single_hub, job="job-3", request="req-3")
+    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-3")
+    page.get_by_test_id("approve-job").click()
+    expect(page.get_by_test_id("job-state")).to_have_text("approved", timeout=8000)
     single_hub.world("job-event", project="web", agent="coder-1", job="job-3", request="req-3", state="running")
     page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-3")
     expect(page.get_by_test_id("job-state")).to_have_text("running", timeout=8000)
@@ -95,6 +101,33 @@ def test_a_job_is_denied_with_an_optional_reason_and_a_running_one_is_killed(sin
     calls = job_calls(single_hub, "kill_job job-3 req-3 user:")
     assert len(calls) == 1, single_hub.calls()
     expect(page.get_by_test_id("job-state")).not_to_have_text("running")
+    decision = page.locator("section.card", has=page.get_by_role("heading", name="Decision"))
+    expect(decision).to_contain_text("Approved by")
+    end = page.locator("section.card", has=page.get_by_role("heading", name="End"))
+    expect(end).to_contain_text("Killed by")
+    expect(end).to_contain_text("admin")
+
+
+def test_a_timeout_kill_keeps_the_approval_and_shows_the_timeout(single_hub, page):
+    seed_job(single_hub, job="job-6", request="req-6")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-6")
+    page.get_by_test_id("approve-job").click()
+    expect(page.get_by_test_id("job-state")).to_have_text("approved", timeout=8000)
+    single_hub.world("job-event", project="web", agent="coder-1", job="job-6", request="req-6", state="running")
+    page.reload()
+    expect(page.get_by_test_id("job-state")).to_have_text("running", timeout=8000)
+    single_hub.world("job-event", project="web", agent="coder-1", job="job-6", request="req-6", state="killed",
+                     actor="egzo", killed_by="timeout", reason="it reached the job template's timeout (10m)")
+    page.reload()
+    expect(page.get_by_test_id("job-state")).to_have_text("killed", timeout=8000)
+    decision = page.locator("section.card", has=page.get_by_role("heading", name="Decision"))
+    expect(decision).to_contain_text("Approved by")
+    end = page.locator("section.card", has=page.get_by_role("heading", name="End"))
+    expect(end).to_contain_text("Killed by")
+    expect(end).to_contain_text("timeout")
+    expect(end).not_to_contain_text("admin")
+    expect(end).to_contain_text("it reached the job template's timeout (10m)")
 
 
 def test_only_admins_and_owners_approve_and_see_the_approvals(single_hub, page, new_person):

@@ -28,8 +28,10 @@ type Job struct {
 	Services   []string
 	State      string
 	Reason     string
-	Actor      string // who approved or denied it: user:<id>, egzo or agent:<name>
+	Actor      string // who approved, denied or cancelled it: user:<id>, egzo or agent:<name>
 	DecidedAt  time.Time
+	KilledBy   string // who or what stopped a killed run: timeout or user:<id>
+	KilledAt   time.Time
 	Exit       int
 	HasExit    bool
 	OutputHash string
@@ -38,7 +40,7 @@ type Job struct {
 }
 
 const jobColumns = `id, project, agent, template, image, digest, reference, request, egress, timeout, runtime, command, files, secrets, services,
-	state, reason, actor, decided_at, exit, has_exit, output_hash, created_at, updated_at`
+	state, reason, actor, decided_at, killed_by, killed_at, exit, has_exit, output_hash, created_at, updated_at`
 
 func jsonList(list []string) string {
 	if len(list) == 0 {
@@ -59,11 +61,11 @@ func cleanJSONList(text string) []string {
 func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var j Job
 	var command, files, secrets, services string
-	var decided sql.NullInt64
+	var decided, killedAt sql.NullInt64
 	var hasExit int
 	var created, updated int64
 	if err := row.Scan(&j.ID, &j.Project, &j.Agent, &j.Template, &j.Image, &j.Digest, &j.Reference, &j.Request, &j.Egress, &j.Timeout,
-		&j.Runtime, &command, &files, &secrets, &services, &j.State, &j.Reason, &j.Actor, &decided, &j.Exit, &hasExit,
+		&j.Runtime, &command, &files, &secrets, &services, &j.State, &j.Reason, &j.Actor, &decided, &j.KilledBy, &killedAt, &j.Exit, &hasExit,
 		&j.OutputHash, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Job{}, ErrNotFound
@@ -73,6 +75,9 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	j.Command, j.Files, j.Secrets, j.Services = cleanJSONList(command), cleanJSONList(files), cleanJSONList(secrets), cleanJSONList(services)
 	if decided.Valid {
 		j.DecidedAt = time.UnixMilli(decided.Int64).UTC()
+	}
+	if killedAt.Valid {
+		j.KilledAt = time.UnixMilli(killedAt.Int64).UTC()
 	}
 	j.HasExit = hasExit == 1
 	j.Created, j.Updated = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
@@ -96,17 +101,18 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 		mergeJob(&j, old)
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (project, id) DO UPDATE SET
 			agent = excluded.agent, template = excluded.template, image = excluded.image, digest = excluded.digest,
 			reference = excluded.reference, request = excluded.request, egress = excluded.egress, timeout = excluded.timeout, runtime = excluded.runtime,
 			command = excluded.command, files = excluded.files, secrets = excluded.secrets, services = excluded.services,
 			state = excluded.state, reason = excluded.reason, actor = excluded.actor, decided_at = excluded.decided_at,
+			killed_by = excluded.killed_by, killed_at = excluded.killed_at,
 			exit = excluded.exit, has_exit = excluded.has_exit, output_hash = excluded.output_hash,
 			created_at = MIN(jobs.created_at, excluded.created_at), updated_at = excluded.updated_at`,
 		j.ID, j.Project, j.Agent, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime,
 		jsonList(j.Command), jsonList(j.Files), jsonList(j.Secrets), jsonList(j.Services), j.State, j.Reason, j.Actor,
-		nullTime(j.DecidedAt), j.Exit, boolInt(j.HasExit), j.OutputHash, j.Created.UnixMilli(), j.Updated.UnixMilli())
+		nullTime(j.DecidedAt), j.KilledBy, nullTime(j.KilledAt), j.Exit, boolInt(j.HasExit), j.OutputHash, j.Created.UnixMilli(), j.Updated.UnixMilli())
 	return err
 }
 
@@ -163,6 +169,12 @@ func mergeJob(next *Job, old Job) {
 	}
 	if next.DecidedAt.IsZero() {
 		next.DecidedAt = old.DecidedAt
+	}
+	if next.KilledBy == "" {
+		next.KilledBy = old.KilledBy
+	}
+	if next.KilledAt.IsZero() {
+		next.KilledAt = old.KilledAt
 	}
 	if !next.HasExit {
 		next.Exit, next.HasExit = old.Exit, old.HasExit
@@ -236,12 +248,13 @@ func (s *Store) DecideJob(ctx context.Context, project, id, state, actor, reason
 	return n > 0, err
 }
 
-// RecordJobKill records who asked to stop a running job, and when, without moving its state: the link reports the end itself.
+// RecordJobKill records who asked to stop a running job, and when, in its own fields: the approval's actor and decided_at stay
+// what they were, and the state does not move (the link reports the end itself).
 func (s *Store) RecordJobKill(ctx context.Context, project, id, actor string, at time.Time) error {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET actor = ?, decided_at = ?, updated_at = ? WHERE project = ? AND id = ? AND state IN ('running', 'killed')`,
+	_, err := s.db.ExecContext(ctx, `UPDATE jobs SET killed_by = ?, killed_at = ?, updated_at = ? WHERE project = ? AND id = ? AND state IN ('running', 'killed')`,
 		actor, at.UnixMilli(), at.UnixMilli(), project, id)
 	return err
 }

@@ -271,14 +271,17 @@ owners** approve or deny that request; agents are never approvers.
     control sidecar for this view only, bound to the request hash, never kept by the hub or sent on the events feed;
   - the main command, with `command[0]` marked as the main file of the bundle;
   - the secret references and services the request names, each with the description the job template gives it;
-  - the image as `repository@digest`, the runtime (or the engine's default), the timeout and the egress profile with its hosts;
+  - the image as `repository@digest`, the runtime (or the engine's default), the timeout and the egress profile with every host
+    it reaches: its allow list, its SSH servers, and each service's hosts labelled by the service;
   - the requesting agent, its activity and status line, and its recent job requests.
 - **Approve and Deny.** Both are for the project's admins and owners. Each decision is bound to the request hash shown in the
   view and recorded with who made it, when, and that hash (and, for a denial, the optional reason), in the job's record and the
   project's audit log. Approve calls the link's `approve_job`; Deny calls `deny_job` with the reason, which goes back to the
   agent as a message. A link whose project does not have `jobs` on refuses both.
 - **Kill.** A running job has **Kill job**, which calls `kill_job` with the job id, the request hash it was approved with and the
-  acting person; the link kills the container and the agent is told who stopped it. It is for admins and owners too.
+  acting person; the link kills the container and the agent is told who stopped it. It is for admins and owners too. The
+  approval (**who** and **when**) stays separate from the end: a job killed by a person or by its timeout records the killer
+  (`user:<id>` or `timeout`) and the time it was stopped in their own fields.
 - **On the Graph** an agent waiting on a job approval carries the envelope, marked for a job: its tooltip says how many job
   approvals wait for you, and clicking it opens your inbox on that agent's messages and requests. A person who is not an admin
   or owner of the project sees no job envelope.
@@ -457,7 +460,8 @@ The hub does not terminate TLS. Behind a proxy set `EGZO_TRUSTED_PROXIES`, so th
 address and scheme.
 
 The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
-refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again).
+refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
+release moves the schema to version 9 (job approvals), so an existing `hub.db` from an earlier release must be removed.
 
 ## Previews
 

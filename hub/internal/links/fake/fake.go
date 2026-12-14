@@ -45,8 +45,10 @@ type Engine struct {
 	servers    map[string]*server // what listens in an agent, by "agent:port"
 	workspaces []links.Workspace
 	resources  []links.Resources
-	files      map[string]*server                            // the file server of a workspace, by "workspace/instance"
-	jobs       map[string]*fakeJob                           // job requests seeded by a test or the e2e server, by job id
+	files      map[string]*server  // the file server of a workspace, by "workspace/instance"
+	jobs       map[string]*fakeJob // job requests seeded by a test or the e2e server, by job id
+	bundleID   string              // JobBundle answers with this ID and Request when set: SetJobBundleReply
+	bundleReq  string
 	ahps       map[string]func(conn net.Conn, readOnly bool) // the AHP server of an agent: ServeAHP
 	keys       map[string]string                             // the messages sent, and the answers, by actor and key
 	answers    map[string][2]string                          // message -> who answered it and their answer's id
@@ -884,6 +886,14 @@ func (e *Engine) SetJob(agent, id string, job hublink.JobEvent) {
 	e.jobs[id] = &fakeJob{agent: agent, job: kept}
 }
 
+// SetJobBundleReply makes JobBundle answer with this ID and Request instead of the job's own: a mismatched link reply for tests.
+// Empty values answer the job's own.
+func (e *Engine) SetJobBundleReply(id, request string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.bundleID, e.bundleReq = id, request
+}
+
 // SetJobBundle records the files of a pending job request, covered by its request hash: what JobBundle answers.
 func (e *Engine) SetJobBundle(id, request string, files map[string]string) {
 	e.mu.Lock()
@@ -1001,6 +1011,7 @@ func (e *Engine) KillJob(ctx context.Context, job, request, actor string) error 
 	shouldPush := f != nil
 	if shouldPush {
 		f.job.State = "killed"
+		f.job.KilledBy = actor
 	}
 	e.mu.Unlock()
 	if shouldPush {
@@ -1027,7 +1038,14 @@ func (e *Engine) JobBundle(ctx context.Context, job, request string) (links.JobB
 	if f.job.Request != request {
 		return links.JobBundle{}, fmt.Errorf("job %s was requested with another hash", job)
 	}
-	return links.JobBundle{ID: job, Request: request, Files: maps.Clone(f.bundle)}, nil
+	id, covered := job, request
+	if e.bundleID != "" {
+		id = e.bundleID
+	}
+	if e.bundleReq != "" {
+		covered = e.bundleReq
+	}
+	return links.JobBundle{ID: id, Request: covered, Files: maps.Clone(f.bundle)}, nil
 }
 
 // Expose has an agent expose a port, as the status feed says it. Without an agent's exposures: Unexpose.
@@ -1271,7 +1289,7 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 		"      services:\n        db: \"the production database\"\n")
 	b.WriteString("  egress:\n    default:\n      allow: [platform.claude.com, github.com, registry.npmjs.org]\n      services: { claude: {}, github: {} }\n" +
 		"    locked:\n      allow: [platform.claude.com]\n      services: { anthropic: {} }\n" +
-		"    prod:\n      allow: [db.example.com]\n      services: {}\n")
+		"    prod:\n      allow: [db.example.com]\n      services:\n        github:\n          hosts: [github.com, api.github.com]\n")
 	return []byte(b.String()), nil
 }
 

@@ -311,6 +311,7 @@ def test_a_job_is_killed_at_its_templates_timeout(project, coder, fake_hub, engi
     assert "timeout" in message["Text"], message["Text"]
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
     assert "timeout" in event["Job"]["Reason"], event
+    assert event["Job"]["KilledBy"] == "timeout", event
     assert eventually(lambda: gone(engine, project, job))
 
 
@@ -322,6 +323,8 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
     [message] = result_message(fake_hub, project, job)
     assert "killed by user:7" in message["Text"], message["Text"]
+    [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
+    assert event["Job"]["KilledBy"] == "user:7" and "killed" in event["Job"]["Reason"], event
     assert eventually(lambda: gone(engine, project, job))
 
 
@@ -473,6 +476,8 @@ def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hu
     project.ok("project up", timeout=300)
     assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
     assert "link restarted" in status(coder, job)["reason"], status(coder, job)
+    [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
+    assert "link restarted" in event["Job"]["Reason"] and event["Job"]["KilledBy"] == "egzo", event
     [message] = result_message(fake_hub, project, job)
     assert "link restarted" in message["Text"], message["Text"]
     assert eventually(lambda: gone(engine, project, job)), "the restarted link removed the job's container and network"

@@ -262,8 +262,10 @@ CREATE TABLE IF NOT EXISTS jobs (
 	services TEXT NOT NULL DEFAULT '[]',   -- JSON list of service names
 	state TEXT NOT NULL,
 	reason TEXT NOT NULL DEFAULT '',
-	actor TEXT NOT NULL DEFAULT '',        -- who decided: user:<id>, egzo, or agent:<name>
-	decided_at INTEGER,                     -- Unix milliseconds, null until a decision or end
+	actor TEXT NOT NULL DEFAULT '',        -- who approved, denied or cancelled it: user:<id>, egzo, or agent:<name>
+	decided_at INTEGER,                     -- Unix milliseconds, null until an approval, denial or cancellation
+	killed_by TEXT NOT NULL DEFAULT '',    -- timeout or user:<id>: who or what stopped a killed run
+	killed_at INTEGER,                      -- Unix milliseconds, null until a kill
 	exit INTEGER NOT NULL DEFAULT 0,
 	has_exit INTEGER NOT NULL DEFAULT 0,
 	output_hash TEXT NOT NULL DEFAULT '',

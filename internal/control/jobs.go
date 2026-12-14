@@ -98,7 +98,7 @@ type jobRecord struct {
 	State     string `json:"state"`
 	Reason    string `json:"reason,omitempty"`
 	Actor     string `json:"actor,omitempty"` // who approved or denied it
-	// KilledBy is the hub user who stopped a running job, when one did; Exit is the command's code once it ended.
+	// KilledBy is who or what stopped a killed run: timeout, or user:<id>; Exit is the command's code once it ended.
 	KilledBy string    `json:"killed_by,omitempty"`
 	Exit     int       `json:"exit,omitempty"`
 	Created  time.Time `json:"created"`
@@ -154,6 +154,8 @@ type jobFeed struct {
 	Services  []string         `json:"services,omitempty"`
 	State     string           `json:"state"`
 	Reason    string           `json:"reason,omitempty"`
+	// KilledBy is who or what stopped a killed run: timeout, or user:<id> (#367).
+	KilledBy string `json:"killed_by,omitempty"`
 	// Exit and OutputHash are the end of a run: the command's code, and sha256 of what it wrote (#366).
 	Exit       int    `json:"exit,omitempty"`
 	OutputHash string `json:"output_hash,omitempty"`
@@ -164,7 +166,7 @@ func feedOf(record *jobRecord) jobFeed {
 	return jobFeed{Template: record.Template, Image: record.Image, Digest: record.Digest, Reference: record.Reference,
 		Request: record.Request, Egress: record.Egress, Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime,
 		Command: record.Command, Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services, State: record.State,
-		Reason: record.Reason, Exit: record.Exit}
+		Reason: record.Reason, KilledBy: record.KilledBy, Exit: record.Exit}
 }
 
 // fileNamesOf is a record's bundle paths, sorted: FileNames, or the keys of Files for a record written before FileNames existed.
@@ -1244,7 +1246,9 @@ type jobEnd struct {
 	// Error is why the job did not run at all, when it could not (the image, the container, the proxy).
 	Error  string `json:"error,omitempty"`
 	Reason string `json:"reason,omitempty"` // the timeout, or who killed it
-	Actor  string `json:"actor,omitempty"`
+	// KilledBy is timeout or user:<id>; Actor is the older name of the person who killed it.
+	KilledBy string `json:"killed_by,omitempty"`
+	Actor    string `json:"actor,omitempty"`
 }
 
 // jobEnded records the end of a run, tells the agent, and drops the bundle: a finished job keeps its names and its output's hash,
@@ -1274,10 +1278,21 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 	}
 	record.State, record.Exit, record.Updated = body.State, body.Exit, time.Now().UTC()
 	record.Reason = clip(strings.TrimSpace(body.Error+" "+body.Reason), maxJobReason)
-	if !isUser(body.Actor) {
-		body.Actor = ""
+	record.KilledBy = ""
+	if body.State == jobKilled {
+		switch {
+		case body.KilledBy == "timeout":
+			record.KilledBy = "timeout"
+		case isUser(body.KilledBy):
+			record.KilledBy = body.KilledBy
+		case isUser(body.Actor):
+			record.KilledBy = body.Actor
+		case strings.Contains(strings.ToLower(body.Reason), "timeout"):
+			record.KilledBy = "timeout"
+		default:
+			record.KilledBy = "egzo"
+		}
 	}
-	record.KilledBy = body.Actor
 	record.Files = nil
 	s.saveJobs()
 	feed := feedOf(record)
@@ -1332,6 +1347,12 @@ func (s *server) jobResult(record *jobRecord, end jobEnd) {
 	var head strings.Builder
 	if end.State == jobKilled {
 		switch {
+		case record.KilledBy == "timeout":
+			if record.Reason != "" {
+				fmt.Fprintf(&head, "Your %s job %s was killed: %s. Nothing else runs.\n", record.Template, record.ID, record.Reason)
+			} else {
+				fmt.Fprintf(&head, "Your %s job %s was killed: timeout. Nothing else runs.\n", record.Template, record.ID)
+			}
 		case record.KilledBy != "":
 			fmt.Fprintf(&head, "Your %s job %s was killed by %s. Nothing else runs.\n", record.Template, record.ID, record.KilledBy)
 		case record.Reason != "":

@@ -44,6 +44,11 @@
   const source = $derived(detail?.bundle && selected ? (detail.bundle[selected] ?? "") : "");
   const language = $derived(languageOf(selected, source));
   const lines = $derived(highlight(source, language));
+  const serviceLabels = (host: string) =>
+    Object.entries(detail?.serviceHosts ?? {}).filter(([, hosts]) => hosts.includes(host)).map(([name]) => name);
+  const killReason = $derived(
+    detail?.reason && detail.reason !== `killed by ${detail.killedBy ?? ""}` ? detail.reason : "",
+  );
 
   async function approve() {
     if (!detail?.request) return;
@@ -139,12 +144,25 @@
           <section class="card">
             <h2 class="h-section">Decision</h2>
             <p class="decision-line">
-              {detail.state === "approved" ? "Approved" : detail.state === "denied" ? "Denied" : detail.state === "killed" ? "Killed" : detail.state === "cancelled" ? "Cancelled" : "Decided"}
+              {detail.state === "denied" ? "Denied" : detail.state === "cancelled" ? "Cancelled" : "Approved"}
               {#if detail.actorName || detail.actor} by <b>{detail.actorName || detail.actor}</b>{/if}
               {#if detail.decidedAt} <span class="muted" title={stamp(detail.decidedAt ?? "")}>{ago(detail.decidedAt ?? "")}</span>{/if}
               {#if detail.exit !== undefined} · exit code <b>{detail.exit}</b>{/if}
             </p>
-            {#if detail.reason}<p class="reason">{detail.reason}</p>{/if}
+            {#if detail.state === "denied" && detail.reason}<p class="reason">{detail.reason}</p>{/if}
+            {#if detail.outputHash}<p class="muted">Output sha256: <code>{detail.outputHash}</code></p>{/if}
+          </section>
+        {/if}
+
+        {#if detail.killedBy || detail.killedAt}
+          <section class="card">
+            <h2 class="h-section">End</h2>
+            <p class="decision-line">
+              Killed{#if detail.killedByName || detail.killedBy}{" by "}<b>{detail.killedByName || detail.killedBy}</b>{/if}
+              {#if detail.killedAt} <span class="muted" title={stamp(detail.killedAt ?? "")}>{ago(detail.killedAt ?? "")}</span>{/if}
+              {#if detail.exit !== undefined && !detail.actor && !detail.decidedAt} · exit code <b>{detail.exit}</b>{/if}
+            </p>
+            {#if killReason}<p class="reason">{killReason}</p>{/if}
             {#if detail.outputHash}<p class="muted">Output sha256: <code>{detail.outputHash}</code></p>{/if}
           </section>
         {/if}
@@ -216,7 +234,12 @@
           <h2 class="h-section">Egress profile {detail.egress || "default"}</h2>
           {#if detail.allowedHosts.length}
             <ul class="hosts" data-testid="job-hosts">
-              {#each detail.allowedHosts as host (host)}<li><code>{host}</code></li>{/each}
+              {#each detail.allowedHosts as host (host)}
+                <li>
+                  <code>{host}</code>
+                  {#if serviceLabels(host).length}<span class="muted">via {serviceLabels(host).join(", ")}</span>{/if}
+                </li>
+              {/each}
             </ul>
           {:else if detail.specError}
             <p class="field-error" role="alert">The egress hosts could not be read: {detail.specError}</p>

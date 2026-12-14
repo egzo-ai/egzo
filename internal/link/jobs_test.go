@@ -361,8 +361,8 @@ func TestARestartedLinkRevokesAndRemovesAJobThatWasRunning(t *testing.T) {
 	if n := f.count("proxy DELETE /jobs/" + jobTestID); n != 1 {
 		t.Errorf("proxy revokes = %d, want 1", n)
 	}
-	if ended.State != "killed" || ended.Exit != -1 || ended.Reason != "link restarted" {
-		t.Errorf("the job ended as %+v, want killed with reason link restarted", ended)
+	if ended.State != "killed" || ended.Exit != -1 || ended.Reason != "link restarted" || ended.KilledBy != "egzo" {
+		t.Errorf("the job ended as %+v, want killed by egzo for link restarted", ended)
 	}
 }
 

@@ -464,7 +464,7 @@ type JobEnd struct {
 	Truncated bool   `json:"truncated,omitempty"`
 	Error     string `json:"error,omitempty"`
 	Reason    string `json:"reason,omitempty"`
-	Actor     string `json:"actor,omitempty"`
+	KilledBy  string `json:"killed_by,omitempty"` // timeout or user:<id>
 }
 
 // JobBound says whether the proxy still holds the job's credential, which a restart of the proxy drops.
@@ -540,7 +540,7 @@ func (l *Link) recoverRunningJobs(ctx context.Context) {
 			l.warnJob(job, "remove after link restart", err)
 			continue // left running in control so the next link start tries again; the credential is revoked
 		}
-		end := JobEnd{State: "killed", Exit: -1, Reason: "link restarted"}
+		end := JobEnd{State: "killed", Exit: -1, KilledBy: "egzo", Reason: "link restarted"}
 		if err := engine.JobEnded(ctx, project, job, end); err != nil && ctx.Err() == nil {
 			l.warnJob(job, "report after link restart", err)
 		}
@@ -599,7 +599,10 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		_ = engine.RevokeJob(ctx, project, job)
 		end := JobEnd{State: "done", Exit: -1, Error: why}
 		if actor := l.killer(job); runCtx.Err() != nil {
-			end = JobEnd{State: "killed", Exit: -1, Actor: actor, Reason: "killed while the job was starting"}
+			if actor == "" {
+				actor = "egzo"
+			}
+			end = JobEnd{State: "killed", Exit: -1, KilledBy: actor, Reason: "killed while the job was starting"}
 		}
 		if err := engine.JobEnded(context.WithoutCancel(ctx), project, job, end); err != nil {
 			l.warnJob(job, "report", err)
@@ -659,14 +662,22 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	if outcome.Killed {
 		end.State = "killed"
 		if outcome.TimedOut {
+			end.KilledBy = "timeout"
 			end.Reason = "it reached the job template's timeout (" + run.Timeout + ")"
-		} else if actor != "" {
-			end.Actor = actor
+		} else {
+			if actor == "" {
+				actor = "egzo"
+			}
+			end.KilledBy = actor
+			end.Reason = "killed by " + actor
 		}
 	}
 	if runErr != nil {
 		if runCtx.Err() != nil {
-			end = JobEnd{State: "killed", Exit: -1, Actor: actor, Reason: "killed while the job was starting"}
+			if actor == "" {
+				actor = "egzo"
+			}
+			end = JobEnd{State: "killed", Exit: -1, KilledBy: actor, Reason: "killed while the job was starting"}
 		} else {
 			end = JobEnd{State: "done", Exit: -1, Error: runErr.Error()}
 		}

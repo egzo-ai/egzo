@@ -106,10 +106,14 @@ export interface JobView {
   services?: string[];
   state: "pending" | "approving" | "approved" | "running" | "done" | "denied" | "cancelled" | "killed" | string;
   reason?: string;
-  /** Who approved, denied or stopped it: user:<id> (or egzo/agent:<name>), and their name. */
+  /** Who approved, denied or cancelled it: user:<id> (or egzo/agent:<name>), and their name. */
   actor?: string;
   actorName?: string;
   decidedAt?: string;
+  /** Who or what stopped a killed run: `timeout` or user:<id>, their name when they are a person, and when. */
+  killedBy?: string;
+  killedByName?: string;
+  killedAt?: string;
   exit?: number;
   outputHash?: string;
   created: string;
@@ -129,7 +133,10 @@ export interface JobDetail extends JobView {
   specError?: string;
   secretDescriptions: Record<string, string>;
   serviceDescriptions: Record<string, string>;
+  /** Every host the job's egress profile reaches: its allow list, SSH servers and services' hosts, deduped. */
   allowedHosts: string[];
+  /** For each service of the egress profile, the hosts it grants (each is also in allowedHosts). */
+  serviceHosts: Record<string, string[]>;
   recentJobs: JobView[];
 }
 

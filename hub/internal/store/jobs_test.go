@@ -33,6 +33,36 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	if job.State != "denied" || job.Actor != "user:u1" || job.Reason != "no" || job.DecidedAt.IsZero() || job.Request != "hash" {
 		t.Errorf("decided = %+v", job)
 	}
+	// A kill records who asked and when in its own fields; it never overwrites the approval's actor or time.
+	if err := s.SaveJob(ctx, Job{ID: "j2", Project: web, Agent: "coder-2", State: "pending", Created: now, Updated: now}); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := s.DecideJob(ctx, web, "j2", "approved", "user:approver", "", now); err != nil || !changed {
+		t.Fatalf("approve = %v %v", changed, err)
+	}
+	approved, _ := s.JobByID(ctx, web, "j2")
+	if err := s.SaveJob(ctx, Job{ID: "j2", Project: web, State: "running", Updated: now}); err != nil {
+		t.Fatal(err)
+	}
+	killedAt := now.Add(5 * time.Second)
+	if err := s.RecordJobKill(ctx, web, "j2", "user:killer", killedAt); err != nil {
+		t.Fatal(err)
+	}
+	job, _ = s.JobByID(ctx, web, "j2")
+	if job.Actor != "user:approver" || !job.DecidedAt.Equal(approved.DecidedAt) || job.DecidedAt.Equal(killedAt) {
+		t.Errorf("the kill overwrote the approval: %+v", job)
+	}
+	if job.KilledBy != "user:killer" || !job.KilledAt.Equal(killedAt) {
+		t.Errorf("the kill = %q %v, want user:killer %v", job.KilledBy, job.KilledAt, killedAt)
+	}
+	// A sparse killed event keeps the approval and stores the timeout in its own fields.
+	if err := s.SaveJob(ctx, Job{ID: "j2", Project: web, State: "killed", Reason: "timeout", KilledBy: "timeout", KilledAt: killedAt, Updated: killedAt}); err != nil {
+		t.Fatal(err)
+	}
+	job, _ = s.JobByID(ctx, web, "j2")
+	if job.Actor != "user:approver" || !job.DecidedAt.Equal(approved.DecidedAt) || job.KilledBy != "timeout" || !job.KilledAt.Equal(killedAt) {
+		t.Errorf("the timeout kill = %+v", job)
+	}
 	// A decision never moves a job out of a later state.
 	if changed, _ := s.DecideJob(ctx, web, "j1", "approved", "user:u2", "", now.Add(time.Second)); changed {
 		t.Error("a decided job changed")

@@ -5,6 +5,7 @@ package hub
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -182,10 +183,12 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	if len(entries) == 0 || entries[0].Action != "job.kill" || entries[0].Actor != "user:"+alice.ID || !entries[0].Allowed {
 		t.Errorf("kill audit = %+v", entries[:1])
 	}
-	web.PushEvent(jobEvent("job.killed", "j3", "coder-1", "egzo", JobKilled, "killed by user:"+alice.ID))
+	killed := jobEvent("job.killed", "j3", "coder-1", "egzo", JobKilled, "killed by user:"+alice.ID)
+	killed.Job.KilledBy = "user:" + alice.ID
+	web.PushEvent(killed)
 	eventually(t, "the killed job", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "j3")
-		return j.State == JobKilled && j.Actor == "user:"+alice.ID
+		return j.State == JobKilled && j.KilledBy == "user:"+alice.ID && j.KilledAt.IsZero() == false
 	})
 }
 
@@ -225,8 +228,11 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 		detail.ServiceDescriptions["db"] != "the production database" {
 		t.Errorf("descriptions = %v %v (spec error %q)", detail.SecretDescriptions, detail.ServiceDescriptions, detail.SpecError)
 	}
-	if len(detail.AllowedHosts) != 1 || detail.AllowedHosts[0] != "db.example.com" {
+	if !slices.Equal(detail.AllowedHosts, []string{"db.example.com", "github.com", "api.github.com"}) {
 		t.Errorf("allowed hosts = %v", detail.AllowedHosts)
+	}
+	if !slices.Equal(detail.ServiceHosts["github"], []string{"github.com", "api.github.com"}) {
+		t.Errorf("service hosts = %v", detail.ServiceHosts)
 	}
 	if len(detail.RecentJobs) < 2 || detail.RecentJobs[0].Agent != "coder-1" || !detail.CanDecide {
 		t.Errorf("recent jobs = %+v", detail.RecentJobs)
@@ -236,6 +242,124 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 	}
 	if _, err := r.hub.Job(ctx, bob, id, "j1"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user reading the approval view: %v", err)
+	}
+}
+
+func TestATimeoutKillKeepsTheApprovalAndRecordsTheTimeout(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob := r.login("alice"), r.login("bob")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
+	web.SetAgent(agent("coder-1", "operator"))
+	web.SetJobBundle("jt", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\n"})
+	web.PushEvent(jobEvent("job.request", "jt", "coder-1", "agent:coder-1", JobPending, ""))
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == JobPending })
+
+	web.PushEvent(jobEvent("job.approved", "jt", "coder-1", "user:"+bob.ID, JobApproved, ""))
+	eventually(t, "the approval", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "jt")
+		return j.State == JobApproved && j.Actor == "user:"+bob.ID && !j.DecidedAt.IsZero()
+	})
+	approved, _ := r.store.JobByID(ctx, id, "jt")
+	web.PushEvent(jobEvent("job.running", "jt", "coder-1", "egzo", JobRunning, ""))
+	eventually(t, "the run", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == JobRunning })
+
+	killed := jobEvent("job.killed", "jt", "coder-1", "egzo", JobKilled, "it reached the job template's timeout (10m)")
+	killed.Job.KilledBy = "timeout"
+	web.PushEvent(killed)
+	eventually(t, "the timeout kill", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "jt")
+		return j.State == JobKilled && j.KilledBy == "timeout" && !j.KilledAt.IsZero()
+	})
+	job, _ := r.store.JobByID(ctx, id, "jt")
+	if job.Actor != "user:"+bob.ID || !job.DecidedAt.Equal(approved.DecidedAt) {
+		t.Errorf("the approval was overwritten by the timeout: actor %q decided %v, before %q %v", job.Actor, job.DecidedAt, approved.Actor, approved.DecidedAt)
+	}
+	if job.KilledBy != "timeout" || !strings.Contains(job.Reason, "timeout") {
+		t.Errorf("the end = killed by %q, reason %q", job.KilledBy, job.Reason)
+	}
+	detail, err := r.hub.Job(ctx, alice, id, "jt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.KilledBy != "timeout" || detail.KilledByName != "timeout" || detail.KilledAt == nil ||
+		detail.Actor != "user:"+bob.ID || detail.ActorName != "bob" {
+		t.Errorf("the view = killed by %q (%q) at %v, approved by %q (%q)", detail.KilledBy, detail.KilledByName, detail.KilledAt, detail.Actor, detail.ActorName)
+	}
+}
+
+func TestAHubKillKeepsTheApprovalAndRecordsTheKiller(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob := r.login("alice"), r.login("bob")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
+	web.SetAgent(agent("coder-1", "operator"))
+	web.PushEvent(jobEvent("job.request", "jk", "coder-1", "agent:coder-1", JobPending, ""))
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jk"); return j.State == JobPending })
+	web.PushEvent(jobEvent("job.approved", "jk", "coder-1", "user:"+bob.ID, JobApproved, ""))
+	eventually(t, "the approval", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "jk")
+		return j.State == JobApproved && j.Actor == "user:"+bob.ID && !j.DecidedAt.IsZero()
+	})
+	approved, _ := r.store.JobByID(ctx, id, "jk")
+	running := jobEvent("job.running", "jk", "coder-1", "egzo", JobRunning, "")
+	web.SetJob("coder-1", "jk", *running.Job)
+	web.PushEvent(running)
+	eventually(t, "the run", func() bool { j, _ := r.store.JobByID(ctx, id, "jk"); return j.State == JobRunning })
+
+	if err := r.hub.KillJob(ctx, alice, id, "jk", "the-request-hash"); err != nil {
+		t.Fatalf("kill: %v", err)
+	}
+	eventually(t, "the killed job", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "jk")
+		return j.State == JobKilled && j.KilledBy == "user:"+alice.ID && !j.KilledAt.IsZero()
+	})
+	job, _ := r.store.JobByID(ctx, id, "jk")
+	if job.Actor != "user:"+bob.ID || !job.DecidedAt.Equal(approved.DecidedAt) {
+		t.Errorf("the approval was overwritten by the hub kill: actor %q decided %v, before %q %v", job.Actor, job.DecidedAt, approved.Actor, approved.DecidedAt)
+	}
+	detail, err := r.hub.Job(ctx, alice, id, "jk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.KilledBy != "user:"+alice.ID || detail.KilledByName != "alice" || detail.KilledAt == nil ||
+		detail.Actor != "user:"+bob.ID || detail.ActorName != "bob" {
+		t.Errorf("the view = killed by %q (%q) at %v, approved by %q (%q)", detail.KilledBy, detail.KilledByName, detail.KilledAt, detail.Actor, detail.ActorName)
+	}
+}
+
+func TestTheApprovalViewRefusesABundleForAnotherRequest(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	web.SetAgent(agent("coder-1", "operator"))
+	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, "")
+	web.SetJob("coder-1", "j1", *job.Job)
+	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"})
+	web.PushEvent(job)
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == JobPending })
+
+	web.SetJobBundleReply("another-job", "")
+	detail, err := r.hub.Job(ctx, alice, id, "j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Bundle != nil || !strings.Contains(detail.BundleError, "another-job") {
+		t.Errorf("a bundle for another job was shown: %v, error %q", detail.Bundle, detail.BundleError)
+	}
+	web.SetJobBundleReply("", "another-request")
+	detail, err = r.hub.Job(ctx, alice, id, "j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Bundle != nil || !strings.Contains(detail.BundleError, "another-request") {
+		t.Errorf("a bundle for another request was shown: %v, error %q", detail.Bundle, detail.BundleError)
 	}
 }
 

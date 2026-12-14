@@ -217,6 +217,8 @@ type JobEvent struct {
 	Services  []string         `json:",omitempty"`
 	State     string           `json:",omitempty"`
 	Reason    string           `json:",omitempty"`
+	// KilledBy is who or what stopped a killed run: timeout, or user:<id> (#367).
+	KilledBy string `json:",omitempty"`
 	// Exit and OutputHash are the end of a run: the command's exit code, and sha256 of the output it wrote (#366).
 	Exit       int    `json:",omitempty"`
 	OutputHash string `json:",omitempty"`

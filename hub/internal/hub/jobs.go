@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -80,42 +81,48 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	if state == JobApproved || state == JobDenied || state == JobCancelled {
 		job.Actor, job.DecidedAt = event.Actor, at
 	}
+	if state == JobKilled {
+		job.KilledBy, job.KilledAt = j.KilledBy, at
+	}
 	return h.store.SaveJob(ctx, job)
 }
 
 // jobView is a job as the inbox, the list and the approval view show it. Project and ProjectName are set in the inbox (which
 // spans projects); Activity and Status are the requesting agent's now.
 type JobView struct {
-	ID          string     `json:"id"`
-	Project     string     `json:"project,omitempty"`
-	ProjectName string     `json:"projectName,omitempty"`
-	Agent       string     `json:"agent"`
-	Template    string     `json:"template"`
-	Image       string     `json:"image"`
-	ImageDigest string     `json:"imageDigest,omitempty"`
-	Digest      string     `json:"digest,omitempty"`
-	Reference   string     `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
-	Request     string     `json:"request,omitempty"`
-	Egress      string     `json:"egress"`
-	Timeout     string     `json:"timeout,omitempty"`
-	Runtime     string     `json:"runtime,omitempty"`
-	Command     []string   `json:"command"`
-	Files       []string   `json:"files"`
-	Secrets     []string   `json:"secrets,omitempty"`
-	Services    []string   `json:"services,omitempty"`
-	State       string     `json:"state"`
-	Reason      string     `json:"reason,omitempty"`
-	Actor       string     `json:"actor,omitempty"`
-	ActorName   string     `json:"actorName,omitempty"`
-	DecidedAt   *time.Time `json:"decidedAt,omitempty"`
-	Exit        *int       `json:"exit,omitempty"`
-	OutputHash  string     `json:"outputHash,omitempty"`
-	Created     time.Time  `json:"created"`
-	Updated     time.Time  `json:"updated"`
-	Activity    string     `json:"activity,omitempty"`
-	Status      string     `json:"status,omitempty"`
-	CanDecide   bool       `json:"canDecide,omitempty"`
-	CanKill     bool       `json:"canKill,omitempty"`
+	ID           string     `json:"id"`
+	Project      string     `json:"project,omitempty"`
+	ProjectName  string     `json:"projectName,omitempty"`
+	Agent        string     `json:"agent"`
+	Template     string     `json:"template"`
+	Image        string     `json:"image"`
+	ImageDigest  string     `json:"imageDigest,omitempty"`
+	Digest       string     `json:"digest,omitempty"`
+	Reference    string     `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
+	Request      string     `json:"request,omitempty"`
+	Egress       string     `json:"egress"`
+	Timeout      string     `json:"timeout,omitempty"`
+	Runtime      string     `json:"runtime,omitempty"`
+	Command      []string   `json:"command"`
+	Files        []string   `json:"files"`
+	Secrets      []string   `json:"secrets,omitempty"`
+	Services     []string   `json:"services,omitempty"`
+	State        string     `json:"state"`
+	Reason       string     `json:"reason,omitempty"`
+	Actor        string     `json:"actor,omitempty"`
+	ActorName    string     `json:"actorName,omitempty"`
+	DecidedAt    *time.Time `json:"decidedAt,omitempty"`
+	KilledBy     string     `json:"killedBy,omitempty"`
+	KilledByName string     `json:"killedByName,omitempty"`
+	KilledAt     *time.Time `json:"killedAt,omitempty"`
+	Exit         *int       `json:"exit,omitempty"`
+	OutputHash   string     `json:"outputHash,omitempty"`
+	Created      time.Time  `json:"created"`
+	Updated      time.Time  `json:"updated"`
+	Activity     string     `json:"activity,omitempty"`
+	Status       string     `json:"status,omitempty"`
+	CanDecide    bool       `json:"canDecide,omitempty"`
+	CanKill      bool       `json:"canKill,omitempty"`
 }
 
 // JobDetail is one job with what the approval view adds: the bundle's files (read on demand for a pending job, bound to its hash),
@@ -123,18 +130,20 @@ type JobView struct {
 // agent's recent job requests.
 type JobDetail struct {
 	JobView
-	Bundle              map[string]string `json:"bundle,omitempty"`
-	BundleError         string            `json:"bundleError,omitempty"`
-	SpecError           string            `json:"specError,omitempty"`
-	SecretDescriptions  map[string]string `json:"secretDescriptions"`
-	ServiceDescriptions map[string]string `json:"serviceDescriptions"`
-	AllowedHosts        []string          `json:"allowedHosts"`
-	RecentJobs          []JobView         `json:"recentJobs"`
+	Bundle              map[string]string   `json:"bundle,omitempty"`
+	BundleError         string              `json:"bundleError,omitempty"`
+	SpecError           string              `json:"specError,omitempty"`
+	SecretDescriptions  map[string]string   `json:"secretDescriptions"`
+	ServiceDescriptions map[string]string   `json:"serviceDescriptions"`
+	AllowedHosts        []string            `json:"allowedHosts"`
+	ServiceHosts        map[string][]string `json:"serviceHosts"`
+	RecentJobs          []JobView           `json:"recentJobs"`
 }
 
 // jobViewOf builds one job's view for a user holding role on the project.
-func (h *Hub) jobViewOf(ctx context.Context, reg store.Registration, shown links.Project, job store.Job, role rbac.Role) JobView {
+func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job, role rbac.Role) JobView {
 	actorName, _ := h.addressName(ctx, job.Actor)
+	killedByName, _ := h.addressName(ctx, job.KilledBy)
 	imageDigest := job.Reference
 	if imageDigest == "" {
 		imageDigest = imageRepoDigest(job.Image, job.Digest)
@@ -142,7 +151,8 @@ func (h *Hub) jobViewOf(ctx context.Context, reg store.Registration, shown links
 	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
 		Request: job.Request, ImageDigest: imageDigest, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime,
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
-		Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash, Created: job.Created, Updated: job.Updated}
+		Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash, Created: job.Created, Updated: job.Updated,
+		KilledBy: job.KilledBy, KilledByName: killedByName}
 	if v.Command == nil {
 		v.Command = []string{}
 	}
@@ -153,6 +163,10 @@ func (h *Hub) jobViewOf(ctx context.Context, reg store.Registration, shown links
 		at := job.DecidedAt
 		v.DecidedAt = &at
 	}
+	if !job.KilledAt.IsZero() {
+		at := job.KilledAt
+		v.KilledAt = &at
+	}
 	if job.HasExit {
 		exit := job.Exit
 		v.Exit = &exit
@@ -162,7 +176,6 @@ func (h *Hub) jobViewOf(ctx context.Context, reg store.Registration, shown links
 	}
 	v.CanDecide = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == JobPending
 	v.CanKill = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == JobRunning
-	_ = reg
 	return v
 }
 
@@ -221,7 +234,7 @@ func (h *Hub) jobWaits(ctx context.Context, user store.User) ([]InboxItem, error
 		}
 		shown, _ := h.overlay(reg, h.heldOf(reg))
 		for _, job := range jobs {
-			view := h.jobViewOf(ctx, reg, shown, job, role)
+			view := h.jobViewOf(ctx, shown, job, role)
 			view.Project, view.ProjectName = reg.ID, reg.Name
 			subject := "Job approval: " + job.Template
 			out = append(out, InboxItem{ID: job.ID, Project: reg.ID, ProjectName: reg.Name, Agent: job.Agent, Activity: view.Activity,
@@ -366,7 +379,9 @@ func (h *Hub) KillJob(ctx context.Context, user store.User, project, id, request
 	if err != nil {
 		return refuse(err, err.Error())
 	}
-	_ = h.store.RecordJobKill(ctx, project, id, rbac.Actor(user.ID), time.Now().UTC())
+	if err := h.store.RecordJobKill(ctx, project, id, rbac.Actor(user.ID), time.Now().UTC()); err != nil {
+		h.log.Error("the job kill was not recorded", "project", project, "job", id, "actor", rbac.Actor(user.ID), "err", err)
+	}
 	audit.Detail = fmt.Sprintf("%s (%s), request %s", job.Template, id, request)
 	audit.Allowed = true
 	h.record(ctx, audit)
@@ -395,7 +410,7 @@ func (h *Hub) Jobs(ctx context.Context, user store.User, project string) ([]JobV
 	}
 	out := make([]JobView, 0, len(jobs))
 	for _, job := range jobs {
-		out = append(out, h.jobViewOf(ctx, reg, shown, job, role))
+		out = append(out, h.jobViewOf(ctx, shown, job, role))
 	}
 	return out, nil
 }
@@ -424,15 +439,15 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 		return JobDetail{}, err
 	}
 	shown, _ := h.overlay(reg, h.heldOf(reg))
-	detail := JobDetail{JobView: h.jobViewOf(ctx, reg, shown, job, role), SecretDescriptions: map[string]string{},
-		ServiceDescriptions: map[string]string{}, AllowedHosts: []string{}, RecentJobs: []JobView{}}
+	detail := JobDetail{JobView: h.jobViewOf(ctx, shown, job, role), SecretDescriptions: map[string]string{},
+		ServiceDescriptions: map[string]string{}, AllowedHosts: []string{}, ServiceHosts: map[string][]string{}, RecentJobs: []JobView{}}
 
 	recent, err := h.store.JobsOfAgent(ctx, project, job.Agent, 10)
 	if err != nil {
 		return JobDetail{}, err
 	}
 	for _, r := range recent {
-		detail.RecentJobs = append(detail.RecentJobs, h.jobViewOf(ctx, reg, shown, r, role))
+		detail.RecentJobs = append(detail.RecentJobs, h.jobViewOf(ctx, shown, r, role))
 	}
 
 	if err := h.readJobSpec(ctx, project, job, &detail); err != nil {
@@ -450,6 +465,8 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 		})
 		if err != nil {
 			detail.BundleError = err.Error()
+		} else if bundle.ID != job.ID || bundle.Request != job.Request {
+			detail.BundleError = fmt.Sprintf("the link returned a bundle for job %q and request %q, not this request", bundle.ID, bundle.Request)
 		} else {
 			detail.Bundle = bundle.Files
 		}
@@ -458,7 +475,7 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 }
 
 // jobSpecSnapshot is the part of the project's spec snapshot the approval view reads: each job template's allowlists with their
-// descriptions, and each egress profile's hosts.
+// descriptions, and each egress profile's hosts: its allow list, its SSH servers and its services' hosts.
 type jobSpecSnapshot struct {
 	Config struct {
 		Jobs map[string]struct {
@@ -470,6 +487,9 @@ type jobSpecSnapshot struct {
 			SSH   map[string]struct {
 				Host string `yaml:"host"`
 			} `yaml:"ssh"`
+			Services map[string]struct {
+				Hosts []string `yaml:"hosts"`
+			} `yaml:"services"`
 		} `yaml:"egress"`
 	} `yaml:"config"`
 }
@@ -505,10 +525,26 @@ func (h *Hub) readJobSpec(ctx context.Context, project string, job store.Job, de
 		}
 	}
 	if profile, ok := snap.Config.Egress[job.Egress]; ok {
-		detail.AllowedHosts = append(detail.AllowedHosts, profile.Allow...)
-		for _, server := range profile.SSH {
-			if server.Host != "" && !slices.Contains(detail.AllowedHosts, server.Host) {
-				detail.AllowedHosts = append(detail.AllowedHosts, server.Host)
+		addHost := func(host string) {
+			if host != "" && !slices.Contains(detail.AllowedHosts, host) {
+				detail.AllowedHosts = append(detail.AllowedHosts, host)
+			}
+		}
+		for _, host := range profile.Allow {
+			addHost(host)
+		}
+		for _, name := range slices.Sorted(maps.Keys(profile.SSH)) {
+			addHost(profile.SSH[name].Host)
+		}
+		for _, name := range slices.Sorted(maps.Keys(profile.Services)) {
+			for _, host := range profile.Services[name].Hosts {
+				if host == "" {
+					continue
+				}
+				addHost(host)
+				if !slices.Contains(detail.ServiceHosts[name], host) {
+					detail.ServiceHosts[name] = append(detail.ServiceHosts[name], host)
+				}
 			}
 		}
 	}

@@ -58,8 +58,11 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 		at(json_(job), "serviceDescriptions", "db") != "the production database" {
 		t.Errorf("the approval view = %v", job)
 	}
-	if hosts, _ := at(json_(job), "allowedHosts").([]any); len(hosts) != 1 || hosts[0] != "db.example.com" {
+	if hosts, _ := at(json_(job), "allowedHosts").([]any); len(hosts) != 3 || hosts[0] != "db.example.com" || hosts[1] != "github.com" || hosts[2] != "api.github.com" {
 		t.Errorf("allowed hosts = %v", at(json_(job), "allowedHosts"))
+	}
+	if serviceHosts, _ := at(json_(job), "serviceHosts").(map[string]any); len(serviceHosts["github"].([]any)) != 2 {
+		t.Errorf("service hosts = %v", at(json_(job), "serviceHosts"))
 	}
 	if code, _ := admin.post(path+"/j1/approve", map[string]string{"request": "wrong"}); code != http.StatusConflict {
 		t.Errorf("approving with a wrong hash = %d", code)
@@ -113,6 +116,9 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	}
 	if calls := web.Calls(); calls[len(calls)-1] != "kill_job j3 the-request-hash user:"+r.userID("admin") {
 		t.Errorf("the link heard %q", calls)
+	}
+	if code, out := admin.get(path + "/j3"); code != http.StatusOK || at(out, "job", "killedBy") != "user:"+r.userID("admin") || at(out, "job", "killedAt") == nil {
+		t.Errorf("the killed job = %d %v", code, out)
 	}
 }
 

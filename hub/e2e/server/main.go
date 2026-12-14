@@ -248,6 +248,7 @@ type command struct {
 	Exit       int               `json:"exit"`
 	OutputHash string            `json:"output_hash"`
 	Reason     string            `json:"reason"`
+	KilledBy   string            `json:"killed_by"`
 }
 
 // auditRequest is a request inside a terminated connection: whose credential went with it, or why none did.
@@ -503,7 +504,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				Digest:  orDefault(c.Digest, "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
 				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
 				Runtime: c.Runtime, Command: c.Command, Files: c.Files, Secrets: c.Secrets, Services: c.Services, State: state,
-				Reason: c.Reason, Exit: c.Exit, OutputHash: c.OutputHash}}
+				Reason: c.Reason, KilledBy: c.KilledBy, Exit: c.Exit, OutputHash: c.OutputHash}}
 			if len(job.Job.Command) == 0 {
 				job.Job.Command = []string{"./deploy.sh"}
 			}

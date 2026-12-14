@@ -1101,7 +1101,7 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
-	if feed.Exit != 137 || feed.OutputHash != strings.Repeat("b", 64) {
+	if feed.Exit != 137 || feed.OutputHash != strings.Repeat("b", 64) || feed.KilledBy != "user:7" {
 		t.Errorf("the end's event = %+v", feed)
 	}
 	// A retried end is not an error; a second end after the record settled is.
@@ -1174,5 +1174,49 @@ func TestClipTextCountsTheEllipsisInTheLimit(t *testing.T) {
 	}
 	if got := clipText("abcdef", 4); got != "a…" || len(got) != 4 {
 		t.Errorf("clipText(abcdef, 4) = %q (%d bytes)", got, len(got))
+	}
+}
+
+func TestATimeoutKillEventSaysWhoStoppedItAndWhy(t *testing.T) {
+	r := jobbing(t)
+	r.register("coder")
+	id, _ := approvedJob(t, r)
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/running", ""); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("claim: %d", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	end := `{"state":"killed","exit":-1,"killed_by":"timeout","reason":"it reached the job template's timeout (2s)"}`
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/done", end); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("end: %d", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	event, ok := r.jobEvent("job.killed", id)
+	if !ok {
+		t.Fatal("no job.killed event")
+	}
+	var feed jobFeed
+	if err := json.Unmarshal(event.Data, &feed); err != nil {
+		t.Fatal(err)
+	}
+	if feed.State != jobKilled || feed.KilledBy != "timeout" || !strings.Contains(feed.Reason, "timeout") {
+		t.Errorf("the timeout end's event = %+v", feed)
+	}
+	r.srv.jobs.mu.Lock()
+	record := r.srv.jobs.records[id]
+	r.srv.jobs.mu.Unlock()
+	if record == nil || record.KilledBy != "timeout" || !strings.Contains(record.Reason, "timeout") {
+		t.Errorf("the timeout record = %+v", record)
+	}
+	told := r.everFromEgzo("coder")
+	found := false
+	for _, m := range told {
+		if m.Notice == noticeJob && strings.Contains(m.Text, "timeout") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the agent was not told of the timeout: %+v", told)
 	}
 }

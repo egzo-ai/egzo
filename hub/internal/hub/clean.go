@@ -220,7 +220,7 @@ func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
 	out := hublink.JobEvent{Template: word(j.Template, maxJobField), Image: word(j.Image, maxJobField), Digest: word(j.Digest, maxJobField),
 		Reference: word(j.Reference, maxJobField), Request: word(j.Request, maxJobField), Egress: word(j.Egress, maxJobField), Timeout: word(j.Timeout, maxJobField),
 		Runtime: word(j.Runtime, maxJobField), Reason: word(j.Reason, maxText), State: word(j.State, maxWord),
-		OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit}
+		KilledBy: word(j.KilledBy, maxJobField), OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit}
 	out.Command = cleanList(j.Command, maxJobArgs, maxJobArg)
 	out.Files = cleanList(j.Files, maxJobFiles, maxJobField)
 	out.Secrets = cleanList(j.Secrets, maxJobSecrets, maxJobField)
