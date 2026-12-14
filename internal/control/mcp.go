@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/egzo-ai/egzo/internal/access"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/version"
 )
@@ -168,11 +169,12 @@ type TemplateInfo struct {
 // JobTemplate is one job template in `agents`: what a request of it may name, with the description agents read, and how it runs.
 // It is the caller's: an agent is shown the job templates its own template allows, and no other.
 type JobTemplate struct {
-	Image    string            `json:"image"`
-	Timeout  string            `json:"timeout"`
-	Egress   string            `json:"egress"`
-	Secrets  map[string]string `json:"secrets,omitempty"`
-	Services map[string]string `json:"services,omitempty"`
+	Image     string            `json:"image"`
+	Timeout   string            `json:"timeout"`
+	Egress    string            `json:"egress"`
+	Resources config.Resources  `json:"resources,omitempty"`
+	Secrets   map[string]string `json:"secrets,omitempty"`
+	Services  map[string]string `json:"services,omitempty"`
 }
 
 // AgentView is another agent in `agents`: what control knows of it, who started it, whom it works for, and whether it is the caller's.
@@ -300,8 +302,9 @@ func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
 		Description: "List the project's agents and templates, to know whom you can message, what you can spawn and what jobs you can run. Each " +
 			"agent has its template, harness, what it is doing and how many requests it has open, who started it and whom it works for; " +
 			"spawned_by_you marks the ones you may stop, start and remove. Each template has its harness, model, can_spawn and can_run_jobs. " +
-			"Under you: your template, who started you, whom you work for, and what you may spawn and run; job_templates holds what a request " +
-			"of each job you may run can name, with the description to read before you write it.",
+			"Under you: your template, who started you, whom you work for, and what you may spawn and run; job_templates holds each job " +
+			"you may run, with its image, timeout, egress, resource limits, and the secrets and services a request of it may name, " +
+			"with the description to read before you write it.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, agentsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
@@ -319,7 +322,7 @@ func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
 			for _, name := range runnable {
 				if template, ok := jobTemplates[name]; ok {
 					available[name] = JobTemplate{Image: template.Image, Timeout: template.Timeout, Egress: template.Egress,
-						Secrets: template.Secrets, Services: template.Services}
+						Resources: template.Resources, Secrets: template.Secrets, Services: template.Services}
 				}
 			}
 		}
@@ -478,7 +481,7 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 		Name: "jobs",
 		Description: "List the job requests you made, newest first, and where each stands: pending (waiting for an approver), approving (a decision in flight), approved, running, " +
 			"done, denied (with the approver's reason), cancelled or killed. Approving is a decision in flight: the link is minting the job's credential, and the record is approved only once it did. Each says its job template, image and resolved digest, the " +
-			"request's hash, the main command, the bundle's file names, and the secrets and services it named.",
+			"request's hash, the main command, the bundle's file names, the resource limits, and the secrets and services it named.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, jobsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {

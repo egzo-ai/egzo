@@ -21,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -88,6 +89,8 @@ type jobRecord struct {
 	Secrets   []string `json:"secrets,omitempty"`
 	Services  []string `json:"services,omitempty"`
 	Timeout   string   `json:"timeout"`
+	// Resources are the limits of the job's container, as the job template resolved them: part of the approval.
+	Resources config.Resources `json:"resources,omitempty"`
 	// Runtime is the job template's runtime, its name; empty is the engine's default.
 	Runtime string `json:"runtime,omitempty"`
 	// Reference is where the image resolved to: the repository at the digest the approval covers (repo@sha256:...).
@@ -109,49 +112,52 @@ type jobResult struct {
 // jobSummary is one of the agent's jobs, as the `jobs` tool lists them: what a person is asked to approve, without the files'
 // contents.
 type jobSummary struct {
-	ID        string    `json:"id"`
-	Template  string    `json:"template"`
-	State     string    `json:"state"`
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
-	Image     string    `json:"image"`
-	Digest    string    `json:"digest,omitempty"`
-	Reference string    `json:"reference,omitempty"`
-	Request   string    `json:"request,omitempty"`
-	Egress    string    `json:"egress"`
-	Command   []string  `json:"command"`
-	Files     []string  `json:"files"`
-	Secrets   []string  `json:"secrets,omitempty"`
-	Services  []string  `json:"services,omitempty"`
-	Timeout   string    `json:"timeout"`
-	Runtime   string    `json:"runtime,omitempty"`
-	Reason    string    `json:"reason,omitempty"`
+	ID        string           `json:"id"`
+	Template  string           `json:"template"`
+	State     string           `json:"state"`
+	Created   time.Time        `json:"created"`
+	Updated   time.Time        `json:"updated"`
+	Image     string           `json:"image"`
+	Digest    string           `json:"digest,omitempty"`
+	Reference string           `json:"reference,omitempty"`
+	Request   string           `json:"request,omitempty"`
+	Egress    string           `json:"egress"`
+	Command   []string         `json:"command"`
+	Files     []string         `json:"files"`
+	Secrets   []string         `json:"secrets,omitempty"`
+	Services  []string         `json:"services,omitempty"`
+	Timeout   string           `json:"timeout"`
+	Resources config.Resources `json:"resources,omitempty"`
+	Runtime   string           `json:"runtime,omitempty"`
+	Reason    string           `json:"reason,omitempty"`
 }
 
 // jobFeed is what a job.* event carries to the hub (#367): the names and the hash a person decides on, never the bundle's
 // contents or a secret value. The contents stay in jobs.json, for #366 to run and for a later verb to show.
 type jobFeed struct {
-	Template  string   `json:"template"`
-	Image     string   `json:"image"`
-	Digest    string   `json:"digest,omitempty"`
-	Reference string   `json:"reference,omitempty"`
-	Request   string   `json:"request,omitempty"`
-	Egress    string   `json:"egress"`
-	Timeout   string   `json:"timeout"`
-	Runtime   string   `json:"runtime,omitempty"`
-	Command   []string `json:"command"`
-	Files     []string `json:"files"`
-	Secrets   []string `json:"secrets,omitempty"`
-	Services  []string `json:"services,omitempty"`
-	State     string   `json:"state"`
-	Reason    string   `json:"reason,omitempty"`
+	Template  string           `json:"template"`
+	Image     string           `json:"image"`
+	Digest    string           `json:"digest,omitempty"`
+	Reference string           `json:"reference,omitempty"`
+	Request   string           `json:"request,omitempty"`
+	Egress    string           `json:"egress"`
+	Timeout   string           `json:"timeout"`
+	Resources config.Resources `json:"resources,omitempty"`
+	Runtime   string           `json:"runtime,omitempty"`
+	Command   []string         `json:"command"`
+	Files     []string         `json:"files"`
+	Secrets   []string         `json:"secrets,omitempty"`
+	Services  []string         `json:"services,omitempty"`
+	State     string           `json:"state"`
+	Reason    string           `json:"reason,omitempty"`
 }
 
 // feedOf is a record as an event carries it.
 func feedOf(record *jobRecord) jobFeed {
 	return jobFeed{Template: record.Template, Image: record.Image, Digest: record.Digest, Reference: record.Reference,
-		Request: record.Request, Egress: record.Egress, Timeout: record.Timeout, Runtime: record.Runtime, Command: record.Command,
-		Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services, State: record.State, Reason: record.Reason}
+		Request: record.Request, Egress: record.Egress, Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime,
+		Command: record.Command, Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services, State: record.State,
+		Reason: record.Reason}
 }
 
 // fileNamesOf is a record's bundle paths, sorted: FileNames, or the keys of Files for a record written before FileNames existed.
@@ -276,12 +282,13 @@ func (s *server) signalJobs() {
 
 // publishedJob is a job template as `up` published it: what a request of it may name, and how it runs.
 type publishedJob struct {
-	Secrets  map[string]string `json:"secrets,omitempty"`
-	Services map[string]string `json:"services,omitempty"`
-	Image    string            `json:"image"`
-	Timeout  string            `json:"timeout"`
-	Egress   string            `json:"egress"`
-	Runtime  *struct {
+	Secrets   map[string]string `json:"secrets,omitempty"`
+	Services  map[string]string `json:"services,omitempty"`
+	Image     string            `json:"image"`
+	Timeout   string            `json:"timeout"`
+	Egress    string            `json:"egress"`
+	Resources config.Resources  `json:"resources,omitempty"`
+	Runtime   *struct {
 		Name string `json:"name"`
 	} `json:"runtime,omitempty"`
 }
@@ -406,8 +413,8 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		runtime = template.Runtime.Name
 	}
 	record := &jobRecord{ID: id, Agent: agent, Template: in.Template, Image: template.Image, Egress: template.Egress, Command: in.Command,
-		Files: files, FileNames: fileNames, Secrets: secrets, Services: services, Timeout: template.Timeout, Runtime: runtime,
-		State: jobPending, Created: now, Updated: now}
+		Files: files, FileNames: fileNames, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: template.Resources,
+		Runtime: runtime, State: jobPending, Created: now, Updated: now}
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
 	s.trimJobs()
@@ -537,15 +544,16 @@ func checkJobAllowlist(requested []string, allowed map[string]string, what strin
 // jobHashInput is the canonical encoding one approval covers: sha256 over this as JSON, with the map's keys sorted by
 // encoding/json, no whitespace, and the secret references and service names sorted. An edited or replayed request changes it.
 type jobHashInput struct {
-	Template string            `json:"template"`
-	Image    string            `json:"image"` // the repository at the resolved digest
-	Egress   string            `json:"egress"`
-	Timeout  string            `json:"timeout"`
-	Runtime  string            `json:"runtime"`
-	Command  []string          `json:"command"`
-	Files    map[string]string `json:"files"`
-	Secrets  []string          `json:"secrets"`
-	Services []string          `json:"services"`
+	Template  string            `json:"template"`
+	Image     string            `json:"image"` // the repository at the resolved digest
+	Egress    string            `json:"egress"`
+	Timeout   string            `json:"timeout"`
+	Resources config.Resources  `json:"resources"`
+	Runtime   string            `json:"runtime"`
+	Command   []string          `json:"command"`
+	Files     map[string]string `json:"files"`
+	Secrets   []string          `json:"secrets"`
+	Services  []string          `json:"services"`
 }
 
 func jobHash(record *jobRecord) string {
@@ -557,7 +565,7 @@ func jobHash(record *jobRecord) string {
 		image = record.Digest // a record written before the reference was kept
 	}
 	data, err := json.Marshal(jobHashInput{Template: record.Template, Image: image, Egress: record.Egress, Timeout: record.Timeout,
-		Runtime: record.Runtime, Command: record.Command, Files: record.Files, Secrets: secrets, Services: services})
+		Resources: record.Resources, Runtime: record.Runtime, Command: record.Command, Files: record.Files, Secrets: secrets, Services: services})
 	if err != nil { // only strings, slices and maps of strings: nothing here can fail
 		panic("job hash: " + err.Error())
 	}
@@ -611,7 +619,7 @@ func (s *server) listJobs(agent string) []jobSummary {
 		out = append(out, jobSummary{ID: record.ID, Template: record.Template, State: record.State, Created: record.Created,
 			Updated: record.Updated, Image: record.Image, Digest: record.Digest, Reference: record.Reference, Request: record.Request,
 			Egress: record.Egress, Command: record.Command, Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services,
-			Timeout: record.Timeout, Runtime: record.Runtime, Reason: record.Reason})
+			Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime, Reason: record.Reason})
 	}
 	return out
 }

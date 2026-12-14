@@ -28,6 +28,7 @@ def document(engine, egzo, hub):
         jobs={"prod-deploy": {
             "image": "docker.io/library/alpine:3",
             "egress": "prod",
+            "resources": {"cpus": 1.5, "memory": "512m", "pids": 64},
             "secrets": {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
             "services": {"db": "the production database"},
         }},
@@ -122,11 +123,13 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     assert job.get("Runtime", "") == "", "a template without runtime: runs on the engine's default"
     assert len(job["Request"]) == 64, "the approval covers a sha256 of the request"
     assert job["Command"] == ["./deploy.sh"] and job["Files"] == ["deploy.sh"]
+    assert job["Resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
     assert job["Secrets"] == ["env/DEPLOY_KEY"] and job["Services"] == ["db"]
     assert event["Agent"] == "coder-1" and event["Actor"] == "agent:coder-1"
 
     pending = status(coder, accepted["id"])
     assert pending["state"] == "pending" and pending["digest"] == job["Digest"] and pending["files"] == ["deploy.sh"]
+    assert pending["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, pending
 
     # One pending request per agent.
     _, refused = request(coder)
@@ -177,6 +180,7 @@ def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, 
     assert templates["coder"]["can_run_jobs"] == ["prod-deploy"] and templates["plain"]["can_run_jobs"] == []
     job = listed["job_templates"]["prod-deploy"]
     assert job["egress"] == "prod" and job["timeout"] == "10m"
+    assert job["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
     assert job["secrets"] == {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"}
     assert job["services"] == {"db": "the production database"}
 

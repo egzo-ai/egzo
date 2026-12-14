@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/config"
 )
 
 func TestAStatusLineOfTheControlSidecarIsRead(t *testing.T) {
@@ -140,5 +142,17 @@ func TestTheEventsFeedKeepsWhatEveryMessageSaysAndTheWebUIsEventsNothing(t *test
 	}
 	if event, _, _ := parseEvent([]byte(`{"seq":11,"type":"resolved","agent":"coder","actor":"user:7","id":"m1","text":"the answer","data":{"outcome":"done"}}`), true); event.Text != "" || event.Outcome != "done" {
 		t.Errorf("a resolved event says the outcome and leaves the text to its resolution message: %+v", event)
+	}
+}
+
+func TestAJobEventCarriesItsResourceLimits(t *testing.T) {
+	line := []byte(`{"seq":9,"type":"job.request","agent":"coder-1","actor":"agent:coder-1","id":"j1","text":"prod-deploy ./run.sh",` +
+		` "data":{"template":"prod-deploy","image":"alpine:3","resources":{"cpus":1.5,"memory":"512m","pids":64}}}`)
+	event, seq, ok := parseEvent(line, true)
+	if !ok || seq != 9 || event.Job == nil {
+		t.Fatalf("ok=%v seq=%d event=%+v", ok, seq, event)
+	}
+	if event.Job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
+		t.Errorf("resources = %+v", event.Job.Resources)
 	}
 }

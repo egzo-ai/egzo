@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -46,8 +47,9 @@ func jobbingRaw(t *testing.T) *rig {
 		},
 		"Jobs": map[string]any{"prod-deploy": map[string]any{
 			"image": "alpine:3", "timeout": "10m", "egress": "prod",
-			"secrets":  map[string]string{"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
-			"services": map[string]string{"db": "the production database"},
+			"resources": map[string]any{"cpus": 1.5, "memory": "512m", "pids": 64},
+			"secrets":   map[string]string{"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
+			"services":  map[string]string{"db": "the production database"},
 		}},
 	})
 	if err := os.WriteFile(filepath.Join(r.srv.dir, "templates.json"), data, 0o644); err != nil {
@@ -265,6 +267,9 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 	if feed.Digest != testDigest || len(feed.Request) != 64 || !slices.Equal(feed.Files, []string{"deploy.sh"}) {
 		t.Fatalf("the approval request says %+v", feed)
 	}
+	if feed.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
+		t.Errorf("the approval request's resources = %+v", feed.Resources)
+	}
 	r.srv.jobs.mu.Lock()
 	record := *r.srv.jobs.records[id]
 	r.srv.jobs.mu.Unlock()
@@ -314,6 +319,9 @@ func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 		func(j *jobRecord) { j.Digest = "sha256:" + strings.Repeat("f", 64) },
 		func(j *jobRecord) { j.Egress = "default" },
 		func(j *jobRecord) { j.Template = "mail" },
+		func(j *jobRecord) { j.Resources = config.Resources{CPUs: 1} },
+		func(j *jobRecord) { j.Resources = config.Resources{Memory: "256m"} },
+		func(j *jobRecord) { j.Resources = config.Resources{Pids: 64} },
 	}
 	for i, change := range changes {
 		copy := *base
@@ -412,6 +420,9 @@ func TestTheJobsToolListsOnlyTheCallersJobsWithTheirState(t *testing.T) {
 	if files, _ := job["files"].([]any); len(files) != 1 || files[0] != "deploy.sh" {
 		t.Errorf("files: %+v", job["files"])
 	}
+	if resources, _ := job["resources"].(map[string]any); resources["cpus"] != 1.5 || resources["memory"] != "512m" || resources["pids"] != float64(64) {
+		t.Errorf("resources: %+v", job["resources"])
+	}
 }
 
 func TestOnlyATemplateWithJobsGetsTheJobToolsAndAgentsShowsWhatItMayRun(t *testing.T) {
@@ -458,6 +469,9 @@ func TestOnlyATemplateWithJobsGetsTheJobToolsAndAgentsShowsWhatItMayRun(t *testi
 	job, ok := listed["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)
 	if !ok || job["image"] != "alpine:3" || job["egress"] != "prod" {
 		t.Fatalf("job_templates: %+v", listed["job_templates"])
+	}
+	if resources, _ := job["resources"].(map[string]any); resources["cpus"] != 1.5 || resources["memory"] != "512m" || resources["pids"] != float64(64) {
+		t.Errorf("job_templates resources: %+v", job["resources"])
 	}
 	if secrets, _ := job["secrets"].(map[string]any); secrets["env/DEPLOY_KEY"] != "SSH private key for deploy@prod, PEM" {
 		t.Errorf("the description an agent reads: %+v", job["secrets"])

@@ -189,9 +189,9 @@ link carries the decision:
 - **`deny_job`** carries the same, and `Reason`, an optional why that reaches the agent as a message.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
   (core). Each carries a `Job`: the job template, the image and the digest it resolved to (`Reference`, the repository at the
-  digest), the request hash, the timeout and runtime, the main command, the bundle's file names, the secret references and service
-  names. The hash covers the template, the reference, the egress profile, the timeout and runtime, the command, the files, the
-  secrets and the services. It never carries the bundle's contents or a secret value.
+  digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
+  secret references and service names. The hash covers the template, the reference, the egress profile, the timeout, the resource
+  limits (`cpus`, `memory`, `pids`), the runtime, the command, the files, the secrets and the services. It never carries the bundle's contents or a secret value.
 
 ## Services
 
