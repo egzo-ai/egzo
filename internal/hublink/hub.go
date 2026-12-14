@@ -674,3 +674,14 @@ func (p *Peer) Attach(ctx context.Context, agent string, term Terminal) error {
 	}
 	return err
 }
+
+// ApproveJob is one of the hub's users approving a job request: the job's id, the hash of the request they saw, and their actor
+// (user:<id>). The link checks the hash with the project before minting the job's credential.
+func (p *Peer) ApproveJob(ctx context.Context, job, request, actor string) error {
+	return p.ask(ctx, Request{Verb: VerbApproveJob, Job: job, Request: request, Actor: actor}, nil, nil)
+}
+
+// DenyJob is one of the hub's users denying a job request, with an optional reason that goes back to the agent.
+func (p *Peer) DenyJob(ctx context.Context, job, request, actor, reason string) error {
+	return p.ask(ctx, Request{Verb: VerbDenyJob, Job: job, Request: request, Actor: actor, Reason: reason}, nil, nil)
+}

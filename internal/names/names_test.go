@@ -85,3 +85,16 @@ func TestAHostHeaderIsAHostWithAnOptionalPort(t *testing.T) {
 		}
 	}
 }
+
+func TestADigestIsSha256And64LowercaseHex(t *testing.T) {
+	good := "sha256:" + strings.Repeat("a", 64)
+	if !Digest(good) {
+		t.Errorf("%q is refused", good)
+	}
+	for _, bad := range []string{"", "sha256:", "sha256:" + strings.Repeat("A", 64), "sha512:" + strings.Repeat("a", 64),
+		"sha256:" + strings.Repeat("a", 63), "sha256:" + strings.Repeat("a", 65), strings.Repeat("a", 64)} {
+		if Digest(bad) {
+			t.Errorf("%.20q is taken", bad)
+		}
+	}
+}

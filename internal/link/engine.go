@@ -44,6 +44,7 @@ type (
 	StatusLine   = hublink.StatusLine
 	AgentStatus  = hublink.AgentStatus
 	Event        = hublink.Event
+	JobEvent     = hublink.JobEvent
 	Terminal     = hublink.Terminal
 )
 
@@ -538,7 +539,8 @@ var noisy = map[string]bool{"state": true}
 
 // withText are the types whose text is shown: what the agent says about itself. The text of a message is only in the events feed,
 // which the hub keeps as the project's record of who asked what. The text of an agent's spawn is the template.
-var withText = map[string]bool{"status": true, "activity": true, "exposed": true, "unexposed": true, "agent.spawn": true}
+var withText = map[string]bool{"status": true, "activity": true, "exposed": true, "unexposed": true, "agent.spawn": true,
+	"job.request": true, "job.approved": true, "job.denied": true, "job.cancelled": true}
 
 func (d *Engine) Events(ctx context.Context, project, agent string, limit int) ([]Event, error) {
 	path := "/v1/events"
@@ -587,6 +589,19 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 			Re      string   `json:"re"`
 			Outcome string   `json:"outcome"`
 			Choices []string `json:"choices"`
+			// a job.* event's (control's jobFeed)
+			Template string   `json:"template"`
+			Image    string   `json:"image"`
+			Digest   string   `json:"digest"`
+			Request  string   `json:"request"`
+			Egress   string   `json:"egress"`
+			Timeout  string   `json:"timeout"`
+			Command  []string `json:"command"`
+			Files    []string `json:"files"`
+			Secrets  []string `json:"secrets"`
+			Services []string `json:"services"`
+			State    string   `json:"state"`
+			Reason   string   `json:"reason"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(line, &raw); err != nil {
@@ -602,6 +617,11 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 	event = Event{Seq: raw.Seq, Time: raw.Time, Type: raw.Type, Agent: raw.Agent, Actor: raw.Actor, ID: raw.ID, Outcome: raw.Data.Outcome}
 	if raw.Type == "message" {
 		event.To, event.Kind, event.Re = raw.Data.To, raw.Data.Kind, raw.Data.Re
+	}
+	if strings.HasPrefix(raw.Type, "job.") {
+		event.Job = &JobEvent{Template: raw.Data.Template, Image: raw.Data.Image, Digest: raw.Data.Digest, Request: raw.Data.Request,
+			Egress: raw.Data.Egress, Timeout: raw.Data.Timeout, Command: raw.Data.Command, Files: raw.Data.Files, Secrets: raw.Data.Secrets,
+			Services: raw.Data.Services, State: raw.Data.State, Reason: raw.Data.Reason}
 	}
 	switch {
 	case withText[raw.Type]:

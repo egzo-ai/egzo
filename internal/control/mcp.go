@@ -22,10 +22,18 @@ import (
 // The server is built once and shared by every request: which agent a call acts as comes from the
 // credentials of the request it arrived on, already verified by authenticatedHandler, never from state.
 func (a *agentAPI) mcpHandler() http.Handler {
-	plain, spawning := a.mcpServer(false), a.mcpServer(true)
+	plain, spawning, jobbing := a.mcpServer(false, false), a.mcpServer(true, false), a.mcpServer(false, true)
+	both := a.mcpServer(true, true)
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		if agent, _, _ := r.BasicAuth(); len(a.server.spawnsOfAgent(agent)) > 0 {
-			return spawning // only an agent whose template has spawns: is offered the tools that spawn and operate agents
+		agent, _, _ := r.BasicAuth()
+		spawns, jobs := len(a.server.spawnsOfAgent(agent)) > 0, len(a.server.jobsOfAgent(agent)) > 0
+		switch {
+		case spawns && jobs:
+			return both
+		case spawns:
+			return spawning
+		case jobs:
+			return jobbing
 		}
 		return plain
 	},
@@ -122,10 +130,12 @@ type listResult struct {
 }
 
 type agentsResult struct {
-	// You is the agent itself: its template, who started it, whom it works for, and what it may spawn.
+	// You is the agent itself: its template, who started it, whom it works for, and what it may spawn and run.
 	You Self `json:"you"`
-	// Templates is every template of the project, with what its agents may spawn.
+	// Templates is every template of the project, with what its agents may spawn and run.
 	Templates []TemplateInfo `json:"templates"`
+	// JobTemplates is what the caller may run: the job templates of its own jobs:, with what a request of each may name.
+	JobTemplates map[string]JobTemplate `json:"job_templates,omitempty"`
 	// Agents are the other agents, with who started each and whom each works for.
 	Agents []AgentView `json:"agents"`
 }
@@ -140,6 +150,8 @@ type Self struct {
 	Principal string `json:"principal,omitempty"`
 	// CanSpawn are the templates it may pass to spawn_agent, self made its own template's name. Empty when it cannot spawn.
 	CanSpawn []string `json:"can_spawn"`
+	// CanRunJobs are the job templates it may pass to run_job. Empty when it cannot request a job.
+	CanRunJobs []string `json:"can_run_jobs"`
 }
 
 // TemplateInfo is one template of the project in `agents`: what it runs and what its agents may spawn.
@@ -149,6 +161,18 @@ type TemplateInfo struct {
 	Model   string `json:"model,omitempty"`
 	// CanSpawn are the templates its agents may pass to spawn_agent, self made its own name. Empty when they cannot spawn.
 	CanSpawn []string `json:"can_spawn"`
+	// CanRunJobs are the job templates its agents may pass to run_job. Empty when they cannot request a job.
+	CanRunJobs []string `json:"can_run_jobs"`
+}
+
+// JobTemplate is one job template in `agents`: what a request of it may name, with the description agents read, and how it runs.
+// It is the caller's: an agent is shown the job templates its own template allows, and no other.
+type JobTemplate struct {
+	Image    string            `json:"image"`
+	Timeout  string            `json:"timeout"`
+	Egress   string            `json:"egress"`
+	Secrets  map[string]string `json:"secrets,omitempty"`
+	Services map[string]string `json:"services,omitempty"`
 }
 
 // AgentView is another agent in `agents`: what control knows of it, who started it, whom it works for, and whether it is the caller's.
@@ -163,7 +187,7 @@ type AgentView struct {
 // textLimit ends the description of every tool that sends a text: an agent knows the limit before it meets it.
 var textLimit = fmt.Sprintf(" The text is at most %d KB: put what is longer in a file of a workspace, and name the file.", maxTextSize>>10)
 
-func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
+func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "egzo", Version: version.Version}, &mcp.ServerOptions{
 		Instructions: "How you receive and answer requests in this project. A short line typed in your terminal tells you a " +
 			"message is waiting: fetch it with get_message, do what it asks, and close it with resolve. list_messages shows " +
@@ -273,10 +297,11 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "agents",
-		Description: "List the project's agents and templates, to know whom you can message and what you can spawn. Each agent has its template, " +
-			"harness, what it is doing and how many requests it has open, who started it and whom it works for; spawned_by_you marks the ones " +
-			"you may stop, start and remove. Each template has its harness, model and can_spawn: what an agent of it may itself spawn. Under you: " +
-			"your template, who started you, whom you work for, and can_spawn, the templates you may spawn.",
+		Description: "List the project's agents and templates, to know whom you can message, what you can spawn and what jobs you can run. Each " +
+			"agent has its template, harness, what it is doing and how many requests it has open, who started it and whom it works for; " +
+			"spawned_by_you marks the ones you may stop, start and remove. Each template has its harness, model, can_spawn and can_run_jobs. " +
+			"Under you: your template, who started you, whom you work for, and what you may spawn and run; job_templates holds what a request " +
+			"of each job you may run can name, with the description to read before you write it.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, agentsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
@@ -285,8 +310,19 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 		// Each file once per call: the templates, the people, and each agent's identity.
 		templates, people := a.server.publishedTemplates(), a.server.readPeople()
 		me, _ := a.server.readIdentity(agent)
+		runnable := canRunJobsOf(templates, me.Template)
 		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), Template: me.Template, Harness: me.Harness, Principal: me.Principal,
-			CanSpawn: canSpawn(templates, me.Template)}
+			CanSpawn: canSpawn(templates, me.Template), CanRunJobs: runnable}
+		available := map[string]JobTemplate{}
+		if len(runnable) > 0 {
+			jobTemplates, _ := a.server.publishedJobs()
+			for _, name := range runnable {
+				if template, ok := jobTemplates[name]; ok {
+					available[name] = JobTemplate{Image: template.Image, Timeout: template.Timeout, Egress: template.Egress,
+						Secrets: template.Secrets, Services: template.Services}
+				}
+			}
+		}
 		others := a.server.othersOf(agent)
 		agents := make([]AgentView, 0, len(others))
 		for _, status := range others {
@@ -299,7 +335,7 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 			}
 			agents = append(agents, view)
 		}
-		return nil, agentsResult{You: self, Templates: templates, Agents: agents}, nil
+		return nil, agentsResult{You: self, Templates: templates, JobTemplates: available, Agents: agents}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -347,6 +383,9 @@ func (a *agentAPI) mcpServer(spawns bool) *mcp.Server {
 	if spawns {
 		a.addSpawnTools(server)
 	}
+	if jobbing {
+		a.addJobTools(server)
+	}
 	return server
 }
 
@@ -386,4 +425,66 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 				return nil, result, err
 			})
 	}
+}
+
+type runJobArgs struct {
+	Template string            `json:"template" jsonschema:"a job template your own template's jobs: lists: agents shows them under you.can_run_jobs and job_templates"`
+	Files    map[string]string `json:"files" jsonschema:"the bundle: each file's path, relative and inside the bundle, to its contents (UTF-8 text); at most 16 files, 16 KB each and 32 KB together"`
+	Command  []string          `json:"command" jsonschema:"the main command: the argv to run, such as [\"./deploy.sh\"] or [\"/usr/bin/python3\", \"main.py\"]; every relative path in it must be a file of the bundle, and a shell script belongs in a file, not in an argument"`
+	Secrets  []string          `json:"secrets,omitempty" jsonschema:"the secret references to fetch, each one the job template allows, as a <vault>/<name> reference; job_templates in agents says which, with their description"`
+	Services []string          `json:"services,omitempty" jsonschema:"the service names to get a stand-in for, each one the job template allows; job_templates in agents says which, with their description"`
+}
+
+type cancelJobArgs struct {
+	Job string `json:"job" jsonschema:"the id of the pending job request you are withdrawing"`
+}
+
+type jobsResult struct {
+	Jobs []jobSummary `json:"jobs"`
+}
+
+// addJobTools adds the tools of an agent whose template has jobs: (jobs.go).
+func (a *agentAPI) addJobTools(server *mcp.Server) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "run_job",
+		Description: "Ask a person to approve running your bundle once in a throwaway, privileged container: a job. The bundle is a few files " +
+			"(at most 16, 16 KB each and 32 KB together), and the main command runs one of them. Name only secrets and services the job " +
+			"template allows (agents shows them under job_templates, with their description). egzo checks it at once and returns a job id; " +
+			"the request then waits for an approver, with no expiry. Nothing runs unless a person approves it, and one approval covers one " +
+			"run, bound to the exact request. It returns at once; egzo tells you if it is denied, and the result comes back as a message. " +
+			"Only one request of yours is pending at a time.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in runJobArgs) (*mcp.CallToolResult, jobResult, error) {
+		agent, err := callerOf(req)
+		if err != nil {
+			return nil, jobResult{}, err
+		}
+		result, err := a.server.runJob(agent, jobInput{Template: in.Template, Files: in.Files, Command: in.Command, Secrets: in.Secrets,
+			Services: in.Services})
+		return nil, result, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "cancel_job",
+		Description: "Withdraw a job request of yours that is still pending, so nobody is asked to approve it. A job that was approved, denied or run is a record and cannot be cancelled.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in cancelJobArgs) (*mcp.CallToolResult, jobResult, error) {
+		agent, err := callerOf(req)
+		if err != nil {
+			return nil, jobResult{}, err
+		}
+		result, err := a.server.cancelJob(agent, in.Job)
+		return nil, result, err
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "jobs",
+		Description: "List the job requests you made, newest first, and where each stands: pending (waiting for an approver), approved, running, " +
+			"done, denied (with the approver's reason), cancelled or killed. Each says its job template, image and resolved digest, the " +
+			"request's hash, the main command, the bundle's file names, and the secrets and services it named.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, jobsResult, error) {
+		agent, err := callerOf(req)
+		if err != nil {
+			return nil, jobsResult{}, err
+		}
+		return nil, jobsResult{Jobs: a.server.listJobs(agent)}, nil
+	})
 }

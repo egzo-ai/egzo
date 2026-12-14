@@ -71,6 +71,14 @@ func newOperations() operations {
 	return operations{queue: make(chan hublink.Operation, maxOperations), open: map[string]*openOperation{}}
 }
 
+// hasLink says whether a link is following the operations, as the job check asks before it accepts a request that only a link can
+// prepare and a person can approve.
+func (s *server) hasLink() bool {
+	s.ops.mu.Lock()
+	defer s.ops.mu.Unlock()
+	return s.ops.follower != 0
+}
+
 // operate hands an operation to the link. Its end comes to the parent as a notice from egzo.
 func (s *server) operate(op hublink.Operation) (operationResult, error) {
 	op.ID = "o" + newMessageID()[1:]
@@ -207,15 +215,17 @@ func (s *server) publishedTemplates() []TemplateInfo {
 				Harness string
 				Model   string
 				Spawns  []string
+				Jobs    []string
 			}
 		}
+		Jobs map[string]publishedJob
 	}
 	if json.Unmarshal(data, &published) != nil {
 		return out
 	}
 	for name, template := range published.Templates {
 		out = append(out, TemplateInfo{Name: name, Harness: template.Agent.Harness, Model: template.Agent.Model,
-			CanSpawn: resolveSpawns(name, template.Agent.Spawns)})
+			CanSpawn: resolveSpawns(name, template.Agent.Spawns), CanRunJobs: resolveJobs(template.Agent.Jobs, published.Jobs)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -298,4 +308,14 @@ func (s *server) spawnedBy(parent, agent string) bool {
 // nothing when its principal differs: the link checks the same before it acts.
 func owns(parent string, me, child Identity) bool {
 	return child.Starter == "agent:"+parent && child.Principal == me.Principal
+}
+
+// canRunJobsOf is what an agent of template may run, among the published templates.
+func canRunJobsOf(templates []TemplateInfo, template string) []string {
+	for _, t := range templates {
+		if t.Name == template {
+			return t.CanRunJobs
+		}
+	}
+	return []string{}
 }

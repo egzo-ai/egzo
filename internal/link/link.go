@@ -311,6 +311,7 @@ func (l *Link) Run(ctx context.Context) error {
 		operating, stop := context.WithCancel(ctx)
 		defer stop()
 		go l.followOperations(operating)
+		go l.followJobs(operating)
 	}
 	delay := firstDelay
 	for {
@@ -788,6 +789,10 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		result, err = engine.Workspaces(ctx, project)
 	case hublink.VerbResources:
 		result, err = engine.Resources(ctx, project)
+	case hublink.VerbApproveJob:
+		err = engine.ApproveJob(ctx, project, request.Job, request.Request, request.Actor)
+	case hublink.VerbDenyJob:
+		err = engine.DenyJob(ctx, project, request.Job, request.Request, request.Actor, request.Reason)
 	case hublink.VerbFiles:
 		l.relay(lines, func(in io.Reader, out, said io.Writer) error {
 			return l.options.Engine.Files(ctx, l.options.Project, request.Workspace, request.Instance, in, out, said)

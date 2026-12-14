@@ -182,6 +182,11 @@ const (
 	// VerbResources says, for each of the project's agents, its runtime, its memory and CPU limits, and while it runs what it uses
 	// (Resources).
 	VerbResources = "resources"
+	// VerbApproveJob is a person of the hub approving a job request agents made (#362, #364): the job's id, the hash of the request
+	// the person saw, and their actor (user:<id>). Control checks the hash, and the link mints the job's proxy credential.
+	VerbApproveJob = "approve_job"
+	// VerbDenyJob is a person denying a job request: as approve, with Reason, which goes back to the agent.
+	VerbDenyJob = "deny_job"
 )
 
 // The feeds a link pushes.
@@ -297,6 +302,9 @@ type Request struct {
 	Interrupt bool              `json:",omitempty"` // send
 	Message   string            `json:",omitempty"` // resolve: the id of the question or request; undelivered: of the agent's message
 	Outcome   string            `json:",omitempty"` // resolve: done, declined or failed; "" is done
+	Job       string            `json:",omitempty"` // approve_job, deny_job: the job's id
+	Request   string            `json:",omitempty"` // approve_job, deny_job: the hash of the request the person saw
+	Reason    string            `json:",omitempty"` // deny_job: why, in the person's words
 }
 
 // SpawnRequest is what the hub asks of a spawn. Actor is who starts the agent, and StarterName their name. Task is what the agent starts

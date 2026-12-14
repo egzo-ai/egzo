@@ -51,7 +51,7 @@ type claimResult struct {
 // words and ids (hex), so nothing a message says can reach the terminal. Wording depends on who is
 // speaking: a person gets a user's authority, a peer agent does not.
 func announceLine(messages []Message) string {
-	var fromPeople, fromAgents, replies, answers, fromEgzo, undelivered, operations []string
+	var fromPeople, fromAgents, replies, answers, fromEgzo, undelivered, operations, jobs []string
 	for _, m := range messages {
 		switch {
 		case m.Kind == kindResolution && m.ReKind == kindQuestion && m.On != "":
@@ -62,6 +62,8 @@ func announceLine(messages []Message) string {
 			undelivered = append(undelivered, m.ID)
 		case m.From == egzoSender && m.Notice == noticeOperation:
 			operations = append(operations, m.ID)
+		case m.From == egzoSender && m.Notice == noticeJob:
+			jobs = append(jobs, m.ID)
 		case m.From == egzoSender:
 			fromEgzo = append(fromEgzo, m.ID)
 		case isHuman(m.From):
@@ -83,6 +85,9 @@ func announceLine(messages []Message) string {
 	}
 	if len(operations) > 0 {
 		parts = append(parts, "egzo message "+strings.Join(operations, ", ")+": what you asked done to an agent has ended; fetch it.")
+	}
+	if len(jobs) > 0 {
+		parts = append(parts, "egzo message "+strings.Join(jobs, ", ")+": a job you asked to run has an answer; fetch it.")
 	}
 	switch len(fromPeople) {
 	case 0:

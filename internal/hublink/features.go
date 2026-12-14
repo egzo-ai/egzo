@@ -33,11 +33,14 @@ const (
 	FeatureAHPPreview = "ahp-preview"
 	// FeatureResources is resources: each agent's runtime, its memory and CPU limits, and what it uses.
 	FeatureResources = "resources"
+	// FeatureJobs is jobs: approve_job and deny_job, the hub's decisions on the job requests agents make (#362, #364). A pending
+	// request reaches the hub as job.* events on the events feed, which is core.
+	FeatureJobs = "jobs"
 )
 
 // Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
 // that approves a project.
-var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
+var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -216,6 +219,8 @@ func VerbFeature(verb string) string {
 		return FeatureAHPPreview
 	case VerbResources:
 		return FeatureResources
+	case VerbApproveJob, VerbDenyJob:
+		return FeatureJobs
 	}
 	return ""
 }

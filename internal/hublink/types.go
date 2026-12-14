@@ -193,6 +193,26 @@ type Event struct {
 	Re      string   `json:",omitempty"`
 	Outcome string   `json:",omitempty"`
 	Choices []string `json:",omitempty"`
+	// Job is what a job.* event says of the request (#362, #364): what a person approves or refuses. It carries names and the
+	// hash, never the bundle's contents or a secret value.
+	Job *JobEvent `json:",omitempty"`
+}
+
+// JobEvent is a job request as the hub hears of it: the job template, the image and the digest it was resolved to, the hash the
+// approval covers, the main command, the bundle's file names, the secret references and service names, and where the request stands.
+type JobEvent struct {
+	Template string   `json:",omitempty"`
+	Image    string   `json:",omitempty"`
+	Digest   string   `json:",omitempty"`
+	Request  string   `json:",omitempty"`
+	Egress   string   `json:",omitempty"`
+	Timeout  string   `json:",omitempty"`
+	Command  []string `json:",omitempty"`
+	Files    []string `json:",omitempty"`
+	Secrets  []string `json:",omitempty"`
+	Services []string `json:",omitempty"`
+	State    string   `json:",omitempty"`
+	Reason   string   `json:",omitempty"`
 }
 
 // The kinds of a workspace.

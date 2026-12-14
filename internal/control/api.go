@@ -49,6 +49,8 @@ type server struct {
 	localMax int
 	// ops are the operations agents asked for, waiting for the link (operations.go).
 	ops operations
+	// jobs are the job requests agents made, waiting for the link to resolve their image and for a person's approval (jobs.go).
+	jobs jobs
 	// registry is signalled when an agent is registered or removed, so the status log writes the new list.
 	registry chan struct{}
 }
@@ -67,7 +69,9 @@ func newServer(dir string) (*server, error) {
 		return nil, err
 	}
 	localMax, _ := strconv.Atoi(os.Getenv("EGZO_LOCAL_MAX_EXPOSED")) // absent or unreadable: local ports are off
-	return &server{dir: dir, events: events, registry: make(chan struct{}, 1), localMax: max(localMax, 0), ops: newOperations()}, nil
+	srv := &server{dir: dir, events: events, registry: make(chan struct{}, 1), localMax: max(localMax, 0), ops: newOperations(), jobs: newJobs()}
+	srv.loadJobs()
+	return srv, nil
 }
 
 func ensureState(dir string) error { return os.MkdirAll(dir, 0o755) }
@@ -101,6 +105,12 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /agents/{name}/task", s.putTask)
 	mux.HandleFunc("GET /operations", s.streamOperations)
 	mux.HandleFunc("POST /operations/{id}/done", s.operationDone)
+	mux.HandleFunc("GET /jobs/unresolved", s.streamUnresolvedJobs)
+	mux.HandleFunc("PUT /jobs/{id}/resolved", s.jobResolved)
+	mux.HandleFunc("POST /jobs/{id}/approve", s.jobApprove)
+	mux.HandleFunc("POST /jobs/{id}/approved", s.jobApproved)
+	mux.HandleFunc("POST /jobs/{id}/deny", s.jobDeny)
+	mux.HandleFunc("POST /jobs/{id}/failed", s.jobFailed)
 	mux.HandleFunc("PUT /templates", s.putTemplates)
 	mux.HandleFunc("GET /templates", s.getTemplates)
 	mux.HandleFunc("PUT /preview-template", s.putPreviewTemplate)
