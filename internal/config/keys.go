@@ -118,5 +118,20 @@ func removedKeyHint(path, key string) string {
 		return fmt.Sprintf("workspaces live in engine volumes, not in a directory of the host: `egzo project up` makes the volume "+
 			"PROJECT_ws.%s, and the engine's own tools copy files into it (docs/workspaces.md)", name)
 	}
+	if path == "jobs" || strings.HasPrefix(path, "jobs.") {
+		// The settings that give an agent extra privileges are not for jobs: a job always runs with nothing extra.
+		switch key {
+		case "drop_capabilities":
+			return "a job always drops every capability and sets no-new-privileges: the extra privileges an agent can be given are not for jobs"
+		case "cap_add", "security_opt":
+			return "a job is not given capabilities or security options: they weaken isolation, and a job is untrusted"
+		case "workspaces":
+			return "a job has no workspace: only its bundle, mounted read-only"
+		case "ports":
+			return "a job serves no ports: it runs one command and ends"
+		case "browser":
+			return "a job has no browser: it runs one command in its image"
+		}
+	}
 	return ""
 }

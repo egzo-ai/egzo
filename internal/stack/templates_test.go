@@ -480,11 +480,15 @@ func TestPsShowsTheNameAndWhereOfEachOpenPort(t *testing.T) {
 	}
 }
 
-func TestWhatATemplateSpawnsLeavesItsInstancesAsTheyAre(t *testing.T) {
+func TestWhatATemplateSpawnsOrMayRequestLeavesItsInstancesAsTheyAre(t *testing.T) {
 	template := Template{Agent: config.ResolvedAgent{Harness: "custom", Image: "x"}}
 	before := templateHash(template)
 	template.Agent.Spawns = []string{"self"}
 	if templateHash(template) != before {
 		t.Error("a change of spawns: makes the instances stale: it is the control sidecar's policy, read at each spawn")
+	}
+	template.Agent.Jobs = []string{"prod-deploy"}
+	if templateHash(template) != before {
+		t.Error("a change of jobs: makes the instances stale: it is the control sidecar's policy, read at each job request")
 	}
 }

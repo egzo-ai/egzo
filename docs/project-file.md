@@ -3,7 +3,7 @@
 A project is one `egzo.yaml`. Everything is denied unless the file declares it, so the file reads as a list of what
 agents may use. It has six parts: **secret_key** (what egzo seals its own secrets with), **vaults** (the secret stores
 besides the environment), **egress** (what agents may reach), **workspaces** (what they work on), **agents** (the templates) and,
-optionally, **proxy**/**name**/**hub**.
+optionally, **jobs** (the job templates an agent may request), **proxy**/**name**/**hub**.
 
 `egzo project check --resolved` prints the file validated and fully resolved: the quickest way to see what a short
 file expands to. The project name defaults to the directory name (`name:`, `-p` or `EGZO_PROJECT_NAME` override it);
@@ -270,6 +270,7 @@ agents:
       web: "5173/http"
       db: "5432/tcp"
     spawns: [self, reviewer]      # what its agents may spawn; see below
+    jobs: [prod-deploy]           # the job templates its agents may request; see Jobs
 ```
 
 ### `/tmp` and `/var/tmp`
@@ -285,6 +286,8 @@ container restarts. A build that needs more temporary space than that can point 
 ([messaging](messaging.md#agents-that-spawn-agents)): names under `agents:`, or `self` for another instance of its own template. A template
 without `spawns:` cannot spawn. The new agent gets its own template's access, never its parent's. A change of `spawns:` makes no agent
 stale. It needs a project linked to a [hub](hub.md). There is no limit yet on the number of agents.
+
+A template's `jobs:` lists the job templates its agents may request, with the same rules ([jobs](#jobs)).
 
 The `agents` tool lists every template with its harness, model and `can_spawn`: its `spawns:` with `self` made its own name. A parent
 can see from it whether the template it spawns can itself delegate further.
@@ -333,8 +336,9 @@ of every named runtime ([Kata](kata.md#what-differs)). A change makes the templa
 [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
 fails the spawn (`egzo project check` warns about it); for a Kata runtime the check also reads the host's `/dev/shm`, which must hold
 its VMs' memory ([Kata](kata.md#host-memory)). On Podman, `egzo project check` and `egzo project up` refuse a template that
-names a runtime: Podman's Docker API ignores it ([containers/podman#30082](https://github.com/containers/podman/pull/30082)) and the
-agent would run under the default runtime ([Podman](podman.md)). A gVisor or
+names a runtime, and a job template that names one: Podman's Docker API ignores it
+([containers/podman#30082](https://github.com/containers/podman/pull/30082)) and the container would run under the default
+runtime ([Podman](podman.md)). A gVisor or
 sysbox host can keep making it the engine's default ([gVisor](gvisor.md), [sysbox](sysbox.md)), or name it per template.
 
 `disk: SIZE` (`8GB`, `20GiB`) is for Kata. Under Kata every volume reaches the guest over virtio-fs, which is slow on small files (a
@@ -372,6 +376,72 @@ and a declared port is closed until the agent calls `expose(name, where)` ([mess
 `local_ports:`. `egzo project check` refuses a file with a port that could never open: an `http` port in a project with neither `hub:` nor
 `local_ports:`, a `tcp` or `udp` port without `local_ports:`, more than 32 ports in a template, a name outside `[a-z][a-z0-9-]*` or over 32
 characters, the same number twice (one `tcp` and one `udp` may share it), and more `tcp` and `udp` ports in a template than `max_exposed`.
+
+## Jobs
+
+`jobs:` declares the kinds of one-off privileged job an agent may ask to run: a small bundle of files with one main command,
+run in a throwaway container. **Nothing runs because the file says so.** An agent requests a job, a person approves that
+request in the [hub](hub.md), and one approval covers one run ([the epic](https://github.com/egzo-ai/egzo/issues/362)). The
+file decides only what a request may ask for.
+
+`jobs:` is a map of job templates, the way `agents:` is a map of agent templates: each is a kind of job such as `prod-deploy`
+or `mail`, with its own access and settings. An agent template lists the job templates its agents may request with `jobs:`,
+the way `spawns:` lists the templates they may spawn. Without that key, an agent cannot request a job.
+
+```yaml
+jobs:
+  prod-deploy:
+    image: alpine:3
+    timeout: 10m
+    egress: prod                  # the profile its container reaches the network under
+    runtime: kata
+    secrets:
+      main/deploy-key: "SSH private key for deploy@prod, PEM"
+    services:
+      github: "push to the deploy repo"
+  mail:
+    image: registry.example/mail-job:1
+    secrets:
+      main/smtp-password: "the mail relay's password"
+
+agents:
+  coder:
+    harness: claude-code
+    jobs: [prod-deploy]           # what its agents may request
+```
+
+- **`secrets:`** maps a secret reference, `<vault>/<name>`, to a description an agent reads before it writes a job. The list is
+  itself the declaration: it names no second place. `egzo project check` reads each value, and `egzo project up` reads them too,
+  so a missing one stops `up` before anything starts. Only an approved job ever receives one, and never an agent. The project's
+  `secret_key` cannot be listed.
+- **`services:`** maps a service name to a description. The service must be declared, with a credential, in the job's own
+  `egress:` profile; a profile no template uses is fine, so a credential can exist for jobs alone. A job gets a stand-in for the
+  service, made for that job only, which the proxy swaps for the credential in the service's hosts, fields and headers
+  ([how](security.md#how-secret-injection-works)). The job never holds the credential, and an agent's own stand-in is not it.
+- **`egress:`** is the egress profile the job's container reaches the network under, and the profile whose services its
+  `services:` must name. It is `default` when left out, as for an agent.
+- **`image:`** is the image a job's container runs, any image, and it is required. egzo adds what it gives an agent's container
+  (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
+  no egzo changes. When an agent requests a job, the check resolves the tag to a digest: the approval covers that digest, and the
+  job runs exactly it.
+- **`timeout:`** is how long a job may run, a positive duration such as `30s` or `10m`; it is `10m` when left out.
+- **`runtime:`** is the OCI runtime a job's container runs under, in [a template's short and long forms](#runtime): `kata`, or
+  `{name: kata}`. Without it, the engine's default. A job sets no resources, so only the runtime's name is meaningful.
+  `runtime: {name: ..., disk: ...}` is refused: a job has no volumes for a disk. `egzo project check` warns about a runtime the
+  engine does not have and, on Podman, refuses one, as it does for a template.
+
+The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
+`cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,
+mounts only its bundle, read-only, serves no port and runs no browser: an approval for a job must not also mean Docker inside it,
+a workspace, a published port or a browser.
+
+A template's `jobs:` works as `spawns:` does: it names job templates under `jobs:`, each once. A name that is not a job template
+of the file, or one named twice, is refused. A change of `jobs:` makes no agent stale, as for `spawns:`: the control sidecar
+reads it when an agent asks.
+
+`egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
+resolve (an unknown vault, an invalid name) or is the project's `secret_key`, a service the job's egress profile does not declare
+with a credential, an empty description, and an agent `jobs:` name that is not under `jobs:` or appears twice.
 
 ## One file, several harnesses
 

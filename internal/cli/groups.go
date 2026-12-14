@@ -128,15 +128,25 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 	return nil
 }
 
-// reportRuntimes fails a runtime a template names on Podman, and warns about one the engine does not have: spawning either fails.
+// reportRuntimes fails a runtime a template or a job template names on Podman, and warns about one the engine does not have:
+// spawning or running under it would fail.
 func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(level, format string, a ...any)) {
-	var names []string
+	type subject struct {
+		label, failure string
+		runtime        *config.Runtime
+	}
+	var subjects []subject
 	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
 		if project.Agents[name].Runtime != nil {
-			names = append(names, name)
+			subjects = append(subjects, subject{fmt.Sprintf("agent %q", name), "spawning it fails", project.Agents[name].Runtime})
 		}
 	}
-	if len(names) == 0 {
+	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
+		if project.Jobs[name].Runtime != nil {
+			subjects = append(subjects, subject{fmt.Sprintf("job %q", name), "a job of it would fail to start", project.Jobs[name].Runtime})
+		}
+	}
+	if len(subjects) == 0 {
 		return
 	}
 	ctx, stop := commandContext(cmd)
@@ -148,8 +158,8 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 	}
 	defer func() { _ = c.Close() }() // done with it: a failed close changes nothing
 	if c.IsPodman() {
-		for _, name := range names {
-			report("fail", "agent %q: runtime %q is refused on Podman: %s", name, project.Agents[name].Runtime.Name, engine.PodmanIgnoresRuntime)
+		for _, s := range subjects {
+			report("fail", "%s: runtime %q is refused on Podman: %s", s.label, s.runtime.Name, engine.PodmanIgnoresRuntime)
 		}
 		return
 	}
@@ -158,9 +168,9 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 		report("warn", "cannot check the runtimes the templates name: %v", err)
 		return
 	}
-	for _, name := range names {
-		if named := project.Agents[name].Runtime.Name; !engine.HasRuntime(runtimes, named) {
-			report("warn", "agent %q: runtime %q is not one of the engine's (%s): spawning it fails", name, named, engine.RuntimeNames(runtimes))
+	for _, s := range subjects {
+		if !engine.HasRuntime(runtimes, s.runtime.Name) {
+			report("warn", "%s: runtime %q is not one of the engine's (%s): %s", s.label, s.runtime.Name, engine.RuntimeNames(runtimes), s.failure)
 		}
 	}
 	reportKataMemory(ctx, c, project, runtimes, report)
