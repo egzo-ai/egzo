@@ -1353,6 +1353,8 @@ func (s *server) jobResult(record *jobRecord, end jobEnd) {
 			} else {
 				fmt.Fprintf(&head, "Your %s job %s was killed: timeout. Nothing else runs.\n", record.Template, record.ID)
 			}
+		case record.KilledBy == "egzo" && record.Reason != "":
+			fmt.Fprintf(&head, "Your %s job %s was killed: %s. Nothing else runs.\n", record.Template, record.ID, record.Reason)
 		case record.KilledBy != "":
 			fmt.Fprintf(&head, "Your %s job %s was killed by %s. Nothing else runs.\n", record.Template, record.ID, record.KilledBy)
 		case record.Reason != "":
