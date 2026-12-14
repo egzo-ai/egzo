@@ -86,6 +86,12 @@ type Link struct {
 	template sync.Mutex // one template at a time goes to the control sidecar
 
 	exposed map[string]map[int]string // the protocol of what each agent exposes, as the latest status line says
+
+	// featuresMu guards features and featuresKnown: the features in use with the hub, as the last approved verdict said. Control
+	// gets them, so run_job can refuse a request no hub could decide before a person is asked.
+	featuresMu    sync.Mutex
+	features      []string
+	featuresKnown bool
 }
 
 // registering is one `egzo project register`. The code stays in memory, and only until the hub answers: it is never in a Status, a log
@@ -452,6 +458,8 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 		serving, cancel := context.WithCancel(ctx)
 		stopServing = cancel
 		approval.Store(&serving)
+		l.rememberFeatures(features)
+		go l.pushFeatures(serving)
 		go l.pushFeeds(serving, session, features)
 	}
 	endServing := func() {

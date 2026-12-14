@@ -590,18 +590,20 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 			Outcome string   `json:"outcome"`
 			Choices []string `json:"choices"`
 			// a job.* event's (control's jobFeed)
-			Template string   `json:"template"`
-			Image    string   `json:"image"`
-			Digest   string   `json:"digest"`
-			Request  string   `json:"request"`
-			Egress   string   `json:"egress"`
-			Timeout  string   `json:"timeout"`
-			Command  []string `json:"command"`
-			Files    []string `json:"files"`
-			Secrets  []string `json:"secrets"`
-			Services []string `json:"services"`
-			State    string   `json:"state"`
-			Reason   string   `json:"reason"`
+			Template  string   `json:"template"`
+			Image     string   `json:"image"`
+			Digest    string   `json:"digest"`
+			Request   string   `json:"request"`
+			Egress    string   `json:"egress"`
+			Timeout   string   `json:"timeout"`
+			Runtime   string   `json:"runtime"`
+			Reference string   `json:"reference"`
+			Command   []string `json:"command"`
+			Files     []string `json:"files"`
+			Secrets   []string `json:"secrets"`
+			Services  []string `json:"services"`
+			State     string   `json:"state"`
+			Reason    string   `json:"reason"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(line, &raw); err != nil {
@@ -619,9 +621,9 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 		event.To, event.Kind, event.Re = raw.Data.To, raw.Data.Kind, raw.Data.Re
 	}
 	if strings.HasPrefix(raw.Type, "job.") {
-		event.Job = &JobEvent{Template: raw.Data.Template, Image: raw.Data.Image, Digest: raw.Data.Digest, Request: raw.Data.Request,
-			Egress: raw.Data.Egress, Timeout: raw.Data.Timeout, Command: raw.Data.Command, Files: raw.Data.Files, Secrets: raw.Data.Secrets,
-			Services: raw.Data.Services, State: raw.Data.State, Reason: raw.Data.Reason}
+		event.Job = &JobEvent{Template: raw.Data.Template, Image: raw.Data.Image, Digest: raw.Data.Digest, Reference: raw.Data.Reference,
+			Request: raw.Data.Request, Egress: raw.Data.Egress, Timeout: raw.Data.Timeout, Runtime: raw.Data.Runtime, Command: raw.Data.Command,
+			Files: raw.Data.Files, Secrets: raw.Data.Secrets, Services: raw.Data.Services, State: raw.Data.State, Reason: raw.Data.Reason}
 	}
 	switch {
 	case withText[raw.Type]:

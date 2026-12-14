@@ -430,7 +430,7 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 type runJobArgs struct {
 	Template string            `json:"template" jsonschema:"a job template your own template's jobs: lists: agents shows them under you.can_run_jobs and job_templates"`
 	Files    map[string]string `json:"files" jsonschema:"the bundle: each file's path, relative and inside the bundle, to its contents (UTF-8 text); at most 16 files, 16 KB each and 32 KB together"`
-	Command  []string          `json:"command" jsonschema:"the main command: the argv to run, such as [\"./deploy.sh\"] or [\"/usr/bin/python3\", \"main.py\"]; every relative path in it must be a file of the bundle, and a shell script belongs in a file, not in an argument"`
+	Command  []string          `json:"command" jsonschema:"the main command: the first argument is the bundle file to run, as a relative path such as ./run.sh, and egzo executes it directly, so put the interpreter in that file's shebang (#!/bin/sh); the other arguments are free-form. A shell string such as sh -c is refused, because its first argument is not a file of the bundle"`
 	Secrets  []string          `json:"secrets,omitempty" jsonschema:"the secret references to fetch, each one the job template allows, as a <vault>/<name> reference; job_templates in agents says which, with their description"`
 	Services []string          `json:"services,omitempty" jsonschema:"the service names to get a stand-in for, each one the job template allows; job_templates in agents says which, with their description"`
 }
@@ -476,8 +476,8 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "jobs",
-		Description: "List the job requests you made, newest first, and where each stands: pending (waiting for an approver), approved, running, " +
-			"done, denied (with the approver's reason), cancelled or killed. Each says its job template, image and resolved digest, the " +
+		Description: "List the job requests you made, newest first, and where each stands: pending (waiting for an approver), approving (a decision in flight), approved, running, " +
+			"done, denied (with the approver's reason), cancelled or killed. Approving is a decision in flight: the link is minting the job's credential, and the record is approved only once it did. Each says its job template, image and resolved digest, the " +
 			"request's hash, the main command, the bundle's file names, and the secrets and services it named.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, jobsResult, error) {
 		agent, err := callerOf(req)

@@ -18,8 +18,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -35,7 +37,8 @@ import (
 
 const (
 	jobPending   = "pending"   // waiting for the image's digest and then for a person
-	jobApproved  = "approved"  // a person approved it; #366 runs it
+	jobApproving = "approving" // a person approved; the link is minting the credential, before the decision stands
+	jobApproved  = "approved"  // a person approved it and the mint succeeded; #366 runs it
 	jobRunning   = "running"   // #366
 	jobDone      = "done"      // #366
 	jobDenied    = "denied"    // a person refused it, or the image could not be resolved
@@ -43,8 +46,8 @@ const (
 	jobKilled    = "killed"    // #366: a person stopped it
 )
 
-// Limits of a request. They keep a bundle small enough for one review and for the agent port's 64 KB body, and keep a request
-// from becoming a script smuggled through a command line.
+// Limits of a request. They keep a bundle small enough for one review, and keep a request from becoming a script smuggled through
+// a command line. The agent port's 64 KB body is the hard limit: a bundle that escapes that far is refused where it is read.
 const (
 	maxJobFiles       = 16
 	maxJobFileBytes   = 16 << 10 // one file
@@ -70,23 +73,30 @@ type jobInput struct {
 
 // jobRecord is one request, as control keeps it and as jobs.json holds it.
 type jobRecord struct {
-	ID       string            `json:"id"`
-	Agent    string            `json:"agent"`
-	Template string            `json:"template"`
-	Image    string            `json:"image"`            // the job template's tag, as the file named it
-	Digest   string            `json:"digest,omitempty"` // the image, resolved; sha256:...
-	Request  string            `json:"request,omitempty"`
-	Egress   string            `json:"egress"`
-	Command  []string          `json:"command"`
-	Files    map[string]string `json:"files"`
-	Secrets  []string          `json:"secrets,omitempty"`
-	Services []string          `json:"services,omitempty"`
-	Timeout  string            `json:"timeout"`
-	State    string            `json:"state"`
-	Reason   string            `json:"reason,omitempty"`
-	Actor    string            `json:"actor,omitempty"` // who approved or denied it
-	Created  time.Time         `json:"created"`
-	Updated  time.Time         `json:"updated"`
+	ID       string   `json:"id"`
+	Agent    string   `json:"agent"`
+	Template string   `json:"template"`
+	Image    string   `json:"image"`            // the job template's tag, as the file named it
+	Digest   string   `json:"digest,omitempty"` // the image, resolved; sha256:...
+	Request  string   `json:"request,omitempty"`
+	Egress   string   `json:"egress"`
+	Command  []string `json:"command"`
+	// Files is the bundle, kept until the job ends: #366 reads it at run time, and a finished job's bundle is dropped.
+	Files map[string]string `json:"files,omitempty"`
+	// FileNames is the bundle's paths, kept after Files is dropped: what a person and the `jobs` tool see.
+	FileNames []string `json:"file_names,omitempty"`
+	Secrets   []string `json:"secrets,omitempty"`
+	Services  []string `json:"services,omitempty"`
+	Timeout   string   `json:"timeout"`
+	// Runtime is the job template's runtime, its name; empty is the engine's default.
+	Runtime string `json:"runtime,omitempty"`
+	// Reference is where the image resolved to: the repository at the digest the approval covers (repo@sha256:...).
+	Reference string    `json:"reference,omitempty"`
+	State     string    `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	Actor     string    `json:"actor,omitempty"` // who approved or denied it
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
 }
 
 // jobResult is what run_job and cancel_job answer.
@@ -99,50 +109,63 @@ type jobResult struct {
 // jobSummary is one of the agent's jobs, as the `jobs` tool lists them: what a person is asked to approve, without the files'
 // contents.
 type jobSummary struct {
-	ID       string    `json:"id"`
-	Template string    `json:"template"`
-	State    string    `json:"state"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	Image    string    `json:"image"`
-	Digest   string    `json:"digest,omitempty"`
-	Request  string    `json:"request,omitempty"`
-	Egress   string    `json:"egress"`
-	Command  []string  `json:"command"`
-	Files    []string  `json:"files"`
-	Secrets  []string  `json:"secrets,omitempty"`
-	Services []string  `json:"services,omitempty"`
-	Timeout  string    `json:"timeout"`
-	Reason   string    `json:"reason,omitempty"`
+	ID        string    `json:"id"`
+	Template  string    `json:"template"`
+	State     string    `json:"state"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
+	Image     string    `json:"image"`
+	Digest    string    `json:"digest,omitempty"`
+	Reference string    `json:"reference,omitempty"`
+	Request   string    `json:"request,omitempty"`
+	Egress    string    `json:"egress"`
+	Command   []string  `json:"command"`
+	Files     []string  `json:"files"`
+	Secrets   []string  `json:"secrets,omitempty"`
+	Services  []string  `json:"services,omitempty"`
+	Timeout   string    `json:"timeout"`
+	Runtime   string    `json:"runtime,omitempty"`
+	Reason    string    `json:"reason,omitempty"`
 }
 
 // jobFeed is what a job.* event carries to the hub (#367): the names and the hash a person decides on, never the bundle's
 // contents or a secret value. The contents stay in jobs.json, for #366 to run and for a later verb to show.
 type jobFeed struct {
-	Template string   `json:"template"`
-	Image    string   `json:"image"`
-	Digest   string   `json:"digest,omitempty"`
-	Request  string   `json:"request,omitempty"`
-	Egress   string   `json:"egress"`
-	Timeout  string   `json:"timeout"`
-	Command  []string `json:"command"`
-	Files    []string `json:"files"`
-	Secrets  []string `json:"secrets,omitempty"`
-	Services []string `json:"services,omitempty"`
-	State    string   `json:"state"`
-	Reason   string   `json:"reason,omitempty"`
+	Template  string   `json:"template"`
+	Image     string   `json:"image"`
+	Digest    string   `json:"digest,omitempty"`
+	Reference string   `json:"reference,omitempty"`
+	Request   string   `json:"request,omitempty"`
+	Egress    string   `json:"egress"`
+	Timeout   string   `json:"timeout"`
+	Runtime   string   `json:"runtime,omitempty"`
+	Command   []string `json:"command"`
+	Files     []string `json:"files"`
+	Secrets   []string `json:"secrets,omitempty"`
+	Services  []string `json:"services,omitempty"`
+	State     string   `json:"state"`
+	Reason    string   `json:"reason,omitempty"`
 }
 
 // feedOf is a record as an event carries it.
 func feedOf(record *jobRecord) jobFeed {
-	files := make([]string, 0, len(record.Files))
-	for path := range record.Files {
-		files = append(files, path)
+	return jobFeed{Template: record.Template, Image: record.Image, Digest: record.Digest, Reference: record.Reference,
+		Request: record.Request, Egress: record.Egress, Timeout: record.Timeout, Runtime: record.Runtime, Command: record.Command,
+		Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services, State: record.State, Reason: record.Reason}
+}
+
+// fileNamesOf is a record's bundle paths, sorted: FileNames, or the keys of Files for a record written before FileNames existed.
+func fileNamesOf(record *jobRecord) []string {
+	names := record.FileNames
+	if len(names) == 0 {
+		names = make([]string, 0, len(record.Files))
+		for path := range record.Files {
+			names = append(names, path)
+		}
 	}
-	sort.Strings(files)
-	return jobFeed{Template: record.Template, Image: record.Image, Digest: record.Digest, Request: record.Request, Egress: record.Egress,
-		Timeout: record.Timeout, Command: record.Command, Files: files, Secrets: record.Secrets, Services: record.Services,
-		State: record.State, Reason: record.Reason}
+	out := append([]string{}, names...)
+	sort.Strings(out)
+	return out
 }
 
 // jobMint is what the link sends the proxy's POST /jobs at approval (#422): never a secret value, only names.
@@ -226,6 +249,9 @@ type publishedJob struct {
 	Image    string            `json:"image"`
 	Timeout  string            `json:"timeout"`
 	Egress   string            `json:"egress"`
+	Runtime  *struct {
+		Name string `json:"name"`
+	} `json:"runtime,omitempty"`
 }
 
 // publishedJobs reads the job templates `up` published, and each template's jobs: list. A templates.json written before the jobs
@@ -286,6 +312,12 @@ func resolveJobs(jobs []string, templates map[string]publishedJob) []string {
 
 // runJob is the run_job tool: the deterministic check of #364, and a request held for a person's approval.
 func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
+	if hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeatureJobs) {
+		return jobResult{}, &apiError{http.StatusForbidden, "the project turned the jobs feature off (features.off): this template cannot request a job"}
+	}
+	if features, known := s.linkFeatures(); known && !hublink.HasFeature(features, hublink.FeatureJobs) {
+		return jobResult{}, &apiError{http.StatusForbidden, "the hub does not have the jobs feature: upgrade the hub to one that can approve a job"}
+	}
 	identity, _ := s.readIdentity(agent)
 	jobTemplates, templates := s.publishedJobs()
 	allowed := canRunJobs(templates, identity.Template)
@@ -320,7 +352,7 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	}
 	s.jobs.mu.Lock()
 	for _, record := range s.jobs.records {
-		if record.Agent == agent && record.State == jobPending {
+		if record.Agent == agent && (record.State == jobPending || record.State == jobApproving) {
 			s.jobs.mu.Unlock()
 			return jobResult{}, &apiError{http.StatusConflict, fmt.Sprintf("you already have a pending job request (%s, %s): wait for it to be "+
 				"approved, denied or cancelled, or cancel it with cancel_job", record.ID, record.Template)}
@@ -328,8 +360,18 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	}
 	id := names.NewULID()
 	now := time.Now().UTC()
+	fileNames := make([]string, 0, len(files))
+	for path := range files {
+		fileNames = append(fileNames, path)
+	}
+	sort.Strings(fileNames)
+	runtime := ""
+	if template.Runtime != nil {
+		runtime = template.Runtime.Name
+	}
 	record := &jobRecord{ID: id, Agent: agent, Template: in.Template, Image: template.Image, Egress: template.Egress, Command: in.Command,
-		Files: files, Secrets: secrets, Services: services, Timeout: template.Timeout, State: jobPending, Created: now, Updated: now}
+		Files: files, FileNames: fileNames, Secrets: secrets, Services: services, Timeout: template.Timeout, Runtime: runtime,
+		State: jobPending, Created: now, Updated: now}
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
 	s.trimJobs()
@@ -380,6 +422,8 @@ func validJobPath(path string) string {
 		return "it is absolute: a bundle's paths are relative to the bundle"
 	case strings.ContainsAny(path, "\x00\\"):
 		return `it must not hold a NUL or a backslash: use "/"`
+	case strings.ContainsFunc(path, unicode.IsControl):
+		return "it holds a control character"
 	case strings.HasSuffix(path, "/"):
 		return "it ends with a slash"
 	}
@@ -391,9 +435,9 @@ func validJobPath(path string) string {
 	return ""
 }
 
-// checkJobCommand checks the main command, which must run a file of the bundle. Every argument that is a relative path (it does
-// not begin with '-' or '/') must name a file of the bundle, and at least one must: that is the main file. A shell string, such
-// as `sh -c "..."`, is refused by that rule, which keeps what a person reviews in files and not in a command line.
+// checkJobCommand checks the main command. Its first argument is the bundle file that runs, named by a relative path, and egzo
+// executes it directly: its shebang picks the interpreter. The other arguments are free-form, shown to the approver and covered by
+// the hash. `sh -c "..."` is refused because its first argument is not a bundle file, which keeps what a person reviews in files.
 func checkJobCommand(command []string, files map[string]string) error {
 	if len(command) == 0 {
 		return badRequest("a job needs a main command: the argv to run, such as [\"./deploy.sh\"]")
@@ -401,7 +445,6 @@ func checkJobCommand(command []string, files map[string]string) error {
 	if len(command) > maxJobCommandArgs {
 		return badRequest("the main command has %d arguments, over the limit of %d", len(command), maxJobCommandArgs)
 	}
-	main := ""
 	for i, arg := range command {
 		if arg == "" {
 			return badRequest("argument %d of the main command is empty", i+1)
@@ -412,20 +455,19 @@ func checkJobCommand(command []string, files map[string]string) error {
 		if strings.ContainsAny(arg, "\x00\n\r") {
 			return badRequest("argument %d of the main command holds a NUL or a line break: put a script in the bundle, and run its file", i+1)
 		}
-		if strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "/") {
-			continue // a flag, or an interpreter or program by its absolute path
-		}
-		path := strings.TrimPrefix(arg, "./")
-		if _, ok := files[path]; !ok {
-			return badRequest("the main command names %q, which is not a file of the bundle: every relative path in it must be one, "+
-				"and a shell script belongs in a file rather than in an argument", arg)
-		}
-		if main == "" {
-			main = path
-		}
 	}
-	if main == "" {
-		return badRequest("the main command names no file of the bundle: run a file, such as ./run.sh, and not a string of shell commands")
+	first := command[0]
+	if strings.HasPrefix(first, "-") || strings.HasPrefix(first, "/") {
+		return badRequest("the main command is the bundle's file to run, as a relative path such as ./run.sh, not %q: put the "+
+			"interpreter in that file's shebang, as in #!/bin/sh", first)
+	}
+	main := strings.TrimPrefix(first, "./")
+	if why := validJobPath(main); why != "" {
+		return badRequest("the main command names %q, which is not a path inside the bundle: %s", first, why)
+	}
+	if _, ok := files[main]; !ok {
+		return badRequest("the main command runs %q, which is not a file of the bundle: its first argument is the file egzo runs "+
+			"directly, and the interpreter belongs in that file's shebang, as in #!/bin/sh", first)
 	}
 	return nil
 }
@@ -439,8 +481,8 @@ func checkJobAllowlist(requested []string, allowed map[string]string, what strin
 	for _, name := range requested {
 		if _, ok := allowed[name]; !ok {
 			names := make([]string, 0, len(allowed))
-			for allowed := range allowed {
-				names = append(names, allowed)
+			for name := range allowed {
+				names = append(names, name)
 			}
 			sort.Strings(names)
 			if len(names) == 0 {
@@ -460,8 +502,10 @@ func checkJobAllowlist(requested []string, allowed map[string]string, what strin
 // encoding/json, no whitespace, and the secret references and service names sorted. An edited or replayed request changes it.
 type jobHashInput struct {
 	Template string            `json:"template"`
-	Image    string            `json:"image"` // the resolved digest
+	Image    string            `json:"image"` // the repository at the resolved digest
 	Egress   string            `json:"egress"`
+	Timeout  string            `json:"timeout"`
+	Runtime  string            `json:"runtime"`
 	Command  []string          `json:"command"`
 	Files    map[string]string `json:"files"`
 	Secrets  []string          `json:"secrets"`
@@ -472,8 +516,12 @@ func jobHash(record *jobRecord) string {
 	secrets, services := append([]string{}, record.Secrets...), append([]string{}, record.Services...)
 	sort.Strings(secrets)
 	sort.Strings(services)
-	data, err := json.Marshal(jobHashInput{Template: record.Template, Image: record.Digest, Egress: record.Egress, Command: record.Command,
-		Files: record.Files, Secrets: secrets, Services: services})
+	image := record.Reference
+	if image == "" {
+		image = record.Digest // a record written before the reference was kept
+	}
+	data, err := json.Marshal(jobHashInput{Template: record.Template, Image: image, Egress: record.Egress, Timeout: record.Timeout,
+		Runtime: record.Runtime, Command: record.Command, Files: record.Files, Secrets: secrets, Services: services})
 	if err != nil { // only strings, slices and maps of strings: nothing here can fail
 		panic("job hash: " + err.Error())
 	}
@@ -481,18 +529,32 @@ func jobHash(record *jobRecord) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// trimJobs keeps at most maxJobs records, dropping the oldest finished ones first. It runs under jobs.mu.
+// trimJobs keeps at most maxJobs records: the oldest finished ones go first, then the oldest approved ones, which nobody will
+// review once 256 newer decisions came. Pending, approving and running records are never dropped. It runs under jobs.mu.
 func (s *server) trimJobs() {
 	if len(s.jobs.order) <= maxJobs {
 		return
 	}
+	drop := make(map[string]bool, len(s.jobs.order)-maxJobs)
 	excess := len(s.jobs.order) - maxJobs
-	kept := make([]string, 0, maxJobs)
+	finished := func(state string) bool {
+		return state != jobPending && state != jobApproving && state != jobRunning && state != jobApproved
+	}
+	for _, want := range []func(string) bool{finished, func(state string) bool { return state == jobApproved }} {
+		for _, id := range s.jobs.order {
+			if excess == 0 {
+				break
+			}
+			record := s.jobs.records[id]
+			if record != nil && !drop[id] && want(record.State) {
+				drop[id], excess = true, excess-1
+			}
+		}
+	}
+	kept := make([]string, 0, len(s.jobs.order)-len(drop))
 	for _, id := range s.jobs.order {
-		record := s.jobs.records[id]
-		if excess > 0 && record != nil && record.State != jobPending && record.State != jobApproved && record.State != jobRunning {
+		if drop[id] {
 			delete(s.jobs.records, id)
-			excess--
 			continue
 		}
 		kept = append(kept, id)
@@ -510,15 +572,10 @@ func (s *server) listJobs(agent string) []jobSummary {
 		if record == nil || record.Agent != agent {
 			continue
 		}
-		files := make([]string, 0, len(record.Files))
-		for path := range record.Files {
-			files = append(files, path)
-		}
-		sort.Strings(files)
 		out = append(out, jobSummary{ID: record.ID, Template: record.Template, State: record.State, Created: record.Created,
-			Updated: record.Updated, Image: record.Image, Digest: record.Digest, Request: record.Request, Egress: record.Egress,
-			Command: record.Command, Files: files, Secrets: record.Secrets, Services: record.Services, Timeout: record.Timeout,
-			Reason: record.Reason})
+			Updated: record.Updated, Image: record.Image, Digest: record.Digest, Reference: record.Reference, Request: record.Request,
+			Egress: record.Egress, Command: record.Command, Files: fileNamesOf(record), Secrets: record.Secrets, Services: record.Services,
+			Timeout: record.Timeout, Runtime: record.Runtime, Reason: record.Reason})
 	}
 	return out
 }
@@ -536,6 +593,7 @@ func (s *server) cancelJob(agent, id string) (jobResult, error) {
 		return jobResult{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: only a pending request can be cancelled", id, record.State)}
 	}
 	record.State, record.Updated = jobCancelled, time.Now().UTC()
+	record.Files = nil // a cancelled record keeps its file names, not its bundle
 	s.saveJobs()
 	_, _ = s.events.append(Event{Type: "job.cancelled", Agent: agent, Actor: "agent:" + agent, ID: id, Text: record.Template})
 	s.jobs.mu.Unlock()
@@ -543,9 +601,9 @@ func (s *server) cancelJob(agent, id string) (jobResult, error) {
 	return jobResult{ID: id, State: jobCancelled, Note: "cancelled: no person can approve it now"}, nil
 }
 
-// resolveJob takes the digest the link resolved for a request's image, and computes the hash the approval covers. A failure
-// denies the request with the reason, so the agent is told and can fix what it asked.
-func (s *server) resolveJob(id, digest, failure string) bool {
+// resolveJob takes the digest the link resolved for a request's image, and the repository at it, and computes the hash the approval
+// covers. A failure denies the request with the reason, so the agent is told and can fix what it asked.
+func (s *server) resolveJob(id, digest, reference, failure string) bool {
 	s.jobs.mu.Lock()
 	record := s.jobs.records[id]
 	if record == nil || record.State != jobPending || record.Digest != "" {
@@ -558,6 +616,7 @@ func (s *server) resolveJob(id, digest, failure string) bool {
 			reason = "the engine reported no sha256 digest for the image"
 		}
 		record.State, record.Reason, record.Updated = jobDenied, clip(reason, maxJobReason), time.Now().UTC()
+		record.Files = nil // a finished record keeps its file names, not its bundle
 		s.saveJobs()
 		data, _ := json.Marshal(feedOf(record))
 		_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: egzoSender, ID: id, Text: clip(reason, maxSubject), Data: data})
@@ -568,6 +627,10 @@ func (s *server) resolveJob(id, digest, failure string) bool {
 		return true
 	}
 	record.Digest, record.Updated = digest, time.Now().UTC()
+	record.Reference = reference
+	if record.Reference == "" {
+		record.Reference = digest
+	}
 	record.Request = jobHash(record)
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
@@ -590,40 +653,55 @@ func (s *server) jobDenied(record *jobRecord) {
 		Key: "job:" + record.ID, Notice: noticeJob})
 }
 
-// decidingJobLocked checks that a decision names a request, the request's hash, and a person of the hub, and says whether the
-// decision already stands (a retried verb is not an error). It runs under jobs.mu.
-func (s *server) decidingJobLocked(id, request, actor, decided string) (*jobRecord, bool, error) {
-	record := s.jobs.records[id]
-	if record == nil {
-		return nil, false, &apiError{http.StatusNotFound, fmt.Sprintf("no job %q", id)}
-	}
-	if !names.Actor(actor, "user") {
-		return nil, false, badRequest("%q is not a user of the hub: only a person approves or denies a job", actor)
-	}
-	if record.State == jobPending && (record.Digest == "" || record.Request == "") {
-		return nil, false, &apiError{http.StatusConflict, fmt.Sprintf("job %s is still being prepared: there is nothing to decide", id)}
-	}
-	if request != record.Request {
-		return nil, false, &apiError{http.StatusConflict, fmt.Sprintf("job %s was requested with another hash: the decision covers exactly "+
-			"the request the person saw, and this one is not it", id)}
-	}
-	if record.State == decided {
-		return record, true, nil
-	}
-	if record.State != jobPending {
-		return nil, false, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: there is nothing to decide", id, record.State)}
-	}
-	return record, false, nil
+// isUser reports whether an actor is a person of the hub: never "operator", which is this machine, and never an agent.
+func isUser(actor string) bool {
+	return strings.HasPrefix(actor, "user:") && names.Actor(actor, "user")
 }
 
-// approveJob is the hub's approve verb's first step: it checks the request and returns what the proxy needs to mint the job's
-// credential. The link commits with commitJob once the proxy accepted it, so a mint that fails leaves the request pending.
+// decidingJobLocked checks that a decision names a request, the request's hash, and a person of the hub. It runs under jobs.mu.
+func (s *server) decidingJobLocked(id, request, actor string) (*jobRecord, error) {
+	record := s.jobs.records[id]
+	if record == nil {
+		return nil, &apiError{http.StatusNotFound, fmt.Sprintf("no job %q", id)}
+	}
+	if !isUser(actor) {
+		return nil, badRequest("%q is not a user of the hub: only a person approves or denies a job", actor)
+	}
+	if request == "" {
+		return nil, badRequest("a decision needs the request's hash: the one the person saw")
+	}
+	if record.Request == "" {
+		return nil, &apiError{http.StatusConflict, fmt.Sprintf("job %s is still being prepared: there is nothing to decide", id)}
+	}
+	if request != record.Request {
+		return nil, &apiError{http.StatusConflict, fmt.Sprintf("job %s was requested with another hash: the decision covers exactly "+
+			"the request the person saw, and this one is not it", id)}
+	}
+	return record, nil
+}
+
+// approveJob is the hub's approve verb's first step: it checks the request, marks the decision in flight, and returns what the proxy
+// needs to mint the job's credential. The link commits with commitJob once the proxy accepted it; while approving, the agent cannot
+// cancel and nobody else can decide.
 func (s *server) approveJob(id, request, actor string) (jobMint, error) {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
-	record, _, err := s.decidingJobLocked(id, request, actor, jobApproved)
+	record, err := s.decidingJobLocked(id, request, actor)
 	if err != nil {
 		return jobMint{}, err
+	}
+	switch record.State {
+	case jobApproving, jobApproved:
+		if record.Actor != actor {
+			return jobMint{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s by %s: a decision is already being carried out",
+				id, record.State, record.Actor)}
+		}
+		// The same person retrying gets the same mint: the link mints again, and the proxy returns the same credential.
+	case jobPending:
+		record.State, record.Actor, record.Updated = jobApproving, actor, time.Now().UTC()
+		s.saveJobs()
+	default:
+		return jobMint{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: there is nothing to decide", id, record.State)}
 	}
 	return jobMint{Job: record.ID, Template: record.Template, Request: record.Request, Secrets: record.Secrets, Services: record.Services}, nil
 }
@@ -631,16 +709,30 @@ func (s *server) approveJob(id, request, actor string) (jobMint, error) {
 // commitJob records that a person approved a request, once the proxy minted the job's credential.
 func (s *server) commitJob(id, request, actor string) error {
 	s.jobs.mu.Lock()
-	record, done, err := s.decidingJobLocked(id, request, actor, jobApproved)
+	record, err := s.decidingJobLocked(id, request, actor)
 	if err != nil {
 		s.jobs.mu.Unlock()
 		return err
 	}
-	if done {
+	switch record.State {
+	case jobApproved:
+		if record.Actor == actor {
+			s.jobs.mu.Unlock()
+			return nil // a retried commit
+		}
 		s.jobs.mu.Unlock()
-		return nil
+		return &apiError{http.StatusConflict, fmt.Sprintf("job %s was approved by another person", id)}
+	case jobApproving:
+		if record.Actor != actor {
+			s.jobs.mu.Unlock()
+			return &apiError{http.StatusConflict, fmt.Sprintf("job %s is being approved by another person", id)}
+		}
+	default:
+		state := record.State
+		s.jobs.mu.Unlock()
+		return &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: there is nothing to commit", id, state)}
 	}
-	record.State, record.Actor, record.Updated = jobApproved, actor, time.Now().UTC()
+	record.State, record.Updated = jobApproved, time.Now().UTC()
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
 	_, _ = s.events.append(Event{Type: "job.approved", Agent: record.Agent, Actor: actor, ID: id, Text: record.Template, Data: data})
@@ -649,19 +741,25 @@ func (s *server) commitJob(id, request, actor string) error {
 	return nil
 }
 
-// denyJob records a person's denial with its reason, which goes back to the agent.
+// denyJob records a person's denial with its reason, which goes back to the agent. A decision being carried out cannot be denied.
 func (s *server) denyJob(id, request, actor, reason string) error {
 	s.jobs.mu.Lock()
-	record, done, err := s.decidingJobLocked(id, request, actor, jobDenied)
+	record, err := s.decidingJobLocked(id, request, actor)
 	if err != nil {
 		s.jobs.mu.Unlock()
 		return err
 	}
-	if done {
+	if record.State == jobDenied {
 		s.jobs.mu.Unlock()
-		return nil
+		return nil // a retried deny
+	}
+	if record.State != jobPending {
+		state := record.State
+		s.jobs.mu.Unlock()
+		return &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: it cannot be denied now", id, state)}
 	}
 	record.State, record.Actor, record.Reason, record.Updated = jobDenied, actor, clip(strings.TrimSpace(reason), maxJobReason), time.Now().UTC()
+	record.Files = nil // a finished record keeps its file names, not its bundle
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
 	_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: actor, ID: id, Text: clip(reason, maxSubject), Data: data})
@@ -672,16 +770,17 @@ func (s *server) denyJob(id, request, actor, reason string) error {
 	return nil
 }
 
-// failJob denies a pending request the link could not prepare (the proxy refused to mint it), saying why. It is egzo's own
-// refusal, not a person's.
+// failJob denies a request the link could not prepare (the proxy refused to mint it), saying why. It is egzo's own refusal, not a
+// person's; it may arrive while the approval is in flight.
 func (s *server) failJob(id, reason string) bool {
 	s.jobs.mu.Lock()
 	record := s.jobs.records[id]
-	if record == nil || record.State != jobPending {
+	if record == nil || (record.State != jobPending && record.State != jobApproving) {
 		s.jobs.mu.Unlock()
 		return false
 	}
 	record.State, record.Actor, record.Reason, record.Updated = jobDenied, egzoSender, clip(reason, maxJobReason), time.Now().UTC()
+	record.Files = nil
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
 	_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: egzoSender, ID: id, Text: clip(reason, maxSubject), Data: data})
@@ -769,8 +868,9 @@ func clip(text string, n int) string {
 // jobResolved is the link saying which digest a request's image stands for, or why it could not: {"digest", "error"}.
 func (s *server) jobResolved(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Digest string `json:"digest"`
-		Error  string `json:"error"`
+		Digest    string `json:"digest"`
+		Reference string `json:"reference"`
+		Error     string `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
 		http.Error(w, `expected {"digest": "sha256:...", "error": why it could not be resolved}`, http.StatusBadRequest)
@@ -780,7 +880,7 @@ func (s *server) jobResolved(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected a digest or why there is none", http.StatusBadRequest)
 		return
 	}
-	if !s.resolveJob(r.PathValue("id"), body.Digest, body.Error) {
+	if !s.resolveJob(r.PathValue("id"), body.Digest, body.Reference, body.Error) {
 		http.Error(w, "not a job waiting for its image", http.StatusConflict)
 		return
 	}
@@ -842,4 +942,75 @@ func (s *server) jobFailed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// featuresFile is where the features the link has in use are kept, so a control restart keeps refusing a tool the hub cannot approve.
+func (s *server) featuresFile() string { return filepath.Join(s.dir, "features.json") }
+
+func (s *server) loadFeatures() {
+	data, err := os.ReadFile(s.featuresFile())
+	if err != nil {
+		return
+	}
+	var saved struct {
+		Features []string `json:"features"`
+	}
+	if json.Unmarshal(data, &saved) != nil {
+		return
+	}
+	if saved.Features == nil {
+		saved.Features = []string{}
+	}
+	s.featuresMu.Lock()
+	s.features, s.featuresKnown = saved.Features, true
+	s.featuresMu.Unlock()
+}
+
+// putFeatures records the features the link has in use with the hub: { "features": [...] }, empty when no hub has approved the
+// project. The link calls it whenever the set changes.
+func (s *server) putFeatures(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Features []string `json:"features"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
+		http.Error(w, `expected {"features": [...]}`, http.StatusBadRequest)
+		return
+	}
+	if body.Features == nil {
+		body.Features = []string{}
+	}
+	s.featuresMu.Lock()
+	s.features, s.featuresKnown = body.Features, true
+	data, _ := json.Marshal(struct {
+		Features []string `json:"features"`
+	}{body.Features})
+	err := writeAtomic(s.featuresFile(), data)
+	s.featuresMu.Unlock()
+	if err != nil {
+		http.Error(w, "write the features: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// linkFeatures is the set of features in use, and whether the link has said anything yet.
+func (s *server) linkFeatures() ([]string, bool) {
+	s.featuresMu.Lock()
+	defer s.featuresMu.Unlock()
+	return append([]string{}, s.features...), s.featuresKnown
+}
+
+// publishedFeaturesOff is what the project turned off, from the templates `up` published.
+func (s *server) publishedFeaturesOff() []string {
+	data, err := os.ReadFile(filepath.Join(s.dir, "templates.json"))
+	if err != nil {
+		return nil
+	}
+	var published struct {
+		FeaturesOff []string `json:"FeaturesOff"`
+	}
+	if json.Unmarshal(data, &published) != nil {
+		return nil
+	}
+	return published.FeaturesOff
 }

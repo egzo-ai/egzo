@@ -93,6 +93,9 @@ type Published struct {
 	// Spec is the hash of the spec snapshot `up` stored with these templates: it changes with any change to the project, also one no
 	// template hash covers (a profile's allow list), so whoever shows what the snapshot says knows to read it again.
 	Spec string `json:",omitempty"`
+	// FeaturesOff is what the project turned off (features.off), as `up` resolved it: the control sidecar refuses the tools of a
+	// feature that is off before a person is asked to do anything about a request it could never carry out (#366).
+	FeaturesOff []string `json:",omitempty"`
 }
 
 // Publish resolves the templates of a project. It reads the prompt files: the text travels in the template, so a
@@ -103,7 +106,7 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		return Published{}, err
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
-		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}}
+		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
 	for _, job := range project.Jobs {
 		if profile := project.Egress[job.Egress]; profile != nil {
 			published.JobProfiles[job.Egress] = profile

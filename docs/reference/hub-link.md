@@ -167,19 +167,6 @@ The hub relays what its users say to agents, and what agents say to them, for th
   events to come, and the first is a `start` event whose `Seq` says where that is, which the hub keeps like any other, so a feed opened
   again before anything else came misses nothing either. A hub that cannot tell where it is ends the feed rather than guess. An event of a
   log that began again (the control volume made anew) has a smaller number than the hub's: the link sends the whole new log.
-### Jobs
-
-A job is one bundle an agent asks a person to approve, once (#362, #364). The hub decides who approves it (#367), and the
-link carries the decision:
-
-- **`approve_job`** carries `Job`, the request's `Request` (the sha256 the person approved) and `Actor` (`user:<id>`). The link
-  asks the control sidecar, which refuses a hash that is not that request's, mints the job's proxy credential (#422), and only
-  then records the decision. One approval covers exactly one run.
-- **`deny_job`** carries the same, and `Reason`, an optional why that reaches the agent as a message.
-- **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
-  (core). Each carries a `Job`: the job template, the image and the digest it resolved to, the request hash, the main command,
-  the bundle's file names, the secret references and service names. It never carries the bundle's contents or a secret value.
-
 - **What the feed carries.** Every event worth showing (no `state`). A message says who it went from and to, its kind, what it is
   about (`Re`), and its `Subject`, text and choices, **whoever sent it**: what agents say to each other and to the operator goes to the
   hub too, which keeps every message of the project as its record of who asked what ([the hub](../hub.md#the-record-of-messages)).
@@ -188,6 +175,23 @@ link carries the decision:
   `agent:<parent>`: the hub keeps it in its audit log.
 - **Agents in the `project` feed** carry `Actor`, who spawned each, and `Principal`, who it works for in the end (`ai.egzo.principal`): for
   an agent an agent spawned, its parent's principal. Permissions go by the principal.
+
+## Jobs
+
+A job is one bundle an agent asks a person to approve, once (#362, #364). The hub decides who approves it (#367), and the
+link carries the decision:
+
+- **`approve_job`** carries `Job`, the request's `Request` (the sha256 the person approved) and `Actor` (`user:<id>`). The link
+  asks the control sidecar, which refuses a hash that is not that request's and marks the decision **approving** while the link
+  mints the job's proxy credential (#422); the decision is **approved** only once the mint succeeded. While approving, the agent
+  cannot cancel and nobody else can decide, and a mint that succeeds but cannot be recorded is revoked at the proxy. One approval
+  covers exactly one run.
+- **`deny_job`** carries the same, and `Reason`, an optional why that reaches the agent as a message.
+- **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
+  (core). Each carries a `Job`: the job template, the image and the digest it resolved to (`Reference`, the repository at the
+  digest), the request hash, the timeout and runtime, the main command, the bundle's file names, the secret references and service
+  names. The hash covers the template, the reference, the egress profile, the timeout and runtime, the command, the files, the
+  secrets and the services. It never carries the bundle's contents or a secret value.
 
 ## Services
 

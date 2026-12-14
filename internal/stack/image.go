@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/distribution/reference"
+
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -25,10 +27,24 @@ func ResolveImageDigest(ctx context.Context, c *engine.Client, ref string) (stri
 		}
 		return digest, nil
 	}
-	// A local image knows the digest it was pulled as, which the engine's distribution call would ask the registry for again.
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return "", fmt.Errorf("image %q: %w", ref, err)
+	}
+	repository := reference.Domain(named) + "/" + reference.Path(named)
+	// A local image knows the digests it was pulled as, but only the one of this reference's repository counts: a tag can have been
+	// retagged from another repository, and its digest would be one that repository never served for this name.
 	if inspected, err := c.API.ImageInspect(ctx, ref); err == nil {
 		for _, repoDigest := range inspected.RepoDigests {
-			if _, digest, found := strings.Cut(repoDigest, "@"); found && names.Digest(digest) {
+			repo, digest, found := strings.Cut(repoDigest, "@")
+			if !found || !names.Digest(digest) {
+				continue
+			}
+			namedRepo, err := reference.ParseNormalizedNamed(repo)
+			if err != nil {
+				continue
+			}
+			if reference.Domain(namedRepo)+"/"+reference.Path(namedRepo) == repository {
 				return digest, nil
 			}
 		}
@@ -46,4 +62,17 @@ func ResolveImageDigest(ctx context.Context, c *engine.Client, ref string) (stri
 		return "", fmt.Errorf("the registry gave %q digest %q, which is not sha256", ref, digest)
 	}
 	return digest, nil
+}
+
+// ImageAtDigest is the reference an approval shows and a run uses: the repository of ref, by the digest it was resolved to, so a
+// tag that moved since the check cannot make the job run another image (#362, #364).
+func ImageAtDigest(ref, digest string) (string, error) {
+	if !names.Digest(digest) {
+		return "", fmt.Errorf("image digest %q is not sha256:<64 lowercase hex>", digest)
+	}
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return "", fmt.Errorf("image %q: %w", ref, err)
+	}
+	return reference.Domain(named) + "/" + reference.Path(named) + "@" + digest, nil
 }

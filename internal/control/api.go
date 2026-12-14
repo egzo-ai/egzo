@@ -51,6 +51,11 @@ type server struct {
 	ops operations
 	// jobs are the job requests agents made, waiting for the link to resolve their image and for a person's approval (jobs.go).
 	jobs jobs
+	// features are the link's features in use with the hub, as the link last said (jobs.go): a tool whose feature the hub lacks is
+	// refused before a request is made. featuresKnown is false before the link says anything.
+	featuresMu    sync.Mutex
+	features      []string
+	featuresKnown bool
 	// registry is signalled when an agent is registered or removed, so the status log writes the new list.
 	registry chan struct{}
 }
@@ -71,6 +76,7 @@ func newServer(dir string) (*server, error) {
 	localMax, _ := strconv.Atoi(os.Getenv("EGZO_LOCAL_MAX_EXPOSED")) // absent or unreadable: local ports are off
 	srv := &server{dir: dir, events: events, registry: make(chan struct{}, 1), localMax: max(localMax, 0), ops: newOperations(), jobs: newJobs()}
 	srv.loadJobs()
+	srv.loadFeatures()
 	return srv, nil
 }
 
@@ -106,6 +112,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /operations", s.streamOperations)
 	mux.HandleFunc("POST /operations/{id}/done", s.operationDone)
 	mux.HandleFunc("GET /jobs/unresolved", s.streamUnresolvedJobs)
+	mux.HandleFunc("PUT /features", s.putFeatures)
 	mux.HandleFunc("PUT /jobs/{id}/resolved", s.jobResolved)
 	mux.HandleFunc("POST /jobs/{id}/approve", s.jobApprove)
 	mux.HandleFunc("POST /jobs/{id}/approved", s.jobApproved)
