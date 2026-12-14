@@ -49,6 +49,8 @@ type Job struct {
 	Egress string `yaml:"egress,omitempty"`
 	// Runtime is the OCI runtime a job's container runs under, in a template's short and long forms; nil is the engine's default.
 	Runtime *Runtime `yaml:"runtime,omitempty"`
+	// Resources are the limits of the job's container, as in an agent template: CPUs, memory and processes.
+	Resources Resources `yaml:"resources,omitempty"`
 }
 
 // Hub is the hub a project links to: its address, or a mapping that also names the CA of its certificate.
@@ -345,8 +347,8 @@ type AgentInject struct {
 }
 
 type Resources struct {
-	CPUs   float64 `yaml:"cpus,omitempty"`
-	Memory string  `yaml:"memory,omitempty"`
-	// Pids caps the processes and threads of the agent; egzo sets a generous default when it is left out.
-	Pids int64 `yaml:"pids,omitempty"`
+	CPUs   float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
+	Memory string  `yaml:"memory,omitempty" json:"memory,omitempty"`
+	// Pids caps the processes and threads of the container; egzo sets a generous default when it is left out.
+	Pids int64 `yaml:"pids,omitempty" json:"pids,omitempty"`
 }

@@ -53,6 +53,17 @@ def test_a_job_template_resolves_its_allowlists_and_defaults(project):
     assert "jobs" not in project.resolved(spec(agents={"coder": custom("alpine")}))["agents"]["coder"], "none, none requested"
 
 
+def test_a_job_template_resolves_and_validates_its_resources_like_a_templates(project):
+    resolved = project.resolved(document(resources={"cpus": 1.5, "memory": "512m", "pids": 64}))
+    assert resolved["jobs"]["prod-deploy"]["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}
+    assert "resources" not in project.resolved(document())["jobs"]["prod-deploy"]
+    result = project.config(document(runtime="kata", resources={"cpus": 2}))
+    assert result.returncode != 0, result.stdout
+    assert 'job "prod-deploy": resources.cpus needs resources.memory when a template names a runtime (kata)' in result.stderr, result.stderr
+    assert project.resolved(document(runtime="kata", resources={"cpus": 2, "memory": "2g"}))
+    assert project.resolved(document(resources={"cpus": 2})), "without a runtime, a CPU limit alone is fine"
+
+
 def test_a_job_template_defaults_to_the_default_egress_profile(project):
     resolved = project.resolved(document(egress=None, services={}))
     assert resolved["jobs"]["prod-deploy"]["egress"] == "default"
@@ -88,6 +99,10 @@ JOB_REFUSED = [
     ("a bad timeout", {"timeout": "soon"}, "timeout"),
     ("a negative timeout", {"timeout": "-1m"}, "timeout"),
     ("a runtime disk", {"runtime": {"name": "kata", "disk": "8GB"}}, "disk"),
+    ("a negative CPU limit", {"resources": {"cpus": -1}}, "resources.cpus must not be negative"),
+    ("an unreadable memory limit", {"resources": {"memory": "lots"}}, 'resources.memory "lots" is not a size like 512m or 4g'),
+    ("a negative memory limit", {"resources": {"memory": "-4g"}}, 'resources.memory "-4g" is not a size like 512m or 4g'),
+    ("a negative process limit", {"resources": {"pids": -1}}, "resources.pids must not be negative"),
     ("an unknown egress profile", {"egress": "ghost"}, 'egress profile "ghost"'),
     ("its own secret key", {"secrets": {SECRET_KEY["secret_key"]: "the key"}}, "secret key"),
     ("an unknown vault", {"secrets": {"ghost/K": "x"}}, 'unknown vault "ghost"'),

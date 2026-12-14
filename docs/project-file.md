@@ -330,9 +330,9 @@ agents:
       disk: 8GB                   # Kata only: the instance's home, and its workspaces in it, on a disk of this size
 ```
 
-It sets the runtime of the agent's container and nothing else. A template that names a runtime and sets `resources.cpus` must set
-`resources.memory` too: Kata's VM does not start with CPUs and no memory limit, and egzo cannot tell a runtime's kind, so it asks this
-of every named runtime ([Kata](kata.md#what-differs)). A change makes the template's agents
+It sets the runtime of the agent's container and nothing else. A template or job template that names a runtime and sets
+`resources.cpus` must set `resources.memory` too: Kata's VM does not start with CPUs and no memory limit, and egzo cannot tell a
+runtime's kind, so it asks this of every named runtime ([Kata](kata.md#what-differs)). A change makes the template's agents
 [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and the next spawn uses the new one. A name the engine does not have
 fails the spawn (`egzo project check` warns about it); for a Kata runtime the check also reads the host's `/dev/shm`, which must hold
 its VMs' memory ([Kata](kata.md#host-memory)). On Podman, `egzo project check` and `egzo project up` refuse a template that
@@ -395,6 +395,7 @@ jobs:
     timeout: 10m
     egress: prod                  # the profile its container reaches the network under
     runtime: kata
+    resources: { cpus: 2, memory: 4g, pids: 4096 }
     secrets:
       main/deploy-key: "SSH private key for deploy@prod, PEM"
     services:
@@ -425,10 +426,12 @@ agents:
   no egzo changes. When an agent requests a job, the check resolves the tag to a digest: the approval covers that digest, and the
   job runs exactly it.
 - **`timeout:`** is how long a job may run, a positive duration such as `30s` or `10m`; it is `10m` when left out.
+- **`resources:`** limits the job's container as an agent template's does: `cpus` (such as `1.5`), `memory` (a size such as
+  `512m` or `4g`) and `pids` (a process limit). A job that leaves `pids:` out gets the same default process limit as an agent.
+  A job template that names a `runtime:` and sets `resources.cpus` must set `resources.memory` too, for the reason above.
 - **`runtime:`** is the OCI runtime a job's container runs under, in [a template's short and long forms](#runtime): `kata`, or
-  `{name: kata}`. Without it, the engine's default. A job sets no resources, so only the runtime's name is meaningful.
-  `runtime: {name: ..., disk: ...}` is refused: a job has no volumes for a disk. `egzo project check` warns about a runtime the
-  engine does not have and, on Podman, refuses one, as it does for a template.
+  `{name: kata}`. Without it, the engine's default. `runtime: {name: ..., disk: ...}` is refused: a job has no volumes for a
+  disk. `egzo project check` warns about a runtime the engine does not have and, on Podman, refuses one, as it does for a template.
 
 The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
 `cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,
@@ -441,7 +444,8 @@ reads it when an agent asks.
 
 `egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
 resolve (an unknown vault, an invalid name) or is the project's `secret_key`, a service the job's egress profile does not declare
-with a credential, an empty description, and an agent `jobs:` name that is not under `jobs:` or appears twice.
+with a credential, an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under `jobs:`
+or appears twice.
 
 ## One file, several harnesses
 
