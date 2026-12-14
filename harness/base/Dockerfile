@@ -15,9 +15,18 @@ FROM ${EGZO_IMAGE} AS egzo
 # relativeWorktrees repository extension, which an older git refuses), a current Python, and the platform Playwright lists for
 # both architectures. Python comes with venv: an agent installs a project's packages into an environment of its own.
 FROM docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
-RUN apt-get update \
+# apt over HTTPS. An egress proxy refuses plain HTTP, and a build run inside an egzo agent goes through the agent's proxy (#332): this
+# image's sources are http://, so its first `apt-get update` fails there (#417). Ubuntu 26.04 keeps them in
+# /etc/apt/sources.list.d/ubuntu.sources, in the deb822 format. The image has no ca-certificates, so the egzo image above (Alpine, with the
+# roots for the proxy) lends it a bundle; CaInfo names it because apt's own trust store is the ca-certificates this installs, after which
+# apt's default works. The sources stay https:// in the image, so a derived image (docs/images.md) can apt-get too.
+COPY --from=egzo /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN printf 'Acquire::https::CaInfo "/etc/ssl/certs/ca-certificates.crt";\n' > /etc/apt/apt.conf.d/99egzo-ca \
+ && sed -i 's|^URIs: http://|URIs: https://|' /etc/apt/sources.list.d/ubuntu.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git jq openssh-client procps python3 python3-venv ripgrep xz-utils \
+ && rm /etc/apt/apt.conf.d/99egzo-ca \
  && rm -rf /var/lib/apt/lists/*
 
 # Node's official build for this architecture, from nodejs.org, refused unless it is the build the hashes above name.
