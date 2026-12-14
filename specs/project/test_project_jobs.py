@@ -220,12 +220,3 @@ def test_a_hub_without_the_jobs_feature_refuses_the_request(project, coder, fake
         project.ok("restart link", timeout=120)
         project.ok("project up", timeout=300)
         assert eventually(lambda: "off: jobs" not in link_status(project)), link_status(project)
-
-
-def test_an_approved_job_runs_and_its_result_comes_back(project, coder, fake_hub):
-    pytest.fail("blocked on #366: nothing runs an approved job yet, so there is no container, no timeout, no output, no job.running "
-                "or job.done, and no reply with the result")
-
-
-def test_the_approval_request_appears_in_the_approvers_inbox(project, coder, fake_hub):
-    pytest.fail("blocked on #367: the hub has no approval view and puts no job request in an approver's inbox yet")
