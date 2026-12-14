@@ -241,3 +241,21 @@ func TestPlanRecreatesASidecarWhoseImageNameNowStandsForAnotherImage(t *testing.
 		t.Errorf("the same image, however its id is written: %v", verbs(plan))
 	}
 }
+
+func TestPlanRemovesALeftoverJobContainerAndNetwork(t *testing.T) {
+	desired := Desired{Containers: []ContainerSpec{ctr("p-control-1", "c")}}
+	observed := Observed{Resources: []Resource{
+		{Type: "container", Name: "p-control-1", ConfigHash: "c", State: "running", Networks: []string{"p_control", "p_job_x"}},
+		{Type: "container", Name: "p-job-x", ID: "j1", Kind: kindJob, InstanceID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", State: "running", Networks: []string{"p_job_x"}},
+		{Type: "network", Name: "p_job_x", ID: "n1", Kind: kindJob, InstanceID: "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+	}}
+	got := verbs(BuildPlan(desired, observed, false))
+	want := []string{
+		"remove container p-job-x",
+		"disconnect network p_job_x from p-control-1",
+		"remove network p_job_x",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("plan = %v, want %v", got, want)
+	}
+}

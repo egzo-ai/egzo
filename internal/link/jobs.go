@@ -45,6 +45,8 @@ func (l *Link) followJobs(ctx context.Context) {
 			fmt.Fprintf(os.Stderr, "recover jobs whose approval was in flight: %v\n", err)
 		}
 		stopRecover()
+		// A job control still calls running belonged to a link that died mid-run: kill what it left and end it as killed.
+		l.recoverRunningJobs(ctx)
 		l.startApprovedJobs(ctx)
 		err := engine.FollowUnresolvedJobs(ctx, project, func(job JobImage) {
 			digest, resolveErr := stack.ResolveImageDigest(ctx, engine.Client(), job.Image)
@@ -367,7 +369,7 @@ type JobRun struct {
 // ReadJobRun reads the approved job the link is about to run, with its bundle. Control drops the bundle once the job ends, so the
 // run reads it first.
 func (d *Engine) ReadJobRun(ctx context.Context, project, job string) (JobRun, error) {
-	data, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/jobs/"+url.PathEscape(job), nil)
+	data, err := d.control(ctx, project, "GET", "/v1/jobs/"+url.PathEscape(job), nil)
 	if err != nil {
 		return JobRun{}, err
 	}
@@ -380,7 +382,7 @@ func (d *Engine) ReadJobRun(ctx context.Context, project, job string) (JobRun, e
 
 // ClaimJob tells control that the link is running the job: one runner wins, and a job already claimed is refused.
 func (d *Engine) ClaimJob(ctx context.Context, project, job string) error {
-	_, err := stack.ControlRequest(ctx, d.client, project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/running", nil)
+	_, err := d.control(ctx, project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/running", nil)
 	return err
 }
 
@@ -388,7 +390,7 @@ func (d *Engine) ClaimJob(ctx context.Context, project, job string) error {
 // the bundle.
 func (d *Engine) JobEnded(ctx context.Context, project, job string, end JobEnd) error {
 	body, _ := json.Marshal(end)
-	_, err := stack.ControlRequest(context.WithoutCancel(ctx), d.client, project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/done", body)
+	_, err := d.control(context.WithoutCancel(ctx), project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/done", body)
 	return err
 }
 
@@ -396,13 +398,13 @@ func (d *Engine) JobEnded(ctx context.Context, project, job string, end JobEnd) 
 // that is running.
 func (d *Engine) KillJobRequested(ctx context.Context, project, job, request, actor string) error {
 	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor})
-	_, err := stack.ControlRequest(ctx, d.client, project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/kill", body)
+	_, err := d.control(ctx, project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/kill", body)
 	return err
 }
 
 // ApprovedJobs lists the jobs control has approved and no link has claimed: what a link that starts (or comes back) runs.
 func (d *Engine) ApprovedJobs(ctx context.Context, project string) ([]string, error) {
-	data, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/jobs/approved", nil)
+	data, err := d.control(ctx, project, "GET", "/v1/jobs/approved", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -411,6 +413,27 @@ func (d *Engine) ApprovedJobs(ctx context.Context, project string) ([]string, er
 		return nil, err
 	}
 	return jobs, nil
+}
+
+// RunningJobs lists the jobs control still calls running: what a link that starts finds left by a previous link that died.
+func (d *Engine) RunningJobs(ctx context.Context, project string) ([]string, error) {
+	data, err := d.control(ctx, project, "GET", "/v1/jobs/running", nil)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []string
+	if err := json.Unmarshal(data, &jobs); err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// CleanupJob removes a job's container and network wherever they are on the engine.
+func (d *Engine) CleanupJob(ctx context.Context, project, job string) error {
+	if d.cleanupJobCall != nil {
+		return d.cleanupJobCall(ctx, project, job)
+	}
+	return stack.CleanupJob(ctx, d.client, project, job)
 }
 
 // JobEnd is how the link reports a job's end to control.
@@ -428,7 +451,7 @@ type JobEnd struct {
 
 // JobBound says whether the proxy still holds the job's credential, which a restart of the proxy drops.
 func (d *Engine) JobBound(ctx context.Context, project, job string) (bool, error) {
-	data, err := stack.ProxyRequest(ctx, d.client, project, "GET", "/jobs", nil)
+	data, err := d.proxy(ctx, project, "GET", "/jobs", nil)
 	if err != nil {
 		return false, err
 	}
@@ -444,13 +467,13 @@ func (d *Engine) JobBound(ctx context.Context, project, job string) (bool, error
 func (d *Engine) MintJob(ctx context.Context, project string, run JobRun) error {
 	mint, _ := json.Marshal(map[string]any{"job": run.ID, "template": run.Template, "request": run.Request,
 		"secrets": run.Secrets, "services": run.Services})
-	_, err := stack.ProxyRequest(ctx, d.client, project, "POST", "/jobs", mint)
+	_, err := d.proxy(ctx, project, "POST", "/jobs", mint)
 	return err
 }
 
 // JobStandIns reads the job's stand-ins from the proxy: one per approved service, by service name.
 func (d *Engine) JobStandIns(ctx context.Context, project, job string) (map[string]string, error) {
-	data, err := stack.ProxyRequest(ctx, d.client, project, "GET", "/jobs/"+job+"/stand-ins", nil)
+	data, err := d.proxy(ctx, project, "GET", "/jobs/"+url.PathEscape(job)+"/stand-ins", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -463,8 +486,47 @@ func (d *Engine) JobStandIns(ctx context.Context, project, job string) (map[stri
 
 // RevokeJob ends the job's proxy credential, at every end of the run.
 func (d *Engine) RevokeJob(ctx context.Context, project, job string) error {
-	_, err := stack.ProxyRequest(context.WithoutCancel(ctx), d.client, project, "DELETE", "/jobs/"+job, nil)
+	_, err := d.proxy(context.WithoutCancel(ctx), project, "DELETE", "/jobs/"+url.PathEscape(job), nil)
 	return err
+}
+
+// recoverRunningJobs finds the jobs control still calls running, left by a link that died mid-run: it revokes each credential,
+// removes its container and network, and records its end as killed ("link restarted"), so the agent and the hub hear it.
+func (l *Link) recoverRunningJobs(ctx context.Context) {
+	engine, project := l.options.Engine, l.options.Project
+	jobs, err := engine.RunningJobs(ctx, project)
+	if err != nil {
+		if ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "read the running jobs: %v\n", err)
+		}
+		return
+	}
+	for _, job := range jobs {
+		if ctx.Err() != nil {
+			return
+		}
+		l.jobsMu.Lock()
+		_, mine := l.jobs[job]
+		l.jobsMu.Unlock()
+		if mine {
+			continue // this link is running it: only a previous link's run is an orphan
+		}
+		// Revoke first: a container that is still alive reaches nothing through the proxy while it is being removed.
+		if err := engine.RevokeJob(ctx, project, job); err != nil && ctx.Err() == nil {
+			l.warnJob(job, "revoke after link restart", err)
+		}
+		cleanup, stop := context.WithTimeout(ctx, 60*time.Second)
+		err := engine.CleanupJob(cleanup, project, job)
+		stop()
+		if err != nil {
+			l.warnJob(job, "remove after link restart", err)
+			continue // left running in control so the next link start tries again; the credential is revoked
+		}
+		end := JobEnd{State: "killed", Exit: -1, Reason: "link restarted"}
+		if err := engine.JobEnded(ctx, project, job, end); err != nil && ctx.Err() == nil {
+			l.warnJob(job, "report after link restart", err)
+		}
+	}
 }
 
 // startApprovedJobs runs the jobs control approved that no link is running: one approved while the link was down, or one whose
@@ -499,10 +561,8 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	if run.State != "approved" {
 		return // another link claimed it, or it ended
 	}
-	if err := engine.ClaimJob(ctx, project, job); err != nil {
-		return // another link won, or the job is no longer approved
-	}
-	// From the claim on, a kill can reach this run, even while it is still preparing: the cancel stops it, and the end says so.
+	// Register the run before the claim: control only accepts a kill once the claim says running, and a kill in the tiny window
+	// between the claim and this map must still find the run and record its actor. A failed claim removes it again.
 	runCtx, cancel := context.WithCancel(ctx)
 	l.jobsMu.Lock()
 	l.jobs[job] = &runningJob{cancel: cancel}
@@ -513,6 +573,10 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		delete(l.jobs, job)
 		l.jobsMu.Unlock()
 	}()
+	if err := engine.ClaimJob(ctx, project, job); err != nil {
+		return // another link won, or the job is no longer approved
+	}
+	// From the claim on, a kill can reach this run, even while it is still preparing: the cancel stops it, and the end says so.
 	fail := func(why string) {
 		_ = engine.RevokeJob(ctx, project, job)
 		end := JobEnd{State: "done", Exit: -1, Error: why}
@@ -599,7 +663,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 // JobBindingToken is the job's proxy credential, read from the binding the proxy holds: the link puts it in the container's proxy
 // settings and nowhere else.
 func (d *Engine) JobBindingToken(ctx context.Context, project, job string) (string, error) {
-	data, err := stack.ProxyRequest(ctx, d.client, project, "GET", "/jobs/"+url.PathEscape(job), nil)
+	data, err := d.proxy(ctx, project, "GET", "/jobs/"+url.PathEscape(job), nil)
 	if err != nil {
 		return "", err
 	}

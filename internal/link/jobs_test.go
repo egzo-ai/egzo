@@ -321,3 +321,98 @@ func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
 		t.Errorf("DELETE calls = %d, want 0", n)
 	}
 }
+
+func TestARestartedLinkRevokesAndRemovesAJobThatWasRunning(t *testing.T) {
+	f := &fakeSidecars{}
+	var ended JobEnd
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "GET" && path == "/v1/jobs/running":
+			data, _ := json.Marshal([]string{jobTestID})
+			return data, nil
+		case method == "POST" && path == "/v1/jobs/"+jobTestID+"/done":
+			if err := json.Unmarshal(body, &ended); err != nil {
+				t.Fatalf("the end control got: %v", err)
+			}
+			return nil, nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		if method == "DELETE" && path == "/jobs/"+jobTestID {
+			return nil, nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	engine := f.engine()
+	cleaned := 0
+	engine.cleanupJobCall = func(_ context.Context, project, job string) error {
+		if project != "web" || job != jobTestID {
+			t.Errorf("cleanup asked for %s %s", project, job)
+		}
+		cleaned++
+		return nil
+	}
+	l := New(Options{Project: "web", Hub: "https://hub", Dir: t.TempDir(), Engine: engine})
+	l.recoverRunningJobs(context.Background())
+	if cleaned != 1 {
+		t.Errorf("container cleanups = %d, want 1", cleaned)
+	}
+	if n := f.count("proxy DELETE /jobs/" + jobTestID); n != 1 {
+		t.Errorf("proxy revokes = %d, want 1", n)
+	}
+	if ended.State != "killed" || ended.Exit != -1 || ended.Reason != "link restarted" {
+		t.Errorf("the job ended as %+v, want killed with reason link restarted", ended)
+	}
+}
+
+func TestARestartedLinkDoesNotEndAJobWhoseContainerItCouldNotRemove(t *testing.T) {
+	f := &fakeSidecars{}
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		if method == "GET" && path == "/v1/jobs/running" {
+			return []byte(`["` + jobTestID + `"]`), nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		if method == "DELETE" && path == "/jobs/"+jobTestID {
+			return nil, nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	engine := f.engine()
+	engine.cleanupJobCall = func(context.Context, string, string) error {
+		return errors.New("the engine is unreachable")
+	}
+	l := New(Options{Project: "web", Hub: "https://hub", Dir: t.TempDir(), Engine: engine})
+	l.recoverRunningJobs(context.Background())
+	if n := f.count("proxy DELETE /jobs/" + jobTestID); n != 1 {
+		t.Errorf("the credential of a job that could not be removed was not revoked: %d", n)
+	}
+	if n := f.count("control POST /v1/jobs/" + jobTestID + "/done"); n != 0 {
+		t.Errorf("a job whose container is still there was marked ended: %d", n)
+	}
+}
+
+func TestRecoveryLeavesAJobThisLinkIsRunningAlone(t *testing.T) {
+	f := &fakeSidecars{}
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		if method == "GET" && path == "/v1/jobs/running" {
+			return []byte(`["` + jobTestID + `"]`), nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	engine := f.engine()
+	engine.cleanupJobCall = func(context.Context, string, string) error {
+		t.Error("recovery removed a job this link is still running")
+		return nil
+	}
+	l := New(Options{Project: "web", Hub: "https://hub", Dir: t.TempDir(), Engine: engine})
+	l.jobsMu.Lock()
+	l.jobs[jobTestID] = &runningJob{cancel: func() {}}
+	l.jobsMu.Unlock()
+	l.recoverRunningJobs(context.Background())
+}

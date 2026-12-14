@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -990,6 +991,16 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	if event, ok := r.jobEvent("job.running", id); !ok || event.Type != "job.running" {
 		t.Errorf("the hub did not hear of the run: %+v", event)
 	}
+	listedRunning := r.asOperator("GET", "/v1/jobs/running", "")
+	if listedRunning.StatusCode != http.StatusOK {
+		t.Fatalf("running jobs endpoint: %d", listedRunning.StatusCode)
+	}
+	var runningIDs []string
+	_ = json.NewDecoder(listedRunning.Body).Decode(&runningIDs)
+	listedRunning.Body.Close()
+	if !slices.Contains(runningIDs, id) {
+		t.Errorf("running jobs = %v, want %s", runningIDs, id)
+	}
 
 	// Only a hub user kills it, only with the request's hash, and only while it runs.
 	if response := r.asOperator("POST", "/v1/jobs/"+id+"/kill", `{"request":"`+request+`","actor":"agent:coder"}`); response.StatusCode != http.StatusBadRequest {
@@ -1055,5 +1066,55 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 		if slices.Contains(ids, id) {
 			t.Errorf("a finished job is listed as approved: %v", ids)
 		}
+	}
+}
+
+func TestAJobResultWithTwoFullStreamsReachesTheAgentWithinTheMessageLimit(t *testing.T) {
+	r := jobbing(t)
+	r.register("coder")
+	id, _ := approvedJob(t, r)
+	if response := r.asOperator("POST", "/v1/jobs/"+id+"/running", ""); response.StatusCode != http.StatusNoContent {
+		t.Fatalf("claim: %d", response.StatusCode)
+	} else {
+		response.Body.Close()
+	}
+	end, _ := json.Marshal(map[string]any{
+		"state": "done", "exit": 0, "stdout": strings.Repeat("o", 8192), "stderr": strings.Repeat("e", 8192),
+		"hash": strings.Repeat("a", 64), "truncated": true,
+	})
+	response := r.asOperator("POST", "/v1/jobs/"+id+"/done", string(end))
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("end: %d", response.StatusCode)
+	}
+	var told *Message
+	for _, m := range r.everFromEgzo("coder") {
+		if m.Notice == noticeJob && strings.Contains(m.Text, "Exit code: 0.") {
+			m := m
+			told = &m
+		}
+	}
+	if told == nil {
+		t.Fatal("the agent got no result message for two full streams")
+	}
+	if len(told.Text) > maxTextSize {
+		t.Errorf("the result message is %d bytes, over the %d limit", len(told.Text), maxTextSize)
+	}
+	for _, want := range []string{"--- stdout ---", "--- stderr ---", "too long", "first 8 MB streamed", "oooo", "eeee"} {
+		if !strings.Contains(told.Text, want) {
+			t.Errorf("the result message lacks %q:\n%s", want, told.Text)
+		}
+	}
+}
+
+func TestClipTextCountsTheEllipsisInTheLimit(t *testing.T) {
+	for _, n := range []int{1, 2, 3, 4, 5, 10, 100} {
+		got := clipText(strings.Repeat("é", 200), n)
+		if len(got) > n || !utf8.ValidString(got) {
+			t.Errorf("clipText(n=%d) = %q (%d bytes)", n, got, len(got))
+		}
+	}
+	if got := clipText("abcdef", 4); got != "a…" || len(got) != 4 {
+		t.Errorf("clipText(abcdef, 4) = %q (%d bytes)", got, len(got))
 	}
 }

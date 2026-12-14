@@ -1076,6 +1076,26 @@ func (s *server) approvedJobIDs() []string {
 	return out
 }
 
+// runningJobIDs is what a link that starts finds still running in control: a previous link died mid-run, so the new one kills
+// and removes what it left, revokes its credential and records the end as killed.
+func (s *server) runningJobIDs() []string {
+	s.jobs.mu.Lock()
+	defer s.jobs.mu.Unlock()
+	out := []string{}
+	for _, id := range s.jobs.order {
+		record := s.jobs.records[id]
+		if record != nil && record.State == jobRunning {
+			out = append(out, record.ID)
+		}
+	}
+	return out
+}
+
+// jobRunningList answers the link on startup with the jobs control last knew to be running.
+func (s *server) jobRunningList(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, s.runningJobIDs())
+}
+
 // jobRun is the approved request the link runs, with the bundle it read before the job ended (#366). It carries what the proxy
 // credential was minted for, so the link can re-mint it after a proxy restart, and the bundle's contents, which control drops once
 // the job ends.
@@ -1255,36 +1275,86 @@ func (s *server) jobKill(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// jobResult tells the agent how its job ended: the exit code, both streams and the hash of the whole output.
+// jobResult tells the agent how its job ended: the exit code, both streams and the hash of the first 8 MB of output. The streams
+// are budgeted to fit maxTextSize with the headers and the truncation note, so both reach the agent even when each is at the
+// link's per-stream cap.
 func (s *server) jobResult(record *jobRecord, end jobEnd) {
-	var text strings.Builder
+	var head strings.Builder
 	if end.State == jobKilled {
 		switch {
 		case record.KilledBy != "":
-			fmt.Fprintf(&text, "Your %s job %s was killed by %s. Nothing else runs.\n", record.Template, record.ID, record.KilledBy)
+			fmt.Fprintf(&head, "Your %s job %s was killed by %s. Nothing else runs.\n", record.Template, record.ID, record.KilledBy)
 		case record.Reason != "":
-			fmt.Fprintf(&text, "Your %s job %s was killed: %s.\n", record.Template, record.ID, record.Reason)
+			fmt.Fprintf(&head, "Your %s job %s was killed: %s.\n", record.Template, record.ID, record.Reason)
 		default:
-			fmt.Fprintf(&text, "Your %s job %s was killed.\n", record.Template, record.ID)
+			fmt.Fprintf(&head, "Your %s job %s was killed.\n", record.Template, record.ID)
 		}
 	} else {
-		fmt.Fprintf(&text, "Your %s job %s ended.\n", record.Template, record.ID)
+		fmt.Fprintf(&head, "Your %s job %s ended.\n", record.Template, record.ID)
 	}
 	if end.Error != "" {
-		fmt.Fprintf(&text, "It did not run: %s\n", end.Error)
+		fmt.Fprintf(&head, "It did not run: %s\n", end.Error)
 	}
-	fmt.Fprintf(&text, "Exit code: %d.\n", end.Exit)
+	fmt.Fprintf(&head, "Exit code: %d.\n", end.Exit)
 	if end.Hash != "" {
-		fmt.Fprintf(&text, "Output sha256: %s.\n", end.Hash)
+		fmt.Fprintf(&head, "Output sha256: %s.\n", end.Hash)
 	}
-	if end.Stdout != "" {
-		fmt.Fprintf(&text, "\n--- stdout ---\n%s\n", end.Stdout)
+	const (
+		stdoutHead = "\n--- stdout ---\n"
+		stderrHead = "\n--- stderr ---\n"
+		streamEnd  = "\n"
+		outputNote = "\n(The output was too long: each stream is cut to what a message carries; the hash covers the first 8 MB streamed.)\n"
+	)
+	stdout, stderr := end.Stdout, end.Stderr
+	overhead := head.Len() + len(outputNote) // the note may be needed after clipping, so always keep room for it
+	if stdout != "" {
+		overhead += len(stdoutHead) + len(streamEnd)
 	}
-	if end.Stderr != "" {
-		fmt.Fprintf(&text, "\n--- stderr ---\n%s\n", end.Stderr)
+	if stderr != "" {
+		overhead += len(stderrHead) + len(streamEnd)
 	}
-	if end.Truncated {
-		text.WriteString("\n(The output was too long: each stream is cut to what a message carries; the hash covers all of it.)\n")
+	budget := max(0, maxTextSize-overhead)
+	clipped := false
+	switch {
+	case stdout != "" && stderr != "":
+		half := budget / 2
+		switch {
+		case len(stdout) <= half:
+			cut := clipText(stderr, budget-len(stdout))
+			clipped = cut != stderr
+			stderr = cut
+		case len(stderr) <= half:
+			cut := clipText(stdout, budget-len(stderr))
+			clipped = cut != stdout
+			stdout = cut
+		default:
+			out, errOut := clipText(stdout, half), clipText(stderr, budget-half)
+			clipped = out != stdout || errOut != stderr
+			stdout, stderr = out, errOut
+		}
+	case stdout != "":
+		cut := clipText(stdout, budget)
+		clipped = cut != stdout
+		stdout = cut
+	case stderr != "":
+		cut := clipText(stderr, budget)
+		clipped = cut != stderr
+		stderr = cut
+	}
+	var text strings.Builder
+	text.WriteString(head.String())
+	if stdout != "" {
+		text.WriteString(stdoutHead)
+		text.WriteString(stdout)
+		text.WriteString(streamEnd)
+	}
+	if stderr != "" {
+		text.WriteString(stderrHead)
+		text.WriteString(stderr)
+		text.WriteString(streamEnd)
+	}
+	if end.Truncated || clipped {
+		text.WriteString(outputNote)
 	}
 	subject := "Job done: " + record.Template
 	if end.State == jobKilled {
@@ -1293,20 +1363,34 @@ func (s *server) jobResult(record *jobRecord, end jobEnd) {
 	if end.Error != "" {
 		subject = "Job failed: " + record.Template
 	}
-	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: clip(subject, maxSubject), Text: clipText(text.String(), maxTextSize),
-		Key: "job:" + record.ID, Notice: noticeJob})
+	final := clipText(text.String(), maxTextSize)
+	if _, _, err := s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: clip(subject, maxSubject), Text: final,
+		Key: "job:" + record.ID, Notice: noticeJob}); err != nil {
+		logger.Error("tell the agent how its job ended", "job", record.ID, "err", err)
+	}
 }
 
-// clipText shortens a text to at most n bytes, at a rune boundary.
+// clipText shortens a text to at most n bytes, at a rune boundary, counting the ellipsis in n.
 func clipText(text string, n int) string {
 	if len(text) <= n {
 		return text
 	}
-	cut := n
+	if n <= 0 {
+		return ""
+	}
+	const ellipsis = "…"
+	if n < len(ellipsis) {
+		cut := n
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		return text[:cut]
+	}
+	cut := n - len(ellipsis)
 	for cut > 0 && !utf8.RuneStart(text[cut]) {
 		cut--
 	}
-	return text[:cut] + "…"
+	return text[:cut] + ellipsis
 }
 
 // featuresFile is where the features the link has in use are kept, so a control restart keeps refusing a tool the hub cannot approve.

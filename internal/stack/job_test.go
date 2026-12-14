@@ -3,7 +3,18 @@
 
 package stack
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/egzo-ai/egzo/internal/engine"
+)
 
 func TestImageAtDigestKeepsTheRepositoryAndPinsTheDigest(t *testing.T) {
 	digest := "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -37,6 +48,91 @@ func TestABundlePathStaysInsideTheBundle(t *testing.T) {
 	for _, path := range []string{"", "/run.sh", "../run.sh", "sub/../../run.sh", "sub//run.sh", "run\\sh", "dir/"} {
 		if safeJobPath(path) {
 			t.Errorf("%q was accepted", path)
+		}
+	}
+}
+
+func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
+	cases := map[string]string{
+		"1000:1000": "1000:1000", // a rootful engine, the invoking user
+		"0:0":       jobUser,     // a rootless engine: agents run as container root, a job must not
+		"0:1000":    jobUser,
+		"":          jobUser,
+	}
+	for published, want := range cases {
+		if got := jobRunUser(published); got != want {
+			t.Errorf("jobRunUser(%q) = %q, want %q", published, got, want)
+		}
+	}
+	run := JobRun{Project: "p", ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Template: "deploy", Request: strings.Repeat("a", 64),
+		Image: "alpine@sha256:" + strings.Repeat("b", 64), Command: []string{"./run.sh"}, User: "0:0", Token: "t"}
+	spec := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if spec.User != jobUser || strings.HasPrefix(spec.User, "0:") || spec.User == "0" {
+		t.Errorf("a job on a rootless engine runs as %q, want the fixed non-zero %q", spec.User, jobUser)
+	}
+}
+
+func TestCleanupJobRemovesItsContainerAndNetwork(t *testing.T) {
+	const job = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	var mu sync.Mutex
+	var removed []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.47")
+		path := r.URL.Path
+		has := func(suffix string) bool { return strings.HasSuffix(path, suffix) }
+		reply := func(code int, body any) {
+			w.WriteHeader(code)
+			if body != nil {
+				_ = json.NewEncoder(w).Encode(body)
+			}
+		}
+		switch {
+		case has("/_ping"):
+			fmt.Fprint(w, "OK")
+		case r.Method == "GET" && has("/containers/json"):
+			reply(200, []map[string]any{{"Id": "cid", "Names": []string{"/p-job-" + strings.ToLower(job)},
+				"Labels": map[string]string{engine.LabelProject: "p", engine.LabelKind: kindJob, engine.LabelInstanceID: job}}})
+		case r.Method == "POST" && has("/containers/cid/stop"):
+			reply(204, nil)
+		case r.Method == "DELETE" && has("/containers/cid"):
+			mu.Lock()
+			removed = append(removed, "container")
+			mu.Unlock()
+			reply(204, nil)
+		case r.Method == "GET" && has("/networks"):
+			reply(200, []map[string]any{{"Id": "nid", "Name": "p_job_" + strings.ToLower(job),
+				"Labels": map[string]string{engine.LabelProject: "p", engine.LabelKind: kindJob, engine.LabelInstanceID: job}}})
+		case r.Method == "POST" && has("/networks/nid/disconnect"):
+			var body struct{ Container string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			removed = append(removed, "disconnect "+body.Container)
+			mu.Unlock()
+			reply(204, nil)
+		case r.Method == "DELETE" && has("/networks/nid"):
+			mu.Lock()
+			removed = append(removed, "network")
+			mu.Unlock()
+			reply(204, nil)
+		default:
+			http.Error(w, "not faked: "+r.Method+" "+path, http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client, err := engine.Dial(context.Background(), engine.Target{Host: "tcp://" + strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err := CleanupJob(context.Background(), client, "p", job); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	got := strings.Join(removed, ",")
+	for _, want := range []string{"container", "disconnect p-control-1", "disconnect p-proxy-1", "network"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("cleanup did %q, lacks %q", got, want)
 		}
 	}
 }

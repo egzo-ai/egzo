@@ -72,9 +72,10 @@ func BuildPlan(desired Desired, observed Observed, recreate bool) []Action {
 	}
 
 	for _, r := range observed.Resources {
-		// Instances are spawned, not declared: converging the infrastructure leaves them as they are. A job's container is made
-		// for one run and removed at its end, so `up` leaves it alone too.
-		if wanted[r.Type+"/"+r.Name] || r.Type == "volume" || r.Kind == kindAgent || r.Kind == kindJob ||
+		// Instances are spawned, not declared: converging the infrastructure leaves them as they are. A job's container and
+		// network are not desired either: one left behind (a link that died mid-run) is removed by `up` as it is by the link's
+		// startup.
+		if wanted[r.Type+"/"+r.Name] || r.Type == "volume" || r.Kind == kindAgent ||
 			(r.Kind == kindRelay && r.Instance != "") {
 			continue
 		}

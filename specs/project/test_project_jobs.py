@@ -304,5 +304,64 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     assert eventually(lambda: gone(engine, project, job))
 
 
+def test_a_job_cannot_modify_its_bundle_or_egzo(project, coder, fake_hub):
+    """The job's user is non-zero on every engine, rootless included, so the root-owned 0555 bundle and /egzo stay immutable:
+    chmod, writing, unlinking or replacing them all fail."""
+    files = {"run.sh": """#!/bin/sh
+set -u
+if [ "$(id -u)" = "0" ]; then
+  echo "the job ran as root" >&2
+  exit 20
+fi
+if (chmod +w /job/run.sh) 2>/dev/null; then echo "chmod worked" >&2; exit 21; fi
+if (printf x >> /job/run.sh) 2>/dev/null; then echo "write worked" >&2; exit 22; fi
+if (rm -f /job/run.sh) 2>/dev/null; then echo "unlink worked" >&2; exit 23; fi
+if (touch /job/extra) 2>/dev/null; then echo "create worked" >&2; exit 24; fi
+if (chmod +w /egzo) 2>/dev/null; then echo "chmod egzo worked" >&2; exit 25; fi
+if (mv /egzo /egzo.new) 2>/dev/null; then echo "replace egzo worked" >&2; exit 26; fi
+test -x /job/run.sh
+echo bundle-immutable
+"""}
+    job, _ = approve(fake_hub, project, coder, files=files)
+    assert eventually(lambda: status(coder, job)["state"] == "done")
+    result = status(coder, job)
+    assert result["exit"] == 0, result
+    [message] = result_message(fake_hub, project, job)
+    assert "bundle-immutable" in message["Text"], message["Text"]
+
+
+def test_a_job_with_two_full_streams_still_sends_its_result_message(project, coder, fake_hub):
+    """8 KB on each stream plus the headers exceeded the message limit, and clipText appended its ellipsis past the limit, so
+    the result was dropped silently. The message is budgeted to fit and carries both streams, truncated."""
+    files = {"run.sh": """#!/bin/sh
+head -c 8192 /dev/zero | tr '\\0' o
+head -c 8192 /dev/zero | tr '\\0' e >&2
+exit 0
+"""}
+    job, _ = approve(fake_hub, project, coder, files=files)
+    assert eventually(lambda: status(coder, job)["state"] == "done")
+    assert status(coder, job)["exit"] == 0
+    [message] = result_message(fake_hub, project, job)
+    text = message["Text"]
+    assert "--- stdout ---" in text and "--- stderr ---" in text, text
+    assert "too long" in text and "first 8 MB streamed" in text, text
+
+
+def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hub, engine):
+    """A link that dies mid-run leaves a container and network behind. The new link finds the job control still calls running,
+    revokes its credential, removes both, and ends it as killed for link restarted."""
+    job, _ = approve(fake_hub, project, coder, template="long",
+                     files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
+    assert eventually(lambda: status(coder, job)["state"] == "running")
+    project.ok("restart link", timeout=120)
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    assert "link restarted" in status(coder, job)["reason"], status(coder, job)
+    [message] = result_message(fake_hub, project, job)
+    assert "link restarted" in message["Text"], message["Text"]
+    assert eventually(lambda: gone(engine, project, job)), "the restarted link removed the job's container and network"
+    bound = json.loads(engine.exec(f"{project.name}-proxy-1", "/egzo", "proxy", "request", "GET", "/jobs").stdout)
+    assert job not in bound, "the restarted link revoked the job's credential"
+
+
 def test_the_approval_request_appears_in_the_approvers_inbox(project, coder, fake_hub):
     pytest.fail("blocked on #367: the hub has no approval view and puts no job request in an approver's inbox yet")

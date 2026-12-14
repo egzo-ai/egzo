@@ -42,8 +42,8 @@ const (
 	kindLink    = "link"
 	kindAgent   = "agent"
 	kindRelay   = "relay"
-	// kindJob is a job's throwaway container and its network (#366): made for one run, removed at its end, and left alone by
-	// `up`, as instances are.
+	// kindJob is a job's throwaway container and its network (#366): made for one run, removed at its end, and removed by `up`
+	// and `down` when one was left behind.
 	kindJob = "job"
 
 	// localPortsService names the project's network for local ports: the relays of its instances share it, so a project uses one address pool.

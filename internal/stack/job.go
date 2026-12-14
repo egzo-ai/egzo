@@ -19,7 +19,10 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
 
 	"github.com/egzo-ai/egzo/internal/engine"
 )
@@ -35,8 +38,13 @@ const (
 	// jobStateTmpfs holds the secrets: room for a few keys and connection strings, writable by the job's user alone through the
 	// directory the helper makes. It is not an image layer, so nothing of it reaches the engine's disk.
 	jobStateTmpfs = "rw,nosuid,size=4m,mode=1777"
-	// maxJobOutput bounds what egzo reads of a job's output: its hash covers everything read, and the reply keeps the first
-	// jobReplyBytes of each stream. A job that writes more is cut off, and the reply says so.
+	// jobUser is the uid:gid a job runs as when the published user is root (a rootless engine, where container root is the
+	// invoking user on the host). A job has no host-mounted writable path, and its copied bundle and helper are owned by container
+	// root, so running it as a non-zero subordinate uid keeps them immutable for the job on every engine. 65532 is nobody's
+	// well-known id and fits a default subordinate range (65536 ids from 100000).
+	jobUser = "65532:65532"
+	// maxJobOutput bounds how much of a job's output egzo hashes: the sha256 covers the first 8 MB read, and the reply keeps the
+	// first jobReplyBytes of each stream. Past 8 MB the output is neither hashed nor kept, and the reply says so.
 	maxJobOutput  = 8 << 20
 	jobReplyBytes = 8 << 10
 )
@@ -61,7 +69,8 @@ type JobRun struct {
 	Timeout time.Duration
 	// Runtime is the OCI runtime the template names; empty is the engine's default.
 	Runtime string
-	// User is the fixed user jobs run as (published.User, as agents do): never root on a rootful engine.
+	// User is the user agents run as (published.User): the job's own fixed non-root user is picked from it by jobRunUser, so it
+	// is never root inside the container, rootless engines included.
 	User string
 	// Token is the job's proxy credential; the helper fetches its secrets with it once.
 	Token string
@@ -92,9 +101,10 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	if ctx.Err() != nil {
 		return JobOutcome{Exit: -1, Killed: true}, nil // killed before it began
 	}
-	// Preparing is not the run: a kill must not cut an engine call in half and leave its network or container behind. The setup
-	// is bounded on its own, and the kill is checked before the command starts.
-	setup, stopSetup := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	// Preparing is not the run: a kill must not cut an engine call in half. The setup follows ctx so a kill aborts a long
+	// preparation promptly, and is bounded on its own; the cleanups run on a fresh context, so what was half-made is removed,
+	// and the kill is checked again before the command starts.
+	setup, stopSetup := context.WithTimeout(ctx, 5*time.Minute)
 	defer stopSetup()
 	if err := EnsureImage(setup, c, run.Image); err != nil {
 		return JobOutcome{}, err
@@ -111,23 +121,8 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer stop()
-		// The sidecars are on the job's network, and an engine refuses to remove a network that still has endpoints. Its own
-		// endpoint bookkeeping can lag the container's removal by a moment, so try again briefly.
-		for deadline := time.Now().Add(5 * time.Second); ; {
-			for _, sidecar := range []string{"control", "proxy"} {
-				_ = c.API.NetworkDisconnect(cleanup, network, run.Project+"-"+sidecar+"-1", true) // best effort cleanup
-			}
-			if err := c.API.NetworkRemove(cleanup, network); err == nil || time.Now().After(deadline) {
-				if err != nil && out != nil {
-					fmt.Fprintf(out, "remove the job's network %s: %v\n", network, err)
-				}
-				break
-			}
-			select {
-			case <-cleanup.Done():
-				return
-			case <-time.After(200 * time.Millisecond):
-			}
+		if err := removeJobNetwork(cleanup, c, run.Project, network); err != nil && out != nil {
+			fmt.Fprintf(out, "remove the job's network %s: %v\n", network, err)
 		}
 	}()
 	// The job reaches the proxy and control as an agent does, and nothing else.
@@ -139,6 +134,11 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	spec := jobContainer(run, network, identity)
 	id, err := createContainerSpec(setup, c, spec, "")
 	if err != nil {
+		if ctx.Err() != nil { // a kill cancelled a create that may have made the container: remove it by its labels
+			cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+			_ = CleanupJob(cleanup, c, run.Project, run.ID)
+			stop()
+		}
 		return JobOutcome{}, fmt.Errorf("create the job's container: %w", err)
 	}
 	defer func() {
@@ -175,6 +175,61 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	return outcome, nil
 }
 
+// CleanupJob removes whatever a job left on the engine: its containers, found by the job's labels, and its networks after
+// detaching the sidecars. It is idempotent: absent resources are fine. The link calls it on startup for a job that was running
+// when the previous link died, and run's own cleanup follows the same shape.
+func CleanupJob(ctx context.Context, c *engine.Client, project, job string) error {
+	filters := filters.NewArgs(
+		filters.Arg("label", engine.LabelProject+"="+project),
+		filters.Arg("label", engine.LabelKind+"="+kindJob),
+		filters.Arg("label", engine.LabelInstanceID+"="+job),
+	)
+	containers, err := c.API.ContainerList(ctx, container.ListOptions{All: true, Filters: filters})
+	if err != nil {
+		return fmt.Errorf("list the job's containers: %w", err)
+	}
+	for _, item := range containers {
+		timeout := stopTimeoutSeconds
+		_ = c.API.ContainerStop(ctx, item.ID, container.StopOptions{Timeout: &timeout}) // best effort cleanup
+		if err := c.API.ContainerRemove(ctx, item.ID, container.RemoveOptions{Force: true}); err != nil && !engine.IsNoSuchContainer(err) {
+			return fmt.Errorf("remove the job's container: %w", err)
+		}
+	}
+	networks, err := c.API.NetworkList(ctx, network.ListOptions{Filters: filters})
+	if err != nil {
+		return fmt.Errorf("list the job's networks: %w", err)
+	}
+	for _, item := range networks {
+		if err := removeJobNetwork(ctx, c, project, item.ID); err != nil {
+			return fmt.Errorf("remove the job's network %s: %w", item.Name, err)
+		}
+	}
+	return nil
+}
+
+// removeJobNetwork detaches the sidecars from a job's network and removes it. The engine's endpoint bookkeeping can lag a
+// container's removal, so an engine that still sees endpoints is asked again briefly; an already absent network is fine.
+func removeJobNetwork(ctx context.Context, c *engine.Client, project, network string) error {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		for _, sidecar := range []string{"control", "proxy"} {
+			_ = c.API.NetworkDisconnect(ctx, network, project+"-"+sidecar+"-1", true) // best effort cleanup
+		}
+		err := c.API.NetworkRemove(ctx, network)
+		if err == nil || cerrdefs.IsNotFound(err) || strings.Contains(err.Error(), "no such network") || strings.Contains(err.Error(), "network not found") {
+			return nil
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
 // jobContainer is a job's container as an agent's is made: the same network namespace rules, confinement, tmpfs and hosts.
 func jobContainer(run JobRun, network string, identity engine.Identity) ContainerSpec {
 	env := proxyEnv(run.Project, run.ID, run.Token)
@@ -193,7 +248,7 @@ func jobContainer(run JobRun, network string, identity engine.Identity) Containe
 		Entrypoint:    []string{"/egzo"},
 		SetEntrypoint: true,
 		Cmd:           append([]string{"job", "run", "--"}, run.Command...),
-		User:          run.User,
+		User:          jobRunUser(run.User),
 		Env:           envList(env),
 		Mounts:        []MountSpec{{Source: run.Project + "_ca", Target: caAgentDir, ReadOnly: true}},
 		Tmpfs:         tmpfs,
@@ -204,6 +259,17 @@ func jobContainer(run JobRun, network string, identity engine.Identity) Containe
 		Runtime:       run.Runtime,
 		Identity:      identity,
 	}
+}
+
+// jobRunUser is the uid:gid a job's command runs as. On a rootful engine that is the agents' user (published.User, never root);
+// on a rootless one agents run as container root so host-owned files stay theirs, but a job has no host-owned writable path:
+// it runs as the fixed non-root jobUser, so container-root-owned /job and /egzo stay immutable for it.
+func jobRunUser(published string) string {
+	uid, _, _ := strings.Cut(published, ":")
+	if uid == "" || uid == "0" {
+		return jobUser
+	}
+	return published
 }
 
 // waitJob waits for the container to end, or kills it when ctx does. An engine can report the exit after the kill, so a killed
@@ -235,8 +301,8 @@ func waitJob(ctx context.Context, c *engine.Client, id string) (exit int64, kill
 	}
 }
 
-// jobLogs reads what the job wrote, hashes all of it, and keeps the first jobReplyBytes of each stream for the reply. The hash
-// covers the two streams in the order the engine sent them, before any truncation (up to maxJobOutput).
+// jobLogs reads what the job wrote, hashes the first maxJobOutput (8 MB) of it, and keeps the first jobReplyBytes of each
+// stream for the reply. The hash covers the two streams in the order the engine sent them, before any reply truncation.
 func jobLogs(ctx context.Context, c *engine.Client, id string) (stdout, stderr, hash string, truncated bool) {
 	reader, err := c.API.ContainerLogs(ctx, id, container.LogsOptions{ShowStdout: true, ShowStderr: true})
 	if err != nil {
