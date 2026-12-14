@@ -40,9 +40,18 @@ def kata(request, engine):
     return engine.kata_runtime()
 
 
+# Docker Hub serves layer blobs from its CDN: production.cloudflare.docker.com (covered by *.docker.com) or the S3 bucket its
+# token redirect names.
+HUB_CDN = [
+    "docker-images-prod.s3.dualstack.us-east-1.amazonaws.com",
+    "docker-images-prod.s3.us-east-1.amazonaws.com",
+    "docker-images-prod.s3.amazonaws.com",
+]
+
+
 def document(image, runtime, **extra):
     # Docker Hub's registry, its token service and the CDN its layers come from
-    profile = anthropic_profile(allow=["platform.claude.com", "*.docker.io", "*.docker.com"])
+    profile = anthropic_profile(allow=["platform.claude.com", "*.docker.io", "*.docker.com", *HUB_CDN])
     return spec(egress={"default": profile}, agents={"docker": agent(image=image, runtime=runtime, **extra)})
 
 
