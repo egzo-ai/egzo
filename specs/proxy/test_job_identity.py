@@ -188,10 +188,11 @@ def test_the_same_approval_minted_twice_keeps_one_credential_and_one_fetch(sandb
 
 def test_a_restarted_proxy_reloads_the_job_templates_and_their_profiles(sandbox, engine, coder):
     """A restarted proxy rebuilds its policy from the published templates: the jobs section, a profile only jobs use, and the
-    values of a job's secrets must all still be there. The file is rewritten without its jobs: section first, so this proves the
-    job templates come from what `up` published and not from a file edited since."""
+    values of a job's secrets must all still be there. The file's job template is renamed before the restart (the env vault
+    declares only secret references the file uses, so the file must still name one), so the `prod-deploy` this restart mints can
+    only come from what `up` published."""
     stripped = document(engine.agent_image())
-    del stripped["jobs"]
+    stripped["jobs"] = {"prod-deploy-edited": stripped["jobs"]["prod-deploy"]}
     stripped["agents"]["coder"].pop("jobs", None)
     sandbox.write(stripped)
     sandbox.ok("restart proxy", timeout=300)
