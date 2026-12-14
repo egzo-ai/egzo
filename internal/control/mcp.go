@@ -458,8 +458,7 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 		if err != nil {
 			return nil, jobResult{}, err
 		}
-		result, err := a.server.runJob(agent, jobInput{Template: in.Template, Files: in.Files, Command: in.Command, Secrets: in.Secrets,
-			Services: in.Services})
+		result, err := a.server.runJob(agent, jobInput(in))
 		return nil, result, err
 	})
 
