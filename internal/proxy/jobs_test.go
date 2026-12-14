@@ -345,6 +345,20 @@ func TestAJobsDecisionKeepsOnlyItsApprovedServicesCredentials(t *testing.T) {
 	}
 }
 
+func TestAnExpiredCredentialIsSweptFromTheProxy(t *testing.T) {
+	r := jobRig(t)
+	r.mint(t, nil)
+	r.proxy.jobsMu.Lock()
+	r.proxy.jobs[testJob].Expires = time.Now().Add(-time.Second)
+	r.proxy.jobsMu.Unlock()
+	if ids := r.proxy.BoundJobs(); len(ids) != 0 {
+		t.Errorf("an expired credential is still listed: %v", ids)
+	}
+	if _, ok := r.proxy.JobStandIns(testJob); ok {
+		t.Error("an expired job still has stand-ins")
+	}
+}
+
 // jobStandInFor is a job's stand-in for a service, under the rig's secret key: what the proxy swaps for the service's credential.
 func jobStandInFor(t *testing.T, job, service string) string {
 	t.Helper()

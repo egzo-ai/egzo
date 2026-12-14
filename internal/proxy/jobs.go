@@ -105,6 +105,13 @@ func (s *Server) BindJob(request JobRequest) (JobBinding, error) {
 
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
+	// A credential the link never revoked ends at its own expiry: a new mint sweeps those, so the map stays what is live.
+	now := time.Now()
+	for id, existing := range s.jobs {
+		if now.After(existing.Expires) {
+			delete(s.jobs, id)
+		}
+	}
 	if existing := s.jobs[request.Job]; existing != nil {
 		if existing.Template == request.Template && existing.Request == request.Request &&
 			slices.Equal(existing.Secrets, secrets) && slices.Equal(existing.Services, services) {
@@ -144,7 +151,7 @@ func (s *Server) JobStandIns(id string) (standIns map[string]string, ok bool) {
 		approved = slices.Clone(job.Services)
 	}
 	s.jobsMu.RUnlock()
-	if policy == nil || keys == nil || job == nil {
+	if policy == nil || keys == nil || job == nil || time.Now().After(job.Expires) {
 		return nil, false
 	}
 	standIns = map[string]string{}
@@ -158,10 +165,15 @@ func (s *Server) JobStandIns(id string) (standIns map[string]string, ok bool) {
 
 // BoundJobs lists the jobs whose credentials the proxy holds, sorted: a job that ended and was revoked is gone.
 func (s *Server) BoundJobs() []string {
-	s.jobsMu.RLock()
-	defer s.jobsMu.RUnlock()
+	now := time.Now()
+	s.jobsMu.Lock()
+	defer s.jobsMu.Unlock()
 	ids := make([]string, 0, len(s.jobs))
-	for id := range s.jobs {
+	for id, job := range s.jobs {
+		if now.After(job.Expires) {
+			delete(s.jobs, id)
+			continue
+		}
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
