@@ -100,6 +100,26 @@ func TestThePublishedJobsSurviveAReload(t *testing.T) {
 	}
 }
 
+// TestAFileEditedSinceUpAddsNoJobsToAReload: the proxy builds its policy from what `up` published. A jobs: section added to the
+// file after `up` is in no published template, so a restart neither trusts it nor reads its secrets.
+func TestAFileEditedSinceUpAddsNoJobsToAReload(t *testing.T) {
+	project, dir := templateProject(t)
+	published := publish(t, project, dir)
+	edited := *project
+	edited.Jobs = map[string]config.ResolvedJob{"sneak": {
+		Image: "alpine:3", Timeout: "1m", Egress: "default",
+		Secrets: map[string]string{"main/SNEAK": "a secret up never published"},
+	}}
+	view := published.AsProject(&edited)
+	if len(view.Jobs) != 0 {
+		t.Errorf("a reload trusts a job template no up published: %+v", view.Jobs)
+	}
+	policy := BuildPolicy(view, map[string]string{"main/SNEAK": "value"})
+	if len(policy.Jobs) != 0 {
+		t.Errorf("the policy a restarted proxy builds has the file's job templates: %+v", policy.Jobs)
+	}
+}
+
 func TestPublishFailsForAPromptItCannotRead(t *testing.T) {
 	project, dir := templateProject(t)
 	os.Remove(filepath.Join(dir, "p.md"))

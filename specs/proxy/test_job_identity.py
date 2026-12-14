@@ -166,8 +166,13 @@ def test_revoking_a_job_ends_its_credential(sandbox, engine, coder):
     assert REVOKED_JOB not in json.loads(operator(engine, sandbox, "GET", "/jobs").stdout)
     status, _ = fetch(engine, sandbox, coder, job["token"], job=REVOKED_JOB)
     assert status == 407, "a revoked credential reaches nothing"
+    [denied] = audit(sandbox, event="fetch", decision="deny", claimed_job=REVOKED_JOB)
+    assert denied["reason"]["code"] == "job" and "job" not in denied, "the denial names the claimed job id, not a proved one"
     missing = operator(engine, sandbox, "GET", f"/jobs/{REVOKED_JOB}/stand-ins")
     assert missing.returncode != 0, "a revoked job has no stand-ins"
+    # A job id names one run: the id is spent, so an approval retried after the end cannot mint it again.
+    again = mint(engine, sandbox, job=REVOKED_JOB)
+    assert again.returncode != 0 and "409" in again.stdout + again.stderr, "a revoked id cannot be approved again"
 
 
 def test_the_same_approval_minted_twice_keeps_one_credential_and_one_fetch(sandbox, engine, coder):
@@ -183,7 +188,12 @@ def test_the_same_approval_minted_twice_keeps_one_credential_and_one_fetch(sandb
 
 def test_a_restarted_proxy_reloads_the_job_templates_and_their_profiles(sandbox, engine, coder):
     """A restarted proxy rebuilds its policy from the published templates: the jobs section, a profile only jobs use, and the
-    values of a job's secrets must all still be there."""
+    values of a job's secrets must all still be there. The file is rewritten without its jobs: section first, so this proves the
+    job templates come from what `up` published and not from a file edited since."""
+    stripped = document(engine.agent_image())
+    del stripped["jobs"]
+    stripped["agents"]["coder"].pop("jobs", None)
+    sandbox.write(stripped)
     sandbox.ok("restart proxy", timeout=300)
     job = credential(engine, sandbox, job=RELOAD_JOB)
     status, body = fetch(engine, sandbox, coder, job["token"], job=RELOAD_JOB)

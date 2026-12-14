@@ -17,8 +17,10 @@ import (
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
-// publishedVersion is bumped when what Published holds changes in a way an older spawn cannot read.
-const publishedVersion = 1
+// publishedVersion is bumped when what Published holds changes in a way an older spawn cannot read. Version 2 adds the job
+// templates (`Jobs`) and the profiles only they use (`JobProfiles`): a version 1 payload cannot say whether it had no jobs or was
+// written before jobs existed, so nothing may fall back to the project file for them.
+const publishedVersion = 2
 
 // Template is one agent of the file as a spawn instantiates it: everything that decides what the
 // instance is, resolved by `up`, so that a spawn needs neither the file nor any secret.
@@ -207,7 +209,8 @@ func (p Published) View(instances map[string]string) *config.Resolved {
 // AsProject is the project as the published templates describe it, each template an agent under its own
 // name: what restarting the proxy builds its policy from, so a file edited since `up` changes nothing.
 // The secrets and the secret key are the file's (nil for none), since the templates hold references and never where a
-// secret lives.
+// secret lives. The jobs are the published ones alone: the format version says whether `up` published them, so a file
+// edited since can neither add a job template nor a profile only jobs use on a proxy restart.
 func (p Published) AsProject(file *config.Resolved) *config.Resolved {
 	instances := map[string]string{}
 	for name := range p.Templates {
@@ -218,16 +221,6 @@ func (p Published) AsProject(file *config.Resolved) *config.Resolved {
 	view.Jobs = p.Jobs
 	if file != nil {
 		view.Secrets, view.SecretKey = file.Secrets, file.SecretKey
-		if len(view.Jobs) == 0 {
-			view.Jobs = file.Jobs // published before the jobs section existed: the file's, so their secrets are still read
-		}
-		for _, job := range view.Jobs {
-			if view.Egress[job.Egress] == nil {
-				if profile := file.Egress[job.Egress]; profile != nil {
-					view.Egress[job.Egress] = profile // published before job profiles were: the file's
-				}
-			}
-		}
 		if file.Proxy != nil && file.Proxy.Upstream != nil {
 			view.Proxy = &config.ResolvedProxy{Upstream: file.Proxy.Upstream} // for the policy: the image is not the view's
 		}
