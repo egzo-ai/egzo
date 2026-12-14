@@ -70,6 +70,7 @@
       project: p,
       list: [
         ["agents", "Agents", p.agents.length],
+        ...(p.role === "admin" || p.role === "owner" ? [["approvals", "Approvals", null]] : []),
         ...(p.role === "overseer" ? [] : [["graph", "Graph", null], ["files", "Files", null], ["network", "Network", p.denied || null]]),
         ...(p.role === "owner" || app.user?.isOperator ? [["members", "Members", null]] : []),
         ["advanced", "Advanced", null],
@@ -109,7 +110,7 @@
       {@const p = sections.project}
       <div class="side-list" style="padding-top:var(--space-2)">
         {#each sections.list as [tab, name, count]}
-          {@const ic = ({ agents: "users", graph: "graph", files: "folder", network: "swap", spec: "list", audit: "shield", members: "key", advanced: "more" } as Record<string, string>)[tab] ?? "list"}
+          {@const ic = ({ agents: "users", approvals: "mail", graph: "graph", files: "folder", network: "swap", spec: "list", audit: "shield", members: "key", advanced: "more" } as Record<string, string>)[tab] ?? "list"}
           <a class="nav-item" href={href.project(p.id, tab)} title={name} aria-current={onPage && route.name === "project" && (route.tab === tab || ((route.tab === "spec" || route.tab === "audit") && tab === "advanced") || (route.tab === "services" && tab === "network")) ? "page" : undefined} onclick={showPage}>
             <span class="ic"><Icon name={ic} size="sm" /></span><span class="nm">{name}</span><span class="end">{#if tab === "network" && count}<span class="pill" data-s="error" data-testid="denied" style="height:16px;font-size:10px" title="hosts the proxy refused the agents in the last hour">{count} denied</span>{:else}<span class="n">{count ?? ""}</span>{/if}</span>
           </a>

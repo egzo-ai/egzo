@@ -1,0 +1,326 @@
+<script lang="ts">
+  import { api } from "../lib/api";
+  import { errorText, refreshSession, toast } from "../lib/app.svelte";
+  import { activityKind, activityLabel, ago, stamp } from "../lib/format";
+  import { highlight, languageOf } from "../lib/highlight";
+  import { imageRef, jobStateKind, jobStateLabel, mainFileOf } from "../lib/jobs";
+  import { poll } from "../lib/live";
+  import { href } from "../lib/router.svelte";
+  import type { JobDetail } from "../lib/types";
+  import Icon from "../components/Icon.svelte";
+  import Pill from "../components/Pill.svelte";
+
+  // The approval view of one job request (#367): the bundle's files with syntax highlighting, the main command (command[0] the
+  // main file), the secret references and services with their descriptions, the image at its digest, the runtime, timeout and
+  // egress hosts, the requesting agent and its recent requests. Admins and owners approve, deny (with an optional reason) or kill
+  // a running job; the decision is bound to the request hash shown here.
+  let { project, job }: { project: string; job: string } = $props();
+
+  let detail = $state<JobDetail | null>(null);
+  let failure = $state("");
+  let busy = $state("");
+  let reason = $state("");
+  let selected = $state("");
+
+  async function load() {
+    try {
+      detail = await api.job(project, job);
+      failure = "";
+    } catch (e) {
+      if (!detail) failure = errorText(e);
+      else throw e;
+    }
+  }
+  $effect(() => poll(load));
+
+  const mainFile = $derived(mainFileOf(detail?.command ?? []));
+  const files = $derived(Object.keys(detail?.bundle ?? {}).sort((a, b) => (a === mainFile ? -1 : b === mainFile ? 1 : a.localeCompare(b))));
+  $effect(() => {
+    if (!detail) return;
+    if (!selected || !files.includes(selected)) {
+      selected = files.includes(mainFile) ? mainFile : (files[0] ?? "");
+    }
+  });
+  const source = $derived(detail?.bundle && selected ? (detail.bundle[selected] ?? "") : "");
+  const language = $derived(languageOf(selected, source));
+  const lines = $derived(highlight(source, language));
+
+  async function approve() {
+    if (!detail?.request) return;
+    busy = "approve";
+    try {
+      await api.approveJob(project, job, detail.request);
+      toast(`Approved ${detail.template}`);
+      await load();
+      void refreshSession();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function deny() {
+    if (!detail?.request) return;
+    busy = "deny";
+    try {
+      await api.denyJob(project, job, detail.request, reason.trim());
+      toast(`Denied ${detail.template}`);
+      await load();
+      void refreshSession();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function kill() {
+    if (!detail?.request) return;
+    busy = "kill";
+    try {
+      await api.killJob(project, job, detail.request);
+      toast(`Asked to kill ${detail.template}`);
+      await load();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = "";
+    }
+  }
+</script>
+
+<div class="page">
+  {#if failure && !detail}
+    <div class="banner" data-tone="error" role="alert"><span class="tag">! Job</span><div class="body">{failure}</div></div>
+  {:else if !detail}
+    <p class="muted">Loading…</p>
+  {:else}
+    <div class="crumbs muted">
+      <a href={href.project(project, "approvals")}>Approvals</a><span aria-hidden="true">›</span><span>{detail.template}</span>
+      {#if detail.projectName}<span aria-hidden="true">·</span><span>{detail.projectName}</span>{/if}
+    </div>
+    <div class="phead">
+      <h1 class="h-page">{detail.template}</h1>
+      <Pill kind={jobStateKind(detail.state)} label={jobStateLabel(detail.state)} testid="job-state" />
+      <span class="grow"></span>
+      <time class="muted" title={stamp(detail.created)}>requested {ago(detail.created)}</time>
+    </div>
+
+    <div class="layout">
+      <div class="col">
+        {#if detail.state === "pending"}
+          <div class="banner" data-tone="info" role="status">
+            <span class="tag">! Waiting</span>
+            <div class="body">This request waits until an admin or owner of the project approves or denies it. It does not expire.</div>
+          </div>
+        {/if}
+
+        {#if detail.canDecide || detail.canKill}
+          <section class="card decision">
+            <div class="row">
+              {#if detail.canDecide}
+                <button type="button" class="btn" data-variant="primary" disabled={!!busy} onclick={approve} data-testid="approve-job">Approve</button>
+                <div class="deny">
+                  <label class="sr-only" for="deny-reason">Reason for denying (optional)</label>
+                  <input id="deny-reason" class="input" placeholder="Reason for denying (optional)" bind:value={reason} />
+                  <button type="button" class="btn" data-variant="danger" disabled={!!busy} onclick={deny} data-testid="deny-job">Deny</button>
+                </div>
+              {/if}
+              {#if detail.canKill}
+                <button type="button" class="btn" data-variant="danger" disabled={!!busy} onclick={kill} data-testid="kill-job"><Icon name="stop" size="sm" /> Kill job</button>
+              {/if}
+            </div>
+            <p class="muted hint">The decision covers exactly the request with hash <code>{detail.request}</code>.</p>
+          </section>
+        {/if}
+
+        {#if detail.actor || detail.decidedAt}
+          <section class="card">
+            <h2 class="h-section">Decision</h2>
+            <p class="decision-line">
+              {detail.state === "approved" ? "Approved" : detail.state === "denied" ? "Denied" : detail.state === "killed" ? "Killed" : detail.state === "cancelled" ? "Cancelled" : "Decided"}
+              {#if detail.actorName || detail.actor} by <b>{detail.actorName || detail.actor}</b>{/if}
+              {#if detail.decidedAt} <span class="muted" title={stamp(detail.decidedAt ?? "")}>{ago(detail.decidedAt ?? "")}</span>{/if}
+              {#if detail.exit !== undefined} · exit code <b>{detail.exit}</b>{/if}
+            </p>
+            {#if detail.reason}<p class="reason">{detail.reason}</p>{/if}
+            {#if detail.outputHash}<p class="muted">Output sha256: <code>{detail.outputHash}</code></p>{/if}
+          </section>
+        {/if}
+
+        <section class="card">
+          <h2 class="h-section">Request</h2>
+          <dl class="meta">
+            <dt>Image</dt>
+            <dd><code data-testid="job-image">{imageRef(detail)}</code>{#if detail.image && detail.image !== imageRef(detail)}<span class="muted"> ({detail.image})</span>{/if}</dd>
+            <dt>Runtime</dt>
+            <dd data-testid="job-runtime">{detail.runtime || "engine default"}</dd>
+            <dt>Timeout</dt>
+            <dd data-testid="job-timeout">{detail.timeout || "10m"}</dd>
+            <dt>Egress</dt>
+            <dd data-testid="job-egress">{detail.egress || "default"}</dd>
+            <dt>Request hash</dt>
+            <dd><code data-testid="job-hash">{detail.request || "—"}</code></dd>
+            <dt>Requesting agent</dt>
+            <dd>
+              <a href={href.agent(project, detail.agent)}><b>{detail.agent}</b></a>
+              {#if detail.activity}<Pill kind={activityKind(detail.activity, false)} label={activityLabel(detail.activity, false)} />{/if}
+              {#if detail.status}<span class="status muted">{detail.status}</span>{/if}
+            </dd>
+          </dl>
+        </section>
+
+        <section class="card">
+          <h2 class="h-section">Main command</h2>
+          <div class="command" data-testid="job-command">
+            {#each detail.command as arg, i (i)}
+              {#if i === 0}
+                <button type="button" class="arg main" title="The main file of the bundle: {mainFile}" onclick={() => detail?.bundle && detail.bundle[mainFile] !== undefined && (selected = mainFile)}>{arg}</button>
+              {:else}
+                <span class="arg">{arg}</span>
+              {/if}
+            {/each}
+          </div>
+          {#if mainFile}<p class="muted hint">Main file: <code>{mainFile}</code> (command[0])</p>{/if}
+        </section>
+
+        <section class="card two">
+          <div>
+            <h2 class="h-section">Secrets</h2>
+            {#if detail.secrets?.length}
+              <ul class="allow" data-testid="job-secrets">
+                {#each detail.secrets as ref (ref)}
+                  <li><code>{ref}</code><span class="muted">{detail.secretDescriptions[ref] || "no description"}</span></li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="muted">None requested.</p>
+            {/if}
+          </div>
+          <div>
+            <h2 class="h-section">Services</h2>
+            {#if detail.services?.length}
+              <ul class="allow" data-testid="job-services">
+                {#each detail.services as name (name)}
+                  <li><code>{name}</code><span class="muted">{detail.serviceDescriptions[name] || "no description"}</span></li>
+                {/each}
+              </ul>
+            {:else}
+              <p class="muted">None requested.</p>
+            {/if}
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="h-section">Egress profile {detail.egress || "default"}</h2>
+          {#if detail.allowedHosts.length}
+            <ul class="hosts" data-testid="job-hosts">
+              {#each detail.allowedHosts as host (host)}<li><code>{host}</code></li>{/each}
+            </ul>
+          {:else if detail.specError}
+            <p class="field-error" role="alert">The egress hosts could not be read: {detail.specError}</p>
+          {:else}
+            <p class="muted">The profile allows no host.</p>
+          {/if}
+        </section>
+      </div>
+
+      <div class="col">
+        <section class="card">
+          <h2 class="h-section">Bundle files</h2>
+          {#if detail.bundleError}
+            <p class="field-error" role="alert" data-testid="bundle-error">The bundle could not be read: {detail.bundleError}</p>
+          {:else if !files.length}
+            <p class="muted">{detail.state === "pending" ? "No bundle files were returned." : "The bundle is only readable while the request is pending."}</p>
+          {:else}
+            <div class="bundle" data-testid="bundle">
+              <div class="filelist" role="tablist" aria-label="Bundle files">
+                {#each files as path (path)}
+                  <button type="button" role="tab" class="filebtn" aria-selected={selected === path} onclick={() => (selected = path)} data-file={path}>
+                    <span>{path}</span>{#if path === mainFile}<span class="badge" data-tone="accent">main</span>{/if}
+                  </button>
+                {/each}
+              </div>
+              <div class="code-head"><b>{selected}</b><span class="muted">{language}</span></div>
+              <pre class="code" data-testid="job-bundle-code" aria-label="Contents of {selected}">{#each lines as line, i (i)}<span class="line"><span class="ln">{i + 1}</span><span class="src">{#each line as tok, k (k)}<span class="tok {tok.kind}">{tok.text}</span>{/each}</span></span>{/each}</pre>
+            </div>
+          {/if}
+        </section>
+
+        <section class="card">
+          <h2 class="h-section">Recent job requests of {detail.agent}</h2>
+          {#if detail.recentJobs.length}
+            <div class="table-wrap">
+              <table class="table" data-testid="recent-jobs">
+                <thead><tr><th>Job</th><th>State</th><th>Requested</th></tr></thead>
+                <tbody>
+                  {#each detail.recentJobs as r (r.id)}
+                    <tr data-job={r.id} data-current={r.id === detail.id ? "" : undefined}>
+                      <td><a class="name" href={href.job(project, r.id)}>{r.template}</a></td>
+                      <td><Pill kind={jobStateKind(r.state)} label={jobStateLabel(r.state)} /></td>
+                      <td><time class="muted" title={stamp(r.created)}>{ago(r.created)}</time></td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {:else}
+            <p class="muted">No earlier requests.</p>
+          {/if}
+        </section>
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .crumbs { display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-xs); margin-bottom: var(--space-2); }
+  .phead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+  .grow { flex: 1; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: var(--space-4); align-items: start; }
+  @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  .col { display: grid; gap: var(--space-4); min-width: 0; }
+  .card { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-2); min-width: 0; }
+  .card.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
+  @media (max-width: 620px) { .card.two { grid-template-columns: minmax(0, 1fr); } }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .deny { display: flex; gap: var(--space-2); flex: 1 1 280px; }
+  .deny .input { flex: 1; }
+  .decision .row { align-items: center; }
+  .decision-line { margin: 0; font-size: var(--text-sm); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .reason { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); background: var(--surface-2); border-radius: var(--radius-1); }
+  .meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); }
+  .meta dt { color: var(--text-3); }
+  .meta dd { margin: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .meta code { overflow-wrap: anywhere; white-space: normal; }
+  .status { max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .command { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-1); font-family: var(--font-mono); font-size: var(--text-sm); }
+  .arg { padding: 1px var(--space-1); border-radius: var(--radius-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+  button.arg { font: inherit; color: var(--accent-text); background: var(--accent-soft); border: 1px solid var(--accent-line); cursor: pointer; }
+  .hint { margin: 0; font-size: var(--text-xs); }
+  .allow, .hosts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+  .allow li { display: grid; gap: 2px; }
+  .allow code { justify-self: start; }
+  .hosts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .bundle { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); border: 1px solid var(--border); border-radius: var(--radius-2); overflow: hidden; min-width: 0; }
+  @media (max-width: 620px) { .bundle { grid-template-columns: minmax(0, 1fr); } .filelist { border-right: 0 !important; border-bottom: 1px solid var(--border); max-height: 160px; } }
+  .filelist { display: flex; flex-direction: column; background: var(--surface-2); border-right: 1px solid var(--border); overflow: auto; max-height: 560px; }
+  .filebtn { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; text-align: left; font: inherit; font-size: var(--text-xs); color: var(--text-2); background: transparent; border: 0; padding: var(--space-2); cursor: pointer; overflow-wrap: anywhere; }
+  .filebtn:hover { color: var(--text); background: var(--surface-3); }
+  .filebtn[aria-selected="true"] { color: var(--text); background: var(--surface-1); box-shadow: inset 2px 0 0 var(--accent); }
+  .code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--surface-1); font-size: var(--text-xs); }
+  .code { grid-column: 1 / -1; }
+  @media (min-width: 621px) { .code { grid-column: 2; } .code-head { grid-column: 2; } .bundle { grid-template-rows: auto 1fr; } .filelist { grid-row: 1 / span 2; } }
+  .code { margin: 0; padding: var(--space-2) 0; background: var(--surface-1); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.55; overflow: auto; max-height: 520px; tab-size: 4; }
+  .line { display: flex; min-width: max-content; }
+  .ln { flex: none; width: 3.5em; padding-right: var(--space-3); text-align: right; color: var(--text-3); user-select: none; }
+  .src { white-space: pre; padding-right: var(--space-3); }
+  .tok.kw { color: var(--term-blue); font-weight: var(--weight-bold); }
+  .tok.str { color: var(--term-green); }
+  .tok.com { color: var(--text-3); font-style: italic; }
+  .tok.num { color: var(--term-yellow); }
+  .tok.key { color: var(--term-cyan); }
+  .tok.var { color: var(--term-magenta); }
+  .tok.fn { color: var(--term-bright-blue, var(--term-blue)); }
+</style>

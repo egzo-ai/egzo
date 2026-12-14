@@ -47,6 +47,7 @@ type GraphAgent struct {
 	Status       string `json:"status,omitempty"`
 	Waiting      bool   `json:"waiting,omitempty"`
 	WaitingOnYou int    `json:"waitingOnYou,omitempty"`
+	WaitingOnJob int    `json:"waitingOnJob,omitempty"` // how many of WaitingOnYou are job approvals (#367)
 	WaitsInChat  bool   `json:"waitsInChat,omitempty"`
 	SpawnedBy    string `json:"spawnedBy"`
 	Principal    string `json:"principal,omitempty"`
@@ -76,6 +77,16 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 	if err != nil {
 		return Graph{}, err
 	}
+	jobWaits := map[string]int{}
+	if rbac.Can(user.Subject(), role, rbac.ApproveJob, "") {
+		jobs, err := h.store.PendingJobsOf(ctx, project)
+		if err != nil {
+			return Graph{}, err
+		}
+		for _, job := range jobs {
+			jobWaits[job.Agent]++
+		}
+	}
 	g := Graph{People: []GraphPerson{}, Agents: []GraphAgent{}, Messages: []store.Traffic{}, Hosts: []GraphHost{}}
 	shown := map[string]bool{}     // agent:<name>
 	people := map[string]bool{}    // what is not an agent
@@ -86,12 +97,13 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 		}
 		shown["agent:"+a.Name] = true
 		chat := waitsInChat(a, user)
-		waiting := open["agent:"+a.Name]
+		jobWait := jobWaits[a.Name]
+		waiting := open["agent:"+a.Name] + jobWait
 		if chat {
 			waiting++
 		}
 		g.Agents = append(g.Agents, GraphAgent{Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
-			Waiting: a.Waiting, WaitingOnYou: waiting, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal})
+			Waiting: a.Waiting, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal})
 		for _, who := range []string{a.Actor, a.Principal} {
 			if who != "" && !strings.HasPrefix(who, "agent:") {
 				people[who] = true

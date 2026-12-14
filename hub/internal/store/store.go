@@ -22,7 +22,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 8
+const schemaVersion = 9
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -242,6 +242,37 @@ CREATE TABLE IF NOT EXISTS preview_sessions (
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
 	preview TEXT NOT NULL
 );
+-- The job requests agents make, and how people decide them (hub/internal/hub/jobs.go, #367). The hub hears of them from the
+-- events feed: never a secret's value, and only the bundle's file names, never the contents. The record stays after the job ends.
+CREATE TABLE IF NOT EXISTS jobs (
+	id TEXT NOT NULL,
+	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	agent TEXT NOT NULL,
+	template TEXT NOT NULL DEFAULT '',
+	image TEXT NOT NULL DEFAULT '',
+	digest TEXT NOT NULL DEFAULT '',
+	reference TEXT NOT NULL DEFAULT '',     -- the repository at the digest: repo@sha256:...
+	request TEXT NOT NULL DEFAULT '',       -- the sha256 the approval covers
+	egress TEXT NOT NULL DEFAULT '',
+	timeout TEXT NOT NULL DEFAULT '',
+	runtime TEXT NOT NULL DEFAULT '',
+	command TEXT NOT NULL DEFAULT '[]',    -- JSON list of argv strings
+	files TEXT NOT NULL DEFAULT '[]',      -- JSON list of bundle file names
+	secrets TEXT NOT NULL DEFAULT '[]',    -- JSON list of secret references
+	services TEXT NOT NULL DEFAULT '[]',   -- JSON list of service names
+	state TEXT NOT NULL,
+	reason TEXT NOT NULL DEFAULT '',
+	actor TEXT NOT NULL DEFAULT '',        -- who decided: user:<id>, egzo, or agent:<name>
+	decided_at INTEGER,                     -- Unix milliseconds, null until a decision or end
+	exit INTEGER NOT NULL DEFAULT 0,
+	has_exit INTEGER NOT NULL DEFAULT 0,
+	output_hash TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL,            -- Unix milliseconds
+	updated_at INTEGER NOT NULL,
+	PRIMARY KEY (project, id)
+);
+CREATE INDEX IF NOT EXISTS jobs_project ON jobs (project, created_at DESC);
+CREATE INDEX IF NOT EXISTS jobs_agent ON jobs (project, agent, created_at DESC);
 `
 
 // ErrOldSchema is returned by Open for a database made by another version of the hub.

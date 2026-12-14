@@ -1152,6 +1152,55 @@ func (s *server) jobRunRecord(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// jobBundle is what the hub reads for the approval view (#367): the bundle's files, covered by the request hash the person saw.
+// Only a pending request with its hash has a bundle to read; a decided or finished one does not.
+type jobBundle struct {
+	ID      string            `json:"id"`
+	Request string            `json:"request"`
+	Files   map[string]string `json:"files"`
+}
+
+// jobBundle returns the files of a pending job request whose hash is the one the hub asks for. The contents stay on the project's
+// control volume and only cross the link for an approver's view; a wrong hash, a job still being prepared or one already decided is
+// refused.
+func (s *server) jobBundle(w http.ResponseWriter, r *http.Request) {
+	request := r.URL.Query().Get("request")
+	if request == "" {
+		http.Error(w, `expected ?request=the request hash the person saw`, http.StatusBadRequest)
+		return
+	}
+	s.jobs.mu.Lock()
+	record := s.jobs.records[r.PathValue("id")]
+	if record == nil {
+		s.jobs.mu.Unlock()
+		http.Error(w, "no such job", http.StatusNotFound)
+		return
+	}
+	if record.State != jobPending {
+		state := record.State
+		s.jobs.mu.Unlock()
+		http.Error(w, fmt.Sprintf("job %s is %s: only a pending job's bundle can be read", record.ID, state), http.StatusConflict)
+		return
+	}
+	if record.Digest == "" || record.Request == "" {
+		s.jobs.mu.Unlock()
+		http.Error(w, fmt.Sprintf("job %s is still being prepared: there is no request hash yet", record.ID), http.StatusConflict)
+		return
+	}
+	if request != record.Request {
+		s.jobs.mu.Unlock()
+		http.Error(w, fmt.Sprintf("job %s was requested with another hash: the bundle covers exactly the request the person saw", record.ID), http.StatusConflict)
+		return
+	}
+	files := make(map[string]string, len(record.Files))
+	for path, content := range record.Files {
+		files[path] = content
+	}
+	id := record.ID
+	s.jobs.mu.Unlock()
+	reply(w, http.StatusOK, jobBundle{ID: id, Request: request, Files: files})
+}
+
 // jobApprovedList is the approved jobs control holds, for the link to run: those approved while no link ran them, and those whose
 // link died before it started.
 func (s *server) jobApprovedList(w http.ResponseWriter, r *http.Request) {

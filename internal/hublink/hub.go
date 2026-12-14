@@ -691,3 +691,9 @@ func (p *Peer) DenyJob(ctx context.Context, job, request, actor, reason string) 
 func (p *Peer) KillJob(ctx context.Context, job, request, actor string) error {
 	return p.ask(ctx, Request{Verb: VerbKillJob, Job: job, Request: request, Actor: actor}, nil, nil)
 }
+
+// JobBundle reads the files of a pending job request for the person approving it: the job's id and the hash of the request they saw.
+func (p *Peer) JobBundle(ctx context.Context, job, request string) (JobBundle, error) {
+	var bundle JobBundle
+	return bundle, p.ask(ctx, Request{Verb: VerbJobBundle, Job: job, Request: request}, nil, &bundle)
+}

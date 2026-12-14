@@ -1,6 +1,7 @@
 import type {
   ChatAccount,
   ChatLinkPreview,
+  JobDetail, JobView,
   AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
 
@@ -131,6 +132,19 @@ export const api = {
   chatMessage: (id: string, a: string, message: string) => request<ChatMessage>("GET", `${agent(id, a)}/messages/${enc(message)}`),
   /** The project as the Graph tab draws it: people, agents, message counts and hosts. */
   graph: (id: string) => request<Graph>("GET", `${project(id)}/graph`),
+  /** The project's job requests, newest first: admins and owners only. */
+  jobs: (id: string) => request<{ jobs: JobView[] }>("GET", `${project(id)}/jobs`).then((r) => r.jobs),
+  /** One job with its bundle, descriptions, egress hosts and the requesting agent's recent requests. */
+  job: (id: string, job: string) => request<{ job: JobDetail }>("GET", `${project(id)}/jobs/${enc(job)}`).then((r) => r.job),
+  /** Approves a pending request, bound to the request hash the person saw. */
+  approveJob: (id: string, job: string, requestHash: string) =>
+    request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/approve`, { request: requestHash }),
+  /** Denies a pending request, with an optional reason that goes back to the agent. */
+  denyJob: (id: string, job: string, requestHash: string, reason = "") =>
+    request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/deny`, { request: requestHash, reason }),
+  /** Stops a running job, bound to the request hash it was approved with. */
+  killJob: (id: string, job: string, requestHash: string) =>
+    request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/kill`, { request: requestHash }),
   /** What an agent sent and was sent, newest first: its activity. */
   agentMessages: (id: string, a: string) => request<{ messages: ChatMessage[] }>("GET", `${agent(id, a)}/messages`).then((r) => r.messages),
   logs: (id: string, a: string) => request<{ text: string }>("GET", `${agent(id, a)}/logs`).then((r) => r.text),

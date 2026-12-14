@@ -347,6 +347,23 @@ func (d *Engine) DenyJob(ctx context.Context, project, job, request, actor, reas
 	return err
 }
 
+// JobBundle reads the files of a pending job request for the hub's approval view (#367), bound to the hash the person saw.
+func (d *Engine) JobBundle(ctx context.Context, project, job, request string) (hublink.JobBundle, error) {
+	data, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/jobs/"+url.PathEscape(job)+"/bundle?request="+url.QueryEscape(request), nil)
+	if err != nil {
+		return hublink.JobBundle{}, err
+	}
+	var read struct {
+		ID      string            `json:"id"`
+		Request string            `json:"request"`
+		Files   map[string]string `json:"files"`
+	}
+	if err := json.Unmarshal(data, &read); err != nil {
+		return hublink.JobBundle{}, fmt.Errorf("read job %s's bundle: %w", job, err)
+	}
+	return hublink.JobBundle{ID: read.ID, Request: read.Request, Files: read.Files}, nil
+}
+
 // JobRun is an approved job as control recorded it (#366): what the approval covers, the bundle, and how it runs.
 type JobRun struct {
 	ID        string

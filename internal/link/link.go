@@ -820,6 +820,8 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		err = engine.DenyJob(ctx, project, request.Job, request.Request, request.Actor, request.Reason)
 	case hublink.VerbKillJob:
 		err = l.KillJob(ctx, project, request.Job, request.Request, request.Actor)
+	case hublink.VerbJobBundle:
+		result, err = engine.JobBundle(ctx, project, request.Job, request.Request)
 	case hublink.VerbFiles:
 		l.relay(lines, func(in io.Reader, out, said io.Writer) error {
 			return l.options.Engine.Files(ctx, l.options.Project, request.Workspace, request.Instance, in, out, said)

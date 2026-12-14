@@ -231,6 +231,23 @@ type command struct {
 	Service  string `json:"service"`
 	// the requests of the connection, after its connect
 	Requests []auditRequest `json:"requests"`
+	// a job request (op job-request, job-event): its id, hash, fields, files and bundle
+	Job        string            `json:"job"`
+	Request    string            `json:"request"`
+	Image      string            `json:"image"`
+	Digest     string            `json:"digest"`
+	Reference  string            `json:"reference"`
+	Egress     string            `json:"egress"`
+	Timeout    string            `json:"timeout"`
+	Runtime    string            `json:"runtime"`
+	Command    []string          `json:"command"`
+	Files      []string          `json:"files"`
+	Secrets    []string          `json:"secrets"`
+	Services   []string          `json:"services"`
+	Bundle     map[string]string `json:"bundle"`
+	Exit       int               `json:"exit"`
+	OutputHash string            `json:"output_hash"`
+	Reason     string            `json:"reason"`
 }
 
 // auditRequest is a request inside a terminated connection: whose credential went with it, or why none did.
@@ -475,6 +492,42 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
 			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
 			return
+		case "job-request", "job-event":
+			state := "pending"
+			if c.Op == "job-event" {
+				state = orDefault(c.State, "running")
+			}
+			template := orDefault(c.Template, "prod-deploy")
+			job := links.Event{Type: "job." + state, ID: c.Job, Agent: c.Agent, Actor: "agent:" + c.Agent, Job: &hublink.JobEvent{
+				Template: template, Image: orDefault(c.Image, "docker.io/library/alpine:3"),
+				Digest:  orDefault(c.Digest, "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
+				Runtime: c.Runtime, Command: c.Command, Files: c.Files, Secrets: c.Secrets, Services: c.Services, State: state,
+				Reason: c.Reason, Exit: c.Exit, OutputHash: c.OutputHash}}
+			if len(job.Job.Command) == 0 {
+				job.Job.Command = []string{"./deploy.sh"}
+			}
+			if job.Job.Runtime == "" {
+				job.Job.Runtime = "kata"
+			}
+			if c.Op == "job-event" {
+				if c.Actor != "" {
+					job.Actor = c.Actor
+				} else if state == "approved" || state == "denied" {
+					job.Actor = "egzo"
+				} else {
+					job.Actor = "egzo"
+				}
+			}
+			if c.Op == "job-request" {
+				e.SetJob(c.Agent, c.Job, *job.Job)
+				if c.Bundle != nil {
+					e.SetJobBundle(c.Job, job.Job.Request, c.Bundle)
+				}
+			} else {
+				e.SetJob(c.Agent, c.Job, *job.Job)
+			}
+			e.PushEvent(job)
 		case "calls":
 			_ = json.NewEncoder(rw).Encode(e.Calls()) // the client went away: nothing to tell it
 			return

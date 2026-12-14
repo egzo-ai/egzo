@@ -53,6 +53,8 @@ type InboxItem struct {
 	Outcome    string     `json:"outcome,omitempty"`
 	Answer     string     `json:"answer,omitempty"`
 	AnsweredBy string     `json:"answeredBy,omitempty"`
+	// Job is the job request a kind "job" card waits to approve or deny (#367).
+	Job *JobView `json:"job,omitempty"`
 }
 
 // Inbox lists what agents asked the user and is open, newest first, or with archived, what was resolved. Only what agents of the projects
@@ -97,6 +99,11 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		return nil, err
 	}
 	out = append(out, waits...)
+	jobs, err := h.jobWaits(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, jobs...)
 	slices.SortStableFunc(out, func(a, b InboxItem) int { return b.Time.Compare(a.Time) })
 	return out, nil
 }
@@ -142,7 +149,11 @@ func (h *Hub) InboxOpen(ctx context.Context, user store.User) (int, error) {
 		}
 	}
 	waits, err := h.chatWaits(ctx, user)
-	return n + len(waits), err
+	if err != nil {
+		return 0, err
+	}
+	jobs, err := h.jobWaits(ctx, user)
+	return n + len(waits) + len(jobs), err
 }
 
 // seenProject is a project the user sees, nil when they do not.

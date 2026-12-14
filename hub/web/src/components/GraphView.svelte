@@ -146,7 +146,11 @@
   const inboxOf = (a: Graph["agents"][number]) => (a.waitsInChat ? href.agent(project, a.name) : href.inbox(false, { project, agent: a.name }));
   const waits = (a: Graph["agents"][number]) => {
     const n = a.waitingOnYou ?? 0;
-    return a.waitsInChat ? "It needs you in its chat: open it" : `${n} message${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for your answer: open them in the inbox`;
+    const jobs = a.waitingOnJob ?? 0;
+    if (a.waitsInChat) return "It needs you in its chat: open it";
+    if (jobs > 0 && n > jobs) return `${jobs} job approval${jobs === 1 ? "" : "s"} and ${n - jobs} message${n - jobs === 1 ? "" : "s"} wait for your answer: open them in the inbox`;
+    if (jobs > 0) return `${jobs} job approval${jobs === 1 ? "" : "s"} wait${jobs === 1 ? "s" : ""} for your answer: open it in the inbox`;
+    return `${n} message${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for your answer: open them in the inbox`;
   };
 
   // the hover card of the agent card hovered or focused, kept inside the chart's box
@@ -223,9 +227,9 @@
               <rect class="b" width={CW} height={height(c)} rx="4" />
               {#if !c.person}<circle class="dot" data-s={c.kind} cx={CW - 12} cy="14" r="4" />{/if}
               {#if c.agent?.waitingOnYou}
-                <g class="env" role="link" tabindex="0" aria-label={waits(c.agent)} data-testid="waiting-on-you" transform="translate({CW - 38},6)"
+                <g class="env" role="link" tabindex="0" aria-label={waits(c.agent)} data-testid="waiting-on-you" data-kind={c.agent.waitingOnJob ? "job" : "mail"} transform="translate({CW - 38},6)"
                   onclick={(e) => { e.stopPropagation(); navigate(inboxOf(c.agent!)); }} onkeydown={(e) => { e.stopPropagation(); onKey(() => navigate(inboxOf(c.agent!)))(e); }}>
-                  <rect width="18" height="16" fill="transparent" /><Icon name="mail" x="1" width="16" height="16" />
+                  <rect width="18" height="16" fill="transparent" /><Icon name={c.agent.waitingOnJob ? "job" : "mail"} x="1" width="16" height="16" />
                 </g>
               {/if}
               <text x="10" y="19">{fit(c.label, c.agent?.waitingOnYou ? 16 : 19)}{#if c.person}<title>{c.label}</title>{/if}</text>
@@ -259,7 +263,7 @@
               <td>{parents.has(id) ? nameOf(parents.get(id)!) : "—"}</td>
               <td>{nameOf(a.spawnedBy)}</td>
               <td><Pill kind={activityKind(a.activity, !!a.waiting)} label={activityLabel(a.activity, !!a.waiting)} />
-                {#if a.waitingOnYou}<a class="env" href={inboxOf(a)} aria-label={waits(a)} data-testid="waiting-on-you"><Icon name="mail" size="sm" /></a>{/if}</td>
+                {#if a.waitingOnYou}<a class="env" href={inboxOf(a)} aria-label={waits(a)} data-testid="waiting-on-you" data-kind={a.waitingOnJob ? "job" : "mail"}><Icon name={a.waitingOnJob ? "job" : "mail"} size="sm" /></a>{/if}</td>
               <td class="wrap">{a.status ?? ""}</td>
               <td><a href={href.agent(project, a.name, "activity")}>{totals(id)}</a></td>
               {#if showNet}<td class="wrap">{#each hostsOf(a.name) as h, i}{i ? ", " : ""}<span class:refused={h.denied > 0}>{h.host} ({h.denied ? `${h.denied} refused` : h.conns})</span>{:else}<span class="muted">—</span>{/each}</td>{/if}

@@ -175,6 +175,12 @@ func (h *Hub) usesMessages(project string) bool {
 // sent it, is also kept as the project's record (messages), which is also each user's inbox, and a resolution marks what it resolved. An
 // error is an event that was not kept: the feed must not go past it.
 func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event) error {
+	jobEvent := strings.HasPrefix(event.Type, "job.")
+	if jobEvent {
+		if err := h.handleJobEvent(ctx, project, event); err != nil {
+			return err
+		}
+	}
 	var body []byte
 	// a link without messages, or whose project turned them off, has no way back for an undelivered notice, and what its agents say goes
 	// to no bridge: it is kept as the record all the same
@@ -225,7 +231,7 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 			return err
 		}
 	}
-	if body == nil && event.Type != "start" && !audited && !h.cursorDue(project) {
+	if body == nil && event.Type != "start" && !audited && !jobEvent && !h.cursorDue(project) {
 		return nil
 	}
 	seq, err := h.store.RecordEvent(ctx, project, event.Seq, event.Agent, body, event.Time)

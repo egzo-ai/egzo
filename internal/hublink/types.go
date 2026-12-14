@@ -222,6 +222,14 @@ type JobEvent struct {
 	OutputHash string `json:",omitempty"`
 }
 
+// JobBundle is the files of a pending job request, as the hub reads them for its approval view (#367). Request is the hash the
+// files are covered by: the same hash the person approves or denies.
+type JobBundle struct {
+	ID      string `json:",omitempty"`
+	Request string `json:",omitempty"`
+	Files   map[string]string
+}
+
 // The kinds of a workspace.
 const (
 	WorkspaceDirectory = "directory"

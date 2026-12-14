@@ -13,6 +13,7 @@
       case "settings": return "Settings";
       case "project": return projectName(r.project);
       case "agent": return `${projectName(r.project)} / ${r.agent}`;
+      case "job": return `${projectName(r.project)} / job approval`;
       default: return "egzo hub";
     }
   });

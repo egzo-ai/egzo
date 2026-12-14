@@ -184,5 +184,46 @@ func cleanEvent(e links.Event) links.Event {
 		}
 		out.Choices = append(out.Choices, word(choice, maxChoice))
 	}
+	if e.Job != nil {
+		out.Job = cleanJobEvent(*e.Job)
+	}
 	return out
+}
+
+// maxJobField and the other limits bound what a job.* event can put on a page; they mirror control's checks (internal/control/jobs.go).
+const (
+	maxJobField   = 512
+	maxJobArg     = 4096
+	maxJobArgs    = 32
+	maxJobFiles   = 32
+	maxJobSecrets = 32
+)
+
+// cleanList keeps text of each list element, at most limit elements, one line of at most size bytes.
+func cleanList(list []string, limit, size int) []string {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(list), limit))
+	for _, item := range list {
+		if len(out) == limit {
+			break
+		}
+		out = append(out, word(item, size))
+	}
+	return out
+}
+
+// cleanJobEvent keeps of a job event what the approval view shows: names, the command, the bundle's file names and the hash, never
+// contents or a secret value.
+func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
+	out := hublink.JobEvent{Template: word(j.Template, maxJobField), Image: word(j.Image, maxJobField), Digest: word(j.Digest, maxJobField),
+		Reference: word(j.Reference, maxJobField), Request: word(j.Request, maxJobField), Egress: word(j.Egress, maxJobField), Timeout: word(j.Timeout, maxJobField),
+		Runtime: word(j.Runtime, maxJobField), Reason: word(j.Reason, maxText), State: word(j.State, maxWord),
+		OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit}
+	out.Command = cleanList(j.Command, maxJobArgs, maxJobArg)
+	out.Files = cleanList(j.Files, maxJobFiles, maxJobField)
+	out.Secrets = cleanList(j.Secrets, maxJobSecrets, maxJobField)
+	out.Services = cleanList(j.Services, maxJobSecrets, maxJobField)
+	return &out
 }

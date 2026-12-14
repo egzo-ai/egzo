@@ -1,7 +1,7 @@
 // A small router over the History API. The hub serves index.html for every address, so these paths survive a reload.
 
-export type ProjectTab = "agents" | "graph" | "files" | "network" | "services" | "spec" | "audit" | "members" | "advanced";
-export const projectTabs: ProjectTab[] = ["agents", "graph", "files", "network", "services", "spec", "audit", "members", "advanced"];
+export type ProjectTab = "agents" | "approvals" | "graph" | "files" | "network" | "services" | "spec" | "audit" | "members" | "advanced";
+export const projectTabs: ProjectTab[] = ["agents", "approvals", "graph", "files", "network", "services", "spec", "audit", "members", "advanced"];
 
 export type AgentTab = "overview" | "activity" | "chat" | "network" | "logs";
 
@@ -16,6 +16,7 @@ export type Route =
   | { name: "settings"; tab: SettingsTab }
   | { name: "inbox"; archived: boolean }
   | { name: "project"; project: string; tab: ProjectTab }
+  | { name: "job"; project: string; job: string }
   | { name: "agent"; project: string; agent: string; tab: AgentTab }
   | { name: "notfound" };
 
@@ -46,6 +47,7 @@ export function parse(pathname: string): Route {
     if (rest.length === 1 && (projectTabs as string[]).includes(rest[0]!) && rest[0] !== "agents") {
       return { name: "project", project, tab: rest[0] as ProjectTab };
     }
+    if (rest.length === 2 && rest[0] === "approvals" && rest[1]) return { name: "job", project, job: rest[1] };
     if (rest[0] === "a" && rest[1]) {
       if (rest.length === 2) return { name: "agent", project, agent: rest[1], tab: "overview" };
       if (rest.length === 3 && (rest[2] === "logs" || rest[2] === "network" || rest[2] === "activity" || rest[2] === "chat")) return { name: "agent", project, agent: rest[1], tab: rest[2] };
@@ -68,6 +70,7 @@ export const href = {
   users: () => "/settings/users",
   account: () => "/settings/account",
   project: (project: string, tab: ProjectTab = "agents") => `/p/${enc(project)}${tab === "agents" ? "" : "/" + tab}`,
+  job: (project: string, job: string) => `/p/${enc(project)}/approvals/${enc(job)}`,
   agent: (project: string, agent: string, tab: AgentTab = "overview") =>
     `/p/${enc(project)}/a/${enc(agent)}${tab === "overview" ? "" : "/" + tab}`,
 };

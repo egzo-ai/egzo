@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) Neopeak Internet Solutions inc.
+
+package hub
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/rbac"
+	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
+)
+
+func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
+	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Time: time.Now(), Job: &hublink.JobEvent{
+		Template: "prod-deploy", Image: "docker.io/library/alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata", Command: []string{"./deploy.sh", "--now"},
+		Files: []string{"deploy.sh", "notes/plan.txt"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state, Reason: reason,
+	}}
+}
+
+func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.Owner)
+	r.store.SetRole(ctx, id, carol.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "operator"))
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, ""))
+
+	eventually(t, "the request in the approvers' inboxes", func() bool {
+		a, _ := r.hub.InboxOpen(ctx, alice)
+		b, _ := r.hub.InboxOpen(ctx, bob)
+		c, _ := r.hub.InboxOpen(ctx, carol)
+		return a == 1 && b == 1 && c == 0
+	})
+	items, err := r.hub.Inbox(ctx, alice, false)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("alice's inbox = %+v %v", items, err)
+	}
+	it := items[0]
+	if it.Kind != "job" || it.ID != "j1" || it.Project != id || it.ProjectName != "web" || it.Agent != "coder-1" || it.Job == nil {
+		t.Fatalf("the job card = %+v", it)
+	}
+	if j := it.Job; j.Template != "prod-deploy" || j.ImageDigest != "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" ||
+		j.Egress != "prod" || j.Timeout != "10m" || j.Runtime != "kata" || len(j.Command) != 2 || len(j.Files) != 2 ||
+		len(j.Secrets) != 1 || len(j.Services) != 1 || !j.CanDecide || j.State != JobPending {
+		t.Errorf("the job = %+v", j)
+	}
+	// A user of the project is not an approver, and neither is an operator who holds no role there.
+	if n, _ := r.hub.InboxOpen(ctx, carol); n != 0 {
+		t.Errorf("a user's inbox counts a job approval: %d", n)
+	}
+	if _, err := r.hub.Job(ctx, carol, id, "j1"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user reading the approval view: %v", err)
+	}
+	if _, err := r.hub.Jobs(ctx, carol, id); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user listing the jobs: %v", err)
+	}
+	// The agent waiting on a job approval is on the approver's graph, not on a user's.
+	graph := func(u store.User) GraphAgent {
+		g, err := r.hub.Graph(ctx, u, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range g.Agents {
+			if a.Name == "coder-1" {
+				return a
+			}
+		}
+		t.Fatal("coder-1 is not on the graph")
+		return GraphAgent{}
+	}
+	if a := graph(alice); a.WaitingOnYou != 1 || a.WaitingOnJob != 1 {
+		t.Errorf("the approver's graph = %+v", a)
+	}
+	if a := graph(carol); a.WaitingOnYou != 0 || a.WaitingOnJob != 0 {
+		t.Errorf("a user's graph = %+v", a)
+	}
+
+	// Once denied, it leaves the inbox and the graph badge.
+	web.PushEvent(jobEvent("job.denied", "j1", "coder-1", "user:"+alice.ID, JobDenied, "no"))
+	eventually(t, "the denied job to leave the inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 0 })
+	if a := graph(alice); a.WaitingOnYou != 0 {
+		t.Errorf("the graph after the denial = %+v", a)
+	}
+}
+
+func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	if err := r.hub.SetOperator(ctx, r.operator(), carol.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	carol, _ = r.store.User(ctx, carol.ID)
+	web.SetAgent(agent("coder-1", "operator"))
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, ""))
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == JobPending && j.Request != "" })
+
+	if err := r.hub.ApproveJob(ctx, bob, id, "j1", "the-request-hash"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user approving: %v", err)
+	}
+	if err := r.hub.ApproveJob(ctx, carol, id, "j1", "the-request-hash"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("an operator without a role approving: %v", err)
+	}
+	var conflict ConflictError
+	if err := r.hub.ApproveJob(ctx, alice, id, "j1", "another-hash"); !errors.As(err, &conflict) || !strings.Contains(err.Error(), "hash") {
+		t.Errorf("a wrong hash: %v", err)
+	}
+	if err := r.hub.ApproveJob(ctx, alice, id, "j1", "the-request-hash"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if calls := web.Calls(); !contains(calls, "approve_job j1 the-request-hash user:"+alice.ID) {
+		t.Errorf("the link heard %q", calls)
+	}
+	job, _ := r.store.JobByID(ctx, id, "j1")
+	if job.State != JobApproved || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() || job.Request != "the-request-hash" {
+		t.Errorf("the recorded decision = %+v", job)
+	}
+	entries, _ := r.store.AuditOf(ctx, id, 20)
+	if len(entries) == 0 || entries[0].Action != "job.approve" || entries[0].Actor != "user:"+alice.ID || !entries[0].Allowed || !strings.Contains(entries[0].Detail, "the-request-hash") {
+		t.Errorf("audit = %+v", entries[:1])
+	}
+	// A decided job cannot be approved again.
+	if err := r.hub.ApproveJob(ctx, alice, id, "j1", "the-request-hash"); !errors.As(err, &conflict) {
+		t.Errorf("a second approval: %v", err)
+	}
+
+	// Deny with a reason, bound to the same hash; the reason is kept and audited.
+	web.PushEvent(jobEvent("job.request", "j2", "coder-1", "agent:coder-1", JobPending, ""))
+	eventually(t, "the second request", func() bool { j, _ := r.store.JobByID(ctx, id, "j2"); return j.State == JobPending })
+	if err := r.hub.DenyJob(ctx, bob, id, "j2", "the-request-hash", "no"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user denying: %v", err)
+	}
+	if err := r.hub.DenyJob(ctx, alice, id, "j2", "wrong", "no"); !errors.As(err, &conflict) {
+		t.Errorf("a wrong hash denying: %v", err)
+	}
+	if err := r.hub.DenyJob(ctx, alice, id, "j2", "the-request-hash", "it deploys on a Sunday"); err != nil {
+		t.Fatalf("deny: %v", err)
+	}
+	if calls := web.Calls(); !contains(calls, "deny_job j2 the-request-hash user:"+alice.ID+" it deploys on a Sunday") {
+		t.Errorf("the link heard %q", calls)
+	}
+	job, _ = r.store.JobByID(ctx, id, "j2")
+	if job.State != JobDenied || job.Reason != "it deploys on a Sunday" || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() {
+		t.Errorf("the recorded denial = %+v", job)
+	}
+	entries, _ = r.store.AuditOf(ctx, id, 20)
+	if len(entries) == 0 || entries[0].Action != "job.deny" || !strings.Contains(entries[0].Detail, "it deploys on a Sunday") {
+		t.Errorf("audit = %+v", entries[:1])
+	}
+
+	// Kill only a running job, with the hash it was approved with.
+	web.PushEvent(jobEvent("job.running", "j3", "coder-1", "egzo", JobRunning, ""))
+	eventually(t, "the running job", func() bool { j, _ := r.store.JobByID(ctx, id, "j3"); return j.State == JobRunning })
+	if err := r.hub.KillJob(ctx, bob, id, "j3", "the-request-hash"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user killing: %v", err)
+	}
+	if err := r.hub.KillJob(ctx, alice, id, "j3", "wrong"); !errors.As(err, &conflict) {
+		t.Errorf("a wrong hash kill: %v", err)
+	}
+	if err := r.hub.KillJob(ctx, alice, id, "j1", "the-request-hash"); !errors.As(err, &conflict) {
+		t.Errorf("killing an approved, not running, job: %v", err)
+	}
+	if err := r.hub.KillJob(ctx, alice, id, "j3", "the-request-hash"); err != nil {
+		t.Fatalf("kill: %v", err)
+	}
+	if calls := web.Calls(); !contains(calls, "kill_job j3 the-request-hash user:"+alice.ID) {
+		t.Errorf("the link heard %q", calls)
+	}
+	entries, _ = r.store.AuditOf(ctx, id, 20)
+	if len(entries) == 0 || entries[0].Action != "job.kill" || entries[0].Actor != "user:"+alice.ID || !entries[0].Allowed {
+		t.Errorf("kill audit = %+v", entries[:1])
+	}
+	web.PushEvent(jobEvent("job.killed", "j3", "coder-1", "egzo", JobKilled, "killed by user:"+alice.ID))
+	eventually(t, "the killed job", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "j3")
+		return j.State == JobKilled && j.Actor == "user:"+alice.ID
+	})
+}
+
+func contains(list []string, want string) bool {
+	for _, item := range list {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob := r.login("alice"), r.login("bob")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "operator"))
+	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, "")
+	web.SetJob("coder-1", "j1", *job.Job)
+	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "notes/plan.txt": "plan\n"})
+	web.PushEvent(job)
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == JobPending })
+	// An older request of the same agent shows under recent job requests.
+	web.PushEvent(jobEvent("job.request", "j0", "coder-1", "agent:coder-1", JobPending, ""))
+
+	detail, err := r.hub.Job(ctx, alice, id, "j1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Bundle["deploy.sh"] != "#!/bin/sh\necho hi\n" || detail.Bundle["notes/plan.txt"] != "plan\n" || detail.BundleError != "" {
+		t.Errorf("bundle = %+v %q", detail.Bundle, detail.BundleError)
+	}
+	if detail.SecretDescriptions["env/DEPLOY_KEY"] != "SSH private key for deploy@prod, PEM" ||
+		detail.ServiceDescriptions["db"] != "the production database" {
+		t.Errorf("descriptions = %v %v (spec error %q)", detail.SecretDescriptions, detail.ServiceDescriptions, detail.SpecError)
+	}
+	if len(detail.AllowedHosts) != 1 || detail.AllowedHosts[0] != "db.example.com" {
+		t.Errorf("allowed hosts = %v", detail.AllowedHosts)
+	}
+	if len(detail.RecentJobs) < 2 || detail.RecentJobs[0].Agent != "coder-1" || !detail.CanDecide {
+		t.Errorf("recent jobs = %+v", detail.RecentJobs)
+	}
+	if calls := web.Calls(); !contains(calls, "job_bundle j1 the-request-hash") {
+		t.Errorf("the link heard %q", calls)
+	}
+	if _, err := r.hub.Job(ctx, bob, id, "j1"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user reading the approval view: %v", err)
+	}
+}
+
+func TestAJobRequestSurvivesTheHubAndRecordsAnOldEvent(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	// An event without the newer fields still records without losing what was known.
+	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.request", ID: "j1", Agent: "coder-1", Actor: "agent:coder-1", Time: time.Now(),
+		Job: &hublink.JobEvent{Template: "deploy", State: "pending"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.approved", ID: "j1", Agent: "coder-1", Actor: "user:u1", Time: time.Now(),
+		Job: &hublink.JobEvent{State: "approved"}}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := r.store.JobByID(ctx, id, "j1")
+	if err != nil || job.Template != "deploy" || job.State != JobApproved || job.Actor != "user:u1" {
+		t.Errorf("job after sparse events = %+v %v", job, err)
+	}
+	_ = web
+}

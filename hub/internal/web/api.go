@@ -101,6 +101,8 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusBadRequest, "bad_request", "That is not one of the choices.")
 	case errors.Is(err, hub.ErrNotTurnedAway):
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a project that was refused or revoked can be forgotten. Revoke it first.")
+	case errors.As(err, new(hub.ConflictError)):
+		s.apiFail(w, http.StatusConflict, "conflict", errorAs[hub.ConflictError](err).Error())
 	case errors.As(err, new(*hublink.Unsupported)):
 		s.apiFail(w, http.StatusConflict, "feature_off", capitalize(err.Error())+".")
 	case errors.As(err, new(hub.OfflineError)):

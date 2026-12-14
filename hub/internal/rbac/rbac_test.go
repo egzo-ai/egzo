@@ -36,6 +36,10 @@ func TestWhatEachRoleMayDo(t *testing.T) {
 		{Admin, ManageRoles, "", false},
 		{Owner, Operate, "user:bob", true},
 		{Owner, ManageRoles, "", true},
+		{Overseer, ApproveJob, "", false},
+		{User, ApproveJob, "", false},
+		{Admin, ApproveJob, "", true},
+		{Owner, ApproveJob, "", true},
 		{Owner, "something-new", "", false},
 	}
 	for _, c := range cases {

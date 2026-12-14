@@ -189,6 +189,10 @@ link carries the decision:
 - **`deny_job`** carries the same, and `Reason`, an optional why that reaches the agent as a message.
 - **`kill_job`** carries `Job`, `Request` and `Actor`: a person stopping a job that is running (#366). Control checks that the
   request is the one they approved and that the job is running; the link kills the container, and the agent gets a message saying so.
+- **`job_bundle`** reads the files of a pending request for its approval view (#367): `Job`, and `Request`, the hash of the request
+  the person saw. It answers `JobBundle` (`Files`: path to contents, with `ID` and `Request`); control refuses a hash that is not the
+  request's, a request still being prepared, one being approved, or one that is no longer pending. The contents only cross the link
+  for this view, never the events feed.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
   (core). Each carries a `Job`: the job template, the image and the digest it resolved to (`Reference`, the repository at the
   digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
@@ -269,7 +273,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 | `terminal`    | `attach`                                                                                                         |
 | `previews`    | `forward`, and the preview address in the verdict                                                                |
 | `resources`   | `resources` ([Resources](#resources))                                                                            |
-| `jobs`        | `approve_job`, `deny_job`, `kill_job` ([Jobs](#jobs))                                                            |
+| `jobs`        | `approve_job`, `deny_job`, `kill_job`, `job_bundle` ([Jobs](#jobs))                                                |
 | `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
 
 - **Who says what.** The link says its features in its `Hello` (`Hello.Features`), less what the project turned off, which it names in

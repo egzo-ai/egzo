@@ -64,8 +64,9 @@ export interface InboxItem {
   agent: string;
   activity?: string;
   status?: string;
-  /** chat: the agent waits on the user in its chat (it is blocked) since time; it has no subject, text or archive entry. */
-  kind: "request" | "question" | "chat";
+  /** chat: the agent waits on the user in its chat (it is blocked) since time; job: a job request waits for an admin's or owner's
+   * decision, with its Job. Neither has an archive entry. */
+  kind: "request" | "question" | "chat" | "job";
   subject: string;
   text: string;
   choices?: string[];
@@ -76,6 +77,60 @@ export interface InboxItem {
   outcome?: string;
   answer?: string;
   answeredBy?: string;
+  /** The job request a kind "job" card waits on. */
+  job?: JobView;
+}
+
+/** A job request an agent made for a person to approve (#367), as the hub keeps it: names, command and hash, never a bundle's
+ * contents or a secret's value. */
+export interface JobView {
+  id: string;
+  project?: string;
+  projectName?: string;
+  agent: string;
+  template: string;
+  image: string;
+  /** The repository at the digest the check resolved: repo@sha256:... */
+  imageDigest?: string;
+  digest?: string;
+  /** The repository at the digest: repo@sha256:... */
+  reference?: string;
+  /** The sha256 of the request the approval covers. */
+  request?: string;
+  egress: string;
+  timeout?: string;
+  runtime?: string;
+  command: string[];
+  files: string[];
+  secrets?: string[];
+  services?: string[];
+  state: "pending" | "approving" | "approved" | "running" | "done" | "denied" | "cancelled" | "killed" | string;
+  reason?: string;
+  /** Who approved, denied or stopped it: user:<id> (or egzo/agent:<name>), and their name. */
+  actor?: string;
+  actorName?: string;
+  decidedAt?: string;
+  exit?: number;
+  outputHash?: string;
+  created: string;
+  updated: string;
+  activity?: string;
+  status?: string;
+  canDecide?: boolean;
+  canKill?: boolean;
+}
+
+/** One job with what its approval view shows: the bundle read on demand for a pending request, the descriptions and hosts from
+ * the project's spec, and the requesting agent's recent requests. */
+export interface JobDetail extends JobView {
+  /** path -> contents, only for a pending request whose bundle the link answered. */
+  bundle?: Record<string, string>;
+  bundleError?: string;
+  specError?: string;
+  secretDescriptions: Record<string, string>;
+  serviceDescriptions: Record<string, string>;
+  allowedHosts: string[];
+  recentJobs: JobView[];
 }
 
 /** One agent, as the project list and the sidebar know it (from what its link pushed). */
@@ -433,7 +488,7 @@ export interface GraphTraffic {
  * them in its chat (waitsInChat). */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
-  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; waitingOnYou?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
+  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
   messages: GraphTraffic[];
   hosts: { agent: string; host: string; conns: number; denied: number }[];
 }

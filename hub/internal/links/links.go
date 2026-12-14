@@ -58,6 +58,14 @@ type Engine interface {
 	Resolve(ctx context.Context, message, actor, text, outcome, key string) (Resolved, error)
 	// Undelivered tells the agent that its message to one of the hub's users did not reach them, and why, in words for the agent.
 	Undelivered(ctx context.Context, message, reason string) error
+	// ApproveJob is one of the hub's users approving a job request: the job's id, the hash of the request they saw, and their actor.
+	ApproveJob(ctx context.Context, job, request, actor string) error
+	// DenyJob is one of the hub's users denying a job request, with an optional reason that reaches the agent.
+	DenyJob(ctx context.Context, job, request, actor, reason string) error
+	// KillJob is one of the hub's users stopping a running job: the job's id, the hash they approved, and their actor.
+	KillJob(ctx context.Context, job, request, actor string) error
+	// JobBundle reads the files of a pending job request for its approval view, covered by the request hash the person saw.
+	JobBundle(ctx context.Context, job, request string) (JobBundle, error)
 }
 
 // Conn is a link that has proved its key: the project's verbs, and the connection they travel on.
@@ -110,6 +118,7 @@ type (
 	ServiceInfo      = hublink.ServiceInfo
 	SignInStatus     = hublink.SignInStatus
 	TemplateServices = hublink.TemplateServices
+	JobBundle        = hublink.JobBundle
 )
 
 // AuditBacklog is how many lines of a proxy's log a link reads first when the hub has no time to start from.

@@ -313,6 +313,63 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 	}
 }
 
+func TestTheBundleOfAPendingRequestIsReadableOnlyWithItsOwnHash(t *testing.T) {
+	r := jobbing(t)
+	result, refused := r.runJob("coder", deploy(nil))
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	id := result["id"].(string)
+	bundle := func(request string) (int, map[string]any, string) {
+		t.Helper()
+		path := "/v1/jobs/" + id + "/bundle"
+		if request != "" {
+			path += "?request=" + request
+		}
+		response := r.asOperator("GET", path, "")
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		var out map[string]any
+		if response.StatusCode == http.StatusOK {
+			if err := json.Unmarshal(body, &out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return response.StatusCode, out, string(body)
+	}
+	if code, _, body := bundle(""); code != http.StatusBadRequest {
+		t.Errorf("no hash = %d %s", code, body)
+	}
+	// Before the digest is resolved there is no hash yet, so there is nothing to read.
+	if code, _, body := bundle(testDigest); code != http.StatusConflict || !strings.Contains(body, "still being prepared") {
+		t.Errorf("before the image resolves = %d %s", code, body)
+	}
+	if code := r.resolve(id, testDigest); code != http.StatusNoContent {
+		t.Fatalf("resolve: %d", code)
+	}
+	event, _ := r.jobEvent("job.request", id)
+	var feed jobFeed
+	_ = json.Unmarshal(event.Data, &feed)
+	code, got, body := bundle(feed.Request)
+	if code != http.StatusOK || got["id"] != id || got["request"] != feed.Request {
+		t.Fatalf("the bundle = %d %v %s", code, got, body)
+	}
+	files, _ := got["files"].(map[string]any)
+	if len(files) != 1 || !strings.Contains(files["deploy.sh"].(string), "ssh deploy@prod") {
+		t.Errorf("files = %+v", files)
+	}
+	// A hash that is not the request's, or a job already decided, has no bundle to give.
+	if code, _, body := bundle(strings.Repeat("a", 64)); code != http.StatusConflict || !strings.Contains(body, "another hash") {
+		t.Errorf("a wrong hash = %d %s", code, body)
+	}
+	if code, body := r.decide("deny", id, feed.Request, "user:7", "no"); code != http.StatusNoContent {
+		t.Fatalf("deny: %d %s", code, body)
+	}
+	if code, _, body := bundle(feed.Request); code != http.StatusConflict || !strings.Contains(body, "only a pending job") {
+		t.Errorf("a denied job's bundle = %d %s", code, body)
+	}
+}
+
 func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 	base := &jobRecord{Template: "prod-deploy", Digest: testDigest, Egress: "prod", Command: []string{"./deploy.sh"},
 		Files: map[string]string{"deploy.sh": "one"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}}

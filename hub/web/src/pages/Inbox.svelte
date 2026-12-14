@@ -5,6 +5,7 @@
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
   import { activityKind, activityLabel, ago, stamp } from "../lib/format";
+  import { jobStateKind, jobStateLabel } from "../lib/jobs";
   import { href, nav, navigate } from "../lib/router.svelte";
   import type { InboxItem } from "../lib/types";
   import Pill from "../components/Pill.svelte";
@@ -101,10 +102,25 @@
             <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><a href={href.agent(i.project, i.agent)}><b>{i.agent}</b></a>
             {#if i.activity}<Pill kind={activityKind(i.activity, false)} label={activityLabel(i.activity, false)} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
+            {#if i.kind === "job" && i.job}<Pill kind={jobStateKind(i.job.state)} label={jobStateLabel(i.job.state)} />{/if}
             <span class="grow"></span>
-            <time class="muted" title={stamp(i.time)}>{i.kind === "chat" ? "blocked" : i.kind === "question" ? "asked" : "sent"} {ago(i.time)}</time>
+            <time class="muted" title={stamp(i.time)}>{i.kind === "chat" ? "blocked" : i.kind === "job" ? "requested" : i.kind === "question" ? "asked" : "sent"} {ago(i.time)}</time>
           </header>
-          {#if i.kind === "chat"}
+          {#if i.kind === "job" && i.job}
+            <h2 class="subject">{i.job.template}</h2>
+            <p class="text">asks to run <code>{i.job.command.join(" ")}</code></p>
+            <p class="muted job-meta">
+              {i.job.files.length} {i.job.files.length === 1 ? "file" : "files"}
+              {#if i.job.secrets?.length} · {i.job.secrets.length} {i.job.secrets.length === 1 ? "secret" : "secrets"}{/if}
+              {#if i.job.services?.length} · {i.job.services.length} {i.job.services.length === 1 ? "service" : "services"}{/if}
+              {#if i.job.egress} · egress {i.job.egress}{/if}
+            </p>
+            <footer class="actions">
+              <a class="btn" data-size="sm" data-variant="primary" href={href.job(i.project, i.job.id)} data-testid="review-job">Review job</a>
+              <span class="grow"></span>
+              <a class="btn" data-size="sm" data-variant="quiet" href={href.agent(i.project, i.agent)}>Open agent</a>
+            </footer>
+          {:else if i.kind === "chat"}
             <p class="text">Needs you in its chat.</p>
             <footer class="actions"><a class="btn" data-size="sm" data-variant="primary" href={href.agent(i.project, i.agent)}>Open chat</a></footer>
           {:else}
@@ -168,4 +184,5 @@
   .answer .said { min-width: 0; overflow-wrap: anywhere; }
   .write { display: grid; gap: var(--space-2); }
   .write .row { display: flex; gap: var(--space-2); }
+  .job-meta { margin: 0; font-size: var(--text-xs); }
 </style>

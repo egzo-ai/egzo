@@ -190,6 +190,9 @@ const (
 	// VerbKillJob is a person of the hub stopping a running job (#366): Job, Request (the hash they approved) and their Actor. The
 	// link checks with control that it is running, then kills the container; the agent gets a reply saying so.
 	VerbKillJob = "kill_job"
+	// VerbJobBundle reads the files of a pending job request for the approver (#367): Job and Request (the hash of the request the
+	// person saw). Control refuses a hash that is not the request's, or a job that is not pending. The files never cross the feed.
+	VerbJobBundle = "job_bundle"
 )
 
 // The feeds a link pushes.

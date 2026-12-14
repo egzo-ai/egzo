@@ -46,6 +46,7 @@ type Engine struct {
 	workspaces []links.Workspace
 	resources  []links.Resources
 	files      map[string]*server                            // the file server of a workspace, by "workspace/instance"
+	jobs       map[string]*fakeJob                           // job requests seeded by a test or the e2e server, by job id
 	ahps       map[string]func(conn net.Conn, readOnly bool) // the AHP server of an agent: ServeAHP
 	keys       map[string]string                             // the messages sent, and the answers, by actor and key
 	answers    map[string][2]string                          // message -> who answered it and their answer's id
@@ -73,7 +74,7 @@ func New(name, host string, templates ...string) *Engine {
 	if err != nil {
 		panic(err)
 	}
-	e := &Engine{key: public, host: host, attached: map[string]int{}, feedEvery: 30 * time.Second, exposed: map[string][]links.Exposure{}, servers: map[string]*server{}, files: map[string]*server{}, ahps: map[string]func(net.Conn, bool){},
+	e := &Engine{key: public, host: host, attached: map[string]int{}, feedEvery: 30 * time.Second, exposed: map[string][]links.Exposure{}, servers: map[string]*server{}, files: map[string]*server{}, jobs: map[string]*fakeJob{}, ahps: map[string]func(net.Conn, bool){},
 		project: links.Project{Name: name, Up: true, Templates: templates, Services: []links.Service{{Name: "control", State: "running", ID: "control-1"}, {Name: "proxy", State: "running", ID: "proxy-1"}}}}
 	e.current = &Connection{Engine: e, closed: make(chan struct{})}
 	close(e.current.closed)
@@ -863,6 +864,172 @@ func (e *Engine) Attach(ctx context.Context, agent string, term links.Terminal) 
 	return nil
 }
 
+// fakeJob is a job request a test or the e2e server seeded: the fake project's job verbs act on it and tell the hub, as control
+// would.
+type fakeJob struct {
+	agent  string
+	job    hublink.JobEvent
+	bundle map[string]string
+}
+
+// SetJob records a job request the fake project holds: what its job.request event says (ID is the job's id).
+func (e *Engine) SetJob(agent, id string, job hublink.JobEvent) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.jobs == nil {
+		e.jobs = map[string]*fakeJob{}
+	}
+	kept := job
+	kept.Command, kept.Files, kept.Secrets, kept.Services = slices.Clone(job.Command), slices.Clone(job.Files), slices.Clone(job.Secrets), slices.Clone(job.Services)
+	e.jobs[id] = &fakeJob{agent: agent, job: kept}
+}
+
+// SetJobBundle records the files of a pending job request, covered by its request hash: what JobBundle answers.
+func (e *Engine) SetJobBundle(id, request string, files map[string]string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.jobs == nil {
+		e.jobs = map[string]*fakeJob{}
+	}
+	f := e.jobs[id]
+	if f == nil {
+		f = &fakeJob{}
+		e.jobs[id] = f
+	}
+	if request != "" {
+		f.job.Request = request
+	}
+	f.bundle = maps.Clone(files)
+}
+
+// pushJobEvent updates a seeded job and pushes its job.* event to the hub.
+func (e *Engine) pushJobEvent(id, kind, actor, reason string, exit int, hasExit bool) {
+	e.mu.Lock()
+	f := e.jobs[id]
+	if f == nil {
+		e.mu.Unlock()
+		return
+	}
+	f.job.State = strings.TrimPrefix(kind, "job.")
+	if reason != "" {
+		f.job.Reason = reason
+	}
+	if hasExit {
+		f.job.Exit = exit
+	}
+	job, agent := f.job, f.agent
+	e.mu.Unlock()
+	e.PushEvent(links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Text: job.Template, Job: &job})
+}
+
+// ApproveJob is one of the hub's users approving a job request.
+func (e *Engine) ApproveJob(ctx context.Context, job, request, actor string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbApproveJob)); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	if err := e.dropped(); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.record("approve_job %s %s %s", job, request, actor)
+	f := e.jobs[job]
+	if f != nil && f.job.Request != "" && f.job.Request != request {
+		want := f.job.Request
+		e.mu.Unlock()
+		return fmt.Errorf("job %s was requested with another hash %s", job, want[:min(len(want), 8)])
+	}
+	shouldPush := f != nil && (f.job.State == "" || f.job.State == "pending" || f.job.State == "approving")
+	if shouldPush {
+		f.job.State = "approved"
+	}
+	e.mu.Unlock()
+	if shouldPush {
+		e.pushJobEvent(job, "job.approved", actor, "", 0, false)
+	}
+	return nil
+}
+
+// DenyJob is one of the hub's users denying a job request, with an optional reason.
+func (e *Engine) DenyJob(ctx context.Context, job, request, actor, reason string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbDenyJob)); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	if err := e.dropped(); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.record("deny_job %s %s %s %s", job, request, actor, reason)
+	f := e.jobs[job]
+	if f != nil && f.job.Request != "" && f.job.Request != request {
+		e.mu.Unlock()
+		return fmt.Errorf("job %s was requested with another hash", job)
+	}
+	shouldPush := f != nil && (f.job.State == "" || f.job.State == "pending" || f.job.State == "approving")
+	if shouldPush {
+		f.job.State = "denied"
+	}
+	e.mu.Unlock()
+	if shouldPush {
+		e.pushJobEvent(job, "job.denied", actor, reason, 0, false)
+	}
+	return nil
+}
+
+// KillJob is one of the hub's users stopping a running job.
+func (e *Engine) KillJob(ctx context.Context, job, request, actor string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbKillJob)); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	if err := e.dropped(); err != nil {
+		e.mu.Unlock()
+		return err
+	}
+	e.record("kill_job %s %s %s", job, request, actor)
+	f := e.jobs[job]
+	if f != nil && f.job.Request != "" && f.job.Request != request {
+		e.mu.Unlock()
+		return fmt.Errorf("job %s was approved with another hash", job)
+	}
+	if f != nil && f.job.State != "" && f.job.State != "running" {
+		state := f.job.State
+		e.mu.Unlock()
+		return fmt.Errorf("job %s is %s: only a running job can be killed", job, state)
+	}
+	shouldPush := f != nil
+	if shouldPush {
+		f.job.State = "killed"
+	}
+	e.mu.Unlock()
+	if shouldPush {
+		e.pushJobEvent(job, "job.killed", "egzo", "killed by "+actor, 0, false)
+	}
+	return nil
+}
+
+// JobBundle reads the files of a pending job request, covered by its request hash.
+func (e *Engine) JobBundle(ctx context.Context, job, request string) (links.JobBundle, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbJobBundle)); err != nil {
+		return links.JobBundle{}, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.dropped(); err != nil {
+		return links.JobBundle{}, err
+	}
+	e.record("job_bundle %s %s", job, request)
+	f := e.jobs[job]
+	if f == nil || f.bundle == nil || (f.job.State != "" && f.job.State != "pending" && f.job.State != "approving") {
+		return links.JobBundle{}, fmt.Errorf("job %s is not pending: there is no bundle to read", job)
+	}
+	if f.job.Request != request {
+		return links.JobBundle{}, fmt.Errorf("job %s was requested with another hash", job)
+	}
+	return links.JobBundle{ID: job, Request: request, Files: maps.Clone(f.bundle)}, nil
+}
+
 // Expose has an agent expose a port, as the status feed says it. Without an agent's exposures: Unexpose.
 func (e *Engine) Expose(agent string, exposure links.Exposure) {
 	e.mu.Lock()
@@ -1099,8 +1266,12 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 			b.WriteString("      ports:\n        web: { port: 5173, protocol: http }\n")
 		}
 	}
+	b.WriteString("  jobs:\n    prod-deploy:\n      image: alpine:3\n      timeout: 10m\n      egress: prod\n" +
+		"      secrets:\n        env/DEPLOY_KEY: \"SSH private key for deploy@prod, PEM\"\n" +
+		"      services:\n        db: \"the production database\"\n")
 	b.WriteString("  egress:\n    default:\n      allow: [platform.claude.com, github.com, registry.npmjs.org]\n      services: { claude: {}, github: {} }\n" +
-		"    locked:\n      allow: [platform.claude.com]\n      services: { anthropic: {} }\n")
+		"    locked:\n      allow: [platform.claude.com]\n      services: { anthropic: {} }\n" +
+		"    prod:\n      allow: [db.example.com]\n      services: {}\n")
 	return []byte(b.String()), nil
 }
 

@@ -55,6 +55,7 @@ const (
 	Preview     Action = "preview"      // open an exposed port of an agent, from its link
 	Files       Action = "files"        // list and download the files of the project's workspaces, read only
 	Chat        Action = "chat"         // talk to an agent and answer its questions, from a chat platform: whoever may operate it
+	ApproveJob  Action = "approve-job"  // approve or deny a job request, and kill a running job: project admins and owners
 )
 
 // CLI is the actor string of the CLI and of agents spawned from it. No person is behind it on the hub: those agents are the
@@ -89,6 +90,8 @@ func Can(subject Subject, role Role, action Action, creator string) bool {
 			return true
 		}
 		return role == User && ownedBy(subject, creator)
+	case ApproveJob:
+		return role.AtLeast(Admin)
 	case ManageRoles, Unlink:
 		return role == Owner
 	case SeeMembers:

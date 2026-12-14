@@ -3,8 +3,9 @@
 
 """The jobs of #364: an agent asks a person to approve running one bundle of files, once, in a throwaway container. The MCP tools
 run_job, cancel_job and jobs, the deterministic check that refuses what the agent can fix before anyone is asked, the request
-hash, the job.* events that reach the hub, and the hub's approve_job and deny_job verbs. The hub here is fixtures/fakehub, core's
-real hub side of the protocol; #367 draws the approval UI, and #366 runs the container."""
+hash, the job.* events that reach the hub, and the hub's approve_job, deny_job and job_bundle verbs. The hub here is
+fixtures/fakehub, core's real hub side of the protocol; the hub's approval inbox and view (#367) are tested by the hub's Go unit
+tests and hub/e2e, and #366 runs the container."""
 
 import json
 
@@ -149,6 +150,24 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     assert eventually(lambda: status(coder, accepted["id"])["state"] in {"approved", "running", "done"}), status(coder, accepted["id"])
     assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
                                if e["Type"] == "job.approved" and e["ID"] == accepted["id"] and e["Actor"] == "user:7"])
+
+
+def test_the_approver_reads_the_bundle_of_a_pending_job_covered_by_its_hash(project, coder, fake_hub):
+    files = {"deploy.sh": "#!/bin/sh\necho release\n", "notes/plan.txt": "what it does\n"}
+    accepted, error = tool(coder, "run_job", template="prod-deploy", files=files, command=["./deploy.sh"])
+    assert error is None, error
+    [event] = requested(fake_hub, project, accepted["id"])
+    request_hash = event["Job"]["Request"]
+
+    # The bundle never crossed the events feed: the hub reads it for a pending job, bound to the hash the person saw.
+    bundle = fake_hub.must(project.name, "job_bundle", Job=accepted["id"], Request=request_hash)
+    assert bundle["Files"] == files, bundle
+    wrong = fake_hub.verb(project.name, "job_bundle", Job=accepted["id"], Request="a" * 64)
+    assert "another hash" in wrong["error"], wrong
+
+    decide(fake_hub, project, "deny_job", accepted["id"], request_hash, reason="not today")
+    decided = fake_hub.verb(project.name, "job_bundle", Job=accepted["id"], Request=request_hash)
+    assert "only a pending job" in decided["error"], decided
 
 
 def test_a_denial_comes_back_to_the_agent_with_its_reason(project, coder, fake_hub):
