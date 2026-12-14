@@ -195,7 +195,9 @@ def test_a_restarted_proxy_reloads_the_job_templates_and_their_profiles(sandbox,
     stripped["jobs"] = {"prod-deploy-edited": stripped["jobs"]["prod-deploy"]}
     stripped["agents"]["coder"].pop("jobs", None)
     sandbox.write(stripped)
-    sandbox.ok("restart proxy", timeout=300)
+    restarted = sandbox.ok("restart proxy", timeout=300)
+    assert "load egress policy into proxy" in restarted.stdout, (
+        f"restart proxy did not load the policy:\n{restarted.stdout}{restarted.stderr}")
     job = credential(engine, sandbox, job=RELOAD_JOB)
     status, body = fetch(engine, sandbox, coder, job["token"], job=RELOAD_JOB)
     assert status == 200 and json.loads(body)["secrets"]["env/DEPLOY_KEY"] == JOB_SECRET, (status, body)

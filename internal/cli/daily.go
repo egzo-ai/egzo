@@ -204,6 +204,11 @@ func newLifecycleCommand(opts *options, verb, short string) *cobra.Command {
 					return err
 				}
 				err = s.engine.API.ContainerRestart(ctx, target.ID, container.StopOptions{Timeout: &timeout})
+				if err == nil {
+					// A restart returns when the container started, not when it answers: wait for its healthcheck, so the policy
+					// below is not pushed at a sidecar that is still coming up (under load that took longer than the retry there).
+					err = stack.WaitHealthy(ctx, s.engine, target.ID)
+				}
 			}
 			if err != nil {
 				return err

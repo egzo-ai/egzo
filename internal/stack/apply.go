@@ -111,7 +111,7 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 		if err := c.API.ContainerStart(ctx, action.ID, container.StartOptions{}); err != nil {
 			return err
 		}
-		return waitHealthy(ctx, c, action.ID)
+		return WaitHealthy(ctx, c, action.ID)
 	}
 	return fmt.Errorf("no such action")
 }
@@ -217,7 +217,7 @@ func createContainer(ctx context.Context, c *engine.Client, spec ContainerSpec, 
 	if err := c.API.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
 		return created.ID, err
 	}
-	if err := waitHealthy(ctx, c, created.ID); err != nil {
+	if err := WaitHealthy(ctx, c, created.ID); err != nil {
 		return created.ID, err
 	}
 	if spec.Identity.Kind == kindAgent {
@@ -270,8 +270,9 @@ func healthConfig(command []string, startInterval bool) *container.HealthConfig 
 	return health
 }
 
-// waitHealthy blocks until the container is healthy: converged means ready, not just started.
-func waitHealthy(ctx context.Context, c *engine.Client, id string) error {
+// WaitHealthy blocks until the container is healthy: converged means ready, not just started. A restart returns when the
+// container started, not when it answers, so a caller that hands it work at once waits here first.
+func WaitHealthy(ctx context.Context, c *engine.Client, id string) error {
 	deadline := time.Now().Add(healthyTimeout)
 	for time.Now().Before(deadline) {
 		inspected, err := c.API.ContainerInspect(ctx, id)
