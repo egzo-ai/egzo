@@ -35,22 +35,22 @@ mkdir "$WORK/sidecar" "$WORK/session"
 cp "$BIN" "$WORK/sidecar/egzo"
 printf 'FROM docker.io/library/alpine:3\nRUN apk add --no-cache ca-certificates git\nCOPY egzo /egzo\n' > "$WORK/sidecar/Dockerfile"
 SIDECAR=${EGZO_IMAGE:-egzo-hub-stack-sidecar:$(sha256sum "$BIN" | cut -c1-12)}
-[ -n "${EGZO_IMAGE:-}" ] || docker build -q -t "$SIDECAR" "$WORK/sidecar" >/dev/null
+[ -n "${EGZO_IMAGE:-}" ] || timeout 300 docker build -q -t "$SIDECAR" "$WORK/sidecar" >/dev/null
 cp "$BIN" "$WORK/session/egzo"
 cp specs/fixtures/fake-tui.sh "$WORK/session/fake-tui"
 printf 'FROM docker.io/library/alpine:3\nRUN apk add --no-cache curl git python3\nCOPY fake-tui /usr/local/bin/fake-tui\nCOPY egzo /usr/local/bin/egzo\nENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]\nCMD ["/usr/local/bin/fake-tui"]\n' > "$WORK/session/Dockerfile"
 SESSION=egzo-hub-stack-session:$(sha256sum "$BIN" specs/fixtures/fake-tui.sh | sha256sum | cut -c1-12)
-docker build -q -t "$SESSION" "$WORK/session" >/dev/null
+timeout 300 docker build -q -t "$SESSION" "$WORK/session" >/dev/null
 
 $COMPOSE up -d --wait --wait-timeout 90 >/dev/null
 
 # `--wait` only waits for a container to run, and Dex has no health check: wait until it and the hub answer what the login needs
 wait_for() {
 	for _ in $(seq 1 60); do
-		curl -fsSk -o /dev/null "$1" 2>/dev/null && return 0
+		curl -fsSk --connect-timeout 2 --max-time 5 -o /dev/null "$1" 2>/dev/null && return 0
 		sleep 1
 	done
-	echo "hub-stack: $1 did not answer in 60s" >&2
+	echo "hub-stack: $1 did not answer in 60 tries" >&2
 	exit 1
 }
 wait_for http://localhost:15556/dex/.well-known/openid-configuration
@@ -64,7 +64,7 @@ if $COMPOSE config --format json | grep -q 'docker.sock'; then
 fi
 
 up() {
-	(cd "$WORK/$NAME" && EGZO_STACK_SECRET_KEY=hub-stack-secret-key-0123456789abcdef EGZO_IMAGE=$SIDECAR "$BIN" project up "$@")
+	(cd "$WORK/$NAME" && EGZO_STACK_SECRET_KEY=hub-stack-secret-key-0123456789abcdef EGZO_IMAGE=$SIDECAR timeout 300 "$BIN" project up "$@")
 }
 
 # the project names the hub, and its first `up` says it is not registered
@@ -77,7 +77,7 @@ if ! echo "$OUTPUT" | grep -q 'link: not registered: run `egzo project register`
 	exit 1
 fi
 
-docker build -q -t egzo-hub-e2e hub/e2e >/dev/null
+timeout 300 docker build -q -t egzo-hub-e2e hub/e2e >/dev/null
 # The browser shares Caddy's network, where `hub.localhost` is Caddy on loopback and `dex` is Docker's name for it. It must never share the machine's:
 # every network Docker adds there is a network change to Chromium, which drops what it has in flight (ERR_NETWORK_CHANGED), and `up` adds them.
 browser() {
