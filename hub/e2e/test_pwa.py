@@ -93,28 +93,58 @@ def test_the_service_worker_registers_caches_only_assets_and_shows_hub_unreachab
         page.context.set_offline(False)
 
 
-def push_stub_script(subscription):
+def push_stub_script(subscription, existing_key=None):
     endpoint = json.dumps(subscription["endpoint"])
     p256dh = json.dumps(subscription["keys"]["p256dh"])
     auth = json.dumps(subscription["keys"]["auth"])
+    preset = ""
+    if existing_key is not None:
+        preset = (
+            'try { localStorage.setItem("egzo.e2e.push", "1"); localStorage.setItem("egzo.e2e.pushkey", '
+            + json.dumps(existing_key)
+            + "); } catch {}"
+        )
     return f"""
     (() => {{
       const endpoint = {endpoint};
       const p256dh = {p256dh};
       const auth = {auth};
+      {preset}
       const stored = () => {{ try {{ return localStorage.getItem("egzo.e2e.push") === "1"; }} catch {{ return false; }} }};
       const setStored = (on) => {{ try {{ on ? localStorage.setItem("egzo.e2e.push", "1") : localStorage.removeItem("egzo.e2e.push"); }} catch {{}} }};
+      const keyHex = () => {{ try {{ return localStorage.getItem("egzo.e2e.pushkey") || ""; }} catch {{ return ""; }} }};
+      const keyBytes = () => {{
+        const hex = keyHex();
+        if (!hex) return null;
+        const out = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+        return out;
+      }};
+      const storeKey = (key) => {{
+        if (!key) return;
+        const bytes = key instanceof ArrayBuffer ? new Uint8Array(key) : new Uint8Array(key.buffer, key.byteOffset, key.byteLength);
+        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        try {{ localStorage.setItem("egzo.e2e.pushkey", hex); }} catch {{}}
+      }};
+      window.__egzoPushUnsubscribes = 0;
       const make = () => ({{
         endpoint,
         expirationTime: null,
-        options: {{ userVisibleOnly: true }},
+        options: {{ userVisibleOnly: true, applicationServerKey: keyBytes() }},
         toJSON() {{ return {{ endpoint, expirationTime: null, keys: {{ p256dh, auth }} }}; }},
-        async unsubscribe() {{ const had = stored(); setStored(false); return had; }},
+        async unsubscribe() {{
+          const had = stored();
+          setStored(false);
+          try {{ localStorage.removeItem("egzo.e2e.pushkey"); }} catch {{}}
+          window.__egzoPushUnsubscribes++;
+          return had;
+        }},
       }});
       const proto = PushManager.prototype;
       proto.getSubscription = async function () {{ return stored() ? make() : null; }};
       proto.subscribe = async function (options) {{
         setStored(true);
+        storeKey(options && options.applicationServerKey);
         window.__egzoPushSubscribe = {{ userVisibleOnly: !!(options && options.userVisibleOnly), hasKey: !!(options && options.applicationServerKey) }};
         return make();
       }};
@@ -124,10 +154,10 @@ def push_stub_script(subscription):
     """
 
 
-def subscribe_in_account(page, hub):
+def subscribe_in_account(page, hub, existing_key=None):
     """Signs in as admin with a fake browser push subscription and clicks Enable notifications on the account page."""
     sub = hub.world("push-sub")
-    page.add_init_script(push_stub_script(sub))
+    page.add_init_script(push_stub_script(sub, existing_key=existing_key))
     sign_in(page, hub, "admin")
     page.goto(hub.url + "/settings/account")
     expect(page.get_by_test_id("enable-push")).to_be_visible()
@@ -168,6 +198,32 @@ def test_a_pending_job_approval_sends_a_push_carrying_no_job_details(single_hub,
     )
     time.sleep(0.4)
     assert len(single_hub.world("pushes")) == pushes_count
+
+
+def test_a_browser_subscription_with_another_vapid_key_is_replaced_on_opt_in(single_hub, page):
+    # Simulates a browser that kept an old subscription after hub.db (and its VAPID keys) was replaced: enabling again replaces it.
+    subscribe_in_account(page, single_hub, existing_key="000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    assert page.evaluate("window.__egzoPushUnsubscribes") == 1
+    subscriptions = single_hub.world("push-subscriptions")
+    assert len(subscriptions) == 1 and subscriptions[0]["endpoint"] == single_hub.world("push-sub")["endpoint"]
+
+
+def test_opening_the_account_page_does_not_move_another_users_subscription(single_hub, page):
+    sub = subscribe_in_account(page, single_hub)
+    # Another person signs in on the same browser while the subscription is still stored for admin.
+    page.context.clear_cookies()
+    page.goto(single_hub.url + "/login")
+    sign_in(page, single_hub, "alice")
+    page.goto(single_hub.url + "/settings/account")
+    expect(page.get_by_test_id("enable-push")).to_be_visible()
+    expect(page.get_by_test_id("disable-push")).to_have_count(0)
+    stored = single_hub.world("push-subscriptions")
+    assert len(stored) == 1 and stored[0]["user"] == "admin", f"opening the account page moved the subscription: {stored}"
+    # Only an explicit opt-in by alice takes the browser subscription over.
+    page.get_by_test_id("enable-push").click()
+    expect(page.get_by_test_id("disable-push")).to_be_visible()
+    stored = wait_until(lambda: single_hub.world("push-subscriptions"), "alice's opt-in to be stored")
+    assert len(stored) == 1 and stored[0]["user"] == "alice" and stored[0]["endpoint"] == sub["endpoint"]
 
 
 def test_the_subscription_is_removed_at_sign_out(single_hub, page):

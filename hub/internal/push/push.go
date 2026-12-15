@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -109,7 +108,7 @@ func (v *VAPID) Authorization(endpoint, subject string, now time.Time) (string, 
 		return "", ErrBadSubscription
 	}
 	if subject == "" {
-		subject = "mailto:hub@localhost"
+		return "", errors.New("a VAPID subject (a mailto: or https URL) is required")
 	}
 	aud := u.Scheme + "://" + u.Host
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"typ":"JWT","alg":"ES256"}`))
@@ -145,10 +144,7 @@ func ValidateSubscription(endpoint, p256dh, auth string) error {
 		return ErrBadSubscription
 	}
 	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return ErrBadSubscription
-	}
-	if u.Scheme == "http" && !loopback(u.Hostname()) {
+	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "https" {
 		return fmt.Errorf("%w: a push endpoint must be https", ErrBadSubscription)
 	}
 	point, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(p256dh, "="))
@@ -165,20 +161,8 @@ func ValidateSubscription(endpoint, p256dh, auth string) error {
 	return nil
 }
 
-func loopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
 func decodeKey(s string) ([]byte, error) {
-	s = strings.TrimRight(s, "=")
-	if data, err := base64.RawURLEncoding.DecodeString(s); err == nil {
-		return data, nil
-	}
-	return base64.RawURLEncoding.DecodeString(s)
+	return base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
 }
 
 // Encrypt seals payload for a subscription's p256dh and auth keys in the aes128gcm content encoding.

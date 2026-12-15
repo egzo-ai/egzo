@@ -66,6 +66,8 @@ func TestEncryptRoundTripsAndValidatesTheSubscription(t *testing.T) {
 	}
 	for _, bad := range []struct{ endpoint, p256dh, auth string }{
 		{"http://push.example.net/x", p256dh, authB64},
+		{"http://127.0.0.1:9000/push/1", p256dh, authB64},
+		{"http://localhost:9000/push/1", p256dh, authB64},
 		{"https://push.example.net/x", "AAAA", authB64},
 		{"https://push.example.net/x", p256dh, "AAAA"},
 		{"", p256dh, authB64},
@@ -73,9 +75,6 @@ func TestEncryptRoundTripsAndValidatesTheSubscription(t *testing.T) {
 		if err := ValidateSubscription(bad.endpoint, bad.p256dh, bad.auth); err == nil {
 			t.Errorf("accepted %+v", bad)
 		}
-	}
-	if err := ValidateSubscription("http://127.0.0.1:9000/push/1", p256dh, authB64); err != nil {
-		t.Errorf("a loopback endpoint for tests: %v", err)
 	}
 	body, err := Encrypt([]byte(`{"url":"/inbox"}`), p256dh, authB64)
 	if err != nil {
@@ -101,6 +100,9 @@ func TestVAPIDAuthorizationIsAnES256JWTForTheEndpoint(t *testing.T) {
 	}
 	endpoint := "https://push.example.net/push/abc"
 	now := time.Unix(1700000000, 0)
+	if _, err := vapid.Authorization(endpoint, "", now); err == nil {
+		t.Error("an empty VAPID subject was accepted")
+	}
 	header, err := vapid.Authorization(endpoint, "mailto:hub@example.org", now)
 	if err != nil {
 		t.Fatal(err)

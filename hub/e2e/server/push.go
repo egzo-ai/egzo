@@ -11,12 +11,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 )
 
-// fakePush is the push service of the browser tests: one fake subscription with known keys, so the test can decrypt what the hub
-// sends and check the payload carries no job details.
+// fakePush is the push service of the browser tests: one fake subscription with known keys, served over TLS at a loopback address,
+// so the test can decrypt what the hub sends and check the payload carries no job details.
 type fakePush struct {
+	server   *httptest.Server
 	endpoint string
 	private  *ecdh.PrivateKey
 	auth     []byte
@@ -36,7 +38,7 @@ type fakePushRecord struct {
 	DecryptError    string `json:"decryptError,omitempty"`
 }
 
-func newFakePush(endpoint string) (*fakePush, error) {
+func newFakePush() (*fakePush, error) {
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
@@ -45,11 +47,14 @@ func newFakePush(endpoint string) (*fakePush, error) {
 	if _, err := rand.Read(auth); err != nil {
 		return nil, err
 	}
-	return &fakePush{
-		endpoint: endpoint, private: key, auth: auth,
+	f := &fakePush{
+		private: key, auth: auth,
 		p256dh:  base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()),
 		authB64: base64.RawURLEncoding.EncodeToString(auth),
-	}, nil
+	}
+	f.server = httptest.NewTLSServer(f.handler())
+	f.endpoint = f.server.URL + "/push/e2e"
+	return f, nil
 }
 
 func (f *fakePush) subscriptionJSON() map[string]any {

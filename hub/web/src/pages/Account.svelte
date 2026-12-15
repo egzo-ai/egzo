@@ -33,8 +33,14 @@
     if (!supported) return;
     try {
       const sub = await currentPushSubscription();
-      subscribed = !!sub;
-      if (sub) await api.subscribePush(subscriptionPayload(sub));
+      if (!sub) {
+        subscribed = false;
+        return;
+      }
+      // A browser subscription belongs to whoever opted it in here: another user on this browser sees it as off until they click Enable.
+      const options = await api.pushOptions(sub.endpoint);
+      subscribed = options.enabled;
+      if (options.enabled) await api.subscribePush(subscriptionPayload(sub));
     } catch {
       subscribed = false;
     }

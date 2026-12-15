@@ -47,8 +47,9 @@ type PushSubscription struct {
 	CreatedAt time.Time
 }
 
-// SavePushSubscription adds or replaces a subscription for a user. An endpoint that was another user's now belongs to this one:
-// the browser signed in as somebody else.
+// SavePushSubscription records a user's explicit opt-in for a browser endpoint, replacing its keys. An endpoint that was another
+// user's now belongs to this one (the browser signed in as somebody else and clicked Enable notifications); reading a page never
+// calls this on another user's subscription.
 func (s *Store) SavePushSubscription(ctx context.Context, sub PushSubscription) error {
 	if sub.Endpoint == "" || sub.UserID == "" {
 		return errors.New("a subscription needs an endpoint and a user")

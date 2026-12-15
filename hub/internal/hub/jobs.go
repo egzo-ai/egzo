@@ -83,7 +83,7 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		return err
 	}
 	if state == hublink.JobPending && !wasPending {
-		h.notifyProjectApprovers(project)
+		h.notifyProjectApprovers(ctx, project)
 	}
 	return nil
 }

@@ -46,15 +46,27 @@ export async function currentPushSubscription(): Promise<PushSubscription | null
   return registration.pushManager.getSubscription();
 }
 
-/** Opts this browser in: asks for permission and subscribes with the hub's VAPID public key. */
+function sameKey(existing: ArrayBuffer | ArrayBufferView | null | undefined, expected: Uint8Array): boolean {
+  if (!existing) return false;
+  const bytes = existing instanceof ArrayBuffer ? new Uint8Array(existing) : new Uint8Array(existing.buffer, existing.byteOffset, existing.byteLength);
+  if (bytes.length !== expected.length) return false;
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] !== expected[i]) return false;
+  return true;
+}
+
+/** Opts this browser in: asks for permission and subscribes with the hub's VAPID public key. A subscription made with another
+ * key (for example before hub.db was replaced) is replaced, not reused. */
 export async function subscribePush(publicKey: string): Promise<PushSubscription> {
   if (!pushSupported()) throw new Error("This browser cannot show notifications.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("Notifications are blocked in this browser.");
   const registration = await navigator.serviceWorker.ready;
-  const existing = await registration.pushManager.getSubscription();
-  if (existing) return existing;
   const applicationServerKey = urlBase64ToUint8Array(publicKey);
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) {
+    if (sameKey(existing.options.applicationServerKey, applicationServerKey)) return existing;
+    await existing.unsubscribe();
+  }
   return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
 }
 

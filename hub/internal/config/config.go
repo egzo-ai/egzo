@@ -28,6 +28,9 @@ type Config struct {
 	LocalLogin    bool
 	AdminPassword string
 	PublicURL     string
+	// VAPIDSubject is the Web Push VAPID subject contact claim (EGZO_VAPID_SUBJECT): a mailto: or https:// address; empty uses the
+	// hub's public URL.
+	VAPIDSubject string
 	// LinkURL is the address projects name in `hub:`, which is what their proof is for: EGZO_LINK_URL, else EGZO_PUBLIC_URL.
 	LinkURL      string
 	TrustedProxy []string
@@ -53,6 +56,7 @@ func Parse(get func(string) string) (Config, error) {
 		LocalLogin:    true,
 		AdminPassword: get("EGZO_ADMIN_PASSWORD"),
 		PublicURL:     get("EGZO_PUBLIC_URL"),
+		VAPIDSubject:  get("EGZO_VAPID_SUBJECT"),
 		LinkURL:       or(get("EGZO_LINK_URL"), get("EGZO_PUBLIC_URL")),
 		PreviewDomain: strings.ToLower(get("EGZO_PREVIEW_DOMAIN")),
 		PreviewListen: or(get("EGZO_PREVIEW_LISTEN"), ":8081"),
@@ -95,6 +99,13 @@ func Parse(get func(string) string) (Config, error) {
 		return c, fmt.Errorf("the address projects name in hub: %q is not a base address like https://hub.example.com", c.LinkURL)
 	}
 	c.LinkURL = u.Scheme + "://" + u.Host // as core keeps `hub:`
+	if c.VAPIDSubject != "" {
+		su, err := url.Parse(c.VAPIDSubject)
+		ok := err == nil && (su.Scheme == "mailto" && (su.Opaque != "" || su.Path != "") || su.Scheme == "https" && su.Host != "")
+		if !ok {
+			return c, fmt.Errorf("EGZO_VAPID_SUBJECT %q must be a mailto: or https:// address", c.VAPIDSubject)
+		}
+	}
 	return c, c.checkPreviews()
 }
 

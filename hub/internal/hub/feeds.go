@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -27,6 +28,13 @@ type FeedOptions struct {
 	Grace time.Duration
 	// Flush is how often what an audit follower heard is written to the database (1 second).
 	Flush time.Duration
+	// PublicURL is the address people reach the hub at; the VAPID JWT subject falls back to it when VAPIDSubject is empty.
+	PublicURL string
+	// VAPIDSubject overrides the VAPID JWT subject: a mailto: or https:// address contact. Empty uses PublicURL.
+	VAPIDSubject string
+	// PushClient sends Web Push requests; tests pass a client for a fake push service. Nil uses the default client, which only
+	// reaches public https addresses.
+	PushClient *http.Client
 }
 
 func (o FeedOptions) withDefaults() FeedOptions {

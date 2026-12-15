@@ -13,7 +13,8 @@ import (
 // maxPushSubscriptions is how many browsers one user may subscribe at once.
 const maxPushSubscriptions = 20
 
-// pushOptions answers the VAPID public key a browser needs for PushManager.subscribe, and how many subscriptions the user has.
+// pushOptions answers the VAPID public key a browser needs for PushManager.subscribe, how many subscriptions the user has, and,
+// when ?endpoint= names this browser's subscription, whether this user opted that browser in.
 // GET /api/v1/me/push
 func (s *Server) pushOptions(w http.ResponseWriter, r *http.Request, user store.User) {
 	key, err := s.hub.VAPIDPublicKey(r.Context())
@@ -26,7 +27,16 @@ func (s *Server) pushOptions(w http.ResponseWriter, r *http.Request, user store.
 		s.problem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"publicKey": key, "subscriptions": len(subs)})
+	enabled := false
+	if endpoint := r.URL.Query().Get("endpoint"); endpoint != "" {
+		for _, sub := range subs {
+			if sub.Endpoint == endpoint {
+				enabled = true
+				break
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"publicKey": key, "subscriptions": len(subs), "enabled": enabled})
 }
 
 type pushSubscriptionJSON struct {

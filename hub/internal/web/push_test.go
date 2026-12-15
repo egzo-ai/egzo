@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -86,6 +87,10 @@ func TestTheManifestIconsAndServiceWorkerAreServedWithoutASession(t *testing.T) 
 	if !strings.Contains(string(script), "showNotification") || !strings.Contains(string(script), "/assets/") || !strings.Contains(string(script), "caches.open") {
 		t.Errorf("sw.js is not the app-shell service worker")
 	}
+	// A missing hashed asset is a 404, not index.html: the service worker must never cache HTML as an asset.
+	if missing, body := get("/assets/missing-1234.js"); missing.StatusCode != http.StatusNotFound || strings.Contains(string(body), "<title>egzo hub</title>") {
+		t.Errorf("a missing asset = %d %q", missing.StatusCode, body)
+	}
 	// The push endpoints need a session.
 	if code, body := r.browser().get("/me/push"); code != http.StatusUnauthorized || body["code"] != "unauthorized" {
 		t.Errorf("GET /me/push signed out = %d %v", code, body)
@@ -134,18 +139,27 @@ func TestPushSubscriptionsAreOptedInPerUserAndRemovedAtSignOut(t *testing.T) {
 	if code, _ := admin.post("/me/push", map[string]any{"endpoint": "https://push.example.net/x", "keys": map[string]string{"p256dh": "bad", "auth": "bad"}}); code != http.StatusBadRequest {
 		t.Errorf("bad keys = %d", code)
 	}
+	if code, _ := admin.post("/me/push", map[string]any{"endpoint": "http://127.0.0.1:9000/push/1"}); code != http.StatusBadRequest {
+		t.Errorf("a loopback http push endpoint = %d", code)
+	}
 	endpoint := "https://push.example.net/sub/1"
 	if code, out := admin.post("/me/push", testPushSubscription(t, endpoint)); code != http.StatusOK || out["ok"] != true {
 		t.Fatalf("subscribe = %d %v", code, out)
 	}
-	if _, opts := admin.get("/me/push"); opts["subscriptions"] != float64(1) {
+	if _, opts := admin.get("/me/push"); opts["subscriptions"] != float64(1) || opts["enabled"] != false {
 		t.Errorf("after subscribing: %v", opts)
 	}
-	// Subscriptions are one user's: another user's options count none of them.
+	if _, opts := admin.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["subscriptions"] != float64(1) || opts["enabled"] != true {
+		t.Errorf("for the subscribed browser: %v", opts)
+	}
+	// Subscriptions are one user's: another user's options count none of them and do not claim this browser.
 	alice := r.browser()
 	alice.signIn("alice")
-	if _, opts := alice.get("/me/push"); opts["subscriptions"] != float64(0) {
+	if _, opts := alice.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["subscriptions"] != float64(0) || opts["enabled"] != false {
 		t.Errorf("alice sees admin's subscription: %v", opts)
+	}
+	if _, opts := admin.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["enabled"] != true {
+		t.Errorf("reading as alice moved or hid admin's subscription: %v", opts)
 	}
 	// DELETE removes only this user's subscription.
 	endpoint2 := "https://push.example.net/sub/2"
@@ -167,5 +181,8 @@ func TestPushSubscriptionsAreOptedInPerUserAndRemovedAtSignOut(t *testing.T) {
 	again.signIn("admin")
 	if _, opts := again.get("/me/push"); opts["subscriptions"] != float64(0) {
 		t.Errorf("a subscription survived sign-out: %v", opts)
+	}
+	if _, opts := again.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["enabled"] != false {
+		t.Errorf("the browser is still enabled after sign-out: %v", opts)
 	}
 }

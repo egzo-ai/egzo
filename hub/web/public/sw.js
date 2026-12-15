@@ -128,17 +128,21 @@ self.addEventListener("notificationclick", (event) => {
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of windows) {
-        if (new URL(client.url).origin === self.location.origin) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        try {
           await client.focus();
-          if ("navigate" in client) {
-            try {
-              await client.navigate(target.href);
-            } catch {
-              /* the client may have gone away */
-            }
-          }
-          return;
+        } catch {
+          /* the client may have gone away */
         }
+        if ("navigate" in client) {
+          try {
+            const navigated = await client.navigate(target.href);
+            if (navigated) return;
+          } catch {
+            /* an uncontrolled client cannot navigate: open the link in a window instead */
+          }
+        }
+        break;
       }
       await self.clients.openWindow(target.href);
     })(),

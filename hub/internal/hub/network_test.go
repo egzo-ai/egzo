@@ -14,7 +14,12 @@ import (
 )
 
 // flushing is quick, with what an audit follower heard written at once.
-var flushing = func() FeedOptions { o := quick; o.Flush = 5 * time.Millisecond; return o }()
+var flushing = func() FeedOptions {
+	o := quick
+	o.Flush = 5 * time.Millisecond
+	o.PublicURL = "https://hub.example.test"
+	return o
+}()
 
 // trail makes the audit events of one agent, a second apart.
 type trail struct {

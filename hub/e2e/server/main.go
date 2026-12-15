@@ -77,19 +77,18 @@ func run(scenario string) error {
 	if err != nil {
 		return err
 	}
-	h := hub.New(db, nil, hub.FeedOptions{Silent: 5 * time.Second})
+	fakePushService, err := newFakePush()
+	if err != nil {
+		return err
+	}
+	defer fakePushService.server.Close()
+	h := hub.New(db, nil, hub.FeedOptions{Silent: 5 * time.Second, VAPIDSubject: "https://hub.e2e.test", PushClient: fakePushService.server.Client()})
 	ctx := context.Background()
 	if err := h.RecoverTasks(ctx); err != nil {
 		return err
 	}
 
 	hubListener, providerListener, controlListener, previewListener := listen(), listen(), listen(), listen()
-	pushListener := listen()
-	fakePushService, err := newFakePush("http://" + pushListener.Addr().String() + "/push/e2e")
-	if err != nil {
-		return err
-	}
-	go serve(pushListener, fakePushService.handler())
 	if a := os.Getenv("EGZO_E2E_HUB_ADDR"); a != "" { // preview experiment: serve the hub where a person can reach it
 		_ = hubListener.Close() // best effort: a failed close changes nothing
 		if hubListener, err = net.Listen("tcp", a); err != nil {

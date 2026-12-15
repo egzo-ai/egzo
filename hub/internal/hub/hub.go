@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,9 +62,15 @@ type Hub struct {
 
 	refusals map[string]Refusal // why each project's latest connection was refused at the handshake, by project id (links.go)
 
-	pushMu     sync.Mutex
-	vapid      *push.VAPID // the hub's Web Push signing key, loaded on first use
-	pushClient *http.Client
+	pushMu      sync.Mutex
+	vapid       *push.VAPID // the hub's Web Push signing key, loaded on first use
+	pushClient  *http.Client
+	pushSubject string
+
+	pushOnce    sync.Once
+	pushQueueMu sync.Mutex
+	pushPending map[string]bool // users with a push queued or being sent: at most one pending push per user
+	pushQueue   chan string
 }
 
 // New builds a hub; log may be nil.
@@ -71,9 +78,17 @@ func New(s *store.Store, log *slog.Logger, opt FeedOptions) *Hub {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+	client := opt.PushClient
+	if client == nil {
+		client = newPushClient()
+	}
+	subject := opt.VAPIDSubject
+	if subject == "" {
+		subject = strings.TrimRight(opt.PublicURL, "/")
+	}
 	h := &Hub{store: s, log: log, conns: map[string]*connection{}, held: map[string]*heldProject{}, attached: map[string]*Attachment{},
 		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{},
-		pushClient: &http.Client{Timeout: 10 * time.Second}}
+		pushClient: client, pushSubject: subject, pushPending: map[string]bool{}, pushQueue: make(chan string, pushQueueSize)}
 	h.feeds = newFeedManager(h, opt)
 	return h
 }

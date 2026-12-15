@@ -53,7 +53,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer func() { _ = db.Close() }() // done with it: a failed close changes nothing
-	h := hub.New(db, log, hub.FeedOptions{})
+	public := cmp.Or(cfg.PublicURL, cfg.LinkURL)
+	h := hub.New(db, log, hub.FeedOptions{PublicURL: public, VAPIDSubject: cfg.VAPIDSubject})
 	if err := h.RecoverTasks(context.Background()); err != nil {
 		return err
 	}

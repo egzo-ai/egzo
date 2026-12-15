@@ -26,7 +26,7 @@ import (
 )
 
 // pushSink is a fake push service: it records each request, decrypts the aes128gcm body with the subscription's private key,
-// and answers with the status a test configured for that endpoint.
+// and answers with the status a test configured for that endpoint. Tests inject its TLS client through FeedOptions.PushClient.
 type pushSink struct {
 	t      *testing.T
 	server *httptest.Server
@@ -36,6 +36,13 @@ type pushSink struct {
 	requests map[string]int
 	received map[string][]sinkPush
 	subs     map[string]sinkSub
+	gates    map[string]*sinkGate
+}
+
+type sinkGate struct {
+	once    sync.Once
+	started chan struct{}
+	release chan struct{}
 }
 
 type sinkSub struct {
@@ -52,15 +59,20 @@ type sinkPush struct {
 
 func newPushSink(t *testing.T) *pushSink {
 	t.Helper()
-	s := &pushSink{t: t, status: map[string]int{}, requests: map[string]int{}, received: map[string][]sinkPush{}, subs: map[string]sinkSub{}}
-	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := &pushSink{t: t, status: map[string]int{}, requests: map[string]int{}, received: map[string][]sinkPush{}, subs: map[string]sinkSub{}, gates: map[string]*sinkGate{}}
+	s.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/push/")
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		s.mu.Lock()
 		sub, ok := s.subs[name]
 		status := s.status[name]
+		gate := s.gates[name]
 		s.requests[name]++
 		s.mu.Unlock()
+		if gate != nil {
+			gate.once.Do(func() { close(gate.started) })
+			<-gate.release
+		}
 		entry := sinkPush{header: r.Header.Clone(), body: body}
 		if ok {
 			entry.payload, entry.err = decryptPush(body, sub.private, sub.auth)
@@ -77,6 +89,16 @@ func newPushSink(t *testing.T) *pushSink {
 	}))
 	t.Cleanup(s.server.Close)
 	return s
+}
+
+// block holds the first request to name until release is called, and returns a channel closed when it arrives.
+func (s *pushSink) block(name string) (started <-chan struct{}, release func()) {
+	gate := &sinkGate{started: make(chan struct{}), release: make(chan struct{})}
+	s.mu.Lock()
+	s.gates[name] = gate
+	s.mu.Unlock()
+	var once sync.Once
+	return gate.started, func() { once.Do(func() { close(gate.release) }) }
 }
 
 // subscribeOn saves the subscription in st, as POST /api/v1/me/push does.
@@ -196,6 +218,24 @@ func decryptPush(body []byte, private *ecdh.PrivateKey, auth []byte) ([]byte, er
 	return plain[:len(plain)-1], nil
 }
 
+// vapidSubject reads the sub claim from an Authorization header made by push.VAPID.
+func vapidSubject(header string) string {
+	token := strings.TrimPrefix(strings.Split(header, ", k=")[0], "vapid t=")
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	claims, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var c struct {
+		Sub string `json:"sub"`
+	}
+	_ = json.Unmarshal(claims, &c)
+	return c.Sub
+}
+
 func messageEvent(agent, from, to, kind, id string) links.Event {
 	return links.Event{Type: "message", ID: id, Agent: agent, Actor: from, To: to, Kind: kind, Subject: "Subject of " + id, Text: "Body of " + id}
 }
@@ -247,6 +287,9 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 	assertNoticePayload(t, got.payload, "Subject of m1", "Body of m1", "coder-1", id, "alice")
 	if got.header.Get("Content-Encoding") != "aes128gcm" || got.header.Get("TTL") == "" || !strings.HasPrefix(got.header.Get("Authorization"), "vapid t=") {
 		t.Errorf("push headers = %v", got.header)
+	}
+	if sub := vapidSubject(got.header.Get("Authorization")); sub != "https://hub.example.test" {
+		t.Errorf("the VAPID subject is %q, want the hub's public URL", sub)
 	}
 	if len(got.body) > push.MaxPayload+86+16+1 || strings.Contains(string(got.body), "Subject of m1") {
 		t.Errorf("the body is not the encrypted notice: %q", got.body)
@@ -321,6 +364,40 @@ func TestAPendingJobApprovalPushesOnlyToApproversWithNoJobDetails(t *testing.T) 
 	}
 }
 
+func TestManyEventsForOneUserCoalesceToABoundedNumberOfPushes(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "operator"))
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "alice")
+	started, release := sink.block("alice")
+
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m0"))
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first push never reached the sink")
+	}
+	const burst = 40
+	for i := 1; i <= burst; i++ {
+		web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m"+strconv.Itoa(i)))
+	}
+	eventually(t, "all the questions to be kept", func() bool {
+		n, _ := r.hub.InboxOpen(ctx, alice)
+		return n == burst+1
+	})
+	release()
+	sink.waitCount(t, "alice", 1)
+	time.Sleep(150 * time.Millisecond)
+	if got := sink.count("alice"); got != 1 {
+		t.Errorf("a burst of %d events sent %d pushes, want one coalesced notification", burst+1, got)
+	}
+}
+
 func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
@@ -356,6 +433,26 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	eventually(t, "carol's subscription kept", func() bool {
 		subs, _ := r.store.PushSubscriptionsOfUser(ctx, carol.ID)
 		return len(subs) == 1
+	})
+	// 401 and 403 mean the subscription is no longer accepted: remove it too.
+	dave, erin := r.login("dave"), r.login("erin")
+	r.store.SetRole(ctx, id, dave.ID, rbac.User)
+	r.store.SetRole(ctx, id, erin.ID, rbac.User)
+	sink.subscribeOn(t, r.store, dave.ID, "dave")
+	sink.subscribeOn(t, r.store, erin.ID, "erin")
+	sink.setStatus("dave", http.StatusUnauthorized)
+	sink.setStatus("erin", http.StatusForbidden)
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+dave.ID, "request", "m4"))
+	sink.waitCount(t, "dave", 1)
+	eventually(t, "dave's unauthorized subscription removed", func() bool {
+		subs, _ := r.store.PushSubscriptionsOfUser(ctx, dave.ID)
+		return len(subs) == 0
+	})
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+erin.ID, "request", "m5"))
+	sink.waitCount(t, "erin", 1)
+	eventually(t, "erin's forbidden subscription removed", func() bool {
+		subs, _ := r.store.PushSubscriptionsOfUser(ctx, erin.ID)
+		return len(subs) == 0
 	})
 	// A disabled approver is not pushed a pending job.
 	sink.setStatus("carol", 0)

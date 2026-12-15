@@ -261,6 +261,11 @@ func (s *Server) appHandler() http.Handler {
 			files.ServeHTTP(w, r)
 			return
 		}
+		// A missing hashed asset is a 404, never index.html: the service worker caches /assets/ and must not cache HTML there.
+		if name == "assets" || strings.HasPrefix(name, "assets/") {
+			http.NotFound(w, r)
+			return
+		}
 		index, err := fs.ReadFile(s.static, "index.html")
 		if err != nil {
 			http.Error(w, "the web app is not built into this binary (make hub-web)", http.StatusServiceUnavailable)

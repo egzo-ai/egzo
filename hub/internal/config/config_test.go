@@ -95,6 +95,20 @@ func TestTheAddressOfTheLinksIsTheAddressOfTheHubUnlessItHasItsOwn(t *testing.T)
 	}
 }
 
+func TestTheVAPIDSubjectMustBeMailtoOrHTTPS(t *testing.T) {
+	for _, good := range []string{"mailto:hub@example.org", "https://hub.example.org"} {
+		c, err := Parse(env(with(map[string]string{"EGZO_VAPID_SUBJECT": good})))
+		if err != nil || c.VAPIDSubject != good {
+			t.Errorf("%q: %+v %v", good, c, err)
+		}
+	}
+	for _, bad := range []string{"hub@example.org", "http://hub.example.org", "mailto:", "https://"} {
+		if _, err := Parse(env(with(map[string]string{"EGZO_VAPID_SUBJECT": bad}))); err == nil || !strings.Contains(err.Error(), "EGZO_VAPID_SUBJECT") {
+			t.Errorf("%q was accepted: %v", bad, err)
+		}
+	}
+}
+
 func TestPreviews(t *testing.T) {
 	read := func(public, domain string) (Config, error) {
 		return Parse(func(name string) string {

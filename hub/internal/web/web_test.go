@@ -62,7 +62,7 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 	}
 	t.Cleanup(func() { s.Close() })
 	r := &rig{t: t, store: s, fakes: map[string]*fake.Engine{}}
-	r.hub = hub.New(s, nil, hub.FeedOptions{Flush: 5 * time.Millisecond, Silent: 150 * time.Millisecond})
+	r.hub = hub.New(s, nil, hub.FeedOptions{Flush: 5 * time.Millisecond, Silent: 150 * time.Millisecond, PublicURL: "https://hub.example.test"})
 	provider := oidctest.New("", "hub", "secret")
 	r.provider = httptest.NewServer(provider.Handler())
 	provider.Issuer = r.provider.URL
