@@ -306,7 +306,6 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     assert eventually(lambda: gone(engine, project, job))
 
 
-@pytest.mark.smoke
 def host_pids_max(raw):
     """The pids.max of a container's host cgroup. Under gVisor the host cgroup enforces the pids limit on the sandbox; the
     sandbox's own /sys/fs/cgroup does not expose pids.max, and runsc's container may report no host Pid. Find the container's

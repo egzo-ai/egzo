@@ -69,7 +69,8 @@ type JobRun struct {
 	Files   map[string]string
 	// Timeout is how long the container may run; the link enforces it, and kills the container at its end.
 	Timeout time.Duration
-	// Resources are the limits of the job template: CPU, memory and processes. Without pids, egzo's default process limit applies.
+	// Resources are the approved effective limits from the job record: control resolves every default (including pids) before
+	// hashing and approval, and the stack applies exactly these, with no run-time default of its own.
 	Resources config.Resources
 	// Runtime is the OCI runtime the template names; empty is the engine's default.
 	Runtime string
