@@ -10,6 +10,8 @@ import json
 
 import pytest
 
+from pathlib import Path
+
 from agentapi import Agent
 from conftest import LABEL_PREFIX
 from hubkit import eventually
@@ -305,9 +307,42 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
 
 
 @pytest.mark.smoke
+def host_pids_max(raw):
+    """The pids.max of a container's host cgroup. Under gVisor the host cgroup enforces the pids limit on the sandbox; the
+    sandbox's own /sys/fs/cgroup does not expose pids.max, and runsc's container may report no host Pid. Find the container's
+    cgroup by its host process's /proc/<pid>/cgroup, else by the container id in Docker's cgroup layout."""
+    candidates = []
+    pid = raw.get("State", {}).get("Pid")
+    if pid:
+        lines = Path(f"/proc/{pid}/cgroup").read_text().splitlines()
+        if any(line.startswith("0::") for line in lines):
+            relative = next(line.split(":", 2)[2] for line in lines if line.startswith("0::")).lstrip("/")
+            candidates.append(Path("/sys/fs/cgroup") / relative)
+        else:
+            relative = next(line.split(":", 2)[2] for line in lines if "pids" in line.split(":", 2)[1]).lstrip("/")
+            candidates.append(Path("/sys/fs/cgroup/pids") / relative)
+    ident = raw["Id"]
+    root = Path("/sys/fs/cgroup")
+    for parent in (root, root / "system.slice", root / "docker", root / "pids", root / "pids" / "system.slice", root / "pids" / "docker"):
+        if parent.is_dir():
+            candidates += [parent / f"docker-{ident}.scope", parent / ident]
+    for pattern in ("*/*", "*/*/*"):
+        for path in root.glob(pattern):
+            if ident in path.name:
+                candidates.append(path)
+    for path in candidates:
+        for candidate in (path / "pids.max", path / "pids" / "pids.max"):
+            if candidate.exists():
+                return int(candidate.read_text().strip())
+    raise AssertionError(f"no pids.max for container {ident} (state {raw.get('State')}); tried {candidates}")
+
+
+@pytest.mark.smoke
 def test_a_job_container_gets_its_templates_resource_limits(project, coder, fake_hub, engine):
     """The job runs with the approved limits, read from inside the job's own cgroup (v2 or v1): memory.max, cpu.max and pids.max.
-    The record's effective limits, not a HostConfig-only check: what the person approved is what the job process sees."""
+    Under gVisor the sandbox's cgroupfs has memory.max and cpu.max but not pids.max: the host cgroup enforces the pids limit on
+    the sandbox, so the test reads the container's host cgroup while the job is still running (the job waits a moment when its
+    sandbox has no pids.max). Not a HostConfig-only check: what the person approved is what the job process is limited by."""
     files = {"limits.sh": """#!/bin/sh
 set -u
 for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/pids.max \
@@ -316,9 +351,25 @@ for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/pids.ma
          /sys/fs/cgroup/pids/pids.max; do
   if [ -r "$f" ]; then printf 'LIMIT %s=%s\n' "$f" "$(cat "$f")"; else printf 'LIMIT %s=missing\n' "$f"; fi
 done
+pids=""
+for f in /sys/fs/cgroup/pids.max /sys/fs/cgroup/pids/pids.max; do
+  if [ -r "$f" ]; then pids=$(cat "$f"); break; fi
+done
+if [ "${pids:-max}" = "max" ]; then
+  echo waiting-for-host-cgroup
+  sleep 8
+fi
 echo limits-read
 """}
     job, _ = approve(fake_hub, project, coder, template="long", files=files, command=["./limits.sh"])
+    host_pids = None
+    if engine.gvisor:
+        container = eventually(lambda: next((r for r in engine.containers(project.name)
+                                            if r.labels.get(f"{LABEL_PREFIX}instance-id") == job
+                                            and r.raw.get("State", {}).get("Running")), None), 30)
+        assert container, "the running job container appeared"
+        host_pids = host_pids_max(container.raw)
+        assert host_pids == 64, container.raw
     assert eventually(lambda: status(coder, job)["state"] == "done", 30)
     assert status(coder, job).get("exit", 0) == 0, status(coder, job)
     [message] = result_message(fake_hub, project, job)
@@ -339,7 +390,14 @@ echo limits-read
     else:
         quota, period = int(limits["/sys/fs/cgroup/cpu/cpu.cfs_quota_us"]), int(limits["/sys/fs/cgroup/cpu/cpu.cfs_period_us"])
     assert quota == 100000 and period == 100000, limits
-    pids = int(limits.get("/sys/fs/cgroup/pids.max", limits.get("/sys/fs/cgroup/pids/pids.max", "0")))
+    inside_pids = limits.get("/sys/fs/cgroup/pids.max")
+    if inside_pids in (None, "missing"):
+        inside_pids = limits.get("/sys/fs/cgroup/pids/pids.max")
+    if inside_pids not in (None, "missing", "max"):
+        pids = int(inside_pids)
+    else:
+        assert host_pids is not None, f"pids.max is only in the host cgroup and was not read: {limits}"
+        pids = host_pids
     assert pids == 64, limits
     assert eventually(lambda: gone(engine, project, job))
 
