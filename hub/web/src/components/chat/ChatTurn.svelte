@@ -107,7 +107,7 @@
                 {:else if p.kind === "reasoning"}
                   <!-- a thought stays open while the turn runs: folding it as the next tool starts or the answer begins would shrink the block and jump the chat -->
                   <details class="thought" open={thoughts[p.key] ?? running}>
-                    <summary onclick={() => (thoughts = { ...thoughts, [p.key]: !(thoughts[p.key] ?? running) })}><span class="ic" aria-hidden="true">✦</span>{live && p === seg.parts.at(-1) ? "Thinking" : "Thought"}</summary>
+                    <summary onclick={(e) => { e.preventDefault(); thoughts = { ...thoughts, [p.key]: !(thoughts[p.key] ?? running) }; }}><span class="ic" aria-hidden="true">✦</span>{live && p === seg.parts.at(-1) ? "Thinking" : "Thought"}</summary>
                     <div class="thought-text">{p.content}</div>
                   </details>
                 {/if}

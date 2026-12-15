@@ -24,7 +24,6 @@
   /** What this page sent that the agent has not taken yet: shown, faded, until it does. */
   let outgoing = $state<{ id: string; text: string; kind: "prompt" | "steering" | "queued" }[]>([]);
   let scroller: HTMLElement | undefined = $state();
-  let content: HTMLElement | undefined = $state();
   let box: HTMLTextAreaElement | undefined = $state();
   let stuck = $state(true); // the view follows the newest turn while the reader is at the bottom
   let now = $state(Date.now());
@@ -283,7 +282,7 @@
   });
 
   function onScroll() {
-    if (scroller) stuck = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    if (scroller) stuck = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 24;
   }
   function pinBottom() {
     if (stuck && scroller) scroller.scrollTop = scroller.scrollHeight;
@@ -292,19 +291,18 @@
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
     stuck = true;
   }
-  // the newest turn stays in view while the agent writes, unless the reader scrolled up
+  // the newest turn stays in view while the agent writes, unless the reader scrolled up; toggling a step or a thought changes the
+  // height too, and does not call this, so what the reader clicked stays where it is
   $effect(() => {
     void chat.state;
     void outgoing.length;
     pinBottom();
   });
-  // any change of the room the chat takes, above or below it (a new part, a tool call, the keyboard): pin the newest turn if the
-  // reader was at the bottom. One place, in layout, before the frame paints, so the content and its scroll position change together.
+  // the keyboard shrinks the room above the composer: the newest turn stays in view if the reader was at the bottom
   $effect(() => {
-    if (!scroller || !content) return;
+    if (!scroller) return;
     const ro = new ResizeObserver(pinBottom);
     ro.observe(scroller);
-    ro.observe(content);
     return () => ro.disconnect();
   });
 
@@ -370,7 +368,7 @@
 
 <section class="chat" data-testid="rich-chat" aria-label="Chat with {agent}">
   <div class="scroll" bind:this={scroller} onscroll={onScroll}>
-    <div class="col turns" bind:this={content} aria-live="polite">
+    <div class="col turns" aria-live="polite">
       {#if status === "connecting" && !turns.length}
         <div class="empty"><div class="spin" aria-hidden="true"></div><p>Connecting to {agent}…</p></div>
       {:else if !turns.length && !shownOutgoing.length}

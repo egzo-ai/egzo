@@ -272,6 +272,13 @@ def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
     expect(first).to_have_attribute("open", "")
     assert wait_for_streamed_token()
     assert first.evaluate("d => d.open"), "the thought stayed open as the turn streamed on"
+    # another thought toggles on its own, without reopening or closing the first
+    second = chat(page).locator("article.turn").last.locator("details.thought").nth(1)
+    second.locator("summary").click()
+    expect(second).not_to_have_attribute("open")
+    assert wait_for_streamed_token()
+    assert not second.evaluate("d => d.open")
+    assert first.evaluate("d => d.open")
     chat(page).get_by_role("button", name="Stop").click()
     expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "cancelled")
 
