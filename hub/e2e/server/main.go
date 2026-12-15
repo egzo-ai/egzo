@@ -84,6 +84,12 @@ func run(scenario string) error {
 	}
 
 	hubListener, providerListener, controlListener, previewListener := listen(), listen(), listen(), listen()
+	pushListener := listen()
+	fakePushService, err := newFakePush("http://" + pushListener.Addr().String() + "/push/e2e")
+	if err != nil {
+		return err
+	}
+	go serve(pushListener, fakePushService.handler())
 	if a := os.Getenv("EGZO_E2E_HUB_ADDR"); a != "" { // preview experiment: serve the hub where a person can reach it
 		_ = hubListener.Close() // best effort: a failed close changes nothing
 		if hubListener, err = net.Listen("tcp", a); err != nil {
@@ -114,7 +120,7 @@ func run(scenario string) error {
 	go serve(previewListener, preview.New(h.Previews(), app.PreviewGate(), preview.Options{Domain: domain, Scheme: "http"}, nil))
 	go h.Run(ctx)
 
-	w := &world{hub: h, db: db, address: address, projects: map[string]*fake.Engine{}, ahps: map[string]*scriptedAHP{}}
+	w := &world{hub: h, db: db, address: address, projects: map[string]*fake.Engine{}, ahps: map[string]*scriptedAHP{}, push: fakePushService}
 	machines := []string{"local"}
 	if scenario == "multi" {
 		machines = append(machines, "lab")
@@ -141,6 +147,7 @@ type world struct {
 	address  string
 	projects map[string]*fake.Engine
 	ahps     map[string]*scriptedAHP // the AHP servers of agents in AHP mode, by machine/project/agent
+	push     *fakePush               // the fake push service of the browser tests
 }
 
 // dial is a project's link reaching the hub with a code, or with its key alone: it waits until the hub holds the connection or has told
@@ -539,6 +546,23 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				e.SetJob(c.Agent, c.Job, *job.Job)
 			}
 			e.PushEvent(job)
+		case "push-sub": // the fake browser push subscription: endpoint and keys, for the service worker's PushManager stub
+			_ = json.NewEncoder(rw).Encode(w.push.subscriptionJSON()) // the client went away: nothing to tell it
+			return
+		case "pushes": // what the fake push service received, decrypted with the fake subscription's key
+			_ = json.NewEncoder(rw).Encode(w.push.records()) // the client went away: nothing to tell it
+			return
+		case "push-subscriptions": // the hub.db push subscriptions, by username
+			users, _ := db.Users(ctx)
+			out := []map[string]string{}
+			for _, u := range users {
+				subs, _ := db.PushSubscriptionsOfUser(ctx, u.ID)
+				for _, s := range subs {
+					out = append(out, map[string]string{"user": u.Username, "endpoint": s.Endpoint})
+				}
+			}
+			_ = json.NewEncoder(rw).Encode(out) // the client went away: nothing to tell it
+			return
 		case "calls":
 			_ = json.NewEncoder(rw).Encode(e.Calls()) // the client went away: nothing to tell it
 			return

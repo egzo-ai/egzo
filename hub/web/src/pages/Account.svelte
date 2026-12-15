@@ -4,6 +4,7 @@
   import { ask } from "../lib/confirm.svelte";
   import { nav } from "../lib/router.svelte";
   import { failureText } from "../lib/signin";
+  import { currentPushSubscription, notificationPermission, pushSupported, subscribePush, subscriptionPayload } from "../lib/pwa";
   import type { ChatAccount, Identity } from "../lib/types";
   import { stamp } from "../lib/format";
   import PersonCell from "../components/PersonCell.svelte";
@@ -21,9 +22,59 @@
   let chats = $state<ChatAccount[]>([]);
   const loadChats = () => api.chatAccounts().then((list) => (chats = list), () => {});
 
+  // Notifications are opt-in per browser: the browser holds the subscription, and the hub keeps it for this user.
+  const supported = pushSupported();
+  let subscribed = $state(false);
+  let permission = $state(notificationPermission());
+  let pushBusy = $state(false);
+
+  async function refreshPush() {
+    permission = notificationPermission();
+    if (!supported) return;
+    try {
+      const sub = await currentPushSubscription();
+      subscribed = !!sub;
+      if (sub) await api.subscribePush(subscriptionPayload(sub));
+    } catch {
+      subscribed = false;
+    }
+  }
+
+  async function enablePush() {
+    pushBusy = true;
+    try {
+      const { publicKey } = await api.pushOptions();
+      const sub = await subscribePush(publicKey);
+      await api.subscribePush(subscriptionPayload(sub));
+      subscribed = true;
+      toast("Notifications enabled on this browser");
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      permission = notificationPermission();
+      pushBusy = false;
+    }
+  }
+
+  async function disablePush() {
+    pushBusy = true;
+    try {
+      const sub = await currentPushSubscription();
+      await api.unsubscribePush(sub?.endpoint);
+      if (sub) await sub.unsubscribe();
+      subscribed = false;
+      toast("Notifications turned off on this browser");
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      pushBusy = false;
+    }
+  }
+
   $effect(() => {
     void refreshSession().catch(() => {});
     void loadChats();
+    void refreshPush();
   });
 
   async function unlinkChat(c: ChatAccount) {
@@ -95,6 +146,28 @@
           <button class="btn" data-size="sm" onclick={() => unlink(i)}>Unlink</button></p>
       {/each}
       {#if !app.account.sso && !current}<p class="muted" style="margin:0">The hub has no single sign-on configured.</p>{/if}
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="notifications" data-testid="notifications">
+    <header><h2 class="h-section" id="notifications">Notifications</h2></header>
+    <div class="pad" style="display:grid;gap:var(--space-3)">
+      {#if !supported}
+        <p class="muted" style="margin:0">Notifications need a browser with Web Push, served over HTTPS (localhost works for development).</p>
+      {:else if permission === "denied"}
+        <p style="margin:0">Notifications are blocked for this site in your browser. Allow them in the browser's site settings, then reload.</p>
+      {:else if subscribed}
+        <p style="margin:0">
+          <button class="btn" data-variant="danger" data-size="sm" disabled={pushBusy} onclick={disablePush} data-testid="disable-push">Turn off notifications</button>
+          <span class="muted">on this browser</span>
+        </p>
+      {:else}
+        <p style="margin:0">
+          <button class="btn" data-variant="primary" data-size="sm" disabled={pushBusy} onclick={enablePush} data-testid="enable-push">Enable notifications</button>
+          <span class="muted">on this browser</span>
+        </p>
+      {/if}
+      <p class="muted" style="margin:0">A notification says only that something needs you, with a link to the inbox: no job details and no secrets. Enable it on each browser you use, and turn it off here or simply sign out.</p>
     </div>
   </section>
 

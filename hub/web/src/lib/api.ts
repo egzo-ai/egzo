@@ -51,7 +51,7 @@ const agent = (id: string, a: string) => `${project(id)}/a/${enc(a)}`;
 
 export const api = {
   session: () => request<Session>("GET", "/session"),
-  logout: () => request<{ ok: true }>("POST", "/logout"),
+  logout: (endpoint?: string) => request<{ ok: true }>("POST", "/logout", endpoint ? { endpoint } : {}),
   signInOptions: () => request<SignInOptions>("GET", "/signin"),
   passwordLogin: (username: string, password: string) => request<{ ok: true }>("POST", "/login", { username, password }, "/auth"),
   /** Starts linking an account at the login provider; the answer is where to send the browser. */
@@ -59,6 +59,12 @@ export const api = {
   unlink: (identity: string) => request<{ ok: true }>("DELETE", `/me/identities/${enc(identity)}`),
   chatAccounts: () => request<{ accounts: ChatAccount[] }>("GET", "/me/chat-accounts").then((r) => r.accounts),
   unlinkChatAccount: (bridge: string, account: string) => request<{ ok: true }>("DELETE", `/me/chat-accounts/${enc(bridge)}/${enc(account)}`),
+  /** The VAPID public key for PushManager.subscribe, and how many browsers this user subscribed. */
+  pushOptions: () => request<{ publicKey: string; subscriptions: number }>("GET", "/me/push"),
+  /** Opts this browser in for Web Push notifications. */
+  subscribePush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ ok: true }>("POST", "/me/push", sub),
+  /** Turns notifications off for this browser (or every browser when endpoint is empty). */
+  unsubscribePush: (endpoint?: string) => request<{ ok: true }>("DELETE", "/me/push", { endpoint: endpoint ?? "" }),
   peekChatLink: (code: string) => request<ChatLinkPreview>("POST", "/chat-links/peek", { code }),
   confirmChatLink: (code: string) => request<ChatAccount>("POST", "/chat-links/confirm", { code }),
   projects: () => request<ProjectList>("GET", "/projects"),

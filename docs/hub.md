@@ -154,6 +154,39 @@ only, so another host of the same site cannot plant one. Over plain http they ar
 `admin`, the starter account, signs in with a password. For a team, connect your OpenID Connect provider (Keycloak, Authentik,
 Google, Entra ID...): people sign in there, with an invite, which is how anyone gets an account. See [access](hub-access.md).
 
+## Install it as an app
+
+The hub's web UI is a Progressive Web App: a browser can install it as a standalone desktop or mobile app, with its own icon
+and window. It needs HTTPS, or `localhost` for development (see [Notifications](#notifications)).
+
+- **Install.** In Chrome or Edge, use the install button in the address bar or the browser's menu; on iOS Safari, **Add to
+  Home Screen**. The app starts at `/` with its own icon (`192`, `512` and maskable, built from the egzo mark) and the dark
+  theme colour from the design tokens. The manifest, icons and service worker are public and served without a session: they are
+  not secret.
+- **Offline and updates.** A minimal service worker keeps only the hashed Vite assets of the app shell (under `/assets/`). It
+  never caches `/api`, events, terminals, previews or anything behind a session: the hub is live data, and stale approvals would
+  be dangerous. Offline, it shows a **Hub unreachable** page instead of stale data. When a new hub version is deployed, its new
+  service worker takes over and drops the previous assets cache, so the next loaded page uses the new build.
+
+## Notifications
+
+The hub can send a Web Push notification when something enters a user's inbox, so a person does not have to keep a tab open.
+
+- **Opt in per user and browser.** Enable notifications in **Your account** → **Notifications**, on each browser or installed
+  app where you want them. Notifications require **HTTPS**: service workers and Web Push only work in a secure context, though
+  `localhost` counts as secure for development. Turning them off in the account page, or signing out on that browser, removes
+  that browser's subscription.
+- **When one is sent.** A notification fires when an agent sends a **question or request** addressed to you, and when a
+  **pending job approval** waits for you (only on projects where you are an admin or owner, the `ApproveJob` permission). An
+  update, a resolution, a message addressed to somebody else, or a job you cannot approve sends nothing.
+- **Privacy.** The payload carries no secrets and no job details: only "something needs you" and a link to `/inbox` (plus the
+  notification title and body text). Project names, agents, job templates, commands, files, secret references and message text
+  are never in it. The app loads the details from the hub after you sign in.
+- **Keys and subscriptions.** The hub generates a VAPID key pair on first use and keeps it in `hub.db`. Each browser's push
+  endpoint and keys are stored in `hub.db` in `push_subscriptions`; a subscription is removed when you turn it off or sign out on
+  that browser, when the user is removed, and when the push service reports the endpoint gone (`404` or `410`). A disabled user
+  receives no pushes.
+
 ## The terminal
 
 Whoever may operate an agent can open its terminal (**Attach**); there is no read-only view. One person holds it at a time, and the
@@ -463,7 +496,9 @@ address and scheme.
 
 The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
 refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
-release moves the schema to version 9 (job approvals), so an existing `hub.db` from an earlier release must be removed.
+release moves the schema to version 11 (job approvals and push subscriptions), so an existing `hub.db` from an earlier release must
+be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
+again on each browser.
 
 ## Previews
 

@@ -1,6 +1,7 @@
 // What the whole app shares: who is signed in, the projects the sidebar and the home page list, the toasts, and the preferences.
 import { ApiError, api, setUnauthorizedHandler } from "./api";
 import { clearDrafts } from "./drafts";
+import { currentPushSubscription, pushSupported } from "./pwa";
 import { navigate, nav } from "./router.svelte";
 import type { Identity, ProjectBrief, ProjectList, User } from "./types";
 
@@ -179,8 +180,20 @@ export async function signedIn(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  let endpoint: string | undefined;
   try {
-    await api.logout();
+    if (pushSupported()) {
+      const sub = await currentPushSubscription();
+      if (sub) {
+        endpoint = sub.endpoint;
+        await sub.unsubscribe();
+      }
+    }
+  } catch {
+    /* a browser that will not release the subscription must still sign out */
+  }
+  try {
+    await api.logout(endpoint);
   } finally {
     app.user = null;
     app.projects = [];

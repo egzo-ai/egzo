@@ -24,7 +24,10 @@ for a project the person has no role on, so its existence is not leaked; and for
 | Call | Answer |
 |---|---|
 | `GET /session` | `{user, identities: [identity], hasPassword, sso, issuer, hub, canLink, connectedProjects}`, `hub` being the address projects name in `hub:`, `canLink` whether they may make a link code now, and `connectedProjects` what their quota is measured against. A `user` is `{id, username, name, email, emailVerified, picture, isOperator, disabled, projectQuota}`: the username is the hub's; name, email and picture (https only, fetched by the browser) come from the provider, for display. An `identity` is `{id, issuer, email, name, current, lastLoginAt}`; `current` is false for an account of a former provider |
-| `POST /logout` | `{ok}`; the session's terminals close |
+| `POST /logout` | `{ok}`; the session's terminals close. An optional `{endpoint}` removes that browser's push subscription at sign-out |
+| `GET /me/push` | `{publicKey, subscriptions}`: the hub's VAPID application server key for `PushManager.subscribe`, and how many browsers the user subscribed |
+| `POST /me/push` `{endpoint, keys: {p256dh, auth}}` | `{ok}`: opts this browser in for Web Push notifications. 400 for an unusable endpoint or keys, or past 20 subscriptions per user |
+| `DELETE /me/push` `{endpoint}` | `{ok}`: turns notifications off for that browser (every browser when `endpoint` is empty) |
 | `POST /me/link` | `{url}`: send the browser there to sign in at the provider; the callback links that account to the signed-in user and returns to `/settings/account?linked=1` (or `?error=` with a code, which the app turns into words: an address never says anything it shows). Refused when the account belongs to somebody else, or when the user already has one at that provider |
 | `DELETE /me/identities/{id}` | `{ok}`; the sessions made with it end. 409 `conflict` when it is the last way to sign in |
 | `GET /me/chat-accounts` | `{accounts}`: the chat accounts linked through a bridge, `[{bridge, account, name, linked}]` ([chat bridges](hub-bridges.md#linking-an-account)) |
@@ -102,3 +105,6 @@ The Origin must be the hub's own.
 ## Everything else
 
 `GET /healthz` is `ok`. Any other `GET` returns the app's `index.html`; any other path under `/api/v1/` is a 404 in JSON.
+
+The PWA files under the app's front end — `/manifest.webmanifest`, `/sw.js`, `/icons/*` and `/favicon.svg` — are served without a
+session and never cached for good. The service worker caches only `/assets/*` and never `/api/*` or events ([the hub](hub.md#install-it-as-an-app)).
