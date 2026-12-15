@@ -190,9 +190,10 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   `410`). A disabled user receives no pushes. Subscriptions are per user and browser: another person signing in on the same
   browser sees notifications as off until they turn them on for their account, and a browser subscription made with another
   VAPID key (for example before `hub.db` was replaced) is replaced when you enable notifications again.
-- **Endpoints.** The hub only sends pushes to `https` URLs and refuses private, loopback, link-local, multicast and unspecified
-  addresses at dial time (and checks the host before using an HTTP proxy), and never follows redirects, so a subscription cannot
-  make the hub reach internal services.
+- **Endpoints.** The hub only sends pushes to `https` URLs and never follows redirects. Without a proxy it refuses private,
+  loopback, link-local, multicast and unspecified addresses at dial time; behind an HTTP proxy it refuses private IP literals,
+  localhost/.local names and names that resolve locally to a private address, while the proxy bounds where pushes can go and does
+  its own name resolution (when local DNS is unavailable the request is left to the proxy).
 
 ## The terminal
 

@@ -145,6 +145,91 @@ func TestPushClientRefusesPrivateEndpointsAndRedirects(t *testing.T) {
 	}
 }
 
+func TestPushClientBehindProxyDialsTheProxyAndStillRefusesPrivateTargets(t *testing.T) {
+	ctx := context.Background()
+	vapid := testVAPID(t)
+	payload := []byte(`{"url":"/inbox"}`)
+	var mu sync.Mutex
+	var connects []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		connects = append(connects, r.Method+" "+r.Host)
+		mu.Unlock()
+		if r.Method == http.MethodConnect {
+			w.WriteHeader(http.StatusOK) // the tunnel opens; the test does not speak TLS, so the client's handshake fails after CONNECT
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+	proxyURL, _ := url.Parse(proxy.URL)
+	proxyFunc := func(*http.Request) (*url.URL, error) { return proxyURL, nil }
+	tookProxy := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := append([]string(nil), connects...)
+		connects = nil
+		return out
+	}
+	noDNS := func(context.Context, string) ([]net.IPAddr, error) {
+		return nil, errors.New("no local DNS")
+	}
+	resolvesTo := func(ip string) lookupIPFunc {
+		return func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP(ip)}}, nil
+		}
+	}
+
+	// The proxy is on 127.0.0.1 (a private address): dialing it is allowed, and a public-looking name reaches it even when local DNS
+	// cannot resolve the name (the proxy resolves it).
+	client := newPushClientWith(proxyFunc, noDNS)
+	sub := testSubscription(t, "https://push.example.test/push/1")
+	if _, err := push.Send(ctx, client, sub, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+		t.Log("the fake proxy does no TLS: a send error after CONNECT is expected")
+	}
+	if got := tookProxy(); len(got) != 1 || got[0] != "CONNECT push.example.test:443" {
+		t.Fatalf("the proxy received %v, want one CONNECT to push.example.test:443", got)
+	}
+
+	// A private IP literal, a local name, or a name resolving locally to a private address is refused before the proxy is contacted.
+	for _, tc := range []struct {
+		endpoint string
+		lookup   lookupIPFunc
+	}{
+		{"https://10.1.2.3/push/1", noDNS},
+		{"https://127.0.0.1/push/1", noDNS},
+		{"https://169.254.169.254/latest/meta-data/", noDNS},
+		{"https://[::1]/push/1", noDNS},
+		{"https://localhost/push/1", noDNS},
+		{"https://push.local/push/1", noDNS},
+		{"https://push.internal.test/push/1", resolvesTo("10.0.0.5")},
+	} {
+		c := newPushClientWith(proxyFunc, tc.lookup)
+		s := testSubscription(t, tc.endpoint)
+		if _, err := push.Send(ctx, c, s, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+			t.Errorf("%s was sent through the proxy", tc.endpoint)
+		}
+		if got := tookProxy(); len(got) != 0 {
+			t.Errorf("%s reached the proxy: %v", tc.endpoint, got)
+		}
+	}
+
+	// With no proxy, direct dialing still refuses loopback at dial time.
+	hit := false
+	loopback := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer loopback.Close()
+	direct := newPushClientWith(nil, nil)
+	if _, err := push.Send(ctx, direct, testSubscription(t, loopback.URL+"/push/1"), payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+		t.Error("a direct push to loopback was accepted")
+	}
+	if hit {
+		t.Error("the direct loopback server was contacted")
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
