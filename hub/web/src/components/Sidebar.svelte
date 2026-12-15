@@ -1,12 +1,13 @@
 <script lang="ts">
   import { app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
-  import { activityKind, taskDoing } from "../lib/format";
+  import { agentStatus } from "../lib/agentstatus";
   import { href, nav } from "../lib/router.svelte";
   import { closeTerm, scopedTerms, showPage, showTerm, workspace, type Term } from "../lib/workspace.svelte";
   import AboutLine from "./AboutLine.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
+  import StatusDot from "./StatusDot.svelte";
 
   let { onsignout }: { onsignout: () => void } = $props();
 
@@ -38,9 +39,13 @@
       case "error": return ["error", t.message || "Error"];
       case "stopped": return ["", "Agent stopped"];
     }
-    if (a?.task) return ["", `${taskDoing(a.task)[0]!.toUpperCase()}${taskDoing(a.task).slice(1)}…`];
-    if (a?.waiting) return ["waiting", "? " + (a.status || "Waiting for an answer")];
-    return ["", a?.status || (a?.activity && a.activity !== "unknown" ? a.activity : "")];
+    if (a) {
+      const st = agentStatus(a);
+      if (st.kind === "starting") return ["", `${st.label[0]!.toUpperCase()}${st.label.slice(1)}…`];
+      if (a.waiting) return ["waiting", "? " + (a.status || "Waiting for an answer")];
+      return ["", a.status || (st.kind === "running" ? "" : st.label)];
+    }
+    return ["", ""];
   }
 
   function label(t: Term): string {
@@ -118,12 +123,13 @@
             <!-- Every agent, whatever its template, one click from its chat: a box says what it is doing. -->
             <div class="nav-sub" role="group" aria-label="Agents of {p.name}">
               {#each p.agents as a (a.name)}
+                {@const st = agentStatus(a)}
                 <a class="nav-item agent-item" href={href.agent(p.id, a.name)} data-agent={a.name} data-testid="side-agent" onclick={showPage}
                    aria-current={route.name === "agent" && route.project === p.id && route.agent === a.name ? "page" : undefined}
-                   title="{a.name} · {a.template}{a.status ? " · " + a.status : ""}{a.running ? "" : " · stopped"}">
-                  <span class="dot" data-s={activityKind(a.activity, a.waiting)} aria-hidden="true"></span>
+                   title="{a.name} · {a.template} · {st.label}{a.status ? " · " + a.status : ""}">
+                  <StatusDot kind={st.kind} />
                   <span class="nm">{a.name}</span>
-                  <span class="end">{#if a.waiting}<span class="q" title="waiting for an answer">?</span>{/if}</span>
+                  <span class="end">{#if st.kind === "waiting"}<span class="q" title="waiting for an answer">?</span>{/if}</span>
                 </a>
               {/each}
             </div>
@@ -138,6 +144,7 @@
         {@const sel = workspace.active === t.id}
         {@const s = shownState(t)}
         {@const a = agentOf(t)}
+        {@const ast = a ? agentStatus(a) : null}
         {@const [wt, w] = what(t)}
         <div
           role="option"
@@ -153,13 +160,13 @@
           onkeydown={(e) => termKey(e, t)}
         >
           <span class="glyph">
-            {#if s === "connecting"}<span class="dot" data-s="starting"></span>
+            {#if s === "connecting"}<StatusDot kind="starting" />
             {:else if s === "busy"}<Icon name="lock" />
             {:else if s === "taken"}<Icon name="swap" />
             {:else if s === "disconnected"}<Icon name="plug-off" />
             {:else if s === "error"}<span data-g="error">✕</span>
-            {:else if s === "stopped"}<span class="dot" data-s="stopped"></span>
-            {:else}<span class="dot" data-s={a?.waiting ? "waiting" : a?.activity && a.activity !== "unknown" ? a.activity : "running"}></span>{/if}
+            {:else if s === "stopped"}<StatusDot kind="stopped" />
+            {:else}<StatusDot kind={ast?.kind ?? "running"} />{/if}
           </span>
           <span class="nm">{t.agent}</span>
           <span class="end">

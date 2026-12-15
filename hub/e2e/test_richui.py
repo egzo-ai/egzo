@@ -129,7 +129,7 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     expect(first.locator("strong")).to_have_text("recursive descent")
     expect(first.get_by_test_id("turn-meta")).to_contain_text("glm-5.3-flash")
     expect(first.get_by_test_id("turn-meta")).to_contain_text("5.4k in · 120 out")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Ready")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
 
     box = chat(page).get_by_label("Prompt")
     box.fill("Read the README")
@@ -137,7 +137,7 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     expect(box).to_have_value("")
     turn = chat(page).locator("article.turn").last
     expect(turn.locator(".prompt")).to_have_text("Read the README")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Working")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     expect(turn).to_have_attribute("data-state", "complete")
     # the answer is Markdown: bold, and a code block that can be copied
     answer = turn.locator(".answer")
@@ -163,7 +163,7 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     expect(turn.locator(".thought")).to_contain_text("Looking at the repository first.")
     expect(turn.get_by_test_id("turn-meta")).to_contain_text("2s")
     expect(turn.get_by_test_id("turn-meta")).to_contain_text("12k in · 310 out")
-    # the model and the live status sit under the composer, where they are read while writing
+    # the model and the connection sit under the composer, where they are read while writing
     expect(chat(page).get_by_test_id("chat-model")).to_have_text("glm-5.3-flash")
     # and the composer is one line while it is empty, with the keys in its placeholder, not on a line under it
     expect(chat(page).locator(".hint")).to_have_count(0)
@@ -319,7 +319,7 @@ def test_a_prompt_the_agent_does_not_take_says_why(single_hub, page):
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="picky")
     open_chat(page, hub, "picky")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Ready")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     hub.world("ahp-reject", project="web", agent="picky", text="a turn is already active")
     box = chat(page).get_by_label("Prompt")
     box.fill("a prompt")
@@ -359,7 +359,7 @@ def test_a_message_egzo_announces_shows_as_what_the_person_sent(single_hub, page
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="inbox")
     open_chat(page, hub, "inbox")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Ready")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     hub.world("ahp-message", project="web", agent="inbox", user="admin", code="m0a1b2c3d4", subject="The login page", text="Please **fix** the login page")
     turn = chat(page).locator("article.turn").last
     message = turn.get_by_test_id("prompt-message")
@@ -384,7 +384,7 @@ def test_a_message_from_another_agent_shows_who_sent_it_and_its_subject(single_h
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="peer")
     open_chat(page, hub, "peer")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Ready")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     code = "m5d0c3b2a19f8e7d6c5b4a39281706f5e"
     hub.world("ahp-message", project="web", agent="peer", actor="agent:reviewer", code=code, subject="Rebase your branch", text="It conflicts with main")
     turn = chat(page).locator("article.turn").last
@@ -428,7 +428,7 @@ def test_the_chat_comes_back_on_its_own_after_the_connection_drops(single_hub, p
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="flaky")
     open_chat(page, hub, "flaky")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Ready")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     hub.world("ahp-drop", project="web", agent="flaky")
     # what happens while it is away is replayed when it is back, without a reload
     hub.world("ahp-say", project="web", agent="flaky", text="tidy up the tests")
@@ -436,7 +436,7 @@ def test_the_chat_comes_back_on_its_own_after_the_connection_drops(single_hub, p
     expect(turn.locator(".prompt")).to_have_text("tidy up the tests", timeout=10000)
     expect(turn).to_have_attribute("data-state", "complete")
     expect(turn.locator(".answer strong")).to_have_text("build")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Ready")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     reconnects = [m for m in heard(hub, "flaky") if m.get("method") == "reconnect"]
     assert reconnects, " ".join(m.get("method") for m in heard(hub, "flaky"))
     assert reconnects[-1]["params"]["subscriptions"] == ["ahp-root://", "ahp-session:/ses_flaky", "ahp-chat:/ses_flaky"], reconnects
@@ -453,7 +453,7 @@ def test_a_person_who_may_only_watch_sees_the_chat_live_and_cannot_prompt(hub, p
     box = chat(page).get_by_label("Prompt")
     box.fill("wait while bob looks")
     box.press("Enter")
-    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Working")
+    expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
 
     open_chat(bob, hub, "shared")
     expect(bob.get_by_test_id("chat-readonly")).to_be_visible()

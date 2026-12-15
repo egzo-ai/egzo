@@ -4,8 +4,9 @@
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
-  import { activityKind, activityLabel, ago, stamp } from "../lib/format";
+  import { ago, stamp } from "../lib/format";
   import { jobStateKind, jobStateLabel } from "../lib/jobs";
+  import { agentStatus } from "../lib/agentstatus";
   import { href, nav, navigate } from "../lib/router.svelte";
   import type { InboxItem } from "../lib/types";
   import Pill from "../components/Pill.svelte";
@@ -68,6 +69,7 @@
   }
 
   const outcomeKind = (o = "") => (o === "done" ? "done" : o === "declined" ? "warn" : "error");
+  const shownStatus = (i: InboxItem) => agentStatus({ running: true, activity: i.activity ?? "", waiting: i.kind === "chat", status: i.status });
 </script>
 
 <div class="page">
@@ -100,7 +102,7 @@
         <article class="card" data-testid="inbox-item" data-message={i.id}>
           <header>
             <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><a href={href.agent(i.project, i.agent)}><b>{i.agent}</b></a>
-            {#if i.activity}<Pill kind={activityKind(i.activity, false)} label={activityLabel(i.activity, false)} />{/if}
+            {#if i.activity}{@const st = shownStatus(i)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
             {#if i.kind === "job" && i.job}<Pill kind={jobStateKind(i.job.state)} label={jobStateLabel(i.job.state)} />{/if}
             <span class="grow"></span>

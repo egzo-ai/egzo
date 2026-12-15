@@ -13,9 +13,10 @@
   import { registerSender } from "../lib/registry";
   import { TermSession, type TermState } from "../lib/termsession";
   import { closeTerm, cycleLayout, focusPane, noteOutput, reconnect, setTermState, workspace, type Term } from "../lib/workspace.svelte";
-  import { activityKind, activityLabel } from "../lib/format";
+  import { agentStatus } from "../lib/agentstatus";
   import Icon from "./Icon.svelte";
   import Pill from "./Pill.svelte";
+  import StatusDot from "./StatusDot.svelte";
 
   let { term, slot, compact }: { term: Term; slot: number; compact: boolean } = $props();
 
@@ -207,7 +208,7 @@
 >
   <div class="thead">
     <span class="id" title="{projectName(term.project)}/{term.agent}"><b>{term.agent}</b> {projectName(term.project)}</span>
-    {#if agent}<Pill kind={activityKind(agent.activity, agent.waiting)} label={activityLabel(agent.activity, agent.waiting)} />{/if}
+    {#if agent}{@const st = agentStatus(agent)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
     <span class="grow"></span>
     <span class="tools">
       {#if slot === 0}
@@ -247,7 +248,7 @@
             <p>{term.message || "The hub could not open the terminal."}</p>
             <div class="acts"><button class="btn" data-variant="primary" onclick={() => reconnect(term.id)}>Reconnect</button><button class="btn" onclick={() => closeTerm(term.id)}>Close</button></div>
           {:else if shown === "stopped"}
-            <h3><span class="dot" data-s="stopped"></span> Agent stopped</h3>
+            <h3><StatusDot kind="stopped" /> Agent stopped</h3>
             <p>{term.agent} is not running, so it has no terminal.</p>
             <div class="acts"><button class="btn" data-variant="primary" onclick={startAndReconnect}>Start and reconnect</button><button class="btn" onclick={() => closeTerm(term.id)}>Close</button></div>
           {/if}
@@ -257,7 +258,7 @@
   </div>
 
   <div class="tfoot">
-    <span class="st"><span class="dot" data-s={shown === "connected" ? "running" : shown === "error" ? "error" : shown === "connecting" ? "starting" : "stopped"}></span><span data-testid="terminal-state">{stateLabel[shown]}</span></span>
+    <span class="st"><StatusDot kind={shown === "connected" ? "running" : shown === "error" ? "error" : shown === "connecting" ? "starting" : "stopped"} /><span data-testid="terminal-state">{stateLabel[shown]}</span></span>
     {#if term.holder && (shown === "busy" || shown === "taken")}<span>{term.holder}</span>{/if}
     <span class="grow"></span>
     {#if shown === "connected"}<span>{size.cols}×{size.rows}</span>{/if}

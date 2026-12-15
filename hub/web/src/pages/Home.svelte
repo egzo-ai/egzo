@@ -7,6 +7,7 @@
   import Icon from "../components/Icon.svelte";
   import AboutLine from "../components/AboutLine.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
+  import StatusDot from "../components/StatusDot.svelte";
 
   let text = $state("");
   let view = $state<"tiles" | "list">((() => { try { return localStorage.getItem("egzo.projectView") === "list" ? "list" : "tiles"; } catch { return "tiles"; } })());
@@ -80,7 +81,7 @@
           </header>
           <div class="stats">
             <span class="muted">{p.templates.length} template{p.templates.length === 1 ? "" : "s"} ·</span>
-            <span class="counts">{#if running}<span><span class="dot" data-s="running"></span>{running} running</span>{/if}{#if stopped}<span><span class="dot" data-s="stopped"></span>{stopped} stopped</span>{/if}{#if !p.agents.length}<span class="muted">no agents</span>{/if}</span>
+            <span class="counts">{#if running}<span><StatusDot kind="running" />{running} running</span>{/if}{#if stopped}<span><StatusDot kind="stopped" />{stopped} stopped</span>{/if}{#if !p.agents.length}<span class="muted">no agents</span>{/if}</span>
             {#if p.offlineSince}<span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up}<span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}
             {#if p.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
             {#if p.denied}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><span class="pill" data-s="error" data-testid="denied" title="hosts the proxy refused its agents in the last hour: open its Network page" onclick={(e) => toNetwork(e, p.id)}>{p.denied} denied</span>{/if}
@@ -104,7 +105,7 @@
               <td class="muted">{p.host}</td>
               <td class="muted"><ReleaseTag release={p.release} refused={p.refused} /></td>
               <td class="muted">{p.templates.join(", ") || "–"}</td>
-              <td><span class="counts">{#if running}<span><span class="dot" data-s="running"></span>{running} running</span>{/if}{#if stopped}<span><span class="dot" data-s="stopped"></span>{stopped} stopped</span>{/if}{#if !p.agents.length}<span class="muted">no agents</span>{/if}</span></td>
+              <td><span class="counts">{#if running}<span><StatusDot kind="running" />{running} running</span>{/if}{#if stopped}<span><StatusDot kind="stopped" />{stopped} stopped</span>{/if}{#if !p.agents.length}<span class="muted">no agents</span>{/if}</span></td>
               <td>{#if p.role === "overseer"}<span class="badge" title="You oversee it as an operator, with no role on it">operator</span>{:else}{p.role}{/if}</td>
             </tr>
           {/each}

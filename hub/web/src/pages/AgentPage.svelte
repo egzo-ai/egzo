@@ -3,7 +3,8 @@
   import { api } from "../lib/api";
   import { errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
-  import { activityKind, activityLabel, taskDoing, taskFailedLabel } from "../lib/format";
+  import { taskDoing, taskFailedLabel } from "../lib/format";
+  import { agentStatus } from "../lib/agentstatus";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
@@ -36,6 +37,7 @@
   let sent = $state<ChatMessage[] | null>(null);
 
   const a = $derived(data?.agent);
+  const status = $derived(a ? agentStatus(a) : null);
   // the project does not have the agent while it is being made, or once a spawn failed: it has a task and no state
   const made = $derived(!!a?.state);
   const busy = $derived(a?.task?.state === "running");
@@ -129,7 +131,6 @@
 {:else if data && a}
   <!-- what a phone's top bar leaves out: the warnings that have no banner of their own -->
   {#snippet warnings()}
-    {#if a.task}{#if busy}<Pill kind="starting" label={taskDoing(a.task.verb)} testid="task" />{:else}<Pill kind="error" label={taskFailedLabel(a.task.verb, a.task.state)} testid="task" />{/if}{/if}
     {#if a.stale}<span class="pill" data-s="warn" data-testid="stale" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}
     {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
   {/snippet}
@@ -142,9 +143,8 @@
         <div class="who">
           <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agents</a> /</nav>
           <h1 class="h-page">{a.name}</h1>
-          {#if made && !chatMode}<Pill kind={activityKind(a.activity, a.waiting)} label={activityLabel(a.activity, a.waiting)} testid="activity" />{/if}
+          {#if status && (made || a.task)}<Pill kind={status.kind} label={status.label} title={status.title} testid={a.task ? "task" : "activity"} />{/if}
           {@render warnings()}
-          {#if a.waiting}<span class="pill" data-s="waiting" data-testid="waiting">waiting for an answer</span>{/if}
         </div>
         <!-- its details are a panel of their own: a column where there is room, a drawer over the page where there is not -->
         <DetailsToggle size="sm" />
@@ -152,8 +152,11 @@
     </header>
     {/if}
 
-    {#if workspace.phone && (a.stale || a.denied || (a.task && busy))}
-      <div class="alerts" data-testid="alerts">{@render warnings()}</div>
+    {#if workspace.phone && ((status && (made || a.task)) || a.stale || a.denied)}
+      <div class="alerts" data-testid="alerts">
+        {#if status && (made || a.task)}<Pill kind={status.kind} label={status.label} title={status.title} testid={a.task ? "task" : "activity"} />{/if}
+        {@render warnings()}
+      </div>
     {/if}
 
     {#if a.task && !busy}

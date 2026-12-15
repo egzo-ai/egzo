@@ -3,7 +3,8 @@
   import { untrack } from "svelte";
   import { api } from "../lib/api";
   import { errorText } from "../lib/app.svelte";
-  import { activityKind, activityLabel, ago } from "../lib/format";
+  import { ago } from "../lib/format";
+  import { agentStatus } from "../lib/agentstatus";
   import { delegations, lines, pickParents, type Line } from "../lib/hierarchy";
   import { poll } from "../lib/live";
   import { href, navigate } from "../lib/router.svelte";
@@ -57,7 +58,7 @@
     if (!graph) return [];
     const people = graph.people.map((p) => ({ id: p.id, label: p.name, sub: p.role || (p.id === "operator" ? "the CLI" : "person"), person: true, kind: "", chips: [] }));
     const agents = graph.agents.map((a) => ({ id: "agent:" + a.name, label: a.name, sub: [a.template, harness(a.template)].filter(Boolean).join(" · "), person: false,
-      kind: activityKind(a.activity, !!a.waiting), chips: showNet ? hostsOf(a.name) : [], agent: a }));
+      kind: agentStatus(a).kind, chips: showNet ? hostsOf(a.name) : [], agent: a }));
     return [...people, ...agents];
   });
   // the app's face is monospace: a text longer than the card is cut
@@ -244,7 +245,7 @@
       {#if tipCard?.agent}
         {@const a = tipCard.agent}
         <div class="tip" role="tooltip" data-testid="graph-tip" bind:this={tipEl} style:left="{tipPos.left}px" style:top="{tipPos.top}px">
-          <div class="head"><b>{a.name}</b><Pill kind={tipCard.kind} label={activityLabel(a.activity, !!a.waiting)} /></div>
+          <div class="head"><b>{a.name}</b><Pill kind={agentStatus(a).kind} label={agentStatus(a).label} /></div>
           {#if a.status}<p>{a.status}</p>{/if}
           <div class="muted">{tipCard.sub}</div>
         </div>
@@ -262,7 +263,7 @@
               <td><a href={href.agent(project, a.name)}>{a.name}</a> <span class="muted">{a.template}</span></td>
               <td>{parents.has(id) ? nameOf(parents.get(id)!) : "—"}</td>
               <td>{nameOf(a.spawnedBy)}</td>
-              <td><Pill kind={activityKind(a.activity, !!a.waiting)} label={activityLabel(a.activity, !!a.waiting)} />
+              <td><Pill kind={agentStatus(a).kind} label={agentStatus(a).label} />
                 {#if a.waitingOnYou}<a class="env" href={inboxOf(a)} aria-label={waits(a)} data-testid="waiting-on-you" data-kind={a.waitingOnJob ? "job" : "mail"}><Icon name={a.waitingOnJob ? "job" : "mail"} size="sm" /></a>{/if}</td>
               <td class="wrap">{a.status ?? ""}</td>
               <td><a href={href.agent(project, a.name, "activity")}>{totals(id)}</a></td>
@@ -302,10 +303,15 @@
   .card.person text { fill: var(--text-invert); }
   .card.hi rect.b, .card:focus-visible rect.b { stroke: var(--accent); stroke-width: 2; }
   .dot { fill: var(--status-stopped); }
-  .dot[data-s="working"], .dot[data-s="running"], .dot[data-s="starting"] { fill: var(--status-running); }
-  .dot[data-s="idle"] { fill: none; stroke: var(--status-running); }
+  .dot[data-s="working"] { fill: var(--status-running); }
+  .dot[data-s="idle"], .dot[data-s="done"] { fill: none; stroke: var(--status-running); }
+  .dot[data-s="running"] { fill: var(--status-running); }
+  .dot[data-s="starting"] { fill: var(--status-starting); }
   .dot[data-s="waiting"] { fill: var(--status-waiting); }
   .dot[data-s="error"] { fill: var(--status-error); }
+  .dot[data-s="warn"] { fill: var(--status-warn); }
+  .dot[data-s="stopped"] { fill: var(--status-stopped); }
+  .dot[data-s="unreachable"] { fill: none; stroke: var(--status-unreachable); stroke-dasharray: 2 2; }
   .e { cursor: pointer; transition: opacity var(--dur-base); }
   .e path { fill: none; }
   .e .hit { stroke: transparent; stroke-width: 10; }

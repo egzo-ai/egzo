@@ -429,6 +429,7 @@ def test_a_task_away_from_its_agent_has_a_toast_and_a_failure_stays_on_the_agent
     page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Stop coder-1").click()
     row = page.locator("tr[data-agent=coder-1]")
     expect(row.get_by_test_id("task")).to_have_text("stopping")
+    expect(row.locator("td").nth(1).locator(".pill")).to_have_count(1)  # the task is the one status
     expect(row.get_by_role("button", name="Remove coder-1")).to_be_disabled()  # one task at a time
     # away from the agent, a toast says what runs, then how it ended
     page.get_by_role("link", name="Projects").first.click()
@@ -465,12 +466,14 @@ def test_the_page_follows_the_agent_without_reloading(single_hub, page):
     expect(row).to_contain_text("writing the tests", timeout=8000)
     expect(row).to_contain_text("waiting for you")
     row.get_by_role("link", name="coder-1").click()
-    expect(page.get_by_test_id("waiting")).to_be_visible()
+    expect(page.get_by_test_id("activity")).to_have_text("waiting for you")
+    expect(page.locator(".pill[data-s=waiting]")).to_have_count(1)
     page.get_by_test_id("details-toggle").click()  # its status line is one of its details
     expect(page.get_by_test_id("status")).to_have_text("writing the tests")
     single_hub.world("set-agent", project="web", agent="coder-1", state="idle", text="done")
+    expect(page.get_by_test_id("activity")).to_have_text("idle", timeout=8000)
     expect(page.get_by_test_id("status")).to_have_text("done", timeout=8000)
-    expect(page.get_by_test_id("waiting")).to_have_count(0)
+    expect(page.locator(".pill[data-s=waiting]")).to_have_count(0)
 
 
 def test_there_is_no_messaging_in_the_web_ui(single_hub, page):
@@ -1375,7 +1378,7 @@ def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(sin
     expect(details).to_be_hidden()
     # the top bar names the agent once and carries the details icon beside the search; the page does not repeat either
     expect(page.get_by_role("heading", name="coder-1")).to_have_count(0)
-    expect(page.get_by_test_id("activity")).to_have_count(0)
+    expect(page.get_by_test_id("activity")).to_be_visible()
     expect(page.get_by_test_id("details-toggle")).to_be_visible()
     # it is the right-most icon, to the right of the search
     icon = page.get_by_test_id("details-toggle").bounding_box()
@@ -1397,14 +1400,14 @@ def test_every_section_has_the_same_compact_tabs_in_the_same_place(single_hub, p
     assert first, "the tabs are laid out"
     expect(tabs.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
     expect(tabs.get_by_role("tab", name="Chat")).to_have_css("border-radius", "999px")
-    expect(page.get_by_test_id("activity")).to_have_count(0)  # the chat's own footer says what it is doing
+    expect(page.get_by_test_id("activity")).to_be_visible()  # the header carries the agent's status, and the chat its connection
     for section in ("activity", "network", "logs"):
         page.goto(base + "/" + section)
         box = page.get_by_role("tablist").bounding_box()
         assert box, section
         assert (round(box["y"]), round(box["height"])) == (round(first["y"]), round(first["height"])), (section, box, first)
         expect(page.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
-    expect(page.get_by_test_id("activity")).to_be_visible()  # the header says it where the chat does not
+    expect(page.get_by_test_id("activity")).to_be_visible()
 
 
 def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub, page):

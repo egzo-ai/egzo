@@ -1,8 +1,9 @@
 // How the page shows a project's services (docs/hub.md, "Services"): the hub says each one's state; these are its words and colours.
 import type { CredentialService } from "./types";
+import type { StatusKind } from "./agentstatus";
 
 /** The status dot of a state: green when the credential works, red when it was rejected or the sign-in ended, amber when nobody signed in. */
-export function stateDot(state: CredentialService["state"]): string {
+export function stateDot(state: CredentialService["state"]): StatusKind {
   switch (state) {
     case "ok":
     case "live":

@@ -4,7 +4,8 @@
   import { app, errorText, refreshProjects, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
   import { ask } from "../lib/confirm.svelte";
-  import { activityKind, activityLabel, ago, initials, stamp, taskDoing, taskFailedLabel } from "../lib/format";
+  import { ago, initials, stamp } from "../lib/format";
+  import { agentStatus } from "../lib/agentstatus";
   import { poll, type Poll } from "../lib/live";
   import { suggestName } from "../lib/names";
   import { templateGroups, templatesKey } from "../lib/templategroups";
@@ -28,6 +29,7 @@
   import { featureOff } from "../lib/features";
   import ResourceCells from "../components/ResourceCells.svelte";
   import ApprovalsView from "../components/ApprovalsView.svelte";
+  import StatusDot from "../components/StatusDot.svelte";
   import { resourcesEvery } from "../lib/resources";
 
   let { id, tab }: { id: string; tab: ProjectTab } = $props();
@@ -233,11 +235,11 @@
   {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
+  {@const st = agentStatus(a)}
                 <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
                   <td><a class="name" href={href.agent(id, a.name)}>{a.name}</a>{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.name, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}</td>
                   <td>
-                    {#if made}<Pill kind={activityKind(a.activity, a.waiting)} label={activityLabel(a.activity, a.waiting)} />{/if}
-                    {#if a.task}{#if busy}<Pill kind="starting" label={taskDoing(a.task.verb)} testid="task" />{:else}<Pill kind="error" label={taskFailedLabel(a.task.verb, a.task.state)} testid="task" />{/if}{/if}
+                    {#if made || a.task}<Pill kind={st.kind} label={st.label} title={st.title} testid={a.task ? "task" : undefined} />{/if}
                   </td>
                   <td class="wrap" style="white-space:normal;min-width:18ch">
                     {#if a.task && busy}<span class="muted" data-testid="task-step">{a.task.step || "…"} · {a.task.creator}</span>
@@ -338,7 +340,7 @@
                     <div data-testid="template-services"><dt>services</dt><dd>{#each ts.services as name}
                       {@const svc = serviceNamed(name)}
                       {@const model = ts.model.includes(name)}
-                      <a class="chip" href={href.project(id, "services")} data-service={name} data-model={model ? "" : undefined} title="{svc?.text ?? ''}{model ? ' · the credential its harness uses for the model' : ''}"><span class="dot" data-s={svc ? stateDot(svc.state) : "stopped"} aria-hidden="true"></span>{name}{#if model} <small>model</small>{/if}</a>
+                      <a class="chip" href={href.project(id, "services")} data-service={name} data-model={model ? "" : undefined} title="{svc?.text ?? ''}{model ? ' · the credential its harness uses for the model' : ''}"><StatusDot kind={svc ? stateDot(svc.state) : "stopped"} />{name}{#if model} <small>model</small>{/if}</a>
                     {/each}</dd></div>
                   {/if}
                   <div><dt>ports</dt><dd>{#each d.ports as p}<span class="chip">{p.name} <small>{p.port}/{p.protocol}</small></span>{:else}<span class="muted">none</span>{/each}</dd></div>

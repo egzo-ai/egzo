@@ -11,6 +11,7 @@
   import "@fontsource-variable/inter/wght.css";
   import ChatPrompt from "./chat/ChatPrompt.svelte";
   import ChatTurn from "./chat/ChatTurn.svelte";
+  import ConnectionStatus, { type ConnectionState } from "./ConnectionStatus.svelte";
 
   let { project, agent }: { project: string; agent: string } = $props();
 
@@ -358,8 +359,7 @@
       : (keys ? `Message ${agent}… — Enter to send, Shift+Enter for a new line` : `Message ${agent}…`),
   );
 
-  const liveWord = $derived(status === "live" ? (turn ? "Working" : "Ready") : status === "reconnecting" ? "Reconnecting" : status === "waiting" ? "Waiting" : "Connecting");
-  const liveTone = $derived(status === "live" ? (turn ? "working" : "ready") : status === "reconnecting" ? "down" : "starting");
+  const connection = $derived<ConnectionState>(status === "live" ? "connected" : status === "reconnecting" ? "reconnecting" : status === "waiting" ? "waiting" : "connecting");
   const shownOutgoing = $derived(outgoing.filter((o) => o.kind === "prompt"));
   const waitingOutgoing = $derived(outgoing.filter((o) => o.kind === "steering" || o.kind === "queued"));
 </script>
@@ -441,7 +441,7 @@
 
       <div class="meta">
         {#if model}<span class="model" data-testid="chat-model" title="the model of the last turn">{model}</span>{/if}
-        <span class="status" data-tone={liveTone} data-testid="chat-status"><span class="dot" aria-hidden="true"></span>{liveWord}</span>
+        <ConnectionStatus state={connection} />
       </div>
     </div>
   </div>
@@ -460,13 +460,8 @@
   }
   .col { width: 100%; max-width: calc(var(--chat-col) + 2 * var(--chat-gutter)); margin-inline: auto; padding-inline: var(--chat-gutter); }
 
-  /* No header: the model and the live status sit under the composer, where they are read while writing. */
+  /* No header: the model and the connection sit under the composer, where they are read while writing. */
   .model { flex: none; font-size: 12.5px; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
-  .status { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
-  .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--status-stopped); }
-  .status[data-tone="ready"] .dot { background: var(--status-running); }
-  .status[data-tone="working"] .dot { background: var(--accent); animation: breathe 1.2s ease-in-out infinite; }
-  .status[data-tone="down"] .dot { background: var(--status-error); }
 
   .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 36px; padding-top: 24px; padding-bottom: 40px; }
@@ -512,9 +507,8 @@
   .pending li[data-kind="queued"] .k { color: var(--text-2); }
   .pending .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  @keyframes breathe { 50% { opacity: 0.35; } }
   @keyframes rot { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .status .dot, .spin { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none !important; } }
   @media (max-width: 720px) {
     .chat { --chat-gutter: 14px; }
     .turns { gap: 28px; padding-top: 14px; }

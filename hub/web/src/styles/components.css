@@ -73,8 +73,9 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .pill[data-s="done"]::before { content: "✓"; font-size: 11px; }
 .pill[data-s="waiting"]  { --c: var(--status-waiting); --c-soft: var(--status-waiting-soft); font-weight: var(--weight-bold); }
 .pill[data-s="waiting"]::before { content: "?"; font-size: 11px; font-weight: 800; }
-.pill[data-s="starting"] { --c: var(--accent-text); --c-soft: var(--accent-soft); }
-.pill[data-s="starting"]::before { content: "◐"; animation: spin 1s steps(4) infinite; }
+.pill[data-s="starting"] { --c: var(--status-starting); --c-soft: var(--status-starting-soft); }
+.pill[data-s="starting"]::before { content: "◐"; animation: spin 1s linear infinite; }
+.pill[data-s="stopped"]  { --c: var(--status-stopped); --c-soft: var(--status-stopped-soft); }
 .pill[data-s="stopped"]::before { content: "■"; }
 .pill[data-s="error"]    { --c: var(--status-error); --c-soft: var(--status-error-soft); }
 .pill[data-s="error"]::before { content: "✕"; font-size: 10px; }
@@ -89,16 +90,18 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* Status dot alone (tabs, dense lists). Always paired with an accessible name. */
+/* Status dot alone (tabs, dense lists). Always paired with an accessible name.
+   Full = active, needs attention, or stopped; outline = running and at rest (idle) or done. All dots are square. */
 .dot { --c: var(--status-stopped); width: 8px; height: 8px; border-radius: 1px; background: var(--c); flex: none; display: inline-block; }
-.dot[data-s="running"], .dot[data-s="working"], .dot[data-s="idle"] { --c: var(--status-running); }
-.dot[data-s="idle"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+.dot[data-s="running"], .dot[data-s="working"], .dot[data-s="idle"], .dot[data-s="done"] { --c: var(--status-running); }
+.dot[data-s="idle"], .dot[data-s="done"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
 .dot[data-s="waiting"] { --c: var(--status-waiting); }
 .dot[data-s="error"] { --c: var(--status-error); }
 .dot[data-s="warn"] { --c: var(--status-warn); }
-.dot[data-s="unreachable"] { --c: var(--status-unreachable); background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); border-radius: 50%; }
-.dot[data-s="starting"] { --c: var(--accent); animation: blink var(--blink); }
-.dot[data-s="working"] { animation: pulse 1.4s infinite; }
+.dot[data-s="unreachable"] { --c: var(--status-unreachable); background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+.dot[data-s="starting"] { --c: var(--status-starting); animation: pulse 1.4s var(--ease-out) infinite; }
+.dot[data-s="working"] { animation: pulse 1.4s var(--ease-out) infinite; }
+@media (prefers-reduced-motion: reduce) { .pill::before, .dot { animation: none !important; } }
 
 /* ── Badges: neutral metadata ───────────────────────────────────────── */
 .badge { display: inline-flex; align-items: center; gap: var(--space-1); height: 18px; padding: 0 6px; font-size: var(--text-2xs);
