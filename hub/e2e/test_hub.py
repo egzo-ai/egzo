@@ -1378,7 +1378,10 @@ def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(sin
     expect(details).to_be_hidden()
     # the top bar names the agent once and carries the details icon beside the search; the page does not repeat either
     expect(page.get_by_role("heading", name="coder-1")).to_have_count(0)
-    expect(page.get_by_test_id("activity")).to_be_visible()
+    # the agent's status is the short icon beside its name in the top bar, taking no extra row
+    expect(page.get_by_test_id("mbar-agent-status")).to_be_visible()
+    expect(page.get_by_test_id("mbar-agent-status")).to_have_attribute("data-s", "working")
+    expect(page.get_by_test_id("alerts")).to_have_count(0)
     expect(page.get_by_test_id("details-toggle")).to_be_visible()
     # it is the right-most icon, to the right of the search
     icon = page.get_by_test_id("details-toggle").bounding_box()

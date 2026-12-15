@@ -1,11 +1,19 @@
 <script lang="ts">
   import { app, projectName } from "../lib/app.svelte";
+  import { agentStatus } from "../lib/agentstatus";
   import { nav } from "../lib/router.svelte";
   import { termById, workspace } from "../lib/workspace.svelte";
   import DetailsToggle from "./DetailsToggle.svelte";
   import Icon from "./Icon.svelte";
+  import StatusDot from "./StatusDot.svelte";
 
   const term = $derived(termById(workspace.active));
+  const status = $derived.by(() => {
+    const r = nav.route;
+    if (r.name !== "agent" || workspace.active !== null) return null;
+    const a = app.projects.find((p) => p.id === r.project)?.agents.find((a) => a.name === r.agent);
+    return a ? agentStatus(a) : null;
+  });
   const title = $derived.by(() => {
     const r = nav.route;
     switch (r.name) {
@@ -21,7 +29,10 @@
 
 <header class="mbar">
   <button class="btn" data-variant="quiet" data-icon-only aria-label="Open menu" onclick={() => (workspace.navOpen = true)}><Icon name="list" /></button>
-  <span class="t">{#if term}<b>{term.agent}</b> <span class="muted">{projectName(term.project)}</span>{:else}{title}{/if}</span>
+  <span class="t">
+    <span class="txt">{#if term}<b>{term.agent}</b> <span class="muted">{projectName(term.project)}</span>{:else}{title}{/if}</span>
+    {#if status}<span class="ast" data-testid="mbar-agent-status" data-s={status.kind} title={status.title || status.label}><StatusDot kind={status.kind} /><span class="sr-only">{status.label}</span></span>{/if}
+  </span>
   <button class="btn" data-variant="quiet" data-icon-only aria-label="Go to" onclick={() => (app.palette = true)}><Icon name="search" /></button>
   {#if workspace.phone && nav.route.name === "agent" && workspace.active === null}<DetailsToggle />{/if}
 

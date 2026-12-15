@@ -229,7 +229,9 @@ html[data-keyboard] .app { min-height: 0; }
   .nav-item, .term-item { min-height: 40px; }
   .mbar { display: flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 var(--space-2); background: var(--surface-1); border-bottom: 1px solid var(--border);
     padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
-  .mbar .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); }
+  .mbar .t { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+  .mbar .t .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mbar .t .ast { flex: none; display: inline-flex; align-items: center; }
   .termview[data-layout="2"], .termview[data-layout="4"] { grid-template-columns: 1fr; grid-template-rows: none; }
   .hide-sm { display: none; }
   .grid2 { grid-template-columns: 1fr; }

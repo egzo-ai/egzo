@@ -152,11 +152,8 @@
     </header>
     {/if}
 
-    {#if workspace.phone && ((status && (made || a.task)) || a.stale || a.denied)}
-      <div class="alerts" data-testid="alerts">
-        {#if status && (made || a.task)}<Pill kind={status.kind} label={status.label} title={status.title} testid={a.task ? "task" : "activity"} />{/if}
-        {@render warnings()}
-      </div>
+    {#if workspace.phone && (a.stale || a.denied)}
+      <div class="alerts" data-testid="alerts">{@render warnings()}</div>
     {/if}
 
     {#if a.task && !busy}
