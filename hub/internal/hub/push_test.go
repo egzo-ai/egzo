@@ -129,7 +129,11 @@ func (s *pushSink) last(t *testing.T, name string) sinkPush {
 
 func (s *pushSink) waitCount(t *testing.T, name string, want int) {
 	t.Helper()
-	eventually(t, strconv.Itoa(want)+" pushes to "+name, func() bool { return s.count(name) >= want })
+	eventually(t, strconv.Itoa(want)+" pushes to "+name, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.received[name]) >= want
+	})
 }
 
 func decryptPush(body []byte, private *ecdh.PrivateKey, auth []byte) ([]byte, error) {
