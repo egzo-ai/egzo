@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +19,10 @@ import (
 // envelope with its serverSeq, to every connection subscribed to its channel; a client that reconnects with its clientId gets what it
 // missed replayed; the main session's channel carries its title. A dispatched action the server does not take is echoed with a
 // rejectionReason. What a prompt says decides the turn: one that says "wait" runs until it is cancelled, one that says "fail" ends in an
-// error, one that says "test" runs a shell command; any other reads a file, thinks, and answers in Markdown, in a few deltas.
+// error, one that says "test" runs a shell command; any other reads a file, thinks, and answers in Markdown, in a few deltas. A prompt
+// that says "several" (or any prompt when the server is served for the preview experiment, EGZO_E2E_HUB_ADDR set) runs a realistic turn
+// instead: the message's size sets how long it works (about 5s to 60s), streaming lorem ipsum thoughts and calling several tools at random
+// intervals.
 type scriptedAHP struct {
 	mu      sync.Mutex
 	main    ahp.MainSession
@@ -89,6 +94,24 @@ func newScriptedAHP(session string) *scriptedAHP {
 			"usage":         map[string]any{"inputTokens": 5400, "outputTokens": 120, "model": "opencode-go/glm-5.3-flash"},
 		}},
 	}
+}
+
+// loremWords is junk text for the "several" turn's thoughts and tool output.
+var loremWords = strings.Fields(`lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna
+aliqua enim ad minim veniam quis nostrud exercitation ullamco laboris nisi aliquip ex ea commodo consequat duis aute irure in
+reprehenderit voluptate velit esse cillum fugiat nulla pariatur excepteur sint occaecat cupidatat non proident sunt culpa qui
+officia deserunt mollit anim id est laborum`)
+
+// lorem returns n random lorem ipsum words, with a line break every so often.
+func lorem(n int) string {
+	words := make([]string, n)
+	for i := range words {
+		words[i] = loremWords[rand.IntN(len(loremWords))]
+		if i > 0 && i%12 == 0 {
+			words[i] = "\n" + words[i]
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 // serve is one connection the hub dialed: lines from the hub go through the filter to the server, lines from the server through the filter
@@ -524,23 +547,113 @@ func (s *scriptedAHP) run(id, text string) {
 		s.finish(id, "complete", map[string]any{"type": "chat/turnComplete", "turnId": id, "duration": 900})
 		return
 	}
-	if strings.Contains(text, "several") { // several tools, each with its own bit of thinking, as a model does step by step
-		for i := 1; i <= 6; i++ {
-			if !step(map[string]any{"type": "chat/responsePart", "part": map[string]any{
+	if strings.Contains(text, "several") || os.Getenv("EGZO_E2E_HUB_ADDR") != "" {
+		// A realistic turn, sized by what the person wrote: about 5 seconds for a short message, up to 60 seconds for a long one. The
+		// agent thinks in streaming lorem ipsum, calls several tools at random intervals, and answers at the end. The preview server runs
+		// every prompt this way; the tests keep the other prompts fast and use "several" for this one.
+		started := time.Now()
+		chars := len([]rune(text))
+		ms := int64(5000)
+		if chars > 10 {
+			ms += int64(chars-10) * 55000 / 290
+		}
+		if ms > 60000 {
+			ms = 60000
+		}
+		end := started.Add(time.Duration(ms) * time.Millisecond)
+		toolCount := 3 + int(ms/6000)
+		beat := func(action map[string]any, wait time.Duration) bool {
+			time.Sleep(wait)
+			if !s.running(id) {
+				return false
+			}
+			action["turnId"] = id
+			s.part(id, action)
+			s.chatAction(action)
+			return true
+		}
+		for i := 1; i <= toolCount; i++ {
+			remainingCycles := toolCount - i + 1
+			slot := time.Until(end) / time.Duration(remainingCycles)
+			if slot < 100*time.Millisecond {
+				break
+			}
+			slotStart := time.Now()
+			slotEnd := slotStart.Add(slot)
+			// Think out loud for half or more of the slot, streaming little lorem ipsum chunks at random paces.
+			thinkFor := slot * time.Duration(45+rand.IntN(25)) / 100
+			thinkUntil := slotStart.Add(thinkFor)
+			if !beat(map[string]any{"type": "chat/responsePart", "part": map[string]any{
 				"kind": "reasoning", "id": fmt.Sprintf("r-%d", i),
-				"content": fmt.Sprintf("Thinking about step %d of the task.\n", i) + strings.Repeat("A line of reasoning.\n", 4),
-			}}) ||
-				!step(map[string]any{"type": "chat/toolCallStart", "toolCallId": fmt.Sprintf("call-%d", i), "toolName": "read", "displayName": "Read file"}) ||
-				!step(map[string]any{"type": "chat/toolCallReady", "toolCallId": fmt.Sprintf("call-%d", i), "invocationMessage": fmt.Sprintf("file%d.txt", i), "toolInput": fmt.Sprintf(`{"filePath":"file%d.txt"}`, i), "confirmed": "not-needed"}) ||
-				!step(map[string]any{"type": "chat/toolCallComplete", "toolCallId": fmt.Sprintf("call-%d", i), "result": map[string]any{"success": true, "pastTenseMessage": "Read file"}}) {
+				"content": fmt.Sprintf("Thinking about step %d of the task.\n", i) + lorem(6),
+			}}, time.Duration(80+rand.IntN(220))*time.Millisecond) {
+				return
+			}
+			for time.Now().Before(thinkUntil) {
+				wait := time.Duration(90+rand.IntN(260)) * time.Millisecond
+				if until := time.Until(thinkUntil); wait >= until {
+					wait = until
+				}
+				if wait > 0 {
+					time.Sleep(wait)
+				}
+				if !s.running(id) {
+					return
+				}
+				delta := " " + lorem(2+rand.IntN(5))
+				if rand.IntN(7) == 0 {
+					delta += "\n"
+				}
+				if !beat(map[string]any{"type": "chat/reasoning", "partId": fmt.Sprintf("r-%d", i), "content": delta}, 0) {
+					return
+				}
+			}
+			// Then call a tool, each step at a random moment within what is left of the slot.
+			take := func(minPct, maxPct int) time.Duration {
+				left := time.Until(slotEnd)
+				if left <= 0 {
+					return 0
+				}
+				d := left * time.Duration(minPct+rand.IntN(maxPct-minPct+1)) / 100
+				if d < 15*time.Millisecond {
+					d = 15 * time.Millisecond
+				}
+				if d > left {
+					d = left
+				}
+				return d
+			}
+			toolID := fmt.Sprintf("call-%d", i)
+			toolName, display, invocation, input := "read", "Read file", fmt.Sprintf("src/module%d.go", i), fmt.Sprintf(`{"filePath":"src/module%d.go"}`, i)
+			if rand.IntN(2) == 0 {
+				toolName, display = "bash", "Shell"
+				invocation = fmt.Sprintf("Run `go test ./internal/pkg%d/...`", i)
+				input = fmt.Sprintf(`{"command":"go test ./internal/pkg%d/..."}`, i)
+			}
+			if !beat(map[string]any{"type": "chat/toolCallStart", "toolCallId": toolID, "toolName": toolName, "displayName": display}, take(8, 20)) {
+				return
+			}
+			if !beat(map[string]any{"type": "chat/toolCallReady", "toolCallId": toolID, "invocationMessage": invocation, "toolInput": input, "confirmed": "not-needed"}, take(20, 40)) {
+				return
+			}
+			if rand.IntN(2) == 0 {
+				if !beat(map[string]any{"type": "chat/toolCallContentChanged", "toolCallId": toolID, "content": []any{map[string]any{"type": "text", "text": lorem(8)}}}, take(10, 35)) {
+					return
+				}
+			}
+			if !beat(map[string]any{"type": "chat/toolCallComplete", "toolCallId": toolID, "result": map[string]any{
+				"success": true, "pastTenseMessage": "Finished " + invocation,
+				"content": []any{map[string]any{"type": "text", "text": lorem(10)}},
+			}}, take(15, 50)) {
 				return
 			}
 		}
-		if !step(map[string]any{"type": "chat/responsePart", "part": map[string]any{"kind": "markdown", "id": "m-many", "content": "Read all the files."}}) {
+		if !beat(map[string]any{"type": "chat/responsePart", "part": map[string]any{
+			"kind": "markdown", "id": "m-many", "content": "Done. " + lorem(12) + "."}}, time.Duration(100+rand.IntN(200))*time.Millisecond) {
 			return
 		}
 		time.Sleep(150 * time.Millisecond)
-		s.finish(id, "complete", map[string]any{"type": "chat/turnComplete", "turnId": id, "duration": 3700})
+		s.finish(id, "complete", map[string]any{"type": "chat/turnComplete", "turnId": id, "duration": time.Since(started).Milliseconds()})
 		return
 	}
 	if strings.Contains(text, "test") {

@@ -228,7 +228,10 @@ def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
     assert motion["frames"] > 10, motion
     assert motion["maxDist"] <= 2, motion
     assert motion["maxJump"] <= 8, motion
-    expect(chat(page).locator("article.turn").last.locator(".steps-head")).to_have_text("Thought, used 6 tools")
+    summary = chat(page).locator("article.turn").last.locator(".steps-head")
+    expect(summary).to_have_text(re.compile(r"Thought, used \d+ tools"))
+    used = int(re.search(r"used (\d+) tools", summary.inner_text()).group(1))
+    assert used >= 2, summary.inner_text()
 
 
 def test_stop_cancels_the_turn_that_runs(single_hub, page):
