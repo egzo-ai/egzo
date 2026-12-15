@@ -554,6 +554,20 @@ egress:
 - Hosts of a service with a secret are TLS-intercepted and audited.
 - None of this stops the agent from *using* the secret while it runs: it reads its own stand-in (see
   `docs/security.md`, "How secret injection works").
+- **Approved jobs get values through the job's own proxy identity; the hub never holds a value.** A job template's `secrets:`
+  lists `<vault>/<name>` references with descriptions, and its `services:` names services of its `egress:` profile. The CLI reads
+  the secret values at `up` and hands them to the proxy with the policy; the link, control and hub carry only references. When a
+  hub user approves a job request, the proxy mints a proxy credential for that job alone, bound to its id, job template and the
+  hash of the approved request (files, command, `repository@digest`, egress, timeout, runtime, resources, secrets, services),
+  after checking every secret and service against the template's allowlist in the loaded policy. The container gets that
+  credential as its proxy credential: it authorizes the job's egress under the template's profile, audited as the job, and one
+  fetch of the approved values (`POST /v1/job/secrets` with the request hash; egzo's helper writes each as a `0400` file under
+  `/run/egzo/secrets` in a tmpfs, then execs the main command). The approved services get stand-ins made for that job only; a
+  service credential is never in the container. The credential is revoked when the run ends (exit, timeout, kill, link restart)
+  and expires at the template's timeout plus five minutes if a link dies; a revoked or expired id is spent. The hub keeps the
+  request's names, command and hash, reads the bundle only for the approval view bound to that hash, and never holds a secret
+  value. Output is returned as is, so a job can print a secret; the approver reviews the bundle, command and digest
+  (`docs/jobs.md`, `docs/security.md`).
 
 ## Egress policy (decided)
 - Two top-level concerns: `proxy:` is infrastructure (image, audit); `egress:` is policy.

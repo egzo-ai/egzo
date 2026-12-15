@@ -22,19 +22,20 @@ detail, and the executable specs in `specs/` are the status report.
 7. [Supported harnesses](harnesses.md): Claude Code, OpenCode and Codex
 8. [Overriding base images](images.md): adding tools to an agent
 9. [Browsing](browser.md): the browser every agent has, and what it may reach
+10. [Jobs](jobs.md): privileged one-off jobs, their approval, secrets and services
 
 ## The hub (web UI)
 
-10. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
-11. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
-12. [The hub API](hub-api.md): the JSON API the web app talks to
-13. [Chat bridges](hub-bridges.md): how people talk to agents from a chat platform, and what the hub checks
+11. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
+12. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
+13. [The hub API](hub-api.md): the JSON API the web app talks to
+14. [Chat bridges](hub-bridges.md): how people talk to agents from a chat platform, and what the hub checks
 
 ## Safety and problems
 
-14. [Sandboxing agents](sandboxing.md): writing egress policies
-15. [The security model](security.md): what is enforced and what is not
-16. [Troubleshooting](troubleshooting.md)
+15. [Sandboxing agents](sandboxing.md): writing egress policies
+16. [The security model](security.md): what is enforced and what is not
+17. [Troubleshooting](troubleshooting.md)
 
 ## Reference
 

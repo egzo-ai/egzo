@@ -207,6 +207,45 @@ What it does not give you:
 What injection cannot do (signed requests, credentials the client transforms, clients that ignore the proxy or its CA,
 big uploads to a host whose service swaps fields) is in [Sandboxing](sandboxing.md#limits-of-secret-injection).
 
+## Jobs
+
+A [job](jobs.md) is a bundle of files and one main command an agent asks a person to run once in a throwaway container. Its trust
+model has two parts: **the hub decides approvals, and the proxy bounds them by the project file's allowlist.**
+
+- **The hub decides approvals.** Only a project admin or owner of the hub can approve, deny or kill a job. Agents, users,
+  viewers and operators without a project role cannot. A decision is a `user:<id>` bound to the request hash the approver saw;
+  a replayed or edited request is refused. The hub keeps the request's names, command, hash and decision, and reads the
+  bundle's files from the project's control sidecar only for the approval view, bound to that hash: the bundle's contents are
+  not kept in the hub and not sent on the events feed.
+- **The proxy bounds approvals by the project file's allowlist.** `egzo project up` publishes the `jobs:` templates (and any
+  egress profile only jobs use) to the proxy. A file edited after `up` adds no job template until `up` runs again. When a
+  person approves a request, the proxy mints a proxy identity for that job only, after checking the job template, its egress
+  profile, and every secret reference and service name the request asks for against the loaded policy and the template's
+  allowlists. The hub's approval cannot get a secret, a service or an egress profile the project file does not allow. The
+  credential authorizes the job's egress under that profile and is audited as the job; its stand-ins and service credentials
+  are only for the services the request was approved for.
+- **The job's credential belongs to one job and lives only for it.** It is bound to the job's id and the approved request
+  hash, serves the approved secrets once, and is revoked when the run ends (exit, timeout, kill or a link restart). It also expires at the
+  template's `timeout:` plus five minutes if a link dies before revoking it. A revoked or expired id is spent and cannot be
+  minted again. The proxy keeps secret values in memory and gives them to the job's container once; the link gets the job's token to
+  start its container, and the hub and control sidecar see only references and stand-ins. The hub never holds a value.
+- **A job holds real values when it asks for secrets.** The `secrets:` allowlist delivers a secret's value to the job as a file
+  in a tmpfs, readable by the job's user; the `services:` allowlist gives only a per-job stand-in the proxy swaps for the
+  credential. A job with a real secret can print it, copy it, or send it to a host its egress profile allows, as an agent can
+  use its stand-in while it runs. Output comes back **as is**: a job can print a secret to stdout or stderr, and that text
+  reaches the agent as a message (and the hub's message record). Output is truncated to what a message carries; egzo does not
+  detect or redact secrets in it. The approver must read the bundle and command with that in mind ([what an approver should
+  check](jobs.md#what-an-approver-should-check)).
+- **The container is an agent's with nothing extra.** A job's container uses the same isolation as an agent's: its own internal
+  network, only the proxy for egress, the CA read-only, tmpfs `/tmp`, `/var/tmp` and `/run/egzo`, every capability dropped,
+  `no-new-privileges`, an init, and a non-zero user on every engine. It has no workspace, no home, no harness, no ports and no
+  browser, and its bundle and egzo's helper are copied in root-owned and read-only (`0555`). The extra privileges an agent
+  template can be given (`drop_capabilities: false`, `cap_add`, `security_opt`, workspaces, ports, a browser) are refused for
+  jobs. Its egress goes through the proxy under its template's profile and is audited. The image is resolved to a digest at the
+  check, the approval hash covers that digest, and the job runs exactly that image; the image is therefore code the approver
+  trusts as much as the bundle. The container has the same kernel caveats as an agent's (see above), and a job is untrusted
+  code inside it.
+
 ## The proxy and TLS
 
 For hosts with a credential, the proxy terminates TLS with a CA that egzo generates per project (ECDSA

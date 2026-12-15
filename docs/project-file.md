@@ -381,8 +381,8 @@ characters, the same number twice (one `tcp` and one `udp` may share it), and mo
 
 `jobs:` declares the kinds of one-off privileged job an agent may ask to run: a small bundle of files with one main command,
 run in a throwaway container. **Nothing runs because the file says so.** An agent requests a job, a person approves that
-request in the [hub](hub.md), and one approval covers one run ([the epic](https://github.com/egzo-ai/egzo/issues/362)). The
-file decides only what a request may ask for.
+request in the [hub](hub.md), and one approval covers one run ([jobs](jobs.md), [the epic](https://github.com/egzo-ai/egzo/issues/362)).
+The file decides only what a request may ask for.
 
 `jobs:` is a map of job templates, the way `agents:` is a map of agent templates: each is a kind of job such as `prod-deploy`
 or `mail`, with its own access and settings. An agent template lists the job templates its agents may request with `jobs:`,
