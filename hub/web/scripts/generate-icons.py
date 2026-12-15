@@ -119,10 +119,10 @@ def write_png(path, size, rows):
 
 
 def main():
-    # Regular icons: mark at 80% of the square. Maskable: mark inside the 80% safe zone (68% to be safe).
+    # Regular icons: mark at 80% of the square. Maskable: the whole mark fits inside the 80% circular safe zone (56% of the square).
     write_png(OUT / "icon-192.png", 192, render(192, 192 * 0.80 / 32))
     write_png(OUT / "icon-512.png", 512, render(512, 512 * 0.80 / 32))
-    write_png(OUT / "icon-maskable-512.png", 512, render(512, 512 * 0.64 / 32))
+    write_png(OUT / "icon-maskable-512.png", 512, render(512, 512 * 0.56 / 32))
     write_png(OUT / "apple-touch-icon.png", 180, render(180, 180 * 0.76 / 32))
 
 
