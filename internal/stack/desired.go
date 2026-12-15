@@ -203,7 +203,7 @@ const (
 	controlPids       = 512
 	proxyMemory       = 1 << 30
 	proxyPids         = 2048
-	defaultAgentPids  = 4096
+	defaultAgentPids  = config.DefaultPids
 	sidecarTmpfsState = "rw,nosuid,size=1m,mode=1777"
 	sidecarTmpfsRun   = "rw,noexec,nosuid,size=64k,mode=1777"
 )

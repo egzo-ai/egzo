@@ -74,8 +74,8 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 	if spec.User != jobUser || strings.HasPrefix(spec.User, "0:") || spec.User == "0" {
 		t.Errorf("a job on a rootless engine runs as %q, want the fixed non-zero %q", spec.User, jobUser)
 	}
-	if spec.PidsLimit != defaultAgentPids || spec.NanoCPUs != 0 || spec.Memory != 0 || spec.MemorySwap != 0 {
-		t.Errorf("a job without resources = pids %d cpus %d memory %d/%d, want the default pids and no cpu/memory limit",
+	if spec.PidsLimit != 0 || spec.NanoCPUs != 0 || spec.Memory != 0 || spec.MemorySwap != 0 {
+		t.Errorf("a job without resources = pids %d cpus %d memory %d/%d, want no limits: defaults are resolved at approval, not at run time",
 			spec.PidsLimit, spec.NanoCPUs, spec.Memory, spec.MemorySwap)
 	}
 
@@ -89,6 +89,14 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 	}
 	if got := spec.Tmpfs["/tmp"]; !strings.Contains(got, "size=134217728") {
 		t.Errorf("/tmp tmpfs = %q, want half the memory limit (128 MiB)", got)
+	}
+	run.Resources = config.Resources{Pids: config.DefaultPids}
+	spec, err = jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.PidsLimit != config.DefaultPids {
+		t.Errorf("a job whose record holds the default pids = %d, want %d", spec.PidsLimit, config.DefaultPids)
 	}
 }
 

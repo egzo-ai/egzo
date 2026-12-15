@@ -338,12 +338,12 @@ func jobContainer(run JobRun, network string, identity engine.Identity) (Contain
 		Network:       network,
 		WorkingDir:    jobDir,
 		Init:          true,
-		PidsLimit:     defaultAgentPids,
 		Runtime:       run.Runtime,
 		Identity:      identity,
 	}
-	// The job template's limits, applied as an agent's are: CPU, memory with swap counted once, and the same default process
-	// limit when pids is left out. Its /tmp and /var/tmp are sized from its memory limit.
+	// The approved resource limits, and nothing else: control resolved every default (including the default pids) into the
+	// record before hashing and approval, so the container applies exactly what the person approved. Its /tmp and /var/tmp are
+	// sized from its memory limit.
 	if run.Resources.CPUs > 0 {
 		spec.NanoCPUs = int64(run.Resources.CPUs * 1e9)
 	}

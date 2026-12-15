@@ -304,19 +304,43 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     assert eventually(lambda: gone(engine, project, job))
 
 
+@pytest.mark.smoke
 def test_a_job_container_gets_its_templates_resource_limits(project, coder, fake_hub, engine):
-    """The job's container carries the job template's memory, CPU and process limits, like an agent's container."""
-    job, request = approve(fake_hub, project, coder, template="long",
-                           files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
-    assert eventually(lambda: status(coder, job)["state"] == "running")
-    host = eventually(lambda: next((r.raw["HostConfig"] for r in engine.resources(project.name)
-                                   if r.kind == "container" and r.labels.get(f"{LABEL_PREFIX}instance-id") == job), None), 30)
-    assert host, "the job's container appeared"
-    assert host["Memory"] == 256 * 1024 * 1024 and host["MemorySwap"] == host["Memory"], host
-    assert host.get("NanoCpus", host.get("NanoCPUs")) == 1_000_000_000, host
-    assert host["PidsLimit"] == 64, host
-    fake_hub.must(project.name, "kill_job", Job=job, Request=request, Actor="user:7")
-    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    """The job runs with the approved limits, read from inside the job's own cgroup (v2 or v1): memory.max, cpu.max and pids.max.
+    The record's effective limits, not a HostConfig-only check: what the person approved is what the job process sees."""
+    files = {"limits.sh": """#!/bin/sh
+set -u
+for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/pids.max \
+         /sys/fs/cgroup/memory/memory.limit_in_bytes \
+         /sys/fs/cgroup/cpu/cpu.cfs_quota_us /sys/fs/cgroup/cpu/cpu.cfs_period_us \
+         /sys/fs/cgroup/pids/pids.max; do
+  if [ -r "$f" ]; then printf 'LIMIT %s=%s\n' "$f" "$(cat "$f")"; else printf 'LIMIT %s=missing\n' "$f"; fi
+done
+echo limits-read
+"""}
+    job, _ = approve(fake_hub, project, coder, template="long", files=files, command=["./limits.sh"])
+    assert eventually(lambda: status(coder, job)["state"] == "done", 30)
+    assert status(coder, job).get("exit", 0) == 0, status(coder, job)
+    [message] = result_message(fake_hub, project, job)
+    text = message["Text"]
+    assert "limits-read" in text, text
+    limits = {}
+    for line in text.splitlines():
+        if line.startswith("LIMIT ") and "=" in line:
+            key, value = line[6:].split("=", 1)
+            limits[key] = value.strip()
+    if "missing" == limits.get("/sys/fs/cgroup/memory.max", "missing"):
+        memory = int(limits["/sys/fs/cgroup/memory/memory.limit_in_bytes"])
+    else:
+        memory = int(limits["/sys/fs/cgroup/memory.max"])
+    assert memory == 256 * 1024 * 1024, limits
+    if "/sys/fs/cgroup/cpu.max" in limits and "missing" not in limits["/sys/fs/cgroup/cpu.max"]:
+        quota, period = map(int, limits["/sys/fs/cgroup/cpu.max"].split())
+    else:
+        quota, period = int(limits["/sys/fs/cgroup/cpu/cpu.cfs_quota_us"]), int(limits["/sys/fs/cgroup/cpu/cpu.cfs_period_us"])
+    assert quota == 100000 and period == 100000, limits
+    pids = int(limits.get("/sys/fs/cgroup/pids.max", limits.get("/sys/fs/cgroup/pids/pids.max", "0")))
+    assert pids == 64, limits
     assert eventually(lambda: gone(engine, project, job))
 
 
