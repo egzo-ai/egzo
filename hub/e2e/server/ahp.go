@@ -585,7 +585,7 @@ func (s *scriptedAHP) run(id, text string) {
 			thinkUntil := slotStart.Add(thinkFor)
 			if !beat(map[string]any{"type": "chat/responsePart", "part": map[string]any{
 				"kind": "reasoning", "id": fmt.Sprintf("r-%d", i),
-				"content": fmt.Sprintf("Thinking about step %d of the task.\n", i) + lorem(6),
+				"content": fmt.Sprintf("Thinking about step %d of the task.\n", i) + lorem(6) + "\n" + strings.Repeat("loremipsum", 10),
 			}}, time.Duration(80+rand.IntN(220))*time.Millisecond) {
 				return
 			}
@@ -627,8 +627,9 @@ func (s *scriptedAHP) run(id, text string) {
 			toolName, display, invocation, input := "read", "Read file", fmt.Sprintf("src/module%d.go", i), fmt.Sprintf(`{"filePath":"src/module%d.go"}`, i)
 			if rand.IntN(2) == 0 {
 				toolName, display = "bash", "Shell"
-				invocation = fmt.Sprintf("Run `go test ./internal/pkg%d/...`", i)
-				input = fmt.Sprintf(`{"command":"go test ./internal/pkg%d/..."}`, i)
+				command := fmt.Sprintf("go test ./internal/pkg%d/... -run TestSomethingWithAVeryLongName -count=1 -timeout=30s", i)
+				invocation = "Run `" + command + "`"
+				input = fmt.Sprintf(`{"command":%q}`, command)
 			}
 			if !beat(map[string]any{"type": "chat/toolCallStart", "toolCallId": toolID, "toolName": toolName, "displayName": display}, take(8, 20)) {
 				return
@@ -643,7 +644,7 @@ func (s *scriptedAHP) run(id, text string) {
 			}
 			if !beat(map[string]any{"type": "chat/toolCallComplete", "toolCallId": toolID, "result": map[string]any{
 				"success": true, "pastTenseMessage": "Finished " + invocation,
-				"content": []any{map[string]any{"type": "text", "text": lorem(10)}},
+				"content": []any{map[string]any{"type": "text", "text": lorem(10) + "\n" + strings.Repeat("0123456789", 24) + " end-of-the-output-line"}},
 			}}, take(15, 50)) {
 				return
 			}
@@ -661,7 +662,8 @@ func (s *scriptedAHP) run(id, text string) {
 			!step(map[string]any{"type": "chat/toolCallReady", "toolCallId": "call-sh", "invocationMessage": "Run `go test ./...`", "toolInput": `{"command":"go test ./...","description":"Run the tests"}`, "confirmed": "not-needed"}) ||
 			!step(map[string]any{"type": "chat/toolCallContentChanged", "toolCallId": "call-sh", "content": []any{map[string]any{"type": "text", "text": "ok  \tegzo/parser\t0.412s"}}}) ||
 			!step(map[string]any{"type": "chat/toolCallComplete", "toolCallId": "call-sh", "result": map[string]any{"success": false, "pastTenseMessage": "Ran `go test ./...`",
-				"content": []any{map[string]any{"type": "text", "text": "ok  \tegzo/parser\t0.412s\nFAIL\tegzo/lexer\t0.031s"}}, "error": map[string]any{"message": "exit status 1"}}}) {
+				"content": []any{map[string]any{"type": "text", "text": "ok  \tegzo/parser\t0.412s\nFAIL\tegzo/lexer\t0.031s\n" + strings.Repeat("a", 240) + " at the end of a long line"}},
+				"error":   map[string]any{"message": "exit status 1"}}}) {
 			return
 		}
 	}

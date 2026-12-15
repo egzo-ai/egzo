@@ -68,7 +68,7 @@
   .approve button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 10px; cursor: pointer; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); }
   .approve .yes { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast, #fff); }
   .approve button:disabled { opacity: 0.55; cursor: default; }
-  .tool { border: 0; padding: 0; display: block; font-size: 14px; }
+  .tool { border: 0; padding: 0; display: block; font-size: 14px; min-width: 0; max-width: 100%; }
   .tool > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; color: var(--text-2); font-size: 14px; min-width: 0; cursor: pointer; }
   .tool > summary::-webkit-details-marker { display: none; }
   .tool > summary:hover { background: var(--surface-2); color: var(--text); }
@@ -90,11 +90,11 @@
   .tag { flex: none; margin-left: auto; font-size: 12px; color: var(--text-3); }
   .tool[data-status="failed"] .tag { color: var(--status-error); }
   .tool[data-status="waiting"] .tag { color: var(--status-waiting); }
-  .body { display: grid; gap: 10px; margin: 8px 8px 12px 36px; min-width: 0; }
-  .block { display: grid; gap: 4px; min-width: 0; }
-  .label { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 8px 8px 12px 36px; min-width: 0; max-width: 100%; }
+  .block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
+  .label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
   .dim { font-weight: 400; text-transform: none; letter-spacing: 0; }
-  .io { margin: 0; max-height: 26em; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; color: var(--text); }
+  .io { margin: 0; min-width: 0; max-width: 100%; max-height: 26em; overflow-x: auto; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; white-space: pre; overflow-wrap: normal; word-break: normal; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; color: var(--text); }
   .io.err { color: var(--status-error); }
   .note { margin: 0; color: var(--text-3); font-size: 13.5px; }
   .more { margin-left: auto; font: inherit; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }

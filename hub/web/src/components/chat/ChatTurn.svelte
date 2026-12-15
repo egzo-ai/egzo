@@ -145,27 +145,27 @@
 </article>
 
 <style>
-  .turn { display: flex; flex-direction: column; gap: 16px; }
+  .turn { display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 100%; }
   .response { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .response:empty { display: none; }
   .answer { min-width: 0; }
 
-  .steps { border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+  .steps { border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; min-width: 0; max-width: 100%; }
   .steps-head { width: 100%; display: flex; align-items: center; gap: 8px; font: inherit; font-size: 14px; color: var(--text-2); background: transparent; border: 0; padding: 10px 14px; cursor: pointer; text-align: left; }
   .steps-head:hover { color: var(--text); }
   .steps-head > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chev { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur-fast); }
   .steps[data-open] .chev { transform: rotate(90deg); }
-  .steps-body { display: grid; gap: 2px; padding: 0 8px 8px; }
+  .steps-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0 8px 8px; min-width: 0; }
   .shimmer { background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 40%, var(--text-3) 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.8s linear infinite; }
 
-  .thought { border: 0; padding: 0; display: block; }
+  .thought { border: 0; padding: 0; display: block; min-width: 0; }
   .thought > summary { list-style: none; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); padding: 6px 8px; border-radius: 8px; cursor: pointer; }
   .thought > summary::-webkit-details-marker { display: none; }
   .thought > summary:hover { background: var(--surface-2); color: var(--text); }
   .thought[open] > summary { margin-bottom: 0; }
   .ic { width: 18px; text-align: center; color: var(--text-3); font-size: 12px; }
-  .thought-text { margin: 2px 8px 8px 36px; font-size: 14px; line-height: 1.6; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22em; overflow-y: auto; }
+  .thought-text { margin: 2px 8px 8px 36px; font-size: 14px; line-height: 1.6; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; max-height: 22em; overflow-y: auto; overflow-x: hidden; }
 
   .error { color: var(--text); background: var(--status-error-soft); border: 1px solid color-mix(in srgb, var(--status-error) 40%, transparent); padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
   .notice { color: var(--text-3); font-size: 14px; font-style: italic; }

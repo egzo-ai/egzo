@@ -191,8 +191,20 @@ def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_h
     expect(shell.locator("summary code")).to_have_text("go test ./...")
     shell.locator("summary").click()
     expect(shell.get_by_test_id("tool-command")).to_have_text("$ go test ./...")
-    expect(shell.get_by_test_id("tool-output")).to_contain_text("FAIL\tegzo/lexer")
+    output = shell.get_by_test_id("tool-output")
+    expect(output).to_contain_text("FAIL\tegzo/lexer")
+    expect(output).to_contain_text("at the end of a long line")
+    assert output.evaluate("e => getComputedStyle(e).whiteSpace") == "pre", "output keeps its lines"
+    assert output.evaluate("e => e.scrollWidth > e.clientWidth"), "a long output line gets a horizontal scrollbar"
+    assert output.evaluate("e => getComputedStyle(e).overflowX") == "auto", "the output scrolls sideways"
     expect(shell.get_by_test_id("tool-error")).to_have_text("exit status 1")
+    # the expanded block stays within the chat column: nothing runs off the right edge
+    assert shell.evaluate("e => { const b = e.getBoundingClientRect(), t = e.closest('article.turn').getBoundingClientRect(); return b.right <= t.right + 1; }")
+    # thinking text wraps inside it
+    thought = turn.locator(".thought-text").first
+    assert thought.evaluate("e => getComputedStyle(e).whiteSpace") == "pre-wrap"
+    assert thought.evaluate("e => getComputedStyle(e).overflowWrap") in ("anywhere", "break-word")
+    assert thought.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
 
 
 def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
