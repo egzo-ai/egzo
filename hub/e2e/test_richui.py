@@ -234,6 +234,48 @@ def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
     assert used >= 2, summary.inner_text()
 
 
+def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
+    """Clicking a thought keeps its open state: the next streamed token must not reset it."""
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="reader")
+    open_chat(page, hub, "reader")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("use several tools")
+    box.press("Enter")
+    page.wait_for_function("""() => {
+      const turn = [...document.querySelectorAll('article.turn')].at(-1);
+      return turn?.getAttribute('data-state') === 'running' && turn.querySelectorAll('details.thought').length >= 2;
+    }""", timeout=10000)
+    first = chat(page).locator("article.turn").last.locator("details.thought").first()
+    summary = first.locator("summary")
+
+    def wait_for_streamed_token():
+        return page.evaluate("""async () => {
+          const turn = [...document.querySelectorAll('article.turn')].at(-1);
+          const before = [...turn.querySelectorAll('.thought-text')].map((e) => e.textContent);
+          const start = performance.now();
+          while (performance.now() - start < 3000) {
+            await new Promise((r) => requestAnimationFrame(r));
+            const now = [...turn.querySelectorAll('.thought-text')].map((e) => e.textContent);
+            if (now.length !== before.length || now.some((t, i) => t !== before[i])) return true;
+          }
+          return false;
+        }""")
+
+    expect(first).to_have_attribute("open", "")
+    summary.click()
+    expect(first).not_to_have_attribute("open")
+    assert wait_for_streamed_token()
+    assert not first.evaluate("d => d.open"), "the thought stayed closed as the turn streamed on"
+    summary.click()
+    expect(first).to_have_attribute("open", "")
+    assert wait_for_streamed_token()
+    assert first.evaluate("d => d.open"), "the thought stayed open as the turn streamed on"
+    chat(page).get_by_role("button", name="Stop").click()
+    expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "cancelled")
+
+
 def test_stop_cancels_the_turn_that_runs(single_hub, page):
     hub = single_hub
     sign_in(page, hub, "admin")

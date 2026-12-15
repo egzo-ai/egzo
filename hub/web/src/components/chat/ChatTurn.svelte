@@ -63,8 +63,9 @@
   const answer = $derived(turn.parts.filter((p) => p.kind === "markdown").map((p) => (p.kind === "markdown" ? p.content : "")).join("\n\n"));
   const lastIsSteps = $derived(segments.at(-1)?.kind === "steps");
   let copied = $state(false);
-  // a block of steps is open while it is the newest thing the running turn does; a reader's choice stays
+  // a block of steps and each thought are open while the turn runs; a reader's choice, toggled, stays
   let opened = $state<Record<string, boolean>>({});
+  let thoughts = $state<Record<string, boolean>>({});
 
   function summary(parts: PartView[]): string {
     const tools = parts.filter((p) => p.kind === "tool").length;
@@ -105,8 +106,8 @@
                   <ToolCall tool={p.tool} onConfirm={!readOnly && onConfirm ? (approved) => onConfirm(p.tool.id, approved) : undefined} />
                 {:else if p.kind === "reasoning"}
                   <!-- a thought stays open while the turn runs: folding it as the next tool starts or the answer begins would shrink the block and jump the chat -->
-                  <details class="thought" open={running}>
-                    <summary><span class="ic" aria-hidden="true">✦</span>{live && p === seg.parts.at(-1) ? "Thinking" : "Thought"}</summary>
+                  <details class="thought" open={thoughts[p.key] ?? running}>
+                    <summary onclick={() => (thoughts = { ...thoughts, [p.key]: !(thoughts[p.key] ?? running) })}><span class="ic" aria-hidden="true">✦</span>{live && p === seg.parts.at(-1) ? "Thinking" : "Thought"}</summary>
                     <div class="thought-text">{p.content}</div>
                   </details>
                 {/if}
