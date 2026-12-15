@@ -123,18 +123,18 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
 
     [event] = requested(fake_hub, project, accepted["id"])
     job = event["Job"]
-    assert job["Template"] == "prod-deploy" and job["Egress"] == "prod"
-    assert job["Image"] == "docker.io/library/alpine:3" and job["Digest"].startswith("sha256:"), job
-    assert job["Reference"] == "docker.io/library/alpine@" + job["Digest"], job
-    assert job.get("Runtime", "") == "", "a template without runtime: runs on the engine's default"
-    assert len(job["Request"]) == 64, "the approval covers a sha256 of the request"
-    assert job["Command"] == ["./deploy.sh"] and job["Files"] == ["deploy.sh"]
-    assert job["Resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
-    assert job["Secrets"] == ["env/DEPLOY_KEY"] and job["Services"] == ["db"]
+    assert job["template"] == "prod-deploy" and job["egress"] == "prod"
+    assert job["image"] == "docker.io/library/alpine:3" and job["digest"].startswith("sha256:"), job
+    assert job["reference"] == "docker.io/library/alpine@" + job["digest"], job
+    assert job.get("runtime", "") == "", "a template without runtime: runs on the engine's default"
+    assert len(job["request"]) == 64, "the approval covers a sha256 of the request"
+    assert job["command"] == ["./deploy.sh"] and job["files"] == ["deploy.sh"]
+    assert job["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
+    assert job["secrets"] == ["env/DEPLOY_KEY"] and job["services"] == ["db"]
     assert event["Agent"] == "coder-1" and event["Actor"] == "agent:coder-1"
 
     pending = status(coder, accepted["id"])
-    assert pending["state"] == "pending" and pending["digest"] == job["Digest"] and pending["files"] == ["deploy.sh"]
+    assert pending["state"] == "pending" and pending["digest"] == job["digest"] and pending["files"] == ["deploy.sh"]
     assert pending["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, pending
 
     # One pending request per agent.
@@ -145,7 +145,7 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     response = fake_hub.verb(project.name, "approve_job", Job=accepted["id"], Request="a" * 64, Actor="user:7")
     assert "another hash" in response["error"], response
 
-    decide(fake_hub, project, "approve_job", accepted["id"], job["Request"])
+    decide(fake_hub, project, "approve_job", accepted["id"], job["request"])
     # With #366 the run starts at once: approved, running or already done are all the approval that was asked for.
     assert eventually(lambda: status(coder, accepted["id"])["state"] in {"approved", "running", "done"}), status(coder, accepted["id"])
     assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
@@ -157,7 +157,7 @@ def test_the_approver_reads_the_bundle_of_a_pending_job_covered_by_its_hash(proj
     accepted, error = tool(coder, "run_job", template="prod-deploy", files=files, command=["./deploy.sh"])
     assert error is None, error
     [event] = requested(fake_hub, project, accepted["id"])
-    request_hash = event["Job"]["Request"]
+    request_hash = event["Job"]["request"]
 
     # The bundle never crossed the events feed: the hub reads it for a pending job, bound to the hash the person saw.
     bundle = fake_hub.must(project.name, "job_bundle", Job=accepted["id"], Request=request_hash)
@@ -174,7 +174,7 @@ def test_a_denial_comes_back_to_the_agent_with_its_reason(project, coder, fake_h
     accepted, error = request(coder)
     assert error is None, error
     [event] = requested(fake_hub, project, accepted["id"])
-    decide(fake_hub, project, "deny_job", accepted["id"], event["Job"]["Request"], reason="it deploys on a Sunday")
+    decide(fake_hub, project, "deny_job", accepted["id"], event["Job"]["request"], reason="it deploys on a Sunday")
 
     told = eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
                                if e["Type"] == "message" and e["To"] == "agent:coder-1" and "Sunday" in (e.get("Text") or "")])
@@ -258,8 +258,8 @@ def approve(hub, project, caller, template="prod-deploy", files=None, command=No
                            command=command or ["./run.sh"], **extra)
     assert error is None, error
     [event] = requested(hub, project, accepted["id"])
-    decide(hub, project, "approve_job", accepted["id"], event["Job"]["Request"])
-    return accepted["id"], event["Job"]["Request"]
+    decide(hub, project, "approve_job", accepted["id"], event["Job"]["request"])
+    return accepted["id"], event["Job"]["request"]
 
 
 def result_message(hub, project, job):
@@ -295,7 +295,7 @@ exit 7
     assert "standin=egzo-ph-" in text, "the job got its stand-in for the approved service"
     assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.done" and e["ID"] == job])
     [done] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.done" and e["ID"] == job]
-    assert done["Job"]["Exit"] == 7 and len(done["Job"]["OutputHash"]) == 64, done
+    assert done["Job"]["exit"] == 7 and len(done["Job"]["output_hash"]) == 64, done
 
     # The run's container and network are gone, and the proxy no longer holds its credential.
     assert eventually(lambda: gone(engine, project, job)), "the job's container and network were removed"
@@ -310,8 +310,8 @@ def test_a_job_is_killed_at_its_templates_timeout(project, coder, fake_hub, engi
     [message] = result_message(fake_hub, project, job)
     assert "timeout" in message["Text"], message["Text"]
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
-    assert "timeout" in event["Job"]["Reason"], event
-    assert event["Job"]["KilledBy"] == "timeout", event
+    assert "timeout" in event["Job"]["reason"], event
+    assert event["Job"]["killed_by"] == "timeout", event
     assert eventually(lambda: gone(engine, project, job))
 
 
@@ -324,7 +324,7 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     [message] = result_message(fake_hub, project, job)
     assert "killed by user:7" in message["Text"], message["Text"]
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
-    assert event["Job"]["KilledBy"] == "user:7" and "killed" in event["Job"]["Reason"], event
+    assert event["Job"]["killed_by"] == "user:7" and "killed" in event["Job"]["reason"], event
     assert eventually(lambda: gone(engine, project, job))
 
 
@@ -477,7 +477,7 @@ def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hu
     assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
     assert "link restarted" in status(coder, job)["reason"], status(coder, job)
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
-    assert "link restarted" in event["Job"]["Reason"] and event["Job"]["KilledBy"] == "egzo", event
+    assert "link restarted" in event["Job"]["reason"] and event["Job"]["killed_by"] == "egzo", event
     [message] = result_message(fake_hub, project, job)
     assert "link restarted" in message["Text"], message["Text"]
     assert eventually(lambda: gone(engine, project, job)), "the restarted link removed the job's container and network"

@@ -199,7 +199,7 @@ link carries the decision:
   secret references and service names. The hash covers the template, the reference, the egress profile, the timeout, the resource
   limits (`cpus`, `memory`, `pids`, effective: a template without `pids` carries the default 4096), the runtime, the command, the
   files, the secrets and the services. It never carries the bundle's contents or a secret value. A run adds `job.running`, then
-  `job.done` or `job.killed`, with the command's `Exit` code and `OutputHash` (sha256 of its output): the output itself goes to the
+  `job.done` or `job.killed`, with the command's `exit` code and `output_hash` (sha256 of its output): the output itself goes to the
   agent as a message, never to the feed.
 
 ## Services
