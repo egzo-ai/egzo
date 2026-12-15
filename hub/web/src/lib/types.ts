@@ -81,7 +81,8 @@ export interface InboxItem {
   job?: JobView;
 }
 
-/** The limits a job template asks for its container (#363, #367): CPU, memory and process count. Empty or zero is no limit. */
+/** The effective limits of a job container (#363, #367), including the default process count: CPU and memory when the template
+ * sets them, and pids (4096 when the template sets none). */
 export interface JobResources {
   cpus?: number;
   memory?: string;
@@ -107,7 +108,7 @@ export interface JobView {
   egress: string;
   timeout?: string;
   runtime?: string;
-  /** The job template's resource limits: CPU, memory and process count. */
+  /** The job's effective resource limits, including the default pids when the template sets none. */
   resources?: JobResources;
   command: string[];
   files: string[];

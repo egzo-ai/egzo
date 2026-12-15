@@ -80,6 +80,13 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
     expect(page.get_by_test_id("inbox-item")).to_have_count(0)
 
 
+def test_a_job_without_explicit_pids_shows_the_default_process_limit(single_hub, page):
+    seed_job(single_hub, job="job-default-pids", request="req-default-pids", resources={"memory": "512m"})
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-default-pids")
+    expect(page.get_by_test_id("job-resources")).to_have_text("memory 512m · pids 4096")
+
+
 def test_the_approval_request_appears_in_the_approvers_inbox(single_hub, page, new_person):
     seed_job(single_hub, job="job-inbox", request="req-inbox")
     sign_in(page, single_hub, "admin")
