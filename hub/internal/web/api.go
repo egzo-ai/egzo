@@ -103,6 +103,8 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a project that was refused or revoked can be forgotten. Revoke it first.")
 	case errors.As(err, new(hub.ConflictError)):
 		s.apiFail(w, http.StatusConflict, "conflict", errorAs[hub.ConflictError](err).Error())
+	case errors.As(err, new(hub.PushFailureError)):
+		s.apiFail(w, http.StatusBadGateway, "push_failed", errorAs[hub.PushFailureError](err).Error())
 	case errors.As(err, new(*hublink.Unsupported)):
 		s.apiFail(w, http.StatusConflict, "feature_off", capitalize(err.Error())+".")
 	case errors.As(err, new(hub.OfflineError)):
@@ -726,8 +728,9 @@ func (s *Server) members(w http.ResponseWriter, r *http.Request, user store.User
 		candidates, _ = s.hub.Candidates(r.Context(), user, project)
 	}
 	type member struct {
-		User userJSON  `json:"user"`
-		Role rbac.Role `json:"role"`
+		User        userJSON  `json:"user"`
+		Role        rbac.Role `json:"role"`
+		PushDevices int       `json:"pushDevices"`
 	}
 	out := struct {
 		Members    []member    `json:"members"`
@@ -735,8 +738,13 @@ func (s *Server) members(w http.ResponseWriter, r *http.Request, user store.User
 		Roles      []rbac.Role `json:"roles"`
 		Me         string      `json:"me"`
 	}{Members: []member{}, Candidates: []userJSON{}, Roles: rbac.Roles, Me: user.ID}
+	pushCounts, err := s.hub.Store().PushSubscriptionCounts(r.Context())
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
 	for _, m := range members {
-		out.Members = append(out.Members, member{User: userOf(m.User), Role: m.Role})
+		out.Members = append(out.Members, member{User: userOf(m.User), Role: m.Role, PushDevices: pushCounts[m.User.ID]})
 	}
 	for _, c := range candidates {
 		out.Candidates = append(out.Candidates, userOf(c))
@@ -871,6 +879,7 @@ type userRowJSON struct {
 	Chats       []chatAccountJSON `json:"chatAccounts"` // the chat accounts they linked, through a bridge
 	Projects    int               `json:"projects"`     // the projects they connected, which their quota is measured against
 	Roles       []heldRoleJSON    `json:"roles"`        // the role they hold on each connected project, by project name
+	PushDevices int               `json:"pushDevices"`  // subscribed notification devices; only staff views read it
 }
 
 // heldRoleJSON is one role a person holds, with the project's name: two projects may have the same name, so the host goes with it.
@@ -906,9 +915,14 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user store.Us
 		chatsOf[a.UserID] = append(chatsOf[a.UserID], chatAccountOf(a))
 	}
 	local := s.hub.SignIn().LocalLogin
+	pushCounts, err := s.hub.Store().PushSubscriptionCounts(r.Context())
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
 	rows := make([]userRowJSON, 0, len(users))
 	for _, u := range users {
-		row := userRowJSON{userJSON: userOf(u.User), CreatedAt: u.CreatedAt, HasPassword: u.HasPassword && local, Identities: s.identitiesOf(byUser[u.ID]), Projects: u.Projects}
+		row := userRowJSON{userJSON: userOf(u.User), CreatedAt: u.CreatedAt, HasPassword: u.HasPassword && local, Identities: s.identitiesOf(byUser[u.ID]), Projects: u.Projects, PushDevices: pushCounts[u.ID]}
 		row.Roles = make([]heldRoleJSON, 0, len(u.Roles))
 		for _, h := range u.Roles {
 			row.Roles = append(row.Roles, heldRoleJSON{Project: h.Project, Name: h.Name, Host: h.Host, Role: h.Role})

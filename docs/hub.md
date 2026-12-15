@@ -174,8 +174,15 @@ The hub can send a Web Push notification when something enters a user's inbox, s
 
 - **Opt in per user and browser.** Enable notifications in **Your account** → **Notifications**, on each browser or installed
   app where you want them. Notifications require **HTTPS**: service workers and Web Push only work in a secure context, though
-  `localhost` counts as secure for development. Turning them off in the account page, or signing out on that browser, removes
-  that browser's subscription.
+  `localhost` counts as secure for development. On iPhone and iPad (**iOS 16.4 and later**), notifications reach only the hub
+  added to the **Home Screen**, over HTTPS. Turning them off in the account page, or signing out on that browser, removes that
+  browser's subscription.
+- **Your devices.** The account page lists every browser subscribed to your notifications, with a friendly name from its
+  User-Agent (such as "Chrome on Android" or "Safari on iPhone", or "Unknown browser"), the subscribed date, its last delivery
+  ("delivered …" or "failing since … (status)"), and **this browser** on the one you are using. **Send test** sends a test
+  notification to one device; **Remove** deletes that device, and its browser unsubscribes locally the next time it opens the hub.
+  Administrators, owners and operators see only the count for each person ("notifications: N devices" or "off") on the Users page
+  and project Members; nobody else sees it.
 - **When one is sent.** A notification fires when an agent sends a **question or request** addressed to you, and when a
   **pending job approval** waits for you (only on projects where you are an admin or owner, the `ApproveJob` permission). An
   update, a resolution, a message addressed to somebody else, or a job you cannot approve sends nothing.
@@ -191,7 +198,8 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   logged as a likely VAPID or configuration problem and does not delete the device. A disabled user receives no pushes.
   Subscriptions are per user and browser: another person signing in on the same browser sees notifications as off until they turn
   them on for their account, and a browser subscription made with another VAPID key (for example before `hub.db` was replaced) is
-  replaced when you enable notifications again.
+  replaced when you enable notifications again. Pushes carry the `Topic: egzo-inbox` header (so an offline device holds only the
+  latest one) and `Urgency: normal`.
 - **Endpoints.** The hub only sends pushes to `https` URLs and never follows redirects. Without a proxy it refuses private,
   loopback, link-local, multicast and unspecified addresses at dial time; behind an HTTP proxy it refuses private IP literals,
   localhost/.local names and names that resolve locally to a private address, while the proxy bounds where pushes can go and does

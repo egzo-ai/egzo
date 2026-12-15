@@ -329,6 +329,8 @@ func Send(ctx context.Context, client *http.Client, sub Subscription, payload []
 	req.Header.Set("Content-Encoding", "aes128gcm")
 	req.Header.Set("TTL", strconv.Itoa(max(0, int(ttl.Seconds()))))
 	req.Header.Set("Urgency", "normal")
+	// One topic holds only the latest pending notification for an offline device; tag "egzo-inbox" makes them one.
+	req.Header.Set("Topic", "egzo-inbox")
 	req.Header.Set("Authorization", authz)
 	resp, err := client.Do(req)
 	if err != nil {

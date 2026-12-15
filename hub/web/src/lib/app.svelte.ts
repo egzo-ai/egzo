@@ -160,6 +160,7 @@ export async function boot(): Promise<void> {
   try {
     await refreshSession();
     await refreshProjects();
+    if (app.user) await syncPushSubscription();
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 401)) app.offline = true;
   }
@@ -171,6 +172,19 @@ export async function boot(): Promise<void> {
       void refreshProjects();
       void refreshSession().catch(() => {});
     }, 3000);
+  }
+}
+
+/** If this browser's push subscription is no longer one of the signed-in user's (a device removed), unsubscribe it locally. */
+async function syncPushSubscription(): Promise<void> {
+  if (!pushSupported()) return;
+  try {
+    const sub = await currentPushSubscription();
+    if (!sub) return;
+    const options = await api.pushOptions(sub.endpoint);
+    if (!options.enabled) await sub.unsubscribe();
+  } catch {
+    /* notifications are optional; the rest of the hub works without them */
   }
 }
 

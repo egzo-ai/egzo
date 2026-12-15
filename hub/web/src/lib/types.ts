@@ -371,6 +371,8 @@ export interface AgentAnswer {
 export interface Member {
   user: User;
   role: Role;
+  /** How many browsers get this member's notifications; staff views only. */
+  pushDevices: number;
 }
 
 /** A person who has signed in, as the Users page lists them. */
@@ -385,6 +387,20 @@ export interface UserRow extends User {
   projects: number;
   /** The role they hold on each connected project, by project name. An operator oversees every project besides. */
   roles: HeldRole[];
+  /** How many browsers get this person's notifications. */
+  pushDevices: number;
+}
+
+/** One device subscribed to a person's notifications, as the Account page lists it. */
+export interface PushDevice {
+  id: string;
+  /** A friendly name from the browser's User-Agent, such as "Chrome on Android". */
+  name: string;
+  subscribedAt: string;
+  lastSuccessAt?: string;
+  lastFailureAt?: string;
+  lastFailureStatus: number;
+  thisBrowser: boolean;
 }
 
 /** A role a person holds on a project, as the Users page lists it. Two projects may have the same name: the host tells them apart. */

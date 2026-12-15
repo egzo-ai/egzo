@@ -2,6 +2,7 @@
   import { api } from "../lib/api";
   import { app, errorText, refreshProjects, toast } from "../lib/app.svelte";
   import { ask } from "../lib/confirm.svelte";
+  import { pushSummary } from "../lib/users";
   import InviteLink from "./InviteLink.svelte";
   import InviteTable from "./InviteTable.svelte";
   import PersonCell from "./PersonCell.svelte";
@@ -91,7 +92,7 @@
 
 <div class="table-wrap">
   <table class="table" data-testid="members">
-    <thead><tr><th>Person</th><th>Role</th><th></th></tr></thead>
+    <thead><tr><th>Person</th><th>Role</th><th>Notifications</th><th></th></tr></thead>
     <tbody>
       {#each data.members as m (m.user.id)}
         {@const me = m.user.id === data.me}
@@ -105,10 +106,11 @@
               {#if editable(m.user.id)}<button class="btn" data-size="sm" disabled={(chosen[m.user.id] ?? m.role) === m.role} onclick={() => change(m.user.id, m.user.username, m.role)}>Change</button>{/if}
             </span>
           </td>
+          <td class="muted" data-testid="push-status">{pushSummary(m.pushDevices ?? 0)}</td>
           <td class="actions">{#if editable(m.user.id)}<button class="btn" data-variant="danger" data-size="sm" aria-label="Remove {m.user.username}" onclick={() => remove(m.user.id, m.user.username)}>Remove</button>{:else if me}<span class="muted">you</span>{/if}</td>
         </tr>
       {:else}
-        <tr><td colspan="3" class="muted">Nobody holds a role on this project.</td></tr>
+        <tr><td colspan="4" class="muted">Nobody holds a role on this project.</td></tr>
       {/each}
     </tbody>
   </table>

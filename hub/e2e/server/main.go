@@ -545,8 +545,13 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				e.SetJob(c.Agent, c.Job, *job.Job)
 			}
 			e.PushEvent(job)
-		case "push-sub": // the fake browser push subscription: endpoint and keys, for the service worker's PushManager stub
-			_ = json.NewEncoder(rw).Encode(w.push.subscriptionJSON()) // the client went away: nothing to tell it
+		case "push-sub": // a fake browser push subscription (named by Text, default e2e): endpoint and keys for the PushManager stub
+			sub, err := w.push.subscriptionJSON(c.Text)
+			if err != nil {
+				http.Error(rw, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			_ = json.NewEncoder(rw).Encode(sub) // the client went away: nothing to tell it
 			return
 		case "pushes": // what the fake push service received, decrypted with the fake subscription's key
 			_ = json.NewEncoder(rw).Encode(w.push.records()) // the client went away: nothing to tell it

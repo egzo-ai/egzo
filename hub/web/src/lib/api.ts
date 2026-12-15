@@ -2,7 +2,7 @@ import type {
   ChatAccount,
   ChatLinkPreview,
   JobDetail, JobView,
-  AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
+  AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, PushDevice, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
 
 /** An error answer of the hub: {code, message} with a status. */
@@ -67,6 +67,13 @@ export const api = {
   subscribePush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ ok: true }>("POST", "/me/push", sub),
   /** Turns notifications off for this browser (or every browser when endpoint is empty). */
   unsubscribePush: (endpoint?: string) => request<{ ok: true }>("DELETE", "/me/push", { endpoint: endpoint ?? "" }),
+  /** The signed-in user's subscribed devices, with ?endpoint marking this browser's own. */
+  pushDevices: (endpoint?: string) =>
+    request<{ devices: PushDevice[] }>("GET", `/me/push/devices${endpoint ? `?endpoint=${enc(endpoint)}` : ""}`).then((r) => r.devices),
+  /** Removes one of the signed-in user's subscribed devices by id. */
+  deletePushDevice: (id: string) => request<{ ok: true }>("DELETE", `/me/push/devices/${enc(id)}`),
+  /** Sends a test notification to one of the signed-in user's devices. */
+  testPushDevice: (id: string) => request<{ ok: true }>("POST", `/me/push/devices/${enc(id)}/test`),
   peekChatLink: (code: string) => request<ChatLinkPreview>("POST", "/chat-links/peek", { code }),
   confirmChatLink: (code: string) => request<ChatAccount>("POST", "/chat-links/confirm", { code }),
   projects: () => request<ProjectList>("GET", "/projects"),

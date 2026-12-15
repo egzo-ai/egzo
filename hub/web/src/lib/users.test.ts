@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesUser } from "./users";
+import { matchesUser, pushSummary } from "./users";
 
 const alice = { username: "alice", name: "Alice Martin" };
 
@@ -23,5 +23,13 @@ describe("matchesUser", () => {
 
   it("does not look at anything else, such as the email", () => {
     expect(matchesUser({ ...alice, email: "zed@example.com" } as typeof alice, "zed")).toBe(false);
+  });
+});
+
+describe("pushSummary", () => {
+  it("says off for none, and counts devices", () => {
+    expect(pushSummary(0)).toBe("off");
+    expect(pushSummary(1)).toBe("notifications: 1 device");
+    expect(pushSummary(3)).toBe("notifications: 3 devices");
   });
 });

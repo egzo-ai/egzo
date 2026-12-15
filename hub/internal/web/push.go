@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/push"
 	"github.com/egzo-ai/egzo/hub/internal/store"
@@ -92,8 +93,62 @@ func (s *Server) subscribePush(w http.ResponseWriter, r *http.Request, user stor
 		}
 	}
 	if err := s.hub.Store().SavePushSubscription(r.Context(), store.PushSubscription{
-		Endpoint: in.Endpoint, UserID: user.ID, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth,
+		Endpoint: in.Endpoint, UserID: user.ID, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth, UserAgent: r.UserAgent(),
 	}); err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type pushDeviceJSON struct {
+	ID                string     `json:"id"`
+	Name              string     `json:"name"`
+	SubscribedAt      time.Time  `json:"subscribedAt"`
+	LastSuccessAt     *time.Time `json:"lastSuccessAt,omitempty"`
+	LastFailureAt     *time.Time `json:"lastFailureAt,omitempty"`
+	LastFailureStatus int        `json:"lastFailureStatus"`
+	ThisBrowser       bool       `json:"thisBrowser"`
+}
+
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+// pushDevices lists the signed-in user's devices, with ?endpoint= marking this browser's own subscription. GET /api/v1/me/push/devices
+func (s *Server) pushDevices(w http.ResponseWriter, r *http.Request, user store.User) {
+	subs, err := s.hub.PushDevices(r.Context(), user)
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	endpoint := r.URL.Query().Get("endpoint")
+	out := make([]pushDeviceJSON, 0, len(subs))
+	for _, sub := range subs {
+		out = append(out, pushDeviceJSON{
+			ID: sub.ID, Name: pushDeviceName(sub.UserAgent), SubscribedAt: sub.CreatedAt,
+			LastSuccessAt: timePtr(sub.LastSuccessAt), LastFailureAt: timePtr(sub.LastFailureAt),
+			LastFailureStatus: sub.LastFailureStatus, ThisBrowser: endpoint != "" && sub.Endpoint == endpoint,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"devices": out})
+}
+
+// deletePushDevice removes one of the signed-in user's devices by id. DELETE /api/v1/me/push/devices/{id}
+func (s *Server) deletePushDevice(w http.ResponseWriter, r *http.Request, user store.User) {
+	if err := s.hub.RemovePushDevice(r.Context(), user, r.PathValue("id")); err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// testPushDevice sends a test notification to one of the signed-in user's devices. POST /api/v1/me/push/devices/{id}/test
+func (s *Server) testPushDevice(w http.ResponseWriter, r *http.Request, user store.User) {
+	if err := s.hub.SendTestNotification(r.Context(), user, r.PathValue("id")); err != nil {
 		s.problem(w, r, err)
 		return
 	}

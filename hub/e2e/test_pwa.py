@@ -194,6 +194,7 @@ def test_a_pending_job_approval_sends_a_push_carrying_no_job_details(single_hub,
     assert record["contentEncoding"] == "aes128gcm"
     assert record["authorization"].startswith("vapid t=") and ", k=" in record["authorization"]
     assert record["ttl"]
+    assert record["topic"] == "egzo-inbox"
     assert not record.get("decryptError"), record.get("decryptError")
     payload = json.loads(record["payload"])
     assert set(payload.keys()) == {"title", "body", "url"}
@@ -250,3 +251,99 @@ def test_the_subscription_is_removed_at_sign_out(single_hub, page):
     single_hub.world("job-request", project="web", agent="coder-1", job="job-after-signout", request="req-after")
     time.sleep(0.4)
     assert single_hub.world("pushes") == []
+
+
+ANDROID_UA = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0.0.0 Mobile Safari/537.36")
+IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+             "Version/18.2 Mobile/15E148 Safari/604.1")
+
+
+def join_device(browser, hub, name, user_agent, username="admin"):
+    """A browser with its own fake push subscription and User-Agent, signed in and opted in on the account page."""
+    sub = hub.world("push-sub", text=name)
+    ctx = browser.new_context(viewport={"width": 1100, "height": 800}, user_agent=user_agent)
+    ctx.add_init_script(push_stub_script(sub))
+    page = ctx.new_page()
+    sign_in(page, hub, username)
+    page.goto(hub.url + "/settings/account")
+    expect(page.get_by_test_id("enable-push")).to_be_visible()
+    page.get_by_test_id("enable-push").click()
+    expect(page.get_by_test_id("disable-push")).to_be_visible()
+    wait_until(
+        lambda: any(s["endpoint"] == sub["endpoint"] for s in hub.world("push-subscriptions")),
+        "the device subscription to be stored",
+    )
+    return ctx, page, sub
+
+
+def test_two_devices_are_listed_told_apart_test_notification_and_remove(browser, single_hub):
+    phone_ctx, phone, phone_sub = join_device(browser, single_hub, "phone", ANDROID_UA)
+    laptop_ctx, laptop, laptop_sub = join_device(browser, single_hub, "laptop", IPHONE_UA)
+    try:
+        phone.goto(single_hub.url + "/settings/account")
+        table = phone.get_by_test_id("push-devices")
+        rows = table.locator("tr[data-device]")
+        expect(rows).to_have_count(2)
+        expect(table).to_contain_text("Chrome on Android")
+        expect(table).to_contain_text("Safari on iPhone")
+        expect(rows.filter(has_text="Chrome on Android").get_by_test_id("this-browser")).to_be_visible()
+        expect(rows.filter(has_text="Safari on iPhone").get_by_test_id("this-browser")).to_have_count(0)
+
+        # Test notification to the other device reaches the fake push sink and updates its last delivery.
+        phone_row = rows.filter(has_text="Chrome on Android")
+        laptop_row = rows.filter(has_text="Safari on iPhone")
+        laptop_path = "/push/" + laptop_sub["endpoint"].split("/push/", 1)[1]
+        laptop_row.get_by_test_id("test-device").click()
+        records = wait_until(
+            lambda: [r for r in single_hub.world("pushes") if r["path"] == laptop_path] or None,
+            "the test notification to reach the fake push service",
+        )
+        assert records[-1]["topic"] == "egzo-inbox"
+        payload = json.loads(records[-1]["payload"])
+        assert payload["title"] == "Test notification"
+        expect(laptop_row.get_by_test_id("last-delivery")).to_contain_text("delivered")
+
+        # Remove the laptop from the phone's list; the laptop unsubscribes locally on its next load and shows Enable again.
+        laptop_row.get_by_test_id("remove-device").click()
+        phone.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
+        expect(rows).to_have_count(1)
+        wait_until(
+            lambda: [s for s in single_hub.world("push-subscriptions") if s["endpoint"] == laptop_sub["endpoint"]] == [],
+            "the removed device to leave the hub",
+        )
+        laptop.reload()
+        expect(laptop.get_by_test_id("enable-push")).to_be_visible()
+        expect(laptop.get_by_test_id("disable-push")).to_have_count(0)
+        assert laptop.evaluate("window.__egzoPushUnsubscribes") >= 1
+        assert laptop.evaluate("localStorage.getItem('egzo.e2e.push')") is None
+        remaining = single_hub.world("push-subscriptions")
+        assert len(remaining) == 1 and remaining[0]["endpoint"] == phone_sub["endpoint"]
+    finally:
+        phone_ctx.close()
+        laptop_ctx.close()
+
+
+def test_an_admin_sees_device_count_for_a_member_and_a_plain_user_does_not(browser, single_hub, page):
+    alice_ctx, alice, _ = join_device(browser, single_hub, "alice-phone", ANDROID_UA, username="alice")
+    try:
+        single_hub.world("grant", project="web", user="alice", role="user")
+        sign_in(page, single_hub, "admin")
+        page.goto(single_hub.url + "/settings/users")
+        row = page.get_by_test_id("users").locator("tr[data-user]").filter(has_text="alice")
+        expect(row.get_by_test_id("push-status")).to_have_text("notifications: 1 device")
+        admin_row = page.get_by_test_id("users").locator("tr[data-user]").filter(has_text="admin")
+        expect(admin_row.get_by_test_id("push-status")).to_have_text("off")
+        page.goto(single_hub.url + single_hub.p("web") + "/members")
+        member = page.get_by_test_id("members").locator("tr[data-user]").filter(has_text="alice")
+        expect(member.get_by_test_id("push-status")).to_have_text("notifications: 1 device")
+
+        # A plain member sees neither the Users page nor project Members, and no notification status.
+        alice.goto(single_hub.url + "/settings/users")
+        expect(alice.get_by_test_id("users")).to_have_count(0)
+        expect(alice.get_by_text("notifications:")).to_have_count(0)
+        alice.goto(single_hub.url + single_hub.p("web") + "/members")
+        expect(alice.get_by_test_id("members")).to_have_count(0)
+        expect(alice.get_by_text("notifications:")).to_have_count(0)
+    finally:
+        alice_ctx.close()

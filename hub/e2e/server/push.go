@@ -12,21 +12,27 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 )
 
-// fakePush is the push service of the browser tests: one fake subscription with known keys, served over TLS at a loopback address,
-// so the test can decrypt what the hub sends and check the payload carries no job details.
+// fakePush is the push service of the browser tests: fake subscriptions with known keys, served over TLS at a loopback address, so
+// the test can decrypt what the hub sends and check the payload carries no job details.
 type fakePush struct {
-	server   *httptest.Server
+	server *httptest.Server
+
+	mu     sync.Mutex
+	subs   map[string]*fakePushSub
+	pushes []fakePushRecord
+}
+
+type fakePushSub struct {
+	name     string
 	endpoint string
 	private  *ecdh.PrivateKey
 	auth     []byte
 	p256dh   string
 	authB64  string
-
-	mu     sync.Mutex
-	pushes []fakePushRecord
 }
 
 type fakePushRecord struct {
@@ -34,35 +40,48 @@ type fakePushRecord struct {
 	ContentEncoding string `json:"contentEncoding"`
 	Authorization   string `json:"authorization"`
 	TTL             string `json:"ttl"`
+	Topic           string `json:"topic"`
 	Payload         string `json:"payload,omitempty"`
 	DecryptError    string `json:"decryptError,omitempty"`
 }
 
 func newFakePush() (*fakePush, error) {
-	key, err := ecdh.P256().GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	auth := make([]byte, 16)
-	if _, err := rand.Read(auth); err != nil {
-		return nil, err
-	}
-	f := &fakePush{
-		private: key, auth: auth,
-		p256dh:  base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()),
-		authB64: base64.RawURLEncoding.EncodeToString(auth),
-	}
+	f := &fakePush{subs: map[string]*fakePushSub{}}
 	f.server = httptest.NewTLSServer(f.handler())
-	f.endpoint = f.server.URL + "/push/e2e"
 	return f, nil
 }
 
-func (f *fakePush) subscriptionJSON() map[string]any {
-	return map[string]any{
-		"endpoint":       f.endpoint,
-		"expirationTime": nil,
-		"keys":           map[string]string{"p256dh": f.p256dh, "auth": f.authB64},
+// subscriptionJSON makes (or returns) a fake browser subscription named name: its endpoint and keys, for the PushManager stub.
+func (f *fakePush) subscriptionJSON(name string) (map[string]any, error) {
+	if name == "" {
+		name = "e2e"
 	}
+	f.mu.Lock()
+	sub := f.subs[name]
+	f.mu.Unlock()
+	if sub == nil {
+		key, err := ecdh.P256().GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		auth := make([]byte, 16)
+		if _, err := rand.Read(auth); err != nil {
+			return nil, err
+		}
+		sub = &fakePushSub{
+			name: name, endpoint: f.server.URL + "/push/" + name, private: key, auth: auth,
+			p256dh:  base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()),
+			authB64: base64.RawURLEncoding.EncodeToString(auth),
+		}
+		f.mu.Lock()
+		f.subs[name] = sub
+		f.mu.Unlock()
+	}
+	return map[string]any{
+		"endpoint":       sub.endpoint,
+		"expirationTime": nil,
+		"keys":           map[string]string{"p256dh": sub.p256dh, "auth": sub.authB64},
+	}, nil
 }
 
 func (f *fakePush) records() []fakePushRecord {
@@ -75,12 +94,20 @@ func (f *fakePush) records() []fakePushRecord {
 
 func (f *fakePush) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/push/")
+		f.mu.Lock()
+		sub := f.subs[name]
+		f.mu.Unlock()
+		if sub == nil {
+			http.NotFound(w, r)
+			return
+		}
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		rec := fakePushRecord{
 			Path: r.URL.Path, ContentEncoding: r.Header.Get("Content-Encoding"),
-			Authorization: r.Header.Get("Authorization"), TTL: r.Header.Get("TTL"),
+			Authorization: r.Header.Get("Authorization"), TTL: r.Header.Get("TTL"), Topic: r.Header.Get("Topic"),
 		}
-		payload, err := f.decrypt(body)
+		payload, err := sub.decrypt(body)
 		if err != nil {
 			rec.DecryptError = err.Error()
 		} else {
@@ -93,8 +120,8 @@ func (f *fakePush) handler() http.Handler {
 	})
 }
 
-// decrypt opens an aes128gcm body (RFC 8188/8291) with the fake subscription's private key and auth secret.
-func (f *fakePush) decrypt(body []byte) ([]byte, error) {
+// decrypt opens an aes128gcm body (RFC 8188/8291) with the subscription's private key and auth secret.
+func (s *fakePushSub) decrypt(body []byte) ([]byte, error) {
 	if len(body) < 21 {
 		return nil, errBadPush
 	}
@@ -109,15 +136,15 @@ func (f *fakePush) decrypt(body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	shared, err := f.private.ECDH(asPublic)
+	shared, err := s.private.ECDH(asPublic)
 	if err != nil {
 		return nil, err
 	}
-	prkKey, err := hkdf.Extract(sha256.New, shared, f.auth)
+	prkKey, err := hkdf.Extract(sha256.New, shared, s.auth)
 	if err != nil {
 		return nil, err
 	}
-	ikm, err := hkdf.Expand(sha256.New, prkKey, "WebPush: info\x00"+string(f.private.PublicKey().Bytes())+string(asPublicBytes), 32)
+	ikm, err := hkdf.Expand(sha256.New, prkKey, "WebPush: info\x00"+string(s.private.PublicKey().Bytes())+string(asPublicBytes), 32)
 	if err != nil {
 		return nil, err
 	}

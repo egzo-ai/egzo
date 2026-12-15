@@ -5,8 +5,8 @@
   import { nav } from "../lib/router.svelte";
   import { failureText } from "../lib/signin";
   import { currentPushSubscription, notificationPermission, pushSupported, subscribePush, subscriptionPayload } from "../lib/pwa";
-  import type { ChatAccount, Identity } from "../lib/types";
-  import { stamp } from "../lib/format";
+  import type { ChatAccount, Identity, PushDevice } from "../lib/types";
+  import { ago, stamp } from "../lib/format";
   import PersonCell from "../components/PersonCell.svelte";
 
   const params = $derived(new URLSearchParams(nav.path.split("?")[1] ?? ""));
@@ -27,22 +27,49 @@
   let subscribed = $state(false);
   let permission = $state(notificationPermission());
   let pushBusy = $state(false);
+  let localEndpoint = $state<string | null>(null);
+  let devices = $state<PushDevice[]>([]);
+  let testing = $state("");
+
+  async function loadDevices(endpoint = localEndpoint) {
+    try {
+      devices = await api.pushDevices(endpoint ?? undefined);
+    } catch {
+      devices = [];
+    }
+  }
 
   async function refreshPush() {
     permission = notificationPermission();
-    if (!supported) return;
+    if (!supported) {
+      await loadDevices(null);
+      return;
+    }
     try {
       const sub = await currentPushSubscription();
+      localEndpoint = sub?.endpoint ?? null;
       if (!sub) {
         subscribed = false;
+        await loadDevices(null);
         return;
       }
       // A browser subscription belongs to whoever opted it in here: another user on this browser sees it as off until they click Enable.
       const { ownership } = await api.pushStatus(sub.endpoint);
+      if (ownership === "none") {
+        // The device was removed (or pruned): release the browser subscription and return to the initial state.
+        await sub.unsubscribe();
+        localEndpoint = null;
+        subscribed = false;
+        await loadDevices(null);
+        return;
+      }
+      // "other" belongs to another user on this browser: show notifications off for this user and leave it untouched.
       subscribed = ownership === "me";
       if (subscribed) await api.subscribePush(subscriptionPayload(sub));
+      await loadDevices(sub.endpoint);
     } catch {
       subscribed = false;
+      await loadDevices(localEndpoint);
     }
   }
 
@@ -52,8 +79,10 @@
       const { publicKey } = await api.pushOptions();
       const sub = await subscribePush(publicKey);
       await api.subscribePush(subscriptionPayload(sub));
+      localEndpoint = sub.endpoint;
       subscribed = true;
       toast("Notifications enabled on this browser");
+      await loadDevices(localEndpoint);
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
@@ -68,14 +97,59 @@
       const sub = await currentPushSubscription();
       await api.unsubscribePush(sub?.endpoint);
       if (sub) await sub.unsubscribe();
+      localEndpoint = null;
       subscribed = false;
       toast("Notifications turned off on this browser");
+      await loadDevices(null);
     } catch (e) {
       toast(errorText(e), "error");
     } finally {
       pushBusy = false;
     }
   }
+
+  async function removeDevice(d: PushDevice) {
+    const ok = await ask({
+      title: `Remove ${d.name}?`,
+      lines: ["It stops receiving notifications for this account. You can enable notifications on it again from this page."],
+      confirm: "Remove",
+    });
+    if (!ok) return;
+    try {
+      await api.deletePushDevice(d.id);
+      toast("Device removed");
+      await refreshPush();
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  }
+
+  async function testDevice(d: PushDevice) {
+    testing = d.id;
+    try {
+      await api.testPushDevice(d.id);
+      toast(`Test notification sent to ${d.name}`);
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      testing = "";
+      await loadDevices();
+    }
+  }
+
+  function lastDelivery(d: PushDevice): string {
+    const success = d.lastSuccessAt ? +new Date(d.lastSuccessAt) : 0;
+    const failure = d.lastFailureAt ? +new Date(d.lastFailureAt) : 0;
+    if (!success && !failure) return "never delivered";
+    if (success >= failure) return `delivered ${ago(d.lastSuccessAt!)}`;
+    const status = d.lastFailureStatus ? String(d.lastFailureStatus) : "network error";
+    return `failing since ${ago(d.lastFailureAt!)} (${status})`;
+  }
+
+  const subscribedDay = (iso: string) => {
+    const date = new Date(iso);
+    return isNaN(+date) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  };
 
   $effect(() => {
     void refreshSession().catch(() => {});
@@ -174,6 +248,30 @@
         </p>
       {/if}
       <p class="muted" style="margin:0">A notification says only that something needs you, with a link to the inbox: no job details and no secrets. Enable it on each browser you use, and turn it off here or simply sign out.</p>
+      {#if devices.length}
+        <div class="table-wrap">
+          <table class="table" data-testid="push-devices">
+            <thead><tr><th>Device</th><th>Subscribed</th><th>Last delivery</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {#each devices as d (d.id)}
+                <tr data-device={d.id}>
+                  <td><b>{d.name}</b>{#if d.thisBrowser}&nbsp;<span class="badge" data-testid="this-browser">this browser</span>{/if}</td>
+                  <td class="muted">{subscribedDay(d.subscribedAt)}</td>
+                  <td class="muted" data-testid="last-delivery">{lastDelivery(d)}</td>
+                  <td class="actions">
+                    <span class="btn-group">
+                      <button class="btn" data-size="sm" disabled={testing === d.id} aria-label="Send test notification to {d.name}" data-testid="test-device" onclick={() => testDevice(d)}>Send test</button>
+                      <button class="btn" data-variant="danger" data-size="sm" aria-label="Remove {d.name}" data-testid="remove-device" onclick={() => removeDevice(d)}>Remove</button>
+                    </span>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <p class="muted" style="margin:0" data-testid="no-push-devices">No device receives notifications for this account yet.</p>
+      {/if}
     </div>
   </section>
 

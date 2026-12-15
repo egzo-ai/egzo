@@ -42,6 +42,8 @@ type rig struct {
 	signIn   hub.SignInOptions
 	public   string // EGZO_PUBLIC_URL
 	previews string // EGZO_PREVIEW_DOMAIN
+	// pushClient sends Web Push requests for tests; nil uses the hub's production client.
+	pushClient *http.Client
 }
 
 var ctx = context.Background()
@@ -62,7 +64,6 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 	}
 	t.Cleanup(func() { s.Close() })
 	r := &rig{t: t, store: s, fakes: map[string]*fake.Engine{}}
-	r.hub = hub.New(s, nil, hub.FeedOptions{Flush: 5 * time.Millisecond, Silent: 150 * time.Millisecond, PublicURL: "https://hub.example.test"})
 	provider := oidctest.New("", "hub", "secret")
 	r.provider = httptest.NewServer(provider.Handler())
 	provider.Issuer = r.provider.URL
@@ -72,6 +73,7 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 	for _, o := range options {
 		o(r)
 	}
+	r.hub = hub.New(s, nil, hub.FeedOptions{Flush: 5 * time.Millisecond, Silent: 150 * time.Millisecond, PublicURL: "https://hub.example.test", PushClient: r.pushClient})
 	if _, err := r.hub.SetupSignIn(ctx, r.signIn); err != nil {
 		t.Fatal(err)
 	}
@@ -113,10 +115,11 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 
 // browser is an http client with cookies, as a person's browser; it sends the Origin header a real one sends on a form.
 type browser struct {
-	t      *testing.T
-	rig    *rig
-	client *http.Client
-	base   string
+	t         *testing.T
+	rig       *rig
+	client    *http.Client
+	base      string
+	userAgent string
 }
 
 func (r *rig) browser() *browser {
@@ -141,6 +144,9 @@ func (b *browser) call(method, path string, body any) (int, json_) {
 	if method != "GET" {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Origin", b.base)
+	}
+	if b.userAgent != "" {
+		req.Header.Set("User-Agent", b.userAgent)
 	}
 	resp, err := b.client.Do(req)
 	if err != nil {

@@ -7,8 +7,14 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/egzo-ai/egzo/hub/internal/rbac"
+	"github.com/egzo-ai/egzo/hub/internal/store"
 )
 
 func TestTheManifestIconsAndServiceWorkerAreServedWithoutASession(t *testing.T) {
@@ -189,5 +195,166 @@ func TestPushSubscriptionsAreOptedInPerUserAndRemovedAtSignOut(t *testing.T) {
 	}
 	if _, out := again.post("/me/push/status", map[string]string{"endpoint": endpoint}); out["ownership"] != "none" {
 		t.Errorf("the browser is still known after sign-out: %v", out)
+	}
+}
+
+func TestTheDevicesAPIListDeleteAndTestNotifications(t *testing.T) {
+	var hits atomic.Int32
+	var status atomic.Int32
+	status.Store(http.StatusCreated)
+	sink := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(int(status.Load()))
+	}))
+	defer sink.Close()
+	r := newRigWith(t, []func(*rig){func(r *rig) { r.pushClient = sink.Client() }})
+	admin := r.browser()
+	admin.signIn("admin")
+	admin.userAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+	ep1 := sink.URL + "/push/a"
+	if code, out := admin.post("/me/push", testPushSubscription(t, ep1)); code != http.StatusOK {
+		t.Fatalf("subscribe device 1 = %d %v", code, out)
+	}
+	admin.userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1"
+	ep2 := sink.URL + "/push/b"
+	if code, out := admin.post("/me/push", testPushSubscription(t, ep2)); code != http.StatusOK {
+		t.Fatalf("subscribe device 2 = %d %v", code, out)
+	}
+	code, out := admin.get("/me/push/devices?endpoint=" + url.QueryEscape(ep1))
+	if code != http.StatusOK {
+		t.Fatalf("devices = %d %v", code, out)
+	}
+	devices := list(out, "devices")
+	if len(devices) != 2 {
+		t.Fatalf("devices = %v", out)
+	}
+	byName := map[string]map[string]any{}
+	for _, d := range devices {
+		name, _ := d["name"].(string)
+		byName[name] = d
+		if d["id"] == "" || d["subscribedAt"] == "" || d["thisBrowser"] != (d["name"] == "Chrome on Android") {
+			t.Errorf("device = %v", d)
+		}
+	}
+	if byName["Chrome on Android"] == nil || byName["Safari on iPhone"] == nil {
+		t.Fatalf("device names = %v", byName)
+	}
+
+	// Another user sees none of them and cannot delete or test them.
+	alice := r.browser()
+	alice.signIn("alice")
+	if _, out := alice.get("/me/push/devices"); len(list(out, "devices")) != 0 {
+		t.Errorf("alice sees admin's devices: %v", out)
+	}
+	id1, _ := byName["Chrome on Android"]["id"].(string)
+	id2, _ := byName["Safari on iPhone"]["id"].(string)
+	if code, _ := alice.post("/me/push/devices/"+id1+"/test", nil); code != http.StatusNotFound {
+		t.Errorf("alice testing admin's device = %d", code)
+	}
+	if code, _ := alice.del("/me/push/devices/" + id1); code != http.StatusNotFound {
+		t.Errorf("alice deleting admin's device = %d", code)
+	}
+	if hits.Load() != 0 {
+		t.Errorf("a refused test notification still sent %d pushes", hits.Load())
+	}
+
+	// Send a test notification to one device; the delivery is recorded.
+	if code, out := admin.post("/me/push/devices/"+id1+"/test", nil); code != http.StatusOK || out["ok"] != true {
+		t.Fatalf("test notification = %d %v", code, out)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("test notification hits = %d", hits.Load())
+	}
+	_, out = admin.get("/me/push/devices")
+	for _, d := range list(out, "devices") {
+		if d["id"] == id1 && d["lastSuccessAt"] == nil {
+			t.Errorf("delivery not recorded: %v", d)
+		}
+	}
+	// A refusal is a 502 push_failed and records the status.
+	status.Store(http.StatusServiceUnavailable)
+	if code, out := admin.post("/me/push/devices/"+id1+"/test", nil); code != http.StatusBadGateway || out["code"] != "push_failed" {
+		t.Errorf("refused test notification = %d %v", code, out)
+	}
+	_, out = admin.get("/me/push/devices")
+	for _, d := range list(out, "devices") {
+		if d["id"] == id1 && (d["lastFailureAt"] == nil || d["lastFailureStatus"] != float64(http.StatusServiceUnavailable)) {
+			t.Errorf("failure not recorded: %v", d)
+		}
+	}
+
+	// Delete one device by id; only your own, once.
+	if code, out := admin.del("/me/push/devices/" + id2); code != http.StatusOK || out["ok"] != true {
+		t.Fatalf("delete = %d %v", code, out)
+	}
+	if _, out := admin.get("/me/push/devices"); len(list(out, "devices")) != 1 {
+		t.Errorf("after deleting one: %v", out)
+	}
+	if code, _ := admin.del("/me/push/devices/" + id2); code != http.StatusNotFound {
+		t.Errorf("deleting a deleted device = %d", code)
+	}
+}
+
+func TestPushStatusIsOnlyInTheStaffViews(t *testing.T) {
+	r := newRig(t)
+	r.link("web")
+	id := r.id("web")
+	admin := r.browser()
+	admin.signIn("admin")
+	alice := r.browser()
+	alice.signIn("alice")
+	if err := r.store.SetRole(ctx, id, r.userID("alice"), rbac.User); err != nil {
+		t.Fatal(err)
+	}
+	// alice has two subscribed devices; admin has none.
+	for _, endpoint := range []string{"https://push.example.net/a", "https://push.example.net/b"} {
+		if err := r.store.SavePushSubscription(ctx, store.PushSubscription{
+			Endpoint: endpoint, UserID: r.userID("alice"), P256dh: "p", Auth: "a",
+			UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, out := admin.get("/users")
+	rows := list(out, "users")
+	found := false
+	for _, row := range rows {
+		if at(json_(row), "username") == "alice" {
+			found = true
+			if row["pushDevices"] != float64(2) {
+				t.Errorf("alice's pushDevices in users = %v", row["pushDevices"])
+			}
+		}
+		if at(json_(row), "username") == "admin" && row["pushDevices"] != float64(0) {
+			t.Errorf("admin's pushDevices = %v", row["pushDevices"])
+		}
+	}
+	if !found {
+		t.Fatalf("users = %v", out)
+	}
+	_, members := admin.get("/p/" + id + "/members")
+	membersRows := list(members, "members")
+	if len(membersRows) != 2 {
+		t.Fatalf("members = %v", members)
+	}
+	for _, m := range membersRows {
+		switch at(json_(m), "user", "username") {
+		case "alice":
+			if m["pushDevices"] != float64(2) {
+				t.Errorf("alice's pushDevices in members = %v", m["pushDevices"])
+			}
+		case "admin":
+			if m["pushDevices"] != float64(0) {
+				t.Errorf("admin's pushDevices in members = %v", m["pushDevices"])
+			}
+		}
+	}
+	// A plain member gets neither JSON.
+	if code, _ := alice.get("/users"); code != http.StatusForbidden {
+		t.Errorf("a plain user listing users = %d", code)
+	}
+	if code, out := alice.get("/p/" + id + "/members"); code != http.StatusForbidden || out["pushDevices"] != nil {
+		t.Errorf("a plain user reading members = %d %v", code, out)
 	}
 }

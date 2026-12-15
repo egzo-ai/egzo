@@ -4,7 +4,7 @@
   import { ask } from "../lib/confirm.svelte";
   import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
-  import { matchesUser } from "../lib/users";
+  import { matchesUser, pushSummary } from "../lib/users";
   import type { Identity, UserRow } from "../lib/types";
   import PersonCell from "../components/PersonCell.svelte";
   import ErrorPage from "./ErrorPage.svelte";
@@ -119,7 +119,7 @@
     </div>
     <div class="table-wrap">
       <table class="table" data-testid="users">
-        <thead><tr><th>Person</th><th>Accounts</th><th>Last signed in</th><th>Access</th><th>Projects</th><th></th></tr></thead>
+        <thead><tr><th>Person</th><th>Accounts</th><th>Last signed in</th><th>Access</th><th>Notifications</th><th>Projects</th><th></th></tr></thead>
         <tbody>
           {#each shown as u (u.id)}
             <tr data-user={u.id} data-dim={u.disabled ? "" : undefined}>
@@ -144,6 +144,7 @@
                   {#if !u.isOperator}<span class="muted">no role on a project</span>{/if}
                 {/each}
               </td>
+              <td class="muted" data-testid="push-status">{pushSummary(u.pushDevices)}</td>
               <td>
                 <form class="btn-group" onsubmit={(e) => saveQuota(u, e)}>
                   <span class="muted" data-testid="connected">{u.projects} of</span>
@@ -167,7 +168,7 @@
             </tr>
           {/each}
           {#if users && users.length && !shown.length}
-            <tr><td colspan="6" class="muted">{query.trim() ? `Nobody matches “${query.trim()}”.` : "Nobody to show."}</td></tr>
+            <tr><td colspan="7" class="muted">{query.trim() ? `Nobody matches “${query.trim()}”.` : "Nobody to show."}</td></tr>
           {/if}
         </tbody>
       </table>

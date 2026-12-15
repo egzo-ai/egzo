@@ -3,18 +3,33 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/push"
+	"github.com/egzo-ai/egzo/hub/internal/store"
 )
 
 // Web Push notifications (docs/hub.md, "Notifications"): opt-in per user and per browser. A push fires when an item enters a
 // user's inbox: a pending job approval (only for those who may approve it) and a question or request an agent addressed to them.
 // The payload carries no secrets and no job details: only "something needs you" and the inbox link. Details load after sign-in.
 
-// inboxPushPayload is the whole payload a push ever carries.
+// inboxPushPayload is the whole payload an inbox push ever carries.
 var inboxPushPayload = []byte(`{"title":"Something needs you","body":"Open the hub to see what is waiting.","url":"/inbox"}`)
+
+// testPushPayload is what "Send test notification" delivers to one device.
+var testPushPayload = []byte(`{"title":"Test notification","body":"Notifications work on this device.","url":"/settings/account"}`)
+
+// PushFailureError is returned when a test notification could not be delivered. Its message carries no endpoint URL.
+type PushFailureError struct{ Status int }
+
+func (e PushFailureError) Error() string {
+	if e.Status > 0 {
+		return fmt.Sprintf("The push service answered %d.", e.Status)
+	}
+	return "The push service could not be reached."
+}
 
 const (
 	// pushTTL is how long a push service may hold a notification for a device that is offline.
@@ -173,25 +188,18 @@ func (h *Hub) sendPushToUser(userID string) {
 		return
 	}
 	for _, sub := range subs {
-		sendCtx, sendCancel := context.WithTimeout(ctx, 8*time.Second)
-		status, err := push.Send(sendCtx, h.pushClient, push.Subscription{Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth},
-			inboxPushPayload, pushTTL, vapid, h.pushSubject)
-		sendCancel()
-		host, safeErr := pushFailure(sub.Endpoint, err)
-		if err != nil {
-			if errors.Is(err, push.ErrBadSubscription) {
-				h.log.Warn("push: unusable stored subscription removed", "user", userID, "host", host, "err", safeErr)
-				_ = h.store.DeletePushSubscriptionByEndpoint(context.WithoutCancel(ctx), sub.Endpoint)
+		status, sendErr, host, rawErr := h.deliverPush(ctx, vapid, sub, inboxPushPayload)
+		if rawErr != nil {
+			if errors.Is(rawErr, push.ErrBadSubscription) {
+				h.log.Warn("push: unusable stored subscription removed", "user", userID, "host", host, "err", sendErr)
 			} else {
-				h.log.Warn("push: delivery failed", "user", userID, "host", host, "err", safeErr)
+				h.log.Warn("push: delivery failed", "user", userID, "host", host, "err", sendErr)
 			}
 			continue
 		}
-		if status == 404 || status == 410 {
+		if isGonePushStatus(status) {
 			h.log.Warn("push: push service reported the subscription gone, removed", "user", userID, "host", host, "status", status)
-			if err := h.store.DeletePushSubscriptionByEndpoint(context.WithoutCancel(ctx), sub.Endpoint); err != nil {
-				h.log.Error("push: removing a gone subscription", "user", userID, "host", host, "err", err)
-			}
+			continue
 			continue
 		}
 		if status == 401 || status == 403 {
@@ -202,6 +210,103 @@ func (h *Hub) sendPushToUser(userID string) {
 			h.log.Warn("push: push service refused", "user", userID, "host", host, "status", status)
 		}
 	}
+}
+
+// PushDevices lists the signed-in user's subscribed devices, oldest first.
+func (h *Hub) PushDevices(ctx context.Context, user store.User) ([]store.PushSubscription, error) {
+	return h.store.PushSubscriptionsOfUser(ctx, user.ID)
+}
+
+// RemovePushDevice deletes one of the signed-in user's subscriptions by id. Another user's id is ErrNotFound.
+func (h *Hub) RemovePushDevice(ctx context.Context, user store.User, id string) error {
+	if user.Disabled() {
+		return ErrForbidden
+	}
+	removed, err := h.store.DeletePushSubscriptionByID(ctx, user.ID, id)
+	if err != nil {
+		return err
+	}
+	if !removed {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SendTestNotification delivers a test notification to one of the signed-in user's devices. It returns ErrNotFound for an unknown
+// device or another user's; a PushFailureError when the push service did not accept it. Delivery outcomes are recorded as for
+// any other push.
+func (h *Hub) SendTestNotification(ctx context.Context, user store.User, id string) error {
+	if user.Disabled() {
+		return ErrForbidden
+	}
+	sub, err := h.store.PushSubscriptionOfUserByID(ctx, user.ID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	vapid, err := h.VAPID(ctx)
+	if err != nil {
+		return err
+	}
+	status, sendErr, host, rawErr := h.deliverPush(ctx, vapid, sub, testPushPayload)
+	if rawErr != nil {
+		if errors.Is(rawErr, push.ErrBadSubscription) {
+			h.log.Warn("push: unusable stored subscription removed", "user", user.ID, "host", host)
+			return PushFailureError{Status: 0}
+		}
+		h.log.Warn("push: test delivery failed", "user", user.ID, "host", host, "err", sendErr)
+		return PushFailureError{Status: 0}
+	}
+	if isGonePushStatus(status) {
+		h.log.Warn("push: push service reported the subscription gone, removed", "user", user.ID, "host", host, "status", status)
+		return PushFailureError{Status: status}
+	}
+	if status == 401 || status == 403 {
+		h.log.Warn("push: push service rejected the VAPID authorization; check the VAPID keys and subject", "user", user.ID, "host", host, "status", status)
+		return PushFailureError{Status: status}
+	}
+	if status < 200 || status >= 300 {
+		h.log.Warn("push: push service refused the test notification", "user", user.ID, "host", host, "status", status)
+		return PushFailureError{Status: status}
+	}
+	return nil
+}
+
+// deliverPush sends payload to one subscription and updates its delivery history. It removes the subscription when the push
+// service reports it gone (404 or 410) or its keys are unusable; 401/403 are recorded as failures (a VAPID problem) and kept. It
+// returns the HTTP status, a log-safe error, the endpoint host and the raw send error when the request itself failed.
+func (h *Hub) deliverPush(ctx context.Context, vapid *push.VAPID, sub store.PushSubscription, payload []byte) (status int, safeErr error, host string, rawErr error) {
+	sendCtx, sendCancel := context.WithTimeout(ctx, 8*time.Second)
+	status, rawErr = push.Send(sendCtx, h.pushClient, push.Subscription{Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth},
+		payload, pushTTL, vapid, h.pushSubject)
+	sendCancel()
+	host, safeErr = pushFailure(sub.Endpoint, rawErr)
+	now := time.Now().UTC()
+	writeCtx := context.WithoutCancel(ctx)
+	switch {
+	case rawErr != nil:
+		if errors.Is(rawErr, push.ErrBadSubscription) {
+			_ = h.store.DeletePushSubscriptionByEndpoint(writeCtx, sub.Endpoint)
+		} else {
+			_ = h.store.RecordPushDelivery(writeCtx, sub.ID, false, 0, now)
+		}
+		return 0, safeErr, host, rawErr
+	case isGonePushStatus(status):
+		_ = h.store.DeletePushSubscriptionByEndpoint(writeCtx, sub.Endpoint)
+		return status, fmt.Errorf("the push service answered %d", status), host, nil
+	case status >= 200 && status < 300:
+		_ = h.store.RecordPushDelivery(writeCtx, sub.ID, true, status, now)
+		return status, nil, host, nil
+	default:
+		_ = h.store.RecordPushDelivery(writeCtx, sub.ID, false, status, now)
+		return status, fmt.Errorf("the push service answered %d", status), host, nil
+	}
+}
+
+func isGonePushStatus(status int) bool {
+	return status == 404 || status == 410
 }
 
 // pushFailure returns an endpoint's host and an error without the endpoint URL: an endpoint is a per-device capability, and logs

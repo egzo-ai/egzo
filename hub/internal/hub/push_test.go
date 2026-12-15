@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -286,9 +287,14 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 		t.Fatalf("decrypting the push: %v", got.err)
 	}
 	assertNoticePayload(t, got.payload, "Subject of m1", "Body of m1", "coder-1", id, "alice")
-	if got.header.Get("Content-Encoding") != "aes128gcm" || got.header.Get("TTL") == "" || !strings.HasPrefix(got.header.Get("Authorization"), "vapid t=") {
+	if got.header.Get("Content-Encoding") != "aes128gcm" || got.header.Get("TTL") == "" || got.header.Get("Topic") != "egzo-inbox" ||
+		got.header.Get("Urgency") != "normal" || !strings.HasPrefix(got.header.Get("Authorization"), "vapid t=") {
 		t.Errorf("push headers = %v", got.header)
 	}
+	eventually(t, "alice's device to record the delivery", func() bool {
+		subs, _ := r.store.PushSubscriptionsOfUser(ctx, alice.ID)
+		return len(subs) == 1 && !subs[0].LastSuccessAt.IsZero() && subs[0].LastFailureAt.IsZero()
+	})
 	if sub := vapidSubject(got.header.Get("Authorization")); sub != "https://hub.example.test" {
 		t.Errorf("the VAPID subject is %q, want the hub's public URL", sub)
 	}
@@ -400,6 +406,94 @@ func TestManyEventsForOneUserCoalesceToABoundedNumberOfPushes(t *testing.T) {
 	}
 }
 
+func TestDevicesListTestNotificationAndRemovalArePerUser(t *testing.T) {
+	r := newRig(t)
+	alice, bob := r.login("alice"), r.login("bob")
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	aliceSub := store.PushSubscription{
+		Endpoint: sink.server.URL + "/push/alice", UserID: alice.ID, P256dh: "p", Auth: "a",
+		UserAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0.0.0 Mobile Safari/537.36",
+	}
+	// Use real subscription keys, as POST /me/push would store.
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := make([]byte, 16)
+	_, _ = rand.Read(auth)
+	aliceSub.P256dh = base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
+	aliceSub.Auth = base64.RawURLEncoding.EncodeToString(auth)
+	sink.mu.Lock()
+	sink.subs["alice"] = sinkSub{private: key, auth: auth}
+	sink.mu.Unlock()
+	if err := r.store.SavePushSubscription(ctx, aliceSub); err != nil {
+		t.Fatal(err)
+	}
+	devices, err := r.hub.PushDevices(ctx, alice)
+	if err != nil || len(devices) != 1 || devices[0].ID == "" || devices[0].UserAgent != aliceSub.UserAgent {
+		t.Fatalf("devices = %+v %v", devices, err)
+	}
+	id := devices[0].ID
+	// Another user cannot send to or remove alice's device.
+	if err := r.hub.SendTestNotification(ctx, bob, id); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bob testing alice's device = %v", err)
+	}
+	if err := r.hub.RemovePushDevice(ctx, bob, id); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bob removing alice's device = %v", err)
+	}
+	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 {
+		t.Error("bob's refused removal deleted alice's device")
+	}
+	// A test notification reaches the device, with Topic and a test payload, and records the delivery.
+	if err := r.hub.SendTestNotification(ctx, alice, id); err != nil {
+		t.Fatalf("test notification: %v", err)
+	}
+	got := sink.last(t, "alice")
+	if got.err != nil {
+		t.Fatalf("decrypting the test notification: %v", got.err)
+	}
+	if got.header.Get("Topic") != "egzo-inbox" || got.header.Get("Urgency") != "normal" {
+		t.Errorf("test headers = %v", got.header)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(got.payload, &payload); err != nil || payload["title"] != "Test notification" || payload["url"] != "/settings/account" {
+		t.Errorf("test payload = %s %v", got.payload, err)
+	}
+	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 || list[0].LastSuccessAt.IsZero() || !list[0].LastFailureAt.IsZero() {
+		t.Errorf("delivery history after test = %+v", list)
+	}
+	// A refusal records the failure status and returns a PushFailureError safe to show.
+	sink.setStatus("alice", http.StatusServiceUnavailable)
+	err = r.hub.SendTestNotification(ctx, alice, id)
+	var failure PushFailureError
+	if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable {
+		t.Fatalf("refused test notification = %v", err)
+	}
+	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 || list[0].LastFailureAt.IsZero() || list[0].LastFailureStatus != http.StatusServiceUnavailable {
+		t.Errorf("delivery history after failure = %+v", list)
+	}
+	// A gone device is removed by the test attempt too.
+	sink.setStatus("alice", http.StatusGone)
+	if err := r.hub.SendTestNotification(ctx, alice, id); !errors.As(err, &failure) || failure.Status != http.StatusGone {
+		t.Errorf("gone test notification = %v", err)
+	}
+	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 0 {
+		t.Errorf("a gone device stayed: %+v", list)
+	}
+	// Re-add and remove by id.
+	if err := r.store.SavePushSubscription(ctx, aliceSub); err != nil {
+		t.Fatal(err)
+	}
+	devices, _ = r.hub.PushDevices(ctx, alice)
+	if err := r.hub.RemovePushDevice(ctx, alice, devices[0].ID); err != nil {
+		t.Fatalf("remove own device: %v", err)
+	}
+	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 0 {
+		t.Errorf("device not removed: %+v", list)
+	}
+}
+
 func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
@@ -434,9 +528,9 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	})
 	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+carol.ID, "request", "m3"))
 	sink.waitCount(t, "carol", 1)
-	eventually(t, "carol's subscription kept", func() bool {
+	eventually(t, "carol's subscription kept with its failure status", func() bool {
 		subs, _ := r.store.PushSubscriptionsOfUser(ctx, carol.ID)
-		return len(subs) == 1
+		return len(subs) == 1 && !subs[0].LastFailureAt.IsZero() && subs[0].LastFailureStatus == http.StatusTooManyRequests
 	})
 	// 401 and 403 likely mean the hub's VAPID authorization was rejected (bad key, subject or clock): keep the subscription and
 	// log it as a configuration problem, never delete every device because of one misconfiguration.

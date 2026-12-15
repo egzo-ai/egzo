@@ -2,6 +2,7 @@ package store
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/push"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
@@ -102,6 +103,96 @@ func TestPushSubscriptionsArePerUserAndEndpointAndGoneWithTheUser(t *testing.T) 
 	}
 	if list, _ := s.PushSubscriptionsOfUser(ctx, bob.ID); len(list) != 0 {
 		t.Errorf("a deleted user's subscriptions = %+v", list)
+	}
+}
+
+func TestPushDevicesStoreIdsUserAgentsDeliveryHistoryAndCounts(t *testing.T) {
+	s := open(t)
+	alice, bob := login(t, s, "alice"), login(t, s, "bob")
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	if err := s.SavePushSubscription(ctx, PushSubscription{
+		Endpoint: "https://push.example.net/a", UserID: alice.ID, P256dh: "p", Auth: "a",
+		UserAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0.0.0 Mobile Safari/537.36", CreatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	subs, err := s.PushSubscriptionsOfUser(ctx, alice.ID)
+	if err != nil || len(subs) != 1 {
+		t.Fatalf("subscriptions = %+v %v", subs, err)
+	}
+	sub := subs[0]
+	if sub.ID == "" || len(sub.ID) < 4 || sub.UserAgent == "" || !sub.CreatedAt.Equal(at) ||
+		!sub.LastSuccessAt.IsZero() || !sub.LastFailureAt.IsZero() || sub.LastFailureStatus != 0 {
+		t.Fatalf("stored subscription = %+v", sub)
+	}
+	got, err := s.PushSubscriptionOfUserByID(ctx, alice.ID, sub.ID)
+	if err != nil || got.Endpoint != sub.Endpoint || got.ID != sub.ID {
+		t.Errorf("by id = %+v %v", got, err)
+	}
+	if _, err := s.PushSubscriptionOfUserByID(ctx, bob.ID, sub.ID); err != ErrNotFound {
+		t.Errorf("bob reading alice's device = %v", err)
+	}
+	if ok, err := s.DeletePushSubscriptionByID(ctx, bob.ID, sub.ID); err != nil || ok {
+		t.Errorf("bob deleting alice's device = %v %v", ok, err)
+	}
+	if list, _ := s.PushSubscriptionsOfUser(ctx, alice.ID); len(list) != 1 {
+		t.Error("bob's refused delete removed alice's device")
+	}
+	// Delivery history: last success, then a failure with its status.
+	successAt := at.Add(time.Hour)
+	if err := s.RecordPushDelivery(ctx, sub.ID, true, 201, successAt); err != nil {
+		t.Fatal(err)
+	}
+	failAt := successAt.Add(time.Minute)
+	if err := s.RecordPushDelivery(ctx, sub.ID, false, 503, failAt); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.PushSubscriptionOfUserByID(ctx, alice.ID, sub.ID)
+	if !got.LastSuccessAt.Equal(successAt) || !got.LastFailureAt.Equal(failAt) || got.LastFailureStatus != 503 {
+		t.Errorf("delivery history = %+v", got)
+	}
+	// Counts per user for the staff views.
+	if err := s.SavePushSubscription(ctx, PushSubscription{Endpoint: "https://push.example.net/b", UserID: alice.ID, P256dh: "p", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SavePushSubscription(ctx, PushSubscription{Endpoint: "https://push.example.net/c", UserID: bob.ID, P256dh: "p", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	counts, err := s.PushSubscriptionCounts(ctx)
+	if err != nil || counts[alice.ID] != 2 || counts[bob.ID] != 1 {
+		t.Errorf("counts = %v %v", counts, err)
+	}
+	// Re-subscribing the same user keeps the id and delivery history; another user taking the browser over resets them.
+	same, err := s.PushSubscriptionOfUserByID(ctx, alice.ID, sub.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same.P256dh = "p2"
+	same.UserAgent = "new ua"
+	if err := s.SavePushSubscription(ctx, same); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := s.PushSubscriptionOfUserByID(ctx, alice.ID, sub.ID)
+	if kept.P256dh != "p2" || kept.UserAgent != "new ua" || !kept.CreatedAt.Equal(at) || !kept.LastSuccessAt.Equal(successAt) || kept.LastFailureStatus != 503 {
+		t.Errorf("same-user re-subscribe changed history: %+v", kept)
+	}
+	takeover := at.Add(2 * time.Hour)
+	if err := s.SavePushSubscription(ctx, PushSubscription{Endpoint: same.Endpoint, UserID: bob.ID, P256dh: "p", Auth: "a", UserAgent: "bob ua", CreatedAt: takeover}); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := s.PushSubscriptionOfUserByID(ctx, bob.ID, sub.ID)
+	if err != nil || owned.UserAgent != "bob ua" || !owned.CreatedAt.Equal(takeover) || !owned.LastSuccessAt.IsZero() || !owned.LastFailureAt.IsZero() || owned.LastFailureStatus != 0 {
+		t.Errorf("takeover did not reset history: %+v %v", owned, err)
+	}
+	if _, err := s.PushSubscriptionOfUserByID(ctx, alice.ID, sub.ID); err != ErrNotFound {
+		t.Error("the endpoint still belonged to alice")
+	}
+	// Delete by id removes only the signed-in user's own device.
+	if ok, err := s.DeletePushSubscriptionByID(ctx, bob.ID, sub.ID); err != nil || !ok {
+		t.Errorf("delete own = %v %v", ok, err)
+	}
+	if ok, _ := s.DeletePushSubscriptionByID(ctx, bob.ID, sub.ID); ok {
+		t.Error("deleting a missing device reported success")
 	}
 }
 
