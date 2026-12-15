@@ -139,7 +139,7 @@ type JobImage struct {
 // JobBundle is the files of a pending job request, as the hub reads them for its approval view (#367). Request is the hash the
 // files are covered by: the same hash the person approves or denies.
 type JobBundle struct {
-	ID      string            `json:"id,omitempty"`
-	Request string            `json:"request,omitempty"`
-	Files   map[string]string `json:"files"`
+	ID      string `json:",omitempty"`
+	Request string `json:",omitempty"`
+	Files   map[string]string
 }
