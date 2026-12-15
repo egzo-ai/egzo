@@ -398,4 +398,10 @@ func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
 	if kept.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("kept resources = %+v", kept.Resources)
 	}
+	if got := effectiveJobResources(config.Resources{Memory: "512m"}); got.Pids != config.DefaultPids || got.Memory != "512m" {
+		t.Errorf("sparse effective resources = %+v, want the default pids", got)
+	}
+	if got := effectiveJobResources(config.Resources{Pids: 64}); got.Pids != 64 {
+		t.Errorf("explicit effective pids = %d, want 64", got.Pids)
+	}
 }

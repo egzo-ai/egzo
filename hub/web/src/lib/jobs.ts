@@ -63,16 +63,12 @@ export function mainFileOf(command: string[] = []): string {
   return (command[0] ?? "").replace(/^\.\//, "");
 }
 
-/** The default process limit control resolves into every job's approved resources when the template sets no pids
- * (config.DefaultPids). */
-export const DEFAULT_JOB_PIDS = 4096;
-
-/** The effective resource limits of a job request: what was approved, including the default pids. CPU and memory are shown
- * when their template set them. */
+/** The effective resource limits of a job request, as the API carries them: the approved values, including the default pids
+ * control resolves when the template sets none. */
 export function jobResourcesText(r: JobResources | undefined): string {
   const limits: string[] = [];
   if (r?.cpus) limits.push(`${r.cpus} ${r.cpus === 1 ? "CPU" : "CPUs"}`);
   if (r?.memory) limits.push(`memory ${r.memory}`);
-  limits.push(`pids ${r?.pids || DEFAULT_JOB_PIDS}`);
-  return limits.join(" · ");
+  if (r?.pids) limits.push(`pids ${r.pids}`);
+  return limits.length ? limits.join(" · ") : "no limits";
 }

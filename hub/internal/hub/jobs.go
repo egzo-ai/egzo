@@ -151,7 +151,7 @@ func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job,
 		imageDigest = imageRepoDigest(job.Image, job.Digest)
 	}
 	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
-		Request: job.Request, ImageDigest: imageDigest, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: job.Resources,
+		Request: job.Request, ImageDigest: imageDigest, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: effectiveJobResources(job.Resources),
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
 		Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash, Created: job.Created, Updated: job.Updated,
 		KilledBy: job.KilledBy, KilledByName: killedByName}

@@ -24,7 +24,7 @@ type Job struct {
 	Egress     string
 	Timeout    string
 	Runtime    string
-	Resources  config.Resources // the limits the job template asked for: part of the approval
+	Resources  config.Resources // the effective approved limits (pids always resolved): part of the approval
 	Command    []string
 	Files      []string // the bundle's paths, never its contents
 	Secrets    []string

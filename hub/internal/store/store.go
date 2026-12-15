@@ -256,7 +256,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	egress TEXT NOT NULL DEFAULT '',
 	timeout TEXT NOT NULL DEFAULT '',
 	runtime TEXT NOT NULL DEFAULT '',
-	resources TEXT NOT NULL DEFAULT '{}',   -- JSON object of the job template's limits: cpus, memory, pids
+	resources TEXT NOT NULL DEFAULT '{}',   -- JSON object of the effective approved limits: cpus, memory, pids
 	command TEXT NOT NULL DEFAULT '[]',    -- JSON list of argv strings
 	files TEXT NOT NULL DEFAULT '[]',      -- JSON list of bundle file names
 	secrets TEXT NOT NULL DEFAULT '[]',    -- JSON list of secret references

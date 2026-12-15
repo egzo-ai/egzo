@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_JOB_PIDS, imageRef, jobResourcesText, jobStateKind, jobStateLabel, mainFileOf } from "./jobs";
+import { imageRef, jobResourcesText, jobStateKind, jobStateLabel, mainFileOf } from "./jobs";
 
 describe("jobs", () => {
   it("shows an image as its repository at the resolved digest", () => {
@@ -23,13 +23,13 @@ describe("jobs", () => {
     expect(mainFileOf([])).toBe("");
   });
 
-  it("says a job's effective resource limits, including the default pids when the template sets none", () => {
-    expect(DEFAULT_JOB_PIDS).toBe(4096);
+  it("says the effective resource limits the API carries, with no local default", () => {
     expect(jobResourcesText({ cpus: 1.5, memory: "512m", pids: 64 })).toBe("1.5 CPUs · memory 512m · pids 64");
-    expect(jobResourcesText({ cpus: 1 })).toBe("1 CPU · pids 4096");
-    expect(jobResourcesText({ memory: "4g" })).toBe("memory 4g · pids 4096");
+    expect(jobResourcesText({ cpus: 1 })).toBe("1 CPU");
+    expect(jobResourcesText({ memory: "4g" })).toBe("memory 4g");
     expect(jobResourcesText({ pids: 64 })).toBe("pids 64");
-    expect(jobResourcesText({})).toBe("pids 4096");
-    expect(jobResourcesText(undefined)).toBe("pids 4096");
+    expect(jobResourcesText({ cpus: 1, memory: "4g", pids: 4096 })).toBe("1 CPU · memory 4g · pids 4096");
+    expect(jobResourcesText({})).toBe("no limits");
+    expect(jobResourcesText(undefined)).toBe("no limits");
   });
 });
