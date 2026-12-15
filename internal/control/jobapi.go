@@ -256,6 +256,14 @@ func (s *server) jobRunRecord(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// jobBundle is what the hub reads for the approval view (#367), in the control sidecar's JSON: the bundle's files, covered by
+// the request hash the person saw.
+type jobBundle struct {
+	ID      string            `json:"id"`
+	Request string            `json:"request"`
+	Files   map[string]string `json:"files"`
+}
+
 // jobBundle returns the files of a pending job request whose hash is the one the hub asks for. The contents stay on the project's
 // control volume and only cross the link for an approver's view; a wrong hash, a job still being prepared or one already decided is
 // refused.
@@ -294,7 +302,7 @@ func (s *server) jobBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	id := record.ID
 	s.jobs.mu.Unlock()
-	reply(w, http.StatusOK, hublink.JobBundle{ID: id, Request: request, Files: files})
+	reply(w, http.StatusOK, jobBundle{ID: id, Request: request, Files: files})
 }
 
 // jobApprovedList is the approved jobs control holds, for the link to run: those approved while no link ran them, and those whose
