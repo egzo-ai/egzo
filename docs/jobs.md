@@ -83,7 +83,10 @@ when the engine has one, else asks the registry for the manifest digest without 
 reason and the agent is told. What an approval covers is also hashed as one value: the template, `repository@digest`, egress
 profile, timeout, runtime, effective `resources`, command, every file's path and contents, and the sorted secret and service
 names. Each decision names that hash, the proxy binds the job's credential to it, and the job presents it when it fetches its
-secrets: a replayed or edited request, or a fetch with another hash, is refused.
+secrets: a replayed or edited request, or a fetch with another hash, is refused. Before the link starts the container, it
+recomputes the hash from exactly what it is about to run and compares it with the hash the approval named and the proxy bound
+the credential to, never with one the control sidecar hands it next to the files. On a mismatch nothing runs: the job ends
+`done` with exit code `-1` and the reason, and its credential is revoked.
 
 `cancel_job` withdraws a request that is still `pending`; a request being approved, approved, denied or run cannot be cancelled.
 `jobs` lists the agent's requests newest first, with each one's state, template, image and digest, reference, request hash,
@@ -173,7 +176,8 @@ template.
 It expires at the job template's `timeout:` plus a five-minute grace, as a backstop for a link that dies before revoking it. It
 is revoked when the run ends, whether the command exits, the timeout fires, a person kills it, or the link restarts and
 removes the job. Revocation is final: the id is spent and cannot be minted again. If the proxy restarts between approval and the
-run, the link re-mints the credential from the same approved record; a spent id is refused.
+run, the link re-mints the credential under the same approved hash, and the run is still checked against it; a spent id is
+refused.
 
 ## The job container
 
@@ -210,7 +214,8 @@ up` removes leftover job containers and networks; `down` removes them with every
 
 The agent gets the exit code, stdout and stderr back as a message. The link keeps the first 8 KB of each stream; the control
 sidecar clips both to fit a 16 KB message and adds a note when either was cut. The `job.done` or `job.killed` event carries
-the exit code and the `sha256` of the first 8 MB of output streamed; output past 8 MB is neither hashed nor kept.
+the exit code and the `sha256` of all the output streamed, both streams in the order the engine sent them: the reply is cut to
+what a message carries, the hash covers all of it.
 
 **Output is returned as is.** egzo does not filter, redact or scan it: a job can print a secret to stdout or stderr, and it
 reaches the agent in the message. Treat a job's output as sensitive as the secret it was given. The audit hash shows what the

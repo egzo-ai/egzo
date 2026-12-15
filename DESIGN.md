@@ -559,7 +559,9 @@ egress:
   the secret values at `up` and hands them to the proxy with the policy; the link, control and hub carry only references. When a
   hub user approves a job request, the proxy mints a proxy credential for that job alone, bound to its id, job template and the
   hash of the approved request (files, command, `repository@digest`, egress, timeout, runtime, resources, secrets, services),
-  after checking every secret and service against the template's allowlist in the loaded policy. The container gets that
+  after checking every secret and service against the template's allowlist in the loaded policy. Before it starts the
+  container, the link recomputes that hash from exactly what it is about to run and refuses to start on a mismatch with the
+  approved hash (the hub's decision and the proxy's binding, never control's record). The container gets that
   credential as its proxy credential: it authorizes the job's egress under the template's profile, audited as the job, and one
   fetch of the approved values (`POST /v1/job/secrets` with the request hash; egzo's helper writes each as a `0400` file under
   `/run/egzo/secrets` in a tmpfs, then execs the main command). The approved services get stand-ins made for that job only; a

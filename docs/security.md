@@ -216,7 +216,9 @@ model has two parts: **the hub decides approvals, and the proxy bounds them by t
   viewers and operators without a project role cannot. A decision is a `user:<id>` bound to the request hash the approver saw;
   a replayed or edited request is refused. The hub keeps the request's names, command, hash and decision, and reads the
   bundle's files from the project's control sidecar only for the approval view, bound to that hash: the bundle's contents are
-  not kept in the hub and not sent on the events feed.
+  not kept in the hub and not sent on the events feed. Before the link starts the job's container, it recomputes the request
+  hash from exactly what it will run and refuses to start if it does not match the approved hash, so a control sidecar that
+  changed the request after the approval cannot run other code under it.
 - **The proxy bounds approvals by the project file's allowlist.** `egzo project up` publishes the `jobs:` templates (and any
   egress profile only jobs use) to the proxy. A file edited after `up` adds no job template until `up` runs again. When a
   person approves a request, the proxy mints a proxy identity for that job only, after checking the job template, its egress
