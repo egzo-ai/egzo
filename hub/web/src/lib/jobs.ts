@@ -46,16 +46,9 @@ export function jobStateLabel(state: string): string {
   return state;
 }
 
-/** The image an approver reviews: the repository at the digest the check resolved (repo@sha256:...). */
-export function imageRef(j: Pick<JobView, "image" | "digest" | "imageDigest" | "reference">): string {
-  if (j.imageDigest) return j.imageDigest;
-  if (j.reference) return j.reference;
-  if (!j.digest) return j.image;
-  let repo = j.image.split("@")[0] ?? j.image;
-  const slash = repo.lastIndexOf("/");
-  const colon = repo.lastIndexOf(":");
-  if (colon > slash) repo = repo.slice(0, colon);
-  return repo ? `${repo}@${j.digest}` : j.digest;
+/** The image an approver reviews: the reference the check carried on the record (repo@sha256:...), or the image as asked. */
+export function imageRef(j: Pick<JobView, "image" | "reference">): string {
+  return j.reference || j.image;
 }
 
 /** The main file a command runs: its first argument without the leading "./". */

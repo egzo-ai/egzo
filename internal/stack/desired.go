@@ -511,6 +511,30 @@ type relayPort struct {
 // default is noexec, and gVisor and Kata applied it). Its size is agentTmpfsSize.
 const agentTmpfs = "rw,exec,nosuid,nodev,mode=1777"
 
+// applyResources sets a container's limits from r: CPU, memory with swap counted once, pids, and /tmp and /var/tmp sized from
+// the memory limit. subject names the agent or job in an error.
+func (s *ContainerSpec) applyResources(subject string, r config.Resources) error {
+	if r.CPUs > 0 {
+		s.NanoCPUs = int64(r.CPUs * 1e9)
+	}
+	if r.Memory != "" {
+		memory, err := units.RAMInBytes(r.Memory)
+		if err != nil {
+			return fmt.Errorf("%s: invalid memory %q: %w", subject, r.Memory, err)
+		}
+		if memory > 0 {
+			s.Memory = memory
+			s.MemorySwap = memory
+		}
+	}
+	if r.Pids > 0 {
+		s.PidsLimit = r.Pids
+	}
+	tmpfs := agentTmpfsSize(s.Memory)
+	s.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs}
+	return nil
+}
+
 // agentTmpfsSize is the size option of an agent's /tmp and /var/tmp: half its memory limit, so what it may hold means the same on
 // every runtime (its pages count toward the limit under runc; under Kata the limit is the guest's memory). Without a limit there
 // is no option, and the kernel gives half the memory of what mounts it: the host's, or the guest's.
@@ -648,22 +672,9 @@ func agentContainer(
 		spec.Env = append(spec.Env, key+"="+env[key])
 	}
 
-	if agent.Resources.CPUs > 0 {
-		spec.NanoCPUs = int64(agent.Resources.CPUs * 1e9)
+	if err := spec.applyResources(fmt.Sprintf("agent %q", name), agent.Resources); err != nil {
+		return spec, err
 	}
-	if agent.Resources.Memory != "" {
-		memory, err := units.RAMInBytes(agent.Resources.Memory)
-		if err != nil {
-			return spec, fmt.Errorf("agent %q: invalid memory %q: %w", name, agent.Resources.Memory, err)
-		}
-		spec.Memory = memory
-		spec.MemorySwap = memory
-	}
-	if agent.Resources.Pids > 0 {
-		spec.PidsLimit = agent.Resources.Pids
-	}
-	tmpfs := agentTmpfsSize(spec.Memory)
-	spec.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs}
 
 	if len(workspaceNames) > 0 {
 		var paths []string

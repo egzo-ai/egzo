@@ -9,7 +9,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/proxy"
 )
 
@@ -197,39 +196,6 @@ type Event struct {
 	// Job is what a job.* event says of the request (#362, #364): what a person approves or refuses. It carries names and the
 	// hash, never the bundle's contents or a secret value.
 	Job *JobEvent `json:",omitempty"`
-}
-
-// JobEvent is a job request as the hub hears of it: the job template, the image and the digest it was resolved to, the hash the
-// approval covers, the main command, the bundle's file names, the secret references and service names, and where the request stands.
-type JobEvent struct {
-	Template  string           `json:",omitempty"`
-	Image     string           `json:",omitempty"`
-	Digest    string           `json:",omitempty"`
-	Request   string           `json:",omitempty"`
-	Egress    string           `json:",omitempty"`
-	Timeout   string           `json:",omitempty"`
-	Resources config.Resources `json:",omitempty"`
-	Runtime   string           `json:",omitempty"`
-	Reference string           `json:",omitempty"`
-	Command   []string         `json:",omitempty"`
-	Files     []string         `json:",omitempty"`
-	Secrets   []string         `json:",omitempty"`
-	Services  []string         `json:",omitempty"`
-	State     string           `json:",omitempty"`
-	Reason    string           `json:",omitempty"`
-	// KilledBy is who or what stopped a killed run: timeout, or user:<id> (#367).
-	KilledBy string `json:",omitempty"`
-	// Exit and OutputHash are the end of a run: the command's exit code, and sha256 of the output it wrote (#366).
-	Exit       int    `json:",omitempty"`
-	OutputHash string `json:",omitempty"`
-}
-
-// JobBundle is the files of a pending job request, as the hub reads them for its approval view (#367). Request is the hash the
-// files are covered by: the same hash the person approves or denies.
-type JobBundle struct {
-	ID      string `json:",omitempty"`
-	Request string `json:",omitempty"`
-	Files   map[string]string
 }
 
 // The kinds of a workspace.

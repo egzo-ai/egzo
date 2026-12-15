@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { imageRef, jobResourcesText, jobStateKind, jobStateLabel, mainFileOf } from "./jobs";
 
 describe("jobs", () => {
-  it("shows an image as its repository at the resolved digest", () => {
-    expect(imageRef({ image: "docker.io/library/alpine:3", digest: "sha256:abc" })).toBe("docker.io/library/alpine@sha256:abc");
-    expect(imageRef({ image: "registry.example:5000/team/app:1", digest: "sha256:abc" })).toBe("registry.example:5000/team/app@sha256:abc");
-    expect(imageRef({ image: "alpine", digest: "sha256:abc", imageDigest: "alpine@sha256:abc" })).toBe("alpine@sha256:abc");
-    expect(imageRef({ image: "alpine:3", reference: "docker.io/library/alpine@sha256:def" })).toBe("docker.io/library/alpine@sha256:def");
+  it("shows an image as the reference carried on the record", () => {
+    expect(imageRef({ image: "docker.io/library/alpine:3", reference: "docker.io/library/alpine@sha256:abc" })).toBe("docker.io/library/alpine@sha256:abc");
+    expect(imageRef({ image: "alpine:3" })).toBe("alpine:3");
   });
 
   it("names states and how each is shown", () => {

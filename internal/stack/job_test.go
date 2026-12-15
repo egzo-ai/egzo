@@ -6,15 +6,18 @@ package stack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func TestImageAtDigestKeepsTheRepositoryAndPinsTheDigest(t *testing.T) {
@@ -65,8 +68,9 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 			t.Errorf("jobRunUser(%q) = %q, want %q", published, got, want)
 		}
 	}
-	run := JobRun{Project: "p", ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Template: "deploy", Request: strings.Repeat("a", 64),
-		Image: "alpine@sha256:" + strings.Repeat("b", 64), Command: []string{"./run.sh"}, User: "0:0", Token: "t"}
+	run := JobRun{Project: "p", User: "0:0", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Agent: "coder-1",
+		JobEvent: hublink.JobEvent{Template: "deploy", Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64),
+			Command: []string{"./run.sh"}}}}
 	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
 	if err != nil {
 		t.Fatal(err)
@@ -162,5 +166,30 @@ func TestCleanupJobRemovesItsContainerAndNetwork(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("cleanup did %q, lacks %q", got, want)
 		}
+	}
+}
+
+func TestRetryUntilRetriesAndReturnsTheLastFailure(t *testing.T) {
+	tries := 0
+	err := RetryUntil(context.Background(), time.Second, time.Millisecond, func() (bool, error) {
+		tries++
+		if tries < 3 {
+			return false, errors.New("not yet")
+		}
+		return true, nil
+	})
+	if err != nil || tries != 3 {
+		t.Errorf("RetryUntil = %v after %d tries, want nil after 3", err, tries)
+	}
+	err = RetryUntil(context.Background(), 5*time.Millisecond, time.Millisecond, func() (bool, error) {
+		return false, errors.New("still failing")
+	})
+	if err == nil || err.Error() != "still failing" {
+		t.Errorf("RetryUntil on timeout = %v, want the last failure", err)
+	}
+	if err := RetryUntil(context.Background(), time.Second, time.Millisecond, func() (bool, error) {
+		return true, errors.New("definite refusal")
+	}); err == nil || err.Error() != "definite refusal" {
+		t.Errorf("RetryUntil on a definite refusal = %v", err)
 	}
 }

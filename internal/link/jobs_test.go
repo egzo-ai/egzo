@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/stack"
 )
 
@@ -64,7 +65,7 @@ func (f *fakeSidecars) engine() *Engine {
 }
 
 func jobMintJSON() []byte {
-	data, _ := json.Marshal(jobMintReply{Job: jobTestID, Template: "prod-deploy", Request: jobTestRequest,
+	data, _ := json.Marshal(hublink.JobMint{Job: jobTestID, Template: "prod-deploy", Request: jobTestRequest,
 		Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}})
 	return data
 }
@@ -270,7 +271,7 @@ func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
 	f.control = func(method, path string, body []byte) ([]byte, error) {
 		switch {
 		case method == "GET" && path == "/v1/jobs/approving":
-			data, _ := json.Marshal([]jobApproving{
+			data, _ := json.Marshal([]hublink.ApprovingJob{
 				{Job: jobTestID, Request: jobTestRequest, Actor: "user:7"},
 				{Job: second, Request: strings.Repeat("b", 64), Actor: "user:8"},
 			})
@@ -280,7 +281,7 @@ func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
 		case method == "POST" && path == "/v1/jobs/"+jobTestID+"/approved":
 			return nil, nil
 		case method == "POST" && path == "/v1/jobs/"+second+"/approve":
-			data, _ := json.Marshal(jobMintReply{Job: second, Template: "prod-deploy", Request: strings.Repeat("b", 64)})
+			data, _ := json.Marshal(hublink.JobMint{Job: second, Template: "prod-deploy", Request: strings.Repeat("b", 64)})
 			return data, nil
 		case method == "POST" && path == "/v1/jobs/"+second+"/failed":
 			var got struct{ Reason string }
@@ -324,7 +325,7 @@ func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
 
 func TestARestartedLinkRevokesAndRemovesAJobThatWasRunning(t *testing.T) {
 	f := &fakeSidecars{}
-	var ended JobEnd
+	var ended hublink.JobEnd
 	f.control = func(method, path string, body []byte) ([]byte, error) {
 		switch {
 		case method == "GET" && path == "/v1/jobs/running":

@@ -192,14 +192,8 @@ func cleanEvent(e links.Event) links.Event {
 	return out
 }
 
-// maxJobField and the other limits bound what a job.* event can put on a page; they mirror control's checks (internal/control/jobs.go).
-const (
-	maxJobField   = 512
-	maxJobArg     = 4096
-	maxJobArgs    = 32
-	maxJobFiles   = 32
-	maxJobSecrets = 32
-)
+// maxJobField bounds a string a job.* event can put on a page; the list limits are hublink's, the same control checks.
+const maxJobField = 512
 
 // cleanList keeps text of each list element, at most limit elements, one line of at most size bytes.
 func cleanList(list []string, limit, size int) []string {
@@ -223,10 +217,10 @@ func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
 		Reference: word(j.Reference, maxJobField), Request: word(j.Request, maxJobField), Egress: word(j.Egress, maxJobField), Timeout: word(j.Timeout, maxJobField),
 		Runtime: word(j.Runtime, maxJobField), Resources: cleanJobResources(j.Resources), Reason: word(j.Reason, maxText), State: word(j.State, maxWord),
 		KilledBy: word(j.KilledBy, maxJobField), OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit}
-	out.Command = cleanList(j.Command, maxJobArgs, maxJobArg)
-	out.Files = cleanList(j.Files, maxJobFiles, maxJobField)
-	out.Secrets = cleanList(j.Secrets, maxJobSecrets, maxJobField)
-	out.Services = cleanList(j.Services, maxJobSecrets, maxJobField)
+	out.Command = cleanList(j.Command, hublink.MaxJobCommandArgs, hublink.MaxJobArgBytes)
+	out.Files = cleanList(j.Files, hublink.MaxJobFiles, maxJobField)
+	out.Secrets = cleanList(j.Secrets, hublink.MaxJobAllowList, maxJobField)
+	out.Services = cleanList(j.Services, hublink.MaxJobAllowList, maxJobField)
 	return &out
 }
 

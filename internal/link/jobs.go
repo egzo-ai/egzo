@@ -25,12 +25,6 @@ import (
 // person approves the request (#365/#422). The approval itself is the hub's: the decision verbs approve_job and deny_job come
 // down the link's control stream, and the job's request and state changes reach the hub as job.* events on the events feed.
 
-// JobImage is one line of the control sidecar's stream of jobs to prepare: the request and the image whose digest it needs.
-type JobImage struct {
-	Job   string
-	Image string
-}
-
 // followJobs resolves the images of the job requests control holds, until ctx ends. It needs no hub connection: control's
 // records are on its own volume, and the events feed carries the result to the hub.
 func (l *Link) followJobs(ctx context.Context) {
@@ -47,7 +41,7 @@ func (l *Link) followJobs(ctx context.Context) {
 		// A job control still calls running belonged to a link that died mid-run: kill what it left and end it as killed.
 		l.recoverRunningJobs(ctx)
 		l.startApprovedJobs(ctx)
-		err := engine.FollowUnresolvedJobs(ctx, project, func(job JobImage) {
+		err := engine.FollowUnresolvedJobs(ctx, project, func(job hublink.JobImage) {
 			digest, resolveErr := stack.ResolveImageDigest(ctx, engine.Client(), job.Image)
 			reference := ""
 			if resolveErr == nil {
@@ -70,9 +64,9 @@ func (l *Link) followJobs(ctx context.Context) {
 }
 
 // FollowUnresolvedJobs follows the jobs awaiting their image's digest, one JSON line each: {"job", "image"}.
-func (d *Engine) FollowUnresolvedJobs(ctx context.Context, project string, on func(JobImage)) error {
+func (d *Engine) FollowUnresolvedJobs(ctx context.Context, project string, on func(hublink.JobImage)) error {
 	return d.followControl(ctx, project, "/v1/jobs/unresolved", func(line []byte) {
-		var job JobImage
+		var job hublink.JobImage
 		if json.Unmarshal(line, &job) == nil && job.Job != "" && job.Image != "" {
 			on(job)
 		}
@@ -96,13 +90,13 @@ func (d *Engine) ApproveJob(ctx context.Context, project, job, request, actor st
 	path := "/v1/jobs/" + url.PathEscape(job)
 
 	// Step one: control marks the decision in flight (or returns the same mint to a same-actor retry).
-	var mint jobMintReply
+	var mint hublink.JobMint
 	err := retryJobSidecar(ctx, func() error {
 		body, err := d.control(ctx, project, "POST", path+"/approve", decision)
 		if err != nil {
 			return err
 		}
-		mint = jobMintReply{}
+		mint = hublink.JobMint{}
 		if err := json.Unmarshal(body, &mint); err != nil {
 			return fmt.Errorf("control sidecar: the approval answer: %w", err)
 		}
@@ -146,7 +140,7 @@ func (d *Engine) ApproveJob(ctx context.Context, project, job, request, actor st
 	// Control definitely refused the commit. Unless its record says the job is already past approving (in which case the
 	// decision stands and its credential must stay), revoke the mint and deny the record so the agent is not stuck approving.
 	state, stateErr := d.jobState(ctx, project, job)
-	if stateErr == nil && jobPastApprovingState(state) {
+	if stateErr == nil && hublink.JobPastApproving(state) {
 		return nil
 	}
 	if stateErr != nil && stack.SidecarStatus(stateErr) != 404 {
@@ -157,44 +151,13 @@ func (d *Engine) ApproveJob(ctx context.Context, project, job, request, actor st
 	return err
 }
 
-// jobMintReply is control's answer to /approve: the request the proxy mints, and whether the decision already stood.
-type jobMintReply struct {
-	Job       string   `json:"job"`
-	Template  string   `json:"template"`
-	Request   string   `json:"request"`
-	Secrets   []string `json:"secrets,omitempty"`
-	Services  []string `json:"services,omitempty"`
-	Committed bool     `json:"committed,omitempty"`
-}
-
-// jobApproving is one record whose approval is in flight, from GET /v1/jobs/approving.
-type jobApproving struct {
-	Job     string `json:"job"`
-	Request string `json:"request"`
-	Actor   string `json:"actor"`
-}
-
-// jobStateReply is control's answer to GET /v1/jobs/{id}/state.
-type jobStateReply struct {
-	State string `json:"state"`
-	Actor string `json:"actor,omitempty"`
-}
-
-func jobPastApprovingState(state string) bool {
-	switch state {
-	case "approved", "running", "done", "killed":
-		return true
-	}
-	return false
-}
-
 // jobState asks control what a job record's state is. It returns a *stack.SidecarError with status 404 when there is no record.
 func (d *Engine) jobState(ctx context.Context, project, job string) (string, error) {
 	body, err := d.control(ctx, project, "GET", "/v1/jobs/"+url.PathEscape(job)+"/state", nil)
 	if err != nil {
 		return "", err
 	}
-	var reply jobStateReply
+	var reply hublink.JobState
 	if err := json.Unmarshal(body, &reply); err != nil {
 		return "", fmt.Errorf("control sidecar: the job state answer: %w", err)
 	}
@@ -204,13 +167,13 @@ func (d *Engine) jobState(ctx context.Context, project, job string) (string, err
 // RecoverApprovingJobs re-drives every job whose approval was in flight when a link ended: it mints and commits again, or
 // denies it with a reason when the proxy or control definitely refuses. A job whose decision already stood is left alone.
 func (d *Engine) RecoverApprovingJobs(ctx context.Context, project string) error {
-	var list []jobApproving
+	var list []hublink.ApprovingJob
 	err := retryJobSidecar(ctx, func() error {
 		body, err := d.control(ctx, project, "GET", "/v1/jobs/approving", nil)
 		if err != nil {
 			return err
 		}
-		var got []jobApproving
+		var got []hublink.ApprovingJob
 		if err := json.Unmarshal(body, &got); err != nil {
 			return fmt.Errorf("control sidecar: the approving jobs answer: %w", err)
 		}
@@ -328,47 +291,23 @@ func (d *Engine) JobBundle(ctx context.Context, project, job, request string) (h
 	if err != nil {
 		return hublink.JobBundle{}, err
 	}
-	var read struct {
-		ID      string            `json:"id"`
-		Request string            `json:"request"`
-		Files   map[string]string `json:"files"`
-	}
-	if err := json.Unmarshal(data, &read); err != nil {
+	var bundle hublink.JobBundle
+	if err := json.Unmarshal(data, &bundle); err != nil {
 		return hublink.JobBundle{}, fmt.Errorf("read job %s's bundle: %w", job, err)
 	}
-	return hublink.JobBundle{ID: read.ID, Request: read.Request, Files: read.Files}, nil
-}
-
-// JobRun is an approved job as control recorded it (#366): what the approval covers, the bundle, and how it runs.
-type JobRun struct {
-	ID        string
-	Agent     string
-	Template  string
-	Image     string
-	Digest    string
-	Request   string
-	Egress    string
-	Command   []string
-	Files     map[string]string
-	Secrets   []string
-	Services  []string
-	Timeout   string
-	Resources config.Resources
-	Runtime   string
-	Reference string
-	State     string
+	return bundle, nil
 }
 
 // ReadJobRun reads the approved job the link is about to run, with its bundle. Control drops the bundle once the job ends, so the
 // run reads it first.
-func (d *Engine) ReadJobRun(ctx context.Context, project, job string) (JobRun, error) {
+func (d *Engine) ReadJobRun(ctx context.Context, project, job string) (hublink.JobRun, error) {
 	data, err := d.control(ctx, project, "GET", "/v1/jobs/"+url.PathEscape(job), nil)
 	if err != nil {
-		return JobRun{}, err
+		return hublink.JobRun{}, err
 	}
-	var run JobRun
+	var run hublink.JobRun
 	if err := json.Unmarshal(data, &run); err != nil {
-		return JobRun{}, fmt.Errorf("read job %s: %w", job, err)
+		return hublink.JobRun{}, fmt.Errorf("read job %s: %w", job, err)
 	}
 	return run, nil
 }
@@ -381,7 +320,7 @@ func (d *Engine) ClaimJob(ctx context.Context, project, job string) error {
 
 // JobEnded tells control how a job ended: its state, exit code and output. Control tells the agent, records the event and drops
 // the bundle.
-func (d *Engine) JobEnded(ctx context.Context, project, job string, end JobEnd) error {
+func (d *Engine) JobEnded(ctx context.Context, project, job string, end hublink.JobEnd) error {
 	body, _ := json.Marshal(end)
 	_, err := d.control(context.WithoutCancel(ctx), project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/done", body)
 	return err
@@ -429,19 +368,6 @@ func (d *Engine) CleanupJob(ctx context.Context, project, job string) error {
 	return stack.CleanupJob(ctx, d.client, project, job)
 }
 
-// JobEnd is how the link reports a job's end to control.
-type JobEnd struct {
-	State     string `json:"state"` // done or killed
-	Exit      int    `json:"exit"`
-	Stdout    string `json:"stdout,omitempty"`
-	Stderr    string `json:"stderr,omitempty"`
-	Hash      string `json:"hash,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-	KilledBy  string `json:"killed_by,omitempty"` // timeout or user:<id>
-}
-
 // JobBound says whether the proxy still holds the job's credential, which a restart of the proxy drops.
 func (d *Engine) JobBound(ctx context.Context, project, job string) (bool, error) {
 	data, err := d.proxy(ctx, project, "GET", "/jobs", nil)
@@ -457,7 +383,7 @@ func (d *Engine) JobBound(ctx context.Context, project, job string) (bool, error
 
 // MintJob re-mints the job's proxy credential after a proxy restart, from the record's approved hash, secrets and services. An id
 // the proxy already used (spent) is refused, and the job cannot run.
-func (d *Engine) MintJob(ctx context.Context, project string, run JobRun) error {
+func (d *Engine) MintJob(ctx context.Context, project string, run hublink.JobRun) error {
 	mint, _ := json.Marshal(proxy.JobRequest{Job: run.ID, Template: run.Template, Request: run.Request, Secrets: run.Secrets, Services: run.Services})
 	_, err := d.proxy(ctx, project, "POST", "/jobs", mint)
 	return err
@@ -514,7 +440,7 @@ func (l *Link) recoverRunningJobs(ctx context.Context) {
 			l.warnJob(job, "remove after link restart", err)
 			continue // left running in control so the next link start tries again; the credential is revoked
 		}
-		end := JobEnd{State: "killed", Exit: -1, KilledBy: "egzo", Reason: "link restarted"}
+		end := hublink.JobEnd{State: hublink.JobKilled, Exit: -1, KilledBy: "egzo", Reason: "link restarted"}
 		if err := engine.JobEnded(ctx, project, job, end); err != nil && ctx.Err() == nil {
 			l.warnJob(job, "report after link restart", err)
 		}
@@ -538,12 +464,12 @@ func (l *Link) startApprovedJobs(ctx context.Context) {
 }
 
 // killedEnd is a job ended by a person who killed it, or by egzo when no killer is recorded.
-func (l *Link) killedEnd(job, reason string) JobEnd {
+func (l *Link) killedEnd(job, reason string) hublink.JobEnd {
 	actor := l.killer(job)
 	if actor == "" {
 		actor = "egzo"
 	}
-	return JobEnd{State: "killed", Exit: -1, KilledBy: actor, Reason: reason}
+	return hublink.JobEnd{State: hublink.JobKilled, Exit: -1, KilledBy: actor, Reason: reason}
 }
 
 // startJob runs one approved job: it reads the bundle and the approval from control, claims the run, makes sure the proxy still
@@ -559,7 +485,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		l.warnJob(job, "read", err)
 		return
 	}
-	if run.State != "approved" {
+	if run.State != hublink.JobApproved {
 		return // another link claimed it, or it ended
 	}
 	// Register the run before the claim: control only accepts a kill once the claim says running, and a kill in the tiny window
@@ -580,7 +506,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	// From the claim on, a kill can reach this run, even while it is still preparing: the cancel stops it, and the end says so.
 	fail := func(why string) {
 		_ = engine.RevokeJob(ctx, project, job)
-		end := JobEnd{State: "done", Exit: -1, Error: why}
+		end := hublink.JobEnd{State: hublink.JobDone, Exit: -1, Error: why}
 		if runCtx.Err() != nil {
 			end = l.killedEnd(job, "killed while the job was starting")
 		}
@@ -628,16 +554,16 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		return
 	}
 
+	pinned := run
+	pinned.Image = image
 	outcome, runErr := stack.RunJob(runCtx, engine.Client(), stack.JobRun{
-		Project: project, ID: job, Template: run.Template, Request: run.Request, Image: image, Command: run.Command, Files: run.Files,
-		Timeout: timeout, Resources: run.Resources, Runtime: run.Runtime, User: published.User, Token: token, StandIns: env,
-		Dir: published.Dir,
+		Project: project, JobRun: pinned, Timeout: timeout, User: published.User, Token: token, StandIns: env, Dir: published.Dir,
 	}, os.Stderr)
-	end := JobEnd{State: "done", Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Hash: outcome.OutputHash,
+	end := hublink.JobEnd{State: hublink.JobDone, Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Hash: outcome.OutputHash,
 		Truncated: outcome.Truncated}
 	if outcome.Killed {
 		if outcome.TimedOut {
-			end.State = "killed"
+			end.State = hublink.JobKilled
 			end.KilledBy = "timeout"
 			end.Reason = "it reached the job template's timeout (" + run.Timeout + ")"
 		} else {
@@ -652,7 +578,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		if runCtx.Err() != nil {
 			end = l.killedEnd(job, "killed while the job was starting")
 		} else {
-			end = JobEnd{State: "done", Exit: -1, Error: runErr.Error()}
+			end = hublink.JobEnd{State: hublink.JobDone, Exit: -1, Error: runErr.Error()}
 		}
 	}
 	// Every end revokes the credential: what the run left behind can reach nothing through the proxy.

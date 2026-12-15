@@ -13,13 +13,16 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	web := registered(t, s, "web")
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	created := now.Add(-time.Minute)
-	if err := s.SaveJob(ctx, Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
+	base := Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
 		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64},
-		Command:   []string{"./run.sh"}, Files: []string{"run.sh"}, State: "pending", Created: created, Updated: created}); err != nil {
+		Command:   []string{"./run.sh"}, Files: []string{"run.sh"}, State: "pending", Created: created, Updated: created}
+	if err := s.SaveJob(ctx, base); err != nil {
 		t.Fatal(err)
 	}
-	// A later event with only a few fields keeps the rest.
-	if err := s.SaveJob(ctx, Job{ID: "j1", Project: web, Request: "hash", Digest: "sha256:abc", State: "pending", Updated: now}); err != nil {
+	// A later event carries the full request too, with the digest and hash it resolved to.
+	next := base
+	next.Request, next.Digest, next.Updated = "hash", "sha256:abc", now
+	if err := s.SaveJob(ctx, next); err != nil {
 		t.Fatal(err)
 	}
 	job, err := s.JobByID(ctx, web, "j1")
@@ -38,14 +41,17 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 		t.Errorf("decided = %+v", job)
 	}
 	// A kill records who asked and when in its own fields; it never overwrites the approval's actor or time.
-	if err := s.SaveJob(ctx, Job{ID: "j2", Project: web, Agent: "coder-2", State: "pending", Created: now, Updated: now}); err != nil {
+	base2 := Job{ID: "j2", Project: web, Agent: "coder-2", Template: "deploy", State: "pending", Created: now, Updated: now}
+	if err := s.SaveJob(ctx, base2); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := s.DecideJob(ctx, web, "j2", "approved", "user:approver", "", now); err != nil || !changed {
 		t.Fatalf("approve = %v %v", changed, err)
 	}
 	approved, _ := s.JobByID(ctx, web, "j2")
-	if err := s.SaveJob(ctx, Job{ID: "j2", Project: web, State: "running", Updated: now}); err != nil {
+	running := base2
+	running.State, running.Updated = "running", now
+	if err := s.SaveJob(ctx, running); err != nil {
 		t.Fatal(err)
 	}
 	killedAt := now.Add(5 * time.Second)
@@ -59,8 +65,10 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	if job.KilledBy != "user:killer" || !job.KilledAt.Equal(killedAt) {
 		t.Errorf("the kill = %q %v, want user:killer %v", job.KilledBy, job.KilledAt, killedAt)
 	}
-	// A sparse killed event keeps the approval and stores the timeout in its own fields.
-	if err := s.SaveJob(ctx, Job{ID: "j2", Project: web, State: "killed", Reason: "timeout", KilledBy: "timeout", KilledAt: killedAt, Updated: killedAt}); err != nil {
+	// A killed event with the full request keeps the approval and stores the timeout in its own fields.
+	killed := running
+	killed.State, killed.Reason, killed.KilledBy, killed.KilledAt, killed.Updated = "killed", "timeout", "timeout", killedAt, killedAt
+	if err := s.SaveJob(ctx, killed); err != nil {
 		t.Fatal(err)
 	}
 	job, _ = s.JobByID(ctx, web, "j2")

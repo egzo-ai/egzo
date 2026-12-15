@@ -20,7 +20,8 @@ import (
 func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
 	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Time: time.Now(), Job: &hublink.JobEvent{
 		Template: "prod-deploy", Image: "docker.io/library/alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata",
+		Reference: "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Request:   "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata",
 		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}, Command: []string{"./deploy.sh", "--now"},
 		Files: []string{"deploy.sh", "notes/plan.txt"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state, Reason: reason,
 	}}
@@ -35,7 +36,7 @@ func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T
 	r.store.SetRole(ctx, id, bob.ID, rbac.Owner)
 	r.store.SetRole(ctx, id, carol.ID, rbac.User)
 	web.SetAgent(agent("coder-1", "operator"))
-	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, ""))
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
 
 	eventually(t, "the request in the approvers' inboxes", func() bool {
 		a, _ := r.hub.InboxOpen(ctx, alice)
@@ -51,9 +52,9 @@ func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T
 	if it.Kind != "job" || it.ID != "j1" || it.Project != id || it.ProjectName != "web" || it.Agent != "coder-1" || it.Job == nil {
 		t.Fatalf("the job card = %+v", it)
 	}
-	if j := it.Job; j.Template != "prod-deploy" || j.ImageDigest != "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" ||
+	if j := it.Job; j.Template != "prod-deploy" || j.Reference != "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" ||
 		j.Egress != "prod" || j.Timeout != "10m" || j.Runtime != "kata" || j.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) ||
-		len(j.Command) != 2 || len(j.Files) != 2 || len(j.Secrets) != 1 || len(j.Services) != 1 || !j.CanDecide || j.State != JobPending {
+		len(j.Command) != 2 || len(j.Files) != 2 || len(j.Secrets) != 1 || len(j.Services) != 1 || !j.CanDecide || j.State != hublink.JobPending {
 		t.Errorf("the job = %+v", j)
 	}
 	// A user of the project is not an approver, and neither is an operator who holds no role there.
@@ -88,7 +89,7 @@ func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T
 	}
 
 	// Once denied, it leaves the inbox and the graph badge.
-	web.PushEvent(jobEvent("job.denied", "j1", "coder-1", "user:"+alice.ID, JobDenied, "no"))
+	web.PushEvent(jobEvent("job.denied", "j1", "coder-1", "user:"+alice.ID, hublink.JobDenied, "no"))
 	eventually(t, "the denied job to leave the inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 0 })
 	if a := graph(alice); a.WaitingOnYou != 0 {
 		t.Errorf("the graph after the denial = %+v", a)
@@ -107,8 +108,11 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	}
 	carol, _ = r.store.User(ctx, carol.ID)
 	web.SetAgent(agent("coder-1", "operator"))
-	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, ""))
-	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == JobPending && j.Request != "" })
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	eventually(t, "the request", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "j1")
+		return j.State == hublink.JobPending && j.Request != ""
+	})
 
 	if err := r.hub.ApproveJob(ctx, bob, id, "j1", "the-request-hash"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user approving: %v", err)
@@ -127,7 +131,7 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 		t.Errorf("the link heard %q", calls)
 	}
 	job, _ := r.store.JobByID(ctx, id, "j1")
-	if job.State != JobApproved || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() || job.Request != "the-request-hash" {
+	if job.State != hublink.JobApproved || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() || job.Request != "the-request-hash" {
 		t.Errorf("the recorded decision = %+v", job)
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 20)
@@ -140,8 +144,8 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	}
 
 	// Deny with a reason, bound to the same hash; the reason is kept and audited.
-	web.PushEvent(jobEvent("job.request", "j2", "coder-1", "agent:coder-1", JobPending, ""))
-	eventually(t, "the second request", func() bool { j, _ := r.store.JobByID(ctx, id, "j2"); return j.State == JobPending })
+	web.PushEvent(jobEvent("job.request", "j2", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	eventually(t, "the second request", func() bool { j, _ := r.store.JobByID(ctx, id, "j2"); return j.State == hublink.JobPending })
 	if err := r.hub.DenyJob(ctx, bob, id, "j2", "the-request-hash", "no"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user denying: %v", err)
 	}
@@ -155,7 +159,7 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 		t.Errorf("the link heard %q", calls)
 	}
 	job, _ = r.store.JobByID(ctx, id, "j2")
-	if job.State != JobDenied || job.Reason != "it deploys on a Sunday" || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() {
+	if job.State != hublink.JobDenied || job.Reason != "it deploys on a Sunday" || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() {
 		t.Errorf("the recorded denial = %+v", job)
 	}
 	entries, _ = r.store.AuditOf(ctx, id, 20)
@@ -164,8 +168,8 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	}
 
 	// Kill only a running job, with the hash it was approved with.
-	web.PushEvent(jobEvent("job.running", "j3", "coder-1", "egzo", JobRunning, ""))
-	eventually(t, "the running job", func() bool { j, _ := r.store.JobByID(ctx, id, "j3"); return j.State == JobRunning })
+	web.PushEvent(jobEvent("job.running", "j3", "coder-1", "egzo", hublink.JobRunning, ""))
+	eventually(t, "the running job", func() bool { j, _ := r.store.JobByID(ctx, id, "j3"); return j.State == hublink.JobRunning })
 	if err := r.hub.KillJob(ctx, bob, id, "j3", "the-request-hash"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user killing: %v", err)
 	}
@@ -185,12 +189,12 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	if len(entries) == 0 || entries[0].Action != "job.kill" || entries[0].Actor != "user:"+alice.ID || !entries[0].Allowed {
 		t.Errorf("kill audit = %+v", entries[:1])
 	}
-	killed := jobEvent("job.killed", "j3", "coder-1", "egzo", JobKilled, "killed by user:"+alice.ID)
+	killed := jobEvent("job.killed", "j3", "coder-1", "egzo", hublink.JobKilled, "killed by user:"+alice.ID)
 	killed.Job.KilledBy = "user:" + alice.ID
 	web.PushEvent(killed)
 	eventually(t, "the killed job", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "j3")
-		return j.State == JobKilled && j.KilledBy == "user:"+alice.ID && j.KilledAt.IsZero() == false
+		return j.State == hublink.JobKilled && j.KilledBy == "user:"+alice.ID && j.KilledAt.IsZero() == false
 	})
 }
 
@@ -211,13 +215,13 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
 	r.store.SetRole(ctx, id, bob.ID, rbac.User)
 	web.SetAgent(agent("coder-1", "operator"))
-	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, "")
+	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, "")
 	web.SetJob("coder-1", "j1", *job.Job)
 	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "notes/plan.txt": "plan\n"})
 	web.PushEvent(job)
-	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == JobPending })
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == hublink.JobPending })
 	// An older request of the same agent shows under recent job requests.
-	web.PushEvent(jobEvent("job.request", "j0", "coder-1", "agent:coder-1", JobPending, ""))
+	web.PushEvent(jobEvent("job.request", "j0", "coder-1", "agent:coder-1", hublink.JobPending, ""))
 
 	detail, err := r.hub.Job(ctx, alice, id, "j1")
 	if err != nil {
@@ -259,24 +263,24 @@ func TestATimeoutKillKeepsTheApprovalAndRecordsTheTimeout(t *testing.T) {
 	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
 	web.SetAgent(agent("coder-1", "operator"))
 	web.SetJobBundle("jt", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\n"})
-	web.PushEvent(jobEvent("job.request", "jt", "coder-1", "agent:coder-1", JobPending, ""))
-	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == JobPending })
+	web.PushEvent(jobEvent("job.request", "jt", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == hublink.JobPending })
 
-	web.PushEvent(jobEvent("job.approved", "jt", "coder-1", "user:"+bob.ID, JobApproved, ""))
+	web.PushEvent(jobEvent("job.approved", "jt", "coder-1", "user:"+bob.ID, hublink.JobApproved, ""))
 	eventually(t, "the approval", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "jt")
-		return j.State == JobApproved && j.Actor == "user:"+bob.ID && !j.DecidedAt.IsZero()
+		return j.State == hublink.JobApproved && j.Actor == "user:"+bob.ID && !j.DecidedAt.IsZero()
 	})
 	approved, _ := r.store.JobByID(ctx, id, "jt")
-	web.PushEvent(jobEvent("job.running", "jt", "coder-1", "egzo", JobRunning, ""))
-	eventually(t, "the run", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == JobRunning })
+	web.PushEvent(jobEvent("job.running", "jt", "coder-1", "egzo", hublink.JobRunning, ""))
+	eventually(t, "the run", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == hublink.JobRunning })
 
-	killed := jobEvent("job.killed", "jt", "coder-1", "egzo", JobKilled, "it reached the job template's timeout (10m)")
+	killed := jobEvent("job.killed", "jt", "coder-1", "egzo", hublink.JobKilled, "it reached the job template's timeout (10m)")
 	killed.Job.KilledBy = "timeout"
 	web.PushEvent(killed)
 	eventually(t, "the timeout kill", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "jt")
-		return j.State == JobKilled && j.KilledBy == "timeout" && !j.KilledAt.IsZero()
+		return j.State == hublink.JobKilled && j.KilledBy == "timeout" && !j.KilledAt.IsZero()
 	})
 	job, _ := r.store.JobByID(ctx, id, "jt")
 	if job.Actor != "user:"+bob.ID || !job.DecidedAt.Equal(approved.DecidedAt) {
@@ -303,25 +307,25 @@ func TestAHubKillKeepsTheApprovalAndRecordsTheKiller(t *testing.T) {
 	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
 	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
 	web.SetAgent(agent("coder-1", "operator"))
-	web.PushEvent(jobEvent("job.request", "jk", "coder-1", "agent:coder-1", JobPending, ""))
-	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jk"); return j.State == JobPending })
-	web.PushEvent(jobEvent("job.approved", "jk", "coder-1", "user:"+bob.ID, JobApproved, ""))
+	web.PushEvent(jobEvent("job.request", "jk", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jk"); return j.State == hublink.JobPending })
+	web.PushEvent(jobEvent("job.approved", "jk", "coder-1", "user:"+bob.ID, hublink.JobApproved, ""))
 	eventually(t, "the approval", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "jk")
-		return j.State == JobApproved && j.Actor == "user:"+bob.ID && !j.DecidedAt.IsZero()
+		return j.State == hublink.JobApproved && j.Actor == "user:"+bob.ID && !j.DecidedAt.IsZero()
 	})
 	approved, _ := r.store.JobByID(ctx, id, "jk")
-	running := jobEvent("job.running", "jk", "coder-1", "egzo", JobRunning, "")
+	running := jobEvent("job.running", "jk", "coder-1", "egzo", hublink.JobRunning, "")
 	web.SetJob("coder-1", "jk", *running.Job)
 	web.PushEvent(running)
-	eventually(t, "the run", func() bool { j, _ := r.store.JobByID(ctx, id, "jk"); return j.State == JobRunning })
+	eventually(t, "the run", func() bool { j, _ := r.store.JobByID(ctx, id, "jk"); return j.State == hublink.JobRunning })
 
 	if err := r.hub.KillJob(ctx, alice, id, "jk", "the-request-hash"); err != nil {
 		t.Fatalf("kill: %v", err)
 	}
 	eventually(t, "the killed job", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "jk")
-		return j.State == JobKilled && j.KilledBy == "user:"+alice.ID && !j.KilledAt.IsZero()
+		return j.State == hublink.JobKilled && j.KilledBy == "user:"+alice.ID && !j.KilledAt.IsZero()
 	})
 	job, _ := r.store.JobByID(ctx, id, "jk")
 	if job.Actor != "user:"+bob.ID || !job.DecidedAt.Equal(approved.DecidedAt) {
@@ -344,11 +348,11 @@ func TestTheApprovalViewRefusesABundleForAnotherRequest(t *testing.T) {
 	alice := r.login("alice")
 	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
 	web.SetAgent(agent("coder-1", "operator"))
-	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", JobPending, "")
+	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, "")
 	web.SetJob("coder-1", "j1", *job.Job)
 	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"})
 	web.PushEvent(job)
-	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == JobPending })
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == hublink.JobPending })
 
 	web.SetJobBundleReply("another-job", "")
 	detail, err := r.hub.Job(ctx, alice, id, "j1")
@@ -368,25 +372,33 @@ func TestTheApprovalViewRefusesABundleForAnotherRequest(t *testing.T) {
 	}
 }
 
-func TestAJobRequestSurvivesTheHubAndRecordsAnOldEvent(t *testing.T) {
+func TestAJobRequestSurvivesTheHubAndKeepsTheApproval(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	id := r.id("web")
-	// An event without the newer fields still records without losing what was known.
+	_ = web
+	first := hublink.JobEvent{Template: "deploy", State: hublink.JobPending, Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}}
 	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.request", ID: "j1", Agent: "coder-1", Actor: "agent:coder-1", Time: time.Now(),
-		Job: &hublink.JobEvent{Template: "deploy", State: "pending", Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}}}); err != nil {
+		Job: &first}); err != nil {
 		t.Fatal(err)
 	}
+	approved := first
+	approved.State = hublink.JobApproved
 	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.approved", ID: "j1", Agent: "coder-1", Actor: "user:u1", Time: time.Now(),
-		Job: &hublink.JobEvent{State: "approved"}}); err != nil {
+		Job: &approved}); err != nil {
+		t.Fatal(err)
+	}
+	running := first
+	running.State = hublink.JobRunning
+	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.running", ID: "j1", Agent: "coder-1", Actor: "egzo", Time: time.Now(),
+		Job: &running}); err != nil {
 		t.Fatal(err)
 	}
 	job, err := r.store.JobByID(ctx, id, "j1")
-	if err != nil || job.Template != "deploy" || job.State != JobApproved || job.Actor != "user:u1" ||
-		job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
-		t.Errorf("job after sparse events = %+v %v", job, err)
+	if err != nil || job.Template != "deploy" || job.State != hublink.JobRunning || job.Actor != "user:u1" ||
+		job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) || job.DecidedAt.IsZero() {
+		t.Errorf("job after full events = %+v %v", job, err)
 	}
-	_ = web
 }
 
 func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
@@ -403,5 +415,12 @@ func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
 	}
 	if got := effectiveJobResources(config.Resources{Pids: 64}); got.Pids != 64 {
 		t.Errorf("explicit effective pids = %d, want 64", got.Pids)
+	}
+	files := make([]string, hublink.MaxJobFiles+5)
+	for i := range files {
+		files[i] = "file.sh"
+	}
+	if out := cleanJobEvent(hublink.JobEvent{Files: files}); len(out.Files) != hublink.MaxJobFiles {
+		t.Errorf("cleaned files = %d, want the shared limit %d", len(out.Files), hublink.MaxJobFiles)
 	}
 }

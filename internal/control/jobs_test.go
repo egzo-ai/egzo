@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
@@ -77,18 +78,18 @@ func jobbingRawWithResources(t *testing.T, resources map[string]any) *rig {
 }
 
 // followJobs follows the jobs stream, as the link does.
-func (r *rig) followJobs() (chan jobMintImage, func()) {
+func (r *rig) followJobs() (chan hublink.JobImage, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	request, _ := http.NewRequestWithContext(ctx, "GET", r.operator.URL+"/v1/jobs/unresolved", nil)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	seen := make(chan jobMintImage, 16)
+	seen := make(chan hublink.JobImage, 16)
 	go func() {
 		defer response.Body.Close()
 		for scanner := bufio.NewScanner(response.Body); scanner.Scan(); {
-			var job jobMintImage
+			var job hublink.JobImage
 			_ = json.Unmarshal(scanner.Bytes(), &job)
 			seen <- job
 		}
@@ -194,7 +195,7 @@ func TestTheCheckRefusesWhatTheAgentCanFixAndCreatesNothing(t *testing.T) {
 			a["files"] = map[string]any{"deploy.sh": "x", "a\nb.sh": "x"}
 		}, "control character"},
 		{"a file over the limit", "coder", func(a map[string]any) {
-			a["files"] = map[string]any{"deploy.sh": strings.Repeat("x", maxJobFileBytes+1)}
+			a["files"] = map[string]any{"deploy.sh": strings.Repeat("x", hublink.MaxJobFileBytes+1)}
 		}, "over the limit of 16 KB per file"},
 		{"a bundle over the limit", "coder", func(a map[string]any) {
 			files := map[string]any{}
@@ -257,7 +258,7 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 		t.Fatal(refused)
 	}
 	id, _ := result["id"].(string)
-	if len(id) != 26 || result["state"] != jobPending {
+	if len(id) != 26 || result["state"] != hublink.JobPending {
 		t.Fatalf("result: %+v", result)
 	}
 	prepared := <-stream
@@ -271,7 +272,7 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 	if !ok {
 		t.Fatal("no job.request event reached the hub")
 	}
-	var feed jobFeed
+	var feed hublink.JobEvent
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
@@ -299,14 +300,14 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 	if code, body := r.decide("approve", id, feed.Request, "user:7", ""); code != http.StatusOK {
 		t.Fatalf("approve: %d %s", code, body)
 	}
-	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobApproving {
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobApproving {
 		t.Error("the mint has not happened: the request is still approving")
 	}
 	if code, body := r.decide("approved", id, feed.Request, "user:7", ""); code != http.StatusNoContent {
 		t.Fatalf("commit: %d %s", code, body)
 	}
 	jobs := r.srv.listJobs("coder")
-	if jobs[0].State != jobApproved || jobs[0].Digest != testDigest || len(jobs[0].Files) != 1 || jobs[0].Files[0] != "deploy.sh" {
+	if jobs[0].State != hublink.JobApproved || jobs[0].Digest != testDigest || len(jobs[0].Files) != 1 || jobs[0].Files[0] != "deploy.sh" {
 		t.Errorf("jobs: %+v", jobs[0])
 	}
 	if event, ok := r.jobEvent("job.approved", id); !ok || event.Actor != "user:7" {
@@ -349,7 +350,7 @@ func TestTheBundleOfAPendingRequestIsReadableOnlyWithItsOwnHash(t *testing.T) {
 		t.Fatalf("resolve: %d", code)
 	}
 	event, _ := r.jobEvent("job.request", id)
-	var feed jobFeed
+	var feed hublink.JobEvent
 	_ = json.Unmarshal(event.Data, &feed)
 	code, got, body := bundle(feed.Request)
 	if code != http.StatusOK || got["id"] != id || got["request"] != feed.Request {
@@ -372,19 +373,19 @@ func TestTheBundleOfAPendingRequestIsReadableOnlyWithItsOwnHash(t *testing.T) {
 }
 
 func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
-	base := &jobRecord{Template: "prod-deploy", Digest: testDigest, Egress: "prod", Command: []string{"./deploy.sh"},
-		Files: map[string]string{"deploy.sh": "one"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}}
+	base := &jobRecord{Files: map[string]string{"deploy.sh": "one"}, JobEvent: hublink.JobEvent{Template: "prod-deploy",
+		Reference: "docker.io/library/alpine@" + testDigest, Egress: "prod", Command: []string{"./deploy.sh"},
+		Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}}}
 	hash := jobHash(base)
 	changes := []func(*jobRecord){
 		func(j *jobRecord) { j.Timeout = "2m" },
 		func(j *jobRecord) { j.Runtime = "kata" },
-		func(j *jobRecord) { j.Reference = "docker.io/library/alpine@" + testDigest },
+		func(j *jobRecord) { j.Reference = "docker.io/library/other@" + testDigest },
 		func(j *jobRecord) { j.Files = map[string]string{"deploy.sh": "two"} },
 		func(j *jobRecord) { j.Files = map[string]string{"other.sh": "one"} },
 		func(j *jobRecord) { j.Command = []string{"./deploy.sh", "--force"} },
 		func(j *jobRecord) { j.Secrets = []string{"env/DEPLOY_KEY", "env/OTHER"} },
 		func(j *jobRecord) { j.Services = nil },
-		func(j *jobRecord) { j.Digest = "sha256:" + strings.Repeat("f", 64) },
 		func(j *jobRecord) { j.Egress = "default" },
 		func(j *jobRecord) { j.Template = "mail" },
 		func(j *jobRecord) { j.Resources = config.Resources{CPUs: 1} },
@@ -433,7 +434,7 @@ func TestOmittedPidsResolveToTheDefaultBeforeTheHashAndEvent(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no job.request event", tc.name)
 		}
-		var feed jobFeed
+		var feed hublink.JobEvent
 		if err := json.Unmarshal(event.Data, &feed); err != nil {
 			t.Fatal(err)
 		}
@@ -467,12 +468,12 @@ func TestADenialGoesBackToTheAgentWithItsReason(t *testing.T) {
 	id := result["id"].(string)
 	r.resolve(id, testDigest)
 	event, _ := r.jobEvent("job.request", id)
-	var feed jobFeed
+	var feed hublink.JobEvent
 	_ = json.Unmarshal(event.Data, &feed)
 	if code, body := r.decide("deny", id, feed.Request, "user:7", "it deploys on a Sunday"); code != http.StatusNoContent {
 		t.Fatalf("deny: %d %s", code, body)
 	}
-	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobDenied || jobs[0].Reason != "it deploys on a Sunday" {
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobDenied || jobs[0].Reason != "it deploys on a Sunday" {
 		t.Errorf("jobs: %+v", jobs[0])
 	}
 	var told *Message
@@ -499,20 +500,26 @@ func TestAPendingRequestCanBeCancelledAndThenNothingDecidesIt(t *testing.T) {
 	id := result["id"].(string)
 	r.resolve(id, testDigest)
 	cancelled, refused := r.toolResult("coder", "cancel_job", map[string]any{"job": id})
-	if refused != "" || cancelled["state"] != jobCancelled {
+	if refused != "" || cancelled["state"] != hublink.JobCancelled {
 		t.Fatalf("cancel: %v %s", cancelled, refused)
 	}
 	if _, refused := r.toolResult("coder", "cancel_job", map[string]any{"job": id}); !strings.Contains(refused, "only a pending request") {
 		t.Errorf("a second cancel: %q", refused)
 	}
 	event, _ := r.jobEvent("job.request", id)
-	var feed jobFeed
+	var feed hublink.JobEvent
 	_ = json.Unmarshal(event.Data, &feed)
 	if code, _ := r.decide("approve", id, feed.Request, "user:7", ""); code != http.StatusConflict {
 		t.Errorf("a cancelled request was approved: %d", code)
 	}
 	if event, ok := r.jobEvent("job.cancelled", id); !ok || event.Actor != "agent:coder" {
 		t.Errorf("the hub did not hear of the cancellation: %+v", event)
+	} else {
+		var feed hublink.JobEvent
+		if err := json.Unmarshal(event.Data, &feed); err != nil || feed.State != hublink.JobCancelled ||
+			feed.Template != "prod-deploy" || !slices.Equal(feed.Files, []string{"deploy.sh"}) {
+			t.Errorf("the cancellation event's full data = %+v %v", feed, err)
+		}
 	}
 }
 
@@ -532,7 +539,7 @@ func TestTheJobsToolListsOnlyTheCallersJobsWithTheirState(t *testing.T) {
 		t.Fatalf("jobs: %+v", listed)
 	}
 	job := jobs[0].(map[string]any)
-	if job["state"] != jobPending || job["digest"] != testDigest || job["template"] != "prod-deploy" {
+	if job["state"] != hublink.JobPending || job["digest"] != testDigest || job["template"] != "prod-deploy" {
 		t.Errorf("job: %+v", job)
 	}
 	if files, _ := job["files"].([]any); len(files) != 1 || files[0] != "deploy.sh" {
@@ -617,7 +624,7 @@ func TestAPendingRequestSurvivesARestartOfTheSidecar(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs := reopened.listJobs("coder")
-	if len(jobs) != 1 || jobs[0].ID != result["id"] || jobs[0].State != jobPending {
+	if len(jobs) != 1 || jobs[0].ID != result["id"] || jobs[0].State != hublink.JobPending {
 		t.Fatalf("jobs after a restart: %+v", jobs)
 	}
 	if unresolved := reopened.unresolvedJobs(); len(unresolved) != 1 || unresolved[0].Image != "alpine:3" {
@@ -638,7 +645,7 @@ func TestALinkThatCannotResolveTheImageDeniesTheRequestWithTheReason(t *testing.
 		t.Fatalf("resolve: %d", response.StatusCode)
 	}
 	jobs := r.srv.listJobs("coder")
-	if jobs[0].State != jobDenied || !strings.Contains(jobs[0].Reason, "no such image") {
+	if jobs[0].State != hublink.JobDenied || !strings.Contains(jobs[0].Reason, "no such image") {
 		t.Errorf("jobs: %+v", jobs[0])
 	}
 	if _, ok := r.jobEvent("job.request", id); ok {
@@ -676,7 +683,7 @@ func resolvedRequest(t *testing.T, r *rig) (string, string) {
 	if !ok {
 		t.Fatal("no job.request event")
 	}
-	var feed jobFeed
+	var feed hublink.JobEvent
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
@@ -689,7 +696,7 @@ func TestAnApprovalIsInFlightUntilTheMintIsCommitted(t *testing.T) {
 	if code, body := r.decide("approve", id, request, "user:7", ""); code != http.StatusOK {
 		t.Fatalf("approve: %d %s", code, body)
 	}
-	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobApproving {
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobApproving {
 		t.Fatalf("state = %s, want approving while the mint carries out", jobs[0].State)
 	}
 	if _, refused := r.toolResult("coder", "cancel_job", map[string]any{"job": id}); !strings.Contains(refused, "only a pending request") {
@@ -704,7 +711,7 @@ func TestAnApprovalIsInFlightUntilTheMintIsCommitted(t *testing.T) {
 	if code, body := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
 		t.Fatalf("commit: %d %s", code, body)
 	}
-	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobApproved {
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobApproved {
 		t.Errorf("state = %s, want approved", jobs[0].State)
 	}
 	if code, _ := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
@@ -725,7 +732,7 @@ func TestAFailedMintDeniesAnApprovalInFlight(t *testing.T) {
 		t.Fatalf("failed: %d", response.StatusCode)
 	}
 	jobs := r.srv.listJobs("coder")
-	if jobs[0].State != jobDenied || jobs[0].Reason != "the proxy refused to mint it" || len(jobs[0].Files) != 1 {
+	if jobs[0].State != hublink.JobDenied || jobs[0].Reason != "the proxy refused to mint it" || len(jobs[0].Files) != 1 {
 		t.Errorf("after a failed mint: %+v", jobs[0])
 	}
 	r.srv.jobs.mu.Lock()
@@ -749,7 +756,7 @@ func TestACommitThatFailsLeavesTheApprovalInFlight(t *testing.T) {
 	if code, body := r.decide("approved", id, request, "user:8", ""); code != http.StatusConflict || !strings.Contains(body, "another person") {
 		t.Errorf("a commit by someone else: %d %s", code, body)
 	}
-	if jobs := r.srv.listJobs("coder"); jobs[0].State != jobApproving {
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobApproving {
 		t.Errorf("a failed commit moved the request: %s", jobs[0].State)
 	}
 	if code, body := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
@@ -814,7 +821,7 @@ func TestTheJobRecordsAreCappedEvenWhenTheyAreAllApproved(t *testing.T) {
 	r.srv.jobs.mu.Lock()
 	for i := 0; i < maxJobs+20; i++ {
 		id := names.NewULID()
-		r.srv.jobs.records[id] = &jobRecord{ID: id, State: jobApproved, Agent: "coder"}
+		r.srv.jobs.records[id] = &jobRecord{ID: id, Agent: "coder", JobEvent: hublink.JobEvent{State: hublink.JobApproved}}
 		r.srv.jobs.order = append(r.srv.jobs.order, id)
 	}
 	r.srv.trimJobs()
@@ -868,7 +875,7 @@ func TestAnApprovalInFlightIsListedAndASameActorRetryReDrivesIt(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("first approve: %d %s", code, body)
 	}
-	var first jobMint
+	var first hublink.JobMint
 	if err := json.Unmarshal([]byte(body), &first); err != nil {
 		t.Fatal(err)
 	}
@@ -883,7 +890,7 @@ func TestAnApprovalInFlightIsListedAndASameActorRetryReDrivesIt(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("approving endpoint: %d", response.StatusCode)
 	}
-	var served []approvingJob
+	var served []hublink.ApprovingJob
 	decode(t, response, &served)
 	if len(served) != 1 || served[0].Job != id || served[0].Actor != "user:7" {
 		t.Errorf("approving endpoint answered %+v", served)
@@ -893,7 +900,7 @@ func TestAnApprovalInFlightIsListedAndASameActorRetryReDrivesIt(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("retried approve: %d %s", code, body)
 	}
-	var second jobMint
+	var second hublink.JobMint
 	if err := json.Unmarshal([]byte(body), &second); err != nil {
 		t.Fatal(err)
 	}
@@ -902,9 +909,9 @@ func TestAnApprovalInFlightIsListedAndASameActorRetryReDrivesIt(t *testing.T) {
 		t.Errorf("the retry got a different mint: %+v, want %+v", second, first)
 	}
 	response = r.asOperator("GET", "/v1/jobs/"+id+"/state", "")
-	var state jobStateReply
+	var state hublink.JobState
 	decode(t, response, &state)
-	if state.State != jobApproving || state.Actor != "user:7" {
+	if state.State != hublink.JobApproving || state.Actor != "user:7" {
 		t.Errorf("state while approving: %+v", state)
 	}
 	if code, body := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
@@ -935,7 +942,7 @@ func TestACommitIsIdempotentPastApprovingForTheSameActor(t *testing.T) {
 	if code, _ := r.decide("approved", id, request, "user:7", ""); code != http.StatusNoContent {
 		t.Fatal("commit")
 	}
-	for _, state := range []string{jobApproved, jobRunning, jobDone, jobKilled} {
+	for _, state := range []string{hublink.JobApproved, hublink.JobRunning, hublink.JobDone, hublink.JobKilled} {
 		r.srv.jobs.mu.Lock()
 		r.srv.jobs.records[id].State = state
 		r.srv.jobs.mu.Unlock()
@@ -954,9 +961,9 @@ func TestACommitIsIdempotentPastApprovingForTheSameActor(t *testing.T) {
 func TestFinishedRecordsLoadedFromAnOldJobsFileDropTheirBundles(t *testing.T) {
 	r := jobbing(t)
 	old := map[string]any{"jobs": []map[string]any{
-		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "agent": "coder", "template": "prod-deploy", "state": jobDenied,
-			"files": map[string]string{"deploy.sh": "secret"}, "file_names": []string{}, "created": "2026-12-14T00:00:00Z", "updated": "2026-12-14T00:00:00Z"},
-		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "agent": "coder", "template": "prod-deploy", "state": jobPending,
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "agent": "coder", "template": "prod-deploy", "state": hublink.JobDenied,
+			"files": map[string]string{"deploy.sh": "secret"}, "file_names": []string{"deploy.sh"}, "created": "2026-12-14T00:00:00Z", "updated": "2026-12-14T00:00:00Z"},
+		{"id": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "agent": "coder", "template": "prod-deploy", "state": hublink.JobPending,
 			"files": map[string]string{"deploy.sh": "keep"}, "file_names": []string{"deploy.sh"}, "created": "2026-12-14T00:00:00Z", "updated": "2026-12-14T00:00:00Z"},
 	}}
 	data, _ := json.Marshal(old)
@@ -999,7 +1006,7 @@ func approvedJob(t *testing.T, r *rig) (string, string) {
 	if !ok {
 		t.Fatal("no job.request event")
 	}
-	var feed jobFeed
+	var feed hublink.JobEvent
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
@@ -1019,7 +1026,7 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 
 	// The run's record carries the bundle and what the approval covers.
 	response := r.asOperator("GET", "/v1/jobs/"+id, "")
-	var run jobRun
+	var run hublink.JobRun
 	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&run) != nil {
 		t.Fatalf("read the run: %d", response.StatusCode)
 	}
@@ -1079,14 +1086,14 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	}
 
 	// The end carries the exit code, the output's hash, and tells the agent; the bundle is dropped, its names kept.
-	end := `{"state":"killed","exit":137,"stdout":"secret-ok\n","stderr":"","hash":"` + strings.Repeat("b", 64) + `","actor":"user:7","reason":"killed"}`
+	end := `{"state":"killed","exit":137,"stdout":"secret-ok\n","stderr":"","hash":"` + strings.Repeat("b", 64) + `","killed_by":"user:7","reason":"killed"}`
 	if response := r.asOperator("POST", "/v1/jobs/"+id+"/done", end); response.StatusCode != http.StatusNoContent {
 		t.Fatalf("end: %d", response.StatusCode)
 	} else {
 		response.Body.Close()
 	}
 	jobs := r.srv.listJobs("coder")
-	if len(jobs) != 1 || jobs[0].State != jobKilled || jobs[0].Exit != 137 || !slices.Equal(jobs[0].Files, []string{"deploy.sh"}) {
+	if len(jobs) != 1 || jobs[0].State != hublink.JobKilled || jobs[0].Exit != 137 || !slices.Equal(jobs[0].Files, []string{"deploy.sh"}) {
 		t.Errorf("jobs = %+v", jobs)
 	}
 	r.srv.jobs.mu.Lock()
@@ -1098,7 +1105,7 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	if !ok {
 		t.Fatal("no job.killed event")
 	}
-	var feed jobFeed
+	var feed hublink.JobEvent
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
@@ -1197,11 +1204,11 @@ func TestATimeoutKillEventSaysWhoStoppedItAndWhy(t *testing.T) {
 	if !ok {
 		t.Fatal("no job.killed event")
 	}
-	var feed jobFeed
+	var feed hublink.JobEvent
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
-	if feed.State != jobKilled || feed.KilledBy != "timeout" || !strings.Contains(feed.Reason, "timeout") {
+	if feed.State != hublink.JobKilled || feed.KilledBy != "timeout" || !strings.Contains(feed.Reason, "timeout") {
 		t.Errorf("the timeout end's event = %+v", feed)
 	}
 	r.srv.jobs.mu.Lock()

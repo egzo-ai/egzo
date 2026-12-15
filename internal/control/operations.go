@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -201,28 +202,50 @@ func (s *server) operationDone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// publishedTemplates is every template of the project, as `up` published them: what `agents` shows of each, and what its agents may
-// spawn. It reads templates.json each time, as `up` may have published new ones since the last call.
-func (s *server) publishedTemplates() []TemplateInfo {
-	out := []TemplateInfo{}
+// publishedTemplate is one template as `up` published it: what `agents` shows of it, and what its agents may spawn and request.
+type publishedTemplate struct {
+	Agent struct {
+		Harness string
+		Model   string
+		Spawns  []string
+		Jobs    []string
+	}
+}
+
+// publishedFile is what `up` wrote to the control sidecar's templates.json, read once per call site that needs it.
+type publishedFile struct {
+	Templates   map[string]publishedTemplate
+	Jobs        map[string]config.ResolvedJob
+	FeaturesOff []string
+}
+
+// readPublished reads the templates `up` published. A missing or unreadable file is an empty published file and why.
+func (s *server) readPublished() (publishedFile, error) {
+	var published publishedFile
 	data, err := os.ReadFile(filepath.Join(s.dir, "templates.json"))
 	if err != nil {
-		return out
+		return published, err
 	}
-	var published struct {
-		Templates map[string]struct {
-			Agent struct {
-				Harness string
-				Model   string
-				Spawns  []string
-				Jobs    []string
-			}
+	if err := json.Unmarshal(data, &published); err != nil {
+		return publishedFile{}, err
+	}
+	return published, nil
+}
+
+// uniqueKnown keeps each name in list once, in order, among those known accepts (nil accepts every name).
+func uniqueKnown(list []string, known func(string) bool) []string {
+	out := []string{}
+	for _, name := range list {
+		if (known == nil || known(name)) && !slices.Contains(out, name) {
+			out = append(out, name)
 		}
-		Jobs map[string]publishedJob
 	}
-	if json.Unmarshal(data, &published) != nil {
-		return out
-	}
+	return out
+}
+
+// templateInfos is every template of the project, sorted: what `agents` shows of each, and what its agents may spawn and run.
+func templateInfos(published publishedFile) []TemplateInfo {
+	out := []TemplateInfo{}
 	for name, template := range published.Templates {
 		out = append(out, TemplateInfo{Name: name, Harness: template.Agent.Harness, Model: template.Agent.Model,
 			CanSpawn: resolveSpawns(name, template.Agent.Spawns), CanRunJobs: resolveJobs(template.Agent.Jobs, published.Jobs)})
@@ -231,19 +254,32 @@ func (s *server) publishedTemplates() []TemplateInfo {
 	return out
 }
 
+// publishedTemplates is every template of the project, as `up` published them: what `agents` shows of each, and what its agents may
+// spawn. It reads templates.json each time, as `up` may have published new ones since the last call.
+func (s *server) publishedTemplates() []TemplateInfo {
+	published, err := s.readPublished()
+	if err != nil {
+		return []TemplateInfo{}
+	}
+	return templateInfos(published)
+}
+
 // resolveSpawns turns a template's spawns: into the names its agents may pass to spawn_agent: self becomes the template's own name,
 // each once. An empty list means its agents cannot spawn.
 func resolveSpawns(template string, spawns []string) []string {
-	out := []string{}
+	resolved := make([]string, 0, len(spawns))
 	for _, name := range spawns {
 		if name == spawnSelf {
 			name = template
 		}
-		if !slices.Contains(out, name) {
-			out = append(out, name)
-		}
+		resolved = append(resolved, name)
 	}
-	return out
+	return uniqueKnown(resolved, nil)
+}
+
+// resolveJobs is a template's jobs: list as `agents` shows it: each job template of the project once, and nothing that is not one.
+func resolveJobs(jobs []string, templates map[string]config.ResolvedJob) []string {
+	return uniqueKnown(jobs, func(name string) bool { _, ok := templates[name]; return ok })
 }
 
 // spawnsOfAgent is what an agent may spawn: its template's spawns:, with self made the template's own name, as the published templates

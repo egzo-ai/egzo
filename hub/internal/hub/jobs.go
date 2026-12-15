@@ -27,18 +27,6 @@ import (
 // value), puts a pending request in the inbox of the project's admins and owners, and carries their decisions back to the link as
 // approve_job, deny_job and kill_job. The approval view reads the bundle on demand, bound to the request hash the person saw.
 
-// The states of a job.
-const (
-	JobPending   = "pending"
-	JobApproving = "approving" // a decision is being carried out (the link mints the job's proxy credential)
-	JobApproved  = "approved"
-	JobRunning   = "running"
-	JobDone      = "done"
-	JobDenied    = "denied"
-	JobCancelled = "cancelled"
-	JobKilled    = "killed"
-)
-
 // ConflictError is returned when a job cannot take a decision now: it is not pending or running, or the hash is not the request's.
 // The web answers it with 409 conflict and its message, which is written for the person.
 type ConflictError struct{ Text string }
@@ -54,8 +42,8 @@ func canApprove(user store.User, role rbac.Role) bool {
 	return !user.Disabled() && rbac.Can(user.Subject(), role, rbac.ApproveJob, "")
 }
 
-// handleJobEvent records one job.* event of the events feed. A field an event does not carry keeps what the hub already knew, so
-// a newer link that adds fields to the request stays readable here.
+// handleJobEvent records one job.* event of the events feed. Every job.* event carries a full snapshot of the request, so the
+// store keeps only the hub's own fields (created_at, decided_at, killed_at) across updates.
 func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Event) error {
 	if event.ID == "" {
 		return nil
@@ -78,11 +66,11 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	job := store.Job{ID: event.ID, Project: project, Agent: event.Agent, Template: j.Template, Image: j.Image, Digest: j.Digest,
 		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Resources: j.Resources,
 		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: j.Reason, Exit: j.Exit,
-		OutputHash: j.OutputHash, HasExit: state == JobDone || state == JobKilled, Created: at, Updated: at}
-	if state == JobApproved || state == JobDenied || state == JobCancelled {
+		OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled, Created: at, Updated: at}
+	if state == hublink.JobApproved || state == hublink.JobDenied || state == hublink.JobCancelled {
 		job.Actor, job.DecidedAt = event.Actor, at
 	}
-	if state == JobKilled {
+	if state == hublink.JobKilled {
 		job.KilledBy, job.KilledAt = j.KilledBy, at
 	}
 	return h.store.SaveJob(ctx, job)
@@ -97,7 +85,6 @@ type JobView struct {
 	Agent        string           `json:"agent"`
 	Template     string           `json:"template"`
 	Image        string           `json:"image"`
-	ImageDigest  string           `json:"imageDigest,omitempty"`
 	Digest       string           `json:"digest,omitempty"`
 	Reference    string           `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
 	Request      string           `json:"request,omitempty"`
@@ -146,12 +133,8 @@ type JobDetail struct {
 func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job, role rbac.Role) JobView {
 	actorName, _ := h.addressName(ctx, job.Actor)
 	killedByName, _ := h.addressName(ctx, job.KilledBy)
-	imageDigest := job.Reference
-	if imageDigest == "" {
-		imageDigest = imageRepoDigest(job.Image, job.Digest)
-	}
 	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
-		Request: job.Request, ImageDigest: imageDigest, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: effectiveJobResources(job.Resources),
+		Request: job.Request, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: effectiveJobResources(job.Resources),
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
 		Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash, Created: job.Created, Updated: job.Updated,
 		KilledBy: job.KilledBy, KilledByName: killedByName}
@@ -176,29 +159,9 @@ func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job,
 	if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.Name == job.Agent }); i >= 0 {
 		v.Activity, v.Status = shown.Agents[i].Activity, shown.Agents[i].Status
 	}
-	v.CanDecide = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == JobPending
-	v.CanKill = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == JobRunning
+	v.CanDecide = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == hublink.JobPending
+	v.CanKill = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == hublink.JobRunning
 	return v
-}
-
-// imageRepoDigest is the image as an approver reads it: its repository at the digest the role request resolved to.
-func imageRepoDigest(image, digest string) string {
-	if digest == "" {
-		return image
-	}
-	repo := image
-	if i := strings.Index(repo, "@"); i >= 0 {
-		repo = repo[:i]
-	}
-	if slash := strings.LastIndex(repo, "/"); true {
-		if colon := strings.LastIndex(repo, ":"); colon > slash {
-			repo = repo[:colon]
-		}
-	}
-	if repo == "" {
-		return digest
-	}
-	return repo + "@" + digest
 }
 
 // jobWaits lists the pending job approvals for the projects on which user is an admin or an owner: what waits in their inbox.
@@ -246,147 +209,109 @@ func (h *Hub) jobWaits(ctx context.Context, user store.User) ([]InboxItem, error
 	return out, nil
 }
 
-// ApproveJob carries one admin's or owner's approval of a pending job request to the project. The link mints the job's proxy
-// credential and control records the decision; the hub records it with who, when and the request hash, and audits it.
-func (h *Hub) ApproveJob(ctx context.Context, user store.User, project, id, request string) error {
+// jobAction checks user's right and the job's state and hash, and runs do on the link; it audits the refusal or leaves the
+// success entry for the caller to record once its own change is made.
+func (h *Hub) jobAction(ctx context.Context, user store.User, project, id, request, action, want string,
+	do func(context.Context, links.Engine) error) (store.Job, *store.AuditEntry, error) {
 	role, err := h.access(ctx, user, project)
 	if err != nil {
-		return err
+		return store.Job{}, nil, err
 	}
-	audit := store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "job.approve", Project: project}
+	audit := &store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action, Project: project}
 	refuse := func(err error, why string) error {
 		audit.Detail = "refused: " + why
-		h.record(ctx, audit)
+		h.record(ctx, *audit)
 		return err
 	}
 	job, err := h.store.JobByID(ctx, project, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return ErrNotFound
+		return store.Job{}, nil, ErrNotFound
 	} else if err != nil {
-		return err
+		return store.Job{}, nil, err
 	}
 	audit.Agent = job.Agent
 	if !canApprove(user, role) {
-		return refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.ApproveJob, role))
+		return store.Job{}, nil, refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.ApproveJob, role))
 	}
-	if job.State != JobPending {
-		return refuse(ConflictError{Text: fmt.Sprintf("Job %s is %s: only a pending request can be approved.", id, job.State)}, "the job is "+job.State)
+	if job.State != want {
+		what := "only a pending request can be approved."
+		if want == hublink.JobRunning {
+			what = "only a running job can be killed."
+		} else if action == "job.deny" {
+			what = "only a pending request can be denied."
+		}
+		return store.Job{}, nil, refuse(ConflictError{Text: fmt.Sprintf("Job %s is %s: %s", id, job.State, what)}, "the job is "+job.State)
 	}
 	if request == "" || request != job.Request {
-		return refuse(ConflictError{Text: "The job request is not the one you saw: its hash differs."}, "the request hash does not match")
+		return store.Job{}, nil, refuse(ConflictError{Text: "The job request is not the one you saw: its hash differs."}, "the request hash does not match")
 	}
 	err = h.call(ctx, project, func(ctx context.Context, e links.Engine) error {
 		jobCtx, cancel := context.WithTimeout(ctx, jobDecisionLimit)
 		defer cancel()
-		return e.ApproveJob(jobCtx, id, request, rbac.Actor(user.ID))
+		return do(jobCtx, e)
 	})
 	if err != nil {
-		return refuse(err, err.Error())
-	}
-	now := time.Now().UTC()
-	if _, err := h.store.DecideJob(ctx, project, id, JobApproved, rbac.Actor(user.ID), "", now); err != nil {
-		return err
+		return store.Job{}, nil, refuse(err, err.Error())
 	}
 	audit.Detail = fmt.Sprintf("%s (%s), request %s", job.Template, id, request)
 	audit.Allowed = true
-	h.record(ctx, audit)
+	return job, audit, nil
+}
+
+// ApproveJob carries one admin's or owner's approval of a pending job request to the project. The link mints the job's proxy
+// credential and control records the decision; the hub records it with who, when and the request hash, and audits it.
+func (h *Hub) ApproveJob(ctx context.Context, user store.User, project, id, request string) error {
+	_, audit, err := h.jobAction(ctx, user, project, id, request, "job.approve", hublink.JobPending,
+		func(ctx context.Context, e links.Engine) error {
+			return e.ApproveJob(ctx, id, request, rbac.Actor(user.ID))
+		})
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	if _, err := h.store.DecideJob(ctx, project, id, hublink.JobApproved, rbac.Actor(user.ID), "", now); err != nil {
+		return err
+	}
+	h.record(ctx, *audit)
 	return nil
 }
 
 // DenyJob carries one admin's or owner's denial of a pending job request, with an optional reason that reaches the agent. The hub
 // records the decision with who, when and the request hash, and audits it.
 func (h *Hub) DenyJob(ctx context.Context, user store.User, project, id, request, reason string) error {
-	role, err := h.access(ctx, user, project)
-	if err != nil {
-		return err
-	}
-	audit := store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "job.deny", Project: project}
-	refuse := func(err error, why string) error {
-		audit.Detail = "refused: " + why
-		h.record(ctx, audit)
-		return err
-	}
-	job, err := h.store.JobByID(ctx, project, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return ErrNotFound
-	} else if err != nil {
-		return err
-	}
-	audit.Agent = job.Agent
-	if !canApprove(user, role) {
-		return refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.ApproveJob, role))
-	}
-	if job.State != JobPending {
-		return refuse(ConflictError{Text: fmt.Sprintf("Job %s is %s: only a pending request can be denied.", id, job.State)}, "the job is "+job.State)
-	}
-	if request == "" || request != job.Request {
-		return refuse(ConflictError{Text: "The job request is not the one you saw: its hash differs."}, "the request hash does not match")
-	}
 	reason = termsafe.Truncate(strings.TrimSpace(reason), 1024)
-	err = h.call(ctx, project, func(ctx context.Context, e links.Engine) error {
-		jobCtx, cancel := context.WithTimeout(ctx, jobDecisionLimit)
-		defer cancel()
-		return e.DenyJob(jobCtx, id, request, rbac.Actor(user.ID), reason)
-	})
+	_, audit, err := h.jobAction(ctx, user, project, id, request, "job.deny", hublink.JobPending,
+		func(ctx context.Context, e links.Engine) error {
+			return e.DenyJob(ctx, id, request, rbac.Actor(user.ID), reason)
+		})
 	if err != nil {
-		return refuse(err, err.Error())
+		return err
 	}
 	now := time.Now().UTC()
-	if _, err := h.store.DecideJob(ctx, project, id, JobDenied, rbac.Actor(user.ID), reason, now); err != nil {
+	if _, err := h.store.DecideJob(ctx, project, id, hublink.JobDenied, rbac.Actor(user.ID), reason, now); err != nil {
 		return err
 	}
-	audit.Detail = fmt.Sprintf("%s (%s), request %s", job.Template, id, request)
 	if reason != "" {
 		audit.Detail += ": " + reason
 	}
-	audit.Allowed = true
-	h.record(ctx, audit)
+	h.record(ctx, *audit)
 	return nil
 }
 
 // KillJob stops a running job for a project admin or owner: the link checks with control that it is running and the hash is the
 // request's, then kills the container. Who asked and when is in the audit log, with the request hash.
 func (h *Hub) KillJob(ctx context.Context, user store.User, project, id, request string) error {
-	role, err := h.access(ctx, user, project)
+	_, audit, err := h.jobAction(ctx, user, project, id, request, "job.kill", hublink.JobRunning,
+		func(ctx context.Context, e links.Engine) error {
+			return e.KillJob(ctx, id, request, rbac.Actor(user.ID))
+		})
 	if err != nil {
 		return err
-	}
-	audit := store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "job.kill", Project: project}
-	refuse := func(err error, why string) error {
-		audit.Detail = "refused: " + why
-		h.record(ctx, audit)
-		return err
-	}
-	job, err := h.store.JobByID(ctx, project, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return ErrNotFound
-	} else if err != nil {
-		return err
-	}
-	audit.Agent = job.Agent
-	if !canApprove(user, role) {
-		return refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.ApproveJob, role))
-	}
-	if job.State != JobRunning {
-		return refuse(ConflictError{Text: fmt.Sprintf("Job %s is %s: only a running job can be killed.", id, job.State)}, "the job is "+job.State)
-	}
-	if request == "" || request != job.Request {
-		return refuse(ConflictError{Text: "The job request is not the one you saw: its hash differs."}, "the request hash does not match")
-	}
-	err = h.call(ctx, project, func(ctx context.Context, e links.Engine) error {
-		jobCtx, cancel := context.WithTimeout(ctx, jobDecisionLimit)
-		defer cancel()
-		return e.KillJob(jobCtx, id, request, rbac.Actor(user.ID))
-	})
-	if err != nil {
-		return refuse(err, err.Error())
 	}
 	if err := h.store.RecordJobKill(ctx, project, id, rbac.Actor(user.ID), time.Now().UTC()); err != nil {
 		h.log.Error("the job kill was not recorded", "project", project, "job", id, "actor", rbac.Actor(user.ID), "err", err)
 	}
-	audit.Detail = fmt.Sprintf("%s (%s), request %s", job.Template, id, request)
-	audit.Allowed = true
-	h.record(ctx, audit)
+	h.record(ctx, *audit)
 	return nil
 }
 
@@ -456,7 +381,7 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 		detail.SpecError = err.Error()
 	}
 
-	if job.State == JobPending && job.Request != "" {
+	if job.State == hublink.JobPending && job.Request != "" {
 		readCtx, cancel := context.WithTimeout(ctx, readLimit)
 		defer cancel()
 		var bundle links.JobBundle

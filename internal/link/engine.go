@@ -582,40 +582,14 @@ func ParseEvents(data []byte, limit int) []Event {
 // worth showing (ok false). messageTexts keeps what a message says, its subject, text and choices: what the hub records and relays.
 func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) {
 	var raw struct {
-		Seq   int       `json:"seq"`
-		Time  time.Time `json:"time"`
-		Type  string    `json:"type"`
-		Agent string    `json:"agent"`
-		Actor string    `json:"actor"`
-		ID    string    `json:"id"`
-		Text  string    `json:"text"`
-		Data  struct {
-			To      string   `json:"to"`
-			Kind    string   `json:"kind"`
-			Subject string   `json:"subject"`
-			Re      string   `json:"re"`
-			Outcome string   `json:"outcome"`
-			Choices []string `json:"choices"`
-			// a job.* event's (control's jobFeed)
-			Template  string           `json:"template"`
-			Image     string           `json:"image"`
-			Digest    string           `json:"digest"`
-			Request   string           `json:"request"`
-			Egress    string           `json:"egress"`
-			Timeout   string           `json:"timeout"`
-			Resources config.Resources `json:"resources"`
-			Runtime   string           `json:"runtime"`
-			Reference string           `json:"reference"`
-			Command   []string         `json:"command"`
-			Files     []string         `json:"files"`
-			Secrets   []string         `json:"secrets"`
-			Services  []string         `json:"services"`
-			State     string           `json:"state"`
-			Reason    string           `json:"reason"`
-			KilledBy  string           `json:"killed_by"`
-			Exit      int              `json:"exit"`
-			Hash      string           `json:"output_hash"`
-		} `json:"data"`
+		Seq   int             `json:"seq"`
+		Time  time.Time       `json:"time"`
+		Type  string          `json:"type"`
+		Agent string          `json:"agent"`
+		Actor string          `json:"actor"`
+		ID    string          `json:"id"`
+		Text  string          `json:"text"`
+		Data  json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(line, &raw); err != nil {
 		var bare struct {
@@ -627,23 +601,33 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 	if noisy[raw.Type] {
 		return Event{}, raw.Seq, false
 	}
-	event = Event{Seq: raw.Seq, Time: raw.Time, Type: raw.Type, Agent: raw.Agent, Actor: raw.Actor, ID: raw.ID, Outcome: raw.Data.Outcome}
+	var data struct {
+		To      string   `json:"to"`
+		Kind    string   `json:"kind"`
+		Subject string   `json:"subject"`
+		Re      string   `json:"re"`
+		Outcome string   `json:"outcome"`
+		Choices []string `json:"choices"`
+	}
+	if len(raw.Data) > 0 {
+		_ = json.Unmarshal(raw.Data, &data)
+	}
+	event = Event{Seq: raw.Seq, Time: raw.Time, Type: raw.Type, Agent: raw.Agent, Actor: raw.Actor, ID: raw.ID, Outcome: data.Outcome}
 	if raw.Type == "message" {
-		event.To, event.Kind, event.Re = raw.Data.To, raw.Data.Kind, raw.Data.Re
+		event.To, event.Kind, event.Re = data.To, data.Kind, data.Re
 	}
 	if strings.HasPrefix(raw.Type, "job.") {
-		event.Job = &JobEvent{Template: raw.Data.Template, Image: raw.Data.Image, Digest: raw.Data.Digest, Reference: raw.Data.Reference,
-			Request: raw.Data.Request, Egress: raw.Data.Egress, Timeout: raw.Data.Timeout, Resources: raw.Data.Resources,
-			Runtime: raw.Data.Runtime, Command: raw.Data.Command, Files: raw.Data.Files, Secrets: raw.Data.Secrets,
-			Services: raw.Data.Services, State: raw.Data.State, Reason: raw.Data.Reason, KilledBy: raw.Data.KilledBy,
-			Exit: raw.Data.Exit, OutputHash: raw.Data.Hash}
+		var job JobEvent
+		if len(raw.Data) > 0 && json.Unmarshal(raw.Data, &job) == nil {
+			event.Job = &job
+		}
 	}
 	switch {
 	case withText[raw.Type]:
 		event.Text = raw.Text
 	case raw.Type == "message" && messageTexts:
 		// the subject and the choices are words of the sender too: they go with the text
-		event.Subject, event.Text, event.Choices = raw.Data.Subject, raw.Text, raw.Data.Choices
+		event.Subject, event.Text, event.Choices = data.Subject, raw.Text, data.Choices
 	}
 	return event, raw.Seq, true
 }

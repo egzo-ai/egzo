@@ -22,10 +22,9 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
-	"github.com/docker/go-units"
 
-	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -57,23 +56,15 @@ func JobContainer(project, id string) string { return project + "-job-" + string
 // JobNetwork is the name of a job's network: its own, with the proxy and control attached, removed with the container.
 func JobNetwork(project, id string) string { return project + "_job_" + strings.ToLower(id) }
 
-// JobRun is an approved job as the link runs it: what control recorded, the proxy credential and the stand-ins.
+// JobRun is an approved job as the link runs it: what control recorded (hublink.JobRun, whose Image is the repository at the
+// digest the approval covers), the timeout parsed, the proxy credential and the stand-ins.
 type JobRun struct {
-	Project  string
-	ID       string
-	Template string
-	Request  string
-	// Image is the repository at the digest the approval covers (ImageAtDigest).
-	Image   string
-	Command []string
-	Files   map[string]string
+	Project string
+	// JobRun is the approved record: its Resources are the effective limits control resolved (including the default pids),
+	// and the stack applies exactly those, with no run-time default of its own.
+	hublink.JobRun
 	// Timeout is how long the container may run; the link enforces it, and kills the container at its end.
 	Timeout time.Duration
-	// Resources are the approved effective limits from the job record: control resolves every default (including pids) before
-	// hashing and approval, and the stack applies exactly these, with no run-time default of its own.
-	Resources config.Resources
-	// Runtime is the OCI runtime the template names; empty is the engine's default.
-	Runtime string
 	// User is the user agents run as (published.User): the job's own fixed non-root user is picked from it by jobRunUser, so it
 	// is never root inside the container, rootless engines included.
 	User string
@@ -296,24 +287,10 @@ func jobContainer(run JobRun, network string, identity engine.Identity) (Contain
 	// The approved resource limits, and nothing else: control resolved every default (including the default pids) into the
 	// record before hashing and approval, so the container applies exactly what the person approved. Its /tmp and /var/tmp are
 	// sized from its memory limit.
-	if run.Resources.CPUs > 0 {
-		spec.NanoCPUs = int64(run.Resources.CPUs * 1e9)
+	if err := spec.applyResources(fmt.Sprintf("job %s", run.ID), run.Resources); err != nil {
+		return spec, err
 	}
-	if run.Resources.Memory != "" {
-		memory, err := units.RAMInBytes(run.Resources.Memory)
-		if err != nil {
-			return spec, fmt.Errorf("job %s: invalid memory %q: %w", run.ID, run.Resources.Memory, err)
-		}
-		if memory > 0 {
-			spec.Memory = memory
-			spec.MemorySwap = memory
-		}
-	}
-	if run.Resources.Pids > 0 {
-		spec.PidsLimit = run.Resources.Pids
-	}
-	tmpfs := agentTmpfsSize(spec.Memory)
-	spec.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs, "/run/egzo": jobStateTmpfs}
+	spec.Tmpfs["/run/egzo"] = jobStateTmpfs
 	return spec, nil
 }
 

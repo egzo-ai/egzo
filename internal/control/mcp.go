@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -23,23 +24,21 @@ import (
 // The server is built once and shared by every request: which agent a call acts as comes from the
 // credentials of the request it arrived on, already verified by authenticatedHandler, never from state.
 func (a *agentAPI) mcpHandler() http.Handler {
-	plain, spawning, jobbing := a.mcpServer(false, false), a.mcpServer(true, false), a.mcpServer(false, true)
-	both := a.mcpServer(true, true)
+	var servers sync.Map // toolset -> *mcp.Server, built on first use
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		agent, _, _ := r.BasicAuth()
-		spawns, jobs := len(a.server.spawnsOfAgent(agent)) > 0, len(a.server.jobsOfAgent(agent)) > 0
-		switch {
-		case spawns && jobs:
-			return both
-		case spawns:
-			return spawning
-		case jobs:
-			return jobbing
+		set := toolset{Spawn: len(a.server.spawnsOfAgent(agent)) > 0, Jobs: len(a.server.jobsOfAgent(agent)) > 0}
+		if server, ok := servers.Load(set); ok {
+			return server.(*mcp.Server)
 		}
-		return plain
+		server, _ := servers.LoadOrStore(set, a.mcpServer(set))
+		return server.(*mcp.Server)
 	},
 		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }
+
+// toolset is which optional tools an agent gets: the tools of a template with spawns: and/or jobs:.
+type toolset struct{ Spawn, Jobs bool }
 
 // callerOf is the agent whose request a tool call arrived on.
 func callerOf(req *mcp.CallToolRequest) (string, error) {
@@ -136,7 +135,7 @@ type agentsResult struct {
 	// Templates is every template of the project, with what its agents may spawn and run.
 	Templates []TemplateInfo `json:"templates"`
 	// JobTemplates is what the caller may run: the job templates of its own jobs:, with what a request of each may name.
-	JobTemplates map[string]JobTemplate `json:"job_templates,omitempty"`
+	JobTemplates map[string]config.ResolvedJob `json:"job_templates,omitempty"`
 	// Agents are the other agents, with who started each and whom each works for.
 	Agents []AgentView `json:"agents"`
 }
@@ -166,17 +165,6 @@ type TemplateInfo struct {
 	CanRunJobs []string `json:"can_run_jobs"`
 }
 
-// JobTemplate is one job template in `agents`: what a request of it may name, with the description agents read, and how it runs.
-// It is the caller's: an agent is shown the job templates its own template allows, and no other.
-type JobTemplate struct {
-	Image     string            `json:"image"`
-	Timeout   string            `json:"timeout"`
-	Egress    string            `json:"egress"`
-	Resources config.Resources  `json:"resources,omitempty"`
-	Secrets   map[string]string `json:"secrets,omitempty"`
-	Services  map[string]string `json:"services,omitempty"`
-}
-
 // AgentView is another agent in `agents`: what control knows of it, who started it, whom it works for, and whether it is the caller's.
 type AgentView struct {
 	AgentStatus
@@ -189,7 +177,7 @@ type AgentView struct {
 // textLimit ends the description of every tool that sends a text: an agent knows the limit before it meets it.
 var textLimit = fmt.Sprintf(" The text is at most %d KB: put what is longer in a file of a workspace, and name the file.", maxTextSize>>10)
 
-func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
+func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "egzo", Version: version.Version}, &mcp.ServerOptions{
 		Instructions: "How you receive and answer requests in this project. A short line typed in your terminal tells you a " +
 			"message is waiting: fetch it with get_message, do what it asks, and close it with resolve. list_messages shows " +
@@ -311,18 +299,19 @@ func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
 			return nil, agentsResult{}, err
 		}
 		// Each file once per call: the templates, the people, and each agent's identity.
-		templates, people := a.server.publishedTemplates(), a.server.readPeople()
+		published, _ := a.server.readPublished()
+		templates, people := templateInfos(published), a.server.readPeople()
 		me, _ := a.server.readIdentity(agent)
 		runnable := canRunJobsOf(templates, me.Template)
 		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), Template: me.Template, Harness: me.Harness, Principal: me.Principal,
 			CanSpawn: canSpawn(templates, me.Template), CanRunJobs: runnable}
-		available := map[string]JobTemplate{}
+		available := map[string]config.ResolvedJob{}
 		if len(runnable) > 0 {
-			jobTemplates, _ := a.server.publishedJobs()
 			for _, name := range runnable {
-				if template, ok := jobTemplates[name]; ok {
-					available[name] = JobTemplate{Image: template.Image, Timeout: template.Timeout, Egress: template.Egress,
-						Resources: effectiveJobResources(template.Resources), Secrets: template.Secrets, Services: template.Services}
+				if template, ok := published.Jobs[name]; ok {
+					template.Runtime = nil // the approval view shows the runtime; an agent is told how the job runs, not which OCI runtime
+					template.Resources = effectiveJobResources(template.Resources)
+					available[name] = template
 				}
 			}
 		}
@@ -383,10 +372,10 @@ func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
 		}
 		return nil, unexposed(), a.server.unexpose(agent, in.Name)
 	})
-	if spawns {
+	if set.Spawn {
 		a.addSpawnTools(server)
 	}
-	if jobbing {
+	if set.Jobs {
 		a.addJobTools(server)
 	}
 	return server

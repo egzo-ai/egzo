@@ -35,6 +35,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/files"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/proxy"
+	"github.com/egzo-ai/egzo/internal/stack"
 	"github.com/egzo-ai/egzo/internal/version"
 )
 
@@ -501,9 +502,16 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				state = orDefault(c.State, "running")
 			}
 			template := orDefault(c.Template, "prod-deploy")
+			image := orDefault(c.Image, "docker.io/library/alpine:3")
+			digest := orDefault(c.Digest, "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+			reference := c.Reference
+			if reference == "" {
+				if ref, err := stack.ImageAtDigest(image, digest); err == nil {
+					reference = ref
+				}
+			}
 			job := links.Event{Type: "job." + state, ID: c.Job, Agent: c.Agent, Actor: "agent:" + c.Agent, Job: &hublink.JobEvent{
-				Template: template, Image: orDefault(c.Image, "docker.io/library/alpine:3"),
-				Digest:  orDefault(c.Digest, "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+				Template: template, Image: image, Digest: digest, Reference: reference,
 				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
 				Runtime: c.Runtime, Resources: c.Resources, Command: c.Command, Files: c.Files, Secrets: c.Secrets, Services: c.Services, State: state,
 				Reason: c.Reason, KilledBy: c.KilledBy, Exit: c.Exit, OutputHash: c.OutputHash}}

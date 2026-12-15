@@ -104,8 +104,8 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	return j, nil
 }
 
-// SaveJob records a job request or an update to it. A field an event did not carry keeps what the hub already knew. Created stays
-// the first time the hub heard of the job. SaveJob runs on the hub's one database connection, so no transaction is needed to merge.
+// SaveJob records a job request or an update to it. Every job.* event carries a full snapshot, so the record is upserted as it
+// stands; only the hub's own timestamps and the decision's actor are kept across updates.
 func (s *Store) SaveJob(ctx context.Context, j Job) error {
 	if j.Created.IsZero() {
 		j.Created = time.Now().UTC()
@@ -113,102 +113,24 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 	if j.Updated.IsZero() {
 		j.Updated = j.Created
 	}
-	old, err := s.JobByID(ctx, j.Project, j.ID)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return err
-	}
-	if err == nil {
-		mergeJob(&j, old)
-	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (project, id) DO UPDATE SET
 			agent = excluded.agent, template = excluded.template, image = excluded.image, digest = excluded.digest,
 			reference = excluded.reference, request = excluded.request, egress = excluded.egress, timeout = excluded.timeout, runtime = excluded.runtime,
 			resources = excluded.resources,
 			command = excluded.command, files = excluded.files, secrets = excluded.secrets, services = excluded.services,
-			state = excluded.state, reason = excluded.reason, actor = excluded.actor, decided_at = excluded.decided_at,
-			killed_by = excluded.killed_by, killed_at = excluded.killed_at,
+			state = excluded.state, reason = excluded.reason,
+			actor = CASE WHEN excluded.actor != '' THEN excluded.actor ELSE jobs.actor END,
+			decided_at = CASE WHEN excluded.decided_at IS NOT NULL THEN excluded.decided_at ELSE jobs.decided_at END,
+			killed_by = excluded.killed_by,
+			killed_at = CASE WHEN excluded.killed_at IS NOT NULL THEN excluded.killed_at ELSE jobs.killed_at END,
 			exit = excluded.exit, has_exit = excluded.has_exit, output_hash = excluded.output_hash,
 			created_at = MIN(jobs.created_at, excluded.created_at), updated_at = excluded.updated_at`,
 		j.ID, j.Project, j.Agent, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime, jsonResources(j.Resources),
 		jsonList(j.Command), jsonList(j.Files), jsonList(j.Secrets), jsonList(j.Services), j.State, j.Reason, j.Actor,
 		nullTime(j.DecidedAt), j.KilledBy, nullTime(j.KilledAt), j.Exit, boolInt(j.HasExit), j.OutputHash, j.Created.UnixMilli(), j.Updated.UnixMilli())
 	return err
-}
-
-// mergeJob keeps what the new event did not carry from the record the hub already has.
-func mergeJob(next *Job, old Job) {
-	next.Created = old.Created
-	if next.Agent == "" {
-		next.Agent = old.Agent
-	}
-	if next.Template == "" {
-		next.Template = old.Template
-	}
-	if next.Image == "" {
-		next.Image = old.Image
-	}
-	if next.Digest == "" {
-		next.Digest = old.Digest
-	}
-	if next.Reference == "" {
-		next.Reference = old.Reference
-	}
-	if next.Request == "" {
-		next.Request = old.Request
-	}
-	if next.Egress == "" {
-		next.Egress = old.Egress
-	}
-	if next.Timeout == "" {
-		next.Timeout = old.Timeout
-	}
-	if next.Runtime == "" {
-		next.Runtime = old.Runtime
-	}
-	if next.Resources == (config.Resources{}) {
-		next.Resources = old.Resources
-	}
-	if len(next.Command) == 0 {
-		next.Command = old.Command
-	}
-	if len(next.Files) == 0 {
-		next.Files = old.Files
-	}
-	if len(next.Secrets) == 0 {
-		next.Secrets = old.Secrets
-	}
-	if len(next.Services) == 0 {
-		next.Services = old.Services
-	}
-	if next.State == "" {
-		next.State = old.State
-	}
-	if next.Reason == "" {
-		next.Reason = old.Reason
-	}
-	if next.Actor == "" {
-		next.Actor = old.Actor
-	}
-	if next.DecidedAt.IsZero() {
-		next.DecidedAt = old.DecidedAt
-	}
-	if next.KilledBy == "" {
-		next.KilledBy = old.KilledBy
-	}
-	if next.KilledAt.IsZero() {
-		next.KilledAt = old.KilledAt
-	}
-	if !next.HasExit {
-		next.Exit, next.HasExit = old.Exit, old.HasExit
-	}
-	if next.OutputHash == "" {
-		next.OutputHash = old.OutputHash
-	}
-	if next.Updated.Before(old.Updated) {
-		next.Updated = old.Updated
-	}
 }
 
 func nullTime(t time.Time) any {

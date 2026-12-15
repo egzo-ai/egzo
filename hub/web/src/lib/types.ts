@@ -98,8 +98,6 @@ export interface JobView {
   agent: string;
   template: string;
   image: string;
-  /** The repository at the digest the check resolved: repo@sha256:... */
-  imageDigest?: string;
   digest?: string;
   /** The repository at the digest: repo@sha256:... */
   reference?: string;
