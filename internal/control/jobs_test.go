@@ -39,18 +39,27 @@ func jobbing(t *testing.T) *rig {
 
 func jobbingRaw(t *testing.T) *rig {
 	t.Helper()
+	return jobbingRawWithResources(t, map[string]any{"cpus": 1.5, "memory": "512m", "pids": 64})
+}
+
+// jobbingRawWithResources publishes the same project with the given resources on prod-deploy (nil leaves resources: out).
+func jobbingRawWithResources(t *testing.T, resources map[string]any) *rig {
+	t.Helper()
 	r := newRig(t)
+	template := map[string]any{
+		"image": "alpine:3", "timeout": "10m", "egress": "prod",
+		"secrets":  map[string]string{"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
+		"services": map[string]string{"db": "the production database"},
+	}
+	if resources != nil {
+		template["resources"] = resources
+	}
 	data, _ := json.Marshal(map[string]any{
 		"Templates": map[string]any{
 			"coder": map[string]any{"Agent": map[string]any{"Harness": "claude-code", "Jobs": []string{"prod-deploy"}}},
 			"plain": map[string]any{"Agent": map[string]any{"Harness": "codex"}},
 		},
-		"Jobs": map[string]any{"prod-deploy": map[string]any{
-			"image": "alpine:3", "timeout": "10m", "egress": "prod",
-			"resources": map[string]any{"cpus": 1.5, "memory": "512m", "pids": 64},
-			"secrets":   map[string]string{"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
-			"services":  map[string]string{"db": "the production database"},
-		}},
+		"Jobs": map[string]any{"prod-deploy": template},
 	})
 	if err := os.WriteFile(filepath.Join(r.srv.dir, "templates.json"), data, 0o644); err != nil {
 		t.Fatal(err)
@@ -337,6 +346,56 @@ func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 	base.Secrets = []string{"env/A", "env/B"}
 	if jobHash(&reordered) != jobHash(base) {
 		t.Error("the hash depends on the order the secrets were named")
+	}
+}
+
+func TestOmittedPidsResolveToTheDefaultBeforeTheHashAndEvent(t *testing.T) {
+	hashes := map[string]string{}
+	for _, tc := range []struct {
+		name      string
+		resources map[string]any
+	}{
+		{"omitted", nil},
+		{"explicit", map[string]any{"pids": config.DefaultPids}},
+	} {
+		r := jobbingRawWithResources(t, tc.resources)
+		if code := r.put("/v1/features", `{"features":["core","messages","jobs"]}`); code != http.StatusNoContent {
+			t.Fatal(code)
+		}
+		result, refused := r.runJob("coder", deploy(nil))
+		if refused != "" {
+			t.Fatal(refused)
+		}
+		id := result["id"].(string)
+		if code := r.resolve(id, testDigest); code != http.StatusNoContent {
+			t.Fatalf("%s: resolve: %d", tc.name, code)
+		}
+		event, ok := r.jobEvent("job.request", id)
+		if !ok {
+			t.Fatalf("%s: no job.request event", tc.name)
+		}
+		var feed jobFeed
+		if err := json.Unmarshal(event.Data, &feed); err != nil {
+			t.Fatal(err)
+		}
+		if want := (config.Resources{Pids: config.DefaultPids}); feed.Resources != want {
+			t.Errorf("%s: job.request resources = %+v, want %+v", tc.name, feed.Resources, want)
+		}
+		if jobs := r.srv.listJobs("coder"); len(jobs) != 1 || jobs[0].Resources != (config.Resources{Pids: config.DefaultPids}) {
+			t.Errorf("%s: jobs resources = %+v", tc.name, jobs)
+		}
+		listed, refused := r.toolResult("coder", "agents", nil)
+		if refused != "" {
+			t.Fatal(refused)
+		}
+		job, _ := listed["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)
+		if resources, _ := job["resources"].(map[string]any); resources["pids"] != float64(config.DefaultPids) {
+			t.Errorf("%s: job_templates resources = %+v", tc.name, job["resources"])
+		}
+		hashes[tc.name] = feed.Request
+	}
+	if hashes["omitted"] != hashes["explicit"] || len(hashes["omitted"]) != 64 {
+		t.Errorf("omitted and explicit default pids hash differently: %q vs %q", hashes["omitted"], hashes["explicit"])
 	}
 }
 

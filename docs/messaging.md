@@ -45,7 +45,7 @@ Agents get an `egzo` MCP server with these tools:
 | `ask` | ask the sender a question, with optional `choices`; the answer comes back as a reply |
 | `message` | send a new request to the operator, a person or another agent, with a `subject` and, to a person, optional `choices` |
 | `status` | one line on what it is doing, shown by `egzo ps` and in the hub; also how it says it is stuck (below) |
-| `agents` | the other agents, with their template, harness, activity, who started each and whom each works for; every template, with what its agents may spawn and run; under `you`, your template, who started you, and what you may spawn and run; `job_templates` holds the jobs you may request, with each one's image, timeout, egress, resources, and what secrets and services it allows |
+| `agents` | the other agents, with their template, harness, activity, who started each and whom each works for; every template, with what its agents may spawn and run; under `you`, your template, who started you, and what you may spawn and run; `job_templates` holds the jobs you may request, with each one's image, timeout, egress, effective resource limits (including the default pids), and what secrets and services it allows |
 | `run_job` | ask a person to approve running a bundle of files once, in a throwaway container; only an agent whose template has `jobs:` gets it. It checks the request and returns a job id, and the request waits for an approver. The template's image, timeout, egress and resource limits are what the approval covers |
 | `cancel_job` | withdraw a job request of yours that is still pending |
 | `jobs` | the job requests you made, newest first, and where each stands: pending, approved, running, done, denied (with the reason), cancelled or killed |

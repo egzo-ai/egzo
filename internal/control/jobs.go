@@ -349,6 +349,15 @@ func resolveJobs(jobs []string, templates map[string]publishedJob) []string {
 	return out
 }
 
+// effectiveJobResources resolves the job template's limits into what the approval covers and the container will apply: a
+// template without pids gets the same default an agent gets (config.DefaultPids). Nothing outside this value is ever applied.
+func effectiveJobResources(r config.Resources) config.Resources {
+	if r.Pids == 0 {
+		r.Pids = config.DefaultPids
+	}
+	return r
+}
+
 // runJob is the run_job tool: the deterministic check of #364, and a request held for a person's approval.
 func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeatureJobs) {
@@ -413,8 +422,8 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		runtime = template.Runtime.Name
 	}
 	record := &jobRecord{ID: id, Agent: agent, Template: in.Template, Image: template.Image, Egress: template.Egress, Command: in.Command,
-		Files: files, FileNames: fileNames, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: template.Resources,
-		Runtime: runtime, State: jobPending, Created: now, Updated: now}
+		Files: files, FileNames: fileNames, Secrets: secrets, Services: services, Timeout: template.Timeout,
+		Resources: effectiveJobResources(template.Resources), Runtime: runtime, State: jobPending, Created: now, Updated: now}
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
 	s.trimJobs()

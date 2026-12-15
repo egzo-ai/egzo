@@ -346,9 +346,13 @@ type AgentInject struct {
 	Quiescence string `yaml:"quiescence,omitempty"`
 }
 
+// DefaultPids is the process limit an agent or job gets when its template sets no resources.pids. A job resolves it into the
+// approved request before hashing, so what the approver sees is what the container applies.
+const DefaultPids int64 = 4096
+
 type Resources struct {
 	CPUs   float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
 	Memory string  `yaml:"memory,omitempty" json:"memory,omitempty"`
-	// Pids caps the processes and threads of the container; egzo sets a generous default when it is left out.
+	// Pids caps the processes and threads of the container; DefaultPids applies when it is left out.
 	Pids int64 `yaml:"pids,omitempty" json:"pids,omitempty"`
 }

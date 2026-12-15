@@ -322,7 +322,7 @@ func (a *agentAPI) mcpServer(spawns, jobbing bool) *mcp.Server {
 			for _, name := range runnable {
 				if template, ok := jobTemplates[name]; ok {
 					available[name] = JobTemplate{Image: template.Image, Timeout: template.Timeout, Egress: template.Egress,
-						Resources: template.Resources, Secrets: template.Secrets, Services: template.Services}
+						Resources: effectiveJobResources(template.Resources), Secrets: template.Secrets, Services: template.Services}
 				}
 			}
 		}
