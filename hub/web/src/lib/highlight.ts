@@ -1,11 +1,13 @@
 // A small syntax highlighter for the files of a job bundle (#367). It never changes the text: it splits each line into tokens
-// that the page renders as text nodes, coloured by kind. There is no dependency and no HTML: what is highlighted is data.
+// that the page renders as text nodes, coloured by kind. Direction controls are tokens of their own, split out by the file viewer's
+// viewLines so the approval page marks them exactly as the Files viewer does. There is no dependency and no HTML: what is
+// highlighted is data.
+import { viewLines } from "./files";
 
 export type TokenKind = "" | "kw" | "str" | "com" | "num" | "key" | "var" | "fn";
-export interface Token {
-  text: string;
-  kind: TokenKind;
-}
+export type Token =
+  | { text: string; kind: TokenKind }
+  | { text: string; kind: "bidi"; bidi: string };
 
 const keywords: Record<string, Set<string>> = {
   shell: new Set("if then else elif fi for in do done case esac function export local readonly return exit while until select time set unset shift source eval exec trap read python3 python sh bash".split(" ")),
@@ -157,5 +159,27 @@ export function highlight(text: string, language: string): Token[][] {
     if (tokens.length === 0) tokens.push({ text: "", kind: "" });
     out.push(tokens);
   }
-  return out;
+  return out.map((line) => splitBidi(line));
+}
+
+/** Splits direction controls out of a line's tokens, using viewLines' rules, so they render as marks wherever they stand. */
+function splitBidi(line: Token[]): Token[] {
+  const out: Token[] = [];
+  for (const token of line) {
+    if (token.kind === "bidi" || token.text === "") {
+      out.push(token);
+      continue;
+    }
+    for (const row of viewLines(token.text)) {
+      for (const piece of row) {
+        if ("bidi" in piece) {
+          const raw = String.fromCodePoint(parseInt(piece.bidi.slice(2), 16));
+          out.push({ text: raw, kind: "bidi", bidi: piece.bidi });
+        } else {
+          out.push({ text: piece.text, kind: token.kind });
+        }
+      }
+    }
+  }
+  return out.length > 0 ? out : [{ text: "", kind: "" }];
 }

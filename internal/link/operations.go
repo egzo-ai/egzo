@@ -4,12 +4,10 @@
 package link
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"sync"
@@ -52,30 +50,12 @@ func (l *Link) followOperations(ctx context.Context) {
 
 // FollowOperations follows the operations the control sidecar hands on.
 func (d *Engine) FollowOperations(ctx context.Context, project string, on func(Operation)) error {
-	reader, writer := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		err := stack.ControlStream(ctx, d.client, project, "GET", "/v1/operations", writer, io.Discard)
-		writer.CloseWithError(err)
-		done <- err
-	}()
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64<<10), maxLogLine) // a task escaped in JSON can take more than the 16 KB it is
-	for scanner.Scan() {
+	return d.followControl(ctx, project, "/v1/operations", func(line []byte) {
 		var op Operation
-		if json.Unmarshal(scanner.Bytes(), &op) == nil && op.ID != "" {
+		if json.Unmarshal(line, &op) == nil && op.ID != "" {
 			on(op)
 		}
-	}
-	reader.CloseWithError(io.EOF)
-	err := <-done
-	if ctx.Err() != nil {
-		return nil
-	}
-	if err == nil {
-		return hublink.ErrStreamEnded
-	}
-	return err
+	})
 }
 
 // Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent> and the parent's principal, and what it

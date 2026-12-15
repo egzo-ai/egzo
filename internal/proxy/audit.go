@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egzo-ai/egzo/internal/names"
+	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
 // Event is one line of the audit log: a step of one connection, and what the proxy decided about it. Bodies and query
@@ -187,16 +188,7 @@ const MaxField = 256
 
 const ellipsis = "…"
 
-func clip(text string) string {
-	if len(text) <= MaxField {
-		return text
-	}
-	cut := MaxField
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut] + ellipsis
-}
+func clip(text string) string { return termsafe.ClipBytes(text, MaxField) }
 
 // clipped reports whether text is what clip leaves: text of at most MaxField bytes and an ellipsis.
 func clipped(text string) bool { return len(text) <= MaxField+len(ellipsis) && utf8.ValidString(text) }

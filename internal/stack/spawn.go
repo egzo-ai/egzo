@@ -483,13 +483,8 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 			}
 		}
 		if network != nil {
-			for _, sidecar := range []*Resource{control, proxy} {
-				if sidecar != nil {
-					_ = c.API.NetworkDisconnect(ctx, network.ID, sidecar.ID, true) // best effort cleanup
-				}
-			}
 			fmt.Fprintf(out, "remove network %s\n", network.Name)
-			if err := c.API.NetworkRemove(ctx, network.ID); err != nil {
+			if err := removeSidecarNetwork(ctx, c, project, network.ID); err != nil {
 				return removed, fmt.Errorf("remove network %s: %w", network.Name, err)
 			}
 		}

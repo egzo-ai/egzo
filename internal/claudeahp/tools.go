@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
 // How a Claude Code tool call reads in the chat: its name for people, what it is about to do, and what it did. A tool the adapter does not
@@ -23,7 +25,7 @@ func describeTool(name string, input json.RawMessage) toolWords {
 		s, _ := in[key].(string)
 		return s
 	}
-	code := func(s string) string { return "`" + clip(oneLine(s), 120) + "`" }
+	code := func(s string) string { return "`" + termsafe.ClipRunes(oneLine(s), 120) + "`" }
 	switch name {
 	case "Bash":
 		return toolWords{"Shell", "Run " + code(str("command")), "Ran " + code(str("command"))}
@@ -65,15 +67,6 @@ func oneLine(s string) string {
 		s = s[:i] + " …"
 	}
 	return s
-}
-
-// clip shortens s to at most n runes.
-func clip(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n]) + "…"
 }
 
 // maxResult is the longest tool result the chat keeps, in bytes: a tool can print megabytes, and every snapshot carries them.

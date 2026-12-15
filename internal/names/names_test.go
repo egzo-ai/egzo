@@ -98,3 +98,16 @@ func TestADigestIsSha256And64LowercaseHex(t *testing.T) {
 		}
 	}
 }
+
+func TestBundlePathKeepsPathsInsideTheBundle(t *testing.T) {
+	for _, path := range []string{"run.sh", "sub/run.sh", "a/b/c.sh"} {
+		if why := BundlePath(path); why != "" {
+			t.Errorf("BundlePath(%q) = %q, want accepted", path, why)
+		}
+	}
+	for _, path := range []string{"", "/run.sh", "../run.sh", "sub/../../run.sh", "sub//run.sh", "run\\sh", "dir/", "a\x00b", "a\x1bb", strings.Repeat("a", MaxBundlePath+1)} {
+		if why := BundlePath(path); why == "" {
+			t.Errorf("BundlePath(%q) was accepted", path)
+		}
+	}
+}

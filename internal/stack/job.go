@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // A job's container (#366) is an agent's container with nothing extra: the same network, hosts, confinement, tmpfs and non-root
@@ -116,7 +116,8 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	}
 	identity := engine.Identity{Project: run.Project, Service: run.Template, Kind: kindJob, ProjectDir: run.Dir, InstanceID: run.ID}
 	network := JobNetwork(run.Project, run.ID)
-	if _, err := c.API.NetworkCreate(setup, network, engine.NetworkOptions(true, identity.Labels())); err != nil {
+	removeNetwork, err := sidecarNetwork(setup, c, run.Project, network, identity)
+	if err != nil {
 		// A canceled request can still have made the network on the engine, sometimes a moment after it returns: remove
 		// what may be there, and nothing more.
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
@@ -127,16 +128,10 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer stop()
-		if err := removeJobNetwork(cleanup, c, run.Project, network); err != nil && out != nil {
+		if err := removeNetwork(cleanup); err != nil && out != nil {
 			fmt.Fprintf(out, "remove the job's network %s: %v\n", network, err)
 		}
 	}()
-	// The job reaches the proxy and control as an agent does, and nothing else.
-	for _, sidecar := range []string{"control", "proxy"} {
-		if err := connectSidecar(setup, c, network, run.Project+"-"+sidecar+"-1", sidecar); err != nil {
-			return JobOutcome{}, fmt.Errorf("attach %s to the job's network: %w", sidecar, err)
-		}
-	}
 	spec, err := jobContainer(run, network, identity)
 	if err != nil {
 		return JobOutcome{}, err
@@ -184,15 +179,20 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	return outcome, nil
 }
 
-// CleanupJob removes whatever a job left on the engine: its containers, found by the job's labels, and its networks after
-// detaching the sidecars. It is idempotent: absent resources are fine. The link calls it on startup for a job that was running
-// when the previous link died, and run's own cleanup follows the same shape.
-func CleanupJob(ctx context.Context, c *engine.Client, project, job string) error {
-	filters := filters.NewArgs(
+// jobFilters selects the engine resources labelled for one job.
+func jobFilters(project, job string) filters.Args {
+	return filters.NewArgs(
 		filters.Arg("label", engine.LabelProject+"="+project),
 		filters.Arg("label", engine.LabelKind+"="+kindJob),
 		filters.Arg("label", engine.LabelInstanceID+"="+job),
 	)
+}
+
+// CleanupJob removes whatever a job left on the engine: its containers, found by the job's labels, and its networks after
+// detaching the sidecars. It is idempotent: absent resources are fine. The link calls it on startup for a job that was running
+// when the previous link died, and run's own cleanup follows the same shape.
+func CleanupJob(ctx context.Context, c *engine.Client, project, job string) error {
+	filters := jobFilters(project, job)
 	containers, err := c.API.ContainerList(ctx, container.ListOptions{All: true, Filters: filters})
 	if err != nil {
 		return fmt.Errorf("list the job's containers: %w", err)
@@ -207,7 +207,7 @@ func CleanupJob(ctx context.Context, c *engine.Client, project, job string) erro
 		return fmt.Errorf("list the job's networks: %w", err)
 	}
 	for _, item := range networks {
-		if err := removeJobNetwork(ctx, c, project, item.ID); err != nil {
+		if err := removeSidecarNetwork(ctx, c, project, item.ID); err != nil {
 			return fmt.Errorf("remove the job's network %s: %w", item.Name, err)
 		}
 	}
@@ -217,45 +217,27 @@ func CleanupJob(ctx context.Context, c *engine.Client, project, job string) erro
 // cleanupPartialJob removes what a cancelled preparation may have left. A create the engine had already accepted can appear
 // a moment after its cancelled request returned, so it checks again briefly before declaring the engine clean.
 func cleanupPartialJob(ctx context.Context, c *engine.Client, project, job string) error {
-	deadline := time.Now().Add(5 * time.Second)
 	quiet := 0
-	for {
+	return RetryUntil(ctx, 5*time.Second, 200*time.Millisecond, func() (bool, error) {
 		if err := CleanupJob(ctx, c, project, job); err != nil {
-			return err
+			return true, err
 		}
 		exists, err := jobResourcesExist(ctx, c, project, job)
 		if err != nil {
-			return err
+			return true, err
 		}
 		if exists {
 			quiet = 0
-		} else {
-			quiet++
-			if quiet >= 2 {
-				return nil
-			}
+			return false, fmt.Errorf("the job's resources are still on the engine")
 		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			if exists {
-				return fmt.Errorf("the job's resources are still on the engine")
-			}
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
+		quiet++
+		return quiet >= 2, nil
+	})
 }
 
 // jobResourcesExist reports whether any container or network labelled for the job is on the engine now.
 func jobResourcesExist(ctx context.Context, c *engine.Client, project, job string) (bool, error) {
-	filters := filters.NewArgs(
-		filters.Arg("label", engine.LabelProject+"="+project),
-		filters.Arg("label", engine.LabelKind+"="+kindJob),
-		filters.Arg("label", engine.LabelInstanceID+"="+job),
-	)
+	filters := jobFilters(project, job)
 	containers, err := c.API.ContainerList(ctx, container.ListOptions{All: true, Filters: filters})
 	if err != nil {
 		return false, fmt.Errorf("list the job's containers: %w", err)
@@ -273,46 +255,15 @@ func jobResourcesExist(ctx context.Context, c *engine.Client, project, job strin
 // removeJobContainer stops and force-removes a job's container, retrying briefly while the engine still reports it (and
 // treating a container that is already gone as success). Every end of a job uses it, so no container is left behind.
 func removeJobContainer(ctx context.Context, c *engine.Client, id string) error {
-	deadline := time.Now().Add(45 * time.Second)
-	for {
+	return RetryUntil(ctx, 45*time.Second, 200*time.Millisecond, func() (bool, error) {
 		timeout := stopTimeoutSeconds
 		_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort: removal kills it anyway
 		err := c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
 		if err == nil || engine.IsNoSuchContainer(err) {
-			return nil
+			return true, nil
 		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-}
-
-// removeJobNetwork detaches the sidecars from a job's network and removes it. The engine's endpoint bookkeeping can lag a
-// container's removal, so an engine that still sees endpoints is asked again briefly; an already absent network is fine.
-func removeJobNetwork(ctx context.Context, c *engine.Client, project, network string) error {
-	deadline := time.Now().Add(45 * time.Second)
-	for {
-		for _, sidecar := range []string{"control", "proxy"} {
-			_ = c.API.NetworkDisconnect(ctx, network, project+"-"+sidecar+"-1", true) // best effort cleanup
-		}
-		err := c.API.NetworkRemove(ctx, network)
-		if err == nil || cerrdefs.IsNotFound(err) || strings.Contains(err.Error(), "no such network") || strings.Contains(err.Error(), "network not found") {
-			return nil
-		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
+		return false, err
+	})
 }
 
 // jobContainer is a job's container as an agent's is made: the same network namespace rules, confinement, tmpfs, limits and
@@ -542,14 +493,4 @@ func copyJobContents(ctx context.Context, c *engine.Client, id string, files map
 
 // safeJobPath reports whether a bundle path stays inside the bundle. Control checks the same; this is the second gate, since the
 // path becomes a tar entry.
-func safeJobPath(name string) bool {
-	if name == "" || strings.HasPrefix(name, "/") || strings.ContainsAny(name, "\x00\\") || strings.HasSuffix(name, "/") {
-		return false
-	}
-	for _, part := range strings.Split(name, "/") {
-		if part == "" || part == "." || part == ".." {
-			return false
-		}
-	}
-	return true
-}
+func safeJobPath(name string) bool { return names.BundlePath(name) == "" }

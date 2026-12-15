@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -264,12 +265,12 @@ type WorktreeOptions struct {
 	Reuse   bool
 }
 
-// warningPrefix starts a line of a git job's output that is a warning for the person, not an answer.
+// warningPrefix starts a line of a prep run's output that is a warning for the person, not an answer.
 const warningPrefix = "egzo-warning: "
 
 // RunWorktreePreps makes the worktrees of an instance, one at a time, on the instance's own network, so the
 // base is cloned (when it is missing) and fetched through the proxy under the instance's identity. A volume that
-// this call made and that the job did not fill is removed again: an empty base or worktree is not work.
+// this call made and that the prep run did not fill is removed again: an empty base or worktree is not work.
 func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, from InstanceIdentity, tokens map[string]string, plan []Worktree, options WorktreeOptions, out io.Writer) error {
 	if len(plan) == 0 {
 		return nil
@@ -340,7 +341,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 	return nil
 }
 
-// runGit runs one git job in a prep container on a network the proxy serves, as agent, which the proxy has bound to profile. The job
+// runGit runs one prep run in a prep container on a network the proxy serves, as agent, which the proxy has bound to profile. The run
 // gets agent's stand-ins and git's credential helper, as the agent does, so the proxy swaps in the token for it alone.
 func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, profile, agent, token, network string, cmd []string, mounts []MountSpec) (string, error) {
 	vars, err := standInEnv(ctx, c, project.Name, project.Egress[profile], agent)
@@ -473,29 +474,23 @@ func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, 
 }
 
 // withPrepIdentity gives fn a network the proxy serves and a token that is bound to profile, then takes both
-// away again. It is how a job that belongs to no instance reaches the world: through the proxy, like an agent.
+// away again. It is how a prep run that belongs to no instance reaches the world: through the proxy, like an agent.
 func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Resolved, dir, profile string, fn func(network, token string) error) (err error) {
 	net := InstanceNetwork(project.Name, prepIdentity)
-	control, proxy := project.Name+"-control-1", project.Name+"-proxy-1"
-	// a network left by a run that was killed
-	_ = c.API.NetworkRemove(ctx, net)
+	control := project.Name + "-control-1"
+	_ = removeSidecarNetwork(ctx, c, project.Name, net) // a network left by a run that was killed
 	identity := engine.Identity{Project: project.Name, Service: "prep", Kind: "prep", ProjectDir: dir}
-	if _, err := c.API.NetworkCreate(ctx, net, engine.NetworkOptions(true, identity.Labels())); err != nil {
-		return fmt.Errorf("create network %s: %w", net, err)
+	removeNetwork, err := sidecarNetwork(ctx, c, project.Name, net, identity)
+	if err != nil {
+		return err
 	}
-	cleanup := context.WithoutCancel(ctx)
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer func() {
+		defer stop()
 		_ = unbindProxy(cleanup, c, project.Name, prepIdentity)       // best effort cleanup
 		_ = unregisterControl(cleanup, c, project.Name, prepIdentity) // best effort cleanup
-		_ = c.API.NetworkDisconnect(cleanup, net, control, true)      // best effort cleanup
-		_ = c.API.NetworkDisconnect(cleanup, net, proxy, true)        // best effort cleanup
-		_ = c.API.NetworkRemove(cleanup, net)                         // best effort cleanup
+		_ = removeNetwork(cleanup)                                    // best effort cleanup
 	}()
-	for _, peer := range []struct{ container, alias string }{{control, "control"}, {proxy, "proxy"}} {
-		if err := connectSidecar(ctx, c, net, peer.container, peer.alias); err != nil {
-			return fmt.Errorf("connect %s to %s: %w", peer.container, net, err)
-		}
-	}
 	_ = unregisterControl(ctx, c, project.Name, prepIdentity) // what an earlier one left, if anything
 	if err := registerControl(ctx, c, project.Name, prepIdentity); err != nil {
 		return fmt.Errorf("register %s with the control sidecar: %w", prepIdentity, err)
@@ -504,7 +499,7 @@ func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Res
 	if err != nil {
 		return err
 	}
-	// Each job is an identity of its own in the audit trail, as an instance is.
+	// Each prep run is an identity of its own in the audit trail, as an instance is.
 	if err := bindProxy(ctx, c, project.Name, prepIdentity, NewInstanceID(), tokens[prepIdentity], profile); err != nil {
 		return err
 	}

@@ -45,3 +45,21 @@ func TestTruncateCutsOnRuneBoundaries(t *testing.T) {
 		t.Error("a short text was changed")
 	}
 }
+
+func TestClipRunesAndClipBytesCountTheEllipsisInTheLimit(t *testing.T) {
+	if got := ClipRunes("abcdef", 4); got != "abc…" {
+		t.Errorf("ClipRunes(abcdef, 4) = %q", got)
+	}
+	if got := ClipRunes("short", 10); got != "short" {
+		t.Errorf("ClipRunes(short, 10) = %q", got)
+	}
+	for _, n := range []int{1, 2, 3, 4, 5, 10} {
+		got := ClipBytes(strings.Repeat("é", 200), n)
+		if len(got) > n || !utf8.ValidString(got) {
+			t.Errorf("ClipBytes(n=%d) = %q (%d bytes)", n, got, len(got))
+		}
+	}
+	if got := ClipBytes("abcdef", 4); got != "a…" || len(got) != 4 {
+		t.Errorf("ClipBytes(abcdef, 4) = %q (%d bytes)", got, len(got))
+	}
+}

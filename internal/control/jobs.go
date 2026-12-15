@@ -18,12 +18,12 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
+	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
 // A job is an agent asking a person to run one bundle of files, once, in a throwaway container (#362, #364). Control checks the
@@ -53,7 +53,6 @@ const (
 	maxJobFiles       = 16
 	maxJobFileBytes   = 16 << 10 // one file
 	maxJobBundleBytes = 32 << 10 // all files together
-	maxJobPath        = 255
 	maxJobCommandArgs = 32
 	maxJobArgBytes    = 4 << 10
 	maxJobAllowList   = 32
@@ -454,7 +453,7 @@ func checkJobBundle(files map[string]string) (map[string]string, error) {
 	out := make(map[string]string, len(files))
 	total := 0
 	for path, content := range files {
-		if why := validJobPath(path); why != "" {
+		if why := names.BundlePath(path); why != "" {
 			return nil, badRequest("the bundle's file %q is not a path: %s", path, why)
 		}
 		if len(content) > maxJobFileBytes {
@@ -470,30 +469,6 @@ func checkJobBundle(files map[string]string) (map[string]string, error) {
 		return nil, badRequest("the job bundle is %d bytes, over the limit of %d KB", total, maxJobBundleBytes>>10)
 	}
 	return out, nil
-}
-
-// validJobPath checks one bundle path: relative, and inside the bundle.
-func validJobPath(path string) string {
-	switch {
-	case path == "":
-		return "it is empty"
-	case len(path) > maxJobPath:
-		return fmt.Sprintf("it is longer than %d characters", maxJobPath)
-	case strings.HasPrefix(path, "/"):
-		return "it is absolute: a bundle's paths are relative to the bundle"
-	case strings.ContainsAny(path, "\x00\\"):
-		return `it must not hold a NUL or a backslash: use "/"`
-	case strings.ContainsFunc(path, unicode.IsControl):
-		return "it holds a control character"
-	case strings.HasSuffix(path, "/"):
-		return "it ends with a slash"
-	}
-	for _, part := range strings.Split(path, "/") {
-		if part == "" || part == "." || part == ".." {
-			return `it has an empty, "." or ".." part`
-		}
-	}
-	return ""
 }
 
 // checkJobCommand checks the main command. Its first argument is the bundle file that runs, named by a relative path, and egzo
@@ -523,7 +498,7 @@ func checkJobCommand(command []string, files map[string]string) error {
 			"interpreter in that file's shebang, as in #!/bin/sh", first)
 	}
 	main := strings.TrimPrefix(first, "./")
-	if why := validJobPath(main); why != "" {
+	if why := names.BundlePath(main); why != "" {
 		return badRequest("the main command names %q, which is not a path inside the bundle: %s", first, why)
 	}
 	if _, ok := files[main]; !ok {
@@ -677,11 +652,11 @@ func (s *server) resolveJob(id, digest, reference, failure string) bool {
 		if reason == "" {
 			reason = "the engine reported no sha256 digest for the image"
 		}
-		record.State, record.Reason, record.Updated = jobDenied, clip(reason, maxJobReason), time.Now().UTC()
+		record.State, record.Reason, record.Updated = jobDenied, termsafe.ClipRunes(reason, maxJobReason), time.Now().UTC()
 		record.Files = nil // a finished record keeps its file names, not its bundle
 		s.saveJobs()
 		data, _ := json.Marshal(feedOf(record))
-		_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: egzoSender, ID: id, Text: clip(reason, maxSubject), Data: data})
+		_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: egzoSender, ID: id, Text: termsafe.ClipRunes(reason, maxSubject), Data: data})
 		copied := *record
 		s.jobs.mu.Unlock()
 		s.jobDenied(&copied)
@@ -697,7 +672,7 @@ func (s *server) resolveJob(id, digest, reference, failure string) bool {
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
 	_, _ = s.events.append(Event{Type: "job.request", Agent: record.Agent, Actor: "agent:" + record.Agent, ID: id,
-		Text: clip(record.Template+" "+record.Command[0], maxSubject), Data: data})
+		Text: termsafe.ClipRunes(record.Template+" "+record.Command[0], maxSubject), Data: data})
 	s.jobs.mu.Unlock()
 	s.signalJobs()
 	return true
@@ -711,7 +686,7 @@ func (s *server) jobDenied(record *jobRecord) {
 	}
 	subject := "Job denied: " + record.Template
 	text := fmt.Sprintf("Your %s job %s was denied: %s. Nothing ran. run_job starts a new request.", record.Template, record.ID, reason)
-	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: clip(subject, maxSubject), Text: clip(text, maxTextSize),
+	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: termsafe.ClipRunes(subject, maxSubject), Text: termsafe.ClipRunes(text, maxTextSize),
 		Key: "job:" + record.ID, Notice: noticeJob})
 }
 
@@ -829,11 +804,11 @@ func (s *server) denyJob(id, request, actor, reason string) error {
 		s.jobs.mu.Unlock()
 		return &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: it cannot be denied now", id, state)}
 	}
-	record.State, record.Actor, record.Reason, record.Updated = jobDenied, actor, clip(strings.TrimSpace(reason), maxJobReason), time.Now().UTC()
+	record.State, record.Actor, record.Reason, record.Updated = jobDenied, actor, termsafe.ClipRunes(strings.TrimSpace(reason), maxJobReason), time.Now().UTC()
 	record.Files = nil // a finished record keeps its file names, not its bundle
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
-	_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: actor, ID: id, Text: clip(reason, maxSubject), Data: data})
+	_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: actor, ID: id, Text: termsafe.ClipRunes(reason, maxSubject), Data: data})
 	copied := *record
 	s.jobs.mu.Unlock()
 	s.jobDenied(&copied)
@@ -850,11 +825,11 @@ func (s *server) failJob(id, reason string) bool {
 		s.jobs.mu.Unlock()
 		return false
 	}
-	record.State, record.Actor, record.Reason, record.Updated = jobDenied, egzoSender, clip(reason, maxJobReason), time.Now().UTC()
+	record.State, record.Actor, record.Reason, record.Updated = jobDenied, egzoSender, termsafe.ClipRunes(reason, maxJobReason), time.Now().UTC()
 	record.Files = nil
 	s.saveJobs()
 	data, _ := json.Marshal(feedOf(record))
-	_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: egzoSender, ID: id, Text: clip(reason, maxSubject), Data: data})
+	_, _ = s.events.append(Event{Type: "job.denied", Agent: record.Agent, Actor: egzoSender, ID: id, Text: termsafe.ClipRunes(reason, maxSubject), Data: data})
 	copied := *record
 	s.jobs.mu.Unlock()
 	s.jobDenied(&copied)
@@ -926,14 +901,6 @@ func (s *server) streamUnresolvedJobs(w http.ResponseWriter, r *http.Request) {
 		case <-wake:
 		}
 	}
-}
-
-// clip shortens a text to at most n characters.
-func clip(text string, n int) string {
-	if utf8.RuneCountInString(text) <= n {
-		return text
-	}
-	return string([]rune(text)[:n-1]) + "…"
 }
 
 // approvingJob is one record whose approval is in flight: what the link needs to re-drive its mint and commit on startup.
@@ -1277,7 +1244,7 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	record.State, record.Exit, record.Updated = body.State, body.Exit, time.Now().UTC()
-	record.Reason = clip(strings.TrimSpace(body.Error+" "+body.Reason), maxJobReason)
+	record.Reason = termsafe.ClipRunes(strings.TrimSpace(body.Error+" "+body.Reason), maxJobReason)
 	record.KilledBy = ""
 	if body.State == jobKilled {
 		switch {
@@ -1393,24 +1360,24 @@ func (s *server) jobResult(record *jobRecord, end jobEnd) {
 		half := budget / 2
 		switch {
 		case len(stdout) <= half:
-			cut := clipText(stderr, budget-len(stdout))
+			cut := termsafe.ClipBytes(stderr, budget-len(stdout))
 			clipped = cut != stderr
 			stderr = cut
 		case len(stderr) <= half:
-			cut := clipText(stdout, budget-len(stderr))
+			cut := termsafe.ClipBytes(stdout, budget-len(stderr))
 			clipped = cut != stdout
 			stdout = cut
 		default:
-			out, errOut := clipText(stdout, half), clipText(stderr, budget-half)
+			out, errOut := termsafe.ClipBytes(stdout, half), termsafe.ClipBytes(stderr, budget-half)
 			clipped = out != stdout || errOut != stderr
 			stdout, stderr = out, errOut
 		}
 	case stdout != "":
-		cut := clipText(stdout, budget)
+		cut := termsafe.ClipBytes(stdout, budget)
 		clipped = cut != stdout
 		stdout = cut
 	case stderr != "":
-		cut := clipText(stderr, budget)
+		cut := termsafe.ClipBytes(stderr, budget)
 		clipped = cut != stderr
 		stderr = cut
 	}
@@ -1436,34 +1403,11 @@ func (s *server) jobResult(record *jobRecord, end jobEnd) {
 	if end.Error != "" {
 		subject = "Job failed: " + record.Template
 	}
-	final := clipText(text.String(), maxTextSize)
-	if _, _, err := s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: clip(subject, maxSubject), Text: final,
+	final := termsafe.ClipBytes(text.String(), maxTextSize)
+	if _, _, err := s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: termsafe.ClipRunes(subject, maxSubject), Text: final,
 		Key: "job:" + record.ID, Notice: noticeJob}); err != nil {
 		logger.Error("tell the agent how its job ended", "job", record.ID, "err", err)
 	}
-}
-
-// clipText shortens a text to at most n bytes, at a rune boundary, counting the ellipsis in n.
-func clipText(text string, n int) string {
-	if len(text) <= n {
-		return text
-	}
-	if n <= 0 {
-		return ""
-	}
-	const ellipsis = "…"
-	if n < len(ellipsis) {
-		cut := n
-		for cut > 0 && !utf8.RuneStart(text[cut]) {
-			cut--
-		}
-		return text[:cut]
-	}
-	cut := n - len(ellipsis)
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut] + ellipsis
 }
 
 // featuresFile is where the features the link has in use are kept, so a control restart keeps refusing a tool the hub cannot approve.

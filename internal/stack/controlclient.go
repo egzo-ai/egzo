@@ -18,20 +18,26 @@ import (
 // ControlRequest sends one request to the control sidecar's operator API through exec and returns the
 // response body. It is how the CLI, and later the hub, talk to the control sidecar.
 func ControlRequest(ctx context.Context, c *engine.Client, project, method, path string, body []byte) ([]byte, error) {
+	return sidecarRequest(ctx, c, project+"-control-1", "control", "control sidecar", method, path, body)
+}
+
+// sidecarRequest sends one request to a sidecar's operator API through exec: program is the sidecar's subcommand
+// (control or proxy), and name is how its errors call it.
+func sidecarRequest(ctx context.Context, c *engine.Client, container, program, name, method, path string, body []byte) ([]byte, error) {
 	var stdin io.Reader
 	if body != nil {
 		stdin = bytes.NewReader(body)
 	}
-	result, err := c.Exec(ctx, project+"-control-1", []string{"/egzo", "control", "request", method, path}, stdin)
+	result, err := c.Exec(ctx, container, []string{"/egzo", program, "request", method, path}, stdin)
 	if err != nil {
-		return nil, fmt.Errorf("control sidecar: %w (is the project up?)", err)
+		return nil, fmt.Errorf("%s: %w (is the project up?)", name, err)
 	}
 	if result.ExitCode != 0 {
 		message := strings.TrimSpace(string(result.Stderr))
 		if message == "" {
 			message = strings.TrimSpace(string(result.Stdout))
 		}
-		return nil, sidecarError("control sidecar", message, method, path)
+		return nil, sidecarError(name, message, method, path)
 	}
 	return result.Stdout, nil
 }
@@ -96,20 +102,5 @@ func ControlStream(ctx context.Context, c *engine.Client, project, method, path 
 
 // ProxyRequest sends a request to the running proxy's operator API, the socket the sidecars reach only through `engine exec`.
 func ProxyRequest(ctx context.Context, c *engine.Client, project, method, path string, body []byte) ([]byte, error) {
-	var stdin io.Reader
-	if body != nil {
-		stdin = bytes.NewReader(body)
-	}
-	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", method, path}, stdin)
-	if err != nil {
-		return nil, fmt.Errorf("proxy sidecar: %w (is the project up?)", err)
-	}
-	if result.ExitCode != 0 {
-		message := strings.TrimSpace(string(result.Stderr))
-		if message == "" {
-			message = strings.TrimSpace(string(result.Stdout))
-		}
-		return nil, sidecarError("proxy sidecar", message, method, path)
-	}
-	return result.Stdout, nil
+	return sidecarRequest(ctx, c, project+"-proxy-1", "proxy", "proxy sidecar", method, path, body)
 }

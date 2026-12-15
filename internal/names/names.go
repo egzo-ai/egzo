@@ -10,10 +10,12 @@ package names
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"net/netip"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // identifier is the plain form of a name: 1 to 63 lowercase letters, digits, '-' and '_', starting with a letter or digit. 63
@@ -144,6 +146,35 @@ var digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // Digest reports whether s is an image digest, as an engine reports one: sha256:<64 lowercase hex>.
 func Digest(s string) bool { return digest.MatchString(s) }
+
+// MaxBundlePath is the longest a bundle file's path may be, in bytes.
+const MaxBundlePath = 255
+
+// BundlePath says whether p is a relative path inside a bundle, and why not when it is not: no absolute path,
+// no NUL, backslash or control character, no empty, "." or ".." part, and at most MaxBundlePath bytes. Every gate
+// that takes a bundle path (control's check, stack's tar writer and the in-container helper) calls this.
+func BundlePath(p string) (why string) {
+	switch {
+	case p == "":
+		return "it is empty"
+	case len(p) > MaxBundlePath:
+		return fmt.Sprintf("it is longer than %d characters", MaxBundlePath)
+	case strings.HasPrefix(p, "/"):
+		return "it is absolute: a bundle's paths are relative to the bundle"
+	case strings.ContainsAny(p, "\x00\\"):
+		return `it must not hold a NUL or a backslash: use "/"`
+	case strings.ContainsFunc(p, unicode.IsControl):
+		return "it holds a control character"
+	case strings.HasSuffix(p, "/"):
+		return "it ends with a slash"
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." || part == ".." {
+			return `it has an empty, "." or ".." part`
+		}
+	}
+	return ""
+}
 
 // crockford is the alphabet of a ULID: base32 without I, L, O and U.
 const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"

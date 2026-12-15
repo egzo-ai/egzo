@@ -34,6 +34,8 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/ahp"
+
+	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
 // Typer is the way to Claude Code's TUI keys: Enter submits the prompt box, Esc stops a turn.
@@ -403,7 +405,7 @@ func (h *Host) Apply(line []byte) {
 }
 
 func (h *Host) setTitleLocked(title string) {
-	title = clip(oneLine(title), 120)
+	title = termsafe.ClipRunes(oneLine(title), 120)
 	if title == "" || title == h.title {
 		return
 	}
@@ -537,7 +539,7 @@ func (h *Host) resultLocked(id, text string, isError bool, record json.RawMessag
 		result["content"] = []any{map[string]any{"type": "text", "text": text}}
 	}
 	if isError {
-		result["error"] = map[string]any{"message": clip(oneLine(text), 300)}
+		result["error"] = map[string]any{"message": termsafe.ClipRunes(oneLine(text), 300)}
 	}
 	if status == "pending-confirmation" {
 		tc["confirmed"] = "not-needed"

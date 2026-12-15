@@ -650,37 +650,20 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 
 func isUser(address string) bool { return strings.HasPrefix(address, "user:") }
 
-// FollowEvents follows the control sidecar's event stream from the events after seq, or from the next one when seq is negative, with
-// what every message says. on gets each event worth showing; seen, every sequence number read, so that
-// following again starts past those too. From the next one, the first event is Type "start", whose Seq says where that is (0 for an
-// empty log): following again from there misses nothing that came in between.
-func (d *Engine) FollowEvents(ctx context.Context, project string, after int, on func(Event), seen func(int)) error {
+// followControl follows one JSON-line stream of the control sidecar, calling line for each line read. It returns nil when ctx
+// ends, ErrStreamEnded when the stream ends on its own, and otherwise why it failed.
+func (d *Engine) followControl(ctx context.Context, project, path string, line func([]byte)) error {
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := stack.ControlStream(ctx, d.client, project, "GET", fmt.Sprintf("/v1/events?after=%d&follow=1", after), writer, io.Discard)
+		err := stack.ControlStream(ctx, d.client, project, "GET", path, writer, io.Discard)
 		writer.CloseWithError(err)
 		done <- err
 	}()
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64<<10), maxLogLine)
 	for scanner.Scan() {
-		var start struct {
-			Type string `json:"type"`
-			Seq  int    `json:"seq"`
-		}
-		if json.Unmarshal(scanner.Bytes(), &start) == nil && start.Type == "start" {
-			on(Event{Type: "start", Seq: start.Seq})
-			seen(start.Seq)
-			continue
-		}
-		event, seq, ok := parseEvent(scanner.Bytes(), true)
-		if ok {
-			on(event)
-		}
-		if seq > 0 {
-			seen(seq)
-		}
+		line(scanner.Bytes())
 	}
 	reader.CloseWithError(io.EOF) // the stream may still be writing a line too long to read: let it end
 	err := <-done
@@ -694,6 +677,31 @@ func (d *Engine) FollowEvents(ctx context.Context, project string, after int, on
 		return hublink.ErrStreamEnded
 	}
 	return err
+}
+
+// FollowEvents follows the control sidecar's event stream from the events after seq, or from the next one when seq is negative, with
+// what every message says. on gets each event worth showing; seen, every sequence number read, so that
+// following again starts past those too. From the next one, the first event is Type "start", whose Seq says where that is (0 for an
+// empty log): following again from there misses nothing that came in between.
+func (d *Engine) FollowEvents(ctx context.Context, project string, after int, on func(Event), seen func(int)) error {
+	return d.followControl(ctx, project, fmt.Sprintf("/v1/events?after=%d&follow=1", after), func(line []byte) {
+		var start struct {
+			Type string `json:"type"`
+			Seq  int    `json:"seq"`
+		}
+		if json.Unmarshal(line, &start) == nil && start.Type == "start" {
+			on(Event{Type: "start", Seq: start.Seq})
+			seen(start.Seq)
+			return
+		}
+		event, seq, ok := parseEvent(line, true)
+		if ok {
+			on(event)
+		}
+		if seq > 0 {
+			seen(seq)
+		}
+	})
 }
 
 // Send is a message from one of the hub's users to an agent. The hub speaks for its users and no one else, and every message it

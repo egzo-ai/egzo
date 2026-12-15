@@ -4,12 +4,10 @@
 package link
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"slices"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
+	"github.com/egzo-ai/egzo/internal/proxy"
 	"github.com/egzo-ai/egzo/internal/stack"
 )
 
@@ -72,30 +71,12 @@ func (l *Link) followJobs(ctx context.Context) {
 
 // FollowUnresolvedJobs follows the jobs awaiting their image's digest, one JSON line each: {"job", "image"}.
 func (d *Engine) FollowUnresolvedJobs(ctx context.Context, project string, on func(JobImage)) error {
-	reader, writer := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		err := stack.ControlStream(ctx, d.client, project, "GET", "/v1/jobs/unresolved", writer, io.Discard)
-		writer.CloseWithError(err)
-		done <- err
-	}()
-	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 64<<10), maxLogLine)
-	for scanner.Scan() {
+	return d.followControl(ctx, project, "/v1/jobs/unresolved", func(line []byte) {
 		var job JobImage
-		if json.Unmarshal(scanner.Bytes(), &job) == nil && job.Job != "" && job.Image != "" {
+		if json.Unmarshal(line, &job) == nil && job.Job != "" && job.Image != "" {
 			on(job)
 		}
-	}
-	reader.CloseWithError(io.EOF)
-	err := <-done
-	if ctx.Err() != nil {
-		return nil
-	}
-	if err == nil {
-		return hublink.ErrStreamEnded
-	}
-	return err
+	})
 }
 
 // JobResolved tells the control sidecar which digest a request's image stands for, and the repository at it, or why there is none.
@@ -293,19 +274,13 @@ func (d *Engine) proxy(ctx context.Context, project, method, path string, body [
 // retryJobSidecar repeats a call while it fails transiently, until it succeeds, a sidecar definitely refuses it (HTTP 4xx),
 // or ctx ends. Sleeps start short because the sidecars are next to the link.
 func retryJobSidecar(ctx context.Context, f func() error) error {
-	delay := 50 * time.Millisecond
-	for {
+	return stack.RetryUntil(ctx, 0, 0, func() (bool, error) {
 		err := f()
-		if err == nil || stack.IsSidecarRefusal(err) || ctx.Err() != nil {
-			return err
+		if err == nil || stack.IsSidecarRefusal(err) {
+			return true, err
 		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(delay):
-		}
-		delay = min(delay*2, time.Second)
-	}
+		return false, err
+	})
 }
 
 // PushFeatures tells the control sidecar which features are in use with the hub: run_job refuses a request whose feature no hub
@@ -483,8 +458,7 @@ func (d *Engine) JobBound(ctx context.Context, project, job string) (bool, error
 // MintJob re-mints the job's proxy credential after a proxy restart, from the record's approved hash, secrets and services. An id
 // the proxy already used (spent) is refused, and the job cannot run.
 func (d *Engine) MintJob(ctx context.Context, project string, run JobRun) error {
-	mint, _ := json.Marshal(map[string]any{"job": run.ID, "template": run.Template, "request": run.Request,
-		"secrets": run.Secrets, "services": run.Services})
+	mint, _ := json.Marshal(proxy.JobRequest{Job: run.ID, Template: run.Template, Request: run.Request, Secrets: run.Secrets, Services: run.Services})
 	_, err := d.proxy(ctx, project, "POST", "/jobs", mint)
 	return err
 }
@@ -563,6 +537,15 @@ func (l *Link) startApprovedJobs(ctx context.Context) {
 	}
 }
 
+// killedEnd is a job ended by a person who killed it, or by egzo when no killer is recorded.
+func (l *Link) killedEnd(job, reason string) JobEnd {
+	actor := l.killer(job)
+	if actor == "" {
+		actor = "egzo"
+	}
+	return JobEnd{State: "killed", Exit: -1, KilledBy: actor, Reason: reason}
+}
+
 // startJob runs one approved job: it reads the bundle and the approval from control, claims the run, makes sure the proxy still
 // holds the job's credential (a proxy restart drops it, and it is minted again from the same approval), then makes the container
 // and reports how it ended. Every end revokes the credential.
@@ -598,11 +581,8 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	fail := func(why string) {
 		_ = engine.RevokeJob(ctx, project, job)
 		end := JobEnd{State: "done", Exit: -1, Error: why}
-		if actor := l.killer(job); runCtx.Err() != nil {
-			if actor == "" {
-				actor = "egzo"
-			}
-			end = JobEnd{State: "killed", Exit: -1, KilledBy: actor, Reason: "killed while the job was starting"}
+		if runCtx.Err() != nil {
+			end = l.killedEnd(job, "killed while the job was starting")
 		}
 		if err := engine.JobEnded(context.WithoutCancel(ctx), project, job, end); err != nil {
 			l.warnJob(job, "report", err)
@@ -633,11 +613,8 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	}
 	image := run.Reference
 	if image == "" {
-		image, err = stack.ImageAtDigest(run.Image, run.Digest)
-		if err != nil {
-			fail(err.Error())
-			return
-		}
+		fail("the approved request has no image reference")
+		return
 	}
 	timeout, err := time.ParseDuration(run.Timeout)
 	if err != nil || timeout <= 0 {
@@ -656,28 +633,24 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		Timeout: timeout, Resources: run.Resources, Runtime: run.Runtime, User: published.User, Token: token, StandIns: env,
 		Dir: published.Dir,
 	}, os.Stderr)
-	actor := l.killer(job)
 	end := JobEnd{State: "done", Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Hash: outcome.OutputHash,
 		Truncated: outcome.Truncated}
 	if outcome.Killed {
-		end.State = "killed"
 		if outcome.TimedOut {
+			end.State = "killed"
 			end.KilledBy = "timeout"
 			end.Reason = "it reached the job template's timeout (" + run.Timeout + ")"
 		} else {
-			if actor == "" {
-				actor = "egzo"
-			}
-			end.KilledBy = actor
-			end.Reason = "killed by " + actor
+			killed := l.killedEnd(job, "")
+			killed.Exit, killed.Stdout, killed.Stderr, killed.Hash, killed.Truncated =
+				end.Exit, end.Stdout, end.Stderr, end.Hash, end.Truncated
+			killed.Reason = "killed by " + killed.KilledBy
+			end = killed
 		}
 	}
 	if runErr != nil {
 		if runCtx.Err() != nil {
-			if actor == "" {
-				actor = "egzo"
-			}
-			end = JobEnd{State: "killed", Exit: -1, KilledBy: actor, Reason: "killed while the job was starting"}
+			end = l.killedEnd(job, "killed while the job was starting")
 		} else {
 			end = JobEnd{State: "done", Exit: -1, Error: runErr.Error()}
 		}
@@ -696,9 +669,7 @@ func (d *Engine) JobBindingToken(ctx context.Context, project, job string) (stri
 	if err != nil {
 		return "", err
 	}
-	var binding struct {
-		Token string `json:"token"`
-	}
+	var binding proxy.JobBinding
 	if err := json.Unmarshal(data, &binding); err != nil {
 		return "", err
 	}

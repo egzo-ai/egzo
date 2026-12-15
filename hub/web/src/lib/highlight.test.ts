@@ -35,6 +35,14 @@ describe("highlight", () => {
     expect(yaml[1]!.some((t) => t.kind === "com")).toBe(true);
   });
 
+  it("marks direction controls with the file viewer's labels", () => {
+    const text = "echo \u202e} admin {\n";
+    const lines = highlight(text, "shell");
+    expect(joined(lines)).toBe(text);
+    const bidi = lines[0]!.filter((t) => t.kind === "bidi");
+    expect(bidi).toEqual([{ text: "\u202e", kind: "bidi", bidi: "U+202E" }]);
+  });
+
   it("handles a block comment across lines", () => {
     const go = "package main\n/* one\n two */\nfunc main() {}\n";
     const lines = highlight(go, "go");

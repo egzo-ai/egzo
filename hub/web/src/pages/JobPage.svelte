@@ -45,6 +45,7 @@
   const source = $derived(detail?.bundle && selected ? (detail.bundle[selected] ?? "") : "");
   const language = $derived(languageOf(selected, source));
   const lines = $derived(highlight(source, language));
+  const bidiCount = $derived(lines.reduce((n, line) => n + line.filter((t) => t.kind === "bidi").length, 0));
   const serviceLabels = (host: string) =>
     Object.entries(detail?.serviceHosts ?? {}).filter(([, hosts]) => hosts.includes(host)).map(([name]) => name);
   const killReason = $derived(
@@ -269,7 +270,13 @@
                 {/each}
               </div>
               <div class="code-head"><b>{selected}</b><span class="muted">{language}</span></div>
-              <pre class="code" data-testid="job-bundle-code" aria-label="Contents of {selected}">{#each lines as line, i (i)}<span class="line"><span class="ln">{i + 1}</span><span class="src">{#each line as tok, k (k)}<span class="tok {tok.kind}">{tok.text}</span>{/each}</span></span>{/each}</pre>
+              {#if bidiCount}
+                <p class="field-error" role="alert" data-testid="bidi">
+                  This file holds {bidiCount} {bidiCount === 1 ? "character" : "characters"} that change the direction of text, so it may read otherwise
+                  than it is. {bidiCount === 1 ? "It is" : "Each is"} marked where it stands.
+                </p>
+              {/if}
+              <pre class="code" data-testid="job-bundle-code" aria-label="Contents of {selected}">{#each lines as line, i (i)}<span class="line"><span class="ln">{i + 1}</span><span class="src">{#each line as tok, k (k)}{#if "bidi" in tok}<mark class="bidi" title="A character that changes the direction of text">⟨{tok.bidi}⟩</mark>{:else}<span class="tok {tok.kind}">{tok.text}</span>{/if}{/each}</span></span>{/each}</pre>
             </div>
           {/if}
         </section>
@@ -342,6 +349,7 @@
   .line { display: flex; min-width: max-content; }
   .ln { flex: none; width: 3.5em; padding-right: var(--space-3); text-align: right; color: var(--text-3); user-select: none; }
   .src { white-space: pre; padding-right: var(--space-3); }
+  .code mark.bidi { background: var(--status-error-soft); color: var(--status-error); border-radius: 2px; padding: 0 2px; }
   .tok.kw { color: var(--term-blue); font-weight: var(--weight-bold); }
   .tok.str { color: var(--term-green); }
   .tok.com { color: var(--text-3); font-style: italic; }

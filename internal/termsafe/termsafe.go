@@ -7,7 +7,10 @@
 // of a table.
 package termsafe
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 func drop(r rune) bool {
 	return r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f)
@@ -54,4 +57,39 @@ func Truncate(text string, n int) string {
 		return text
 	}
 	return string(runes[:n-3]) + "..."
+}
+
+const ellipsis = "…"
+
+// ClipRunes cuts text to at most n runes, counting the ellipsis in n.
+func ClipRunes(text string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if utf8.RuneCountInString(text) <= n {
+		return text
+	}
+	return string([]rune(text)[:n-1]) + ellipsis
+}
+
+// ClipBytes cuts text to at most n bytes, at a rune boundary, counting the ellipsis in n.
+func ClipBytes(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	if n <= 0 {
+		return ""
+	}
+	if n < len(ellipsis) {
+		cut := n
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		return text[:cut]
+	}
+	cut := n - len(ellipsis)
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + ellipsis
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/names"
+	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
 // These are control's side of #364: the deterministic check, the hash, the record, and the decisions. The specs
@@ -1167,13 +1168,13 @@ func TestAJobResultWithTwoFullStreamsReachesTheAgentWithinTheMessageLimit(t *tes
 
 func TestClipTextCountsTheEllipsisInTheLimit(t *testing.T) {
 	for _, n := range []int{1, 2, 3, 4, 5, 10, 100} {
-		got := clipText(strings.Repeat("é", 200), n)
+		got := termsafe.ClipBytes(strings.Repeat("é", 200), n)
 		if len(got) > n || !utf8.ValidString(got) {
-			t.Errorf("clipText(n=%d) = %q (%d bytes)", n, got, len(got))
+			t.Errorf("termsafe.ClipBytes(n=%d) = %q (%d bytes)", n, got, len(got))
 		}
 	}
-	if got := clipText("abcdef", 4); got != "a…" || len(got) != 4 {
-		t.Errorf("clipText(abcdef, 4) = %q (%d bytes)", got, len(got))
+	if got := termsafe.ClipBytes("abcdef", 4); got != "a…" || len(got) != 4 {
+		t.Errorf("termsafe.ClipBytes(abcdef, 4) = %q (%d bytes)", got, len(got))
 	}
 }
 

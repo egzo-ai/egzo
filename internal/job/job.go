@@ -22,6 +22,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // What egzo sets for the helper in the job's container.
@@ -150,15 +152,7 @@ func WriteSecrets(dir string, secrets map[string]string) error {
 
 // validRef says whether a reference's parts stay inside the secrets directory.
 func validRef(parts []string) bool {
-	if len(parts) < 2 {
-		return false
-	}
-	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "\x00\\") {
-			return false
-		}
-	}
-	return true
+	return len(parts) >= 2 && names.BundlePath(strings.Join(parts, "/")) == ""
 }
 
 // CommandPath is the file of the bundle a main command runs: the file it names, relative to the bundle, and never outside it.
@@ -166,12 +160,11 @@ func CommandPath(bundle, file string) (string, error) {
 	if strings.HasPrefix(file, "/") {
 		return "", fmt.Errorf("the main command runs %q by an absolute path: it must name a file of the bundle", file)
 	}
-	clean := filepath.Clean(filepath.Join(bundle, file))
-	relative, err := filepath.Rel(bundle, clean)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("the main command runs %q, outside the bundle", file)
+	relative := filepath.ToSlash(filepath.Clean(file))
+	if why := names.BundlePath(relative); why != "" {
+		return "", fmt.Errorf("the main command runs %q, outside the bundle: %s", file, why)
 	}
-	return clean, nil
+	return filepath.Join(bundle, filepath.FromSlash(relative)), nil
 }
 
 // exec runs the approved command from the bundle: its file is the path the command names, relative to the bundle, and the bundle
