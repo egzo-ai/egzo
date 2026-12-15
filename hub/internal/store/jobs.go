@@ -126,11 +126,21 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 			killed_by = excluded.killed_by,
 			killed_at = CASE WHEN excluded.killed_at IS NOT NULL THEN excluded.killed_at ELSE jobs.killed_at END,
 			exit = excluded.exit, has_exit = excluded.has_exit, output_hash = excluded.output_hash,
-			created_at = MIN(jobs.created_at, excluded.created_at), updated_at = excluded.updated_at`,
+			created_at = MIN(jobs.created_at, excluded.created_at),
+			updated_at = MAX(jobs.updated_at, excluded.updated_at)
+		WHERE `+jobStateRank("excluded.state")+` > `+jobStateRank("jobs.state")+`
+			OR (`+jobStateRank("excluded.state")+` = `+jobStateRank("jobs.state")+` AND excluded.updated_at >= jobs.updated_at)`,
 		j.ID, j.Project, j.Agent, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime, jsonResources(j.Resources),
 		jsonList(j.Command), jsonList(j.Files), jsonList(j.Secrets), jsonList(j.Services), j.State, j.Reason, j.Actor,
 		nullTime(j.DecidedAt), j.KilledBy, nullTime(j.KilledAt), j.Exit, boolInt(j.HasExit), j.OutputHash, j.Created.UnixMilli(), j.Updated.UnixMilli())
 	return err
+}
+
+// jobStateRank is the order of the job states, as SQL: a snapshot may advance the state, or update the
+// same state, but an out-of-order or replayed older one may not move it backwards.
+func jobStateRank(column string) string {
+	return `CASE ` + column + ` WHEN 'pending' THEN 0 WHEN 'approving' THEN 1 WHEN 'approved' THEN 2 WHEN 'running' THEN 3
+		WHEN 'done' THEN 4 WHEN 'denied' THEN 4 WHEN 'cancelled' THEN 4 WHEN 'killed' THEN 4 ELSE -1 END`
 }
 
 func nullTime(t time.Time) any {

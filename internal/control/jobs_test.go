@@ -1228,3 +1228,15 @@ func TestATimeoutKillEventSaysWhoStoppedItAndWhy(t *testing.T) {
 		t.Errorf("the agent was not told of the timeout: %+v", told)
 	}
 }
+
+func TestAnIllegalJobTransitionLeavesTheRecordUntouched(t *testing.T) {
+	r := newRig(t)
+	record := &jobRecord{ID: "j1", Agent: "coder", JobEvent: hublink.JobEvent{State: hublink.JobPending, Template: "prod-deploy"}}
+	edited := false
+	if _, err := r.srv.transitionLocked(record, hublink.JobDone, "user:7", "", func(*jobRecord) { edited = true }); err == nil {
+		t.Fatal("an illegal transition was accepted")
+	}
+	if edited || record.State != hublink.JobPending || record.Reason != "" {
+		t.Errorf("the illegal transition changed the record: %+v, edit %v", record, edited)
+	}
+}

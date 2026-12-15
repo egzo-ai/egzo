@@ -93,3 +93,45 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 		t.Errorf("a forgotten project kept its job: %v", err)
 	}
 }
+
+func TestAReplayedSnapshotCannotMoveAJobBackwards(t *testing.T) {
+	s := open(t)
+	web := registered(t, s, "web")
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	base := Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
+		Resources: config.Resources{Pids: 64}, Command: []string{"./run.sh"}, Files: []string{"run.sh"},
+		State: "pending", Created: now, Updated: now}
+	if err := s.SaveJob(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	running := base
+	running.State, running.Updated = "running", now.Add(time.Minute)
+	if err := s.SaveJob(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	// An older approved snapshot arrives late: it must not regress the state or replace newer fields.
+	approved := base
+	approved.State, approved.Updated, approved.Template = "approved", now.Add(-time.Minute), "stale"
+	if err := s.SaveJob(ctx, approved); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.JobByID(ctx, web, "j1")
+	if err != nil || job.State != "running" || job.Template != "deploy" || !job.Updated.Equal(now.Add(time.Minute)) {
+		t.Errorf("after the late approval = %+v %v", job, err)
+	}
+	// A snapshot of the same state with a newer time still updates it.
+	second := base
+	second.ID = "j2"
+	if err := s.SaveJob(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	prepared := second
+	prepared.Request, prepared.Digest, prepared.Updated = "hash", "sha256:abc", now.Add(2*time.Minute)
+	if err := s.SaveJob(ctx, prepared); err != nil {
+		t.Fatal(err)
+	}
+	job, _ = s.JobByID(ctx, web, "j2")
+	if job.State != "pending" || job.Request != "hash" || job.Digest != "sha256:abc" {
+		t.Fatalf("preparing a pending job = %+v", job)
+	}
+}

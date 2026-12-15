@@ -332,7 +332,10 @@ func (s *server) jobRunning(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("job %s is %s: it cannot start", record.ID, state), http.StatusConflict)
 		return
 	}
-	s.transitionLocked(record, hublink.JobRunning, egzoSender, "", nil)
+	if _, err := s.transitionLocked(record, hublink.JobRunning, egzoSender, "", nil); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	changed = true
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -372,7 +375,7 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reason := termsafe.ClipRunes(strings.TrimSpace(body.Error+" "+body.Reason), hublink.MaxJobReason)
-	copied := s.transitionLocked(record, body.State, egzoSender, reason, func(r *jobRecord) {
+	copied, err := s.transitionLocked(record, body.State, egzoSender, reason, func(r *jobRecord) {
 		r.Exit = body.Exit
 		r.OutputHash = body.Hash
 		r.KilledBy = ""
@@ -387,6 +390,10 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	after = func() { s.jobResult(&copied, body) }
 	changed = true
 	w.WriteHeader(http.StatusNoContent)

@@ -279,7 +279,7 @@ func (h *Hub) ApproveJob(ctx context.Context, user store.User, project, id, requ
 // DenyJob carries one admin's or owner's denial of a pending job request, with an optional reason that reaches the agent. The hub
 // records the decision with who, when and the request hash, and audits it.
 func (h *Hub) DenyJob(ctx context.Context, user store.User, project, id, request, reason string) error {
-	reason = termsafe.Truncate(strings.TrimSpace(reason), 1024)
+	reason = termsafe.Truncate(strings.TrimSpace(reason), hublink.MaxJobReason)
 	_, audit, err := h.jobAction(ctx, user, project, id, request, "job.deny", hublink.JobPending,
 		func(ctx context.Context, e links.Engine) error {
 			return e.DenyJob(ctx, id, request, rbac.Actor(user.ID), reason)

@@ -194,7 +194,7 @@ link carries the decision:
   request's, a request still being prepared, one being approved, or one that is no longer pending. The contents only cross the link
   for this view, never the events feed.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
-  (core). Each carries a `Job`: the job template, the image and the digest it resolved to (`Reference`, the repository at the
+  (core). Each carries a `Job`: the job template, the image and the digest it resolved to (`reference`, the repository at the
   digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
   secret references and service names. The hash covers the template, the reference, the egress profile, the timeout, the resource
   limits (`cpus`, `memory`, `pids`, effective: a template without `pids` carries the default 4096), the runtime, the command, the

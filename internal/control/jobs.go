@@ -326,7 +326,9 @@ func (s *server) cancelJob(agent, id string) (jobResult, error) {
 	if record.State != hublink.JobPending {
 		return jobResult{}, &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: only a pending request can be cancelled", id, record.State)}
 	}
-	s.transitionLocked(record, hublink.JobCancelled, "agent:"+agent, "", nil)
+	if _, err := s.transitionLocked(record, hublink.JobCancelled, "agent:"+agent, "", nil); err != nil {
+		return jobResult{}, &apiError{http.StatusConflict, err.Error()}
+	}
 	changed = true
 	return jobResult{ID: id, State: hublink.JobCancelled, Note: "cancelled: no person can approve it now"}, nil
 }
@@ -356,19 +358,26 @@ func (s *server) resolveJob(id, digest, reference, failure string) bool {
 			reason = "the engine reported no sha256 digest for the image"
 		}
 		reason = termsafe.ClipRunes(reason, hublink.MaxJobReason)
-		copied := s.transitionLocked(record, hublink.JobDenied, egzoSender, reason, func(r *jobRecord) { r.Actor = egzoSender })
+		copied, err := s.transitionLocked(record, hublink.JobDenied, egzoSender, reason, func(r *jobRecord) { r.Actor = egzoSender })
+		if err != nil {
+			logger.Error("deny a job whose image did not resolve", "job", id, "err", err)
+			return false
+		}
 		after = func() { s.jobDenied(&copied) }
 		changed = true
 		return true
 	}
-	s.transitionLocked(record, hublink.JobPending, "agent:"+record.Agent, "", func(r *jobRecord) {
+	if _, err := s.transitionLocked(record, hublink.JobPending, "agent:"+record.Agent, "", func(r *jobRecord) {
 		r.Digest = digest
 		r.Reference = reference
 		if r.Reference == "" {
 			r.Reference = digest
 		}
 		r.Request = jobHash(r)
-	})
+	}); err != nil {
+		logger.Error("resolve a job's image", "job", id, "err", err)
+		return false
+	}
 	changed = true
 	return true
 }
@@ -419,7 +428,9 @@ func (s *server) approveJob(id, request, actor string) (hublink.JobMint, error) 
 		}
 		// The same person retrying gets the same mint: the link mints again, and the proxy returns the same credential.
 	case hublink.JobPending:
-		s.setJobStateLocked(record, hublink.JobApproving)
+		if err := s.setJobStateLocked(record, hublink.JobApproving); err != nil {
+			return hublink.JobMint{}, &apiError{http.StatusConflict, err.Error()}
+		}
 		record.Actor, record.Updated = actor, time.Now().UTC()
 		s.saveJobs()
 	default:
@@ -464,7 +475,9 @@ func (s *server) commitJob(id, request, actor string) error {
 		state := record.State
 		return &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: there is nothing to commit", id, state)}
 	}
-	s.transitionLocked(record, hublink.JobApproved, actor, "", nil)
+	if _, err := s.transitionLocked(record, hublink.JobApproved, actor, "", nil); err != nil {
+		return &apiError{http.StatusConflict, err.Error()}
+	}
 	changed = true
 	return nil
 }
@@ -495,7 +508,10 @@ func (s *server) denyJob(id, request, actor, reason string) error {
 		return &apiError{http.StatusConflict, fmt.Sprintf("job %s is %s: it cannot be denied now", id, state)}
 	}
 	reason = termsafe.ClipRunes(strings.TrimSpace(reason), hublink.MaxJobReason)
-	copied := s.transitionLocked(record, hublink.JobDenied, actor, reason, func(r *jobRecord) { r.Actor = actor })
+	copied, err := s.transitionLocked(record, hublink.JobDenied, actor, reason, func(r *jobRecord) { r.Actor = actor })
+	if err != nil {
+		return &apiError{http.StatusConflict, err.Error()}
+	}
 	after = func() { s.jobDenied(&copied) }
 	changed = true
 	return nil
@@ -521,7 +537,11 @@ func (s *server) failJob(id, reason string) bool {
 		return false
 	}
 	reason = termsafe.ClipRunes(reason, hublink.MaxJobReason)
-	copied := s.transitionLocked(record, hublink.JobDenied, egzoSender, reason, func(r *jobRecord) { r.Actor = egzoSender })
+	copied, err := s.transitionLocked(record, hublink.JobDenied, egzoSender, reason, func(r *jobRecord) { r.Actor = egzoSender })
+	if err != nil {
+		logger.Error("deny a job that could not be prepared", "job", id, "err", err)
+		return false
+	}
 	after = func() { s.jobDenied(&copied) }
 	changed = true
 	return true
@@ -535,22 +555,31 @@ var jobTransitions = map[string][]string{
 	hublink.JobRunning:   {hublink.JobDone, hublink.JobKilled},
 }
 
+// jobTransitionAllowed reports whether the state machine allows one job state to move to another.
+func jobTransitionAllowed(from, to string) bool {
+	return from == to || slices.Contains(jobTransitions[from], to)
+}
+
 // setJobStateLocked moves record to state, refusing a transition the state machine does not allow. It runs under jobs.mu.
-func (s *server) setJobStateLocked(r *jobRecord, state string) {
-	if r.State != state && !slices.Contains(jobTransitions[r.State], state) {
-		panic(fmt.Sprintf("job %s: transition %s -> %s is not allowed", r.ID, r.State, state))
+func (s *server) setJobStateLocked(r *jobRecord, state string) error {
+	if !jobTransitionAllowed(r.State, state) {
+		return fmt.Errorf("job %s: transition %s -> %s is not allowed", r.ID, r.State, state)
 	}
 	r.State = state
+	return nil
 }
 
 // transitionLocked moves record to state, persists it, appends the job.<state> event with the full feed, and returns a copy of
-// the record. A pending request's event is job.request instead. edit runs before the state change, to set the fields the new
-// state adds. It runs under jobs.mu.
-func (s *server) transitionLocked(r *jobRecord, state, actor, reason string, edit func(*jobRecord)) jobRecord {
+// the record. A pending request's event is job.request instead. It checks the transition before edit runs, so an invalid one
+// leaves the record untouched. It runs under jobs.mu.
+func (s *server) transitionLocked(r *jobRecord, state, actor, reason string, edit func(*jobRecord)) (jobRecord, error) {
+	if !jobTransitionAllowed(r.State, state) {
+		return jobRecord{}, fmt.Errorf("job %s: transition %s -> %s is not allowed", r.ID, r.State, state)
+	}
 	if edit != nil {
 		edit(r)
 	}
-	s.setJobStateLocked(r, state)
+	r.State = state
 	r.Reason = reason
 	if hublink.JobFinished(state) {
 		r.Files = nil // a finished record keeps its file names, not its bundle
@@ -569,5 +598,5 @@ func (s *server) transitionLocked(r *jobRecord, state, actor, reason string, edi
 		text = termsafe.ClipRunes(reason, maxSubject)
 	}
 	_, _ = s.events.append(Event{Type: eventType, Agent: r.Agent, Actor: actor, ID: r.ID, Text: text, Data: data})
-	return *r
+	return *r, nil
 }
