@@ -524,6 +524,25 @@ func (s *scriptedAHP) run(id, text string) {
 		s.finish(id, "complete", map[string]any{"type": "chat/turnComplete", "turnId": id, "duration": 900})
 		return
 	}
+	if strings.Contains(text, "several") { // several tools, each with its own bit of thinking, as a model does step by step
+		for i := 1; i <= 6; i++ {
+			if !step(map[string]any{"type": "chat/responsePart", "part": map[string]any{
+				"kind": "reasoning", "id": fmt.Sprintf("r-%d", i),
+				"content": fmt.Sprintf("Thinking about step %d of the task.\n", i) + strings.Repeat("A line of reasoning.\n", 4),
+			}}) ||
+				!step(map[string]any{"type": "chat/toolCallStart", "toolCallId": fmt.Sprintf("call-%d", i), "toolName": "read", "displayName": "Read file"}) ||
+				!step(map[string]any{"type": "chat/toolCallReady", "toolCallId": fmt.Sprintf("call-%d", i), "invocationMessage": fmt.Sprintf("file%d.txt", i), "toolInput": fmt.Sprintf(`{"filePath":"file%d.txt"}`, i), "confirmed": "not-needed"}) ||
+				!step(map[string]any{"type": "chat/toolCallComplete", "toolCallId": fmt.Sprintf("call-%d", i), "result": map[string]any{"success": true, "pastTenseMessage": "Read file"}}) {
+				return
+			}
+		}
+		if !step(map[string]any{"type": "chat/responsePart", "part": map[string]any{"kind": "markdown", "id": "m-many", "content": "Read all the files."}}) {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+		s.finish(id, "complete", map[string]any{"type": "chat/turnComplete", "turnId": id, "duration": 3700})
+		return
+	}
 	if strings.Contains(text, "test") {
 		if !step(map[string]any{"type": "chat/toolCallStart", "toolCallId": "call-sh", "toolName": "bash", "displayName": "Shell"}) ||
 			!step(map[string]any{"type": "chat/toolCallReady", "toolCallId": "call-sh", "invocationMessage": "Run `go test ./...`", "toolInput": `{"command":"go test ./...","description":"Run the tests"}`, "confirmed": "not-needed"}) ||

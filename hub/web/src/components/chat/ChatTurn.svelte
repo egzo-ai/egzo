@@ -89,9 +89,10 @@
   <div class="response">
     {#each segments as seg, i (seg.key)}
       {#if seg.kind === "steps"}
+        <!-- steps stay open until the turn ends: folding them when the answer starts would shrink the block and jump the chat -->
         {@const live = running && i === segments.length - 1}
         {@const asks = seg.parts.some((p) => p.kind === "tool" && p.tool.confirm)}
-        {@const open = asks || (opened[seg.key] ?? live)}
+        {@const open = asks || (opened[seg.key] ?? running)}
         <div class="steps" data-live={live || undefined} data-open={open || undefined}>
           <button type="button" class="steps-head" aria-expanded={open} onclick={() => (opened = { ...opened, [seg.key]: !open })}>
             {#if live}<span><span class="shimmer">{activity || "Working"}…</span>{#if formatDuration(elapsed)}<span class="elapsed">{formatDuration(elapsed)}</span>{/if}</span>{:else}<span>{summary(seg.parts)}</span>{/if}
@@ -103,7 +104,8 @@
                 {#if p.kind === "tool"}
                   <ToolCall tool={p.tool} onConfirm={!readOnly && onConfirm ? (approved) => onConfirm(p.tool.id, approved) : undefined} />
                 {:else if p.kind === "reasoning"}
-                  <details class="thought" open={live && p === seg.parts.at(-1)}>
+                  <!-- a thought stays open while the turn runs: folding it as the next tool starts or the answer begins would shrink the block and jump the chat -->
+                  <details class="thought" open={running}>
                     <summary><span class="ic" aria-hidden="true">✦</span>{live && p === seg.parts.at(-1) ? "Thinking" : "Thought"}</summary>
                     <div class="thought-text">{p.content}</div>
                   </details>

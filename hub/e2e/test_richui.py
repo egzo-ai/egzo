@@ -195,6 +195,42 @@ def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_h
     expect(shell.get_by_test_id("tool-error")).to_have_text("exit status 1")
 
 
+def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
+    """The live steps block only grows while the turn runs: a thought does not fold away as the next tool call starts, so the bottom
+    of the chat (and what the reader sees there) moves up with the new lines instead of jumping back and forth."""
+    hub = single_hub
+    page.set_viewport_size({"width": 900, "height": 500})
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="busy")
+    open_chat(page, hub, "busy")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("use several tools")
+    box.press("Enter")
+    expect(chat(page).locator("article.turn")).to_have_count(2)
+    motion = page.evaluate("""() => new Promise((resolve) => {
+      const scroller = document.querySelector('.scroll');
+      const turn = [...document.querySelectorAll('article.turn')].at(-1);
+      let head = null, maxJump = 0, maxDist = 0, frames = 0;
+      function tick() {
+        if (turn.getAttribute('data-state') !== 'running') { resolve({maxJump, maxDist, frames}); return; }
+        const steps = turn.querySelector('.steps-head');
+        if (steps) {
+          const y = steps.getBoundingClientRect().top;
+          if (head !== null) maxJump = Math.max(maxJump, y - head);
+          head = y;
+        }
+        maxDist = Math.max(maxDist, scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight);
+        frames++;
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    })""")
+    assert motion["frames"] > 10, motion
+    assert motion["maxDist"] <= 2, motion
+    assert motion["maxJump"] <= 8, motion
+    expect(chat(page).locator("article.turn").last.locator(".steps-head")).to_have_text("Thought, used 6 tools")
+
+
 def test_stop_cancels_the_turn_that_runs(single_hub, page):
     hub = single_hub
     sign_in(page, hub, "admin")

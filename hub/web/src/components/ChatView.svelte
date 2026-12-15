@@ -24,6 +24,7 @@
   /** What this page sent that the agent has not taken yet: shown, faded, until it does. */
   let outgoing = $state<{ id: string; text: string; kind: "prompt" | "steering" | "queued" }[]>([]);
   let scroller: HTMLElement | undefined = $state();
+  let content: HTMLElement | undefined = $state();
   let box: HTMLTextAreaElement | undefined = $state();
   let stuck = $state(true); // the view follows the newest turn while the reader is at the bottom
   let now = $state(Date.now());
@@ -284,23 +285,26 @@
   function onScroll() {
     if (scroller) stuck = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
   }
+  function pinBottom() {
+    if (stuck && scroller) scroller.scrollTop = scroller.scrollHeight;
+  }
   function toBottom() {
-    scroller?.scrollTo({ top: scroller.scrollHeight });
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
     stuck = true;
   }
   // the newest turn stays in view while the agent writes, unless the reader scrolled up
   $effect(() => {
     void chat.state;
     void outgoing.length;
-    if (stuck) queueMicrotask(() => scroller?.scrollTo({ top: scroller.scrollHeight }));
+    pinBottom();
   });
-  // the keyboard shrinks the room above the composer: the newest turn stays in view if the reader was at the bottom
+  // any change of the room the chat takes, above or below it (a new part, a tool call, the keyboard): pin the newest turn if the
+  // reader was at the bottom. One place, in layout, before the frame paints, so the content and its scroll position change together.
   $effect(() => {
-    if (!scroller) return;
-    const ro = new ResizeObserver(() => {
-      if (stuck) scroller!.scrollTop = scroller!.scrollHeight;
-    });
+    if (!scroller || !content) return;
+    const ro = new ResizeObserver(pinBottom);
     ro.observe(scroller);
+    ro.observe(content);
     return () => ro.disconnect();
   });
 
@@ -366,7 +370,7 @@
 
 <section class="chat" data-testid="rich-chat" aria-label="Chat with {agent}">
   <div class="scroll" bind:this={scroller} onscroll={onScroll}>
-    <div class="col turns" aria-live="polite">
+    <div class="col turns" bind:this={content} aria-live="polite">
       {#if status === "connecting" && !turns.length}
         <div class="empty"><div class="spin" aria-hidden="true"></div><p>Connecting to {agent}…</p></div>
       {:else if !turns.length && !shownOutgoing.length}
@@ -463,7 +467,7 @@
   /* No header: the model and the connection sit under the composer, where they are read while writing. */
   .model { flex: none; font-size: 12.5px; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 
-  .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none; }
   .turns { display: flex; flex-direction: column; gap: 36px; padding-top: 24px; padding-bottom: 40px; }
   .empty { margin: 14vh auto 0; text-align: center; max-width: 34rem; color: var(--text-2); }
   .empty h2 { font-family: var(--font-chat); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 0 0 10px; }
