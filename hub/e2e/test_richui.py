@@ -244,6 +244,19 @@ def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
     expect(summary).to_have_text(re.compile(r"Thought, used \d+ tools"))
     used = int(re.search(r"used (\d+) tools", summary.inner_text()).group(1))
     assert used >= 2, summary.inner_text()
+    # every tool row has the same fixed name column, so the arguments line up; a long argument stays on one clipped line
+    summary.click()
+    rows = chat(page).locator("article.turn").last.locator("details.tool > summary")
+    expect(rows).to_have_count(used)
+    layout = rows.evaluate_all("""rs => rs.map(r => {
+      const n = r.querySelector('.name'), s = r.querySelector('.said');
+      return {w: Math.round(n.getBoundingClientRect().width), x: s ? Math.round(s.getBoundingClientRect().left) : null,
+              one: Math.round(r.getBoundingClientRect().height), nowrap: s ? getComputedStyle(s).whiteSpace : null};
+    })""")
+    assert len({row["w"] for row in layout}) == 1, layout
+    assert len({row["x"] for row in layout if row["x"] is not None}) == 1, layout
+    assert all(row["nowrap"] in (None, "nowrap") for row in layout), layout
+    assert all(row["one"] < 48 for row in layout), layout
 
 
 def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):

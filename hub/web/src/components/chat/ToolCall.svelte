@@ -27,7 +27,7 @@
 <details class="tool" data-status={tool.status} data-testid="tool">
   <summary aria-label="{tool.display}{said ? ': ' + said : ''} ({label[tool.status]})">
     <span class="glyph" aria-hidden="true"></span>
-    <span class="name">{tool.display}</span>
+    <span class="name" title={tool.display}>{tool.display}</span>
     {#if said}<span class="said"><Markdown source={said} inline /></span>{/if}
     {#if tool.status === "failed" || tool.status === "waiting" || tool.status === "cancelled"}<span class="tag">{label[tool.status]}</span>{/if}
   </summary>
@@ -85,10 +85,10 @@
   .tool[data-status="cancelled"] .glyph::before { content: "–"; }
   .tool[data-status="waiting"] .glyph { color: var(--status-waiting); background: var(--status-waiting-soft); }
   .tool[data-status="waiting"] .glyph::before { content: "?"; }
-  .name { flex: none; color: var(--text); font-weight: 500; }
-  .said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  /* one fixed name column for every tool (longest known name: "Search content"), so the arguments all start at the same x */
+  .name { flex: 0 0 15ch; width: 15ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: var(--font-mono); font-size: 13px; font-weight: 500; line-height: 1.4; }
+  .said { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
   .said :global(code) { font-size: 12.5px; }
-  .tool[open] .said { white-space: normal; overflow-wrap: anywhere; }
   .tag { flex: none; margin-left: auto; font-size: 12px; color: var(--text-3); }
   .tool[data-status="failed"] .tag { color: var(--status-error); }
   .tool[data-status="waiting"] .tag { color: var(--status-waiting); }
