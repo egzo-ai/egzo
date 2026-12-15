@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"slices"
@@ -105,7 +106,13 @@ func (d *Engine) ApproveJob(ctx context.Context, project, job, request, actor st
 	if err != nil {
 		return err
 	}
+	if mint.Request != "" && mint.Request != request {
+		return fmt.Errorf("control sidecar: the approval answer names request %q, not the approved %s", mint.Request, request)
+	}
+	// The proxy credential is minted under the request hash the hub's decision named, never one control substituted.
+	mint.Request = request
 	if mint.Committed {
+		d.rememberApprovedJob(project, job, request)
 		return nil // the decision already stood: nothing left to mint or commit
 	}
 
@@ -130,6 +137,7 @@ func (d *Engine) ApproveJob(ctx context.Context, project, job, request, actor st
 		return err
 	})
 	if err == nil {
+		d.rememberApprovedJob(project, job, request)
 		return nil
 	}
 	if !stack.IsSidecarRefusal(err) {
@@ -141,6 +149,7 @@ func (d *Engine) ApproveJob(ctx context.Context, project, job, request, actor st
 	// decision stands and its credential must stay), revoke the mint and deny the record so the agent is not stuck approving.
 	state, stateErr := d.jobState(ctx, project, job)
 	if stateErr == nil && hublink.JobPastApproving(state) {
+		d.rememberApprovedJob(project, job, request)
 		return nil
 	}
 	if stateErr != nil && stack.SidecarStatus(stateErr) != 404 {
@@ -323,7 +332,36 @@ func (d *Engine) ClaimJob(ctx context.Context, project, job string) error {
 func (d *Engine) JobEnded(ctx context.Context, project, job string, end hublink.JobEnd) error {
 	body, _ := json.Marshal(end)
 	_, err := d.control(context.WithoutCancel(ctx), project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/done", body)
+	if err == nil {
+		d.forgetApprovedJob(project, job)
+	}
 	return err
+}
+
+// approvedJobKey names one job's approved hash in the engine's memory.
+func approvedJobKey(project, job string) string { return project + "\x00" + job }
+
+// rememberApprovedJob keeps the request hash the hub's decision named, for the run that follows the approval and for a
+// re-mint after a proxy restart.
+func (d *Engine) rememberApprovedJob(project, job, request string) {
+	d.approvedMu.Lock()
+	if d.approved == nil {
+		d.approved = map[string]string{}
+	}
+	d.approved[approvedJobKey(project, job)] = request
+	d.approvedMu.Unlock()
+}
+
+func (d *Engine) approvedJobHash(project, job string) string {
+	d.approvedMu.Lock()
+	defer d.approvedMu.Unlock()
+	return d.approved[approvedJobKey(project, job)]
+}
+
+func (d *Engine) forgetApprovedJob(project, job string) {
+	d.approvedMu.Lock()
+	delete(d.approved, approvedJobKey(project, job))
+	d.approvedMu.Unlock()
 }
 
 // KillJobRequested has control check that a person may stop this job now: a user of the hub, the request's own hash, and a job
@@ -381,10 +419,26 @@ func (d *Engine) JobBound(ctx context.Context, project, job string) (bool, error
 	return slices.Contains(ids, job), nil
 }
 
-// MintJob re-mints the job's proxy credential after a proxy restart, from the record's approved hash, secrets and services. An id
-// the proxy already used (spent) is refused, and the job cannot run.
-func (d *Engine) MintJob(ctx context.Context, project string, run hublink.JobRun) error {
-	mint, _ := json.Marshal(proxy.JobRequest{Job: run.ID, Template: run.Template, Request: run.Request, Secrets: run.Secrets, Services: run.Services})
+// JobBinding reads the binding the proxy holds for a job: its token and the request hash the credential was minted under.
+func (d *Engine) JobBinding(ctx context.Context, project, job string) (proxy.JobBinding, error) {
+	data, err := d.proxy(ctx, project, "GET", "/jobs/"+url.PathEscape(job), nil)
+	if err != nil {
+		return proxy.JobBinding{}, err
+	}
+	var binding proxy.JobBinding
+	if err := json.Unmarshal(data, &binding); err != nil {
+		return proxy.JobBinding{}, err
+	}
+	if binding.Token == "" {
+		return proxy.JobBinding{}, fmt.Errorf("the proxy's binding of job %s has no token", job)
+	}
+	return binding, nil
+}
+
+// MintJob re-mints the job's proxy credential after a proxy restart, from the approved request hash, secrets and services. An
+// id the proxy already used (spent) is refused, and the job cannot run.
+func (d *Engine) MintJob(ctx context.Context, project string, run hublink.JobRun, request string) error {
+	mint, _ := json.Marshal(proxy.JobRequest{Job: run.ID, Template: run.Template, Request: request, Secrets: run.Secrets, Services: run.Services})
 	_, err := d.proxy(ctx, project, "POST", "/jobs", mint)
 	return err
 }
@@ -519,10 +573,34 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		fail("the proxy could not say whether it holds the job's credential: " + err.Error())
 		return
 	}
+	// The approved hash comes from the approval (the hub's decision and the credential the proxy minted), never from the
+	// request record control hands us next to the files.
+	approved := engine.approvedJobHash(project, job)
+	var binding proxy.JobBinding
+	if bound {
+		binding, err = engine.JobBinding(runCtx, project, job)
+		if err != nil {
+			fail("read the job's proxy credential: " + err.Error())
+			return
+		}
+		if approved != "" && binding.Request != approved {
+			fail("the request to run does not match the approved hash")
+			return
+		}
+		approved = binding.Request
+	}
+	if approved == "" {
+		fail("the approved request hash is not available from the approval or the proxy")
+		return
+	}
+	if jobRunHash(run) != approved {
+		fail("the request to run does not match the approved hash")
+		return
+	}
 	if !bound {
 		// The proxy was restarted between the approval and the run: mint the credential again from the same approval. A spent id
 		// (one that already ran) is refused, and nothing runs.
-		if err := engine.MintJob(runCtx, project, run); err != nil {
+		if err := engine.MintJob(runCtx, project, run, approved); err != nil {
 			fail("the proxy refused to mint the job's credential: " + err.Error())
 			return
 		}
@@ -532,7 +610,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		fail("the proxy gave no stand-ins for the job's services: " + err.Error())
 		return
 	}
-	published, err := stack.ReadPublished(runCtx, engine.Client(), project)
+	published, err := engine.jobPublished(runCtx, project)
 	if err != nil {
 		fail("read the published templates: " + err.Error())
 		return
@@ -548,15 +626,19 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		return
 	}
 	env := jobPlaceholders(published.JobProfiles[run.Egress], run.Services, standIns)
-	token, err := engine.JobBindingToken(runCtx, project, job)
-	if err != nil {
-		fail("read the job's proxy credential: " + err.Error())
-		return
+	if !bound {
+		binding, err = engine.JobBinding(runCtx, project, job)
+		if err != nil {
+			fail("read the job's proxy credential: " + err.Error())
+			return
+		}
 	}
+	token := binding.Token
 
 	pinned := run
 	pinned.Image = image
-	outcome, runErr := stack.RunJob(runCtx, engine.Client(), stack.JobRun{
+	pinned.Request = approved // the helper presents the approved hash when it fetches the secrets
+	outcome, runErr := engine.runJob(runCtx, stack.JobRun{
 		Project: project, JobRun: pinned, Timeout: timeout, User: published.User, Token: token, StandIns: env, Dir: published.Dir,
 	}, os.Stderr)
 	end := hublink.JobEnd{State: hublink.JobDone, Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Hash: outcome.OutputHash,
@@ -588,21 +670,35 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	}
 }
 
+// jobRunHash recomputes the canonical request hash from exactly what the link is about to run: the approved request's fields
+// and bundle, with sorted secrets and services. It must equal the hash the approval carries.
+func jobRunHash(run hublink.JobRun) string {
+	return hublink.JobHash(hublink.JobHashInput{Template: run.Template, Image: run.Reference, Egress: run.Egress,
+		Timeout: run.Timeout, Resources: run.Resources, Runtime: run.Runtime, Command: run.Command, Files: run.Files,
+		Secrets: run.Secrets, Services: run.Services})
+}
+
+// jobPublished reads the templates `up` published; a test may stand in for it.
+func (d *Engine) jobPublished(ctx context.Context, project string) (stack.Published, error) {
+	if d.jobPublishedCall != nil {
+		return d.jobPublishedCall(ctx, project)
+	}
+	return stack.ReadPublished(ctx, d.client, project)
+}
+
+// runJob makes and runs a job's container; a test may stand in for it.
+func (d *Engine) runJob(ctx context.Context, run stack.JobRun, out io.Writer) (stack.JobOutcome, error) {
+	if d.runJobCall != nil {
+		return d.runJobCall(ctx, run, out)
+	}
+	return stack.RunJob(ctx, d.client, run, out)
+}
+
 // JobBindingToken is the job's proxy credential, read from the binding the proxy holds: the link puts it in the container's proxy
 // settings and nowhere else.
 func (d *Engine) JobBindingToken(ctx context.Context, project, job string) (string, error) {
-	data, err := d.proxy(ctx, project, "GET", "/jobs/"+url.PathEscape(job), nil)
-	if err != nil {
-		return "", err
-	}
-	var binding proxy.JobBinding
-	if err := json.Unmarshal(data, &binding); err != nil {
-		return "", err
-	}
-	if binding.Token == "" {
-		return "", fmt.Errorf("the proxy's binding of job %s has no token", job)
-	}
-	return binding.Token, nil
+	binding, err := d.JobBinding(ctx, project, job)
+	return binding.Token, err
 }
 
 // jobPlaceholders maps each approved service to its placeholder variable and the job's stand-in for it: what the command reads,

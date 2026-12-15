@@ -4,7 +4,11 @@
 package stack
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -166,6 +170,58 @@ func TestCleanupJobRemovesItsContainerAndNetwork(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("cleanup did %q, lacks %q", got, want)
 		}
+	}
+}
+
+func TestJobOutputOver8MBIsHashedWholeAndTheReplyIsTruncated(t *testing.T) {
+	var stream bytes.Buffer
+	whole := sha256.New()
+	chunk := bytes.Repeat([]byte("o"), 1<<20)
+	add := func(kind byte, payload []byte) {
+		var header [8]byte
+		header[0] = kind
+		binary.BigEndian.PutUint32(header[4:], uint32(len(payload)))
+		stream.Write(header[:])
+		stream.Write(payload)
+		_, _ = whole.Write(payload)
+	}
+	// Nine 1 MB frames alternating stdout and stderr: over the old 8 MB cap in total.
+	for i := 0; i < 9; i++ {
+		if i%2 == 0 {
+			add(1, chunk)
+		} else {
+			add(2, bytes.Repeat([]byte("e"), 1<<20))
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.47")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/_ping"):
+			fmt.Fprint(w, "OK")
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/logs"):
+			_, _ = w.Write(stream.Bytes())
+		default:
+			http.Error(w, "not faked: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client, err := engine.Dial(context.Background(), engine.Target{Host: "tcp://" + strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	stdout, stderr, hash, truncated := jobLogs(context.Background(), client, "cid")
+	if want := hex.EncodeToString(whole.Sum(nil)); hash != want {
+		t.Errorf("output hash = %s, want sha256 of all %d MB = %s", hash, 9, want)
+	}
+	if !truncated {
+		t.Error("truncated = false, want true for a reply cut at 8 KB per stream")
+	}
+	if len(stdout) != jobReplyBytes || len(stderr) != jobReplyBytes {
+		t.Errorf("reply kept stdout %d bytes, stderr %d bytes, want %d each", len(stdout), len(stderr), jobReplyBytes)
+	}
+	if strings.Trim(stdout, "o") != "" || strings.Trim(stderr, "e") != "" {
+		t.Error("the reply did not keep the first bytes of each stream")
 	}
 }
 

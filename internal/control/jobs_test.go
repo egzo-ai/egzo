@@ -1166,7 +1166,7 @@ func TestAJobResultWithTwoFullStreamsReachesTheAgentWithinTheMessageLimit(t *tes
 	if len(told.Text) > maxTextSize {
 		t.Errorf("the result message is %d bytes, over the %d limit", len(told.Text), maxTextSize)
 	}
-	for _, want := range []string{"--- stdout ---", "--- stderr ---", "too long", "first 8 MB streamed", "oooo", "eeee"} {
+	for _, want := range []string{"--- stdout ---", "--- stderr ---", "too long", "all output streamed", "oooo", "eeee"} {
 		if !strings.Contains(told.Text, want) {
 			t.Errorf("the result message lacks %q:\n%s", want, told.Text)
 		}

@@ -440,8 +440,8 @@ agents:
   `$EGZO_JOB_SECRETS/<vault>/<name>` (mode 0400, in a tmpfs), then becomes the main command. An approved service's stand-in is
   the variable its `placeholder:` names. At the template's `timeout:` the container is killed; a person may kill it sooner from
   the hub. Every end revokes its proxy credential and removes its container and network. The agent gets a message with the exit
-  code and the output (each stream cut to what a message carries), and the event carries the sha256 of the first 8 MB of
-  output streamed (output past that is neither hashed nor kept).
+  code and the output (each stream cut to what a message carries), and the event carries the sha256 of all output streamed
+  (the reply is truncated, but the hash covers everything).
 
 The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
 `cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,

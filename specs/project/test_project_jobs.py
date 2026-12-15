@@ -463,7 +463,7 @@ exit 0
     [message] = result_message(fake_hub, project, job)
     text = message["Text"]
     assert "--- stdout ---" in text and "--- stderr ---" in text, text
-    assert "too long" in text and "first 8 MB streamed" in text, text
+    assert "too long" in text and "all output streamed" in text, text
 
 
 def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hub, engine):

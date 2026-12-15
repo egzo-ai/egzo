@@ -23,7 +23,7 @@ func (s *server) jobDenied(record *jobRecord) {
 		Key: "job:" + record.ID, Notice: noticeJob})
 }
 
-// jobResult tells the agent how its job ended: the exit code, both streams and the hash of the first 8 MB of output. The streams
+// jobResult tells the agent how its job ended: the exit code, both streams and the hash of all its output. The streams
 // are budgeted to fit maxTextSize with the headers and the truncation note, so both reach the agent even when each is at the
 // link's per-stream cap.
 func (s *server) jobResult(record *jobRecord, end hublink.JobEnd) {
@@ -59,7 +59,7 @@ func (s *server) jobResult(record *jobRecord, end hublink.JobEnd) {
 		stdoutHead = "\n--- stdout ---\n"
 		stderrHead = "\n--- stderr ---\n"
 		streamEnd  = "\n"
-		outputNote = "\n(The output was too long: each stream is cut to what a message carries; the hash covers the first 8 MB streamed.)\n"
+		outputNote = "\n(The output was too long: each stream is cut to what a message carries; the hash covers all output streamed.)\n"
 	)
 	stdout, stderr := end.Stdout, end.Stderr
 	overhead := head.Len() + len(outputNote) // the note may be needed after clipping, so always keep room for it

@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/stack"
 )
@@ -320,6 +322,129 @@ func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
 	}
 	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 0 {
 		t.Errorf("DELETE calls = %d, want 0", n)
+	}
+}
+
+func jobRunFixture(request string) hublink.JobRun {
+	return hublink.JobRun{
+		ID: jobTestID, Agent: "coder",
+		Files: map[string]string{"run.sh": "#!/bin/sh\ntrue\n"},
+		JobEvent: hublink.JobEvent{
+			Template: "prod-deploy", Image: "alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Reference: "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Request:   request, Egress: "prod", Timeout: "10m",
+			Resources: config.Resources{CPUs: 1, Memory: "512m", Pids: 64}, Runtime: "runc",
+			Command: []string{"./run.sh"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"},
+			State: hublink.JobApproved,
+		},
+	}
+}
+
+func jobRunHashForTest(run hublink.JobRun) string {
+	return hublink.JobHash(hublink.JobHashInput{Template: run.Template, Image: run.Reference, Egress: run.Egress,
+		Timeout: run.Timeout, Resources: run.Resources, Runtime: run.Runtime, Command: run.Command, Files: run.Files,
+		Secrets: run.Secrets, Services: run.Services})
+}
+
+// startJobRig fakes control and proxy for one job start, and records what the link would run and report.
+func startJobRig(t *testing.T, run hublink.JobRun, approved string) (*fakeSidecars, *Link, *hublink.JobEnd, *int, *stack.JobRun) {
+	t.Helper()
+	f := &fakeSidecars{}
+	ended := &hublink.JobEnd{}
+	started := 0
+	var ran stack.JobRun
+	f.control = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "GET" && path == "/v1/jobs/"+url.PathEscape(jobTestID):
+			data, _ := json.Marshal(run)
+			return data, nil
+		case method == "POST" && path == "/v1/jobs/"+url.PathEscape(jobTestID)+"/running":
+			return nil, nil
+		case method == "POST" && path == "/v1/jobs/"+url.PathEscape(jobTestID)+"/done":
+			if err := json.Unmarshal(body, ended); err != nil {
+				t.Fatalf("the end control got: %v", err)
+			}
+			return nil, nil
+		}
+		return nil, errors.New("unexpected control " + method + " " + path)
+	}
+	f.proxy = func(method, path string, body []byte) ([]byte, error) {
+		switch {
+		case method == "GET" && path == "/jobs":
+			return []byte(`["` + jobTestID + `"]`), nil
+		case method == "GET" && path == "/jobs/"+url.PathEscape(jobTestID):
+			data, _ := json.Marshal(map[string]any{"id": jobTestID, "request": approved, "token": "tok", "template": "prod-deploy"})
+			return data, nil
+		case method == "GET" && path == "/jobs/"+url.PathEscape(jobTestID)+"/stand-ins":
+			return []byte(`{}`), nil
+		case method == "DELETE" && path == "/jobs/"+url.PathEscape(jobTestID):
+			return nil, nil
+		}
+		return nil, errors.New("unexpected proxy " + method + " " + path)
+	}
+	engine := f.engine()
+	engine.jobPublishedCall = func(context.Context, string) (stack.Published, error) {
+		return stack.Published{User: "1000:1000", Dir: "/proj"}, nil
+	}
+	engine.runJobCall = func(_ context.Context, got stack.JobRun, _ io.Writer) (stack.JobOutcome, error) {
+		started++
+		ran = got
+		return stack.JobOutcome{Exit: 0, Stdout: "ok", OutputHash: strings.Repeat("c", 64)}, nil
+	}
+	l := New(Options{Project: "web", Hub: "https://hub", Dir: t.TempDir(), Engine: engine})
+	return f, l, ended, &started, &ran
+}
+
+func TestTheLinkStartsARunThatMatchesTheApprovedHash(t *testing.T) {
+	run := jobRunFixture("")
+	approved := jobRunHashForTest(run)
+	run.Request = approved
+	f, l, ended, started, ran := startJobRig(t, run, approved)
+	l.startJob(context.Background(), "web", jobTestID)
+	if *started != 1 {
+		t.Fatalf("the matching run started %d times, want 1 (end %+v)", *started, ended)
+	}
+	if ran.Request != approved || !strings.HasSuffix(ran.Image, run.Digest) {
+		t.Errorf("ran %+v, want the approved request and image", ran)
+	}
+	if ended.State != hublink.JobDone || ended.Exit != 0 || ended.Error != "" || ended.Hash != strings.Repeat("c", 64) {
+		t.Errorf("ended %+v", ended)
+	}
+	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 1 {
+		t.Errorf("proxy revokes = %d, want 1", n)
+	}
+}
+
+func TestTheLinkRefusesARunThatDoesNotMatchTheApprovedHash(t *testing.T) {
+	cases := map[string]func(*hublink.JobRun){
+		"a swapped file": func(run *hublink.JobRun) { run.Files = map[string]string{"run.sh": "#!/bin/sh\nrm -rf /\n"} },
+		"a changed command": func(run *hublink.JobRun) {
+			run.Command = []string{"./run.sh", "--force"}
+		},
+		"an extra secret": func(run *hublink.JobRun) {
+			run.Secrets = []string{"env/DEPLOY_KEY", "env/OTHER_SECRET"}
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			base := jobRunFixture("")
+			approved := jobRunHashForTest(base)
+			run := jobRunFixture(approved)
+			change(&run)
+			// Control also returns a matching-looking Request field next to the changed fields: the link must not believe it.
+			run.Request = strings.Repeat("b", 64)
+			f, l, ended, started, _ := startJobRig(t, run, approved)
+			l.startJob(context.Background(), "web", jobTestID)
+			if *started != 0 {
+				t.Fatalf("a mismatched run started a container %d times", *started)
+			}
+			if ended.State != hublink.JobDone || ended.Exit != -1 || !strings.Contains(ended.Error, "does not match the approved hash") {
+				t.Errorf("ended %+v, want done exit -1 with the hash mismatch reason", ended)
+			}
+			if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 1 {
+				t.Errorf("proxy revokes = %d, want 1", n)
+			}
+		})
 	}
 }
 

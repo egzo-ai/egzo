@@ -4,15 +4,11 @@
 package control
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -109,30 +105,9 @@ func checkJobAllowlist(requested []string, allowed map[string]string, what strin
 	return out, nil
 }
 
-// jobHashInput is the canonical encoding one approval covers: sha256 over this as JSON, with the map's keys sorted by
-// encoding/json, no whitespace, and the secret references and service names sorted. An edited or replayed request changes it.
-type jobHashInput struct {
-	Template  string            `json:"template"`
-	Image     string            `json:"image"` // the repository at the resolved digest
-	Egress    string            `json:"egress"`
-	Timeout   string            `json:"timeout"`
-	Resources config.Resources  `json:"resources"`
-	Runtime   string            `json:"runtime"`
-	Command   []string          `json:"command"`
-	Files     map[string]string `json:"files"`
-	Secrets   []string          `json:"secrets"`
-	Services  []string          `json:"services"`
-}
-
+// jobHash is the hash of a record's request, through the one shared implementation hublink.JobHash.
 func jobHash(record *jobRecord) string {
-	secrets, services := append([]string{}, record.Secrets...), append([]string{}, record.Services...)
-	sort.Strings(secrets)
-	sort.Strings(services)
-	data, err := json.Marshal(jobHashInput{Template: record.Template, Image: record.Reference, Egress: record.Egress, Timeout: record.Timeout,
-		Resources: record.Resources, Runtime: record.Runtime, Command: record.Command, Files: record.Files, Secrets: secrets, Services: services})
-	if err != nil { // only strings, slices and maps of strings: nothing here can fail
-		panic("job hash: " + err.Error())
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return hublink.JobHash(hublink.JobHashInput{Template: record.Template, Image: record.Reference, Egress: record.Egress,
+		Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime, Command: record.Command, Files: record.Files,
+		Secrets: record.Secrets, Services: record.Services})
 }

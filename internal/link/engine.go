@@ -55,9 +55,16 @@ type Engine struct {
 
 	// controlCall and proxyCall, when set by a test, stand in for stack's requests to the sidecars; cleanupJobCall stands in
 	// for removing a job's container and network.
-	controlCall    func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
-	proxyCall      func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
-	cleanupJobCall func(ctx context.Context, project, job string) error
+	controlCall      func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
+	proxyCall        func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
+	cleanupJobCall   func(ctx context.Context, project, job string) error
+	runJobCall       func(ctx context.Context, run stack.JobRun, out io.Writer) (stack.JobOutcome, error)
+	jobPublishedCall func(ctx context.Context, project string) (stack.Published, error)
+
+	// approved is the request hash the hub's decision named, by project and job: control is not trusted for it when the
+	// link starts the run, and the proxy may have restarted and lost its credential binding.
+	approvedMu sync.Mutex
+	approved   map[string]string
 
 	mu     sync.Mutex
 	abouts map[string]about  // what each control sidecar said of itself, by container id

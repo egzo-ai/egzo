@@ -44,9 +44,8 @@ const (
 	// root, so running it as a non-zero subordinate uid keeps them immutable for the job on every engine. 65532 is nobody's
 	// well-known id and fits a default subordinate range (65536 ids from 100000).
 	jobUser = "65532:65532"
-	// maxJobOutput bounds how much of a job's output egzo hashes: the sha256 covers the first 8 MB read, and the reply keeps the
-	// first jobReplyBytes of each stream. Past 8 MB the output is neither hashed nor kept, and the reply says so.
-	maxJobOutput  = 8 << 20
+	// jobReplyBytes is how much of each stream the reply keeps. The hash covers all of the output, however long; when a stream
+	// is cut for the reply, the reply says so.
 	jobReplyBytes = 8 << 10
 )
 
@@ -82,7 +81,7 @@ type JobOutcome struct {
 	Exit   int
 	Stdout string
 	Stderr string
-	// OutputHash is sha256 over the bytes of both streams in the order the engine gave them, before truncation.
+	// OutputHash is sha256 over all the bytes of both streams in the order the engine gave them, before the reply truncates them.
 	OutputHash string
 	Truncated  bool
 	// Killed is set when the timeout, or an approver, ended the container.
@@ -334,8 +333,8 @@ func waitJob(ctx context.Context, c *engine.Client, id string) (exit int64, kill
 	}
 }
 
-// jobLogs reads what the job wrote, hashes the first maxJobOutput (8 MB) of it, and keeps the first jobReplyBytes of each
-// stream for the reply. The hash covers the two streams in the order the engine sent them, before any reply truncation.
+// jobLogs reads what the job wrote, hashes all of it, and keeps the first jobReplyBytes of each stream for the reply. The hash
+// covers the two streams in the order the engine sent them, before any reply truncation.
 func jobLogs(ctx context.Context, c *engine.Client, id string) (stdout, stderr, hash string, truncated bool) {
 	reader, err := c.API.ContainerLogs(ctx, id, container.LogsOptions{ShowStdout: true, ShowStderr: true})
 	if err != nil {
@@ -351,7 +350,6 @@ func jobLogs(ctx context.Context, c *engine.Client, id string) (stdout, stderr, 
 
 type jobOutput struct {
 	sum       stdhash.Hash
-	total     int
 	truncated bool
 }
 
@@ -363,18 +361,7 @@ type cappedStream struct {
 
 func (s *cappedStream) Write(p []byte) (int, error) {
 	n := len(p)
-	if s.output.total < maxJobOutput {
-		chunk := p
-		if room := maxJobOutput - s.output.total; len(chunk) > room {
-			chunk = chunk[:room]
-			s.output.truncated = true
-		}
-		_, _ = s.output.sum.Write(chunk)
-	}
-	s.output.total += n
-	if s.output.total > maxJobOutput {
-		s.output.truncated = true
-	}
+	_, _ = s.output.sum.Write(p) // the hash covers all of the output, past the reply's limit included
 	room := s.limit - s.keep.Len()
 	if room <= 0 {
 		if n > 0 {
