@@ -1,0 +1,367 @@
+package hub
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/push"
+	"github.com/egzo-ai/egzo/hub/internal/rbac"
+	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
+)
+
+// pushSink is a fake push service: it records each request, decrypts the aes128gcm body with the subscription's private key,
+// and answers with the status a test configured for that endpoint.
+type pushSink struct {
+	t      *testing.T
+	server *httptest.Server
+
+	mu       sync.Mutex
+	status   map[string]int
+	requests map[string]int
+	received map[string][]sinkPush
+	subs     map[string]sinkSub
+}
+
+type sinkSub struct {
+	private *ecdh.PrivateKey
+	auth    []byte
+}
+
+type sinkPush struct {
+	header  http.Header
+	body    []byte
+	payload []byte
+	err     error
+}
+
+func newPushSink(t *testing.T) *pushSink {
+	t.Helper()
+	s := &pushSink{t: t, status: map[string]int{}, requests: map[string]int{}, received: map[string][]sinkPush{}, subs: map[string]sinkSub{}}
+	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/push/")
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		s.mu.Lock()
+		sub, ok := s.subs[name]
+		status := s.status[name]
+		s.requests[name]++
+		s.mu.Unlock()
+		entry := sinkPush{header: r.Header.Clone(), body: body}
+		if ok {
+			entry.payload, entry.err = decryptPush(body, sub.private, sub.auth)
+		} else {
+			entry.err = push.ErrBadSubscription
+		}
+		s.mu.Lock()
+		s.received[name] = append(s.received[name], entry)
+		s.mu.Unlock()
+		if status == 0 {
+			status = http.StatusCreated
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(s.server.Close)
+	return s
+}
+
+// subscribeOn saves the subscription in st, as POST /api/v1/me/push does.
+func (s *pushSink) subscribeOn(t *testing.T, st *store.Store, userID, name string) {
+	t.Helper()
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := make([]byte, 16)
+	if _, err := rand.Read(auth); err != nil {
+		t.Fatal(err)
+	}
+	p256dh := base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes())
+	authB64 := base64.RawURLEncoding.EncodeToString(auth)
+	s.mu.Lock()
+	s.subs[name] = sinkSub{private: key, auth: auth}
+	s.mu.Unlock()
+	endpoint := s.server.URL + "/push/" + name
+	if err := push.ValidateSubscription(endpoint, p256dh, authB64); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePushSubscription(ctx, store.PushSubscription{Endpoint: endpoint, UserID: userID, P256dh: p256dh, Auth: authB64}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *pushSink) setStatus(name string, status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.status[name] = status
+}
+
+func (s *pushSink) count(name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests[name]
+}
+
+func (s *pushSink) last(t *testing.T, name string) sinkPush {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := s.received[name]
+	if len(list) == 0 {
+		t.Fatalf("no push reached %s", name)
+	}
+	return list[len(list)-1]
+}
+
+func (s *pushSink) waitCount(t *testing.T, name string, want int) {
+	t.Helper()
+	eventually(t, strconv.Itoa(want)+" pushes to "+name, func() bool { return s.count(name) >= want })
+}
+
+func decryptPush(body []byte, private *ecdh.PrivateKey, auth []byte) ([]byte, error) {
+	if len(body) < 21 {
+		return nil, push.ErrBadSubscription
+	}
+	salt := body[:16]
+	idLen := int(body[20])
+	if len(body) < 21+idLen+16 {
+		return nil, push.ErrBadSubscription
+	}
+	asPublicBytes := body[21 : 21+idLen]
+	ciphertext := body[21+idLen:]
+	asPublic, err := ecdh.P256().NewPublicKey(asPublicBytes)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := private.ECDH(asPublic)
+	if err != nil {
+		return nil, err
+	}
+	prkKey, err := hkdf.Extract(sha256.New, shared, auth)
+	if err != nil {
+		return nil, err
+	}
+	ikm, err := hkdf.Expand(sha256.New, prkKey, "WebPush: info\x00"+string(private.PublicKey().Bytes())+string(asPublicBytes), 32)
+	if err != nil {
+		return nil, err
+	}
+	prk, err := hkdf.Extract(sha256.New, ikm, salt)
+	if err != nil {
+		return nil, err
+	}
+	cek, err := hkdf.Expand(sha256.New, prk, "Content-Encoding: aes128gcm\x00", 16)
+	if err != nil {
+		return nil, err
+	}
+	nonce, err := hkdf.Expand(sha256.New, prk, "Content-Encoding: nonce\x00", 12)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(cek)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return nil, err
+	}
+	for len(plain) > 0 && plain[len(plain)-1] == 0x00 {
+		plain = plain[:len(plain)-1]
+	}
+	if len(plain) == 0 || plain[len(plain)-1] != 0x02 {
+		return nil, push.ErrBadSubscription
+	}
+	return plain[:len(plain)-1], nil
+}
+
+func messageEvent(agent, from, to, kind, id string) links.Event {
+	return links.Event{Type: "message", ID: id, Agent: agent, Actor: from, To: to, Kind: kind, Subject: "Subject of " + id, Text: "Body of " + id}
+}
+
+func assertNoticePayload(t *testing.T, payload []byte, forbidden ...string) {
+	t.Helper()
+	var got map[string]any
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatalf("push payload is not JSON: %q %v", payload, err)
+	}
+	if got["title"] != "Something needs you" || got["url"] != "/inbox" {
+		t.Errorf("payload = %v", got)
+	}
+	if len(got) != 3 {
+		t.Errorf("payload has more than a notice and a link: %v", got)
+	}
+	for _, word := range forbidden {
+		if strings.Contains(string(payload), word) {
+			t.Errorf("the push carries %q: %s", word, payload)
+		}
+	}
+}
+
+func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "agent:lead-1"))
+
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "alice")
+	sink.subscribeOn(t, r.store, bob.ID, "bob")
+	sink.subscribeOn(t, r.store, carol.ID, "carol") // no role on the project: not addressed here
+
+	// A request from an agent to alice pushes alice and nobody else, carrying only the notice and link.
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m1"))
+	sink.waitCount(t, "alice", 1)
+	if sink.count("bob") != 0 || sink.count("carol") != 0 {
+		t.Errorf("a message to alice reached bob=%d carol=%d", sink.count("bob"), sink.count("carol"))
+	}
+	got := sink.last(t, "alice")
+	if got.err != nil {
+		t.Fatalf("decrypting the push: %v", got.err)
+	}
+	assertNoticePayload(t, got.payload, "Subject of m1", "Body of m1", "coder-1", id, "alice")
+	if got.header.Get("Content-Encoding") != "aes128gcm" || got.header.Get("TTL") == "" || !strings.HasPrefix(got.header.Get("Authorization"), "vapid t=") {
+		t.Errorf("push headers = %v", got.header)
+	}
+	if len(got.body) > push.MaxPayload+86+16+1 || strings.Contains(string(got.body), "Subject of m1") {
+		t.Errorf("the body is not the encrypted notice: %q", got.body)
+	}
+
+	// An update or resolution does not push; a question does.
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "update", "m2"))
+	web.PushEvent(links.Event{Type: "resolved", ID: "m1", Agent: "coder-1", Actor: "agent:coder-1", Outcome: "done"})
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "question", "m3"))
+	sink.waitCount(t, "alice", 2)
+
+	// A message an agent addresses to bob pushes bob.
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+bob.ID, "request", "m4"))
+	sink.waitCount(t, "bob", 1)
+
+	// A message to a user who may not hear from the project does not push.
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+carol.ID, "request", "m5"))
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("carol") != 0 {
+		t.Errorf("a stranger was pushed %d times", sink.count("carol"))
+	}
+	// A user's own message to an agent is not addressed to them.
+	web.PushEvent(messageEvent("coder-1", "user:"+alice.ID, "agent:coder-1", "request", "m6"))
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("alice") != 2 {
+		t.Errorf("alice was pushed %d times", sink.count("alice"))
+	}
+}
+
+func TestAPendingJobApprovalPushesOnlyToApproversWithNoJobDetails(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.Owner)
+	r.store.SetRole(ctx, id, carol.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "operator"))
+
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "alice")
+	sink.subscribeOn(t, r.store, bob.ID, "bob")
+	sink.subscribeOn(t, r.store, carol.ID, "carol")
+
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	sink.waitCount(t, "alice", 1)
+	sink.waitCount(t, "bob", 1)
+	if sink.count("carol") != 0 {
+		t.Errorf("a user who cannot approve was pushed %d times", sink.count("carol"))
+	}
+	got := sink.last(t, "alice")
+	if got.err != nil {
+		t.Fatalf("decrypting the job push: %v", got.err)
+	}
+	assertNoticePayload(t, got.payload, "prod-deploy", "./deploy.sh", "j1", "env/DEPLOY_KEY", "kata", "prod", "coder-1", id)
+
+	// A replayed pending snapshot does not push again; another request does.
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("alice") != 1 {
+		t.Errorf("a replayed pending job pushed %d times", sink.count("alice"))
+	}
+	web.PushEvent(jobEvent("job.request", "j2", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	sink.waitCount(t, "alice", 2)
+	sink.waitCount(t, "bob", 2)
+	// Later states of a job are not a new inbox item.
+	web.PushEvent(jobEvent("job.running", "j2", "coder-1", "egzo", hublink.JobRunning, ""))
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("alice") != 2 {
+		t.Errorf("a running job pushed: %d", sink.count("alice"))
+	}
+}
+
+func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	r.store.SetRole(ctx, id, carol.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "operator"))
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "alice")
+	sink.subscribeOn(t, r.store, bob.ID, "bob")
+	sink.subscribeOn(t, r.store, carol.ID, "carol")
+	sink.setStatus("alice", http.StatusGone)            // 410
+	sink.setStatus("bob", http.StatusNotFound)          // 404
+	sink.setStatus("carol", http.StatusTooManyRequests) // 429: keep
+
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m1"))
+	sink.waitCount(t, "alice", 1)
+	eventually(t, "alice's gone subscription removed", func() bool {
+		subs, _ := r.store.PushSubscriptionsOfUser(ctx, alice.ID)
+		return len(subs) == 0
+	})
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+bob.ID, "request", "m2"))
+	sink.waitCount(t, "bob", 1)
+	eventually(t, "bob's gone subscription removed", func() bool {
+		subs, _ := r.store.PushSubscriptionsOfUser(ctx, bob.ID)
+		return len(subs) == 0
+	})
+	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+carol.ID, "request", "m3"))
+	sink.waitCount(t, "carol", 1)
+	eventually(t, "carol's subscription kept", func() bool {
+		subs, _ := r.store.PushSubscriptionsOfUser(ctx, carol.ID)
+		return len(subs) == 1
+	})
+	// A disabled approver is not pushed a pending job.
+	sink.setStatus("carol", 0)
+	r.store.SetRole(ctx, id, carol.ID, rbac.Admin)
+	if _, _, err := r.store.SetDisabled(ctx, carol.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("carol") != 1 {
+		t.Errorf("a disabled approver was pushed")
+	}
+}

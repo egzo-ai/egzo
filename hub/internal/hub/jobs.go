@@ -73,7 +73,19 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	if state == hublink.JobKilled {
 		job.KilledBy, job.KilledAt = j.KilledBy, at
 	}
-	return h.store.SaveJob(ctx, job)
+	wasPending := false
+	if previous, err := h.store.JobByID(ctx, project, job.ID); err == nil {
+		wasPending = previous.State == hublink.JobPending || previous.State == hublink.JobApproving
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err := h.store.SaveJob(ctx, job); err != nil {
+		return err
+	}
+	if state == hublink.JobPending && !wasPending {
+		h.notifyProjectApprovers(project)
+	}
+	return nil
 }
 
 // jobView is a job as the inbox, the list and the approval view show it. Project and ProjectName are set in the inbox (which

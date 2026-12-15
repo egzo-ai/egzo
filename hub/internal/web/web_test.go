@@ -94,7 +94,19 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.UseApp(fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>egzo hub</title>")}, "assets/app-1234.js": {Data: []byte("//js")}})
+	appFiles := fstest.MapFS{
+		"index.html":         {Data: []byte(`<!doctype html><title>egzo hub</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#000000">`)},
+		"assets/app-1234.js": {Data: []byte("//js")},
+	}
+	// The real PWA files of hub/web/public, so tests see their content types and bytes when the app is not built.
+	for _, name := range []string{"manifest.webmanifest", "sw.js", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "web", "public", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatalf("read public/%s: %v", name, err)
+		}
+		appFiles[name] = &fstest.MapFile{Data: data}
+	}
+	app.UseApp(appFiles)
 	r.app, handler = app, app.Handler()
 	return r
 }

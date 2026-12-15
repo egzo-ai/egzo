@@ -111,6 +111,9 @@ func (s *Server) Handler() http.Handler {
 	api("DELETE "+apiPrefix+"/me/identities/{id}", s.unlink)
 	api("GET "+apiPrefix+"/me/chat-accounts", s.chatAccounts)
 	api("DELETE "+apiPrefix+"/me/chat-accounts/{bridge}/{account}", s.unlinkChatAccount)
+	api("GET "+apiPrefix+"/me/push", s.pushOptions)
+	api("POST "+apiPrefix+"/me/push", s.subscribePush)
+	api("DELETE "+apiPrefix+"/me/push", s.unsubscribePush)
 	api("POST "+apiPrefix+"/chat-links/peek", s.peekChatLink)
 	api("POST "+apiPrefix+"/chat-links/confirm", s.confirmChatLink)
 	api("GET "+apiPrefix+"/projects", s.projects)
@@ -247,6 +250,13 @@ func (s *Server) appHandler() http.Handler {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")
+			}
+			switch name {
+			case "manifest.webmanifest":
+				w.Header().Set("Content-Type", "application/manifest+json")
+			case "sw.js":
+				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+				w.Header().Set("Service-Worker-Allowed", "/")
 			}
 			files.ServeHTTP(w, r)
 			return

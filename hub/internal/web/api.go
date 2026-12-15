@@ -393,7 +393,17 @@ func (s *Server) whoami(w http.ResponseWriter, r *http.Request, user store.User)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	// The browser may name its push subscription, which is removed at sign-out. A malformed body still signs out.
+	var body struct {
+		Endpoint string `json:"endpoint"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body)
 	if c, err := s.readCookie(r, sessionCookie); err == nil {
+		if body.Endpoint != "" {
+			if user, err := s.hub.Store().SessionUser(r.Context(), c.Value); err == nil {
+				_ = s.hub.Store().DeletePushSubscription(r.Context(), user.ID, body.Endpoint)
+			}
+		}
 		_ = s.hub.Store().EndSession(r.Context(), c.Value)
 		s.endTerminals([]string{store.HashToken(c.Value)})
 	}

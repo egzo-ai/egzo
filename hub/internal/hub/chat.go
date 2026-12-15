@@ -214,8 +214,12 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 	if event.Type == "message" && event.ID != "" {
 		m := store.Message{ID: event.ID, Project: project, At: event.Time, From: event.Actor, To: event.To, Kind: event.Kind, Subject: event.Subject,
 			Text: event.Text, Re: event.Re, Choices: event.Choices, Outcome: event.Outcome}
-		if err := h.store.KeepMessage(ctx, m); err != nil {
+		inserted, err := h.store.KeepMessage(ctx, m)
+		if err != nil {
 			return err
+		}
+		if inserted {
+			h.pushForMessageEvent(ctx, project, event)
 		}
 	}
 	if event.Type == "resolved" && event.ID != "" {
@@ -243,6 +247,26 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 		h.outboxChanged()
 	}
 	return nil
+}
+
+// pushForMessageEvent notifies a user when an agent's request or question enters their inbox: never updates or resolutions, and
+// never a message addressed to somebody else or a user who may not hear from the project.
+func (h *Hub) pushForMessageEvent(ctx context.Context, project string, event links.Event) {
+	if event.Kind != "request" && event.Kind != "question" || !strings.HasPrefix(event.Actor, "agent:") {
+		return
+	}
+	userID, ok := strings.CutPrefix(event.To, "user:")
+	if !ok {
+		return
+	}
+	allowed, err := h.mayReceive(ctx, project, event)
+	if err != nil {
+		h.log.Warn("push: checking a message's recipient", "project", project, "err", err)
+		return
+	}
+	if allowed {
+		h.notifyUser(userID)
+	}
 }
 
 // mayReceive reports whether the user a message is addressed to may see it: an agent addresses anybody, and only a person who holds a role

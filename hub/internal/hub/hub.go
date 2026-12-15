@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/push"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 	"github.com/egzo-ai/egzo/internal/hublink"
@@ -58,6 +60,10 @@ type Hub struct {
 	people peopleState // what each project was told of who started its agents (people.go)
 
 	refusals map[string]Refusal // why each project's latest connection was refused at the handshake, by project id (links.go)
+
+	pushMu     sync.Mutex
+	vapid      *push.VAPID // the hub's Web Push signing key, loaded on first use
+	pushClient *http.Client
 }
 
 // New builds a hub; log may be nil.
@@ -66,7 +72,8 @@ func New(s *store.Store, log *slog.Logger, opt FeedOptions) *Hub {
 		log = slog.New(slog.DiscardHandler)
 	}
 	h := &Hub{store: s, log: log, conns: map[string]*connection{}, held: map[string]*heldProject{}, attached: map[string]*Attachment{},
-		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{}}
+		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{},
+		pushClient: &http.Client{Timeout: 10 * time.Second}}
 	h.feeds = newFeedManager(h, opt)
 	return h
 }

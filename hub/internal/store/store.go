@@ -22,7 +22,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 10
+const schemaVersion = 11
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -276,6 +276,22 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS jobs_project ON jobs (project, created_at DESC);
 CREATE INDEX IF NOT EXISTS jobs_agent ON jobs (project, agent, created_at DESC);
+-- The hub's VAPID key pair for Web Push (RFC 8292): one row, made on first use. The private scalar and public point are base64url.
+CREATE TABLE IF NOT EXISTS push_vapid (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	private_key TEXT NOT NULL,
+	public_key TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+);
+-- One browser's Web Push subscription, opted in by a user (docs/hub.md, "Notifications"). An endpoint belongs to one browser and one user.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+	endpoint TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	p256dh TEXT NOT NULL,
+	auth TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_id);
 `
 
 // ErrOldSchema is returned by Open for a database made by another version of the hub.

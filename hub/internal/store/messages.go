@@ -23,15 +23,19 @@ type Message struct {
 }
 
 // KeepMessage records a message. Recording it again (the hub reads an event again after a restart) changes nothing.
-func (s *Store) KeepMessage(ctx context.Context, m Message) error {
+func (s *Store) KeepMessage(ctx context.Context, m Message) (inserted bool, err error) {
 	choices := ""
 	if len(m.Choices) > 0 {
 		data, _ := json.Marshal(m.Choices)
 		choices = string(data)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (id, project, at, sender, recipient, kind, subject, text, re, choices, outcome)
+	result, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (id, project, at, sender, recipient, kind, subject, text, re, choices, outcome)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.Project, m.At.UnixMilli(), m.From, m.To, m.Kind, m.Subject, m.Text, m.Re, choices, m.Outcome)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 // MessageResolved records that a request or question of the project was resolved, and how.
