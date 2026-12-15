@@ -73,10 +73,12 @@
   .tool > summary::-webkit-details-marker { display: none; }
   .tool > summary:hover { background: var(--surface-2); color: var(--text); }
   .tool[open] > summary { margin-bottom: 0; background: var(--surface-2); }
-  .glyph { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--status-running); background: var(--status-running-soft); }
-  .glyph::before { content: "✓"; }
-  .tool[data-status="running"] .glyph, .tool[data-status="preparing"] .glyph { background: transparent; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: rot 0.9s linear infinite; }
-  .tool[data-status="running"] .glyph::before, .tool[data-status="preparing"] .glyph::before { content: ""; }
+  .glyph { position: relative; flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--status-running); background: var(--status-running-soft); transition: background-color 180ms ease, color 180ms ease; }
+  .glyph::before { content: "✓"; display: block; transition: opacity 150ms ease 35ms, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1) 35ms; }
+  .glyph::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); opacity: 0; pointer-events: none; animation: rot 0.9s linear infinite; transition: opacity 160ms ease; }
+  .tool[data-status="running"] .glyph, .tool[data-status="preparing"] .glyph { background: transparent; color: transparent; }
+  .tool[data-status="running"] .glyph::before, .tool[data-status="preparing"] .glyph::before { content: ""; opacity: 0; transform: scale(0.45) rotate(-35deg); transition: opacity 80ms ease, transform 80ms ease; }
+  .tool[data-status="running"] .glyph::after, .tool[data-status="preparing"] .glyph::after { opacity: 1; }
   .tool[data-status="failed"] .glyph { color: var(--status-error); background: var(--status-error-soft); }
   .tool[data-status="failed"] .glyph::before { content: "✕"; }
   .tool[data-status="cancelled"] .glyph { color: var(--text-3); background: var(--surface-3); }
@@ -99,6 +101,6 @@
   .note { margin: 0; color: var(--text-3); font-size: 13.5px; }
   .more { margin-left: auto; font: inherit; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
   @keyframes rot { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .glyph { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .glyph, .glyph::before, .glyph::after { transition: none !important; } .glyph::after { animation: none !important; } }
   @media (max-width: 720px) { .body { margin-left: 8px; } }
 </style>
