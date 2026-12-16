@@ -1289,7 +1289,8 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 		"      services:\n        db: \"the production database\"\n")
 	b.WriteString("  egress:\n    default:\n      allow: [platform.claude.com, github.com, registry.npmjs.org]\n      services: { claude: {}, github: {} }\n" +
 		"    locked:\n      allow: [platform.claude.com]\n      services: { anthropic: {} }\n" +
-		"    prod:\n      allow: [db.example.com]\n      services:\n        github:\n          hosts: [github.com, api.github.com]\n")
+		"    prod:\n      allow: [db.example.com]\n      ssh:\n        prod:\n          host: prod.example.com\n          port: 22\n          user: deploy\n          key: main/PROD_SSH_KEY\n          host_key: SHA256:Fp3xAAAAAAAAAAAAAAAAAAAAAAAAAAA\n" +
+		"      services:\n        github:\n          hosts: [github.com, api.github.com]\n")
 	return []byte(b.String()), nil
 }
 

@@ -20,14 +20,6 @@ from conftest import LABEL_PREFIX
 from hubkit import eventually
 from support import custom, spec
 
-SSH_KEY = """-----BEGIN OPENSSH PRIVATE KEY-----
-b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
-QyNTUxOQAAACDYGj4/zlKCWIj0hZtzsdZHJvhnZmvM0W8bbLR6dYEk5gAAAJh69bCPevWw
-jwAAAAtzc2gtZWQyNTUxOQAAACDYGj4/zlKCWIj0hZtzsdZHJvhnZmvM0W8bbLR6dYEk5g
-AAAECvzjAEkyYudajlbB3br8f4Mb9bVQAX8N9kGnkCzAEJ+tgaPj/OUoJYiPSFm3Ox1kcm
-+Gdma8zRbxtstHp1gSTmAAAAE3VidW50dUBhNjgyZDllZGZkNGUBAg==
------END OPENSSH PRIVATE KEY-----
-"""
 SSH_HOST_KEY = "SHA256:ob152fK7WNodWgo9alrjnGCOIBvIgiB46k4uokLJ49M"
 
 PROD = {
@@ -40,30 +32,34 @@ PROD = {
 }
 
 
-def document(engine, egzo, hub):
+def document(engine, egzo, hub, ssh_server):
     image = engine.session_image(egzo.binary)
     worker = lambda **extra: custom(image, env={"FAKE_TUI": "cat"}, **extra)
     job = lambda **extra: {"image": "docker.io/library/alpine:3", "egress": "prod", "secrets": {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
                            "services": {"db": "the production database"}, **extra}
+    ops = {"ssh": {"prod": {"host": ssh_server.host, "port": ssh_server.port, "user": ssh_server.user,
+                            "key": "env/PROD_SSH_KEY", "host_key": ssh_server.fingerprint}}}
     return spec(
         hub={"url": hub.url, "ca": str(hub.ca)},
         # Each project gets its own copy: a spec that changes a profile must not mutate PROD for later calls.
-        egress={"default": {}, "prod": copy.deepcopy(PROD)},
-        agents={"coder": worker(jobs=["prod-deploy", "slow", "long"]), "plain": worker()},
+        egress={"default": {}, "prod": copy.deepcopy(PROD), "ops": ops},
+        agents={"coder": worker(jobs=["prod-deploy", "slow", "long", "ssh"]), "plain": worker()},
         jobs={
             "prod-deploy": job(resources={"cpus": 1.5, "memory": "512m", "pids": 64}),
             # A template whose run cannot outlive the spec: the timeout kills it.
             "slow": job(timeout="2s", services={}),
             # A template that would wait long enough for a person to kill it.
             "long": job(timeout="10m", services={}, resources={"cpus": 1, "memory": "256m", "pids": 64}),
+            # A job image with openssh-client, for the ssh through the proxy spec.
+            "ssh": {"image": "docker.io/library/buildpack-deps:bookworm-scm", "egress": "ops", "timeout": "1m", "secrets": {}, "services": {}},
         },
     )
 
 
 @pytest.fixture(scope="module")
-def project(shared_project, engine, egzo, fake_hub):
-    shared_project.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": SSH_KEY})
-    shared_project.write(document(engine, egzo, fake_hub))
+def project(shared_project, engine, egzo, fake_hub, ssh_server):
+    shared_project.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": ssh_server.private_key})
+    shared_project.write(document(engine, egzo, fake_hub, ssh_server))
     shared_project.ok("project up")
     shared_project.ok("project register", input=fake_hub.code("alice") + "\n")
     fake_hub.must(shared_project.name, "spawn", Template="coder", Name="coder-1", Actor="user:7")
@@ -217,12 +213,12 @@ def test_the_agent_can_cancel_a_pending_request_and_the_hub_hears_it(project, co
     assert "only a pending request" in refused, refused
 
 
-def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, coder):
+def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, coder, ssh_server):
     listed, error = tool(coder, "agents")
     assert error is None, error
-    assert listed["you"]["can_run_jobs"] == ["prod-deploy", "slow", "long"]
+    assert listed["you"]["can_run_jobs"] == ["prod-deploy", "slow", "long", "ssh"]
     templates = {t["name"]: t for t in listed["templates"]}
-    assert templates["coder"]["can_run_jobs"] == ["prod-deploy", "slow", "long"] and templates["plain"]["can_run_jobs"] == []
+    assert templates["coder"]["can_run_jobs"] == ["prod-deploy", "slow", "long", "ssh"] and templates["plain"]["can_run_jobs"] == []
     job = listed["job_templates"]["prod-deploy"]
     assert job["timeout"] == "10m"
     assert job["image"].startswith("docker.io/library/alpine@sha256:"), "up publishes the job image pinned to its digest"
@@ -243,16 +239,19 @@ def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, 
     assert docs["requestable"] is False and docs["credential"] == "none", docs
     assert docs["hosts"] == ["docs.example.com"] and "reachable" in docs["how"] and "no credential" in docs["how"], docs
     raw = json.dumps(egress)
-    assert "env/" not in raw and SSH_KEY not in raw and "PRIVATE KEY" not in raw, "the job's egress names no vault and no secret"
+    assert "env/" not in raw and ssh_server.private_key not in raw and "PRIVATE KEY" not in raw, "the job's egress names no vault and no secret"
+    ssh_job = listed["job_templates"]["ssh"]
+    assert ssh_job["egress"]["profile"] == "ops" and ssh_job["egress"]["ssh"] == ["prod"], ssh_job
+    assert "ssh" not in ssh_job, "ssh servers are described only under egress, not as a top-level field"
 
 
-def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(project, coder, engine, egzo, fake_hub):
+def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(project, coder, engine, egzo, fake_hub, ssh_server):
     listed, error = tool(coder, "agents")
     assert error is None, error
     before = listed["job_templates"]["prod-deploy"]["egress"]
     assert before["allow"] == ["api.example.com"] and before["ssh"] == ["prod"], before
 
-    changed = document(engine, egzo, fake_hub)
+    changed = document(engine, egzo, fake_hub, ssh_server)
     changed["egress"]["prod"]["allow"].append("new.example.com")
     changed["egress"]["prod"]["ssh"]["staging"] = {
         "host": "staging.example.com", "user": "deploy", "key": "env/PROD_SSH_KEY", "host_key": SSH_HOST_KEY}
@@ -265,7 +264,7 @@ def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(pro
         assert after["allow"] == ["api.example.com", "new.example.com"], after
         assert after["ssh"] == ["prod", "staging"], after
     finally:
-        project.write(document(engine, egzo, fake_hub))
+        project.write(document(engine, egzo, fake_hub, ssh_server))
         project.ok("project up", timeout=300)
     listed, error = tool(coder, "agents")
     assert error is None, error
@@ -273,12 +272,12 @@ def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(pro
     assert restored["allow"] == ["api.example.com"] and restored["ssh"] == ["prod"], restored
 
 
-def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, egzo, fake_hub, make_project):
+def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, egzo, fake_hub, ssh_server, make_project):
     """features.off: [jobs] is published with the templates, so control refuses before a person is asked: the hub could never
     draw the approval."""
     p = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.kata)
-    p.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": SSH_KEY})
-    doc = document(engine, egzo, fake_hub)
+    p.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": ssh_server.private_key})
+    doc = document(engine, egzo, fake_hub, ssh_server)
     doc["features"] = {"off": ["jobs"]}
     p.write(doc)
     try:
@@ -478,6 +477,26 @@ exit 7
     assert eventually(lambda: gone(engine, project, job)), "the job's container and network were removed"
     bound = json.loads(engine.exec(f"{project.name}-proxy-1", "/egzo", "proxy", "request", "GET", "/jobs").stdout)
     assert job not in bound, "the credential was revoked at the end"
+
+
+def test_an_approved_job_can_ssh_to_a_server_of_its_profiles_servers(project, coder, fake_hub, engine, ssh_server):
+    """The job's image carries openssh-client; egzo's helper writes its ssh identity and config into its tmpfs HOME, and
+    `ssh prod` goes through the proxy, which holds the server's key and audits the session as the job."""
+    files = {"run.sh": """#!/bin/sh
+set -eu
+ssh -o BatchMode=yes prod 'echo job-ssh-ok'
+"""}
+    job, _ = approve(fake_hub, project, coder, template="ssh", files=files)
+    assert eventually(lambda: status(coder, job)["state"] == "done", 60)
+    result = status(coder, job)
+    assert result.get("exit", 0) == 0, result
+    [message] = result_message(fake_hub, project, job)
+    assert "job-ssh-ok" in message["Text"], message["Text"]
+    events = [json.loads(line) for line in project.ok("proxy log").stdout.splitlines() if line.startswith("{")]
+    connects = [e for e in events if e["protocol"] == "ssh" and e["event"] == "connect" and e["decision"] == "allow" and e.get("job") == job]
+    assert connects and connects[0]["server"] == "prod" and connects[0]["job_template"] == "ssh" and "agent" not in connects[0], connects
+    execs = [e for e in events if e["protocol"] == "ssh" and e["event"] == "exec" and e.get("job") == job]
+    assert any("job-ssh-ok" in e.get("command", "") for e in execs), execs
 
 
 def test_a_job_is_killed_at_its_templates_timeout(project, coder, fake_hub, engine):

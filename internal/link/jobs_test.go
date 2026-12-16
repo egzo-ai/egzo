@@ -384,7 +384,9 @@ func startJobRig(t *testing.T, run hublink.JobRun, approved string) (*fakeSideca
 	}
 	engine := f.engine()
 	engine.jobPublishedCall = func(context.Context, string) (stack.Published, error) {
-		return stack.Published{User: "1000:1000", Dir: "/proj"}, nil
+		return stack.Published{User: "1000:1000", Dir: "/proj", JobProfiles: map[string]*config.ResolvedProfile{
+			"prod": {SSH: map[string]*config.ResolvedSSH{"prod": {Host: "prod.example.com", Port: 22, User: "deploy"}}},
+		}}, nil
 	}
 	engine.runJobCall = func(_ context.Context, got stack.JobRun, _ io.Writer) (stack.JobOutcome, error) {
 		started++
@@ -406,6 +408,9 @@ func TestTheLinkStartsARunThatMatchesTheApprovedHash(t *testing.T) {
 	}
 	if ran.Request != approved || !strings.HasSuffix(ran.Image, run.Digest) {
 		t.Errorf("ran %+v, want the approved request and image", ran)
+	}
+	if len(ran.SSH) != 1 || ran.SSH[0] != "prod" {
+		t.Errorf("ran with ssh servers %v, want the profile's prod", ran.SSH)
 	}
 	if ended.State != hublink.JobDone || ended.Exit != 0 || ended.Error != "" || ended.Hash != strings.Repeat("c", 64) {
 		t.Errorf("ended %+v", ended)

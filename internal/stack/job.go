@@ -36,6 +36,9 @@ const (
 	jobDir = "/job"
 	// jobSecretsDir is where the helper puts the fetched secrets: a tmpfs, never an image layer, never a volume.
 	jobSecretsDir = "/run/egzo/secrets"
+	// jobSSHDir is the job's home when its profile names ssh servers: the helper writes the ssh config and identity under it.
+	// It is a tmpfs like the secrets, never an image layer, never a volume.
+	jobSSHDir = "/run/egzo/ssh"
 	// jobStateTmpfs holds the secrets: room for a few keys and connection strings, writable by the job's user alone through the
 	// directory the helper makes. It is not an image layer, so nothing of it reaches the engine's disk.
 	jobStateTmpfs = "rw,nosuid,size=4m,mode=1777"
@@ -71,6 +74,9 @@ type JobRun struct {
 	Token string
 	// StandIns maps each approved service's placeholder variable to the job's stand-in.
 	StandIns map[string]string
+	// SSH are the names of the ssh servers of the job template's egress profile, sorted; empty when the profile names none.
+	// The helper writes the ssh config and identity for them into the job's tmpfs, only when there are some.
+	SSH []string
 	// Dir is the project directory, for the labels only.
 	Dir string
 }
@@ -264,6 +270,12 @@ func jobContainer(run JobRun, network string, identity engine.Identity) (Contain
 	env["EGZO_JOB_SECRETS"] = jobSecretsDir
 	env["EGZO_JOB_BUNDLE"] = jobDir
 	env["HOME"] = "/tmp"
+	if len(run.SSH) > 0 {
+		// The job has no home of its own. When its profile names ssh servers, give it a writable tmpfs as HOME (the passwd entry
+		// follows HOME) and tell the helper which servers to write, so ssh finds ~/.ssh/config there.
+		env["HOME"] = jobSSHDir
+		env["EGZO_JOB_SSH_SERVERS"] = strings.Join(run.SSH, ",")
+	}
 	for name, value := range run.StandIns {
 		env[name] = value
 	}

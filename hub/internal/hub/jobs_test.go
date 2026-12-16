@@ -237,8 +237,11 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 		detail.ServiceDescriptions["db"] != "the production database" {
 		t.Errorf("descriptions = %v %v (spec error %q)", detail.SecretDescriptions, detail.ServiceDescriptions, detail.SpecError)
 	}
-	if !slices.Equal(detail.AllowedHosts, []string{"db.example.com", "github.com", "api.github.com"}) {
+	if !slices.Equal(detail.AllowedHosts, []string{"db.example.com", "prod.example.com", "github.com", "api.github.com"}) {
 		t.Errorf("allowed hosts = %v", detail.AllowedHosts)
+	}
+	if len(detail.SSHServers) != 1 || detail.SSHServers[0] != (SSHServerView{Name: "prod", User: "deploy", Host: "prod.example.com", Port: 22}) {
+		t.Errorf("ssh servers = %+v", detail.SSHServers)
 	}
 	if !slices.Equal(detail.ServiceHosts["github"], []string{"github.com", "api.github.com"}) {
 		t.Errorf("service hosts = %v", detail.ServiceHosts)

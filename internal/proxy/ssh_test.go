@@ -879,3 +879,196 @@ func TestOneSourceCannotTakeEveryHandshakeSlot(t *testing.T) {
 		t.Fatal("the global ceiling must be higher than the per-source limit")
 	}
 }
+
+// ---- a job's ssh identity ----
+
+func newJobSSHRig(t *testing.T) *sshRig {
+	t.Helper()
+	r := newSSHRig(t, nil)
+	policy := *r.server.policy.Load()
+	profiles := map[string]Profile{}
+	for name, profile := range policy.Profiles {
+		profiles[name] = profile
+	}
+	// A server of another profile exists in the policy, but not in the job template's profile.
+	staging := profiles["ops"].SSH[0]
+	staging.Name = "staging"
+	profiles["other"] = Profile{SSH: []SSHServer{staging}}
+	policy.Profiles = profiles
+	policy.Jobs = map[string]JobPolicy{testJobTemplate: {Profile: "ops", TimeoutMs: (10 * time.Minute).Milliseconds()}}
+	if err := r.server.SetPolicy(&policy); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r *sshRig) mintJob(t *testing.T, id string) JobBinding {
+	t.Helper()
+	binding, err := r.server.BindJob(JobRequest{Job: id, Template: testJobTemplate, Request: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binding
+}
+
+func (r *sshRig) dialJob(user, token string) (*ssh.Client, error) {
+	private, err := IdentityPrivateKey(token)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := ssh.ParsePrivateKey(private)
+	if err != nil {
+		return nil, err
+	}
+	return r.dial(user, signer)
+}
+
+func TestSSHAJobSignsInToAServerOfItsProfilesProfileAndIsAuditedAsTheJob(t *testing.T) {
+	r := newJobSSHRig(t)
+	binding := r.mintJob(t, testJob)
+	client, err := r.dialJob("prod", binding.Token)
+	if err != nil {
+		t.Fatalf("sign in as the job: %v", err)
+	}
+	defer client.Close()
+	out, _, err := run(t, client, "echo")
+	if err != nil || out != "hello\n" {
+		t.Fatalf("out %q err %v", out, err)
+	}
+	events := r.audit.events()
+	var connect, exec *Event
+	for i := range events {
+		event := &events[i]
+		if event.Kind == KindConnect && event.Decision == OutcomeAllow {
+			connect = event
+		}
+		if event.Kind == KindExec && event.Command == "echo" {
+			exec = event
+		}
+	}
+	if connect == nil || connect.Job != testJob || connect.JobTemplate != testJobTemplate || connect.Profile != "ops" || connect.Agent != "" || connect.Instance != "" {
+		t.Fatalf("the connect event = %+v, all events %+v", connect, events)
+	}
+	if exec == nil || exec.Job != testJob || exec.JobTemplate != testJobTemplate || exec.Agent != "" {
+		t.Fatalf("the exec event = %+v", exec)
+	}
+	if len(r.fake.users) != 1 || r.fake.users[0] != "deploy" {
+		t.Fatalf("the server saw users %v", r.fake.users)
+	}
+}
+
+func TestSSHAJobIsRefusedAServerOfAnotherProfileAndItsIdentityIsNotAnAgents(t *testing.T) {
+	r := newJobSSHRig(t)
+	binding := r.mintJob(t, testJob)
+	if _, err := r.dialJob("staging", binding.Token); err == nil {
+		t.Fatal("a job of profile ops signed in to a server of profile other")
+	}
+	if len(r.fake.users) != 0 {
+		t.Fatal("the server was contacted")
+	}
+	if _, err := r.dialJob("prod", binding.Token); err != nil {
+		t.Fatalf("the job's own profile server: %v", err)
+	}
+	if profile, _ := r.server.authenticate(r.server.policy.Load(), testJob, binding.Token); profile != nil {
+		t.Fatal("the agent path took a job credential")
+	}
+}
+
+func TestSSHARevokedJobCannotSignInAndItsLiveSessionsClose(t *testing.T) {
+	r := newJobSSHRig(t)
+	binding := r.mintJob(t, testJob)
+	client, err := r.dialJob("prod", binding.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Start("wait"); err != nil {
+		t.Fatal(err)
+	}
+	r.server.RevokeJob(testJob)
+	done := make(chan error, 1)
+	go func() { done <- session.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a revoked job's connection stayed open")
+	}
+	if _, err := r.dialJob("prod", binding.Token); err == nil {
+		t.Fatal("a revoked job signed in again")
+	}
+}
+
+func TestSSHAnExpiredJobCannotSignIn(t *testing.T) {
+	r := newJobSSHRig(t)
+	binding := r.mintJob(t, testJob)
+	r.server.jobsMu.Lock()
+	r.server.jobs[testJob].Expires = time.Now().Add(-time.Second)
+	r.server.jobsMu.Unlock()
+	if _, err := r.dialJob("prod", binding.Token); err == nil {
+		t.Fatal("an expired job signed in")
+	}
+}
+
+func TestSSHAJobWhoseCredentialExpiresHasItsLiveSessionsClosed(t *testing.T) {
+	r := newJobSSHRig(t)
+	binding := r.mintJob(t, testJob)
+	r.server.jobsMu.Lock()
+	r.server.jobs[testJob].Expires = time.Now().Add(250 * time.Millisecond)
+	r.server.jobsMu.Unlock()
+	client, err := r.dialJob("prod", binding.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Start("wait"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- session.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the session of an expired job stayed open")
+	}
+	if _, err := r.dialJob("prod", binding.Token); err == nil {
+		t.Fatal("an expired job signed in again")
+	}
+}
+
+func TestSSHSweepingAnExpiredJobClosesItsLiveConnections(t *testing.T) {
+	r := newJobSSHRig(t)
+	binding := r.mintJob(t, testJob)
+	client, err := r.dialJob("prod", binding.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Start("wait"); err != nil {
+		t.Fatal(err)
+	}
+	r.server.jobsMu.Lock()
+	r.server.jobs[testJob].Expires = time.Now().Add(-time.Second)
+	r.server.jobsMu.Unlock()
+	if ids := r.server.BoundJobs(); len(ids) != 0 {
+		t.Fatalf("BoundJobs = %v", ids)
+	}
+	done := make(chan error, 1)
+	go func() { done <- session.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("an expired job's connection stayed open after a sweep")
+	}
+}

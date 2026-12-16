@@ -251,6 +251,17 @@
           {:else}
             <p class="muted">The profile allows no host.</p>
           {/if}
+          {#if detail.sshServers.length}
+            <h3 class="h-section">ssh servers</h3>
+            <ul class="allow" data-testid="job-ssh-servers">
+              {#each detail.sshServers as server (server.name)}
+                <li>
+                  <code>{server.name}</code>
+                  <span class="muted">ssh {server.user}@{server.host}{#if server.port && server.port !== 22}:{server.port}{/if}</span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </section>
       </div>
 

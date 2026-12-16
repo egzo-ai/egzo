@@ -138,7 +138,18 @@ type JobDetail struct {
 	ServiceDescriptions map[string]string   `json:"serviceDescriptions"`
 	AllowedHosts        []string            `json:"allowedHosts"`
 	ServiceHosts        map[string][]string `json:"serviceHosts"`
-	RecentJobs          []JobView           `json:"recentJobs"`
+	// SSHServers are the ssh servers of the job's egress profile: the name the job values as its Host (ssh <name>), and the
+	// account@host and port the proxy reaches, so an approver sees them like the profile's hosts.
+	SSHServers []SSHServerView `json:"sshServers"`
+	RecentJobs []JobView       `json:"recentJobs"`
+}
+
+// SSHServerView is one ssh server of a job's egress profile as the approval view shows it: no key, no pinned host key.
+type SSHServerView struct {
+	Name string `json:"name"`
+	User string `json:"user"`
+	Host string `json:"host"`
+	Port int    `json:"port,omitempty"`
 }
 
 // jobViewOf builds one job's view for a user holding role on the project.
@@ -379,7 +390,7 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 	}
 	shown, _ := h.overlay(reg, h.heldOf(reg))
 	detail := JobDetail{JobView: h.jobViewOf(ctx, shown, job, role), SecretDescriptions: map[string]string{},
-		ServiceDescriptions: map[string]string{}, AllowedHosts: []string{}, ServiceHosts: map[string][]string{}, RecentJobs: []JobView{}}
+		ServiceDescriptions: map[string]string{}, AllowedHosts: []string{}, ServiceHosts: map[string][]string{}, SSHServers: []SSHServerView{}, RecentJobs: []JobView{}}
 
 	recent, err := h.store.JobsOfAgent(ctx, project, job.Agent, 10)
 	if err != nil {
@@ -459,6 +470,9 @@ func (h *Hub) readJobSpec(ctx context.Context, project string, job store.Job, de
 	if profile, ok := snap.Config.Egress[job.Egress]; ok {
 		view := access.Of(job.Egress, profile)
 		detail.AllowedHosts, detail.ServiceHosts = access.ReachableHosts(view, profile)
+		for _, server := range config.SSHSummaries(profile) {
+			detail.SSHServers = append(detail.SSHServers, SSHServerView{Name: server.Name, User: server.User, Host: server.Host, Port: server.Port})
+		}
 	}
 	return nil
 }

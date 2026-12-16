@@ -234,4 +234,5 @@ system prompt. They name egzo's tools, which reach the control sidecar's MCP end
 The egzo harness images carry what `ssh` needs ([ssh to servers](sandboxing.md#ssh-to-servers)). In an image of your own: install `openssh-client`;
 if the entrypoint is not `egzo agent run`, run `egzo agent ssh-setup` when the container starts (it writes the instance's identity and the servers of
 its profile into `~/.ssh`). Nothing else: egzo gives the agent's user (the uid of whoever started the project) a passwd entry whose home is `$HOME`,
-which ssh needs.
+which ssh needs. A job image whose template's egress profile names `ssh:` servers needs `openssh-client` too; `egzo job run` sets up
+its `~/.ssh` in `/run/egzo/ssh` before the command runs.

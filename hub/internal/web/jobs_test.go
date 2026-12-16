@@ -63,8 +63,13 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	if at(json_(job), "resources", "cpus") != 1.5 || at(json_(job), "resources", "memory") != "512m" || at(json_(job), "resources", "pids") != float64(64) {
 		t.Errorf("resources = %v", at(json_(job), "resources"))
 	}
-	if hosts, _ := at(json_(job), "allowedHosts").([]any); len(hosts) != 3 || hosts[0] != "db.example.com" || hosts[1] != "github.com" || hosts[2] != "api.github.com" {
+	if hosts, _ := at(json_(job), "allowedHosts").([]any); len(hosts) != 4 || hosts[0] != "db.example.com" || hosts[1] != "prod.example.com" || hosts[2] != "github.com" || hosts[3] != "api.github.com" {
 		t.Errorf("allowed hosts = %v", at(json_(job), "allowedHosts"))
+	}
+	if servers, _ := at(json_(job), "sshServers").([]any); len(servers) != 1 {
+		t.Errorf("ssh servers = %v", at(json_(job), "sshServers"))
+	} else if server, _ := servers[0].(map[string]any); server["name"] != "prod" || server["user"] != "deploy" || server["host"] != "prod.example.com" {
+		t.Errorf("ssh server = %v", server)
 	}
 	if serviceHosts, _ := at(json_(job), "serviceHosts").(map[string]any); len(serviceHosts["github"].([]any)) != 2 {
 		t.Errorf("service hosts = %v", at(json_(job), "serviceHosts"))

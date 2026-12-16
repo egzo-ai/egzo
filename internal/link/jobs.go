@@ -592,6 +592,13 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		return
 	}
 	env := jobPlaceholders(published.JobProfiles[run.Egress], run.Services, standIns)
+	var sshServers []string
+	if profile := published.JobProfiles[run.Egress]; profile != nil {
+		for name := range profile.SSH {
+			sshServers = append(sshServers, name)
+		}
+		slices.Sort(sshServers)
+	}
 	if !bound {
 		binding, err = engine.JobBinding(runCtx, project, job)
 		if err != nil {
@@ -605,7 +612,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	pinned.Image = image
 	pinned.Request = approved // the helper presents the approved hash when it fetches the secrets
 	outcome, runErr := engine.runJob(runCtx, stack.JobRun{
-		Project: project, JobRun: pinned, Timeout: timeout, User: published.User, Token: token, StandIns: env, Dir: published.Dir,
+		Project: project, JobRun: pinned, Timeout: timeout, User: published.User, Token: token, StandIns: env, SSH: sshServers, Dir: published.Dir,
 	}, os.Stderr)
 	end := hublink.JobEnd{State: hublink.JobDone, Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Hash: outcome.OutputHash,
 		Truncated: outcome.Truncated}

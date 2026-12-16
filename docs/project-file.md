@@ -397,7 +397,7 @@ jobs:
     runtime: kata
     resources: { cpus: 2, memory: 4g, pids: 4096 }
     secrets:
-      main/deploy-key: "SSH private key for deploy@prod, PEM"
+      main/deploy-token: "token for the release API"
     services:
       github: "push to the deploy repo"
   mail:
@@ -420,7 +420,8 @@ agents:
   service, made for that job only, which the proxy swaps for the credential in the service's hosts, fields and headers
   ([how](security.md#how-secret-injection-works)). The job never holds the credential, and an agent's own stand-in is not it.
 - **`egress:`** is the egress profile the job's container reaches the network under, and the profile whose services its
-  `services:` must name. It is `default` when left out, as for an agent.
+  `services:` must name. It is `default` when left out, as for an agent. Its `ssh:` servers are reachable from the job with
+  `ssh <name>` when the image carries `openssh-client`; the key stays in the proxy ([jobs](jobs.md#ssh-to-servers)).
 - **`image:`** is the image a job's container runs, any image, and it is required. egzo adds what it gives an agent's container
   (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
   no egzo changes. `egzo project up` makes sure the image is on the engine (pulling it if missing) and pins the job template to
@@ -442,8 +443,9 @@ agents:
   a rootful engine, and the fixed `65532:65532` on a rootless one (where agents run as container root so host-owned files stay
   theirs, but a job has no host-mounted writable path and must not own its bundle). Its bundle is copied in root-owned and
   read-only (0555), and the image's entrypoint never runs: egzo's helper fetches the approved secrets once and writes each to
-  `$EGZO_JOB_SECRETS/<vault>/<name>` (mode 0400, in a tmpfs), then becomes the main command. An approved service's stand-in is
-  the variable its `placeholder:` names. At the template's `timeout:` the container is killed; a person may kill it sooner from
+  `$EGZO_JOB_SECRETS/<vault>/<name>` (mode 0400, in a tmpfs), then becomes the main command. When the profile names ssh
+  servers it also writes the job's ssh config and identity into `/run/egzo/ssh`. An approved service's stand-in is the variable
+  its `placeholder:` names. At the template's `timeout:` the container is killed; a person may kill it sooner from
   the hub. Every end revokes its proxy credential and removes its container and network. The agent gets a message with the exit
   code and the output (each stream cut to what a message carries), and the event carries the sha256 of all output streamed
   (the reply is truncated, but the hash covers everything).

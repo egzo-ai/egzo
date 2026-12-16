@@ -19,7 +19,7 @@ jobs:
     runtime: kata
     resources: { cpus: 2, memory: 4g, pids: 4096 }
     secrets:
-      main/deploy-key: "SSH private key for deploy@prod, PEM"
+      main/deploy-token: "token for the release API"
     services:
       github: "push to the deploy repo"
 
@@ -129,8 +129,9 @@ Users, viewers, operators without a role, and agents are never approvers. The ca
 - the secret references and services, each with the description the job template gives it;
 - the image as `repository@digest`, the runtime or the engine's default, the timeout, and the effective resource limits (`cpus`,
   `memory` and `pids`; a template without `pids` gets the agents' default of 4096);
-- the egress profile with every host it reaches, including each service's hosts and its ssh servers' hosts, described by the
-  same function as the job template's `egress` in `agents`;
+- the egress profile with every host it reaches, including each service's hosts and each ssh server's host, described by the
+  same function as the job template's `egress` in `agents`; the ssh servers also show their name and the `user@host` the proxy
+  would log in as ([ssh to servers](sandboxing.md#ssh-to-servers));
 - the requesting agent, its activity and status line, and its recent job requests.
 
 Only admins and owners can **Approve**, **Deny** or **Kill**. Each decision is bound to the request hash the person saw and
@@ -162,13 +163,26 @@ A service a job template's `services:` list names is marked `requestable: true` 
 service of the same profile is reachable by the job under the profile's `allow` and service hosts, but gets no credential and
 cannot be named in a request.
 
-Choose a **secret** when the job itself needs the value and the proxy cannot swap it in: an SSH private key, a database URL, or
-any credential a client transforms or does not send in a header or field the service names. These are real values. The job
+Choose a **secret** when the job itself needs the value and the proxy cannot swap it in: a database URL, or any credential a
+client transforms or does not send in a header or field the service names. An ssh server's key is not a job secret: declare the
+server in the job's `egress:` profile and the proxy keeps the key, as it does for an agent. These are real values. The job
 can read them, print them, or send them to a host its egress profile allows. A job template's `secrets:` list is also the
 secret's declaration, so a secret only jobs need has no other place to be declared; `project check` and `up` read every value,
 and a missing one stops `up`. The project's `secret_key` cannot be listed.
 
 A job can request both kinds in one job.
+
+### ssh to servers
+
+A job whose template's `egress:` profile declares `ssh:` servers can run `ssh <name> ...`, and `scp`, `sftp` and `rsync -e ssh`
+to them, exactly as an agent of that profile can ([ssh to servers](sandboxing.md#ssh-to-servers)). The job's image needs
+`openssh-client`. The key stays in the proxy and the server's host key is pinned; forwarding, X11 and agent forwarding are
+refused, and every session is audited as the job (`job` and `job_template`, not an agent). Access ends when the job's credential
+is revoked or expires, which closes live sessions too.
+
+The helper writes the job's ssh identity (derived from its proxy token) and a config for the profile's servers under
+`/run/egzo/ssh/.ssh` and gives the job that directory as `HOME`, only when the profile names ssh servers. The job has no home of
+its own; `/run/egzo` is a tmpfs like the one holding the secrets.
 
 ### How a secret reaches a job
 
@@ -212,7 +226,8 @@ refused.
 A job's container is made by the same code and helpers as an agent's, with nothing extra:
 
 - It gets the project CA read-only, `/etc/hosts` naming `control` and `proxy`, its own network with the proxy and control
-  attached, the tmpfs `/tmp` and `/var/tmp`, and a tmpfs `/run/egzo` for the secrets.
+  attached, the tmpfs `/tmp` and `/var/tmp`, and a tmpfs `/run/egzo` for the secrets and, when the profile names ssh servers,
+  the ssh config and identity (`HOME=/run/egzo/ssh`).
 - It runs as a non-zero user on every engine: the agents' user on a rootful engine, and the fixed `65532:65532` on a rootless
   one (where agents run as container root, but a job has no host-mounted writable path and must not own its bundle).
 - Every capability is dropped, `no-new-privileges` is set, an init reaps, and there is no harness, home, workspace, port or
@@ -263,9 +278,10 @@ An approval is a decision that code written by an agent may run once with the ac
 - **The secrets and services.** Check the agent asks only for what the job needs. Services give stand-ins the job cannot read;
   `secrets` give the job the real values as files, which it can print or send where its egress profile allows. Remember that
   the job's output comes back as is.
-- **The egress profile and its hosts.** Check every host the job can reach, including each service's hosts and the profile's
-  ssh servers. The same profile description is shown to the requesting agent under `job_templates.<name>.egress` in `agents`.
-  The profile is the limit on where the job can send what it has.
+- **The egress profile, its hosts and ssh servers.** Check every host the job can reach, including each service's hosts, and
+  every ssh server it may log in to (name and `user@host`). The same profile description is shown to the requesting agent under
+  `job_templates.<name>.egress` in `agents`. The profile is the limit on where the job can send what it has, and the ssh
+  servers are accounts it can run commands as.
 - **The runtime, timeout and resource limits.** Check how long the job may run and what it may use.
 
 If anything is not what you expect, **Deny** with the reason: the agent gets the reason, and nothing runs.
