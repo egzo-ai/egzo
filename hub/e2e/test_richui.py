@@ -198,13 +198,9 @@ def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_h
     assert output.evaluate("e => e.scrollWidth > e.clientWidth"), "a long output line gets a horizontal scrollbar"
     assert output.evaluate("e => getComputedStyle(e).overflowX") == "auto", "the output scrolls sideways"
     expect(shell.get_by_test_id("tool-error")).to_have_text("exit status 1")
+    expect(shell.get_by_test_id("tool-error")).to_have_css("white-space", "pre-wrap")
     # the expanded block stays within the chat column: nothing runs off the right edge
     assert shell.evaluate("e => { const b = e.getBoundingClientRect(), t = e.closest('article.turn').getBoundingClientRect(); return b.right <= t.right + 1; }")
-    # thinking text wraps inside it
-    thought = turn.locator(".thought-text").first
-    assert thought.evaluate("e => getComputedStyle(e).whiteSpace") == "pre-wrap"
-    assert thought.evaluate("e => getComputedStyle(e).overflowWrap") in ("anywhere", "break-word")
-    assert thought.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
 
 
 def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
@@ -257,6 +253,18 @@ def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
     assert len({row["x"] for row in layout if row["x"] is not None}) == 1, layout
     assert all(row["nowrap"] in (None, "nowrap") for row in layout), layout
     assert all(row["one"] < 48 for row in layout), layout
+    # at a phone's width the fixed columns still fit and a long thought (100 unbroken chars) wraps inside the open block
+    page.set_viewport_size({"width": 390, "height": 700})
+    thought = chat(page).locator("article.turn").last.locator("details.thought").first()
+    thought.locator("summary").click()
+    expect(thought).to_have_attribute("open", "")
+    text = thought.locator(".thought-text")
+    expect(text).to_contain_text("loremipsum")
+    assert text.evaluate("e => getComputedStyle(e).whiteSpace") == "pre-wrap"
+    assert text.evaluate("e => getComputedStyle(e).overflowWrap") in ("anywhere", "break-word")
+    assert text.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    narrow = chat(page).locator("article.turn").last.locator("details.tool > summary").evaluate_all("rs => rs.map(r => Math.round(r.getBoundingClientRect().height))")
+    assert all(h < 48 for h in narrow), narrow
 
 
 def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
@@ -304,6 +312,34 @@ def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
     assert wait_for_streamed_token()
     assert not second.evaluate("d => d.open")
     assert first.evaluate("d => d.open")
+    chat(page).get_by_role("button", name="Stop").click()
+    expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "cancelled")
+
+
+def test_an_earlier_turns_thought_stays_open_while_another_turn_streams(single_hub, page):
+    """Opening a thought from an earlier turn while a new turn streams must not be undone by the next token (issue #442)."""
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="past")
+    open_chat(page, hub, "past")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("first turn")
+    box.press("Enter")
+    first = chat(page).locator("article.turn").last
+    expect(first).to_have_attribute("data-state", "complete")
+    first.locator(".steps-head").click()
+    old = first.locator("details.thought").first
+    expect(old).not_to_have_attribute("open")
+    box.fill("use several tools")
+    box.press("Enter")
+    page.wait_for_function("""() => {
+      const t = [...document.querySelectorAll('article.turn')].at(-1);
+      return document.querySelectorAll('article.turn').length >= 3 && t?.getAttribute('data-state') === 'running';
+    }""", timeout=10000)
+    old.locator("summary").click()
+    expect(old).to_have_attribute("open", "")
+    page.wait_for_timeout(800)  # several streamed tokens arrive in this time
+    assert old.evaluate("d => d.open"), "the earlier turn's thought stayed open while the new turn streamed"
     chat(page).get_by_role("button", name="Stop").click()
     expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "cancelled")
 

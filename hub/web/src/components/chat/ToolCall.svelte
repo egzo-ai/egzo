@@ -28,7 +28,7 @@
   <summary aria-label="{tool.display}{said ? ': ' + said : ''} ({label[tool.status]})">
     <span class="glyph" aria-hidden="true"></span>
     <span class="name" title={tool.display}>{tool.display}</span>
-    {#if said}<span class="said"><Markdown source={said} inline /></span>{/if}
+    {#if said}<span class="said" title={said}><Markdown source={said} inline /></span>{/if}
     {#if tool.status === "failed" || tool.status === "waiting" || tool.status === "cancelled"}<span class="tag">{label[tool.status]}</span>{/if}
   </summary>
   <div class="body">
@@ -36,10 +36,10 @@
     {#if tool.command}
       <div class="block"><div class="label">Command</div><pre class="io" data-testid="tool-command">$ {tool.command}</pre></div>
     {:else if tool.input}
-      <div class="block"><div class="label">Input</div><pre class="io" data-testid="tool-input">{tool.input}</pre></div>
+      <div class="block"><div class="label">Input</div><pre class="io wrap" data-testid="tool-input">{tool.input}</pre></div>
     {/if}
     {#if tool.error}
-      <div class="block"><div class="label">Error</div><pre class="io err" data-testid="tool-error">{tool.error}</pre></div>
+      <div class="block"><div class="label">Error</div><pre class="io err wrap" data-testid="tool-error">{tool.error}</pre></div>
     {/if}
     {#if tool.output}
       <div class="block">
@@ -75,10 +75,10 @@
   .tool[open] > summary { margin-bottom: 0; background: var(--surface-2); }
   .glyph { position: relative; flex: none; width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--status-running); background: var(--status-running-soft); transition: background-color 180ms ease, color 180ms ease; }
   .glyph::before { content: "✓"; display: block; transition: opacity 150ms ease 35ms, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1) 35ms; }
-  .glyph::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); opacity: 0; pointer-events: none; animation: rot 0.9s linear infinite; transition: opacity 160ms ease; }
+  .glyph::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); opacity: 0; pointer-events: none; animation: rot 0.9s linear infinite paused; transition: opacity 160ms ease; }
   .tool[data-status="running"] .glyph, .tool[data-status="preparing"] .glyph { background: transparent; color: transparent; }
   .tool[data-status="running"] .glyph::before, .tool[data-status="preparing"] .glyph::before { content: ""; opacity: 0; transform: scale(0.45) rotate(-35deg); transition: opacity 80ms ease, transform 80ms ease; }
-  .tool[data-status="running"] .glyph::after, .tool[data-status="preparing"] .glyph::after { opacity: 1; }
+  .tool[data-status="running"] .glyph::after, .tool[data-status="preparing"] .glyph::after { opacity: 1; animation-play-state: running; }
   .tool[data-status="failed"] .glyph { color: var(--status-error); background: var(--status-error-soft); }
   .tool[data-status="failed"] .glyph::before { content: "✕"; }
   .tool[data-status="cancelled"] .glyph { color: var(--text-3); background: var(--surface-3); }
@@ -97,6 +97,7 @@
   .label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
   .dim { font-weight: 400; text-transform: none; letter-spacing: 0; }
   .io { margin: 0; min-width: 0; max-width: 100%; max-height: 26em; overflow-x: auto; overflow-y: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; white-space: pre; overflow-wrap: normal; word-break: normal; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; color: var(--text); }
+  .io.wrap { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
   .io.err { color: var(--status-error); }
   .note { margin: 0; color: var(--text-3); font-size: 13.5px; }
   .more { margin-left: auto; font: inherit; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }

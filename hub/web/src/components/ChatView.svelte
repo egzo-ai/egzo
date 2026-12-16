@@ -465,7 +465,7 @@
   /* No header: the model and the connection sit under the composer, where they are read while writing. */
   .model { flex: none; font-size: 12.5px; color: var(--text-2); background: var(--surface-2); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 
-  .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
   .turns { display: flex; flex-direction: column; gap: 36px; padding-top: 24px; padding-bottom: 40px; }
   .empty { margin: 14vh auto 0; text-align: center; max-width: 34rem; color: var(--text-2); }
   .empty h2 { font-family: var(--font-chat); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); margin: 0 0 10px; }

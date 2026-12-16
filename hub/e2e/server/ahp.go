@@ -547,7 +547,8 @@ func (s *scriptedAHP) run(id, text string) {
 		s.finish(id, "complete", map[string]any{"type": "chat/turnComplete", "turnId": id, "duration": 900})
 		return
 	}
-	if strings.Contains(text, "several") || os.Getenv("EGZO_E2E_HUB_ADDR") != "" {
+	if strings.Contains(text, "several") || (os.Getenv("EGZO_E2E_HUB_ADDR") != "" &&
+		!strings.Contains(text, "test") && !strings.Contains(text, "wait") && !strings.Contains(text, "fail")) {
 		// A realistic turn, sized by what the person wrote: about 5 seconds for a short message, up to 60 seconds for a long one. The
 		// agent thinks in streaming lorem ipsum, calls several tools at random intervals, and answers at the end. The preview server runs
 		// every prompt this way; the tests keep the other prompts fast and use "several" for this one.
