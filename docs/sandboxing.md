@@ -315,8 +315,8 @@ egress:
 
 ## ssh to servers
 
-For sysadmin work (diagnostics, logs, restarting a service) an agent can run `ssh` to the servers its profile names. The private key
-stays in the proxy, like any other secret:
+For sysadmin work (diagnostics, logs, restarting a service) an agent, or a job whose template's egress profile names them, can
+run `ssh` to the servers its profile names. The private key stays in the proxy, like any other secret:
 
 ```yaml
 vaults:
@@ -352,7 +352,10 @@ What happens: the agent signs in to the proxy with an identity egzo makes for th
 - A key with a passphrase is refused by `egzo project up`; FIDO (`sk-`) keys are not supported.
 
 The harness images carry the ssh client. An image of your own needs `openssh-client`; run `egzo agent ssh-setup` at its start if its
-entrypoint is not `egzo agent run`. See [images](images.md).
+entrypoint is not `egzo agent run`. A job image needs `openssh-client` too when the job's profile names ssh servers: `egzo job
+run` writes the job's identity (derived from its proxy token) and an ssh config for the profile's servers into
+`/run/egzo/ssh/.ssh`, and gives it to the job as `HOME`, only when there are ssh servers. The job's sessions are audited as the
+job (`job` and `job_template`), and revoking or expiring its credential closes live sessions too. See [images](images.md).
 
 ## A company network: `proxy.upstream`
 
@@ -570,9 +573,9 @@ Each event is one step of one connection:
 | `https` | `request` | one request to a terminated host: method, path (never the query), status, and the credentials that went with it; or a request refused (another host, a stand-in that cannot be swapped, a path that could climb out of a service's `paths`) or failed upstream |
 | `http` | `fetch` | a job asking the proxy for the secrets of the request it was approved for: `allow` once, with the secret `secrets` names, or `deny` (another request's hash, a second fetch, an expired or revoked credential; `claimed_job` names the id it sent). The request is plain HTTP on the instance's own network: it reaches no host, and the proxy never publishes that port |
 | both | `close` | the end of an allowed connection, with `bytes_up`, `bytes_down` and `duration_ms` |
-| `ssh` | `connect` | an agent's ssh connection to a server of its profile (`server` is its name, `host` the real one), or a refused one (an identity or server that is not the agent's, too many connections; `server` is then the one asked for), or an error when the client left before it signed in |
+| `ssh` | `connect` | an agent's or job's ssh connection to a server of its profile (`server` is its name, `host` the real one), or a refused one (an identity or server that is not the agent's or job's, too many connections; `server` is then the one asked for), or an error when the client left before it signed in |
 | `ssh` | `upstream` | the server did not answer, refused the key, presented another host key than the pinned one, or would not open a session |
-| `ssh` | `exec`, `shell`, `sftp` | a command (`command`), a shell or an sftp session (`scp`, `sftp`) the agent started on the server |
+| `ssh` | `exec`, `shell`, `sftp` | a command (`command`), a shell or an sftp session (`scp`, `sftp`) the agent or job started on the server |
 | `ssh` | `channel`, `request` | refused: port forwarding, X11, agent forwarding, a subsystem other than sftp |
 
 Changing a profile and running `egzo project up` reloads the proxy with the new policy: running agents keep running and

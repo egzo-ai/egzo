@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/names"
+	"github.com/egzo-ai/egzo/internal/proxy"
 )
 
 // What egzo sets for the helper in the job's container.
@@ -34,6 +35,9 @@ const (
 	BundleEnv = "EGZO_JOB_BUNDLE"
 	// RequestEnv is the hash of the approved request, which the proxy checks against the one its credential was minted for.
 	RequestEnv = "EGZO_JOB_REQUEST"
+	// SSHServersEnv names the ssh servers of the job template's egress profile, comma separated. Empty when the profile names
+	// none; then the helper writes no ssh files.
+	SSHServersEnv = "EGZO_JOB_SSH_SERVERS"
 
 	secretsPath    = "/v1/job/secrets"
 	requestHeader  = "X-Egzo-Job-Request"
@@ -49,6 +53,21 @@ func Run(command []string) error {
 	request := os.Getenv(RequestEnv)
 	if request == "" {
 		return fmt.Errorf("%s is not set: egzo did not say which request this job runs", RequestEnv)
+	}
+	if servers := sshServers(os.Getenv(SSHServersEnv)); len(servers) > 0 {
+		// The identity is derived from the job's proxy token, the same identity the proxy binds for the job; the key of the
+		// servers stays in the proxy, and the config only points ssh at the proxy's listener.
+		_, token, _, err := proxyCredential()
+		if err != nil {
+			return err
+		}
+		home := os.Getenv("HOME")
+		if home == "" {
+			return errors.New("HOME is not set: the job has no directory for its ssh files")
+		}
+		if err := setupJobSSH(home, token, servers); err != nil {
+			return err
+		}
 	}
 	secrets, err := fetch(request)
 	if err != nil {
@@ -68,22 +87,79 @@ func Run(command []string) error {
 	return exec(bundle, command)
 }
 
-// fetch asks the proxy for the secrets of the approved request, through the job's own credential. The proxy serves them once.
-func fetch(request string) (map[string]string, error) {
+// sshServers splits the comma-separated names of the profile's ssh servers, skipping empty entries.
+func sshServers(value string) []string {
+	var out []string
+	for _, name := range strings.Split(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// setupJobSSH writes the job's ssh identity and a config for the servers into home/.ssh (a tmpfs in the job's container; a
+// job has no home of its own, so egzo gives it one). The job has no user config to preserve, and the files are written
+// before the main command starts.
+func setupJobSSH(home, token string, servers []string) error {
+	if len(servers) == 0 {
+		return nil
+	}
+	for _, name := range servers {
+		if !names.SSHServer(name) {
+			return fmt.Errorf("the job's ssh server name %q is not valid: %s", name, names.SSHServerRule)
+		}
+	}
+	dir := filepath.Join(home, ".ssh")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("make the job's ssh directory: %w", err)
+	}
+	key, err := proxy.IdentityPrivateKey(token)
+	if err != nil {
+		return fmt.Errorf("derive the job's ssh identity: %w", err)
+	}
+	if err := writeFile(filepath.Join(dir, proxy.IdentityFile), key, 0o600); err != nil {
+		return fmt.Errorf("write the job's ssh identity: %w", err)
+	}
+	if err := writeFile(filepath.Join(dir, "config"), []byte(proxy.SSHClientConfig(servers)), 0o600); err != nil {
+		return fmt.Errorf("write the job's ssh config: %w", err)
+	}
+	return nil
+}
+
+// writeFile writes data with mode, replacing any file there and keeping the mode exact.
+func writeFile(path string, data []byte, mode os.FileMode) error {
+	if err := os.WriteFile(path, data, mode); err != nil {
+		return err
+	}
+	return os.Chmod(path, mode)
+}
+
+// proxyCredential reads the job id, token and proxy host from HTTPS_PROXY, the job's own credential.
+func proxyCredential() (job, token, host string, err error) {
 	raw := os.Getenv("HTTPS_PROXY")
 	if raw == "" {
-		return nil, errors.New("HTTPS_PROXY is not set: egzo did not give the job its proxy credential")
+		return "", "", "", errors.New("HTTPS_PROXY is not set: egzo did not give the job its proxy credential")
 	}
 	proxy, err := url.Parse(raw)
 	if err != nil || proxy.Host == "" || proxy.User == nil {
-		return nil, fmt.Errorf("HTTPS_PROXY is not this job's proxy credential")
+		return "", "", "", fmt.Errorf("HTTPS_PROXY is not this job's proxy credential")
 	}
-	job := proxy.User.Username()
-	token, _ := proxy.User.Password()
+	job = proxy.User.Username()
+	token, _ = proxy.User.Password()
 	if job == "" || token == "" {
-		return nil, fmt.Errorf("HTTPS_PROXY is not this job's proxy credential")
+		return "", "", "", fmt.Errorf("HTTPS_PROXY is not this job's proxy credential")
 	}
-	req, err := http.NewRequest(http.MethodPost, "http://"+proxy.Host+secretsPath, nil)
+	return job, token, proxy.Host, nil
+}
+
+// fetch asks the proxy for the secrets of the approved request, through the job's own credential. The proxy serves them once.
+func fetch(request string) (map[string]string, error) {
+	job, token, host, err := proxyCredential()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://"+host+secretsPath, nil)
 	if err != nil {
 		return nil, err
 	}

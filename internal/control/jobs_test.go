@@ -563,6 +563,12 @@ func TestOnlyATemplateWithJobsGetsTheJobToolsAndAgentsShowsWhatItMayRun(t *testi
 	if secrets, _ := job["secrets"].(map[string]any); secrets["env/DEPLOY_KEY"] != "SSH private key for deploy@prod, PEM" {
 		t.Errorf("the description an agent reads: %+v", job["secrets"])
 	}
+	if _, present := job["ssh"]; present {
+		t.Errorf("ssh servers belong only under the job's egress profile, not at the top level: %+v", job)
+	}
+	if ssh := toStrings(job["egress"].(map[string]any)["ssh"]); !slices.Equal(ssh, []string{"prod"}) {
+		t.Errorf("the ssh servers of the job's egress profile: %v", ssh)
+	}
 }
 
 func TestAgentsDescribesTheJobsEgressProfileAndKeepsItCurrent(t *testing.T) {

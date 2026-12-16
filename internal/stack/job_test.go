@@ -249,3 +249,38 @@ func TestRetryUntilRetriesAndReturnsTheLastFailure(t *testing.T) {
 		t.Errorf("RetryUntil on a definite refusal = %v", err)
 	}
 }
+
+func TestAJobGetsASSHHomeAndServerListOnlyWhenItsProfileNamesSSHServers(t *testing.T) {
+	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Agent: "coder-1",
+		JobEvent: hublink.JobEvent{Template: "deploy", Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64),
+			Command: []string{"./run.sh"}}}}
+	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{}
+	for _, entry := range spec.Env {
+		key, value, _ := strings.Cut(entry, "=")
+		env[key] = value
+	}
+	if env["HOME"] != "/tmp" || env["EGZO_JOB_SSH_SERVERS"] != "" {
+		t.Errorf("a job without ssh servers has HOME %q and ssh servers %q", env["HOME"], env["EGZO_JOB_SSH_SERVERS"])
+	}
+
+	run.SSH = []string{"prod", "db"}
+	spec, err = jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env = map[string]string{}
+	for _, entry := range spec.Env {
+		key, value, _ := strings.Cut(entry, "=")
+		env[key] = value
+	}
+	if env["HOME"] != jobSSHDir || env["EGZO_JOB_SSH_SERVERS"] != "prod,db" {
+		t.Errorf("a job with ssh servers has HOME %q and ssh servers %q, want %q and prod,db", env["HOME"], env["EGZO_JOB_SSH_SERVERS"], jobSSHDir)
+	}
+	if !strings.Contains(spec.Tmpfs["/run/egzo"], "rw") {
+		t.Errorf("/run/egzo tmpfs = %q", spec.Tmpfs["/run/egzo"])
+	}
+}

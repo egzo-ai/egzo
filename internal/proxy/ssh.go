@@ -106,41 +106,113 @@ func (s *Server) sshIdleTimeout() time.Duration {
 	return s.SSHIdleTimeout
 }
 
-// sshIdentity finds the agent whose identity key is key. It looks at every binding, so the time it takes does not tell
-// how many agents there are or which one matched.
-func (s *Server) sshIdentity(key ssh.PublicKey) (agent string, binding Binding, ok bool) {
-	current := s.agents.Load()
-	if current == nil {
-		return "", Binding{}, false
+// sshWho is who an ssh connection is from, once its identity key is proved: an agent (agent and instance) or a job
+// (job id and job template), and the profile that decides its servers.
+type sshWho struct {
+	agent, instance, profile string
+	job, jobTemplate         string
+}
+
+func (w sshWho) isJob() bool { return w.job != "" }
+
+// trackedKey is the key of the connection set in sshConns: an agent's name or a job's id cannot be mistaken for the other.
+func (w sshWho) trackedKey() string {
+	if w.isJob() {
+		return "job:" + w.job
 	}
+	return "agent:" + w.agent
+}
+
+func (w sshWho) limitKey() string {
+	if w.isJob() {
+		return "job " + w.job
+	}
+	return w.agent
+}
+
+// liveJobBinding returns a copy of the job's binding when it is still held and has not expired.
+func (s *Server) liveJobBinding(id string) (JobBinding, bool) {
+	now := time.Now()
+	s.jobsMu.RLock()
+	current := s.jobs[id]
+	var binding JobBinding
+	ok := current != nil && now.Before(current.Expires)
+	if ok {
+		binding = *current
+	}
+	s.jobsMu.RUnlock()
+	return binding, ok
+}
+
+// sshIdentity finds the agent or job whose identity key is key. It looks at every binding, so the time it takes does not
+// tell how many agents or jobs there are or which one matched.
+func (s *Server) sshIdentity(key ssh.PublicKey) (who sshWho, ok bool) {
 	wire := key.Marshal()
-	for name, candidate := range *current {
-		if candidate.SSHKey == "" {
+	if current := s.agents.Load(); current != nil {
+		for name, candidate := range *current {
+			if candidate.SSHKey == "" {
+				continue
+			}
+			known, _, _, _, err := ssh.ParseAuthorizedKey([]byte(candidate.SSHKey))
+			if err != nil {
+				continue
+			}
+			if subtle.ConstantTimeCompare(known.Marshal(), wire) == 1 {
+				who, ok = sshWho{agent: name, instance: candidate.Instance, profile: candidate.Profile}, true
+			}
+		}
+	}
+	// A job's identity key is derived from its token the same way as an agent's, so the job helper signs in with the token
+	// it already holds as its proxy credential. Only live job bindings count: a revoked or expired one has no identity.
+	type jobCandidate struct{ id, template, profile, token string }
+	var candidates []jobCandidate
+	now := time.Now()
+	s.jobsMu.RLock()
+	for id, job := range s.jobs {
+		if job == nil || job.Token == "" || !now.Before(job.Expires) {
 			continue
 		}
-		known, _, _, _, err := ssh.ParseAuthorizedKey([]byte(candidate.SSHKey))
+		candidates = append(candidates, jobCandidate{id: id, template: job.Template, profile: job.Profile, token: job.Token})
+	}
+	s.jobsMu.RUnlock()
+	for _, candidate := range candidates {
+		known, err := identityPublicKey(candidate.token)
 		if err != nil {
 			continue
 		}
 		if subtle.ConstantTimeCompare(known.Marshal(), wire) == 1 {
-			agent, binding, ok = name, candidate, true
+			who, ok = sshWho{job: candidate.id, jobTemplate: candidate.template, profile: candidate.profile}, true
 		}
 	}
-	return agent, binding, ok
+	return who, ok
 }
 
-// sshServerOf finds the server an agent's profile names.
-func (s *Server) sshServerOf(agent, name string) (SSHServer, bool) {
+// sshServerOf finds the server an agent's or job's profile names. The binding is read live, so unbinding an agent, revoking
+// or expiring a job, or a policy reload takes effect at once.
+func (s *Server) sshServerOf(who sshWho, name string) (SSHServer, bool) {
 	policy := s.policy.Load()
-	current := s.agents.Load()
-	if policy == nil || current == nil {
+	if policy == nil {
 		return SSHServer{}, false
 	}
-	binding, ok := (*current)[agent]
-	if !ok {
-		return SSHServer{}, false
+	var profile string
+	if who.isJob() {
+		binding, ok := s.liveJobBinding(who.job)
+		if !ok {
+			return SSHServer{}, false
+		}
+		profile = binding.Profile
+	} else {
+		current := s.agents.Load()
+		if current == nil {
+			return SSHServer{}, false
+		}
+		binding, ok := (*current)[who.agent]
+		if !ok {
+			return SSHServer{}, false
+		}
+		profile = binding.Profile
 	}
-	for _, server := range policy.Profiles[binding.Profile].SSH {
+	for _, server := range policy.Profiles[profile].SSH {
 		if server.Name == name {
 			return server, true
 		}
@@ -159,16 +231,20 @@ func (s *Server) sshServerConfig() (*ssh.ServerConfig, error) {
 		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			// What is decided here is returned in the permissions of this very key: x/crypto calls the callback for every key
 			// a client offers, and only the one that signs is the identity (CVE-2024-45337).
-			agent, binding, ok := s.sshIdentity(key)
+			who, ok := s.sshIdentity(key)
 			if !ok {
 				return nil, errors.New("unknown identity")
 			}
-			if _, ok := s.sshServerOf(agent, meta.User()); !ok {
+			if _, ok := s.sshServerOf(who, meta.User()); !ok {
 				return nil, errors.New("no such server")
 			}
-			return &ssh.Permissions{Extensions: map[string]string{
-				"agent": agent, "instance": binding.Instance, "profile": binding.Profile, "server": meta.User(),
-			}}, nil
+			extensions := map[string]string{"profile": who.profile, "server": meta.User()}
+			if who.isJob() {
+				extensions["job"], extensions["job_template"] = who.job, who.jobTemplate
+			} else {
+				extensions["agent"], extensions["instance"] = who.agent, who.instance
+			}
+			return &ssh.Permissions{Extensions: extensions}, nil
 		},
 	}
 	config.AddHostKey(*hostKey)
@@ -213,18 +289,24 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 	}
 	_ = raw.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	extensions := sc.Permissions.Extensions
-	agent, name := extensions["agent"], extensions["server"]
-	c.from(agent, extensions["instance"], extensions["profile"])
+	who := sshWho{agent: extensions["agent"], instance: extensions["instance"], profile: extensions["profile"],
+		job: extensions["job"], jobTemplate: extensions["job_template"]}
+	name := extensions["server"]
+	if who.isJob() {
+		c.fromJob(who.job, who.jobTemplate, who.profile)
+	} else {
+		c.from(who.agent, who.instance, who.profile)
+	}
 	c.server = name
-	server, ok := s.sshServerOf(agent, name)
+	server, ok := s.sshServerOf(who, name)
 	if !ok {
-		// the policy changed between the sign-in and now
-		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "the server is no longer in the agent's profile"))
+		// the policy, binding or job credential changed between the sign-in and now
+		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "the server is no longer in the profile"))
 		_ = sc.Close() // best effort: a failed close changes nothing
 		return
 	}
 	c.host = server.Host
-	release, reason := s.limits.acquire(agent, s.MaxPerAgent, s.MaxTotal)
+	release, reason := s.limits.acquire(who.limitKey(), s.MaxPerAgent, s.MaxTotal)
 	if release == nil {
 		c.decide(KindConnect, OutcomeDeny, because(CodeLimit, reason))
 		_ = sc.Close() // best effort: a failed close changes nothing
@@ -232,54 +314,72 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 	}
 	defer release()
 
-	conn := &sshConn{s: s, agent: agent, audit: c, name: name, client: sc, started: time.Now()}
+	conn := &sshConn{s: s, who: who, audit: c, name: name, client: sc, started: time.Now()}
 	conn.server.Store(&server)
 	conn.touch()
-	if !s.trackSSH(agent, conn) {
-		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "the agent is no longer bound to the proxy"))
+	if !s.trackSSH(who, conn) {
+		c.decide(KindConnect, OutcomeDeny, because(CodeIdentity, "the credential is no longer bound to the proxy"))
 		_ = sc.Close() // best effort: a failed close changes nothing
 		return
 	}
-	defer s.untrackSSH(agent, conn)
+	defer s.untrackSSH(who, conn)
+	if who.isJob() {
+		stop := s.closeJobSSHWhenExpired(who.job)
+		defer stop()
+	}
 	c.decide(KindConnect, OutcomeAllow, nil)
 	conn.run(channels, requests)
 }
 
-// A bound agent's ssh connections are tracked so that unbinding it, or changing its identity, closes them.
-func (s *Server) trackSSH(agent string, conn *sshConn) bool {
+// A bound agent's or live job's ssh connections are tracked so that unbinding the agent, changing its identity, or revoking
+// or expiring the job closes them.
+func (s *Server) trackSSH(who sshWho, conn *sshConn) bool {
 	s.sshMu.Lock()
 	defer s.sshMu.Unlock()
+	if who.isJob() {
+		if _, ok := s.liveJobBinding(who.job); !ok {
+			return false
+		}
+	} else {
+		current := s.agents.Load()
+		if current == nil {
+			return false
+		}
+		if _, ok := (*current)[who.agent]; !ok {
+			return false
+		}
+	}
 	if s.sshConns == nil {
 		s.sshConns = map[string]map[*sshConn]struct{}{}
 	}
-	current := s.agents.Load()
-	if current == nil {
-		return false
+	key := who.trackedKey()
+	if s.sshConns[key] == nil {
+		s.sshConns[key] = map[*sshConn]struct{}{}
 	}
-	if _, ok := (*current)[agent]; !ok {
-		return false
-	}
-	if s.sshConns[agent] == nil {
-		s.sshConns[agent] = map[*sshConn]struct{}{}
-	}
-	s.sshConns[agent][conn] = struct{}{}
+	s.sshConns[key][conn] = struct{}{}
 	return true
 }
 
-func (s *Server) untrackSSH(agent string, conn *sshConn) {
+func (s *Server) untrackSSH(who sshWho, conn *sshConn) {
 	s.sshMu.Lock()
 	defer s.sshMu.Unlock()
-	delete(s.sshConns[agent], conn)
-	if len(s.sshConns[agent]) == 0 {
-		delete(s.sshConns, agent)
+	key := who.trackedKey()
+	delete(s.sshConns[key], conn)
+	if len(s.sshConns[key]) == 0 {
+		delete(s.sshConns, key)
 	}
 }
 
 // closeSSH closes every ssh connection of an agent.
-func (s *Server) closeSSH(agent string) {
+func (s *Server) closeSSH(agent string) { s.closeSSHKey("agent:" + agent) }
+
+// closeJobSSH closes every ssh connection of a job.
+func (s *Server) closeJobSSH(id string) { s.closeSSHKey("job:" + id) }
+
+func (s *Server) closeSSHKey(key string) {
 	s.sshMu.Lock()
 	var open []*sshConn
-	for conn := range s.sshConns[agent] {
+	for conn := range s.sshConns[key] {
 		open = append(open, conn)
 	}
 	s.sshMu.Unlock()
@@ -288,10 +388,28 @@ func (s *Server) closeSSH(agent string) {
 	}
 }
 
-// sshConn is one agent's connection to the listener, and the one connection to the server that its sessions share.
+// closeJobSSHWhenExpired arranges for the job's ssh connections to close when its credential expires. The returned stop
+// cancels the timer when the connection ends first.
+func (s *Server) closeJobSSHWhenExpired(id string) (stop func()) {
+	s.jobsMu.RLock()
+	job := s.jobs[id]
+	var expires time.Time
+	if job != nil {
+		expires = job.Expires
+	}
+	s.jobsMu.RUnlock()
+	if job == nil || !time.Now().Before(expires) {
+		s.closeJobSSH(id)
+		return func() {}
+	}
+	timer := time.AfterFunc(time.Until(expires), func() { s.closeJobSSH(id) })
+	return func() { timer.Stop() }
+}
+
+// sshConn is one agent's or job's connection to the listener, and the one connection to the server that its sessions share.
 type sshConn struct {
 	s       *Server
-	agent   string
+	who     sshWho
 	audit   *conn                     // the host follows the entry in use
 	server  atomic.Pointer[SSHServer] // the entry in use: the one at sign-in, then the one dialed
 	name    string
@@ -330,8 +448,8 @@ func (c *sshConn) connect() (*ssh.Client, *dialFailure) {
 		return c.upstream, c.failed
 	}
 	c.dialed = true
-	// A server whose entry changed or went away since the agent signed in is not dialed with the old entry.
-	server, ok := c.s.sshServerOf(c.agent, c.name)
+	// A server whose entry changed or went away since the client signed in is not dialed with the old entry.
+	server, ok := c.s.sshServerOf(c.who, c.name)
 	if !ok {
 		c.failed = &dialFailure{Code: CodeNotInProfile, Public: "this server is not in your egress profile any more", Detail: "server no longer in the profile"}
 		return nil, c.failed

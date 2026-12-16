@@ -12,6 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/egzo-ai/egzo/internal/proxy"
 )
 
 func TestWriteSecretsPutsEachReferenceInItsFileWithTheModeTheJobNeeds(t *testing.T) {
@@ -99,5 +103,77 @@ func TestFetchReportsARefusalWithoutTheSecrets(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://01JOB:tok@"+host)
 	if _, err := fetch("hash"); err == nil || !strings.Contains(err.Error(), "already fetched") {
 		t.Errorf("fetch = %v", err)
+	}
+}
+
+func TestSetupJobSSHWritesTheIdentityTheProxyBindsAndTheConfigForItsServers(t *testing.T) {
+	home := t.TempDir()
+	token := "the-job-token"
+	if err := setupJobSSH(home, token, []string{"prod", "db", "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".ssh")
+	config, err := os.ReadFile(filepath.Join(dir, "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(config)
+	if strings.Count(text, "\nHost prod\n") != 1 || !strings.Contains(text, "\nHost db\n") {
+		t.Fatalf("config:\n%s", text)
+	}
+	for _, line := range []string{"HostName proxy", "Port 2222", "User prod", "IdentityFile ~/.ssh/egzo_ed25519",
+		"GlobalKnownHostsFile /etc/egzo/ca/ssh_known_hosts", "StrictHostKeyChecking yes", "ForwardAgent no", "ForwardX11 no"} {
+		if !strings.Contains(text, "    "+line+"\n") {
+			t.Errorf("missing %q in:\n%s", line, text)
+		}
+	}
+	private, err := os.ReadFile(filepath.Join(dir, proxy.IdentityFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.ParsePrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, _ := proxy.IdentityPublicKey(token)
+	if got := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))); got != bound {
+		t.Fatalf("the job signs in with %q, the proxy binds %q", got, bound)
+	}
+	for name, want := range map[string]os.FileMode{proxy.IdentityFile: 0o600, "config": 0o600} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != want {
+			t.Errorf("%s mode = %v, want %v", name, info.Mode().Perm(), want)
+		}
+	}
+}
+
+func TestSetupJobSSHDoesNothingWhenTheProfileHasNoSSHServers(t *testing.T) {
+	home := t.TempDir()
+	if err := setupJobSSH(home, "token", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".ssh")); err == nil {
+		t.Fatal("wrote ssh files for a profile with no ssh servers")
+	}
+}
+
+func TestSetupJobSSHRefusesAServerNameThatIsNotAPlainName(t *testing.T) {
+	home := t.TempDir()
+	for _, server := range []string{"Prod", "prod server", "-oProxyCommand=x", "root", "a\nHost b"} {
+		if err := setupJobSSH(home, "token", []string{server}); err == nil {
+			t.Errorf("%q was accepted as a server name", server)
+		}
+	}
+}
+
+func TestSSHServersSplitsTheNamesTheProxyGaveTheJob(t *testing.T) {
+	if got := sshServers("prod, db, ,staging"); len(got) != 3 || got[0] != "prod" || got[1] != "db" || got[2] != "staging" {
+		t.Fatalf("sshServers = %v", got)
+	}
+	if got := sshServers(""); len(got) != 0 {
+		t.Fatalf("sshServers(empty) = %v", got)
 	}
 }

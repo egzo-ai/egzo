@@ -111,11 +111,15 @@ func (s *Server) BindJob(request JobRequest) (JobBinding, error) {
 	}
 
 	s.jobsMu.Lock()
-	defer s.jobsMu.Unlock()
+	var expired []string
+	defer func() {
+		s.jobsMu.Unlock()
+		s.closeJobsSSH(expired) // after the lock: closing connections takes sshMu, which trackSSH holds while it reads jobsMu
+	}()
 	// A credential the link never revoked ends at its own expiry, and its id stays spent: a new mint sweeps both maps, so the maps
 	// stay what is live and what is still remembered.
 	now := time.Now()
-	s.sweepLocked(now)
+	expired = s.sweepLocked(now)
 	if _, spent := s.jobTombs[request.Job]; spent {
 		return JobBinding{}, fmt.Errorf("job %s: %w", request.Job, ErrJobSpent)
 	}
@@ -144,8 +148,12 @@ func (s *Server) BindJob(request JobRequest) (JobBinding, error) {
 // is fine, so the end of a job that never started is not a failure.
 func (s *Server) RevokeJob(id string) {
 	s.jobsMu.Lock()
-	defer s.jobsMu.Unlock()
-	s.revokeLocked(s.jobs[id], time.Now())
+	job := s.jobs[id]
+	s.revokeLocked(job, time.Now())
+	s.jobsMu.Unlock()
+	if job != nil {
+		s.closeJobSSH(id)
+	}
 }
 
 // revokeLocked ends a job under jobsMu: it forgets the credential and remembers the id for as long as the credential could have
@@ -162,10 +170,13 @@ func (s *Server) revokeLocked(job *JobBinding, now time.Time) {
 	s.jobTombs[job.ID] = until
 }
 
-// sweepLocked forgets the credentials that expired, and the tombstones of ids whose credential could no longer live.
-func (s *Server) sweepLocked(now time.Time) {
+// sweepLocked forgets the credentials that expired, and the tombstones of ids whose credential could no longer live. It
+// returns the ids of the jobs it expired, whose ssh connections the caller closes after releasing jobsMu.
+func (s *Server) sweepLocked(now time.Time) []string {
+	var expired []string
 	for _, job := range s.jobs {
 		if now.After(job.Expires) {
+			expired = append(expired, job.ID)
 			s.revokeLocked(job, now)
 		}
 	}
@@ -173,6 +184,14 @@ func (s *Server) sweepLocked(now time.Time) {
 		if !now.Before(until) {
 			delete(s.jobTombs, id)
 		}
+	}
+	return expired
+}
+
+// closeJobsSSH closes the ssh connections of the expired jobs a sweep ended.
+func (s *Server) closeJobsSSH(expired []string) {
+	for _, id := range expired {
+		s.closeJobSSH(id)
 	}
 }
 
@@ -239,13 +258,14 @@ func (s *Server) JobBindingOf(id string) (JobBinding, bool) {
 func (s *Server) BoundJobs() []string {
 	now := time.Now()
 	s.jobsMu.Lock()
-	defer s.jobsMu.Unlock()
-	s.sweepLocked(now)
+	expired := s.sweepLocked(now)
 	ids := make([]string, 0, len(s.jobs))
 	for id := range s.jobs {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
+	s.jobsMu.Unlock()
+	s.closeJobsSSH(expired)
 	return ids
 }
 

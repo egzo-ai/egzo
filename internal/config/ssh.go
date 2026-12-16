@@ -23,6 +23,36 @@ type ResolvedSSH struct {
 	HostKey string `yaml:"host_key"`
 }
 
+// ResolvedSSHSummary is one ssh server of a profile as an approval view shows it: the name typed as the host and the
+// account@host it reaches, without the key or the pinned host key.
+type ResolvedSSHSummary struct {
+	Name string `json:"name" yaml:"-"`
+	User string `json:"user" yaml:"-"`
+	Host string `json:"host" yaml:"-"`
+	Port int    `json:"port,omitempty" yaml:"-"`
+}
+
+// SSHSummaries lists a profile's ssh servers sorted by name, as an approval view shows them.
+func SSHSummaries(profile *ResolvedProfile) []ResolvedSSHSummary {
+	if profile == nil || len(profile.SSH) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(profile.SSH))
+	for name := range profile.SSH {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]ResolvedSSHSummary, 0, len(names))
+	for _, name := range names {
+		server := profile.SSH[name]
+		if server == nil {
+			continue
+		}
+		out = append(out, ResolvedSSHSummary{Name: name, User: server.User, Host: server.Host, Port: server.Port})
+	}
+	return out
+}
+
 const defaultSSHPort = 22
 
 var (

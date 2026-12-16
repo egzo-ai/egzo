@@ -145,7 +145,17 @@ export interface JobDetail extends JobView {
   allowedHosts: string[];
   /** For each service of the egress profile, the hosts it grants (each is also in allowedHosts). */
   serviceHosts: Record<string, string[]>;
+  /** The ssh servers of the egress profile a job may run ssh to, by the name it types and the account@host it reaches. */
+  sshServers: SSHServerView[];
   recentJobs: JobView[];
+}
+
+/** One ssh server of a job's egress profile as the approval view shows it. */
+export interface SSHServerView {
+  name: string;
+  user: string;
+  host: string;
+  port?: number;
 }
 
 /** What the project list and graph know of the hub's open task on an agent: running, or a failure not dismissed. */

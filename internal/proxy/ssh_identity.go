@@ -38,13 +38,18 @@ func identityKey(token string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// IdentityPublicKey is the line the proxy binds for an instance: its public key.
-func IdentityPublicKey(token string) (string, error) {
+// identityPublicKey is the public half of the identity derived from token.
+func identityPublicKey(token string) (ssh.PublicKey, error) {
 	private, err := identityKey(token)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	public, err := ssh.NewPublicKey(private.Public())
+	return ssh.NewPublicKey(private.Public())
+}
+
+// IdentityPublicKey is the line the proxy binds for an instance: its public key.
+func IdentityPublicKey(token string) (string, error) {
+	public, err := identityPublicKey(token)
 	if err != nil {
 		return "", err
 	}
@@ -71,16 +76,34 @@ const IdentityFile = "egzo_ed25519"
 // name of the policy (every one is the proxy's listener, told apart by the user), and a known_hosts that holds the
 // proxy's host key. Both are the same for every agent: which servers an agent may use is decided by the proxy.
 func PublishSSHClientFiles(dir string, hostKey ssh.PublicKey, policy *Policy) error {
-	names := map[string]bool{}
+	var serverNames []string
 	if policy != nil {
 		for _, profile := range policy.Profiles {
 			for _, server := range profile.SSH {
-				names[server.Name] = true
+				serverNames = append(serverNames, server.Name)
 			}
 		}
 	}
-	sorted := make([]string, 0, len(names))
-	for name := range names {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	known := "egzo-proxy " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hostKey))) + "\n"
+	if err := writeAtomic(filepath.Join(dir, "ssh_known_hosts"), []byte(known), 0o644); err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, "ssh_config"), []byte(SSHClientConfig(serverNames)), 0o644)
+}
+
+// SSHClientConfig is the ssh_config an agent or job uses for the named servers: one Host per server name (every one is the
+// proxy's listener, told apart by the user), with the proxy's host key pinned and every forward disabled. Which of these
+// servers the client may use is decided by the proxy, not by this file. Duplicate names are written once, in sorted order.
+func SSHClientConfig(serverNames []string) string {
+	seen := map[string]bool{}
+	for _, name := range serverNames {
+		seen[name] = true
+	}
+	sorted := make([]string, 0, len(seen))
+	for name := range seen {
 		sorted = append(sorted, name)
 	}
 	sort.Strings(sorted)
@@ -104,12 +127,5 @@ func PublishSSHClientFiles(dir string, hostKey ssh.PublicKey, policy *Policy) er
     ServerAliveInterval 30
 `, name, SSHListenPort, IdentityFile, AgentCADir)
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	known := "egzo-proxy " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hostKey))) + "\n"
-	if err := writeAtomic(filepath.Join(dir, "ssh_known_hosts"), []byte(known), 0o644); err != nil {
-		return err
-	}
-	return writeAtomic(filepath.Join(dir, "ssh_config"), []byte(config.String()), 0o644)
+	return config.String()
 }
