@@ -641,6 +641,25 @@ func TestAgentsDescribesTheJobsEgressProfileAndKeepsItCurrent(t *testing.T) {
 	if ssh := toStrings(after["ssh"]); !slices.Equal(ssh, []string{"prod", "staging"}) {
 		t.Errorf("a changed ssh server did not reach the agent: %v", ssh)
 	}
+
+	// Taking a host and an ssh server back shrinks the view too: nothing merges old values into new.
+	profile["Allow"] = []any{"api.example.com"}
+	delete(profile["SSH"].(map[string]any), "staging")
+	data, _ = json.Marshal(published)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shrunk, refused := r.toolResult("coder", "agents", nil)
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	reduced := shrunk["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)["egress"].(map[string]any)
+	if !slices.Equal(toStrings(reduced["allow"]), []string{"api.example.com"}) {
+		t.Errorf("a removed allow host stayed in the agent's view: %+v", reduced)
+	}
+	if ssh := toStrings(reduced["ssh"]); !slices.Equal(ssh, []string{"prod"}) {
+		t.Errorf("a removed ssh server stayed in the agent's view: %v", ssh)
+	}
 }
 
 // toStrings reads a JSON list of strings.

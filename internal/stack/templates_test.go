@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -543,5 +544,55 @@ func TestWhatATemplateSpawnsOrMayRequestLeavesItsInstancesAsTheyAre(t *testing.T
 	template.Agent.Jobs = []string{"prod-deploy"}
 	if templateHash(template) != before {
 		t.Error("a change of jobs: makes the instances stale: it is the control sidecar's policy, read at each job request")
+	}
+}
+
+// TestShrinkingAJobOnlyProfileShrinksItsPublishedViewAndPolicy guards the path `up` takes when a job's egress profile loses
+// a host or an ssh server: the published templates change, and the policy built from them no longer allows them.
+func TestShrinkingAJobOnlyProfileShrinksItsPublishedViewAndPolicy(t *testing.T) {
+	build := func(allow []string, servers ...string) Published {
+		project, dir := templateProject(t)
+		ssh := map[string]*config.ResolvedSSH{}
+		for _, name := range servers {
+			ssh[name] = &config.ResolvedSSH{Host: name + ".example.com", Port: 22, User: "ops", Key: "env/KEY",
+				HostKey: "SHA256:" + strings.Repeat("a", 43)}
+		}
+		project.Egress["jobnet"] = &config.ResolvedProfile{Allow: allow, Services: map[string]*config.ResolvedService{}, SSH: ssh}
+		project.Jobs = map[string]config.ResolvedJob{"prod-deploy": {Image: "alpine:3", Timeout: "10m", Egress: "jobnet",
+			Services: map[string]string{}}}
+		return publish(t, project, dir)
+	}
+	before, after := build([]string{"db.example.com", "removed.example.com"}, "prod", "staging"), build([]string{"db.example.com"}, "prod")
+	beforeData, err := before.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterData, err := after.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(beforeData, afterData) {
+		t.Fatal("a shrunk job-only profile published the same templates as before")
+	}
+	parsed, err := ParsePublished(afterData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := parsed.AsProject(nil).Egress["jobnet"]
+	if profile == nil || !slices.Equal(profile.Allow, []string{"db.example.com"}) || len(profile.SSH) != 1 || profile.SSH["prod"] == nil {
+		t.Fatalf("the shrunk published profile = %+v", profile)
+	}
+	policy := BuildPolicy(parsed.AsProject(nil), map[string]string{})
+	entry := policy.Profiles["jobnet"]
+	if slices.Contains(entry.Allow, "removed.example.com") || len(entry.SSH) != 1 || entry.SSH[0].Name != "prod" {
+		t.Errorf("the policy built from the shrunk profile still allows what was removed: %+v", entry)
+	}
+	beforeParsed, err := ParsePublished(beforeData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeEntry := BuildPolicy(beforeParsed.AsProject(nil), map[string]string{}).Profiles["jobnet"]
+	if !slices.Contains(beforeEntry.Allow, "removed.example.com") || len(beforeEntry.SSH) != 2 {
+		t.Fatalf("the larger profile before shrinking = %+v", beforeEntry)
 	}
 }
