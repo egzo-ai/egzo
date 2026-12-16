@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -391,10 +392,11 @@ func TestManyEventsForOneUserCoalesceToABoundedNumberOfPushes(t *testing.T) {
 		return n == burst+1
 	})
 	release()
-	sink.waitCount(t, "alice", 1)
+	// One push was in flight; at most one more was waiting and the rest were coalesced into it.
+	sink.waitCount(t, "alice", 2)
 	time.Sleep(150 * time.Millisecond)
-	if got := sink.count("alice"); got != 1 {
-		t.Errorf("a burst of %d events sent %d pushes, want one coalesced notification", burst+1, got)
+	if got := sink.count("alice"); got != 2 {
+		t.Errorf("a burst of %d events sent %d pushes, want one in flight and one waiting", burst+1, got)
 	}
 }
 
@@ -409,6 +411,8 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	web.SetAgent(agent("coder-1", "operator"))
 	sink := newPushSink(t)
 	r.hub.pushClient = sink.server.Client()
+	var logs lockedBuffer
+	r.hub.log = slog.New(slog.NewTextHandler(&logs, nil))
 	sink.subscribeOn(t, r.store, alice.ID, "alice")
 	sink.subscribeOn(t, r.store, bob.ID, "bob")
 	sink.subscribeOn(t, r.store, carol.ID, "carol")
@@ -434,7 +438,8 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 		subs, _ := r.store.PushSubscriptionsOfUser(ctx, carol.ID)
 		return len(subs) == 1
 	})
-	// 401 and 403 mean the subscription is no longer accepted: remove it too.
+	// 401 and 403 likely mean the hub's VAPID authorization was rejected (bad key, subject or clock): keep the subscription and
+	// log it as a configuration problem, never delete every device because of one misconfiguration.
 	dave, erin := r.login("dave"), r.login("erin")
 	r.store.SetRole(ctx, id, dave.ID, rbac.User)
 	r.store.SetRole(ctx, id, erin.ID, rbac.User)
@@ -444,16 +449,18 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	sink.setStatus("erin", http.StatusForbidden)
 	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+dave.ID, "request", "m4"))
 	sink.waitCount(t, "dave", 1)
-	eventually(t, "dave's unauthorized subscription removed", func() bool {
-		subs, _ := r.store.PushSubscriptionsOfUser(ctx, dave.ID)
-		return len(subs) == 0
-	})
 	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+erin.ID, "request", "m5"))
 	sink.waitCount(t, "erin", 1)
-	eventually(t, "erin's forbidden subscription removed", func() bool {
-		subs, _ := r.store.PushSubscriptionsOfUser(ctx, erin.ID)
-		return len(subs) == 0
-	})
+	time.Sleep(100 * time.Millisecond)
+	if subs, _ := r.store.PushSubscriptionsOfUser(ctx, dave.ID); len(subs) != 1 {
+		t.Error("a 401 deleted dave's subscription")
+	}
+	if subs, _ := r.store.PushSubscriptionsOfUser(ctx, erin.ID); len(subs) != 1 {
+		t.Error("a 403 deleted erin's subscription")
+	}
+	if got := logs.String(); !strings.Contains(got, "VAPID") || !strings.Contains(got, "status=401") || !strings.Contains(got, "status=403") {
+		t.Errorf("401/403 were not logged as a VAPID problem: %s", got)
+	}
 	// A disabled approver is not pushed a pending job.
 	sink.setStatus("carol", 0)
 	r.store.SetRole(ctx, id, carol.ID, rbac.Admin)

@@ -75,24 +75,37 @@ func (h *Hub) notifyUser(userID string) {
 		}
 	})
 	h.pushQueueMu.Lock()
-	if h.pushPending[userID] {
+	if h.pushWaiting[userID] {
 		h.pushQueueMu.Unlock()
-		return
+		return // one waiting notification is already enough
 	}
-	if len(h.pushPending) >= pushQueueSize {
+	if len(h.pushInFlight)+len(h.pushWaiting) >= pushQueueSize {
 		h.pushQueueMu.Unlock()
 		h.log.Warn("push: queue full, dropping notification", "user", userID)
 		return
 	}
-	h.pushPending[userID] = true
+	if h.pushInFlight[userID] {
+		// One notification is in flight: keep one waiting, which the worker starts when the send returns.
+		h.pushWaiting[userID] = true
+		h.pushQueueMu.Unlock()
+		return
+	}
+	h.pushInFlight[userID] = true
 	h.pushQueueMu.Unlock()
+	if !h.enqueuePush(userID) {
+		h.pushQueueMu.Lock()
+		delete(h.pushInFlight, userID)
+		h.pushQueueMu.Unlock()
+	}
+}
+
+func (h *Hub) enqueuePush(userID string) bool {
 	select {
 	case h.pushQueue <- userID:
+		return true
 	default:
-		h.pushQueueMu.Lock()
-		delete(h.pushPending, userID)
-		h.pushQueueMu.Unlock()
 		h.log.Warn("push: queue full, dropping notification", "user", userID)
+		return false
 	}
 }
 
@@ -100,9 +113,31 @@ func (h *Hub) pushWorker() {
 	for userID := range h.pushQueue {
 		h.sendPushToUser(userID)
 		h.pushQueueMu.Lock()
-		delete(h.pushPending, userID)
+		delete(h.pushInFlight, userID)
+		if h.pushWaiting[userID] {
+			delete(h.pushWaiting, userID)
+			h.pushInFlight[userID] = true
+			if !h.enqueuePush(userID) {
+				delete(h.pushInFlight, userID)
+			}
+		}
 		h.pushQueueMu.Unlock()
 	}
+}
+
+// validVAPIDSubject reports whether subject is a usable VAPID contact claim: a mailto: or an https:// address.
+func validVAPIDSubject(subject string) bool {
+	u, err := url.Parse(subject)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "mailto":
+		return u.Opaque != "" || u.Path != ""
+	case "https":
+		return u.Host != ""
+	}
+	return false
 }
 
 // notifyProjectApprovers queues a push to every enabled admin and owner of a project: those who hold ApproveJob.
@@ -122,6 +157,9 @@ func (h *Hub) notifyProjectApprovers(ctx context.Context, project string) {
 // sendPushToUser sends the inbox notice to every subscription of one user, dropping subscriptions the push service reports gone
 // (401, 403, 404 or 410).
 func (h *Hub) sendPushToUser(userID string) {
+	if h.pushSubject == "" {
+		return // no valid VAPID subject: disabled at startup, logged there
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	vapid, err := h.VAPID(ctx)
@@ -149,11 +187,15 @@ func (h *Hub) sendPushToUser(userID string) {
 			}
 			continue
 		}
-		if status == 401 || status == 403 || status == 404 || status == 410 {
-			h.log.Warn("push: push service rejected the subscription, removed", "user", userID, "host", host, "status", status)
+		if status == 404 || status == 410 {
+			h.log.Warn("push: push service reported the subscription gone, removed", "user", userID, "host", host, "status", status)
 			if err := h.store.DeletePushSubscriptionByEndpoint(context.WithoutCancel(ctx), sub.Endpoint); err != nil {
-				h.log.Error("push: removing a rejected subscription", "user", userID, "host", host, "err", err)
+				h.log.Error("push: removing a gone subscription", "user", userID, "host", host, "err", err)
 			}
+			continue
+		}
+		if status == 401 || status == 403 {
+			h.log.Warn("push: push service rejected the VAPID authorization; check the VAPID keys and subject", "user", userID, "host", host, "status", status)
 			continue
 		}
 		if status < 200 || status >= 300 {

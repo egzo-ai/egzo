@@ -21,6 +21,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -147,6 +148,9 @@ func ValidateSubscription(endpoint, p256dh, auth string) error {
 	if err != nil || u.Host == "" || u.User != nil || u.Scheme != "https" {
 		return fmt.Errorf("%w: a push endpoint must be https", ErrBadSubscription)
 	}
+	if err := ValidateHost(u.Hostname()); err != nil {
+		return err
+	}
 	point, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(p256dh, "="))
 	if err != nil || len(point) != 65 || point[0] != 0x04 {
 		return fmt.Errorf("%w: p256dh is not an uncompressed P-256 point", ErrBadSubscription)
@@ -157,6 +161,49 @@ func ValidateSubscription(endpoint, p256dh, auth string) error {
 	secret, err := decodeKey(auth)
 	if err != nil || len(secret) != 16 {
 		return fmt.Errorf("%w: auth is not 16 bytes", ErrBadSubscription)
+	}
+	return nil
+}
+
+// ValidateHost refuses ambiguous host names that a proxy or resolver may read as a non-canonical IPv4 address (127.1,
+// 2130706433, 0x7f.0.0.1): the last label of a name must not be all digits or a hex number; a valid IP literal is allowed and
+// its address is checked when connecting.
+func ValidateHost(host string) error {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "" {
+		return fmt.Errorf("%w: empty host", ErrBadSubscription)
+	}
+	if _, err := netip.ParseAddr(h); err == nil {
+		return nil
+	}
+	labels := strings.Split(h, ".")
+	for _, label := range labels {
+		if label == "" {
+			return fmt.Errorf("%w: host %q has an empty label", ErrBadSubscription, host)
+		}
+	}
+	last := labels[len(labels)-1]
+	allDigits := true
+	for _, r := range last {
+		if r < '0' || r > '9' {
+			allDigits = false
+			break
+		}
+	}
+	if allDigits {
+		return fmt.Errorf("%w: host %q is an ambiguous numeric address", ErrBadSubscription, host)
+	}
+	if strings.HasPrefix(last, "0x") && len(last) > 2 {
+		hex := true
+		for _, r := range last[2:] {
+			if !strings.ContainsRune("0123456789abcdef", r) {
+				hex = false
+				break
+			}
+		}
+		if hex {
+			return fmt.Errorf("%w: host %q is an ambiguous hex address", ErrBadSubscription, host)
+		}
 	}
 	return nil
 }

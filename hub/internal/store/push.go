@@ -70,6 +70,15 @@ func (s *Store) DeletePushSubscription(ctx context.Context, userID, endpoint str
 	return err
 }
 
+// PushEndpointUser says which user a browser endpoint belongs to: ok is false when the hub has no such subscription.
+func (s *Store) PushEndpointUser(ctx context.Context, endpoint string) (userID string, ok bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT user_id FROM push_subscriptions WHERE endpoint = ?`, endpoint).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return userID, err == nil, err
+}
+
 // DeletePushSubscriptionByEndpoint removes a subscription the push service reported gone.
 func (s *Store) DeletePushSubscriptionByEndpoint(ctx context.Context, endpoint string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint)

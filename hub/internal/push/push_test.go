@@ -68,6 +68,11 @@ func TestEncryptRoundTripsAndValidatesTheSubscription(t *testing.T) {
 		{"http://push.example.net/x", p256dh, authB64},
 		{"http://127.0.0.1:9000/push/1", p256dh, authB64},
 		{"http://localhost:9000/push/1", p256dh, authB64},
+		{"https://127.1/x", p256dh, authB64},
+		{"https://2130706433/x", p256dh, authB64},
+		{"https://0x7f.0.0.1/x", p256dh, authB64},
+		{"https://0x7f000001/x", p256dh, authB64},
+		{"https://0177.0.0.1/x", p256dh, authB64},
 		{"https://push.example.net/x", "AAAA", authB64},
 		{"https://push.example.net/x", p256dh, "AAAA"},
 		{"", p256dh, authB64},
@@ -86,6 +91,19 @@ func TestEncryptRoundTripsAndValidatesTheSubscription(t *testing.T) {
 	}
 	if _, err := Encrypt(make([]byte, MaxPayload+1), p256dh, authB64); err != ErrPayloadTooLarge {
 		t.Errorf("too large = %v", err)
+	}
+}
+
+func TestValidateHostRefusesAmbiguousAddresses(t *testing.T) {
+	for _, host := range []string{"127.1", "2130706433", "0x7f.0.0.1", "0x7f000001", "0177.0.0.1", "foo.123", "foo.0xabc"} {
+		if err := ValidateHost(host); err == nil {
+			t.Errorf("ValidateHost(%q) accepted an ambiguous address", host)
+		}
+	}
+	for _, host := range []string{"push.example.net", "localhost", "127.0.0.1", "::1", "my-1.example.net"} {
+		if err := ValidateHost(host); err != nil {
+			t.Errorf("ValidateHost(%q) = %v", host, err)
+		}
 	}
 }
 

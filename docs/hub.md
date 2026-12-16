@@ -184,12 +184,14 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   are never in it. The app loads the details from the hub after you sign in.
 - **Keys and subscriptions.** The hub generates a VAPID key pair on first use and keeps it in `hub.db`. Its VAPID contact subject
   is `EGZO_PUBLIC_URL` unless `EGZO_VAPID_SUBJECT` sets a `mailto:` or `https://` address; some push services (notably Apple's)
-  reject a localhost subject, so set a mailto when the hub is reached at a non-public or HTTP address. Each browser's push endpoint
+  reject a localhost subject, so set a mailto when the hub is reached at a non-public or HTTP address. If the effective subject is
+  not a `mailto:` or `https://` address, the hub logs a clear error at startup and sends no pushes. Each browser's push endpoint
   and keys are stored in `hub.db` in `push_subscriptions`; a subscription is removed when you turn it off or sign out on that
-  browser, when the user is removed, and when the push service reports the endpoint gone or rejected (`401`, `403`, `404` or
-  `410`). A disabled user receives no pushes. Subscriptions are per user and browser: another person signing in on the same
-  browser sees notifications as off until they turn them on for their account, and a browser subscription made with another
-  VAPID key (for example before `hub.db` was replaced) is replaced when you enable notifications again.
+  browser, when the user is removed, and when the push service reports the endpoint gone (`404` or `410`). A `401` or `403` is
+  logged as a likely VAPID or configuration problem and does not delete the device. A disabled user receives no pushes.
+  Subscriptions are per user and browser: another person signing in on the same browser sees notifications as off until they turn
+  them on for their account, and a browser subscription made with another VAPID key (for example before `hub.db` was replaced) is
+  replaced when you enable notifications again.
 - **Endpoints.** The hub only sends pushes to `https` URLs and never follows redirects. Without a proxy it refuses private,
   loopback, link-local, multicast and unspecified addresses at dial time; behind an HTTP proxy it refuses private IP literals,
   localhost/.local names and names that resolve locally to a private address, while the proxy bounds where pushes can go and does

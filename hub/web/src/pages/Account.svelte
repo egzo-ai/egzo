@@ -38,9 +38,9 @@
         return;
       }
       // A browser subscription belongs to whoever opted it in here: another user on this browser sees it as off until they click Enable.
-      const options = await api.pushOptions(sub.endpoint);
-      subscribed = options.enabled;
-      if (options.enabled) await api.subscribePush(subscriptionPayload(sub));
+      const { ownership } = await api.pushStatus(sub.endpoint);
+      subscribed = ownership === "me";
+      if (subscribed) await api.subscribePush(subscriptionPayload(sub));
     } catch {
       subscribed = false;
     }

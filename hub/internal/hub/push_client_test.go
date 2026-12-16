@@ -60,16 +60,58 @@ func TestPublicPushIPRefusesNonPublicAddresses(t *testing.T) {
 		"127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "169.254.169.254", "0.0.0.0",
 		"224.0.0.1", "::1", "fc00::1", "fd12::1", "fe80::1", "ff02::1", "::", "::ffff:127.0.0.1", "::ffff:10.0.0.1",
 		"::ffff:169.254.169.254",
+		"64:ff9b::7f00:1", "64:ff9b::808:808", "64:ff9b:1::1", // NAT64 is not publicly routable
+		"2002:7f00:1::", "2002:a9fe:a9fe::", "2002:a00:1::", "2002:c0a8:101::", // 6to4 with private embedded IPv4
+		"198.18.0.1", "198.19.255.254", "240.0.0.1", "255.255.255.255",
 	} {
 		ip := netip.MustParseAddr(text)
 		if publicPushIP(ip) {
 			t.Errorf("%s is not public, but was allowed", text)
 		}
 	}
-	for _, text := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"} {
+	for _, text := range []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "2002:808:808::"} {
 		if ip := netip.MustParseAddr(text); !publicPushIP(ip) {
 			t.Errorf("%s is public, but was refused", text)
 		}
+	}
+}
+
+func TestTheVAPIDSubjectMustBeMailtoOrHTTPS(t *testing.T) {
+	for _, subject := range []string{"mailto:hub@example.org", "https://hub.example.org"} {
+		if !validVAPIDSubject(subject) {
+			t.Errorf("%q was refused", subject)
+		}
+	}
+	for _, subject := range []string{"", "mailto:", "http://hub.example.org", "hub@example.org", "https://"} {
+		if validVAPIDSubject(subject) {
+			t.Errorf("%q was accepted", subject)
+		}
+	}
+
+	// An invalid fallback (a plain http public URL) is logged clearly at startup and disables sending.
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	admin, err := s.EnsureStarter(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := newPushSink(t)
+	sink.subscribeOn(t, s, admin.ID, "alice")
+	var logs lockedBuffer
+	h := New(s, slog.New(slog.NewTextHandler(&logs, nil)), FeedOptions{PublicURL: "http://hub.example.test", PushClient: sink.server.Client()})
+	if h.pushSubject != "" {
+		t.Errorf("an invalid subject was kept: %q", h.pushSubject)
+	}
+	if got := logs.String(); !strings.Contains(got, "notifications disabled") || !strings.Contains(got, "EGZO_VAPID_SUBJECT") {
+		t.Errorf("the invalid subject was not logged clearly: %s", got)
+	}
+	h.notifyUser(admin.ID)
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("alice") != 0 {
+		t.Errorf("a push was sent with an invalid VAPID subject")
 	}
 }
 
@@ -105,20 +147,16 @@ func TestPushClientRefusesPrivateEndpointsAndRedirects(t *testing.T) {
 		t.Errorf("the proxy received %d requests for private endpoints", hits)
 	}
 
-	// A direct connection to loopback is refused by the dialer's Control hook, before the TLS handshake reaches the server.
-	var loopbackHits atomic.Int32
-	loopback := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		loopbackHits.Add(1)
-		w.WriteHeader(http.StatusCreated)
-	}))
-	defer loopback.Close()
+	// A direct connection to loopback is refused by the dialer's Control hook before any TCP connection is made.
+	loopbackAddr, loopbackHits, closeLoopback := listenLoopback(t)
+	defer closeLoopback()
 	direct := newPushClientWith(nil, nil)
-	sub := testSubscription(t, loopback.URL+"/push/1")
+	sub := testSubscription(t, "https://"+loopbackAddr+"/push/1")
 	if _, err := push.Send(ctx, direct, sub, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
 		t.Error("a push to loopback was accepted")
 	}
 	if hits := loopbackHits.Load(); hits != 0 {
-		t.Errorf("the loopback server received %d requests", hits)
+		t.Errorf("the loopback listener accepted %d connections", hits)
 	}
 
 	// Redirects are never followed, even to a private address.
@@ -202,6 +240,10 @@ func TestPushClientBehindProxyDialsTheProxyAndStillRefusesPrivateTargets(t *test
 		{"https://[::1]/push/1", noDNS},
 		{"https://localhost/push/1", noDNS},
 		{"https://push.local/push/1", noDNS},
+		{"https://127.1/push/1", noDNS},
+		{"https://2130706433/push/1", noDNS},
+		{"https://0x7f.0.0.1/push/1", noDNS},
+		{"https://0x7f000001/push/1", noDNS},
 		{"https://push.internal.test/push/1", resolvesTo("10.0.0.5")},
 	} {
 		c := newPushClientWith(proxyFunc, tc.lookup)
@@ -214,20 +256,44 @@ func TestPushClientBehindProxyDialsTheProxyAndStillRefusesPrivateTargets(t *test
 		}
 	}
 
-	// With no proxy, direct dialing still refuses loopback at dial time.
-	hit := false
-	loopback := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hit = true
-		w.WriteHeader(http.StatusCreated)
-	}))
-	defer loopback.Close()
+	// With no proxy, direct dialing still refuses loopback before a TCP connection is made.
+	loopbackAddr, loopbackHits, closeLoopback := listenLoopback(t)
+	defer closeLoopback()
 	direct := newPushClientWith(nil, nil)
-	if _, err := push.Send(ctx, direct, testSubscription(t, loopback.URL+"/push/1"), payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+	if _, err := push.Send(ctx, direct, testSubscription(t, "https://"+loopbackAddr+"/push/1"), payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
 		t.Error("a direct push to loopback was accepted")
 	}
-	if hit {
-		t.Error("the direct loopback server was contacted")
+	if hits := loopbackHits.Load(); hits != 0 {
+		t.Errorf("the loopback listener accepted %d connections", hits)
 	}
+
+	// The proxied pre-check itself refuses ambiguous IPv4 spellings even when no local DNS is available.
+	for _, host := range []string{"127.1", "2130706433", "0x7f.0.0.1", "0x7f000001"} {
+		if err := checkProxiedHost(ctx, noDNS, host); err == nil {
+			t.Errorf("checkProxiedHost(%q) allowed an ambiguous IPv4 address", host)
+		}
+	}
+}
+
+// listenLoopback runs a plain TCP listener on 127.0.0.1 and counts accepted connections; a refused dial accepts none.
+func listenLoopback(t *testing.T) (addr string, accepted *atomic.Int32, closeFn func()) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n atomic.Int32
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			n.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	return l.Addr().String(), &n, func() { _ = l.Close() }
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

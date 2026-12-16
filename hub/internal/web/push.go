@@ -13,8 +13,7 @@ import (
 // maxPushSubscriptions is how many browsers one user may subscribe at once.
 const maxPushSubscriptions = 20
 
-// pushOptions answers the VAPID public key a browser needs for PushManager.subscribe, how many subscriptions the user has, and,
-// when ?endpoint= names this browser's subscription, whether this user opted that browser in.
+// pushOptions answers the VAPID public key a browser needs for PushManager.subscribe, and how many subscriptions the user has.
 // GET /api/v1/me/push
 func (s *Server) pushOptions(w http.ResponseWriter, r *http.Request, user store.User) {
 	key, err := s.hub.VAPIDPublicKey(r.Context())
@@ -27,16 +26,33 @@ func (s *Server) pushOptions(w http.ResponseWriter, r *http.Request, user store.
 		s.problem(w, r, err)
 		return
 	}
-	enabled := false
-	if endpoint := r.URL.Query().Get("endpoint"); endpoint != "" {
-		for _, sub := range subs {
-			if sub.Endpoint == endpoint {
-				enabled = true
-				break
-			}
+	writeJSON(w, http.StatusOK, map[string]any{"publicKey": key, "subscriptions": len(subs)})
+}
+
+// pushStatus says whether a browser endpoint belongs to the signed-in user: me, other (another user's on this browser), or none
+// (unknown to the hub). The endpoint is in the POST body so the capability URL stays out of access logs.
+// POST /api/v1/me/push/status
+func (s *Server) pushStatus(w http.ResponseWriter, r *http.Request, user store.User) {
+	var in struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	owner, ok, err := s.hub.Store().PushEndpointUser(r.Context(), in.Endpoint)
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	ownership := "none"
+	if ok {
+		if owner == user.ID {
+			ownership = "me"
+		} else {
+			ownership = "other"
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"publicKey": key, "subscriptions": len(subs), "enabled": enabled})
+	writeJSON(w, http.StatusOK, map[string]any{"ownership": ownership})
 }
 
 type pushSubscriptionJSON struct {

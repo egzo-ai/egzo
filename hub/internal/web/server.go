@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET "+apiPrefix+"/me/chat-accounts", s.chatAccounts)
 	api("DELETE "+apiPrefix+"/me/chat-accounts/{bridge}/{account}", s.unlinkChatAccount)
 	api("GET "+apiPrefix+"/me/push", s.pushOptions)
+	api("POST "+apiPrefix+"/me/push/status", s.pushStatus)
 	api("POST "+apiPrefix+"/me/push", s.subscribePush)
 	api("DELETE "+apiPrefix+"/me/push", s.unsubscribePush)
 	api("POST "+apiPrefix+"/chat-links/peek", s.peekChatLink)

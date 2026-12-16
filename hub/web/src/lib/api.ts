@@ -59,9 +59,10 @@ export const api = {
   unlink: (identity: string) => request<{ ok: true }>("DELETE", `/me/identities/${enc(identity)}`),
   chatAccounts: () => request<{ accounts: ChatAccount[] }>("GET", "/me/chat-accounts").then((r) => r.accounts),
   unlinkChatAccount: (bridge: string, account: string) => request<{ ok: true }>("DELETE", `/me/chat-accounts/${enc(bridge)}/${enc(account)}`),
-  /** The VAPID public key for PushManager.subscribe, how many browsers this user subscribed, and whether endpoint is this user's. */
-  pushOptions: (endpoint?: string) =>
-    request<{ publicKey: string; subscriptions: number; enabled: boolean }>("GET", `/me/push${endpoint ? `?endpoint=${enc(endpoint)}` : ""}`),
+  /** The VAPID public key for PushManager.subscribe, and how many browsers this user subscribed. */
+  pushOptions: () => request<{ publicKey: string; subscriptions: number }>("GET", "/me/push"),
+  /** Whether a browser endpoint belongs to this user (me), another user on this browser (other), or nobody (none). */
+  pushStatus: (endpoint: string) => request<{ ownership: "me" | "other" | "none" }>("POST", "/me/push/status", { endpoint }),
   /** Opts this browser in for Web Push notifications. */
   subscribePush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ ok: true }>("POST", "/me/push", sub),
   /** Turns notifications off for this browser (or every browser when endpoint is empty). */

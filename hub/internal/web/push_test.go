@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 )
@@ -146,20 +145,26 @@ func TestPushSubscriptionsAreOptedInPerUserAndRemovedAtSignOut(t *testing.T) {
 	if code, out := admin.post("/me/push", testPushSubscription(t, endpoint)); code != http.StatusOK || out["ok"] != true {
 		t.Fatalf("subscribe = %d %v", code, out)
 	}
-	if _, opts := admin.get("/me/push"); opts["subscriptions"] != float64(1) || opts["enabled"] != false {
+	if _, opts := admin.get("/me/push"); opts["subscriptions"] != float64(1) {
 		t.Errorf("after subscribing: %v", opts)
 	}
-	if _, opts := admin.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["subscriptions"] != float64(1) || opts["enabled"] != true {
-		t.Errorf("for the subscribed browser: %v", opts)
+	if _, out := admin.post("/me/push/status", map[string]string{"endpoint": endpoint}); out["ownership"] != "me" {
+		t.Errorf("for the subscribed browser: %v", out)
 	}
-	// Subscriptions are one user's: another user's options count none of them and do not claim this browser.
+	if _, out := admin.post("/me/push/status", map[string]string{"endpoint": "https://push.example.net/unknown"}); out["ownership"] != "none" {
+		t.Errorf("an unknown endpoint: %v", out)
+	}
+	// Subscriptions are one user's: another user's options count none of them, and the browser belongs to "other".
 	alice := r.browser()
 	alice.signIn("alice")
-	if _, opts := alice.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["subscriptions"] != float64(0) || opts["enabled"] != false {
+	if _, opts := alice.get("/me/push"); opts["subscriptions"] != float64(0) {
 		t.Errorf("alice sees admin's subscription: %v", opts)
 	}
-	if _, opts := admin.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["enabled"] != true {
-		t.Errorf("reading as alice moved or hid admin's subscription: %v", opts)
+	if _, out := alice.post("/me/push/status", map[string]string{"endpoint": endpoint}); out["ownership"] != "other" {
+		t.Errorf("alice's status for admin's endpoint: %v", out)
+	}
+	if _, out := admin.post("/me/push/status", map[string]string{"endpoint": endpoint}); out["ownership"] != "me" {
+		t.Errorf("reading as alice moved or hid admin's subscription: %v", out)
 	}
 	// DELETE removes only this user's subscription.
 	endpoint2 := "https://push.example.net/sub/2"
@@ -182,7 +187,7 @@ func TestPushSubscriptionsAreOptedInPerUserAndRemovedAtSignOut(t *testing.T) {
 	if _, opts := again.get("/me/push"); opts["subscriptions"] != float64(0) {
 		t.Errorf("a subscription survived sign-out: %v", opts)
 	}
-	if _, opts := again.get("/me/push?endpoint=" + url.QueryEscape(endpoint)); opts["enabled"] != false {
-		t.Errorf("the browser is still enabled after sign-out: %v", opts)
+	if _, out := again.post("/me/push/status", map[string]string{"endpoint": endpoint}); out["ownership"] != "none" {
+		t.Errorf("the browser is still known after sign-out: %v", out)
 	}
 }
