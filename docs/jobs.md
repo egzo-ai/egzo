@@ -34,8 +34,10 @@ agents:
 - `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
   agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
   template that already names a digest is published as written, once the image is on the engine. An image that cannot be
-  pulled, or has no repository digest (a locally built image, for example), fails `up` naming the job template. To move a job
-  to a new image, pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
+  pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
+  naming the job template. A locally built image is pinned to its local digest (on Podman, `localhost/…@sha256:…`) and
+  must stay on the engine: it cannot be pulled back from a registry if it is removed or pruned. To move a job to a new image,
+  pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
 - `timeout:` is a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - `egress:` is the profile the job's container reaches the network under; it is `default` when left out.
 - `resources:` takes `cpus`, `memory` and `pids` as an agent template does. A template without `pids:` gets the same default

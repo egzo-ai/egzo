@@ -425,9 +425,11 @@ agents:
   (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
   no egzo changes. `egzo project up` makes sure the image is on the engine (pulling it if missing) and pins the job template to
   its repository digest (`repository@sha256:…`): the approval covers that digest, and the job runs exactly it. An image that
-  cannot be pulled, or has no repository digest (a locally built image, for example), fails `up` naming the template. A template
-  that already names a digest is published as written, once the image is on the engine. To update a job's image, pull the new
-  tag and re-run `egzo project up`. `egzo project check` does not pull anything.
+  cannot be pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
+  naming the template. A locally built image is pinned to its local digest (on Podman, `localhost/…@sha256:…`) and must stay on
+  the engine: it cannot be pulled back from a registry if it is removed or pruned. A template that already names a digest is
+  published as written, once the image is on the engine. To update a job's image, pull the new tag and re-run
+  `egzo project up`. `egzo project check` does not pull anything.
 - **`timeout:`** is how long a job may run, a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - **`resources:`** limits the job's container as an agent template's does: `cpus` (such as `1.5`), `memory` (a size such as
   `512m` or `4g`) and `pids` (a process limit). A job that leaves `pids:` out gets the same default process limit as an agent.

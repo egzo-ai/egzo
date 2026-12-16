@@ -4,11 +4,18 @@
 package stack
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/client"
+
+	"github.com/egzo-ai/egzo/internal/engine"
 )
 
 const (
@@ -83,5 +90,69 @@ func TestRepositoryDigestPicksTheDigestToPin(t *testing.T) {
 	}
 	if _, err := RepositoryDigest(inspectFromJSON(t, `{"RepoDigests":["`+alpineRepo+`@not-a-digest"]}`), "alpine:3"); err == nil {
 		t.Error("a malformed digest was taken")
+	}
+}
+
+func TestALocallyBuiltImagePinsTheRepositoryTheEngineReports(t *testing.T) {
+	// Podman names a short locally built image localhost/egzo-spec-agent:4 and lists its digest under that repository.
+	podman := inspectFromJSON(t, `{"RepoTags":["localhost/egzo-spec-agent:4"],
+		"RepoDigests":["localhost/egzo-spec-agent@`+imageDigest+`"]}`)
+	if got, err := pinnedReference(podman, "egzo-spec-agent:4"); err != nil || got != "localhost/egzo-spec-agent@"+imageDigest {
+		t.Errorf("Podman local build = %q %v, want localhost/egzo-spec-agent@%s", got, err, imageDigest)
+	}
+	if got, err := RepositoryDigest(podman, "egzo-spec-agent:4"); err != nil || got != imageDigest {
+		t.Errorf("Podman local build digest = %q %v", got, err)
+	}
+
+	// Docker's containerd image store names the same local build docker.io/library/egzo-spec-agent.
+	docker := inspectFromJSON(t, `{"RepoTags":["egzo-spec-agent:4"],
+		"RepoDigests":["docker.io/library/egzo-spec-agent@`+otherDigest+`"]}`)
+	if got, err := pinnedReference(docker, "egzo-spec-agent:4"); err != nil || got != "docker.io/library/egzo-spec-agent@"+otherDigest {
+		t.Errorf("Docker local build = %q %v, want docker.io/library/egzo-spec-agent@%s", got, err, otherDigest)
+	}
+
+	// A ref that names a registry matches that registry's RepoTag, never a localhost tag of the same path.
+	registry := inspectFromJSON(t, `{"RepoTags":["localhost:5000/app:1","localhost/app:1"],
+		"RepoDigests":["localhost:5000/app@`+imageDigest+`","localhost/app@`+otherDigest+`"]}`)
+	if got, err := pinnedReference(registry, "localhost:5000/app:1"); err != nil || got != "localhost:5000/app@"+imageDigest {
+		t.Errorf("explicit registry = %q %v, want localhost:5000/app@%s", got, err, imageDigest)
+	}
+	// A ref with no registry may name a Docker Hub path whose RepoTag is normalized under docker.io.
+	hub := inspectFromJSON(t, `{"RepoTags":["docker.io/library/alpine:3"],
+		"RepoDigests":["docker.io/library/alpine@`+imageDigest+`"]}`)
+	if got, err := pinnedReference(hub, "alpine:3"); err != nil || got != "docker.io/library/alpine@"+imageDigest {
+		t.Errorf("Docker Hub ref = %q %v", got, err)
+	}
+}
+
+func inspectClient(t *testing.T, status int, body string) *engine.Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	api, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), client.WithVersion("1.45"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &engine.Client{API: api}
+}
+
+func TestDryRunPinsALocalImageWithoutPulling(t *testing.T) {
+	c := inspectClient(t, http.StatusOK, `{"RepoTags":["localhost/egzo-spec-agent:4"],
+		"RepoDigests":["localhost/egzo-spec-agent@`+imageDigest+`"]}`)
+	var out bytes.Buffer
+	pinned, changed, err := pinJobImageDryRun(context.Background(), c, "prod-deploy", "egzo-spec-agent:4", &out)
+	if err != nil || changed || pinned != "localhost/egzo-spec-agent@"+imageDigest || out.Len() != 0 {
+		t.Errorf("dry run of a local image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
+	}
+
+	missing := inspectClient(t, http.StatusNotFound, `{"message":"No such image"}`)
+	out.Reset()
+	pinned, changed, err = pinJobImageDryRun(context.Background(), missing, "prod-deploy", "egzo-spec-agent:4", &out)
+	if err != nil || !changed || pinned != "" || !strings.Contains(out.String(), "would pull image egzo-spec-agent:4 for job prod-deploy") {
+		t.Errorf("dry run of a missing image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
 	}
 }
