@@ -420,17 +420,6 @@ func (h *Hub) openTasks(project string) []Task {
 	return list
 }
 
-// runningTasks are the tasks that run on the agents of a project, oldest first.
-func (h *Hub) runningTasks(project string) []Task {
-	var list []Task
-	for _, t := range h.openTasks(project) {
-		if !t.Over() {
-			list = append(list, t)
-		}
-	}
-	return list
-}
-
 // withTasks puts on each agent what the hub does on it, or the failure nobody dismissed; the latest wins. An agent the project does
 // not have (yet, or any more) is shown while a task runs on it, and a spawn that failed is shown until it is dismissed: a spawn is one
 // agent from when it was asked for, and a removal does not leave a gap before it ends.
