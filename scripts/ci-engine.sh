@@ -45,6 +45,16 @@ install_latest_podman() {
 	tar -xzf "$dir/podman.tar.gz" -C "$dir"
 	rm -f "$dir/podman-linux-amd64/usr/local/bin/runc"
 	sudo cp -r "$dir/podman-linux-amd64/usr/." /usr/
+	# Two settings of Ubuntu's Podman 5.7 configuration that the new versions refuse:
+	# - netavark 2.0 removed its iptables backend, and Ubuntu's containers.conf selects it: use nftables.
+	# - The storage library of Podman 6 applies storage.conf's graphroot and runroot to rootless users too (rootless_storage_path
+	#   is deprecated), and Ubuntu's sets the rootful /var/lib/containers/storage: use upstream's storage.conf, which sets neither,
+	#   as a distribution shipping Podman 6 would.
+	echo "Ubuntu's firewall setting:"; grep -rn firewall_driver /etc/containers/containers.conf /usr/share/containers/containers.conf 2>/dev/null | grep -v '^\s*#' || true
+	sudo mkdir -p /etc/containers/containers.conf.d
+	printf '[network]\nfirewall_driver = "nftables"\n' | sudo tee /etc/containers/containers.conf.d/40-spec-nftables.conf
+	if [ -f /etc/containers/storage.conf ]; then sudo mv /etc/containers/storage.conf /etc/containers/storage.conf.ubuntu; fi
+	sudo cp "$dir/podman-linux-amd64/etc/containers/storage.conf" /etc/containers/storage.conf
 	rm -rf "$dir"
 	hash -r 2>/dev/null || true
 	echo "after: $(command -v podman) $(podman --version); sudo: $(sudo sh -c 'command -v podman')"
