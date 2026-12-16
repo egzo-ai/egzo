@@ -134,10 +134,22 @@ type agentsResult struct {
 	You Self `json:"you"`
 	// Templates is every template of the project, with what its agents may spawn and run.
 	Templates []TemplateInfo `json:"templates"`
-	// JobTemplates is what the caller may run: the job templates of its own jobs:, with what a request of each may name.
-	JobTemplates map[string]config.ResolvedJob `json:"job_templates,omitempty"`
+	// JobTemplates is what the caller may run: the job templates of its own jobs:, with what a request of each may name
+	// and the egress profile it runs under, described as a job uses it.
+	JobTemplates map[string]JobTemplate `json:"job_templates,omitempty"`
 	// Agents are the other agents, with who started each and whom each works for.
 	Agents []AgentView `json:"agents"`
+}
+
+// JobTemplate is one job template of the caller's template in `agents`: what a request of it may name, how it runs, and its
+// egress profile as a job uses it.
+type JobTemplate struct {
+	Secrets   map[string]string `json:"secrets,omitempty"`
+	Services  map[string]string `json:"services,omitempty"`
+	Image     string            `json:"image"`
+	Timeout   string            `json:"timeout"`
+	Resources config.Resources  `json:"resources,omitempty"`
+	Egress    access.JobEgress  `json:"egress"`
 }
 
 // Self is what an agent is told of itself in `agents`.
@@ -291,8 +303,11 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 			"agent has its template, harness, what it is doing and how many requests it has open, who started it and whom it works for; " +
 			"spawned_by_you marks the ones you may stop, start and remove. Each template has its harness, model, can_spawn and can_run_jobs. " +
 			"Under you: your template, who started you, whom you work for, and what you may spawn and run; job_templates holds each job " +
-			"you may run, with its image, timeout, egress, resource limits, and the secrets and services a request of it may name, " +
-			"with the description to read before you write it.",
+			"you may run, with its image, timeout, resource limits, the secrets and services a request of it may name with their " +
+			"description, and its egress profile in the same shape access gives your own: profile, allow, other_hosts, services and ssh. " +
+			"Each egress service lists its hosts and how a job uses it: requestable marks the ones in the job template's services: " +
+			"allowlist, whose stand-in is made for the job alone when the request names it and a person approves it; the other " +
+			"services' hosts are reachable but get no credential. Read it before writing a job: what it lists is all the job can reach.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, agentsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {
@@ -305,13 +320,13 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 		runnable := canRunJobsOf(templates, me.Template)
 		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), Template: me.Template, Harness: me.Harness, Principal: me.Principal,
 			CanSpawn: canSpawn(templates, me.Template), CanRunJobs: runnable}
-		available := map[string]config.ResolvedJob{}
+		available := map[string]JobTemplate{}
 		if len(runnable) > 0 {
 			for _, name := range runnable {
 				if template, ok := published.Jobs[name]; ok {
-					template.Runtime = nil // the approval view shows the runtime; an agent is told how the job runs, not which OCI runtime
-					template.Resources = effectiveJobResources(template.Resources)
-					available[name] = template
+					available[name] = JobTemplate{Secrets: template.Secrets, Services: template.Services, Image: template.Image,
+						Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
+						Egress: access.JobOf(template.Egress, published.JobProfiles[template.Egress], template.Services)}
 				}
 			}
 		}
@@ -420,7 +435,7 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 }
 
 type runJobArgs struct {
-	Template string            `json:"template" jsonschema:"a job template your own template's jobs: lists: agents shows them under you.can_run_jobs and job_templates"`
+	Template string            `json:"template" jsonschema:"a job template your own template's jobs: lists: agents shows them under you.can_run_jobs and job_templates, each with its egress profile (allowed hosts, services and ssh servers)"`
 	Files    map[string]string `json:"files" jsonschema:"the bundle: each file's path, relative and inside the bundle, to its contents (UTF-8 text); at most 16 files, 16 KB each and 32 KB together"`
 	Command  []string          `json:"command" jsonschema:"the main command: the first argument is the bundle file to run, as a relative path such as ./run.sh, and egzo executes it directly, so put the interpreter in that file's shebang (#!/bin/sh); the other arguments are free-form. A shell string such as sh -c is refused, because its first argument is not a file of the bundle"`
 	Secrets  []string          `json:"secrets,omitempty" jsonschema:"the secret references to fetch, each one the job template allows, as a <vault>/<name> reference; job_templates in agents says which, with their description"`
@@ -441,7 +456,9 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 		Name: "run_job",
 		Description: "Ask a person to approve running your bundle once in a throwaway, privileged container: a job. The bundle is a few files " +
 			"(at most 16, 16 KB each and 32 KB together), and the main command runs one of them. Name only secrets and services the job " +
-			"template allows (agents shows them under job_templates, with their description). egzo checks it at once and returns a job id; " +
+			"template allows; agents shows each job template under job_templates with its secrets, its services and their descriptions, " +
+			"and its egress profile (allowed hosts, services marked requestable or not, ssh servers), so read it first: other hosts are refused. " +
+			"egzo checks it at once and returns a job id; " +
 			"the request then waits for an approver, with no expiry. Nothing runs unless a person approves it, and one approval covers one " +
 			"run, bound to the exact request. It returns at once; egzo tells you if it is denied, and the result comes back as a message. " +
 			"Only one request of yours is pending at a time.",

@@ -216,6 +216,7 @@ type publishedTemplate struct {
 type publishedFile struct {
 	Templates   map[string]publishedTemplate
 	Jobs        map[string]config.ResolvedJob
+	JobProfiles map[string]*config.ResolvedProfile
 	FeaturesOff []string
 }
 

@@ -19,8 +19,24 @@ from conftest import LABEL_PREFIX
 from hubkit import eventually
 from support import custom, spec
 
-PROD = {"services": {"db": {
-    "hosts": ["db.example.com"], "placeholder": "DB_URL", "headers": ["X-Key"], "credential": "env/PROD_DB_URL"}}}
+SSH_KEY = """-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACDYGj4/zlKCWIj0hZtzsdZHJvhnZmvM0W8bbLR6dYEk5gAAAJh69bCPevWw
+jwAAAAtzc2gtZWQyNTUxOQAAACDYGj4/zlKCWIj0hZtzsdZHJvhnZmvM0W8bbLR6dYEk5g
+AAAECvzjAEkyYudajlbB3br8f4Mb9bVQAX8N9kGnkCzAEJ+tgaPj/OUoJYiPSFm3Ox1kcm
++Gdma8zRbxtstHp1gSTmAAAAE3VidW50dUBhNjgyZDllZGZkNGUBAg==
+-----END OPENSSH PRIVATE KEY-----
+"""
+SSH_HOST_KEY = "SHA256:ob152fK7WNodWgo9alrjnGCOIBvIgiB46k4uokLJ49M"
+
+PROD = {
+    "allow": ["api.example.com"],
+    "services": {
+        "db": {"hosts": ["db.example.com"], "placeholder": "DB_URL", "headers": ["X-Key"], "credential": "env/PROD_DB_URL"},
+        "docs": {"hosts": ["docs.example.com"], "inspect": True},
+    },
+    "ssh": {"prod": {"host": "prod.example.com", "user": "deploy", "key": "env/PROD_SSH_KEY", "host_key": SSH_HOST_KEY}},
+}
 
 
 def document(engine, egzo, hub):
@@ -44,7 +60,7 @@ def document(engine, egzo, hub):
 
 @pytest.fixture(scope="module")
 def project(shared_project, engine, egzo, fake_hub):
-    shared_project.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db"})
+    shared_project.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": SSH_KEY})
     shared_project.write(document(engine, egzo, fake_hub))
     shared_project.ok("project up")
     shared_project.ok("project register", input=fake_hub.code("alice") + "\n")
@@ -206,11 +222,53 @@ def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, 
     templates = {t["name"]: t for t in listed["templates"]}
     assert templates["coder"]["can_run_jobs"] == ["prod-deploy", "slow", "long"] and templates["plain"]["can_run_jobs"] == []
     job = listed["job_templates"]["prod-deploy"]
-    assert job["egress"] == "prod" and job["timeout"] == "10m"
+    assert job["timeout"] == "10m"
     assert job["image"].startswith("docker.io/library/alpine@sha256:"), "up publishes the job image pinned to its digest"
     assert job["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
     assert job["secrets"] == {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"}
     assert job["services"] == {"db": "the production database"}
+    egress = job["egress"]
+    assert egress["profile"] == "prod" and egress["allow"] == ["api.example.com"], egress
+    assert "refused" in egress["other_hosts"], egress
+    assert egress["ssh"] == ["prod"], egress
+    services = {s["name"]: s for s in egress["services"]}
+    assert set(services) == {"db", "docs"}, egress
+    db = services["db"]
+    assert db["requestable"] is True and db["description"] == "the production database" and db["hosts"] == ["db.example.com"], db
+    assert db["credential"] == "placeholder" and db["variable"] == "DB_URL" and db["headers"] == ["X-Key"], db
+    assert "stand-in" in db["how"] and "made for this job alone" in db["how"] and "person approves" in db["how"], db["how"]
+    docs = services["docs"]
+    assert docs["requestable"] is False and docs["credential"] == "none", docs
+    assert docs["hosts"] == ["docs.example.com"] and "reachable" in docs["how"] and "no credential" in docs["how"], docs
+    raw = json.dumps(egress)
+    assert "env/" not in raw and SSH_KEY not in raw and "PRIVATE KEY" not in raw, "the job's egress names no vault and no secret"
+
+
+def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(project, coder, engine, egzo, fake_hub):
+    listed, error = tool(coder, "agents")
+    assert error is None, error
+    before = listed["job_templates"]["prod-deploy"]["egress"]
+    assert before["allow"] == ["api.example.com"] and before["ssh"] == ["prod"], before
+
+    changed = document(engine, egzo, fake_hub)
+    changed["egress"]["prod"]["allow"].append("new.example.com")
+    changed["egress"]["prod"]["ssh"]["staging"] = {
+        "host": "staging.example.com", "user": "deploy", "key": "env/PROD_SSH_KEY", "host_key": SSH_HOST_KEY}
+    project.write(changed)
+    project.ok("project up", timeout=300)
+    try:
+        listed, error = tool(coder, "agents")
+        assert error is None, error
+        after = listed["job_templates"]["prod-deploy"]["egress"]
+        assert after["allow"] == ["api.example.com", "new.example.com"], after
+        assert after["ssh"] == ["prod", "staging"], after
+    finally:
+        project.write(document(engine, egzo, fake_hub))
+        project.ok("project up", timeout=300)
+    listed, error = tool(coder, "agents")
+    assert error is None, error
+    restored = listed["job_templates"]["prod-deploy"]["egress"]
+    assert restored["allow"] == ["api.example.com"] and restored["ssh"] == ["prod"], restored
 
 
 def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, egzo, fake_hub, make_project):

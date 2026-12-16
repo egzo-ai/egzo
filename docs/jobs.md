@@ -54,9 +54,25 @@ This page is the request, the approval, what reaches the job, and what an approv
 ## A request: `run_job`
 
 An agent whose template lists job templates under `jobs:` gets three tools: `run_job`, `cancel_job` and `jobs`. `agents`
-shows the job templates it may request under `you.job_templates`, with each template's image pinned to its digest
-(`repository@sha256:…`), timeout, egress profile, resource limits, and the secrets and services it allows, each with its
-description.
+shows the job templates it may request under `job_templates`, with each template's image pinned to its digest
+(`repository@sha256:…`), timeout, resource limits, the secrets and services it allows (each with its description), and its
+egress profile.
+
+The job template's `egress` describes the profile a job runs under in the same shape `access` gives an agent for its own
+profile: `profile`, `allow` (the hosts it allows), `other_hosts` (every other host is refused by the proxy), `services` and
+`ssh` (the profile's ssh servers by name). Each service lists its `hosts`, its kind of `credential` and how a job uses it,
+and `requestable` marks whether the job template's `services:` allowlist lets a request name it:
+
+- a requestable service shows its `variable` (the stand-in's environment variable), `fields`/`headers` where the proxy swaps it,
+  and its `description` from the template's `services:` list. A job gets a stand-in only for a service its request names and a
+  person approves: one made for that job alone, swapped for the service's credential by the proxy on the job's requests to
+  those hosts;
+- another service of the profile is still listed with its hosts, but is not requestable: `credential` is `none` and `how` says
+  its hosts are reachable, with no credential for the job. Naming it in a request is refused.
+
+Like `access`, the job's egress profile names no secret value and no vault. When `up` changes a job template or its profile,
+the next `agents` call shows the change for a running agent, with no restart. The hub's approval view lists the same allowed
+hosts and service hosts, from the same profile description, so the agent and the approver cannot disagree.
 
 `run_job` takes:
 
@@ -113,7 +129,8 @@ Users, viewers, operators without a role, and agents are never approvers. The ca
 - the secret references and services, each with the description the job template gives it;
 - the image as `repository@digest`, the runtime or the engine's default, the timeout, and the effective resource limits (`cpus`,
   `memory` and `pids`; a template without `pids` gets the agents' default of 4096);
-- the egress profile with every host it reaches, including each service's hosts;
+- the egress profile with every host it reaches, including each service's hosts and its ssh servers' hosts, described by the
+  same function as the job template's `egress` in `agents`;
 - the requesting agent, its activity and status line, and its recent job requests.
 
 Only admins and owners can **Approve**, **Deny** or **Kill**. Each decision is bound to the request hash the person saw and
@@ -140,6 +157,10 @@ only in requests to the service's hosts, fields and headers, under its `paths` i
 ([how](security.md#how-secret-injection-works)). The job never holds the credential, and an agent's own stand-in is not it. A
 service must be declared with a secret credential in the job's `egress:` profile; an OAuth sign-in is refused, since a job has
 no sign-in for the proxy to use.
+
+A service a job template's `services:` list names is marked `requestable: true` in its `egress` view in `agents`; another
+service of the same profile is reachable by the job under the profile's `allow` and service hosts, but gets no credential and
+cannot be named in a request.
 
 Choose a **secret** when the job itself needs the value and the proxy cannot swap it in: an SSH private key, a database URL, or
 any credential a client transforms or does not send in a header or field the service names. These are real values. The job
@@ -242,8 +263,9 @@ An approval is a decision that code written by an agent may run once with the ac
 - **The secrets and services.** Check the agent asks only for what the job needs. Services give stand-ins the job cannot read;
   `secrets` give the job the real values as files, which it can print or send where its egress profile allows. Remember that
   the job's output comes back as is.
-- **The egress profile and its hosts.** Check every host the job can reach, including each service's hosts. The profile is the
-  limit on where the job can send what it has.
+- **The egress profile and its hosts.** Check every host the job can reach, including each service's hosts and the profile's
+  ssh servers. The same profile description is shown to the requesting agent under `job_templates.<name>.egress` in `agents`.
+  The profile is the limit on where the job can send what it has.
 - **The runtime, timeout and resource limits.** Check how long the job may run and what it may use.
 
 If anything is not what you expect, **Deny** with the reason: the agent gets the reason, and nothing runs.
