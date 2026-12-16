@@ -30,36 +30,83 @@ insecure_test_registry() {
 	printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' | sudo tee /etc/containers/registries.conf.d/50-spec-registry.conf
 }
 
-# EXPERIMENT (not for main): replace the runner's Podman 5.7.0 with the newest upstream Podman and netavark, from the static build
-# of https://github.com/mgoltzsche/podman-static (podman 6.2.1, netavark 2.1.0, aardvark-dns 2.1.0, conmon 2.2.1, pasta, crun 1.31).
-# Only the binaries are installed, into /usr/local, which comes first in PATH (sudo's secure_path too) and in Podman's helper
-# directories; the distribution's /etc/containers is kept, so only the versions change. Its runc is left out: Docker, which the
-# specs' test registry runs on, would pick it up from PATH.
-PODMAN_STATIC_VERSION=v6.2.1
-PODMAN_STATIC_SHA256_AMD64=e95435d3ad37be41ec00a6b10ea5063563c9f8b485da47fbb1cbc21eb102464f
+# EXPERIMENT (not for main): a clean install of the newest upstream Podman stack in place of the runner's Podman 5.7.0.
+# The runner image ships Podman, buildah, skopeo, crun, conmon, netavark, aardvark-dns and their configuration (containers-common)
+# from Ubuntu: they are purged with that configuration, so nothing of 5.7 is left for the new versions to trip on. Then:
+# - Podman is built from its release tag with the default build tags (systemd, apparmor, seccomp, sqlite), as a distribution would,
+#   with the Go that actions/setup-go installed for egzo, and installed under /usr/local;
+# - netavark, aardvark-dns, conmon and crun are their upstream release binaries, checked against the sums GitHub publishes;
+# - Ubuntu's passt (pasta), catatonit and uidmap stay: no upstream binaries, and they are not part of the 5.7 stack;
+# - the configuration is Podman's built-in defaults (netavark with nftables, overlay storage, the default seccomp profile), plus a
+#   registries.conf for short names and a policy.json, which Podman needs to pull;
+# - AppArmor: Ubuntu restricts unprivileged user namespaces to programs whose profile allows them, and its podman profile names
+#   /usr/bin/podman only, so /usr/local/bin/podman and crun get a profile of their own, like Ubuntu's.
+PODMAN_VERSION=v6.2.1
+NETAVARK_VERSION=v2.1.0
+NETAVARK_SHA256=39fb540daf7578a793510b27b592b10f17b5d9aa3b07bc5c3f40881f12d590bd
+AARDVARK_VERSION=v2.1.0
+AARDVARK_SHA256=a7bc5252ee0e083f3f46d5bb9dc5f0abdbaa31a70a5a19012412dc8055ac2976
+CONMON_VERSION=v2.2.1
+CONMON_SHA256=1d97294c14c43d477e0a0826e9cd0f2a2af373ddfafe6f10252e8a3c43f32be6
+CRUN_VERSION=1.31
+CRUN_SHA256=8cacae171bb0e5f9e275adac2eeb2c6ec8c69fdedff7b008eadd8cdd25b0d349
+
+fetch_checked() { # url sha256 destination
+	curl -fsSL -o "$3" "$1"
+	echo "$2  $3" | sha256sum -c -
+}
+
 install_latest_podman() {
 	echo "before: $(command -v podman) $(podman --version)"
+	export DEBIAN_FRONTEND=noninteractive
+	purge=""
+	for pkg in podman podman-docker buildah skopeo crun conmon netavark aardvark-dns containers-common golang-github-containers-common golang-github-containers-image; do
+		if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then purge="$purge $pkg"; fi
+	done
+	echo "purging:$purge"
+	# shellcheck disable=SC2086 # a list of package names
+	[ -z "$purge" ] || sudo apt-get purge -y $purge
+	sudo rm -rf /etc/containers /usr/share/containers /var/lib/containers /run/containers "$HOME/.config/containers" "$HOME/.local/share/containers"
+	hash -r 2>/dev/null || true
+	if command -v podman crun conmon >/dev/null 2>&1; then echo "left after the purge: $(command -v podman crun conmon)" >&2; exit 1; fi
+
+	sudo apt-get update -q
+	sudo apt-get install -y -q --no-install-recommends make gcc pkg-config libseccomp-dev libsystemd-dev libapparmor-dev \
+		libgpgme-dev libsqlite3-dev passt catatonit uidmap
 	dir=$(mktemp -d)
-	curl -fsSL -o "$dir/podman.tar.gz" "https://github.com/mgoltzsche/podman-static/releases/download/$PODMAN_STATIC_VERSION/podman-linux-amd64.tar.gz"
-	echo "$PODMAN_STATIC_SHA256_AMD64  $dir/podman.tar.gz" | sha256sum -c -
-	tar -xzf "$dir/podman.tar.gz" -C "$dir"
-	rm -f "$dir/podman-linux-amd64/usr/local/bin/runc"
-	sudo cp -r "$dir/podman-linux-amd64/usr/." /usr/
-	# Two settings of Ubuntu's Podman 5.7 configuration that the new versions refuse:
-	# - netavark 2.0 removed its iptables backend, and Ubuntu's containers.conf selects it: use nftables.
-	# - The storage library of Podman 6 applies storage.conf's graphroot and runroot to rootless users too (rootless_storage_path
-	#   is deprecated), and Ubuntu's sets the rootful /var/lib/containers/storage: use upstream's storage.conf, which sets neither,
-	#   as a distribution shipping Podman 6 would.
-	echo "Ubuntu's firewall setting:"; grep -rn firewall_driver /etc/containers/containers.conf /usr/share/containers/containers.conf 2>/dev/null | grep -v '^\s*#' || true
-	sudo mkdir -p /etc/containers/containers.conf.d
-	printf '[network]\nfirewall_driver = "nftables"\n' | sudo tee /etc/containers/containers.conf.d/40-spec-nftables.conf
-	if [ -f /etc/containers/storage.conf ]; then sudo mv /etc/containers/storage.conf /etc/containers/storage.conf.ubuntu; fi
-	sudo cp "$dir/podman-linux-amd64/etc/containers/storage.conf" /etc/containers/storage.conf
+	git clone -q --depth 1 --branch "$PODMAN_VERSION" https://github.com/containers/podman.git "$dir/podman"
+	(cd "$dir/podman" && go version && make podman rootlessport quadlet)
+	"$dir/podman/bin/podman" --version
+	# What `make install.bin PREFIX=/usr/local` installs, without running make as root (whose PATH has no Go).
+	sudo install -d -m 755 /usr/local/bin /usr/local/libexec/podman
+	sudo install -m 755 "$dir/podman/bin/podman" /usr/local/bin/podman
+	sudo install -m 755 "$dir/podman/bin/rootlessport" "$dir/podman/bin/quadlet" /usr/local/libexec/podman/
+	fetch_checked "https://github.com/containers/netavark/releases/download/$NETAVARK_VERSION/netavark.gz" "$NETAVARK_SHA256" "$dir/netavark.gz"
+	fetch_checked "https://github.com/containers/aardvark-dns/releases/download/$AARDVARK_VERSION/aardvark-dns.gz" "$AARDVARK_SHA256" "$dir/aardvark-dns.gz"
+	gunzip "$dir/netavark.gz" "$dir/aardvark-dns.gz"
+	sudo install -m 755 "$dir/netavark" "$dir/aardvark-dns" /usr/local/libexec/podman/
+	fetch_checked "https://github.com/containers/conmon/releases/download/$CONMON_VERSION/conmon.amd64" "$CONMON_SHA256" "$dir/conmon"
+	sudo install -m 755 "$dir/conmon" /usr/local/libexec/podman/conmon
+	fetch_checked "https://github.com/containers/crun/releases/download/$CRUN_VERSION/crun-$CRUN_VERSION-linux-amd64" "$CRUN_SHA256" "$dir/crun"
+	sudo install -m 755 "$dir/crun" /usr/local/bin/crun
 	rm -rf "$dir"
+
+	sudo install -d -m 755 /etc/containers
+	printf 'unqualified-search-registries = ["docker.io"]\n' | sudo tee /etc/containers/registries.conf
+	printf '{"default": [{"type": "insecureAcceptAnything"}]}\n' | sudo tee /etc/containers/policy.json
+
+	for program in podman crun; do
+		printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile egzo-ci-%s /usr/local/bin/%s flags=(unconfined) {\n  userns,\n}\n' "$program" "$program" |
+			sudo tee "/etc/apparmor.d/egzo-ci-$program" >/dev/null
+		sudo apparmor_parser -r "/etc/apparmor.d/egzo-ci-$program"
+	done
+
 	hash -r 2>/dev/null || true
 	echo "after: $(command -v podman) $(podman --version); sudo: $(sudo sh -c 'command -v podman')"
-	/usr/local/lib/podman/netavark --version
-	/usr/local/lib/podman/aardvark-dns --version
+	/usr/local/libexec/podman/netavark --version
+	/usr/local/libexec/podman/aardvark-dns --version
+	/usr/local/libexec/podman/conmon --version | head -1
+	crun --version | head -1
 }
 
 platform=${1:?usage: ci-engine.sh docker|docker-gvisor|docker-sysbox|docker-kata|podman|podman-rootless}
