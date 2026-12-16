@@ -42,7 +42,8 @@
     if (a) {
       const st = agentStatus(a);
       if (st.kind === "starting") return ["", `${st.label[0]!.toUpperCase()}${st.label.slice(1)}…`];
-      if (a.waiting) return ["waiting", "? " + (a.status || "Waiting for an answer")];
+      if (st.kind === "error") return ["error", st.label];
+      if (st.kind === "waiting") return ["waiting", "? " + (a.status || (st.label === "blocked" ? "Blocked" : "Waiting for an answer"))];
       return ["", a.status || (st.kind === "running" ? "" : st.label)];
     }
     return ["", ""];
@@ -51,7 +52,8 @@
   function label(t: Term): string {
     const a = agentOf(t);
     const s = shownState(t);
-    return `${t.agent}, ${projectName(t.project)}, ${stateText[s]}${s === "connected" && a && a.activity !== "unknown" ? ", " + a.activity : ""}${t.unread ? ", new output" : ""}`;
+    const st = a ? agentStatus(a) : null;
+    return `${t.agent}, ${projectName(t.project)}, ${stateText[s]}${s === "connected" && st ? ", " + st.label : ""}${t.unread ? ", new output" : ""}`;
   }
 
   // the nav belongs to one project: its pages and its open terminals; other projects are one click away on the project list
@@ -170,8 +172,8 @@
           </span>
           <span class="nm">{t.agent}</span>
           <span class="end">
-            {#if a?.waiting && s === "connected" && !sel}<span class="qcount" title="waiting for an answer">?</span>{/if}
-            {#if t.unread && !sel && !a?.waiting}<span class="unread" title="new output"></span>{/if}
+            {#if ast?.kind === "waiting" && s === "connected" && !sel}<span class="qcount" title="waiting for an answer">?</span>{/if}
+            {#if t.unread && !sel && ast?.kind !== "waiting"}<span class="unread" title="new output"></span>{/if}
             <span class="n">{i + 1}</span>
             <button class="x" aria-label="Close {t.agent}" onclick={(e) => { e.stopPropagation(); closeTerm(t.id); }}><Icon name="x" size="sm" /></button>
           </span>

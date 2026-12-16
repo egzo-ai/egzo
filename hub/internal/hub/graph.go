@@ -40,17 +40,18 @@ type GraphPerson struct {
 // line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved, and one more when it waits
 // on them in its chat (WaitsInChat: it works for them in the end, and it is blocked).
 type GraphAgent struct {
-	Name         string `json:"name"`
-	Template     string `json:"template"`
-	State        string `json:"state"`
-	Activity     string `json:"activity"`
-	Status       string `json:"status,omitempty"`
-	Waiting      bool   `json:"waiting,omitempty"`
-	WaitingOnYou int    `json:"waitingOnYou,omitempty"`
-	WaitingOnJob int    `json:"waitingOnJob,omitempty"` // how many of WaitingOnYou are job approvals (#367)
-	WaitsInChat  bool   `json:"waitsInChat,omitempty"`
-	SpawnedBy    string `json:"spawnedBy"`
-	Principal    string `json:"principal,omitempty"`
+	Name         string     `json:"name"`
+	Template     string     `json:"template"`
+	State        string     `json:"state"`
+	Activity     string     `json:"activity"`
+	Status       string     `json:"status,omitempty"`
+	Waiting      bool       `json:"waiting,omitempty"`
+	WaitingOnYou int        `json:"waitingOnYou,omitempty"`
+	WaitingOnJob int        `json:"waitingOnJob,omitempty"` // how many of WaitingOnYou are job approvals (#367)
+	WaitsInChat  bool       `json:"waitsInChat,omitempty"`
+	SpawnedBy    string     `json:"spawnedBy"`
+	Principal    string     `json:"principal,omitempty"`
+	Task         *TaskBrief `json:"task,omitempty"`
 }
 
 // GraphHost is a host an agent reached: its connections in what the hub keeps of the proxy's log, and the refusals not fixed since.
@@ -88,6 +89,10 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 		}
 	}
 	g := Graph{People: []GraphPerson{}, Agents: []GraphAgent{}, Messages: []store.Traffic{}, Hosts: []GraphHost{}}
+	tasks := map[string]*TaskBrief{}
+	for _, t := range h.openTasks(project) {
+		tasks[t.Agent] = TaskBriefOf(t)
+	}
 	shown := map[string]bool{}     // agent:<name>
 	people := map[string]bool{}    // what is not an agent
 	network := map[string]string{} // instance id -> name, of the agents whose network the user sees
@@ -103,7 +108,7 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 			waiting++
 		}
 		g.Agents = append(g.Agents, GraphAgent{Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
-			Waiting: a.Waiting, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal})
+			Waiting: a.Waiting, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal, Task: tasks[a.Name]})
 		for _, who := range []string{a.Actor, a.Principal} {
 			if who != "" && !strings.HasPrefix(who, "agent:") {
 				people[who] = true

@@ -2,7 +2,7 @@
 // reports. Every view draws the same status from this, so no agent shows two statuses and the colours and words always agree.
 
 import { taskDoing, taskFailedLabel } from "./format";
-import type { Task, TaskVerb } from "./types";
+import type { Task, TaskBrief, TaskVerb } from "./types";
 
 /** The visual families shared by agent status pills and dots (and the generic result/outcome pills). */
 export type StatusKind = "starting" | "working" | "idle" | "running" | "waiting" | "stopped" | "error" | "warn" | "unreachable" | "done" | "neutral";
@@ -20,8 +20,8 @@ export interface AgentStatusInput {
   activity?: string;
   waiting?: boolean;
   status?: string;
-  /** The hub's task on the agent: a verb from the project list, or the whole task from the agent page. */
-  task?: Task | TaskVerb;
+  /** The hub's open task on the agent: its brief from a project list or graph, or the whole task from the agent page. */
+  task?: Task | TaskBrief | TaskVerb;
 }
 
 /** The status of one agent: what the hub is doing to it wins over what it is doing, so there is always one status. */

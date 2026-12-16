@@ -148,6 +148,14 @@ export interface JobDetail extends JobView {
   recentJobs: JobView[];
 }
 
+/** What the project list and graph know of the hub's open task on an agent: running, or a failure not dismissed. */
+export interface TaskBrief {
+  verb: TaskVerb;
+  state: Task["state"];
+  step?: string;
+  error?: string;
+}
+
 /** One agent, as the project list and the sidebar know it (from what its link pushed). */
 export interface AgentBrief {
   name: string;
@@ -156,8 +164,8 @@ export interface AgentBrief {
   activity: string;
   status: string;
   waiting: boolean;
-  /** The verb of the task the hub runs on it. */
-  task?: TaskVerb;
+  /** The hub's open task on it, running or a failure not dismissed. */
+  task?: TaskBrief;
 }
 
 /** How far the agents' activity can be trusted: the status the control sidecar logs, followed by the hub. */
@@ -503,7 +511,7 @@ export interface GraphTraffic {
  * them in its chat (waitsInChat). */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
-  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
+  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; task?: TaskBrief; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
   messages: GraphTraffic[];
   hosts: { agent: string; host: string; conns: number; denied: number }[];
 }

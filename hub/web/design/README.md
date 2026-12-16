@@ -22,7 +22,7 @@ Published copies (same content): design system https://claude.ai/artifact/6E1H1z
 - Fonts are self-hosted, not loaded from a CDN: **JetBrains Mono** (UI and terminal) and **Martian Mono** (page titles and the wordmark only). Both are OFL.
 - Terminal is **xterm.js** (already vendored under `/static/xterm/`), themed from the `--term-*` tokens (snippet below).
 - Dark mode first, light mode required. WCAG AA contrast (already verified for every token pair), visible focus everywhere, full keyboard use.
-- Orange is the only warm colour. Never tint a neutral toward it and never use a dimmed orange as a fill: orange mixed into a dark grey is brown. Selected rows use a neutral lift plus an orange rule. In light mode orange is never text: links are text-coloured with an orange underline, and orange appears only as fills, rules and dots.
+- Orange is the only warm colour. Never tint a neutral toward it and never use a dimmed orange as a fill: orange mixed into a dark grey is brown. Selected rows use a neutral lift plus an orange rule. In light mode orange is never text: links are text-coloured with an orange underline, and orange appears only as fills, rules and dots. Exception: the starting/busy status uses orange (`--status-starting`) on a soft orange wash in dark mode and dark orange in light mode, where it is a status colour, not decoration.
 - No scanlines or other CRT effects. The retro feel comes from orange, monospace and a faint `--glow-accent` in dark mode only.
 
 ## App shell

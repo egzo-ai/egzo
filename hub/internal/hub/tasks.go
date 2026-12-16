@@ -87,6 +87,19 @@ type ExistsError struct{ Agent string }
 
 func (e ExistsError) Error() string { return "there is already an agent named " + e.Agent }
 
+// TaskBrief is what a list of agents needs of the hub's task on one: its verb, state and step or failure.
+type TaskBrief struct {
+	Verb  string `json:"verb"`
+	State string `json:"state"`
+	Step  string `json:"step,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// TaskBriefOf reads a task as TaskBrief.
+func TaskBriefOf(t Task) *TaskBrief {
+	return &TaskBrief{Verb: t.Verb, State: t.State, Step: t.Step, Error: t.Err}
+}
+
 // TaskView is a task as a user sees it on its agent.
 type TaskView struct {
 	Task

@@ -96,7 +96,7 @@ type ProjectRef struct {
 	Features []string
 	// Feed says how far what the agents are doing can be trusted.
 	Feed Feed
-	// Tasks are what the hub does on the project's agents now.
+	// Tasks are the hub's open tasks on the project's agents: running, or a failure not dismissed.
 	Tasks []Task
 	// Denied is how many hosts its agents the user may see the network of were refused in the last hour, and have not reached since: the
 	// sum of the agents' Denied.
@@ -128,7 +128,7 @@ func (h *Hub) Projects(ctx context.Context, user store.User) ([]ProjectRef, erro
 		if role := seen(user, roles[reg.ID]); role != rbac.None {
 			shown, feed := h.overlay(reg, h.heldOf(reg))
 			refs = append(refs, ProjectRef{ID: reg.ID, Host: reg.Host, Project: shown, Role: role, Ownerless: user.IsOperator && len(owners[reg.ID]) == 0,
-				Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(reg.ID), Feed: feed, Tasks: h.runningTasks(reg.ID), Denied: h.projectDenied(user, role, reg.ID, shown.Agents)})
+				Offline: reg.Offline, Release: reg.Release, Refused: h.refusal(reg.ID), Feed: feed, Tasks: h.openTasks(reg.ID), Denied: h.projectDenied(user, role, reg.ID, shown.Agents)})
 		}
 	}
 	return refs, nil

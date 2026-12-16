@@ -5,13 +5,11 @@
   import { operate } from "../lib/agentops";
   import { featureOff } from "../lib/features";
   import { ago, initials, stamp } from "../lib/format";
-  import { agentStatus } from "../lib/agentstatus";
   import { href, navigate } from "../lib/router.svelte";
   import { cpuText, memoryText, share, usagePercent, usageTone } from "../lib/resources";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
   import AttachButton from "./AttachButton.svelte";
   import Icon from "./Icon.svelte";
-  import Pill from "./Pill.svelte";
   import Previews from "./Previews.svelte";
   import StartButton from "./StartButton.svelte";
 
@@ -71,14 +69,12 @@
   {/if}
   <div class="details-body">
     {#if data && a}
-      {@const st = agentStatus(a)}
       <div class="metaline" data-testid="details">
         <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
         <span><span class="k">by</span> {a.creator}</span>
         <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
-        <span><span class="k">status</span> <Pill kind={st.kind} label={st.label} title={st.title} /></span>
         {#if a.status}
-          <span><span class="k">line</span> <span class="v" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span></span>
+          <span><span class="k">status</span> <span class="v" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span></span>
         {/if}
         {#if a.task?.state === "running" && a.task.step}
           <span><span class="k">doing</span> <span class="v" data-testid="task-step">{a.task.step}</span></span>

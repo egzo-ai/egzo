@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, projectName } from "../lib/app.svelte";
   import { agentStatus } from "../lib/agentstatus";
+  import { agentView } from "../lib/agentview.svelte";
   import { nav } from "../lib/router.svelte";
   import { termById, workspace } from "../lib/workspace.svelte";
   import DetailsToggle from "./DetailsToggle.svelte";
@@ -11,7 +12,8 @@
   const status = $derived.by(() => {
     const r = nav.route;
     if (r.name !== "agent" || workspace.active !== null) return null;
-    const a = app.projects.find((p) => p.id === r.project)?.agents.find((a) => a.name === r.agent);
+    // the agent's page polls its own full record (including a spawn or failed task the projects list may not have yet); use it when it is this agent
+    const a = (agentView.project === r.project && agentView.agent === r.agent ? agentView.data?.agent : null) ?? app.projects.find((p) => p.id === r.project)?.agents.find((a) => a.name === r.agent);
     return a ? agentStatus(a) : null;
   });
   const title = $derived.by(() => {
@@ -31,7 +33,7 @@
   <button class="btn" data-variant="quiet" data-icon-only aria-label="Open menu" onclick={() => (workspace.navOpen = true)}><Icon name="list" /></button>
   <span class="t">
     <span class="txt">{#if term}<b>{term.agent}</b> <span class="muted">{projectName(term.project)}</span>{:else}{title}{/if}</span>
-    {#if status}<span class="ast" data-testid="mbar-agent-status" data-s={status.kind} title={status.title || status.label}><StatusDot kind={status.kind} /><span class="sr-only">{status.label}</span></span>{/if}
+    {#if status}<span class="ast" data-testid="mbar-agent-status" data-s={status.kind} title={status.title || status.label} role="status" aria-live="polite"><StatusDot kind={status.kind} /><span class="sr-only">{status.label}</span></span>{/if}
   </span>
   <button class="btn" data-variant="quiet" data-icon-only aria-label="Go to" onclick={() => (app.palette = true)}><Icon name="search" /></button>
   {#if workspace.phone && nav.route.name === "agent" && workspace.active === null}<DetailsToggle />{/if}

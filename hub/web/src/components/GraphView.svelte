@@ -226,7 +226,7 @@
               onmouseenter={(e) => enter(c, e)} onmouseleave={leave} onfocus={(e) => enter(c, e)} onblur={leave}
               onclick={() => openCard(c.id)} onkeydown={onKey(() => openCard(c.id))}>
               <rect class="b" width={CW} height={height(c)} rx="4" />
-              {#if !c.person}<circle class="dot" data-s={c.kind} cx={CW - 12} cy="14" r="4" />{/if}
+              {#if !c.person}<rect class="dot" data-s={c.kind} x={CW - 16} y="10" width="8" height="8" rx="1" />{/if}
               {#if c.agent?.waitingOnYou}
                 <g class="env" role="link" tabindex="0" aria-label={waits(c.agent)} data-testid="waiting-on-you" data-kind={c.agent.waitingOnJob ? "job" : "mail"} transform="translate({CW - 38},6)"
                   onclick={(e) => { e.stopPropagation(); navigate(inboxOf(c.agent!)); }} onkeydown={(e) => { e.stopPropagation(); onKey(() => navigate(inboxOf(c.agent!)))(e); }}>
@@ -312,6 +312,9 @@
   .dot[data-s="warn"] { fill: var(--status-warn); }
   .dot[data-s="stopped"] { fill: var(--status-stopped); }
   .dot[data-s="unreachable"] { fill: none; stroke: var(--status-unreachable); stroke-dasharray: 2 2; }
+  .dot[data-s="working"], .dot[data-s="starting"] { animation: dot-pulse 1.4s var(--ease-out) infinite; }
+  @keyframes dot-pulse { 50% { opacity: 0.35; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
   .e { cursor: pointer; transition: opacity var(--dur-base); }
   .e path { fill: none; }
   .e .hit { stroke: transparent; stroke-width: 10; }

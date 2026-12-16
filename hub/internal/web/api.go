@@ -447,13 +447,13 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 		return
 	}
 	type agent struct {
-		Name     string `json:"name"`
-		Template string `json:"template"`
-		Running  bool   `json:"running"`
-		Activity string `json:"activity"`
-		Status   string `json:"status"`
-		Waiting  bool   `json:"waiting"`
-		Task     string `json:"task,omitempty"` // the verb of the task that runs on it
+		Name     string         `json:"name"`
+		Template string         `json:"template"`
+		Running  bool           `json:"running"`
+		Activity string         `json:"activity"`
+		Status   string         `json:"status"`
+		Waiting  bool           `json:"waiting"`
+		Task     *hub.TaskBrief `json:"task,omitempty"` // the hub's open task on it, running or a failure not dismissed
 	}
 	type project struct {
 		ID        string       `json:"id"`
@@ -476,13 +476,13 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 	for _, ref := range refs {
 		p := project{ID: ref.ID, Name: ref.Project.Name, Host: ref.Host, Role: ref.Role, Ownerless: ref.Ownerless, Offline: offlineOf(ref.Offline), Release: ref.Release,
 			Refused: refusalOf(ref.Refused), Feed: feedOf(ref.Feed), Up: ref.Project.Up, Templates: append([]string{}, ref.Project.Templates...), Agents: []agent{}, Denied: ref.Denied}
-		running := map[string]string{}
+		tasks := map[string]*hub.TaskBrief{}
 		for _, t := range ref.Tasks {
-			running[t.Agent] = t.Verb
+			tasks[t.Agent] = hub.TaskBriefOf(t)
 		}
 		for _, a := range ref.Project.Agents {
 			p.Agents = append(p.Agents, agent{Name: a.Name, Template: a.Template, Running: a.Running(), Activity: a.Activity, Status: a.Status, Waiting: a.Waiting,
-				Task: running[a.Name]})
+				Task: tasks[a.Name]})
 		}
 		out.Projects = append(out.Projects, p)
 	}

@@ -8,6 +8,7 @@ describe("one agent status for every view", () => {
     expect(agentStatus(agent({ activity: "stopped", task: { verb: "start", state: "running", step: "create container" } }))).toEqual({
       kind: "starting", label: "starting", title: "create container",
     });
+    expect(agentStatus(agent({ waiting: true, task: { verb: "spawn", state: "running" } }))).toMatchObject({ kind: "starting", label: "spawning" });
     expect(agentStatus(agent({ running: false, task: "stop" }))).toMatchObject({ kind: "starting", label: "stopping" });
     expect(agentStatus(agent({ task: "rm" }))).toMatchObject({ kind: "starting", label: "removing" });
   });
@@ -26,6 +27,7 @@ describe("one agent status for every view", () => {
   it("shows waiting and blocked as one waiting state, whatever the activity", () => {
     expect(agentStatus(agent({ activity: "working", waiting: true }))).toMatchObject({ kind: "waiting", label: "waiting for you" });
     expect(agentStatus(agent({ activity: "blocked" }))).toMatchObject({ kind: "waiting", label: "blocked" });
+    expect(agentStatus(agent({ running: false, activity: "idle", waiting: true }))).toMatchObject({ kind: "waiting", label: "waiting for you" });
   });
 
   it("shows a stopped agent as stopped, before its old activity", () => {
@@ -35,6 +37,8 @@ describe("one agent status for every view", () => {
 
   it("maps a running agent's activity to its one status", () => {
     expect(agentStatus(agent({ activity: "working" }))).toMatchObject({ kind: "working", label: "working" });
+    expect(agentStatus(agent({ activity: "stopped" }))).toMatchObject({ kind: "stopped", label: "stopped" });
+    expect(agentStatus(agent({ activity: "error" }))).toMatchObject({ kind: "error", label: "error" });
     expect(agentStatus(agent({ activity: "idle" }))).toMatchObject({ kind: "idle", label: "idle" });
     expect(agentStatus(agent({ activity: "preparing" }))).toMatchObject({ kind: "starting", label: "starting" });
     expect(agentStatus(agent({ activity: "starting" }))).toMatchObject({ kind: "starting", label: "starting" });
