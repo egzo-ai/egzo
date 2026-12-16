@@ -182,7 +182,8 @@ def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_h
     box = chat(page).get_by_label("Prompt")
     box.fill("run the tests")
     box.press("Enter")
-    turn = chat(page).locator("article.turn").last
+    expect(chat(page).locator("article.turn")).to_have_count(2)
+    turn = chat(page).locator("article.turn").nth(1)
     expect(turn).to_have_attribute("data-state", "complete")
     expect(turn.locator(".steps-head")).to_contain_text("one failed")
     turn.locator(".steps-head").click()
@@ -255,7 +256,7 @@ def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
     assert all(row["one"] < 48 for row in layout), layout
     # at a phone's width the fixed columns still fit and a long thought (100 unbroken chars) wraps inside the open block
     page.set_viewport_size({"width": 390, "height": 700})
-    thought = chat(page).locator("article.turn").last.locator("details.thought").first()
+    thought = chat(page).locator("article.turn").last.locator("details.thought").filter(has_text="loremipsum").first
     thought.locator("summary").click()
     expect(thought).to_have_attribute("open", "")
     text = thought.locator(".thought-text")
@@ -280,7 +281,7 @@ def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
       const turn = [...document.querySelectorAll('article.turn')].at(-1);
       return turn?.getAttribute('data-state') === 'running' && turn.querySelectorAll('details.thought').length >= 2;
     }""", timeout=10000)
-    first = chat(page).locator("article.turn").last.locator("details.thought").first()
+    first = chat(page).locator("article.turn").last.locator("details.thought").first
     summary = first.locator("summary")
 
     def wait_for_streamed_token():
@@ -325,7 +326,8 @@ def test_an_earlier_turns_thought_stays_open_while_another_turn_streams(single_h
     box = chat(page).get_by_label("Prompt")
     box.fill("first turn")
     box.press("Enter")
-    first = chat(page).locator("article.turn").last
+    expect(chat(page).locator("article.turn")).to_have_count(2)
+    first = chat(page).locator("article.turn").nth(1)
     expect(first).to_have_attribute("data-state", "complete")
     first.locator(".steps-head").click()
     old = first.locator("details.thought").first
