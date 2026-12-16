@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/egzo-ai/egzo/internal/config"
 )
 
 // Credential kinds of a service.
@@ -48,6 +50,147 @@ type Access struct {
 	SSH        []string  `json:"ssh"`
 }
 
+// Of describes a resolved egress profile as an agent of it is told: its name, the hosts it allows, each service with how
+// to use its credential (the proxy's) and its ssh servers. It names no secret and no vault.
+func Of(profileName string, profile *config.ResolvedProfile) Access {
+	out := Access{Profile: profileName, Allow: []string{}, OtherHosts: OtherHosts, Services: []Service{}, SSH: []string{}}
+	if profile == nil {
+		return out
+	}
+	out.Allow = append(out.Allow, profile.Allow...)
+	for _, name := range sortedKeys(profile.Services) {
+		service := profile.Services[name]
+		entry := Service{Name: name, Hosts: append([]string{}, service.Hosts...), Paths: service.Paths, Inspect: service.Inspect, Credential: None}
+		switch {
+		case service.OAuth():
+			entry.Credential = SignIn
+		case service.Placeholder != "" && service.SecretRef() != "":
+			entry.Credential, entry.Variable = Placeholder, service.Placeholder
+			entry.Fields, entry.Headers = service.Fields, service.Headers
+			entry.GitCredentialHelper = service.GitCredentialHelper != nil
+		}
+		entry.How = How(entry)
+		out.Services = append(out.Services, entry)
+	}
+	out.SSH = append(out.SSH, sortedKeys(profile.SSH)...)
+	return out
+}
+
+// JobService is one service of a job's egress profile as a job's author sees it: the service's hosts and credential, how the
+// job uses it, whether the job template's services: allowlist lets a request name it, and its description when it does.
+type JobService struct {
+	Service
+	Requestable bool   `json:"requestable"`
+	Description string `json:"description,omitempty"`
+}
+
+// JobEgress is the egress profile of a job template as an agent sees it: the same description access gives for an agent's
+// own profile, with each service marked as requestable by the job template and how a job uses it.
+type JobEgress struct {
+	Profile    string       `json:"profile"`
+	Allow      []string     `json:"allow"`
+	OtherHosts string       `json:"other_hosts"`
+	Services   []JobService `json:"services"`
+	SSH        []string     `json:"ssh"`
+}
+
+// JobOf describes the egress profile of a job template. allowed is the template's services: allowlist, name to description.
+// A service in it gets a stand-in made for the job alone, only when the request names it and a person approves it; another
+// service of the profile is still listed: its hosts are reachable, but the job gets no credential for it.
+func JobOf(profileName string, profile *config.ResolvedProfile, allowed map[string]string) JobEgress {
+	base := Of(profileName, profile)
+	out := JobEgress{Profile: base.Profile, Allow: base.Allow, OtherHosts: base.OtherHosts,
+		Services: make([]JobService, 0, len(base.Services)), SSH: base.SSH}
+	for _, service := range base.Services {
+		entry := JobService{Service: service}
+		description, listed := allowed[service.Name]
+		switch {
+		case listed && service.Credential == Placeholder:
+			entry.Requestable, entry.Description = true, description
+			entry.GitCredentialHelper = false // a job has no egzo setup for git's credential helper
+			entry.How = jobHow(service)
+		case listed:
+			// The template lists it, but the profile gives it no secret credential a job can stand in for.
+			entry.Requestable = true
+			entry.Credential, entry.Variable, entry.Fields, entry.Headers, entry.GitCredentialHelper = None, "", nil, nil, false
+			entry.How = "reachable, with no credential: a job gets a stand-in only for a service with a secret credential, not a sign-in or a bare host"
+		default:
+			entry.Credential, entry.Variable, entry.Fields, entry.Headers, entry.GitCredentialHelper = None, "", nil, nil, false
+			entry.How = fmt.Sprintf("reachable, but gets no credential: this job template's services: does not list %q, so a job request cannot name it and its hosts get no stand-in or credential", service.Name)
+		}
+		out.Services = append(out.Services, entry)
+	}
+	return out
+}
+
+func jobHow(s Service) string {
+	places := swapPlaces(s)
+	how := fmt.Sprintf("use $%s as the job's stand-in in %s: the stand-in is made for this job alone, and the proxy swaps it for the "+
+		"service's credential there, on the job's requests to these hosts, only when the request names this service and a person approves "+
+		"it; anywhere else, and from anyone else, it stays a meaningless string; a request without it gets no credential",
+		s.Variable, strings.Join(places, ", or "))
+	return how
+}
+
+// swapPlaces names where the proxy swaps a stand-in: fields of a form or JSON body, headers, or the places the service names.
+func swapPlaces(s Service) []string {
+	var places []string
+	if len(s.Fields) > 0 {
+		places = append(places, "the form or JSON field "+strings.Join(s.Fields, ", "))
+	}
+	if len(s.Headers) > 0 {
+		places = append(places, "the header "+strings.Join(s.Headers, ", "))
+	}
+	if places == nil {
+		places = []string{"the places its service names"}
+	}
+	return places
+}
+
+// ReachableHosts lists the hosts an Access describes: its profile's allowed hosts, each ssh server's host and each service's
+// hosts, deduplicated in that order, and serviceHosts by service name. The hub's approval view is built from it, from the
+// same description an agent sees.
+func ReachableHosts(a Access, profile *config.ResolvedProfile) (allowed []string, serviceHosts map[string][]string) {
+	allowed = []string{}
+	serviceHosts = map[string][]string{}
+	add := func(host string) {
+		if host != "" && !slices.Contains(allowed, host) {
+			allowed = append(allowed, host)
+		}
+	}
+	for _, host := range a.Allow {
+		add(host)
+	}
+	if profile != nil {
+		for _, name := range sortedKeys(profile.SSH) {
+			if server := profile.SSH[name]; server != nil {
+				add(server.Host)
+			}
+		}
+	}
+	for _, service := range a.Services {
+		for _, host := range service.Hosts {
+			if host == "" {
+				continue
+			}
+			add(host)
+			if !slices.Contains(serviceHosts[service.Name], host) {
+				serviceHosts[service.Name] = append(serviceHosts[service.Name], host)
+			}
+		}
+	}
+	return allowed, serviceHosts
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for name := range m {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Equal reports whether two descriptions say the same.
 func Equal(a, b Access) bool {
 	return a.Profile == b.Profile && a.OtherHosts == b.OtherHosts && slices.Equal(a.Allow, b.Allow) && slices.Equal(a.SSH, b.SSH) &&
@@ -62,18 +205,8 @@ func Equal(a, b Access) bool {
 func How(s Service) string {
 	switch s.Credential {
 	case Placeholder:
-		var places []string
-		if len(s.Fields) > 0 {
-			places = append(places, "the form or JSON field "+strings.Join(s.Fields, ", "))
-		}
-		if len(s.Headers) > 0 {
-			places = append(places, "the header "+strings.Join(s.Headers, ", "))
-		}
-		if places == nil {
-			places = []string{"the places its service names"}
-		}
 		how := fmt.Sprintf("use $%s as the secret in %s: the proxy swaps it for the secret there, on your requests to these hosts; "+
-			"anywhere else, and from anyone else, it stays a meaningless string; a request without it gets no credential", s.Variable, strings.Join(places, ", or "))
+			"anywhere else, and from anyone else, it stays a meaningless string; a request without it gets no credential", s.Variable, strings.Join(swapPlaces(s), ", or "))
 		if s.GitCredentialHelper {
 			how += " (git over HTTPS to these hosts gets it from its credential helper)"
 		}

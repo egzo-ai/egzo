@@ -62,6 +62,19 @@ func jobbingRawWithResources(t *testing.T, resources map[string]any) *rig {
 			"plain": map[string]any{"Agent": map[string]any{"Harness": "codex"}},
 		},
 		"Jobs": map[string]any{"prod-deploy": template},
+		"JobProfiles": map[string]any{"prod": map[string]any{
+			"Allow": []string{"api.example.com"},
+			"Services": map[string]any{
+				"db": map[string]any{"Hosts": []string{"db.example.com"}, "Placeholder": "DB_URL", "Headers": []string{"X-Key"},
+					"Credential": map[string]any{"Method": "secret", "Secret": "env/PROD_DB_URL"}},
+				"github": map[string]any{"Hosts": []string{"github.com", "api.github.com"}, "Placeholder": "GH_TOKEN", "Headers": []string{"Authorization"},
+					"Credential":          map[string]any{"Method": "secret", "Secret": "env/GH_TOKEN"},
+					"GitCredentialHelper": map[string]any{"Username": "x-access-token"}},
+				"docs": map[string]any{"Hosts": []string{"docs.example.com"}, "Inspect": true},
+			},
+			"SSH": map[string]any{"prod": map[string]any{"Host": "prod.example.com", "Port": 22, "User": "deploy",
+				"Key": "env/PROD_SSH_KEY", "HostKey": "SHA256:ob152fK7WNodWgo9alrjnGCOIBvIgiB46k4uokLJ49M"}},
+		}},
 	})
 	if err := os.WriteFile(filepath.Join(r.srv.dir, "templates.json"), data, 0o644); err != nil {
 		t.Fatal(err)
@@ -541,7 +554,7 @@ func TestOnlyATemplateWithJobsGetsTheJobToolsAndAgentsShowsWhatItMayRun(t *testi
 		t.Errorf("templates: %+v", templates)
 	}
 	job, ok := listed["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)
-	if !ok || job["image"] != "docker.io/library/alpine@"+testDigest || job["egress"] != "prod" {
+	if !ok || job["image"] != "docker.io/library/alpine@"+testDigest || job["egress"].(map[string]any)["profile"] != "prod" {
 		t.Fatalf("job_templates: %+v", listed["job_templates"])
 	}
 	if resources, _ := job["resources"].(map[string]any); resources["cpus"] != 1.5 || resources["memory"] != "512m" || resources["pids"] != float64(64) {
@@ -549,6 +562,84 @@ func TestOnlyATemplateWithJobsGetsTheJobToolsAndAgentsShowsWhatItMayRun(t *testi
 	}
 	if secrets, _ := job["secrets"].(map[string]any); secrets["env/DEPLOY_KEY"] != "SSH private key for deploy@prod, PEM" {
 		t.Errorf("the description an agent reads: %+v", job["secrets"])
+	}
+}
+
+func TestAgentsDescribesTheJobsEgressProfileAndKeepsItCurrent(t *testing.T) {
+	r := jobbing(t)
+	listed, refused := r.toolResult("coder", "agents", nil)
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	egress := listed["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)["egress"].(map[string]any)
+	if egress["profile"] != "prod" || !slices.Equal(toStrings(egress["allow"]), []string{"api.example.com"}) ||
+		egress["other_hosts"] != "every other host is refused by the proxy" || !slices.Equal(toStrings(egress["ssh"]), []string{"prod"}) {
+		t.Errorf("the job's egress = %+v", egress)
+	}
+	services := map[string]map[string]any{}
+	for _, value := range egress["services"].([]any) {
+		service := value.(map[string]any)
+		services[service["name"].(string)] = service
+	}
+	if set := []string{"db", "docs", "github"}; len(services) != 3 {
+		t.Fatalf("services = %+v", services)
+	} else {
+		for _, name := range set {
+			if services[name] == nil {
+				t.Errorf("service %s is missing from %+v", name, services)
+			}
+		}
+	}
+	db := services["db"]
+	if db["requestable"] != true || db["description"] != "the production database" || db["credential"] != "placeholder" ||
+		db["variable"] != "DB_URL" || !slices.Equal(toStrings(db["hosts"]), []string{"db.example.com"}) {
+		t.Errorf("the requestable service = %+v", db)
+	}
+	if how, _ := db["how"].(string); !strings.Contains(how, "job's stand-in") || !strings.Contains(how, "made for this job alone") ||
+		!strings.Contains(how, "person approves") || strings.Contains(how, "credential helper") {
+		t.Errorf("how a job uses db = %q", how)
+	}
+	for _, name := range []string{"github", "docs"} {
+		service := services[name]
+		if service["requestable"] != false || service["credential"] != "none" || service["variable"] != nil {
+			t.Errorf("a service outside the job's allowlist (%s) = %+v", name, service)
+		}
+		if how, _ := service["how"].(string); !strings.Contains(how, "reachable") || !strings.Contains(how, "no credential") {
+			t.Errorf("how a job sees %s = %q", name, how)
+		}
+	}
+	raw, _ := json.Marshal(egress)
+	for _, secret := range []string{"env/", "GH_TOKEN=", "PROD_DB_URL", "PRIVATE KEY"} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("the job's egress carries %q: %s", secret, raw)
+		}
+	}
+
+	// An up that changes the profile changes the agent's view of it without a restart.
+	path := filepath.Join(r.srv.dir, "templates.json")
+	data, _ := os.ReadFile(path)
+	var published map[string]any
+	if err := json.Unmarshal(data, &published); err != nil {
+		t.Fatal(err)
+	}
+	profile := published["JobProfiles"].(map[string]any)["prod"].(map[string]any)
+	profile["Allow"] = []any{"api.example.com", "new.example.com"}
+	profile["SSH"].(map[string]any)["staging"] = map[string]any{"Host": "staging.example.com", "Port": 22, "User": "deploy",
+		"Key": "env/PROD_SSH_KEY", "HostKey": "SHA256:ob152fK7WNodWgo9alrjnGCOIBvIgiB46k4uokLJ49M"}
+	data, _ = json.Marshal(published)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed, refused := r.toolResult("coder", "agents", nil)
+	if refused != "" {
+		t.Fatal(refused)
+	}
+	after := changed["job_templates"].(map[string]any)["prod-deploy"].(map[string]any)["egress"].(map[string]any)
+	if !slices.Equal(toStrings(after["allow"]), []string{"api.example.com", "new.example.com"}) {
+		t.Errorf("a changed allow list did not reach the agent: %+v", after)
+	}
+	if ssh := toStrings(after["ssh"]); !slices.Equal(ssh, []string{"prod", "staging"}) {
+		t.Errorf("a changed ssh server did not reach the agent: %v", ssh)
 	}
 }
 

@@ -17,28 +17,7 @@ import (
 // service and how to use it, the ssh servers. It names no secret and no vault: a service says only what kind of
 // credential the proxy gives it.
 func AccessOf(template Template) access.Access {
-	out := access.Access{Profile: template.Agent.Egress, Allow: []string{}, OtherHosts: access.OtherHosts, Services: []access.Service{}, SSH: []string{}}
-	profile := template.Profile
-	if profile == nil {
-		return out
-	}
-	out.Allow = append(out.Allow, profile.Allow...)
-	for _, name := range sortedKeys(profile.Services) {
-		service := profile.Services[name]
-		entry := access.Service{Name: name, Hosts: append([]string{}, service.Hosts...), Paths: service.Paths, Inspect: service.Inspect, Credential: access.None}
-		switch {
-		case service.OAuth():
-			entry.Credential = access.SignIn
-		case service.Placeholder != "" && service.SecretRef() != "":
-			entry.Credential, entry.Variable = access.Placeholder, service.Placeholder
-			entry.Fields, entry.Headers = service.Fields, service.Headers
-			entry.GitCredentialHelper = service.GitCredentialHelper != nil
-		}
-		entry.How = access.How(entry)
-		out.Services = append(out.Services, entry)
-	}
-	out.SSH = append(out.SSH, sortedKeys(profile.SSH)...)
-	return out
+	return access.Of(template.Agent.Egress, template.Profile)
 }
 
 // pushAccess gives the control sidecar what each of the instances may reach, in one request. The sidecar keeps it for

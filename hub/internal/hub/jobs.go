@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/access"
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -414,22 +414,15 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 }
 
 // jobSpecSnapshot is the part of the project's spec snapshot the approval view reads: each job template's allowlists with their
-// descriptions, and each egress profile's hosts: its allow list, its SSH servers and its services' hosts.
+// descriptions, and each resolved egress profile, described by the same access functions as the job template view an agent
+// sees so the approver and the agent cannot disagree on what the job may reach.
 type jobSpecSnapshot struct {
 	Config struct {
 		Jobs map[string]struct {
 			Secrets  map[string]string `yaml:"secrets"`
 			Services map[string]string `yaml:"services"`
 		} `yaml:"jobs"`
-		Egress map[string]struct {
-			Allow []string `yaml:"allow"`
-			SSH   map[string]struct {
-				Host string `yaml:"host"`
-			} `yaml:"ssh"`
-			Services map[string]struct {
-				Hosts []string `yaml:"hosts"`
-			} `yaml:"services"`
-		} `yaml:"egress"`
+		Egress map[string]*config.ResolvedProfile `yaml:"egress"`
 	} `yaml:"config"`
 }
 
@@ -464,28 +457,8 @@ func (h *Hub) readJobSpec(ctx context.Context, project string, job store.Job, de
 		}
 	}
 	if profile, ok := snap.Config.Egress[job.Egress]; ok {
-		addHost := func(host string) {
-			if host != "" && !slices.Contains(detail.AllowedHosts, host) {
-				detail.AllowedHosts = append(detail.AllowedHosts, host)
-			}
-		}
-		for _, host := range profile.Allow {
-			addHost(host)
-		}
-		for _, name := range slices.Sorted(maps.Keys(profile.SSH)) {
-			addHost(profile.SSH[name].Host)
-		}
-		for _, name := range slices.Sorted(maps.Keys(profile.Services)) {
-			for _, host := range profile.Services[name].Hosts {
-				if host == "" {
-					continue
-				}
-				addHost(host)
-				if !slices.Contains(detail.ServiceHosts[name], host) {
-					detail.ServiceHosts[name] = append(detail.ServiceHosts[name], host)
-				}
-			}
-		}
+		view := access.Of(job.Egress, profile)
+		detail.AllowedHosts, detail.ServiceHosts = access.ReachableHosts(view, profile)
 	}
 	return nil
 }
