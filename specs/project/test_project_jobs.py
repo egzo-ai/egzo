@@ -7,6 +7,7 @@ hash, the job.* events that reach the hub, and the hub's approve_job, deny_job a
 fixtures/fakehub, core's real hub side of the protocol; the hub's approval inbox and view (#367) are tested by the hub's Go unit
 tests and hub/e2e, and #366 runs the container."""
 
+import copy
 import json
 import secrets
 
@@ -46,7 +47,8 @@ def document(engine, egzo, hub):
                            "services": {"db": "the production database"}, **extra}
     return spec(
         hub={"url": hub.url, "ca": str(hub.ca)},
-        egress={"default": {}, "prod": PROD},
+        # Each project gets its own copy: a spec that changes a profile must not mutate PROD for later calls.
+        egress={"default": {}, "prod": copy.deepcopy(PROD)},
         agents={"coder": worker(jobs=["prod-deploy", "slow", "long"]), "plain": worker()},
         jobs={
             "prod-deploy": job(resources={"cpus": 1.5, "memory": "512m", "pids": 64}),
@@ -275,7 +277,7 @@ def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, eg
     """features.off: [jobs] is published with the templates, so control refuses before a person is asked: the hub could never
     draw the approval."""
     p = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.kata)
-    p.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db"})
+    p.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": SSH_KEY})
     doc = document(engine, egzo, fake_hub)
     doc["features"] = {"off": ["jobs"]}
     p.write(doc)
