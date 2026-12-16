@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api } from "../lib/api";
   import { errorText, refreshSession, toast } from "../lib/app.svelte";
-  import { activityKind, activityLabel, ago, stamp } from "../lib/format";
+  import { ago, stamp } from "../lib/format";
+  import { agentStatus } from "../lib/agentstatus";
   import { highlight, languageOf } from "../lib/highlight";
   import { imageRef, jobResourcesText, jobStateKind, jobStateLabel, mainFileOf } from "../lib/jobs";
   import { poll } from "../lib/live";
@@ -187,7 +188,7 @@
             <dt>Requesting agent</dt>
             <dd>
               <a href={href.agent(project, detail.agent)}><b>{detail.agent}</b></a>
-              {#if detail.activity}<Pill kind={activityKind(detail.activity, false)} label={activityLabel(detail.activity, false)} />{/if}
+              {#if detail.activity}{@const st = agentStatus({ running: true, activity: detail.activity, waiting: false })}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
               {#if detail.status}<span class="status muted">{detail.status}</span>{/if}
             </dd>
           </dl>
