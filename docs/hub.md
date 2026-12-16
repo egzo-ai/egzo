@@ -187,9 +187,10 @@ kept for the agent's life. It works at a phone's width.
 - **egzo's lines.** A message reaches the agent as egzo's line ("check egzo message m… and handle the request for me."). The chat shows
   the message instead, as a card: who sent it, its kind and its subject ([the record of messages](#the-record-of-messages)). A message
   the hub never had shows as what the line announces, in a person's words, with the message's id cut short.
-- **Sending.** Typing in the box sends a prompt into that session, as if it were typed in the agent's terminal. While a turn runs, the box
-  steers it (Enter: the agent reads it at its next step) or queues a message for after it (**Queue**, or Alt+Enter); both show above the
-  box until the agent takes them. A steering message the agent took shows in the turn, where it took it. With OpenCode, a queued message cannot be taken back: OpenCode has no way to; with Claude Code, a queued message can, a steering message cannot. **Stop** cancels the turn that runs. A
+- **Sending.** Typing in the box sends a prompt into that session, as if it were typed in the agent's terminal. Enter writes a new line; on a
+  desktop Ctrl+Enter (Cmd+Enter on a Mac) sends the prompt or steers the running turn, and on a phone the Send or Steer button does. While a
+  turn runs, the box steers it (the agent reads it at its next step) or queues a message for after it (**Queue**, or Ctrl+Alt+Enter); both
+  show above the box until the agent takes them. A steering message the agent took shows in the turn, where it took it. With OpenCode, a queued message cannot be taken back: OpenCode has no way to; with Claude Code, a queued message can, a steering message cannot. **Stop** cancels the turn that runs. A
   prompt the agent does not take is said, with its reason.
 - **Reconnecting.** A dropped connection (a phone that slept, a network that changed) comes back on its own, and what happened meanwhile
   is replayed: no reload.

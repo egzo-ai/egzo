@@ -182,14 +182,23 @@ def test_enter_inserts_a_newline_and_ctrl_enter_sends(single_hub, page):
     box = chat(page).get_by_label("Prompt")
     box.fill("first line")
     box.press("Enter")
+    expect(box).to_have_value("first line\n")
+    box.press("Shift+Enter")
+    box.press_sequentially("second line")
+    expect(box).to_have_value("first line\n\nsecond line")
     expect(chat(page).locator("article.turn")).to_have_count(1)  # nothing was sent
-    box.type("second line")
-    expect(box).to_have_value("first line\nsecond line")
     box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     expect(turn.locator(".prompt")).to_contain_text("first line")
     expect(turn.locator(".prompt")).to_contain_text("second line")
     expect(turn).to_have_attribute("data-state", "complete")
+    expect(box).to_have_attribute("aria-keyshortcuts", "Control+Enter Meta+Enter Control+Alt+Enter Meta+Alt+Enter")
+    expect(box).to_have_attribute("placeholder", re.compile("Ctrl\\+Enter to send"))
+    # Cmd+Enter sends too, and on a phone Enter stays a newline while Send submits
+    box.fill("meta send")
+    box.press("Meta+Enter")
+    expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "complete")
+    expect(chat(page).locator("article.turn").last.locator(".prompt")).to_have_text("meta send")
 
 
 def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_hub, page):
@@ -393,7 +402,7 @@ def test_while_a_turn_runs_a_message_steers_it_or_waits_for_the_next_one(single_
     box.fill("wait for the build")
     box.press("Control+Enter")
     expect(chat(page).get_by_role("button", name="Steer")).to_be_visible()
-    # Enter steers the running turn: the agent takes it at its next step, and the turn shows where
+    # Ctrl+Enter steers the running turn: the agent takes it at its next step, and the turn shows where
     box.fill("use the v2 API")
     box.press("Control+Enter")
     waiting = chat(page).get_by_test_id("chat-pending")
@@ -644,7 +653,11 @@ def test_the_chat_fits_a_phone(single_hub, page):
     hub.world("rich-agent", project="web", agent="pocket")
     open_chat(page, hub, "pocket")
     box = chat(page).get_by_label("Prompt")
-    box.fill("Read the README, and tell me what it says about building the project on a machine that has no network at all")
+    box.fill("Read the README, and tell me")
+    box.press("Enter")  # a phone Enter writes a newline instead of sending
+    box.press_sequentially("what it says about building the project on a machine that has no network at all")
+    expect(box).to_have_value(re.compile("Read the README, and tell me\nwhat it says"))
+    expect(chat(page).locator("article.turn")).to_have_count(1)
     chat(page).get_by_role("button", name="Send").click()
     expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "complete")
     expect(box).to_be_in_viewport()

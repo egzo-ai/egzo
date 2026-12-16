@@ -350,7 +350,7 @@
   function keydown(e: KeyboardEvent) {
     if (e.key !== "Enter" || e.isComposing || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
-    submit(turn ? "steering" : "prompt");
+    submit(turn ? (e.altKey ? "queued" : "steering") : "prompt");
   }
 
   // Enter writes a new line, on a phone as on a desktop. Desktop sends with Ctrl+Enter; a phone uses the send button.
@@ -424,6 +424,7 @@
               onkeydown={keydown}
               disabled={!canSend}
               aria-label="Prompt"
+              aria-keyshortcuts="Control+Enter Meta+Enter Control+Alt+Enter Meta+Alt+Enter"
               {placeholder}
             ></textarea>
             {#if turn}
@@ -434,7 +435,7 @@
           </div>
           {#if turn}
             <div class="bar">
-              <button type="button" class="ghost" disabled={!draft.trim() || !canSend} onclick={() => submit("queued")}>Queue</button>
+              <button type="button" class="ghost" disabled={!draft.trim() || !canSend} onclick={() => submit("queued")} title="Wait for the turn to end (Ctrl+Alt+Enter)">Queue</button>
               <button type="button" class="round stop" onclick={stop} aria-label="Stop" title="Stop the running turn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg></button>
             </div>
           {/if}
