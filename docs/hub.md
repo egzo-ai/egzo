@@ -181,8 +181,8 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   User-Agent (such as "Chrome on Android" or "Safari on iPhone", or "Unknown browser"), the subscribed date, its last delivery
   ("delivered …" or "failing since … (status)"), and **this browser** on the one you are using. **Send test** sends a test
   notification to one device; **Remove** deletes that device, and its browser unsubscribes locally the next time it opens the hub.
-  Administrators, owners and operators see only the count for each person ("notifications: N devices" or "off") on the Users page
-  and project Members; nobody else sees it.
+  Owners and operators see only the count for each person ("notifications: N devices" or "off") on the Users page and
+  project Members; nobody else sees it.
 - **When one is sent.** A notification fires when an agent sends a **question or request** addressed to you, and when a
   **pending job approval** waits for you (only on projects where you are an admin or owner, the `ApproveJob` permission). An
   update, a resolution, a message addressed to somebody else, or a job you cannot approve sends nothing.

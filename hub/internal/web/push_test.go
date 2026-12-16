@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -221,7 +220,7 @@ func TestTheDevicesAPIListDeleteAndTestNotifications(t *testing.T) {
 	if code, out := admin.post("/me/push", testPushSubscription(t, ep2)); code != http.StatusOK {
 		t.Fatalf("subscribe device 2 = %d %v", code, out)
 	}
-	code, out := admin.get("/me/push/devices?endpoint=" + url.QueryEscape(ep1))
+	code, out := admin.post("/me/push/devices", map[string]string{"endpoint": ep1})
 	if code != http.StatusOK {
 		t.Fatalf("devices = %d %v", code, out)
 	}
@@ -272,14 +271,18 @@ func TestTheDevicesAPIListDeleteAndTestNotifications(t *testing.T) {
 			t.Errorf("delivery not recorded: %v", d)
 		}
 	}
-	// A refusal is a 502 push_failed and records the status.
+	// A second test notification to the same device within 10 s is refused with 429.
+	if code, out := admin.post("/me/push/devices/"+id1+"/test", nil); code != http.StatusTooManyRequests || out["code"] != "too_many" {
+		t.Errorf("immediate second test notification = %d %v", code, out)
+	}
+	// A refusal on the other device is a 502 push_failed and records the status.
 	status.Store(http.StatusServiceUnavailable)
-	if code, out := admin.post("/me/push/devices/"+id1+"/test", nil); code != http.StatusBadGateway || out["code"] != "push_failed" {
+	if code, out := admin.post("/me/push/devices/"+id2+"/test", nil); code != http.StatusBadGateway || out["code"] != "push_failed" {
 		t.Errorf("refused test notification = %d %v", code, out)
 	}
 	_, out = admin.get("/me/push/devices")
 	for _, d := range list(out, "devices") {
-		if d["id"] == id1 && (d["lastFailureAt"] == nil || d["lastFailureStatus"] != float64(http.StatusServiceUnavailable)) {
+		if d["id"] == id2 && (d["lastFailureAt"] == nil || d["lastFailureStatus"] != float64(http.StatusServiceUnavailable)) {
 			t.Errorf("failure not recorded: %v", d)
 		}
 	}
@@ -304,13 +307,24 @@ func TestPushStatusIsOnlyInTheStaffViews(t *testing.T) {
 	admin.signIn("admin")
 	alice := r.browser()
 	alice.signIn("alice")
-	if err := r.store.SetRole(ctx, id, r.userID("alice"), rbac.User); err != nil {
-		t.Fatal(err)
+	bob := r.browser()
+	bob.signIn("bob")
+	carol := r.browser()
+	carol.signIn("carol")
+	for user, role := range map[string]rbac.Role{"alice": rbac.User, "bob": rbac.Admin, "carol": rbac.Owner} {
+		if err := r.store.SetRole(ctx, id, r.userID(user), role); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// alice has two subscribed devices; admin has none.
-	for _, endpoint := range []string{"https://push.example.net/a", "https://push.example.net/b"} {
+	// alice and carol have two and one devices; bob one; admin none.
+	for _, sub := range []struct {
+		user, endpoint string
+	}{
+		{"alice", "https://push.example.net/a1"}, {"alice", "https://push.example.net/a2"},
+		{"bob", "https://push.example.net/b1"}, {"carol", "https://push.example.net/c1"},
+	} {
 		if err := r.store.SavePushSubscription(ctx, store.PushSubscription{
-			Endpoint: endpoint, UserID: r.userID("alice"), P256dh: "p", Auth: "a",
+			Endpoint: sub.endpoint, UserID: r.userID(sub.user), P256dh: "p", Auth: "a",
 			UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0",
 		}); err != nil {
 			t.Fatal(err)
@@ -318,43 +332,51 @@ func TestPushStatusIsOnlyInTheStaffViews(t *testing.T) {
 	}
 	_, out := admin.get("/users")
 	rows := list(out, "users")
-	found := false
+	want := map[string]float64{"admin": 0, "alice": 2, "bob": 1, "carol": 1}
 	for _, row := range rows {
-		if at(json_(row), "username") == "alice" {
-			found = true
-			if row["pushDevices"] != float64(2) {
-				t.Errorf("alice's pushDevices in users = %v", row["pushDevices"])
-			}
-		}
-		if at(json_(row), "username") == "admin" && row["pushDevices"] != float64(0) {
-			t.Errorf("admin's pushDevices = %v", row["pushDevices"])
+		name, _ := at(json_(row), "username").(string)
+		if row["pushDevices"] != want[name] {
+			t.Errorf("%s's pushDevices in users = %v, want %v", name, row["pushDevices"], want[name])
 		}
 	}
-	if !found {
-		t.Fatalf("users = %v", out)
+	// An owner who is not an operator sees the counts on project Members; a project admin who is not an owner gets 403.
+	_, members := carol.get("/p/" + id + "/members")
+	if code, _ := carol.get("/users"); code != http.StatusForbidden {
+		t.Errorf("an owner who is not an operator listing users = %d", code)
 	}
-	_, members := admin.get("/p/" + id + "/members")
 	membersRows := list(members, "members")
-	if len(membersRows) != 2 {
+	if len(membersRows) != 4 {
 		t.Fatalf("members = %v", members)
 	}
 	for _, m := range membersRows {
-		switch at(json_(m), "user", "username") {
-		case "alice":
-			if m["pushDevices"] != float64(2) {
-				t.Errorf("alice's pushDevices in members = %v", m["pushDevices"])
-			}
-		case "admin":
-			if m["pushDevices"] != float64(0) {
-				t.Errorf("admin's pushDevices in members = %v", m["pushDevices"])
-			}
+		name, _ := at(json_(m), "user", "username").(string)
+		if m["pushDevices"] != want[name] {
+			t.Errorf("%s's pushDevices in members = %v, want %v", name, m["pushDevices"], want[name])
 		}
 	}
-	// A plain member gets neither JSON.
-	if code, _ := alice.get("/users"); code != http.StatusForbidden {
-		t.Errorf("a plain user listing users = %d", code)
+	if code, body := bob.get("/p/" + id + "/members"); code != http.StatusForbidden || body["code"] != "forbidden" || body["pushDevices"] != nil {
+		t.Errorf("a project admin who is not owner reading members = %d %v", code, body)
 	}
-	if code, out := alice.get("/p/" + id + "/members"); code != http.StatusForbidden || out["pushDevices"] != nil {
-		t.Errorf("a plain user reading members = %d %v", code, out)
+	// A plain member gets neither JSON; the refusal body has no push status.
+	if code, body := alice.get("/users"); code != http.StatusForbidden || body["code"] != "forbidden" {
+		t.Errorf("a plain user listing users = %d %v", code, body)
+	}
+	if code, body := alice.get("/p/" + id + "/members"); code != http.StatusForbidden || body["code"] != "forbidden" || body["pushDevices"] != nil {
+		t.Errorf("a plain user reading members = %d %v", code, body)
+	}
+}
+
+func TestTheStoredUserAgentIsTruncated(t *testing.T) {
+	r := newRig(t)
+	admin := r.browser()
+	admin.signIn("admin")
+	admin.userAgent = strings.Repeat("A", 600)
+	endpoint := "https://push.example.net/long-ua"
+	if code, out := admin.post("/me/push", testPushSubscription(t, endpoint)); code != http.StatusOK {
+		t.Fatalf("subscribe = %d %v", code, out)
+	}
+	subs, err := r.store.PushSubscriptionsOfUser(ctx, r.userID("admin"))
+	if err != nil || len(subs) != 1 || len(subs[0].UserAgent) != 512 {
+		t.Fatalf("stored user agent = %d bytes %v", len(subs[0].UserAgent), err)
 	}
 }

@@ -116,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST "+apiPrefix+"/me/push", s.subscribePush)
 	api("DELETE "+apiPrefix+"/me/push", s.unsubscribePush)
 	api("GET "+apiPrefix+"/me/push/devices", s.pushDevices)
+	api("POST "+apiPrefix+"/me/push/devices", s.pushDevicesMarked)
 	api("DELETE "+apiPrefix+"/me/push/devices/{id}", s.deletePushDevice)
 	api("POST "+apiPrefix+"/me/push/devices/{id}/test", s.testPushDevice)
 	api("POST "+apiPrefix+"/chat-links/peek", s.peekChatLink)

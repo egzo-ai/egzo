@@ -38,7 +38,15 @@ const (
 	pushWorkers = 4
 	// pushQueueSize is how many users may wait for a push; when it is full a new notification is dropped and logged.
 	pushQueueSize = 256
+	// testPushCooldown is the minimum time between two test notifications to the same device.
+	testPushCooldown = 10 * time.Second
+	// testPushConcurrency bounds how many test notifications may be in flight at once.
+	testPushConcurrency = 4
 )
+
+// ErrPushThrottled is returned for a second test notification to the same device within testPushCooldown, or while the hub is
+// already sending the maximum number of test notifications.
+var ErrPushThrottled = errors.New("wait before sending another test notification")
 
 // VAPID returns the hub's VAPID key pair, generating and keeping one in hub.db on first use.
 func (h *Hub) VAPID(ctx context.Context) (*push.VAPID, error) {
@@ -170,7 +178,7 @@ func (h *Hub) notifyProjectApprovers(ctx context.Context, project string) {
 }
 
 // sendPushToUser sends the inbox notice to every subscription of one user, dropping subscriptions the push service reports gone
-// (401, 403, 404 or 410).
+// (404 or 410).
 func (h *Hub) sendPushToUser(userID string) {
 	if h.pushSubject == "" {
 		return // no valid VAPID subject: disabled at startup, logged there
@@ -188,7 +196,7 @@ func (h *Hub) sendPushToUser(userID string) {
 		return
 	}
 	for _, sub := range subs {
-		status, sendErr, host, rawErr := h.deliverPush(ctx, vapid, sub, inboxPushPayload)
+		status, sendErr, host, rawErr := h.deliverPush(ctx, vapid, sub, inboxPushPayload, "egzo-inbox")
 		if rawErr != nil {
 			if errors.Is(rawErr, push.ErrBadSubscription) {
 				h.log.Warn("push: unusable stored subscription removed", "user", userID, "host", host, "err", sendErr)
@@ -199,7 +207,6 @@ func (h *Hub) sendPushToUser(userID string) {
 		}
 		if isGonePushStatus(status) {
 			h.log.Warn("push: push service reported the subscription gone, removed", "user", userID, "host", host, "status", status)
-			continue
 			continue
 		}
 		if status == 401 || status == 403 {
@@ -239,6 +246,8 @@ func (h *Hub) SendTestNotification(ctx context.Context, user store.User, id stri
 	if user.Disabled() {
 		return ErrForbidden
 	}
+	// A client disconnect must not turn a test send into a failure: the whole operation ignores the request's cancellation.
+	ctx = context.WithoutCancel(ctx)
 	sub, err := h.store.PushSubscriptionOfUserByID(ctx, user.ID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return ErrNotFound
@@ -246,11 +255,36 @@ func (h *Hub) SendTestNotification(ctx context.Context, user store.User, id stri
 	if err != nil {
 		return err
 	}
+	if h.pushSubject == "" {
+		return PushFailureError{Status: 0} // no valid VAPID subject: disabled at startup, logged there
+	}
+	now := time.Now()
+	h.testPushMu.Lock()
+	if last, ok := h.testPushLast[sub.ID]; ok && now.Sub(last) < testPushCooldown {
+		h.testPushMu.Unlock()
+		return ErrPushThrottled
+	}
+	select {
+	case h.testPushSlot <- struct{}{}:
+	default:
+		h.testPushMu.Unlock()
+		return ErrPushThrottled
+	}
+	if len(h.testPushLast) > 1000 {
+		for id, at := range h.testPushLast {
+			if now.Sub(at) >= testPushCooldown {
+				delete(h.testPushLast, id)
+			}
+		}
+	}
+	h.testPushLast[sub.ID] = now
+	h.testPushMu.Unlock()
+	defer func() { <-h.testPushSlot }()
 	vapid, err := h.VAPID(ctx)
 	if err != nil {
 		return err
 	}
-	status, sendErr, host, rawErr := h.deliverPush(ctx, vapid, sub, testPushPayload)
+	status, sendErr, host, rawErr := h.deliverPush(ctx, vapid, sub, testPushPayload, "egzo-test")
 	if rawErr != nil {
 		if errors.Is(rawErr, push.ErrBadSubscription) {
 			h.log.Warn("push: unusable stored subscription removed", "user", user.ID, "host", host)
@@ -277,10 +311,10 @@ func (h *Hub) SendTestNotification(ctx context.Context, user store.User, id stri
 // deliverPush sends payload to one subscription and updates its delivery history. It removes the subscription when the push
 // service reports it gone (404 or 410) or its keys are unusable; 401/403 are recorded as failures (a VAPID problem) and kept. It
 // returns the HTTP status, a log-safe error, the endpoint host and the raw send error when the request itself failed.
-func (h *Hub) deliverPush(ctx context.Context, vapid *push.VAPID, sub store.PushSubscription, payload []byte) (status int, safeErr error, host string, rawErr error) {
+func (h *Hub) deliverPush(ctx context.Context, vapid *push.VAPID, sub store.PushSubscription, payload []byte, topic string) (status int, safeErr error, host string, rawErr error) {
 	sendCtx, sendCancel := context.WithTimeout(ctx, 8*time.Second)
 	status, rawErr = push.Send(sendCtx, h.pushClient, push.Subscription{Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth},
-		payload, pushTTL, vapid, h.pushSubject)
+		payload, pushTTL, vapid, h.pushSubject, topic)
 	sendCancel()
 	host, safeErr = pushFailure(sub.Endpoint, rawErr)
 	now := time.Now().UTC()

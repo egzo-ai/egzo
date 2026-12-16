@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -445,7 +446,12 @@ func TestDevicesListTestNotificationAndRemovalArePerUser(t *testing.T) {
 	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 {
 		t.Error("bob's refused removal deleted alice's device")
 	}
-	// A test notification reaches the device, with Topic and a test payload, and records the delivery.
+	clearCooldown := func() {
+		r.hub.testPushMu.Lock()
+		delete(r.hub.testPushLast, id)
+		r.hub.testPushMu.Unlock()
+	}
+	// A test notification reaches the device, with its own Topic and a test payload, and records the delivery.
 	if err := r.hub.SendTestNotification(ctx, alice, id); err != nil {
 		t.Fatalf("test notification: %v", err)
 	}
@@ -453,7 +459,7 @@ func TestDevicesListTestNotificationAndRemovalArePerUser(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("decrypting the test notification: %v", got.err)
 	}
-	if got.header.Get("Topic") != "egzo-inbox" || got.header.Get("Urgency") != "normal" {
+	if got.header.Get("Topic") != "egzo-test" || got.header.Get("Urgency") != "normal" {
 		t.Errorf("test headers = %v", got.header)
 	}
 	var payload map[string]any
@@ -463,7 +469,12 @@ func TestDevicesListTestNotificationAndRemovalArePerUser(t *testing.T) {
 	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 || list[0].LastSuccessAt.IsZero() || !list[0].LastFailureAt.IsZero() {
 		t.Errorf("delivery history after test = %+v", list)
 	}
+	// A second test notification to the same device within 10 s is throttled.
+	if err := r.hub.SendTestNotification(ctx, alice, id); !errors.Is(err, ErrPushThrottled) {
+		t.Errorf("an immediate second test notification = %v, want ErrPushThrottled", err)
+	}
 	// A refusal records the failure status and returns a PushFailureError safe to show.
+	clearCooldown()
 	sink.setStatus("alice", http.StatusServiceUnavailable)
 	err = r.hub.SendTestNotification(ctx, alice, id)
 	var failure PushFailureError
@@ -473,7 +484,19 @@ func TestDevicesListTestNotificationAndRemovalArePerUser(t *testing.T) {
 	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 || list[0].LastFailureAt.IsZero() || list[0].LastFailureStatus != http.StatusServiceUnavailable {
 		t.Errorf("delivery history after failure = %+v", list)
 	}
+	// A client that disconnects while the test is sent does not turn a delivered push into a failure.
+	clearCooldown()
+	sink.setStatus("alice", http.StatusCreated)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := r.hub.SendTestNotification(canceled, alice, id); err != nil {
+		t.Errorf("a canceled request failed the test notification: %v", err)
+	}
+	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 1 || list[0].LastSuccessAt.IsZero() || list[0].LastSuccessAt.Before(list[0].LastFailureAt) {
+		t.Errorf("a canceled request was recorded as a failure: %+v", list)
+	}
 	// A gone device is removed by the test attempt too.
+	clearCooldown()
 	sink.setStatus("alice", http.StatusGone)
 	if err := r.hub.SendTestNotification(ctx, alice, id); !errors.As(err, &failure) || failure.Status != http.StatusGone {
 		t.Errorf("gone test notification = %v", err)
@@ -491,6 +514,51 @@ func TestDevicesListTestNotificationAndRemovalArePerUser(t *testing.T) {
 	}
 	if list, _ := r.hub.PushDevices(ctx, alice); len(list) != 0 {
 		t.Errorf("device not removed: %+v", list)
+	}
+}
+
+func TestTestNotificationsBoundConcurrentSends(t *testing.T) {
+	r := newRig(t)
+	alice := r.login("alice")
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "a")
+	sink.subscribeOn(t, r.store, alice.ID, "b")
+	devices, err := r.hub.PushDevices(ctx, alice)
+	if err != nil || len(devices) != 2 {
+		t.Fatalf("devices = %+v %v", devices, err)
+	}
+	byEndpoint := map[string]string{}
+	for _, d := range devices {
+		byEndpoint[d.Endpoint] = d.ID
+	}
+	idA := byEndpoint[sink.server.URL+"/push/a"]
+	idB := byEndpoint[sink.server.URL+"/push/b"]
+	r.hub.testPushSlot = make(chan struct{}, 1)
+	started, release := sink.block("a")
+	done := make(chan error, 1)
+	go func() { done <- r.hub.SendTestNotification(ctx, alice, idA) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first test notification never reached the sink")
+	}
+	// The single global slot is held by the blocked send: another device is refused without being contacted or cooled down.
+	if err := r.hub.SendTestNotification(ctx, alice, idB); !errors.Is(err, ErrPushThrottled) {
+		t.Errorf("a second concurrent test notification = %v, want ErrPushThrottled", err)
+	}
+	if err := r.hub.SendTestNotification(ctx, alice, idA); !errors.Is(err, ErrPushThrottled) {
+		t.Errorf("a second test notification to the same device = %v, want ErrPushThrottled", err)
+	}
+	if sink.count("b") != 0 {
+		t.Error("the refused concurrent test notification reached the sink")
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatalf("first test notification: %v", err)
+	}
+	if err := r.hub.SendTestNotification(ctx, alice, idB); err != nil {
+		t.Errorf("the other device after the slot freed: %v", err)
 	}
 }
 
@@ -546,12 +614,11 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+erin.ID, "request", "m5"))
 	sink.waitCount(t, "erin", 1)
 	time.Sleep(100 * time.Millisecond)
-	if subs, _ := r.store.PushSubscriptionsOfUser(ctx, dave.ID); len(subs) != 1 {
-		t.Error("a 401 deleted dave's subscription")
-	}
-	if subs, _ := r.store.PushSubscriptionsOfUser(ctx, erin.ID); len(subs) != 1 {
-		t.Error("a 403 deleted erin's subscription")
-	}
+	eventually(t, "401 and 403 recorded as failures and kept", func() bool {
+		d, _ := r.store.PushSubscriptionsOfUser(ctx, dave.ID)
+		e, _ := r.store.PushSubscriptionsOfUser(ctx, erin.ID)
+		return len(d) == 1 && len(e) == 1 && d[0].LastFailureStatus == http.StatusUnauthorized && e[0].LastFailureStatus == http.StatusForbidden
+	})
 	if got := logs.String(); !strings.Contains(got, "VAPID") || !strings.Contains(got, "status=401") || !strings.Contains(got, "status=403") {
 		t.Errorf("401/403 were not logged as a VAPID problem: %s", got)
 	}

@@ -143,7 +143,7 @@
     if (!success && !failure) return "never delivered";
     if (success >= failure) return `delivered ${ago(d.lastSuccessAt!)}`;
     const status = d.lastFailureStatus ? String(d.lastFailureStatus) : "network error";
-    return `failing since ${ago(d.lastFailureAt!)} (${status})`;
+    return `last failed ${ago(d.lastFailureAt!)} (${status})`;
   }
 
   const subscribedDay = (iso: string) => {

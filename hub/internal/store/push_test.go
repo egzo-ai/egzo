@@ -162,6 +162,17 @@ func TestPushDevicesStoreIdsUserAgentsDeliveryHistoryAndCounts(t *testing.T) {
 	if err != nil || counts[alice.ID] != 2 || counts[bob.ID] != 1 {
 		t.Errorf("counts = %v %v", counts, err)
 	}
+	// A disabled user's devices are not counted for the staff views.
+	if _, _, err := s.SetDisabled(ctx, bob.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	counts, err = s.PushSubscriptionCounts(ctx)
+	if err != nil || counts[alice.ID] != 2 || counts[bob.ID] != 0 {
+		t.Errorf("counts with a disabled user = %v %v", counts, err)
+	}
+	if _, _, err := s.SetDisabled(ctx, bob.ID, false); err != nil {
+		t.Fatal(err)
+	}
 	// Re-subscribing the same user keeps the id and delivery history; another user taking the browser over resets them.
 	same, err := s.PushSubscriptionOfUserByID(ctx, alice.ID, sub.ID)
 	if err != nil {

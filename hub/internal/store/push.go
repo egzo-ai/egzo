@@ -12,7 +12,7 @@ import (
 
 // The hub's Web Push state: its own VAPID key pair and the subscriptions people opted in on each browser (docs/hub.md,
 // "Notifications"). A subscription is removed at sign-out, when its user removes the device, and when the push service reports it
-// gone or rejected (401, 403, 404 or 410). Its delivery history records the last success and the last failure with its status.
+// gone (404 or 410). Its delivery history records the last success and the last failure with its status.
 
 // VAPIDKeys returns the hub's stored VAPID key pair; ok is false before one was made.
 func (s *Store) VAPIDKeys(ctx context.Context) (keys push.Keys, ok bool, err error) {
@@ -161,9 +161,10 @@ func (s *Store) RecordPushDelivery(ctx context.Context, id string, success bool,
 	return err
 }
 
-// PushSubscriptionCounts counts each user's subscribed devices, for the staff views that only see "N devices" or "off".
+// PushSubscriptionCounts counts each enabled user's subscribed devices, for the staff views that only see "N devices" or "off".
 func (s *Store) PushSubscriptionCounts(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT user_id, COUNT(*) FROM push_subscriptions GROUP BY user_id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.user_id, COUNT(*) FROM push_subscriptions p JOIN users u ON u.id = p.user_id
+		WHERE u.disabled_at IS NULL GROUP BY p.user_id`)
 	if err != nil {
 		return nil, err
 	}

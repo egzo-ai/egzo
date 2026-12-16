@@ -105,6 +105,9 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "conflict", errorAs[hub.ConflictError](err).Error())
 	case errors.As(err, new(hub.PushFailureError)):
 		s.apiFail(w, http.StatusBadGateway, "push_failed", errorAs[hub.PushFailureError](err).Error())
+	case errors.Is(err, hub.ErrPushThrottled):
+		w.Header().Set("Retry-After", "10")
+		s.apiFail(w, http.StatusTooManyRequests, "too_many", "Wait 10 seconds before sending another test notification.")
 	case errors.As(err, new(*hublink.Unsupported)):
 		s.apiFail(w, http.StatusConflict, "feature_off", capitalize(err.Error())+".")
 	case errors.As(err, new(hub.OfflineError)):

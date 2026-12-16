@@ -13,7 +13,7 @@ func pushDeviceName(userAgent string) string {
 	switch {
 	case strings.Contains(ua, "edg/") || strings.Contains(ua, "edga/") || strings.Contains(ua, "edgios/"):
 		browser = "Edge"
-	case strings.Contains(ua, "opr/") || strings.Contains(ua, "opera"):
+	case strings.Contains(ua, "opr/") || strings.Contains(ua, "opera") || strings.Contains(ua, "opt/") || strings.Contains(ua, "opios/"):
 		browser = "Opera"
 	case strings.Contains(ua, "samsungbrowser/"):
 		browser = "Samsung Internet"
@@ -40,17 +40,12 @@ func pushDeviceName(userAgent string) string {
 		platform = "iPhone"
 	case strings.Contains(ua, "ipad"):
 		platform = "iPad"
-	case strings.Contains(ua, "cros"):
+	case strings.Contains(ua, "cros "):
 		platform = "ChromeOS"
 	case strings.Contains(ua, "windows"):
 		platform = "Windows"
 	case strings.Contains(ua, "macintosh") || strings.Contains(ua, "mac os x"):
-		// iPadOS Safari asks for desktop sites by default and presents a Macintosh User-Agent with Mobile in it.
-		if strings.Contains(ua, "mobile/") && browser == "Safari" {
-			platform = "iPad"
-		} else {
-			platform = "macOS"
-		}
+		platform = "macOS"
 	case strings.Contains(ua, "linux"):
 		platform = "Linux"
 	}

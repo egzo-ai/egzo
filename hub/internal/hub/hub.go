@@ -72,6 +72,10 @@ type Hub struct {
 	pushInFlight map[string]bool // users whose push is being sent now
 	pushWaiting  map[string]bool // users with one more push waiting for the in-flight one to finish
 	pushQueue    chan string
+
+	testPushMu   sync.Mutex
+	testPushLast map[string]time.Time // device id -> last test notification start
+	testPushSlot chan struct{}        // bounds concurrent test pushes
 }
 
 // New builds a hub; log may be nil.
@@ -90,7 +94,7 @@ func New(s *store.Store, log *slog.Logger, opt FeedOptions) *Hub {
 	h := &Hub{store: s, log: log, conns: map[string]*connection{}, held: map[string]*heldProject{}, attached: map[string]*Attachment{},
 		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{},
 		pushClient: client, pushSubject: subject, pushInFlight: map[string]bool{}, pushWaiting: map[string]bool{},
-		pushQueue: make(chan string, pushQueueSize)}
+		pushQueue: make(chan string, pushQueueSize), testPushLast: map[string]time.Time{}, testPushSlot: make(chan struct{}, testPushConcurrency)}
 	if !validVAPIDSubject(subject) {
 		h.log.Error("push: notifications disabled: the VAPID subject must be a mailto: or https:// address; set EGZO_VAPID_SUBJECT",
 			"subject", subject)

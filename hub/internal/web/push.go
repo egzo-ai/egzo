@@ -92,8 +92,12 @@ func (s *Server) subscribePush(w http.ResponseWriter, r *http.Request, user stor
 			return
 		}
 	}
+	ua := r.UserAgent()
+	if len(ua) > 512 {
+		ua = ua[:512]
+	}
 	if err := s.hub.Store().SavePushSubscription(r.Context(), store.PushSubscription{
-		Endpoint: in.Endpoint, UserID: user.ID, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth, UserAgent: r.UserAgent(),
+		Endpoint: in.Endpoint, UserID: user.ID, P256dh: in.Keys.P256dh, Auth: in.Keys.Auth, UserAgent: ua,
 	}); err != nil {
 		s.problem(w, r, err)
 		return
@@ -118,14 +122,29 @@ func timePtr(t time.Time) *time.Time {
 	return &t
 }
 
-// pushDevices lists the signed-in user's devices, with ?endpoint= marking this browser's own subscription. GET /api/v1/me/push/devices
+// pushDevices lists the signed-in user's devices. GET /api/v1/me/push/devices
 func (s *Server) pushDevices(w http.ResponseWriter, r *http.Request, user store.User) {
+	s.writePushDevices(w, r, user, "")
+}
+
+// pushDevicesMarked lists the user's devices with thisBrowser on the endpoint in the POST body, so the capability URL stays out
+// of access logs. POST /api/v1/me/push/devices
+func (s *Server) pushDevicesMarked(w http.ResponseWriter, r *http.Request, user store.User) {
+	var in struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	s.writePushDevices(w, r, user, in.Endpoint)
+}
+
+func (s *Server) writePushDevices(w http.ResponseWriter, r *http.Request, user store.User, endpoint string) {
 	subs, err := s.hub.PushDevices(r.Context(), user)
 	if err != nil {
 		s.problem(w, r, err)
 		return
 	}
-	endpoint := r.URL.Query().Get("endpoint")
 	out := make([]pushDeviceJSON, 0, len(subs))
 	for _, sub := range subs {
 		out = append(out, pushDeviceJSON{

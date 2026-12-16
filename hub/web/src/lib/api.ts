@@ -67,9 +67,12 @@ export const api = {
   subscribePush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => request<{ ok: true }>("POST", "/me/push", sub),
   /** Turns notifications off for this browser (or every browser when endpoint is empty). */
   unsubscribePush: (endpoint?: string) => request<{ ok: true }>("DELETE", "/me/push", { endpoint: endpoint ?? "" }),
-  /** The signed-in user's subscribed devices, with ?endpoint marking this browser's own. */
+  /** The signed-in user's subscribed devices; the endpoint (in a POST body, never the query) marks this browser's own. */
   pushDevices: (endpoint?: string) =>
-    request<{ devices: PushDevice[] }>("GET", `/me/push/devices${endpoint ? `?endpoint=${enc(endpoint)}` : ""}`).then((r) => r.devices),
+    (endpoint
+      ? request<{ devices: PushDevice[] }>("POST", "/me/push/devices", { endpoint })
+      : request<{ devices: PushDevice[] }>("GET", "/me/push/devices")
+    ).then((r) => r.devices),
   /** Removes one of the signed-in user's subscribed devices by id. */
   deletePushDevice: (id: string) => request<{ ok: true }>("DELETE", `/me/push/devices/${enc(id)}`),
   /** Sends a test notification to one of the signed-in user's devices. */

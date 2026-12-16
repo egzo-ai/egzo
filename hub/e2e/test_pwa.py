@@ -146,11 +146,11 @@ def push_stub_script(subscription, existing_key=None):
         options: {{ userVisibleOnly: true, applicationServerKey: keyBytes() }},
         toJSON() {{ return {{ endpoint, expirationTime: null, keys: {{ p256dh, auth }} }}; }},
         async unsubscribe() {{
-          const had = stored();
+          if (!stored()) return false;
           setStored(false);
           try {{ localStorage.removeItem("egzo.e2e.pushkey"); }} catch {{}}
           window.__egzoPushUnsubscribes++;
-          return had;
+          return true;
         }},
       }});
       const proto = PushManager.prototype;
@@ -231,6 +231,9 @@ def test_opening_the_account_page_does_not_move_another_users_subscription(singl
     page.goto(single_hub.url + "/settings/account")
     expect(page.get_by_test_id("enable-push")).to_be_visible()
     expect(page.get_by_test_id("disable-push")).to_have_count(0)
+    # The browser's subscription is still there: "other" leaves it alone.
+    assert page.evaluate("localStorage.getItem('egzo.e2e.push')") == "1"
+    assert page.evaluate("window.__egzoPushUnsubscribes") == 0
     stored = single_hub.world("push-subscriptions")
     assert len(stored) == 1 and stored[0]["user"] == "admin", f"opening the account page moved the subscription: {stored}"
     # Only an explicit opt-in by alice takes the browser subscription over.
@@ -299,7 +302,7 @@ def test_two_devices_are_listed_told_apart_test_notification_and_remove(browser,
             lambda: [r for r in single_hub.world("pushes") if r["path"] == laptop_path] or None,
             "the test notification to reach the fake push service",
         )
-        assert records[-1]["topic"] == "egzo-inbox"
+        assert records[-1]["topic"] == "egzo-test"
         payload = json.loads(records[-1]["payload"])
         assert payload["title"] == "Test notification"
         expect(laptop_row.get_by_test_id("last-delivery")).to_contain_text("delivered")
@@ -322,6 +325,31 @@ def test_two_devices_are_listed_told_apart_test_notification_and_remove(browser,
     finally:
         phone_ctx.close()
         laptop_ctx.close()
+
+
+def test_a_removed_device_unsubscribes_on_its_next_load(browser, single_hub):
+    ctx, device, sub = join_device(browser, single_hub, "removed-phone", ANDROID_UA)
+    try:
+        # Remove this device from the hub as another browser would; this browser still holds its local subscription until reload.
+        status = device.evaluate(
+            """async () => {
+              const list = await (await fetch('/api/v1/me/push/devices')).json();
+              const mine = list.devices.find((d) => d.thisBrowser) || list.devices[0];
+              const res = await fetch('/api/v1/me/push/devices/' + encodeURIComponent(mine.id), {
+                method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}',
+              });
+              return res.status;
+            }"""
+        )
+        assert status == 200
+        assert device.evaluate("localStorage.getItem('egzo.e2e.push')") == "1"
+        device.reload()
+        expect(device.get_by_test_id("enable-push")).to_be_visible()
+        expect(device.get_by_test_id("disable-push")).to_have_count(0)
+        assert device.evaluate("window.__egzoPushUnsubscribes") >= 1
+        assert device.evaluate("localStorage.getItem('egzo.e2e.push')") is None
+    finally:
+        ctx.close()
 
 
 def test_an_admin_sees_device_count_for_a_member_and_a_plain_user_does_not(browser, single_hub, page):

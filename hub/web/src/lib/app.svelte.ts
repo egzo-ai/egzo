@@ -160,12 +160,12 @@ export async function boot(): Promise<void> {
   try {
     await refreshSession();
     await refreshProjects();
-    if (app.user) await syncPushSubscription();
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 401)) app.offline = true;
   }
   app.ready = true;
   if (!app.user) toLogin();
+  else void syncPushSubscription();
   if (!polling) {
     polling = window.setInterval(() => {
       if (document.hidden || !app.user) return;
@@ -175,14 +175,15 @@ export async function boot(): Promise<void> {
   }
 }
 
-/** If this browser's push subscription is no longer one of the signed-in user's (a device removed), unsubscribe it locally. */
+/** If this browser's push subscription is unknown to the hub (a device was removed or pruned for this user), unsubscribe it
+ * locally. A subscription belonging to another user on this browser is left alone. Runs after ready, never blocking it. */
 async function syncPushSubscription(): Promise<void> {
   if (!pushSupported()) return;
   try {
     const sub = await currentPushSubscription();
     if (!sub) return;
-    const options = await api.pushOptions(sub.endpoint);
-    if (!options.enabled) await sub.unsubscribe();
+    const { ownership } = await api.pushStatus(sub.endpoint);
+    if (ownership === "none") await sub.unsubscribe();
   } catch {
     /* notifications are optional; the rest of the hub works without them */
   }

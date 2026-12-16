@@ -139,7 +139,7 @@ func TestPushClientRefusesPrivateEndpointsAndRedirects(t *testing.T) {
 		"https://push.internal.test/push/1", // resolves to 127.0.0.1
 	} {
 		sub := testSubscription(t, endpoint)
-		if _, err := push.Send(ctx, proxied, sub, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+		if _, err := push.Send(ctx, proxied, sub, payload, time.Minute, vapid, "https://hub.example.test", "egzo-inbox"); err == nil {
 			t.Errorf("%s was sent through the proxy", endpoint)
 		}
 	}
@@ -152,7 +152,7 @@ func TestPushClientRefusesPrivateEndpointsAndRedirects(t *testing.T) {
 	defer closeLoopback()
 	direct := newPushClientWith(nil, nil)
 	sub := testSubscription(t, "https://"+loopbackAddr+"/push/1")
-	if _, err := push.Send(ctx, direct, sub, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+	if _, err := push.Send(ctx, direct, sub, payload, time.Minute, vapid, "https://hub.example.test", "egzo-inbox"); err == nil {
 		t.Error("a push to loopback was accepted")
 	}
 	if hits := loopbackHits.Load(); hits != 0 {
@@ -171,7 +171,7 @@ func TestPushClientRefusesPrivateEndpointsAndRedirects(t *testing.T) {
 			Request:    req,
 		}, nil
 	})
-	status, err := push.Send(ctx, client, sub, payload, time.Minute, vapid, "https://hub.example.test")
+	status, err := push.Send(ctx, client, sub, payload, time.Minute, vapid, "https://hub.example.test", "egzo-inbox")
 	if err != nil {
 		t.Fatalf("redirect send: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestPushClientBehindProxyDialsTheProxyAndStillRefusesPrivateTargets(t *test
 	// cannot resolve the name (the proxy resolves it).
 	client := newPushClientWith(proxyFunc, noDNS)
 	sub := testSubscription(t, "https://push.example.test/push/1")
-	if _, err := push.Send(ctx, client, sub, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+	if _, err := push.Send(ctx, client, sub, payload, time.Minute, vapid, "https://hub.example.test", "egzo-inbox"); err == nil {
 		t.Log("the fake proxy does no TLS: a send error after CONNECT is expected")
 	}
 	if got := tookProxy(); len(got) != 1 || got[0] != "CONNECT push.example.test:443" {
@@ -248,7 +248,7 @@ func TestPushClientBehindProxyDialsTheProxyAndStillRefusesPrivateTargets(t *test
 	} {
 		c := newPushClientWith(proxyFunc, tc.lookup)
 		s := testSubscription(t, tc.endpoint)
-		if _, err := push.Send(ctx, c, s, payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+		if _, err := push.Send(ctx, c, s, payload, time.Minute, vapid, "https://hub.example.test", "egzo-inbox"); err == nil {
 			t.Errorf("%s was sent through the proxy", tc.endpoint)
 		}
 		if got := tookProxy(); len(got) != 0 {
@@ -260,7 +260,7 @@ func TestPushClientBehindProxyDialsTheProxyAndStillRefusesPrivateTargets(t *test
 	loopbackAddr, loopbackHits, closeLoopback := listenLoopback(t)
 	defer closeLoopback()
 	direct := newPushClientWith(nil, nil)
-	if _, err := push.Send(ctx, direct, testSubscription(t, "https://"+loopbackAddr+"/push/1"), payload, time.Minute, vapid, "https://hub.example.test"); err == nil {
+	if _, err := push.Send(ctx, direct, testSubscription(t, "https://"+loopbackAddr+"/push/1"), payload, time.Minute, vapid, "https://hub.example.test", "egzo-inbox"); err == nil {
 		t.Error("a direct push to loopback was accepted")
 	}
 	if hits := loopbackHits.Load(); hits != 0 {
