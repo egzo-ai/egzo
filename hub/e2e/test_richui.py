@@ -133,7 +133,7 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
 
     box = chat(page).get_by_label("Prompt")
     box.fill("Read the README")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(box).to_have_value("")
     turn = chat(page).locator("article.turn").last
     expect(turn.locator(".prompt")).to_have_text("Read the README")
@@ -167,11 +167,29 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     expect(chat(page).get_by_test_id("chat-model")).to_have_text("glm-5.3-flash")
     # and the composer is one line while it is empty, with the keys in its placeholder, not on a line under it
     expect(chat(page).locator(".hint")).to_have_count(0)
-    expect(box).to_have_attribute("placeholder", re.compile("Enter to send"))
+    expect(box).to_have_attribute("placeholder", re.compile("Ctrl\\+Enter to send"))
     assert box.bounding_box()["height"] <= 32, "the empty composer is one line"
 
     started = [a for a in dispatched(hub, "chatty") if a["type"] == "chat/turnStarted"]
     assert started and started[-1]["message"]["text"] == "Read the README", started
+
+
+def test_enter_inserts_a_newline_and_ctrl_enter_sends(single_hub, page):
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="lines")
+    open_chat(page, hub, "lines")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("first line")
+    box.press("Enter")
+    expect(chat(page).locator("article.turn")).to_have_count(1)  # nothing was sent
+    box.type("second line")
+    expect(box).to_have_value("first line\nsecond line")
+    box.press("Control+Enter")
+    turn = chat(page).locator("article.turn").last
+    expect(turn.locator(".prompt")).to_contain_text("first line")
+    expect(turn.locator(".prompt")).to_contain_text("second line")
+    expect(turn).to_have_attribute("data-state", "complete")
 
 
 def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_hub, page):
@@ -181,7 +199,7 @@ def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_h
     open_chat(page, hub, "tester")
     box = chat(page).get_by_label("Prompt")
     box.fill("run the tests")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(chat(page).locator("article.turn")).to_have_count(2)
     turn = chat(page).locator("article.turn").nth(1)
     expect(turn).to_have_attribute("data-state", "complete")
@@ -214,7 +232,7 @@ def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
     open_chat(page, hub, "busy")
     box = chat(page).get_by_label("Prompt")
     box.fill("use several tools")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(chat(page).locator("article.turn")).to_have_count(2)
     motion = page.evaluate("""() => new Promise((resolve) => {
       const scroller = document.querySelector('.scroll');
@@ -276,7 +294,7 @@ def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
     open_chat(page, hub, "reader")
     box = chat(page).get_by_label("Prompt")
     box.fill("use several tools")
-    box.press("Enter")
+    box.press("Control+Enter")
     page.wait_for_function("""() => {
       const turn = [...document.querySelectorAll('article.turn')].at(-1);
       return turn?.getAttribute('data-state') === 'running' && turn.querySelectorAll('details.thought').length >= 2;
@@ -325,7 +343,7 @@ def test_an_earlier_turns_thought_stays_open_while_another_turn_streams(single_h
     open_chat(page, hub, "past")
     box = chat(page).get_by_label("Prompt")
     box.fill("first turn")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(chat(page).locator("article.turn")).to_have_count(2)
     first = chat(page).locator("article.turn").nth(1)
     expect(first).to_have_attribute("data-state", "complete")
@@ -333,7 +351,7 @@ def test_an_earlier_turns_thought_stays_open_while_another_turn_streams(single_h
     old = first.locator("details.thought").first
     expect(old).not_to_have_attribute("open")
     box.fill("use several tools")
-    box.press("Enter")
+    box.press("Control+Enter")
     page.wait_for_function("""() => {
       const t = [...document.querySelectorAll('article.turn')].at(-1);
       return document.querySelectorAll('article.turn').length >= 3 && t?.getAttribute('data-state') === 'running';
@@ -353,7 +371,7 @@ def test_stop_cancels_the_turn_that_runs(single_hub, page):
     open_chat(page, hub, "slow")
     box = chat(page).get_by_label("Prompt")
     box.fill("wait for the build")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     expect(turn.get_by_test_id("tool")).to_contain_text("README.md")
     expect(turn).to_have_attribute("data-state", "running")
@@ -373,11 +391,11 @@ def test_while_a_turn_runs_a_message_steers_it_or_waits_for_the_next_one(single_
     open_chat(page, hub, "steer")
     box = chat(page).get_by_label("Prompt")
     box.fill("wait for the build")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(chat(page).get_by_role("button", name="Steer")).to_be_visible()
     # Enter steers the running turn: the agent takes it at its next step, and the turn shows where
     box.fill("use the v2 API")
-    box.press("Enter")
+    box.press("Control+Enter")
     waiting = chat(page).get_by_test_id("chat-pending")
     running_turn = chat(page).locator("article.turn").nth(1)
     expect(running_turn.get_by_test_id("chat-steer")).to_contain_text("use the v2 API")
@@ -404,7 +422,7 @@ def test_what_the_agent_asks_shows_in_its_turn_and_one_click_answers_it(single_h
     open_chat(page, hub, "asks")
     box = chat(page).get_by_label("Prompt")
     box.fill("search the web for egzo")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     question = turn.get_by_test_id("chat-question")
     expect(question).to_contain_text("Allow OpenCode to search the web for up-to-date information?")
@@ -425,7 +443,7 @@ def test_a_question_can_be_dismissed(single_hub, page):
     open_chat(page, hub, "dismiss")
     box = chat(page).get_by_label("Prompt")
     box.fill("search the web for egzo")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     turn.get_by_test_id("chat-question").get_by_role("button", name="Dismiss").click()
     expect(turn.get_by_test_id("question-outcome")).to_have_text("Dismissed.")
@@ -439,7 +457,7 @@ def test_a_tool_that_waits_for_an_approval_runs_when_approved(single_hub, page):
     open_chat(page, hub, "approve")
     box = chat(page).get_by_label("Prompt")
     box.fill("approve deleting the build directory")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     approval = turn.get_by_test_id("tool-approval")
     expect(approval).to_contain_text("Delete the build directory?")
@@ -457,7 +475,7 @@ def test_a_tool_that_waits_for_an_approval_can_be_denied(single_hub, page):
     open_chat(page, hub, "deny")
     box = chat(page).get_by_label("Prompt")
     box.fill("approve deleting the build directory")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     turn.get_by_test_id("tool-approval").get_by_role("button", name="Deny").click()
     expect(turn.locator(".answer")).to_contain_text("It was denied")
@@ -474,7 +492,7 @@ def test_a_prompt_the_agent_does_not_take_says_why(single_hub, page):
     hub.world("ahp-reject", project="web", agent="picky", text="a turn is already active")
     box = chat(page).get_by_label("Prompt")
     box.fill("a prompt")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(chat(page).get_by_role("status").filter(has_text="The agent did not take it: a turn is already active")).to_be_visible()
     expect(chat(page).locator("article.turn")).to_have_count(1)  # nothing of it stays
 
@@ -486,7 +504,7 @@ def test_a_turn_that_fails_says_why(single_hub, page):
     open_chat(page, hub, "fails")
     box = chat(page).get_by_label("Prompt")
     box.fill("please fail")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     expect(turn).to_have_attribute("data-state", "error")
     expect(turn.get_by_role("alert")).to_have_text("the model refused the request")
@@ -603,7 +621,7 @@ def test_a_person_who_may_only_watch_sees_the_chat_live_and_cannot_prompt(hub, p
     open_chat(page, hub, "shared")
     box = chat(page).get_by_label("Prompt")
     box.fill("wait while bob looks")
-    box.press("Enter")
+    box.press("Control+Enter")
     expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
 
     open_chat(bob, hub, "shared")
@@ -627,7 +645,7 @@ def test_the_chat_fits_a_phone(single_hub, page):
     open_chat(page, hub, "pocket")
     box = chat(page).get_by_label("Prompt")
     box.fill("Read the README, and tell me what it says about building the project on a machine that has no network at all")
-    box.press("Enter")
+    chat(page).get_by_role("button", name="Send").click()
     expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "complete")
     expect(box).to_be_in_viewport()
     expect(chat(page).get_by_role("button", name="Send")).to_be_in_viewport()
@@ -645,7 +663,7 @@ def test_a_prompt_works_on_a_hub_served_over_plain_http(single_hub, page):
     assert page.evaluate("typeof crypto.randomUUID") == "undefined"
     box = chat(page).get_by_label("Prompt")
     box.fill("Read the README")
-    box.press("Enter")
+    box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
     expect(turn.locator(".prompt")).to_have_text("Read the README")
     expect(turn).to_have_attribute("data-state", "complete")

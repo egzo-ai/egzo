@@ -348,17 +348,17 @@
   });
 
   function keydown(e: KeyboardEvent) {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    if (e.key !== "Enter" || e.isComposing || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
-    submit(turn && e.altKey ? "queued" : turn ? "steering" : "prompt");
+    submit(turn ? "steering" : "prompt");
   }
 
-  // A phone has no Shift or Alt: the keys go in the placeholder, and its hint, only where there are keys to press.
+  // Enter writes a new line, on a phone as on a desktop. Desktop sends with Ctrl+Enter; a phone uses the send button.
   const keys = $derived(!workspace.phone);
   const placeholder = $derived(
     !chat.channel ? "Waiting for the agent's first session…"
-      : turn ? (keys ? "Steer the running turn — Enter steers, Alt+Enter queues" : "Steer the running turn…")
-      : (keys ? `Message ${agent}… — Enter to send, Shift+Enter for a new line` : `Message ${agent}…`),
+      : turn ? (keys ? "Steer the running turn — Ctrl+Enter to steer" : "Steer the running turn…")
+      : (keys ? `Message ${agent}… — Ctrl+Enter to send` : `Message ${agent}…`),
   );
 
   const connection = $derived<ConnectionState>(status === "live" ? "connected" : status === "reconnecting" ? "reconnecting" : status === "waiting" ? "waiting" : "connecting");
@@ -427,9 +427,9 @@
               {placeholder}
             ></textarea>
             {#if turn}
-              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Steer" title="Steer the running turn (Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Steer" title="Steer the running turn (Ctrl+Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
             {:else}
-              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Send" title="Send (Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Send" title="Send (Ctrl+Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
             {/if}
           </div>
           {#if turn}
