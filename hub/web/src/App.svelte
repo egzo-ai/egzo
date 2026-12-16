@@ -2,7 +2,6 @@
   import { onMount } from "svelte";
   import sprite from "./lib/icons.svg?raw";
   import { app, boot, projectName, signOut } from "./lib/app.svelte";
-  import { hasDraft } from "./lib/drafts";
   import { keys, startKeyboard } from "./lib/keyboard.svelte";
   import { nav, navigate, startRouter } from "./lib/router.svelte";
   import { reset, restore, showPage, termById, workspace } from "./lib/workspace.svelte";
@@ -35,13 +34,6 @@
     // anything that navigates shows the page; the terminals stay open and mounted
     const onNavigate = () => { workspace.navOpen = false; showPage(); };
     window.addEventListener("egzo:navigate", onNavigate);
-    // a full-page navigation or reload loses any unsent draft kept in memory: let the browser ask first
-    const guard = (e: BeforeUnloadEvent) => {
-      if (!hasDraft()) return;
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", guard);
     void boot().then(() => {
       if (app.user) restore();
     });
@@ -49,7 +41,6 @@
       stopKeys();
       stopViewport();
       window.removeEventListener("egzo:navigate", onNavigate);
-      window.removeEventListener("beforeunload", guard);
     };
   });
 

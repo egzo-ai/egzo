@@ -214,9 +214,10 @@ def test_an_unsent_draft_survives_navigation_and_guards_a_reload(single_hub, pag
       window.dispatchEvent(e);
       return e.defaultPrevented;
     }"""), "the browser is asked before losing an unsent draft"
-    # going to another page inside the hub and back keeps the draft in memory
+    # going to another page inside the hub keeps the draft in memory, and the browser's back button brings it back
     page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
-    page.locator("tr[data-agent=drafty]").get_by_role("link", name="drafty").click()
+    expect(page.locator("tr[data-agent=drafty]")).to_be_visible()
+    page.go_back()
     box = chat(page).get_by_label("Prompt")
     expect(box).to_have_value("first line\nsecond line")
     # sending clears it, so a reload is no longer guarded
@@ -231,6 +232,34 @@ def test_an_unsent_draft_survives_navigation_and_guards_a_reload(single_hub, pag
     }"""), "no draft left to guard"
     page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
     page.locator("tr[data-agent=drafty]").get_by_role("link", name="drafty").click()
+    expect(chat(page).get_by_label("Prompt")).to_have_value("")
+
+
+def test_a_rejected_prompt_puts_its_text_back_in_the_draft(single_hub, page):
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="rejectdraft")
+    open_chat(page, hub, "rejectdraft")
+    hub.world("ahp-reject", project="web", agent="rejectdraft", text="a turn is already active")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("please keep this text")
+    box.press("Control+Enter")
+    expect(chat(page).get_by_role("status").filter(has_text="The agent did not take it: a turn is already active")).to_be_visible()
+    expect(box).to_have_value("please keep this text")
+    expect(chat(page).locator("article.turn")).to_have_count(1)
+
+
+def test_signing_out_clears_unsent_drafts(single_hub, page):
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="draftbye")
+    open_chat(page, hub, "draftbye")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("not for the next person")
+    page.get_by_role("button", name="Sign out").click()
+    expect(page).to_have_url(re.compile(r"/login"))
+    sign_in(page, hub, "admin")
+    page.goto(hub.url + hub.p("web") + "/a/draftbye")
     expect(chat(page).get_by_label("Prompt")).to_have_value("")
 
 

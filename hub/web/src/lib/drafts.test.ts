@@ -16,6 +16,16 @@ describe("unsent chat drafts in memory", () => {
     expect(getDraft("p1", "coder-2")).toBe("");
   });
 
+  it("keeps the same agent name apart in two projects", () => {
+    setDraft("p1", "coder", "one");
+    setDraft("p2", "coder", "two");
+    expect(getDraft("p1", "coder")).toBe("one");
+    expect(getDraft("p2", "coder")).toBe("two");
+    clearDraft("p1", "coder");
+    expect(getDraft("p1", "coder")).toBe("");
+    expect(getDraft("p2", "coder")).toBe("two");
+  });
+
   it("says whether any unsent, non-blank draft is open", () => {
     expect(hasDraft()).toBe(false);
     setDraft("p1", "coder-1", "   \n");
@@ -24,5 +34,21 @@ describe("unsent chat drafts in memory", () => {
     expect(hasDraft()).toBe(true);
     clearDrafts();
     expect(hasDraft()).toBe(false);
+  });
+
+  it("registers the page-leave guard only while a non-blank draft exists", () => {
+    const leave = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    setDraft("p1", "coder-1", "hello");
+    expect(leave()).toBe(true);
+    setDraft("p1", "coder-1", "  \n ");
+    expect(leave()).toBe(false);
+    setDraft("p1", "coder-1", "hello again");
+    setDraft("p1", "coder-1", "");
+    expect(leave()).toBe(false);
   });
 });

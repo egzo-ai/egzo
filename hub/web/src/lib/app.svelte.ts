@@ -81,7 +81,10 @@ export async function refreshProjects(): Promise<void> {
 
 export async function refreshSession(): Promise<void> {
   const s = await api.session();
+  const before = app.user?.id;
   app.user = s.user;
+  // another tab signed out and another person in on the same cookies: the drafts in this page belong to the previous user
+  if (before !== undefined && before !== s.user?.id) clearDrafts();
   app.inboxOpen = s.inboxOpen;
   app.account = { identities: s.identities, hasPassword: s.hasPassword, sso: s.sso, issuer: s.issuer, hub: s.hub, canLink: s.canLink, connectedProjects: s.connectedProjects, version: s.version };
 }

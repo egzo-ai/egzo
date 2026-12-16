@@ -188,9 +188,20 @@
   function handleAction(envelope: ActionEnvelope) {
     const action = envelope.action as Json;
     const id = action?.turnId ?? action?.id;
-    if (envelope.channel === chat.channel && id !== undefined && outgoing.some((o) => o.id === id)) {
-      outgoing = outgoing.filter((o) => o.id !== id);
-      if (envelope.rejectionReason !== undefined) notice = `The agent did not take it: ${envelope.rejectionReason}`;
+    if (envelope.channel === chat.channel && id !== undefined) {
+      const rejected = outgoing.find((o) => o.id === id);
+      if (rejected) {
+        outgoing = outgoing.filter((o) => o.id !== id);
+        if (envelope.rejectionReason !== undefined) {
+          const why = `The agent did not take it: ${envelope.rejectionReason}`;
+          if (draft === "") {
+            draft = rejected.text;
+            notice = why;
+          } else {
+            notice = `${why} — not sent: "${rejected.text}"`;
+          }
+        }
+      }
     }
     const mine = (envelope as Json).origin?.clientId === clientId;
     if (mine && envelope.rejectionReason !== undefined && (action?.type === "chat/inputCompleted" || action?.type === "chat/toolCallConfirmed")) {
