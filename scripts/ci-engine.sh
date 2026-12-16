@@ -30,6 +30,28 @@ insecure_test_registry() {
 	printf '[[registry]]\nlocation = "localhost:5000"\ninsecure = true\n' | sudo tee /etc/containers/registries.conf.d/50-spec-registry.conf
 }
 
+# EXPERIMENT (not for main): replace the runner's Podman 5.7.0 with the newest upstream Podman and netavark, from the static build
+# of https://github.com/mgoltzsche/podman-static (podman 6.2.1, netavark 2.1.0, aardvark-dns 2.1.0, conmon 2.2.1, pasta, crun 1.31).
+# Only the binaries are installed, into /usr/local, which comes first in PATH (sudo's secure_path too) and in Podman's helper
+# directories; the distribution's /etc/containers is kept, so only the versions change. Its runc is left out: Docker, which the
+# specs' test registry runs on, would pick it up from PATH.
+PODMAN_STATIC_VERSION=v6.2.1
+PODMAN_STATIC_SHA256_AMD64=e95435d3ad37be41ec00a6b10ea5063563c9f8b485da47fbb1cbc21eb102464f
+install_latest_podman() {
+	echo "before: $(command -v podman) $(podman --version)"
+	dir=$(mktemp -d)
+	curl -fsSL -o "$dir/podman.tar.gz" "https://github.com/mgoltzsche/podman-static/releases/download/$PODMAN_STATIC_VERSION/podman-linux-amd64.tar.gz"
+	echo "$PODMAN_STATIC_SHA256_AMD64  $dir/podman.tar.gz" | sha256sum -c -
+	tar -xzf "$dir/podman.tar.gz" -C "$dir"
+	rm -f "$dir/podman-linux-amd64/usr/local/bin/runc"
+	sudo cp -r "$dir/podman-linux-amd64/usr/." /usr/
+	rm -rf "$dir"
+	hash -r 2>/dev/null || true
+	echo "after: $(command -v podman) $(podman --version); sudo: $(sudo sh -c 'command -v podman')"
+	/usr/local/lib/podman/netavark --version
+	/usr/local/lib/podman/aardvark-dns --version
+}
+
 platform=${1:?usage: ci-engine.sh docker|docker-gvisor|docker-sysbox|docker-kata|podman|podman-rootless}
 
 case "$platform" in
@@ -178,6 +200,7 @@ docker-kata)
 	[ "$started" != "$(uname -r)" ] || { echo "the container does not run under Kata" >&2; exit 1; }
 	;;
 podman)
+	install_latest_podman
 	insecure_test_registry
 	# rootful Podman: the API service of root on /run/podman/podman.sock, which the runner user may use (the VM is thrown away).
 	# systemd's podman.socket makes /run/podman readable by root only, so the service is started here instead.
@@ -194,8 +217,10 @@ podman)
 	sudo chmod 0666 /run/podman/podman.sock
 	ls -ld /run/podman /run/podman/podman.sock
 	sudo podman version
+	sudo podman info || true
 	;;
 podman-rootless)
+	install_latest_podman
 	insecure_test_registry
 	# rootless Podman: a user socket in $XDG_RUNTIME_DIR/podman/podman.sock, served by `podman system service`
 	runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -208,6 +233,7 @@ podman-rootless)
 	[ -S "$runtime/podman/podman.sock" ] || { cat "$runtime/podman/service.log"; echo "the Podman user socket did not appear" >&2; exit 1; }
 	[ -z "${GITHUB_ENV:-}" ] || echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
 	podman version
+	podman info || true
 	;;
 *)
 	echo "ci-engine.sh: unknown platform $platform" >&2
