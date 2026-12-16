@@ -39,11 +39,27 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** The service worker registration, if one is active or coming up; never waits forever when the hub has no worker (for example
+ * `npm run dev`, a browser that blocks service workers, or a failed registration behind a self-signed certificate). */
+async function pushRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (!("serviceWorker" in navigator)) return null;
+  try {
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (existing) return existing;
+  } catch {
+    /* the browser refused to show its registrations */
+  }
+  return Promise.race([
+    navigator.serviceWorker.ready.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+  ]);
+}
+
 /** The subscription this browser already holds, if any. */
 export async function currentPushSubscription(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null;
-  const registration = await navigator.serviceWorker.ready;
-  return registration.pushManager.getSubscription();
+  const registration = await pushRegistration();
+  return registration ? registration.pushManager.getSubscription() : null;
 }
 
 function sameKey(existing: ArrayBuffer | ArrayBufferView | null | undefined, expected: Uint8Array): boolean {
@@ -60,7 +76,8 @@ export async function subscribePush(publicKey: string): Promise<PushSubscription
   if (!pushSupported()) throw new Error("This browser cannot show notifications.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("Notifications are blocked in this browser.");
-  const registration = await navigator.serviceWorker.ready;
+  const registration = await pushRegistration();
+  if (!registration) throw new Error("Notifications need the hub's service worker; reload the page and try again.");
   const applicationServerKey = urlBase64ToUint8Array(publicKey);
   const existing = await registration.pushManager.getSubscription();
   if (existing) {

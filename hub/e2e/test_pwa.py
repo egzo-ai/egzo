@@ -55,6 +55,19 @@ def test_the_manifest_is_served_and_valid_without_a_session(hub):
         assert f"{w}x{h}" == icon["sizes"]
 
 
+def test_sign_out_does_not_wait_for_a_service_worker(browser, hub):
+    # A browser that blocks service workers (or where registration failed) never settles navigator.serviceWorker.ready.
+    # Signing out must still reach the sign-in page, not hang on push cleanup.
+    context = browser.new_context(viewport={"width": 1100, "height": 800}, service_workers="block")
+    page = context.new_page()
+    try:
+        sign_in(page, hub, "admin")
+        page.get_by_role("button", name="Sign out").click()
+        expect(page.get_by_role("button", name="Sign in", exact=True)).to_be_visible(timeout=5000)
+    finally:
+        context.close()
+
+
 def test_the_service_worker_registers_caches_only_assets_and_shows_hub_unreachable_offline(single_hub, page):
     sign_in(page, single_hub, "admin")
     # The production build registers /sw.js; wait until it is active, then reload so it controls the page and its assets are cached.
