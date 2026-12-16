@@ -8,6 +8,7 @@ fixtures/fakehub, core's real hub side of the protocol; the hub's approval inbox
 tests and hub/e2e, and #366 runs the container."""
 
 import json
+import secrets
 
 import pytest
 
@@ -124,7 +125,8 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     [event] = requested(fake_hub, project, accepted["id"])
     job = event["Job"]
     assert job["template"] == "prod-deploy" and job["egress"] == "prod"
-    assert job["image"] == "docker.io/library/alpine:3" and job["digest"].startswith("sha256:"), job
+    assert job["image"] == job["reference"] and job["image"].startswith("docker.io/library/alpine@sha256:"), job
+    assert job["digest"] == job["image"].split("@", 1)[1], job
     assert job["reference"] == "docker.io/library/alpine@" + job["digest"], job
     assert job.get("runtime", "") == "", "a template without runtime: runs on the engine's default"
     assert len(job["request"]) == 64, "the approval covers a sha256 of the request"
@@ -205,6 +207,7 @@ def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, 
     assert templates["coder"]["can_run_jobs"] == ["prod-deploy", "slow", "long"] and templates["plain"]["can_run_jobs"] == []
     job = listed["job_templates"]["prod-deploy"]
     assert job["egress"] == "prod" and job["timeout"] == "10m"
+    assert job["image"].startswith("docker.io/library/alpine@sha256:"), "up publishes the job image pinned to its digest"
     assert job["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
     assert job["secrets"] == {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"}
     assert job["services"] == {"db": "the production database"}
@@ -230,6 +233,120 @@ def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, eg
 
 def link_status(project):
     return next(r for r in json.loads(project.ok("ps --json").stdout) if r["service"] == "link")["status"]
+
+
+def job_document(hub, job_image, agent_image):
+    """A hub-linked project with one job template running `job_image`, and a `coder` template that may request it."""
+    worker = custom(agent_image, env={"FAKE_TUI": "cat"}, jobs=["prod-deploy"])
+    return spec(
+        hub={"url": hub.url, "ca": str(hub.ca)},
+        egress={"default": {}},
+        agents={"coder": worker},
+        jobs={"prod-deploy": {"image": job_image, "egress": "default", "timeout": "1m"}},
+    )
+
+
+def fresh_project(make_project, engine, egzo):
+    return make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.kata)
+
+
+def cleanup(p, engine):
+    p.run("project", "down", "--force", timeout=300)
+    engine.cleanup(p.name)
+
+
+def test_up_fails_naming_the_template_when_a_jobs_image_cannot_be_pulled(live_project, engine, agent_image):
+    p = live_project
+    missing = "localhost:5000/egzo-spec-no-such-job-image:1"
+    p.write(spec(
+        egress={"default": {}},
+        agents={"coder": custom(agent_image, jobs=["prod-deploy"])},
+        jobs={"prod-deploy": {"image": missing, "egress": "default", "timeout": "1m"}},
+    ))
+    result = p.sh("project up", timeout=300)
+    assert result.returncode != 0, result.stdout
+    assert "prod-deploy" in result.stderr and missing in result.stderr, result.stderr
+    assert engine.containers(p.name) == [], "nothing is created when a job image cannot be pulled"
+
+
+def test_a_job_image_only_in_the_registry_is_pinned_by_up_and_its_job_runs(engine, egzo, fake_hub, session_image, make_project, registry):
+    """The image is not on the engine before `up`: `up` pulls it (through registries.conf's insecure registry on Podman 5.7)
+    and pins the job template to the repository digest."""
+    p = fresh_project(make_project, engine, egzo)
+    unique = f"egzo-spec-{secrets.token_hex(4)}"
+    repo = f"{registry.host}/{unique}-job"
+    remote = registry.push(engine.agent_image(), f"{unique}-job", "v1")
+    registry.forget(remote)
+    assert engine.run("image", "inspect", remote).returncode != 0, "the job image starts only in the registry"
+    try:
+        p.write(job_document(fake_hub, remote, session_image))
+        p.ok("project up", timeout=300)
+        p.ok("project register", input=fake_hub.code("alice") + "\n")
+        coder = Agent(engine, p, p.spawn("coder"))
+        listed, error = tool(coder, "agents")
+        assert error is None, error
+        pinned = listed["job_templates"]["prod-deploy"]["image"]
+        assert pinned.startswith(repo + "@sha256:"), pinned
+        accepted, error = tool(coder, "run_job", template="prod-deploy",
+                               files={"run.sh": "#!/bin/sh\necho registry-job-ok\n"}, command=["./run.sh"])
+        assert error is None, error
+        [event] = requested(fake_hub, p, accepted["id"])
+        assert event["Job"]["image"] == pinned and event["Job"]["reference"] == pinned, event["Job"]
+        assert event["Job"]["digest"] == pinned.split("@", 1)[1], event["Job"]
+        decide(fake_hub, p, "approve_job", accepted["id"], event["Job"]["request"])
+        assert eventually(lambda: status(coder, accepted["id"])["state"] == "done", 60), status(coder, accepted["id"])
+        assert status(coder, accepted["id"]).get("exit", 0) == 0, status(coder, accepted["id"])
+        [message] = result_message(fake_hub, p, accepted["id"])
+        assert "registry-job-ok" in message["Text"], message["Text"]
+    finally:
+        cleanup(p, engine)
+        registry.forget(remote)
+
+
+def test_retagging_and_pulling_a_job_image_does_not_change_the_pinned_digest_until_up_runs_again(
+    engine, egzo, fake_hub, session_image, make_project, registry
+):
+    p = fresh_project(make_project, engine, egzo)
+    unique = f"egzo-spec-{secrets.token_hex(4)}"
+    repo = f"{registry.host}/{unique}-job"
+    remote = registry.push(engine.agent_image(), f"{unique}-job", "moving")
+    registry.forget(remote)
+    try:
+        p.write(job_document(fake_hub, remote, session_image))
+        p.ok("project up", timeout=300)
+        p.ok("project register", input=fake_hub.code("alice") + "\n")
+        coder = Agent(engine, p, p.spawn("coder"))
+        listed, error = tool(coder, "agents")
+        assert error is None, error
+        first = listed["job_templates"]["prod-deploy"]["image"]
+        assert first.startswith(repo + "@sha256:"), first
+
+        # Another image is pushed under the same tag and pulled: the running project keeps the digest `up` pinned.
+        registry.push(session_image, f"{unique}-job", "moving")
+        registry.forget(remote)
+        pulled = engine.run("pull", remote)
+        assert pulled.returncode == 0, pulled.stderr
+        accepted, error = tool(coder, "run_job", template="prod-deploy",
+                               files={"run.sh": "#!/bin/sh\necho one\n"}, command=["./run.sh"])
+        assert error is None, error
+        [event] = requested(fake_hub, p, accepted["id"])
+        assert event["Job"]["image"] == first and event["Job"]["digest"] == first.split("@", 1)[1], event["Job"]
+        cancelled, error = tool(coder, "cancel_job", job=accepted["id"])
+        assert error is None and cancelled["state"] == "cancelled", (cancelled, error)
+
+        p.ok("project up", timeout=300)
+        listed, error = tool(coder, "agents")
+        assert error is None, error
+        second = listed["job_templates"]["prod-deploy"]["image"]
+        assert second.startswith(repo + "@sha256:") and second != first, (first, second)
+        accepted, error = tool(coder, "run_job", template="prod-deploy",
+                               files={"run.sh": "#!/bin/sh\necho two\n"}, command=["./run.sh"])
+        assert error is None, error
+        [event] = requested(fake_hub, p, accepted["id"])
+        assert event["Job"]["image"] == second and event["Job"]["digest"] == second.split("@", 1)[1], event["Job"]
+    finally:
+        cleanup(p, engine)
+        registry.forget(remote)
 
 
 def test_a_hub_without_the_jobs_feature_refuses_the_request(project, coder, fake_hub):

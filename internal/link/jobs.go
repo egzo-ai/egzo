@@ -6,13 +6,11 @@ package link
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/config"
@@ -21,13 +19,13 @@ import (
 	"github.com/egzo-ai/egzo/internal/stack"
 )
 
-// A job request (#362, #364) is made by an agent to the control sidecar, which checks it. The link does the two things control
-// cannot: it resolves the job template's image tag to a digest with the engine, and it mints the job's proxy credential when a
-// person approves the request (#365/#422). The approval itself is the hub's: the decision verbs approve_job and deny_job come
-// down the link's control stream, and the job's request and state changes reach the hub as job.* events on the events feed.
+// A job request (#362, #364) is made by an agent to the control sidecar, which checks it against the job image `up` published
+// pinned to a digest. The link does what control cannot: it mints the job's proxy credential when a person approves the request
+// (#365/#422), and runs the approved job (#366). The approval itself is the hub's: the decision verbs approve_job and deny_job
+// come down the link's control stream, and the job's request and state changes reach the hub as job.* events on the events feed.
 
-// followJobs resolves the images of the job requests control holds, until ctx ends. It needs no hub connection: control's
-// records are on its own volume, and the events feed carries the result to the hub.
+// followJobs recovers the jobs that were in flight when the previous link ended and starts the ones approved while it was down,
+// until ctx ends. It needs no hub connection: control's records are on its own volume.
 func (l *Link) followJobs(ctx context.Context) {
 	engine, project := l.options.Engine, l.options.Project
 	_ = retry(ctx, func() error { return nil }, func() error {
@@ -35,50 +33,18 @@ func (l *Link) followJobs(ctx context.Context) {
 		// A link that starts (or a control sidecar that came back) finds any approval that was in flight when the previous
 		// link ended, and re-drives it or denies it with a reason.
 		recover, stopRecover := context.WithTimeout(ctx, 30*time.Second)
-		if err := engine.RecoverApprovingJobs(recover, project); err != nil && ctx.Err() == nil {
-			fmt.Fprintf(os.Stderr, "recover jobs whose approval was in flight: %v\n", err)
-		}
+		err := engine.RecoverApprovingJobs(recover, project)
 		stopRecover()
+		if err != nil && ctx.Err() == nil {
+			fmt.Fprintf(os.Stderr, "recover jobs whose approval was in flight: %v\n", err)
+			return err // retry
+		}
 		// A job control still calls running belonged to a link that died mid-run: kill what it left and end it as killed.
 		l.recoverRunningJobs(ctx)
 		l.startApprovedJobs(ctx)
-		err := engine.FollowUnresolvedJobs(ctx, project, func(job hublink.JobImage) {
-			digest, resolveErr := stack.ResolveImageDigest(ctx, engine.Client(), job.Image)
-			reference := ""
-			if resolveErr == nil {
-				reference, resolveErr = stack.ImageAtDigest(job.Image, digest)
-			}
-			failure := ""
-			if resolveErr != nil {
-				failure = resolveErr.Error()
-			}
-			if err := engine.JobResolved(ctx, project, job.Job, digest, reference, failure); err != nil && ctx.Err() == nil &&
-				!strings.Contains(err.Error(), "not a job waiting for its image") {
-				fmt.Fprintf(os.Stderr, "resolve job %s's image: %v\n", job.Job, err)
-			}
-		})
-		if err != nil && ctx.Err() == nil && !errors.Is(err, hublink.ErrStreamEnded) {
-			fmt.Fprintf(os.Stderr, "follow the jobs to prepare: %v\n", err)
-		}
+		<-ctx.Done()
 		return nil
 	})
-}
-
-// FollowUnresolvedJobs follows the jobs awaiting their image's digest, one JSON line each: {"job", "image"}.
-func (d *Engine) FollowUnresolvedJobs(ctx context.Context, project string, on func(hublink.JobImage)) error {
-	return d.followControl(ctx, project, "/v1/jobs/unresolved", func(line []byte) {
-		var job hublink.JobImage
-		if json.Unmarshal(line, &job) == nil && job.Job != "" && job.Image != "" {
-			on(job)
-		}
-	})
-}
-
-// JobResolved tells the control sidecar which digest a request's image stands for, and the repository at it, or why there is none.
-func (d *Engine) JobResolved(ctx context.Context, project, job, digest, reference, failure string) error {
-	body, _ := json.Marshal(map[string]string{"digest": digest, "reference": reference, "error": failure})
-	_, err := d.control(ctx, project, "PUT", "/v1/jobs/"+url.PathEscape(job)+"/resolved", body)
-	return err
 }
 
 // ApproveJob carries one of the hub's users approving a job: control checks the hash and marks the decision in flight, the link

@@ -423,8 +423,11 @@ agents:
   `services:` must name. It is `default` when left out, as for an agent.
 - **`image:`** is the image a job's container runs, any image, and it is required. egzo adds what it gives an agent's container
   (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
-  no egzo changes. When an agent requests a job, the check resolves the tag to a digest: the approval covers that digest, and the
-  job runs exactly it.
+  no egzo changes. `egzo project up` makes sure the image is on the engine (pulling it if missing) and pins the job template to
+  its repository digest (`repository@sha256:…`): the approval covers that digest, and the job runs exactly it. An image that
+  cannot be pulled, or has no repository digest (a locally built image, for example), fails `up` naming the template. A template
+  that already names a digest is published as written, once the image is on the engine. To update a job's image, pull the new
+  tag and re-run `egzo project up`. `egzo project check` does not pull anything.
 - **`timeout:`** is how long a job may run, a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - **`resources:`** limits the job's container as an agent template's does: `cpus` (such as `1.5`), `memory` (a size such as
   `512m` or `4g`) and `pids` (a process limit). A job that leaves `pids:` out gets the same default process limit as an agent.

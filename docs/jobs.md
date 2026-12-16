@@ -31,7 +31,11 @@ agents:
 
 - `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request; without that
   key, an agent cannot request a job.
-- `image:` is required: any image. The check resolves it to a digest and the job runs that digest.
+- `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
+  agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
+  template that already names a digest is published as written, once the image is on the engine. An image that cannot be
+  pulled, or has no repository digest (a locally built image, for example), fails `up` naming the job template. To move a job
+  to a new image, pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
 - `timeout:` is a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - `egress:` is the profile the job's container reaches the network under; it is `default` when left out.
 - `resources:` takes `cpus`, `memory` and `pids` as an agent template does. A template without `pids:` gets the same default
@@ -48,8 +52,9 @@ This page is the request, the approval, what reaches the job, and what an approv
 ## A request: `run_job`
 
 An agent whose template lists job templates under `jobs:` gets three tools: `run_job`, `cancel_job` and `jobs`. `agents`
-shows the job templates it may request under `you.job_templates`, with each template's image, timeout, egress profile, resource
-limits, and the secrets and services it allows, each with its description.
+shows the job templates it may request under `you.job_templates`, with each template's image pinned to its digest
+(`repository@sha256:…`), timeout, egress profile, resource limits, and the secrets and services it allows, each with its
+description.
 
 `run_job` takes:
 
@@ -77,16 +82,16 @@ The check refuses:
 
 Only an agent template's own `jobs:` list is checked; changes to it take effect for the next request without making agents stale.
 
-The check also resolves the template's `image` tag to a digest. It uses a local image's repository digest of that repository
-when the engine has one, else asks the registry for the manifest digest without pulling. The approval covers the reference
-`repository@digest`, and the job runs exactly that digest. If the image cannot be resolved, the request is denied with the
-reason and the agent is told. What an approval covers is also hashed as one value: the template, `repository@digest`, egress
-profile, timeout, runtime, effective `resources`, command, every file's path and contents, and the sorted secret and service
-names. Each decision names that hash, the proxy binds the job's credential to it, and the job presents it when it fetches its
-secrets: a replayed or edited request, or a fetch with another hash, is refused. Before the link starts the container, it
-recomputes the hash from exactly what it is about to run and compares it with the hash the approval named and the proxy bound
-the credential to, never with one the control sidecar hands it next to the files. On a mismatch nothing runs: the job ends
-`done` with exit code `-1` and the reason, and its credential is revoked.
+The request always carries the digest `up` pinned the job template's image to, and control computes the request hash at once from
+it; the request reaches the hub without waiting on the link or the engine. The approval covers the reference
+`repository@digest`, and the job runs exactly that digest; before starting the container, the link still makes sure that exact
+digest is on the engine (pulling it again if it was pruned). What an approval covers is hashed as one value: the template,
+`repository@digest`, egress profile, timeout, runtime, effective `resources`, command, every file's path and contents, and the
+sorted secret and service names. Each decision names that hash, the proxy binds the job's credential to it, and the job presents
+it when it fetches its secrets: a replayed or edited request, or a fetch with another hash, is refused. Before the link starts
+the container, it recomputes the hash from exactly what it is about to run and compares it with the hash the approval named and
+the proxy bound the credential to, never with one the control sidecar hands it next to the files. On a mismatch nothing runs:
+the job ends `done` with exit code `-1` and the reason, and its credential is revoked.
 
 `cancel_job` withdraws a request that is still `pending`; a request being approved, approved, denied or run cannot be cancelled.
 `jobs` lists the agent's requests newest first, with each one's state, template, image and digest, reference, request hash,
@@ -229,8 +234,9 @@ An approval is a decision that code written by an agent may run once with the ac
   hides a script, fetch or command inside another file or argument, deny it.
 - **The main command and its arguments.** `command[0]` is a bundle file run directly, with its shebang choosing the
   interpreter. Check the interpreter and every argument.
-- **The image.** The view shows `repository@digest`: the tag was resolved when the agent requested the job, the hash covers
-  this digest, and the job runs exactly this digest. Check it is the repository and image you expect.
+- **The image.** The view shows `repository@digest`: the digest was pinned when `egzo project up` last ran, the hash covers
+  this digest, and the job runs exactly this digest. Check it is the repository and image you expect. A tag changed since
+  `up` does not change the pinned digest until `up` runs again.
 - **The secrets and services.** Check the agent asks only for what the job needs. Services give stand-ins the job cannot read;
   `secrets` give the job the real values as files, which it can print or send where its egress profile allows. Remember that
   the job's output comes back as is.

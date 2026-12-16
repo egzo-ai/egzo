@@ -4,7 +4,6 @@
 package control
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,66 +13,6 @@ import (
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
-
-// unresolvedJobs is what the jobs stream sends the link: each pending request whose image is not resolved yet.
-func (s *server) unresolvedJobs() []hublink.JobImage {
-	s.jobs.mu.Lock()
-	defer s.jobs.mu.Unlock()
-	out := []hublink.JobImage{}
-	for i := len(s.jobs.order) - 1; i >= 0; i-- {
-		record := s.jobs.records[s.jobs.order[i]]
-		if record != nil && record.State == hublink.JobPending && record.Digest == "" {
-			out = append(out, hublink.JobImage{Job: record.ID, Image: record.Image})
-		}
-	}
-	return out
-}
-
-// streamUnresolvedJobs is the link following the jobs to resolve, a JSON line each. Like the operations, the newest follower is
-// the current one, and a follower that opens again is sent every request still unresolved.
-func (s *server) streamUnresolvedJobs(w http.ResponseWriter, r *http.Request) {
-	ctx, stop := context.WithCancel(r.Context())
-	defer stop()
-	s.jobs.mu.Lock()
-	if s.jobs.stop != nil {
-		s.jobs.stop()
-	}
-	s.jobs.follower++
-	me := s.jobs.follower
-	s.jobs.stop = stop
-	s.jobs.mu.Unlock()
-	defer func() {
-		s.jobs.mu.Lock()
-		if s.jobs.follower == me {
-			s.jobs.follower, s.jobs.stop = 0, nil
-		}
-		s.jobs.mu.Unlock()
-	}()
-	flusher, _ := w.(http.Flusher)
-	w.WriteHeader(http.StatusOK)
-	encoder := json.NewEncoder(w)
-	for {
-		for _, job := range s.unresolvedJobs() {
-			if encoder.Encode(job) != nil {
-				return
-			}
-		}
-		if flusher != nil {
-			flusher.Flush()
-		}
-		s.jobs.mu.Lock()
-		wake, current := s.jobs.wake, s.jobs.follower == me
-		s.jobs.mu.Unlock()
-		if !current {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-wake:
-		}
-	}
-}
 
 // approvingJobs lists the records whose decision is in flight, oldest first. It runs under jobs.mu.
 func (s *server) approvingJobs() []hublink.ApprovingJob {
@@ -109,28 +48,6 @@ func (s *server) getJobState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, answer)
-}
-
-// jobResolved is the link saying which digest a request's image stands for, or why it could not: {"digest", "error"}.
-func (s *server) jobResolved(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Digest    string `json:"digest"`
-		Reference string `json:"reference"`
-		Error     string `json:"error"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
-		http.Error(w, `expected {"digest": "sha256:...", "error": why it could not be resolved}`, http.StatusBadRequest)
-		return
-	}
-	if body.Digest == "" && body.Error == "" {
-		http.Error(w, "expected a digest or why there is none", http.StatusBadRequest)
-		return
-	}
-	if !s.resolveJob(r.PathValue("id"), body.Digest, body.Reference, body.Error) {
-		http.Error(w, "not a job waiting for its image", http.StatusConflict)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // jobApprove is the hub's approve verb: it checks the request and returns what the proxy mints the job's credential from.
@@ -265,8 +182,7 @@ type jobBundle struct {
 }
 
 // jobBundle returns the files of a pending job request whose hash is the one the hub asks for. The contents stay on the project's
-// control volume and only cross the link for an approver's view; a wrong hash, a job still being prepared or one already decided is
-// refused.
+// control volume and only cross the link for an approver's view; a wrong hash or one already decided is refused.
 func (s *server) jobBundle(w http.ResponseWriter, r *http.Request) {
 	request := r.URL.Query().Get("request")
 	if request == "" {
@@ -284,11 +200,6 @@ func (s *server) jobBundle(w http.ResponseWriter, r *http.Request) {
 		state := record.State
 		s.jobs.mu.Unlock()
 		http.Error(w, fmt.Sprintf("job %s is %s: only a pending job's bundle can be read", record.ID, state), http.StatusConflict)
-		return
-	}
-	if record.Digest == "" || record.Request == "" {
-		s.jobs.mu.Unlock()
-		http.Error(w, fmt.Sprintf("job %s is still being prepared: there is no request hash yet", record.ID), http.StatusConflict)
 		return
 	}
 	if request != record.Request {
@@ -312,16 +223,10 @@ func (s *server) jobApprovedList(w http.ResponseWriter, r *http.Request) {
 }
 
 // jobRunning is the link claiming an approved job to run it: one runner wins, and a retried claim loses. It records the state the
-// hub shows and wakes the jobs stream.
+// hub shows.
 func (s *server) jobRunning(w http.ResponseWriter, r *http.Request) {
 	s.jobs.mu.Lock()
-	changed := false
-	defer func() {
-		s.jobs.mu.Unlock()
-		if changed {
-			s.signalJobs()
-		}
-	}()
+	defer s.jobs.mu.Unlock()
 	record := s.jobs.records[r.PathValue("id")]
 	if record == nil {
 		http.Error(w, "no such job", http.StatusNotFound)
@@ -336,7 +241,6 @@ func (s *server) jobRunning(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	changed = true
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -353,15 +257,11 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.jobs.mu.Lock()
-	changed := false
 	var after func()
 	defer func() {
 		s.jobs.mu.Unlock()
 		if after != nil {
 			after()
-		}
-		if changed {
-			s.signalJobs()
 		}
 	}()
 	record := s.jobs.records[r.PathValue("id")]
@@ -395,7 +295,6 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	after = func() { s.jobResult(&copied, body) }
-	changed = true
 	w.WriteHeader(http.StatusNoContent)
 }
 

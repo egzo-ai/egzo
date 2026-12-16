@@ -16,7 +16,7 @@ import (
 // encoding/json, no whitespace, and the secret references and service names sorted. An edited or replayed request changes it.
 type JobHashInput struct {
 	Template  string            `json:"template"`
-	Image     string            `json:"image"` // the repository at the resolved digest
+	Image     string            `json:"image"` // the repository at the pinned digest
 	Egress    string            `json:"egress"`
 	Timeout   string            `json:"timeout"`
 	Resources config.Resources  `json:"resources"`

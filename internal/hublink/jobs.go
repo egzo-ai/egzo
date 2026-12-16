@@ -13,12 +13,12 @@ import (
 
 // The states of a job.
 const (
-	JobPending   = "pending"   // waiting for the image's digest and then for a person
+	JobPending   = "pending"   // waiting for a person
 	JobApproving = "approving" // a person approved; the link is minting the credential, before the decision stands
 	JobApproved  = "approved"  // a person approved it and the mint succeeded; the link runs it
 	JobRunning   = "running"
 	JobDone      = "done"
-	JobDenied    = "denied"    // a person refused it, or the image could not be resolved or the proxy refused the mint
+	JobDenied    = "denied"    // a person refused it, or the proxy refused the mint
 	JobCancelled = "cancelled" // the agent withdrew it
 	JobKilled    = "killed"    // a person or the timeout stopped it
 )
@@ -128,12 +128,6 @@ type ApprovingJob struct {
 type JobState struct {
 	State string `json:"state"`
 	Actor string `json:"actor,omitempty"`
-}
-
-// JobImage is one line of control's stream of jobs to prepare: the request and the image whose digest the link resolves.
-type JobImage struct {
-	Job   string `json:"job"`
-	Image string `json:"image"`
 }
 
 // JobBundle is the files of a pending job request, as the hub reads them for its approval view (#367). Request is the hash the

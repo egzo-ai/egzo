@@ -469,7 +469,7 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "jobs",
 		Description: "List the job requests you made, newest first, and where each stands: pending (waiting for an approver), approving (a decision in flight), approved, running, " +
-			"done, denied (with the approver's reason), cancelled or killed. Approving is a decision in flight: the link is minting the job's credential, and the record is approved only once it did. Each says its job template, image and resolved digest, the " +
+			"done, denied (with the approver's reason), cancelled or killed. Approving is a decision in flight: the link is minting the job's credential, and the record is approved only once it did. Each says its job template, its image at the pinned digest, the " +
 			"request's hash, the main command, the bundle's file names, the resource limits, and the secrets and services it named.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, jobsResult, error) {
 		agent, err := callerOf(req)

@@ -22,10 +22,9 @@ import (
 )
 
 // A job is an agent asking a person to run one bundle of files, once, in a throwaway container (#362, #364). Control checks the
-// request against the job template the agent's template allows, and, when the link has resolved the image's digest, hands the
-// request to the hub as a job.request event: the hub decides who approves it (#367). The link mints the proxy credential at
-// approval (#365/#422), and #366 runs it. Nothing here reaches the engine: control has no engine, so the link resolves the
-// digests it is asked for.
+// request against the job template the agent's template allows, computes its hash from the job image the project published
+// pinned to a digest, and hands the request to the hub as a job.request event: the hub decides who approves it (#367). The link
+// mints the proxy credential at approval (#365/#422), and #366 runs it. Nothing here reaches the engine.
 //
 // The records live in jobs.json on the control volume, so a pending request survives a restart of the sidecar and waits, with no
 // expiry, until it is approved, denied or cancelled. Events (job.request, job.approved, job.denied, job.cancelled) are what the
@@ -91,17 +90,14 @@ func fileNamesOf(record *jobRecord) []string {
 	return out
 }
 
-// jobs is the sidecar's job store, and the stream that tells the link which images to resolve.
+// jobs is the sidecar's job store.
 type jobs struct {
-	mu       sync.Mutex
-	records  map[string]*jobRecord
-	order    []string // oldest first
-	wake     chan struct{}
-	follower int
-	stop     func()
+	mu      sync.Mutex
+	records map[string]*jobRecord
+	order   []string // oldest first
 }
 
-func newJobs() jobs { return jobs{records: map[string]*jobRecord{}, wake: make(chan struct{})} }
+func newJobs() jobs { return jobs{records: map[string]*jobRecord{}} }
 
 func (s *server) jobsFile() string { return filepath.Join(s.dir, "jobs.json") }
 
@@ -156,14 +152,6 @@ func (s *server) saveJobs() {
 	}
 }
 
-// signalJobs wakes the jobs stream: a new request, one that was resolved, or one that is gone.
-func (s *server) signalJobs() {
-	s.jobs.mu.Lock()
-	defer s.jobs.mu.Unlock()
-	close(s.jobs.wake)
-	s.jobs.wake = make(chan struct{})
-}
-
 // canRunJobs is what an agent of template may request. Unlike spawns:, there is no self: a job template is not an agent template.
 func canRunJobs(templates map[string]publishedTemplate, template string) []string {
 	return uniqueKnown(templates[template].Agent.Jobs, nil)
@@ -213,6 +201,11 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if !ok {
 		return jobResult{}, &apiError{http.StatusForbidden, fmt.Sprintf("no job template %q is published: run `egzo project up`", in.Template)}
 	}
+	reference := strings.TrimSpace(template.Image)
+	repository, digest, found := strings.Cut(reference, "@")
+	if !found || repository == "" || !names.Digest(digest) {
+		return jobResult{}, &apiError{http.StatusServiceUnavailable, fmt.Sprintf("job template %q has image %q, which is not pinned to a digest: run `egzo project up`", in.Template, template.Image)}
+	}
 	files, err := checkJobBundle(in.Files)
 	if err != nil {
 		return jobResult{}, err
@@ -251,15 +244,20 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		runtime = template.Runtime.Name
 	}
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
-	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: template.Image, Egress: template.Egress, Command: in.Command,
-		Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
+	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
+		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
 		Runtime: runtime, State: hublink.JobPending}
+	record.Request = jobHash(record)
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
 	s.trimJobs()
-	s.saveJobs()
+	if _, err := s.transitionLocked(record, hublink.JobPending, "agent:"+agent, "", nil); err != nil {
+		delete(s.jobs.records, id)
+		s.jobs.order = s.jobs.order[:len(s.jobs.order)-1]
+		s.jobs.mu.Unlock()
+		return jobResult{}, err
+	}
 	s.jobs.mu.Unlock()
-	s.signalJobs()
 	return jobResult{ID: id, State: hublink.JobPending, Note: "pending: egzo asks a person to approve it. It returns at once; egzo tells you " +
 		"if it is denied, and its result comes back as a message. jobs lists it."}, nil
 }
@@ -312,13 +310,7 @@ func (s *server) listJobs(agent string) []jobSummary {
 // cancelJob withdraws a pending request. One that was approved, denied or run cannot be cancelled: it is a record now.
 func (s *server) cancelJob(agent, id string) (jobResult, error) {
 	s.jobs.mu.Lock()
-	changed := false
-	defer func() {
-		s.jobs.mu.Unlock()
-		if changed {
-			s.signalJobs()
-		}
-	}()
+	defer s.jobs.mu.Unlock()
 	record := s.jobs.records[id]
 	if record == nil || record.Agent != agent {
 		return jobResult{}, &apiError{http.StatusNotFound, fmt.Sprintf("no job %q of yours", id)}
@@ -329,57 +321,7 @@ func (s *server) cancelJob(agent, id string) (jobResult, error) {
 	if _, err := s.transitionLocked(record, hublink.JobCancelled, "agent:"+agent, "", nil); err != nil {
 		return jobResult{}, &apiError{http.StatusConflict, err.Error()}
 	}
-	changed = true
 	return jobResult{ID: id, State: hublink.JobCancelled, Note: "cancelled: no person can approve it now"}, nil
-}
-
-// resolveJob takes the digest the link resolved for a request's image, and the repository at it, and computes the hash the approval
-// covers. A failure denies the request with the reason, so the agent is told and can fix what it asked.
-func (s *server) resolveJob(id, digest, reference, failure string) bool {
-	s.jobs.mu.Lock()
-	changed := false
-	var after func()
-	defer func() {
-		s.jobs.mu.Unlock()
-		if after != nil {
-			after()
-		}
-		if changed {
-			s.signalJobs()
-		}
-	}()
-	record := s.jobs.records[id]
-	if record == nil || record.State != hublink.JobPending || record.Digest != "" {
-		return false
-	}
-	if failure != "" || !names.Digest(digest) {
-		reason := failure
-		if reason == "" {
-			reason = "the engine reported no sha256 digest for the image"
-		}
-		reason = termsafe.ClipRunes(reason, hublink.MaxJobReason)
-		copied, err := s.transitionLocked(record, hublink.JobDenied, egzoSender, reason, func(r *jobRecord) { r.Actor = egzoSender })
-		if err != nil {
-			logger.Error("deny a job whose image did not resolve", "job", id, "err", err)
-			return false
-		}
-		after = func() { s.jobDenied(&copied) }
-		changed = true
-		return true
-	}
-	if _, err := s.transitionLocked(record, hublink.JobPending, "agent:"+record.Agent, "", func(r *jobRecord) {
-		r.Digest = digest
-		r.Reference = reference
-		if r.Reference == "" {
-			r.Reference = digest
-		}
-		r.Request = jobHash(r)
-	}); err != nil {
-		logger.Error("resolve a job's image", "job", id, "err", err)
-		return false
-	}
-	changed = true
-	return true
 }
 
 // isUser reports whether an actor is a person of the hub: never "operator", which is this machine, and never an agent.
@@ -398,9 +340,6 @@ func (s *server) decidingJobLocked(id, request, actor string) (*jobRecord, error
 	}
 	if request == "" {
 		return nil, badRequest("a decision needs the request's hash: the one the person saw")
-	}
-	if record.Request == "" {
-		return nil, &apiError{http.StatusConflict, fmt.Sprintf("job %s is still being prepared: there is nothing to decide", id)}
 	}
 	if request != record.Request {
 		return nil, &apiError{http.StatusConflict, fmt.Sprintf("job %s was requested with another hash: the decision covers exactly "+
@@ -450,13 +389,7 @@ func (s *server) approveJob(id, request, actor string) (hublink.JobMint, error) 
 // commitJob records that a person approved a request, once the proxy minted the job's credential.
 func (s *server) commitJob(id, request, actor string) error {
 	s.jobs.mu.Lock()
-	changed := false
-	defer func() {
-		s.jobs.mu.Unlock()
-		if changed {
-			s.signalJobs()
-		}
-	}()
+	defer s.jobs.mu.Unlock()
 	record, err := s.decidingJobLocked(id, request, actor)
 	if err != nil {
 		return err
@@ -478,22 +411,17 @@ func (s *server) commitJob(id, request, actor string) error {
 	if _, err := s.transitionLocked(record, hublink.JobApproved, actor, "", nil); err != nil {
 		return &apiError{http.StatusConflict, err.Error()}
 	}
-	changed = true
 	return nil
 }
 
 // denyJob records a person's denial with its reason, which goes back to the agent. A decision being carried out cannot be denied.
 func (s *server) denyJob(id, request, actor, reason string) error {
 	s.jobs.mu.Lock()
-	changed := false
 	var after func()
 	defer func() {
 		s.jobs.mu.Unlock()
 		if after != nil {
 			after()
-		}
-		if changed {
-			s.signalJobs()
 		}
 	}()
 	record, err := s.decidingJobLocked(id, request, actor)
@@ -513,7 +441,6 @@ func (s *server) denyJob(id, request, actor, reason string) error {
 		return &apiError{http.StatusConflict, err.Error()}
 	}
 	after = func() { s.jobDenied(&copied) }
-	changed = true
 	return nil
 }
 
@@ -521,15 +448,11 @@ func (s *server) denyJob(id, request, actor, reason string) error {
 // person's; it may arrive while the approval is in flight.
 func (s *server) failJob(id, reason string) bool {
 	s.jobs.mu.Lock()
-	changed := false
 	var after func()
 	defer func() {
 		s.jobs.mu.Unlock()
 		if after != nil {
 			after()
-		}
-		if changed {
-			s.signalJobs()
 		}
 	}()
 	record := s.jobs.records[id]
@@ -543,7 +466,6 @@ func (s *server) failJob(id, reason string) bool {
 		return false
 	}
 	after = func() { s.jobDenied(&copied) }
-	changed = true
 	return true
 }
 

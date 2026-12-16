@@ -49,7 +49,7 @@ type server struct {
 	localMax int
 	// ops are the operations agents asked for, waiting for the link (operations.go).
 	ops operations
-	// jobs are the job requests agents made, waiting for the link to resolve their image and for a person's approval (jobs.go).
+	// jobs are the job requests agents made, waiting for a person's approval (jobs.go).
 	jobs jobs
 	// features are the link's features in use with the hub, as the link last said (jobs.go): a tool whose feature the hub lacks is
 	// refused before a request is made. featuresKnown is false before the link says anything.
@@ -111,7 +111,6 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /agents/{name}/task", s.putTask)
 	mux.HandleFunc("GET /operations", s.streamOperations)
 	mux.HandleFunc("POST /operations/{id}/done", s.operationDone)
-	mux.HandleFunc("GET /jobs/unresolved", s.streamUnresolvedJobs)
 	mux.HandleFunc("GET /jobs/approving", s.listApprovingJobs)
 	mux.HandleFunc("GET /jobs/running", s.jobRunningList)
 	mux.HandleFunc("GET /jobs/{id}/state", s.getJobState)
@@ -122,7 +121,6 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /jobs/{id}/running", s.jobRunning)
 	mux.HandleFunc("POST /jobs/{id}/done", s.jobEnded)
 	mux.HandleFunc("POST /jobs/{id}/kill", s.jobKill)
-	mux.HandleFunc("PUT /jobs/{id}/resolved", s.jobResolved)
 	mux.HandleFunc("POST /jobs/{id}/approve", s.jobApprove)
 	mux.HandleFunc("POST /jobs/{id}/approved", s.jobApproved)
 	mux.HandleFunc("POST /jobs/{id}/deny", s.jobDeny)

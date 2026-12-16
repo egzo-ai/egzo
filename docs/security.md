@@ -243,10 +243,10 @@ model has two parts: **the hub decides approvals, and the proxy bounds them by t
   `no-new-privileges`, an init, and a non-zero user on every engine. It has no workspace, no home, no harness, no ports and no
   browser, and its bundle and egzo's helper are copied in root-owned and read-only (`0555`). The extra privileges an agent
   template can be given (`drop_capabilities: false`, `cap_add`, `security_opt`, workspaces, ports, a browser) are refused for
-  jobs. Its egress goes through the proxy under its template's profile and is audited. The image is resolved to a digest at the
-  check, the approval hash covers that digest, and the job runs exactly that image; the image is therefore code the approver
-  trusts as much as the bundle. The container has the same kernel caveats as an agent's (see above), and a job is untrusted
-  code inside it.
+  jobs. Its egress goes through the proxy under its template's profile and is audited. The image's digest is pinned when
+  `egzo project up` runs, the approval hash covers that digest, and the job runs exactly that image; the image is therefore code
+  the approver trusts as much as the bundle. The container has the same kernel caveats as an agent's (see above), and a job is
+  untrusted code inside it.
 
 ## The proxy and TLS
 
