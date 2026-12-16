@@ -201,6 +201,39 @@ def test_enter_inserts_a_newline_and_ctrl_enter_sends(single_hub, page):
     expect(chat(page).locator("article.turn").last.locator(".prompt")).to_have_text("meta send")
 
 
+def test_an_unsent_draft_survives_navigation_and_guards_a_reload(single_hub, page):
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-agent", project="web", agent="drafty")
+    open_chat(page, hub, "drafty")
+    box = chat(page).get_by_label("Prompt")
+    box.fill("first line\nsecond line")
+    # a full-page navigation or reload is guarded while a draft is unsent
+    assert page.evaluate("""() => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    }"""), "the browser is asked before losing an unsent draft"
+    # going to another page inside the hub and back keeps the draft in memory
+    page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
+    page.locator("tr[data-agent=drafty]").get_by_role("link", name="drafty").click()
+    box = chat(page).get_by_label("Prompt")
+    expect(box).to_have_value("first line\nsecond line")
+    # sending clears it, so a reload is no longer guarded
+    box.press("Control+Enter")
+    turn = chat(page).locator("article.turn").last
+    expect(turn).to_have_attribute("data-state", "complete")
+    expect(box).to_have_value("")
+    assert not page.evaluate("""() => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    }"""), "no draft left to guard"
+    page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
+    page.locator("tr[data-agent=drafty]").get_by_role("link", name="drafty").click()
+    expect(chat(page).get_by_label("Prompt")).to_have_value("")
+
+
 def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_hub, page):
     hub = single_hub
     sign_in(page, hub, "admin")

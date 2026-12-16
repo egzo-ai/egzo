@@ -1,5 +1,6 @@
 // What the whole app shares: who is signed in, the projects the sidebar and the home page list, the toasts, and the preferences.
 import { ApiError, api, setUnauthorizedHandler } from "./api";
+import { clearDrafts } from "./drafts";
 import { navigate, nav } from "./router.svelte";
 import type { Identity, ProjectBrief, ProjectList, User } from "./types";
 
@@ -149,6 +150,7 @@ export async function boot(): Promise<void> {
   applyTheme();
   setUnauthorizedHandler(() => {
     app.user = null;
+    clearDrafts();
     toLogin();
   });
   try {
@@ -180,6 +182,7 @@ export async function signOut(): Promise<void> {
     app.user = null;
     app.projects = [];
     app.projectsLoaded = false;
+    clearDrafts();
     navigate("/login", true);
   }
 }

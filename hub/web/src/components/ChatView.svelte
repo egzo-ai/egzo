@@ -3,8 +3,10 @@
   // the agent's main session, as if typed in its terminal; while a turn runs, it steers that turn or waits for the next one; Stop cancels
   // the turn. Someone who may only watch sees the chat and no box. A dropped connection comes back on its own: AHP's reconnect replays what
   // was missed, from the last serverSeq seen.
+  import { untrack } from "svelte";
   import type { ActionEnvelope, Snapshot } from "@microsoft/agent-host-protocol";
   import { api, chatURL } from "../lib/api";
+  import { getDraft, setDraft } from "../lib/drafts";
   import { apply, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
   import type { ChatMessage } from "../lib/types";
   import { workspace } from "../lib/workspace.svelte";
@@ -20,7 +22,7 @@
   let status = $state<"connecting" | "waiting" | "live" | "reconnecting">("connecting");
   let failure = $state("");
   let notice = $state("");
-  let draft = $state("");
+  let draft = $state(untrack(() => getDraft(project, agent)));
   /** What this page sent that the agent has not taken yet: shown, faded, until it does. */
   let outgoing = $state<{ id: string; text: string; kind: "prompt" | "steering" | "queued" }[]>([]);
   let scroller: HTMLElement | undefined = $state();
@@ -334,6 +336,11 @@
   function stop() {
     if (turn) send(messages.cancel(chat.channel, turn.id));
   }
+
+  // the draft lives above this page in memory: going to another page and back keeps it, and the app asks before a reload drops it
+  $effect(() => {
+    setDraft(project, agent, draft);
+  });
 
   // the box is one line while it is empty, and grows with what is typed, up to a third of the screen
   $effect(() => {
