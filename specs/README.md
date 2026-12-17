@@ -180,6 +180,43 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
 - **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
 
+### Flake report
+
+`scripts/flake-report` builds a per-spec flake report from the JUnit XML artifacts of the completed
+`specs.yml` runs (`gh run list --workflow specs.yml -L 300` and the artifacts API). The first full
+run downloads about 4,000 artifact zips and takes a while; the XML is cached outside the repository
+(default `~/.cache/egzo-flake-report`, or `--cache DIR`), so reruns are quick. For each testcase it
+records its cell, shard, branch (`main` or `PR`), head sha, run id/url, outcome, the first line of
+the failure message and a normalized signature (timestamps, dates, UUIDs, ULIDs, hashes, ids, ports,
+durations, project temp names and temp paths removed). One outcome is counted per (artifact, spec),
+with failure winning over pass/skip in an artifact; skips and xfails count as neither pass nor fail.
+
+Classification is per **(spec, cell)**: a spec is **flaky** on a cell when it both passes and fails
+there, on the same head sha or across at least 5 main runs with a failure rate from 2% to under 80%;
+a PR failure is flaky only with same-sha pass evidence on that cell. **Broken on that cell**
+(platform-consistent) means it fails on at least 80% of at least 5 main runs on that cell.
+**Consistent failure on a sha** means it fails in every occurrence on that sha (no pass on that
+sha); that check comes before flaky, so a PR's real regression is not counted as a flake. Consistent
+failures are listed separately as probably real, and specs whose failure says `blocked on …` are
+marked intentionally red. Experimental cells (currently rootful `podman`) are excluded from the
+flake ranking, broken section, consistent section and summaries unless `--include-experimental` is
+given; they have a summary section of their own.
+
+Known issues come from the issues labelled `flaky`, read read-only from GitHub with
+`gh issue list --label flaky --state all`. Failures are matched by signature/mechanism: built-in
+rules keyed by issue number (#450 Kata `ttrpc: closed`/vsock, #451 public internet, #452 conftest
+`_list` JSONDecodeError, #453 project lock, #454 hub-stack, #467 curl 28 timeout to control), or a
+line `flake-signature: <regex>` in the issue body. Otherwise the report says `no issue yet`. A
+failure matching a closed `flaky` issue and occurring after its close is flagged as a regression of
+that issue. New flake issues should be labelled `flaky`. The script only reads from GitHub and does
+not change CI or any spec.
+
+```console
+$ scripts/flake-report                         # Markdown to stdout, cached in ~/.cache/egzo-flake-report
+$ scripts/flake-report --cache /tmp/flake --top 30 --include-experimental
+$ scripts/flake-report --format json           # structured report (title, summaries, specs, counts)
+```
+
 ### What a cell must show
 
 - The suite runs to the end with the platform's expected result. Specs that need a feature the platform lacks (none
