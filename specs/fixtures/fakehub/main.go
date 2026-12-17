@@ -137,8 +137,8 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 	if reg == nil {
 		owner, good := h.codes[peer.Code]
 		if !good {
-			h.mu.Unlock()
 			_ = peer.Send(hublink.Verdict{State: hublink.StateUnregistered})
+			h.mu.Unlock()
 			_ = peer.Finish()
 			return
 		}
@@ -154,16 +154,21 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 	reg.Refused, reg.RefusedBy = "", ""
 	verdict := h.verdict(reg)
 	if reg.State != hublink.StateApproved {
-		h.mu.Unlock()
 		_ = peer.Send(verdict)
+		h.mu.Unlock()
 		_ = peer.Finish()
 		return
 	}
 	reg.peer, reg.Online = peer, true
-	h.mu.Unlock()
+	// Send under h.mu, as a preview change does: whichever runs first, the later verdict is the one the link ends with.
 	if err := peer.Send(verdict); err != nil {
+		if reg.peer == peer {
+			reg.peer, reg.Online = nil, false
+		}
+		h.mu.Unlock()
 		return
 	}
+	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
 		if reg.peer == peer {
@@ -398,9 +403,11 @@ func (h *hub) control() http.Handler {
 		reg.State = hublink.StateRevoked
 		peer, verdict := reg.peer, h.verdict(reg)
 		verdict.Message = q.Message
-		h.mu.Unlock()
 		if peer != nil {
 			_ = peer.Send(verdict)
+		}
+		h.mu.Unlock()
+		if peer != nil {
 			go func() { _ = peer.Finish() }() // let the verdict leave before the session is closed, as the real hub does
 		}
 		answer(w, reg)
@@ -470,23 +477,15 @@ func (h *hub) control() http.Handler {
 		_ = json.NewDecoder(r.Body).Decode(&q)
 		h.mu.Lock()
 		h.preview = q.Template
-		// A hub that changes what it serves tells the links it has approved now, as a person revoking one does, without dropping them.
-		type sending struct {
-			peer    *hublink.Peer
-			verdict hublink.Verdict
-		}
-		var sends []sending
+		// A test shortcut standing in for a hub restart: the real hub sets the preview template at startup, so the link sees a new one
+		// through its reconnect and the same record/handTemplate path (internal/link/link.go:487-496). Tell the approved links now so
+		// their verdict has the new template without a drop. Sending under h.mu orders this against a handshake or a revoke.
 		for _, reg := range h.regs {
-			if reg.State != hublink.StateApproved || reg.peer == nil {
-				continue
+			if reg.State == hublink.StateApproved && reg.peer != nil {
+				_ = reg.peer.Send(h.verdict(reg))
 			}
-			v := hublink.Verdict{State: reg.State, Project: reg.ID, Owner: reg.Owner, Preview: h.preview, Release: h.release, Features: h.hubFeatures()}
-			sends = append(sends, sending{peer: reg.peer, verdict: v})
 		}
 		h.mu.Unlock()
-		for _, s := range sends {
-			_ = s.peer.Send(s.verdict)
-		}
 	})
 	mux.HandleFunc("POST /drop", func(w http.ResponseWriter, r *http.Request) {
 		reg := h.find(r.URL.Query().Get("project"))
