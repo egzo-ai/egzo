@@ -9,3 +9,6 @@
 
 # per-project workspace data created by egzo itself
 .egzo/
+
+# failure artifacts of the hub e2e tests
+/hub/e2e/artifacts/

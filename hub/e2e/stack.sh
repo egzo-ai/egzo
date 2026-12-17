@@ -22,7 +22,13 @@ COMPOSE="docker compose -f hub/compose.yaml -f hub/e2e/stack.compose.yaml"
 
 cleanup() {
 	status=$?
-	[ $status -ne 0 ] && $COMPOSE logs --tail 50 2>&1 | sed 's/^/  stack: /' >&2
+	if [ $status -ne 0 ]; then
+		ARTIFACTS="$ROOT/hub/e2e/artifacts"
+		mkdir -p "$ARTIFACTS"
+		$COMPOSE logs --no-color > "$ARTIFACTS/docker-compose.log" 2>&1 || true
+		$COMPOSE ps > "$ARTIFACTS/docker-compose-ps.log" 2>&1 || true
+		$COMPOSE logs --tail 50 --no-color 2>&1 | sed 's/^/  stack: /' >&2 || true
+	fi
 	$COMPOSE down -v >/dev/null 2>&1 || true
 	(cd "$WORK/$NAME" 2>/dev/null && EGZO_IMAGE=$SIDECAR "$BIN" project down --force >/dev/null 2>&1) || true
 	rm -rf "$WORK"

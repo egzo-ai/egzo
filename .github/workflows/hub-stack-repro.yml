@@ -1,0 +1,33 @@
+name: hub-stack-repro
+
+# Temporary: run the hub-stack test many times on fresh runners to reproduce #454. Not meant to be merged.
+on:
+  push:
+    branches: [repro/hub-stack-454]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hub-stack:
+    name: hub-stack (${{ matrix.attempt }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: The whole stack (make hub-stack)
+        run: make hub-stack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: hub-stack-artifacts-${{ matrix.attempt }}
+          path: hub/e2e/artifacts/
+          if-no-files-found: warn

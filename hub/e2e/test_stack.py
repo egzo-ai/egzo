@@ -15,8 +15,56 @@ PROJECT = os.environ.get("HUB_STACK_PROJECT")
 CODE_FILE = os.environ.get("HUB_STACK_CODE_FILE")
 ADMIN_PASSWORD = os.environ.get("HUB_STACK_ADMIN_PASSWORD")
 PREVIEW = os.environ.get("HUB_STACK_PREVIEW")
+# /hub is the checkout's hub/ mounted into the browser container (stack.sh), so the host sees what is written here.
+ARTIFACTS = Path(os.environ.get("HUB_E2E_ARTIFACTS", str(Path(__file__).parent / "artifacts")))
 
 pytestmark = pytest.mark.skipif(not URL, reason="needs the stack of e2e/stack.sh (make hub-stack)")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    setattr(item, "rep_" + report.when, report)
+
+
+@pytest.fixture(autouse=True)
+def failure_artifacts(request, context, page):
+    """On a failed test, keep a Playwright trace, a screenshot, the console and failed requests, to explain the failure."""
+    if not URL:
+        yield
+        return
+    events = []
+    page.on("console", lambda message: events.append(f"console[{message.type}]: {message.text}"))
+    page.on("pageerror", lambda error: events.append(f"pageerror: {error}"))
+    page.on("requestfailed", lambda req: events.append(f"requestfailed: {req.url}: {req.failure}"))
+    context.tracing.start(screenshots=True, snapshots=True, sources=False)
+    yield
+    report = getattr(request.node, "rep_call", None)
+    if not (report and report.failed):
+        try:
+            context.tracing.stop()
+        except Exception:
+            pass
+        return
+    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", request.node.name)
+    try:
+        page.screenshot(path=str(ARTIFACTS / f"{name}.png"), full_page=True)
+    except Exception as error:
+        events.append(f"screenshot failed: {error}")
+    try:
+        context.tracing.stop(path=str(ARTIFACTS / f"{name}-trace.zip"))
+    except Exception as error:
+        events.append(f"trace failed: {error}")
+    try:
+        events.append(f"url: {page.url}")
+        events.append(f"signed-in-as: {page.get_by_test_id('signed-in-as').all_inner_texts()}")
+    except Exception as error:
+        events.append(f"page state failed: {error}")
+    text = "\n".join(events) + "\n"
+    (ARTIFACTS / f"{name}.log").write_text(text)
+    print(f"\n--- failure artifacts in {ARTIFACTS} ({name}) ---\n{text}")
 
 
 def section(page, name):
