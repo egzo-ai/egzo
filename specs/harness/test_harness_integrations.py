@@ -476,6 +476,7 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     by name), sends the placeholder key egzo gave it, and reports working and then idle, never blocked. The browser's tools are left out:
     a harness may not have registered the browser's MCP server by its first turn; test_harness_happy_path.py's browser spec waits for them."""
     p = sandbox
+    before = max((e["seq"] for e in events(p)), default=0)
     name = p.spawn(SCRIPTED[harness], f"{harness}-scripted", timeout=900)
 
     def mine(kind):
@@ -493,7 +494,6 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
 
     # Wait for the TUI to have written its configuration and reported its session before editing it or restarting it: the harness's setup
     # and the spec's edit of OpenCode's config would otherwise race, and the edited config can be replaced by the setup's own.
-    before = max((e["seq"] for e in events(p)), default=0)
     wait_until(lambda: started_after(before), "the harness to report that its session started", 120,
                context=lambda: session_dump(engine, p, name))
     if harness == "opencode":
@@ -521,7 +521,12 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     placeholder = env_of(engine, p, name)["ANTHROPIC_API_KEY"]
     assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the stand-in egzo gave the harness"
 
-    wait_until(lambda: started_after(before), "the harness to report idle when its turn is over", 60, context=context)
+    def turned_idle():
+        after = [e for e in mine("state") if e["seq"] > before]
+        working = [e["seq"] for e in after if e["text"] == "working"]
+        return bool(working) and any(e["text"] == "idle" and e["seq"] > max(working) for e in after)
+
+    wait_until(turned_idle, "the harness to report idle when its turn is over", 60, context=context)
     states = [e["text"] for e in mine("state") if e["seq"] > before]
     assert "working" in states, f"the harness reports working while it works: {states}"
     assert "blocked" not in states, f"nothing asked for a permission: {states}"
