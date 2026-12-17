@@ -208,11 +208,29 @@ def test_an_agent_ls_shows_them_too(ported, pair):
     assert next(r for r in rows if r["name"] == a.name)["exposed"][0]["name"] == "docs"
 
 
+def reaches_proxy(worker):
+    """A request straight to the proxy answers from the agent's network, without a profile allowing anything."""
+    result = worker.exec('curl --noproxy "*" -sS -m 10 -o /dev/null -w "%{http_code}" http://proxy:3128/')
+    assert result.returncode == 0 and result.stdout.strip() not in ("", "000"), (result.returncode, result.stdout, result.stderr)
+
+
 def test_a_restart_of_the_sidecar_ends_nothing(ported, engine, fresh):
+    """An agent that was talking to control and the proxy before they restart reaches them right after, without waiting for its
+    neighbour cache to expire (#467). A restarted sidecar keeps its fixed address but gets a new interface: Docker announces the new
+    MAC, and on Podman egzo pins the MAC to the address, so the agent's cached entry stays valid either way."""
     a = fresh()
     first = expose(a, "db")
-    assert engine.run("restart", f"{ported.name}-control-1").returncode == 0
+    ported.ok("restart control")
+    reply = a.exec(f'curl -sS -m 10 -u "$EGZO_AGENT:$EGZO_TOKEN" -X POST "$EGZO_CONTROL_URL/mcp" '
+                   f"-H 'content-type: application/json' -H 'accept: application/json, text/event-stream' "
+                   f"""-d '{{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{{}}}}'""")
+    assert reply.returncode == 0, f"the old agent cannot reach control right after it restarted (stale neighbour entry?): {reply.stderr}"
+    tools = json.loads(reply.stdout)["result"]["tools"]
+    assert "expose" in [tool["name"] for tool in tools], "the old agent reaches control right after it restarts"
     assert eventually(lambda: [e["address"] for e in exposed(ported, a.name)] == [first["address"]], seconds=30)
+    reaches_proxy(a)
+    ported.ok("restart proxy")
+    reaches_proxy(a)
 
 
 def test_a_new_instance_of_a_name_inherits_nothing(ported, fresh):
