@@ -18,14 +18,15 @@ func TestJobHashPinsTheCanonicalRequestEncoding(t *testing.T) {
 		Resources: config.Resources{
 			CPUs: 1.5, Memory: "512m", Pids: 64,
 		},
-		Runtime:  "kata",
-		Command:  []string{"./deploy.sh", "--force"},
-		Files:    map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "conf/app.conf": "a=1\n"},
-		Secrets:  []string{"env/B", "env/A"},
-		Services: []string{"web", "db"},
+		Runtime:     "kata",
+		Command:     []string{"./deploy.sh", "--force"},
+		Files:       map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "conf/app.conf": "a=1\n"},
+		Secrets:     []string{"env/B", "env/A"},
+		Services:    []string{"web", "db"},
+		Description: "deploy the release",
 	}
 	// The same input with its secrets and services named the other way round hashes identically.
-	const want = "5b9c2944e6eeca19f9daca08951ec8cee5f388058d8e6949c7fdf566180547b5"
+	const want = "9d7dc7835cf3227f0bbb13fb522131b04eaa9905494503de830b192d9beabefe"
 	if got := JobHash(input); got != want {
 		t.Fatalf("JobHash = %s, want the pinned %s", got, want)
 	}

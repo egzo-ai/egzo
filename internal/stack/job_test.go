@@ -210,7 +210,7 @@ func TestJobOutputOver8MBIsHashedWholeAndTheReplyIsTruncated(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	stdout, stderr, hash, truncated := jobLogs(context.Background(), client, "cid")
+	stdout, stderr, combined, hash, truncated := jobLogs(context.Background(), client, "cid")
 	if want := hex.EncodeToString(whole.Sum(nil)); hash != want {
 		t.Errorf("output hash = %s, want sha256 of all %d MB = %s", hash, 9, want)
 	}
@@ -222,6 +222,9 @@ func TestJobOutputOver8MBIsHashedWholeAndTheReplyIsTruncated(t *testing.T) {
 	}
 	if strings.Trim(stdout, "o") != "" || strings.Trim(stderr, "e") != "" {
 		t.Error("the reply did not keep the first bytes of each stream")
+	}
+	if len(combined) != 2*jobReplyBytes || strings.Count(combined, "o") != jobReplyBytes || strings.Count(combined, "e") != jobReplyBytes {
+		t.Errorf("the combined clipped output kept %d bytes (%d o, %d e), want %d of each", len(combined), strings.Count(combined, "o"), strings.Count(combined, "e"), jobReplyBytes)
 	}
 }
 

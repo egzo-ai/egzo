@@ -187,8 +187,8 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   **pending job approval** waits for you (only on projects where you are an admin or owner, the `ApproveJob` permission). An
   update, a resolution, a message addressed to somebody else, or a job you cannot approve sends nothing.
 - **Privacy.** The payload carries no secrets and no job details: only "something needs you" and a link to `/inbox` (plus the
-  notification title and body text). Project names, agents, job templates, commands, files, secret references and message text
-  are never in it. The app loads the details from the hub after you sign in.
+  notification title and body text). Project names, agents, job templates, commands, files, secret references, job descriptions,
+  bundles, output and message text are never in it. The app loads the details from the hub after you sign in.
 - **Keys and subscriptions.** The hub generates a VAPID key pair on first use and keeps it in `hub.db`. Its VAPID contact subject
   is `EGZO_PUBLIC_URL` unless `EGZO_VAPID_SUBJECT` sets a `mailto:` or `https://` address; some push services (notably Apple's)
   reject a localhost subject, so set a mailto when the hub is reached at a non-public or HTTP address. If the effective subject is
@@ -314,24 +314,29 @@ An agent can ask a person to run a **job**: a small bundle of files and one main
 owners** approve or deny that request; agents are never approvers.
 
 - **The inbox.** A pending request appears as a card in the inbox of every admin and owner of the project, and counts in the
-  badge. Its card shows the job template, the agent, the main command and the files, secrets and services it names, and **Review
-  job** opens the approval view. A user of the project does not see it, and neither does an operator who holds no role there. It
-  waits until it is approved, denied or cancelled: there is no expiry.
-- **The approval view** (also listed under **Approvals** in the project's sidebar, for admins and owners) shows what the person
-  decides on:
-  - the bundle's files, readable one at a time, with syntax highlighting; the bundle's contents are read from the project's
-    control sidecar for this view only, bound to the request hash, never kept by the hub or sent on the events feed;
+  badge. Its card shows the job template, the agent, the description, the main command and the files, secrets and services it names,
+  and **Review job** opens the approval view. A user of the project does not see it, and neither does an operator who holds no
+  role there. It waits until it is approved, denied or cancelled: there is no expiry.
+- **The approval view and job page** (also listed under **Approvals** in the project's sidebar, for admins and owners) show what
+  the person decides on, and afterwards the job's audit record:
+  - the agent's `description` of the request, covered by the request hash and recorded in the hub's audit log;
+  - the bundle's files, readable one at a time, with syntax highlighting. The hub keeps the bundle for every request (including
+    denied, cancelled and killed ones and those that failed to prepare), verified against the request hash before it is stored,
+    and shows it after the run too;
   - the main command, with `command[0]` marked as the main file of the bundle;
   - the secret references and services the request names, each with the description the job template gives it;
   - the image as `repository@digest`, pinned when `egzo project up` ran, the runtime (or the engine's default), the timeout, the
     job's effective resource limits (CPU and memory when its template sets them, and processes, 4096 when the template sets
     none) and the egress profile with every host it reaches: its allow list, its SSH servers, and each service's hosts labelled
     by the service;
-  - the requesting agent, its activity and status line, and its recent job requests.
+  - the requesting agent, its activity and status line, and its recent job requests;
+  - after a run, its clipped output (the first 8 KB of each stream, in engine order), the `output_clipped` flag when a stream
+    was cut, and the sha256 of all output. Only admins and owners see the output; it is never in a notification, inbox preview or
+    a feed other roles read. egzo does not redact it, so a job that prints a secret puts it in the hub's database.
 - **Approve and Deny.** Both are for the project's admins and owners. Each decision is bound to the request hash shown in the
-  view and recorded with who made it, when, and that hash (and, for a denial, the optional reason), in the job's record and the
-  project's audit log. Approve calls the link's `approve_job`; Deny calls `deny_job` with the reason, which goes back to the
-  agent as a message. A link whose project does not have `jobs` on refuses both.
+  view and recorded with who made it, when, and that hash (and, for a denial, the optional `denied_reason`), in the job's record
+  and the project's audit log. Approve calls the link's `approve_job`; Deny calls `deny_job` with the `denied_reason`, which goes
+  back to the agent as a message. A link whose project does not have `jobs` on refuses both.
 - **Kill.** A running job has **Kill job**, which calls `kill_job` with the job id, the request hash it was approved with and the
   acting person; the link kills the container and the agent is told who stopped it. It is for admins and owners too. The
   approval (**who** and **when**) stays separate from the end: a job killed by a person or by its timeout records the killer
@@ -341,7 +346,7 @@ owners** approve or deny that request; agents are never approvers.
   or owner of the project sees no job envelope.
 
 API: `GET /api/v1/p/{id}/jobs`, `GET /api/v1/p/{id}/jobs/{job}`, and `POST` to `/approve`, `/deny` (with `{request}` and for a
-denial `{reason}`) and `/kill` (with `{request}`). See [the hub API](hub-api.md).
+denial `{denied_reason}`) and `/kill` (with `{request}`). See [the hub API](hub-api.md).
 
 ## Graph
 
@@ -516,8 +521,8 @@ address and scheme.
 
 The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
 refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
-release moves the schema to version 11 (job approvals and push subscriptions), so an existing `hub.db` from an earlier release must
-be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
+release moves the schema to version 12 (the job audit record: description, denied reason, bundle and output), so an existing
+`hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
 again on each browser.
 
 ## Previews

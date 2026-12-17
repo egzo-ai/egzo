@@ -435,11 +435,12 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 }
 
 type runJobArgs struct {
-	Template string            `json:"template" jsonschema:"a job template your own template's jobs: lists: agents shows them under you.can_run_jobs and job_templates, each with its egress profile (allowed hosts, services and ssh servers)"`
-	Files    map[string]string `json:"files" jsonschema:"the bundle: each file's path, relative and inside the bundle, to its contents (UTF-8 text); at most 16 files, 16 KB each and 32 KB together"`
-	Command  []string          `json:"command" jsonschema:"the main command: the first argument is the bundle file to run, as a relative path such as ./run.sh, and egzo executes it directly, so put the interpreter in that file's shebang (#!/bin/sh); the other arguments are free-form. A shell string such as sh -c is refused, because its first argument is not a file of the bundle"`
-	Secrets  []string          `json:"secrets,omitempty" jsonschema:"the secret references to fetch, each one the job template allows, as a <vault>/<name> reference; job_templates in agents says which, with their description"`
-	Services []string          `json:"services,omitempty" jsonschema:"the service names to get a stand-in for, each one the job template allows; job_templates in agents says which, with their description"`
+	Template    string            `json:"template" jsonschema:"a job template your own template's jobs: lists: agents shows them under you.can_run_jobs and job_templates, each with its egress profile (allowed hosts, services and ssh servers)"`
+	Files       map[string]string `json:"files" jsonschema:"the bundle: each file's path, relative and inside the bundle, to its contents (UTF-8 text); at most 16 files, 16 KB each and 32 KB together"`
+	Command     []string          `json:"command" jsonschema:"the main command: the first argument is the bundle file to run, as a relative path such as ./run.sh, and egzo executes it directly, so put the interpreter in that file's shebang (#!/bin/sh); the other arguments are free-form. A shell string such as sh -c is refused, because its first argument is not a file of the bundle"`
+	Description string            `json:"description,omitempty" jsonschema:"describe what you want to run and why: what the job does and why you need it, as UTF-8 text up to 2 KB with no control characters except newlines. Required; it is covered by the request hash, shown to the approver, kept in the job's audit record and written to the hub's audit log"`
+	Secrets     []string          `json:"secrets,omitempty" jsonschema:"the secret references to fetch, each one the job template allows, as a <vault>/<name> reference; job_templates in agents says which, with their description"`
+	Services    []string          `json:"services,omitempty" jsonschema:"the service names to get a stand-in for, each one the job template allows; job_templates in agents says which, with their description"`
 }
 
 type cancelJobArgs struct {
@@ -455,10 +456,12 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "run_job",
 		Description: "Ask a person to approve running your bundle once in a throwaway, privileged container: a job. The bundle is a few files " +
-			"(at most 16, 16 KB each and 32 KB together), and the main command runs one of them. Name only secrets and services the job " +
-			"template allows; agents shows each job template under job_templates with its secrets, its services and their descriptions, " +
-			"and its egress profile (allowed hosts, services marked requestable or not, ssh servers), so read it first: other hosts are refused. " +
-			"egzo checks it at once and returns a job id; " +
+			"(at most 16, 16 KB each and 32 KB together), and the main command runs one of them. Give a required description: describe what you " +
+			"want to run and why, in UTF-8 text up to 2 KB (no control characters except newlines). The description, the bundle and the output are kept in the hub's " +
+			"audit record and shown to the project's admins and owners; the output is not redacted, so a secret the job prints ends up there. " +
+			"Name only secrets and services the job template allows; agents shows each job template under job_templates with its secrets, its " +
+			"services and their descriptions, and its egress profile (allowed hosts, services marked requestable or not, ssh servers), so read " +
+			"it first: other hosts are refused. egzo checks it at once and returns a job id; " +
 			"the request then waits for an approver, with no expiry. Nothing runs unless a person approves it, and one approval covers one " +
 			"run, bound to the exact request. It returns at once; egzo tells you if it is denied, and the result comes back as a message. " +
 			"Only one request of yours is pending at a time.",
@@ -487,7 +490,7 @@ func (a *agentAPI) addJobTools(server *mcp.Server) {
 		Name: "jobs",
 		Description: "List the job requests you made, newest first, and where each stands: pending (waiting for an approver), approving (a decision in flight), approved, running, " +
 			"done, denied (with the approver's reason), cancelled or killed. Approving is a decision in flight: the link is minting the job's credential, and the record is approved only once it did. Each says its job template, its image at the pinned digest, the " +
-			"request's hash, the main command, the bundle's file names, the resource limits, and the secrets and services it named.",
+			"request's hash, its description, any denied_reason, the main command, the bundle's file names, the resource limits, and the secrets and services it named.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ noArgs) (*mcp.CallToolResult, jobsResult, error) {
 		agent, err := callerOf(req)
 		if err != nil {

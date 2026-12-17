@@ -15,7 +15,8 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	created := now.Add(-time.Minute)
 	base := Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
 		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64},
-		Command:   []string{"./run.sh"}, Files: []string{"run.sh"}, State: "pending", Created: created, Updated: created}
+		Command:   []string{"./run.sh"}, Files: []string{"run.sh"}, Bundle: map[string]string{"run.sh": "#!/bin/sh\ntrue\n"},
+		Description: "deploy the release", State: "pending", Created: created, Updated: created}
 	if err := s.SaveJob(ctx, base); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +28,8 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	}
 	job, err := s.JobByID(ctx, web, "j1")
 	if err != nil || job.Template != "deploy" || job.Request != "hash" || job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) ||
-		len(job.Command) != 1 || len(job.Files) != 1 || !job.Created.Equal(created) {
+		len(job.Command) != 1 || len(job.Files) != 1 || !job.Created.Equal(created) || job.Bundle["run.sh"] != "#!/bin/sh\ntrue\n" ||
+		job.Description != "deploy the release" {
 		t.Fatalf("job = %+v %v", job, err)
 	}
 	if pending, _ := s.PendingJobsOf(ctx, web); len(pending) != 1 || pending[0].ID != "j1" {
@@ -37,7 +39,7 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 		t.Fatalf("decide = %v %v", changed, err)
 	}
 	job, _ = s.JobByID(ctx, web, "j1")
-	if job.State != "denied" || job.Actor != "user:u1" || job.Reason != "no" || job.DecidedAt.IsZero() || job.Request != "hash" {
+	if job.State != "denied" || job.Actor != "user:u1" || job.DeniedReason != "no" || job.DecidedAt.IsZero() || job.Request != "hash" {
 		t.Errorf("decided = %+v", job)
 	}
 	// A kill records who asked and when in its own fields; it never overwrites the approval's actor or time.
@@ -65,15 +67,25 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	if job.KilledBy != "user:killer" || !job.KilledAt.Equal(killedAt) {
 		t.Errorf("the kill = %q %v, want user:killer %v", job.KilledBy, job.KilledAt, killedAt)
 	}
-	// A killed event with the full request keeps the approval and stores the timeout in its own fields.
+	// A killed event with the full request keeps the approval and stores the timeout in its own fields; output travels with it.
 	killed := running
 	killed.State, killed.Reason, killed.KilledBy, killed.KilledAt, killed.Updated = "killed", "timeout", "timeout", killedAt, killedAt
+	killed.Output, killed.Stdout, killed.OutputHash, killed.OutputClipped = "cut", "cut", "hash", true
 	if err := s.SaveJob(ctx, killed); err != nil {
 		t.Fatal(err)
 	}
 	job, _ = s.JobByID(ctx, web, "j2")
-	if job.Actor != "user:approver" || !job.DecidedAt.Equal(approved.DecidedAt) || job.KilledBy != "timeout" || !job.KilledAt.Equal(killedAt) {
+	if job.Actor != "user:approver" || !job.DecidedAt.Equal(approved.DecidedAt) || job.KilledBy != "timeout" || !job.KilledAt.Equal(killedAt) ||
+		job.Output != "cut" || job.Stdout != "cut" || job.OutputHash != "hash" || !job.OutputClipped {
 		t.Errorf("the timeout kill = %+v", job)
+	}
+	// A later snapshot that does not repeat the bundle keeps what was stored.
+	if err := s.SaveJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := s.JobByID(ctx, web, "j1")
+	if again.Bundle["run.sh"] != "#!/bin/sh\ntrue\n" || again.Description != "deploy the release" {
+		t.Errorf("a later snapshot lost the request's audit record: %+v", again)
 	}
 	// A decision never moves a job out of a later state.
 	if changed, _ := s.DecideJob(ctx, web, "j1", "approved", "user:u2", "", now.Add(time.Second)); changed {

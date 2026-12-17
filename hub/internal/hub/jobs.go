@@ -5,8 +5,11 @@ package hub
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -22,10 +25,13 @@ import (
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
 
-// A job is one bundle of files an agent asks a person to approve, once (#362, #367). The hub hears of the requests and their state
-// changes on the events feed as job.* events; it keeps the record (names, command and hash, never the bundle's contents or a secret's
-// value), puts a pending request in the inbox of the project's admins and owners, and carries their decisions back to the link as
-// approve_job, deny_job and kill_job. The approval view reads the bundle on demand, bound to the request hash the person saw.
+// A job is one bundle of files an agent asks a person to approve, once (#362, #367, #463). The hub hears of the requests and their
+// state changes on the events feed as job.* events; it keeps the record: the description, any denial reason, the bundle (verified
+// against the request hash before stored), the decision and the clipped output (checked against the output hash when not clipped).
+// A job's output is shown
+// only to the project's admins and owners, never in a notification, inbox preview or a feed other roles read. It puts a pending
+// request in the inbox of the project's admins and owners, and carries their decisions back to the link as approve_job, deny_job
+// and kill_job.
 
 // ConflictError is returned when a job cannot take a decision now: it is not pending or running, or the hash is not the request's.
 // The web answers it with 409 conflict and its message, which is written for the person.
@@ -63,10 +69,33 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	if state == "" {
 		return nil
 	}
+	description := j.Description
+	deniedReason := j.DeniedReason
+	reason := j.Reason
+	if state == hublink.JobDenied {
+		reason = ""
+	}
 	job := store.Job{ID: event.ID, Project: project, Agent: event.Agent, Template: j.Template, Image: j.Image, Digest: j.Digest,
 		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Resources: j.Resources,
-		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: j.Reason, Exit: j.Exit,
-		OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled, Created: at, Updated: at}
+		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: reason, DeniedReason: deniedReason,
+		Description: description, Exit: j.Exit, OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled,
+		Created: at, Updated: at}
+	// A job.request carries the bundle: keep it only after it verifies against the request hash it is covered by.
+	if state == hublink.JobPending && len(j.Bundle) > 0 {
+		if j.Request != "" && hublink.JobEventHash(*j, j.Bundle) == j.Request {
+			job.Bundle = maps.Clone(j.Bundle)
+		} else {
+			h.log.Warn("a job request's bundle does not match its request hash; not kept", "project", project, "job", job.ID)
+		}
+	}
+	if state == hublink.JobDone || state == hublink.JobKilled {
+		if out, ok := verifiedJobOutput(*j); ok {
+			job.Stdout, job.Stderr, job.Output = j.Stdout, j.Stderr, out
+			job.OutputClipped = j.OutputClipped
+		} else {
+			h.log.Warn("a job's output does not match its output hash; not kept", "project", project, "job", job.ID)
+		}
+	}
 	if state == hublink.JobApproved || state == hublink.JobDenied || state == hublink.JobCancelled {
 		job.Actor, job.DecidedAt = event.Actor, at
 	}
@@ -83,9 +112,28 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		return err
 	}
 	if state == hublink.JobPending && !wasPending {
+		detail := fmt.Sprintf("%s (%s), request %s", job.Template, job.ID, job.Request)
+		if description != "" {
+			detail += ": " + description
+		}
+		h.record(ctx, store.AuditEntry{Actor: event.Actor, Action: "job.request", Project: project, Agent: event.Agent, Detail: detail, Allowed: true})
 		h.notifyProjectApprovers(ctx, project)
 	}
 	return nil
+}
+
+// verifiedJobOutput checks the link's clipped job output against the output hash when it was not clipped. It returns the combined
+// output in engine order and false when an unclipped output's hash differs.
+func verifiedJobOutput(j hublink.JobEvent) (string, bool) {
+	output := j.Output
+	if j.OutputHash == "" || j.OutputClipped {
+		return output, true
+	}
+	sum := sha256.Sum256([]byte(output))
+	if hex.EncodeToString(sum[:]) != j.OutputHash {
+		return "", false
+	}
+	return output, true
 }
 
 // jobView is a job as the inbox, the list and the approval view show it. Project and ProjectName are set in the inbox (which
@@ -109,30 +157,31 @@ type JobView struct {
 	Secrets      []string         `json:"secrets,omitempty"`
 	Services     []string         `json:"services,omitempty"`
 	State        string           `json:"state"`
-	Reason       string           `json:"reason,omitempty"`
-	Actor        string           `json:"actor,omitempty"`
-	ActorName    string           `json:"actorName,omitempty"`
-	DecidedAt    *time.Time       `json:"decidedAt,omitempty"`
-	KilledBy     string           `json:"killedBy,omitempty"`
-	KilledByName string           `json:"killedByName,omitempty"`
-	KilledAt     *time.Time       `json:"killedAt,omitempty"`
-	Exit         *int             `json:"exit,omitempty"`
-	OutputHash   string           `json:"outputHash,omitempty"`
-	Created      time.Time        `json:"created"`
-	Updated      time.Time        `json:"updated"`
-	Activity     string           `json:"activity,omitempty"`
-	Status       string           `json:"status,omitempty"`
-	CanDecide    bool             `json:"canDecide,omitempty"`
-	CanKill      bool             `json:"canKill,omitempty"`
+	Reason       string           `json:"reason,omitempty"` // non-denial end reason: a killed run's timeout/killer, or why a done job did not run
+	DeniedReason string           `json:"deniedReason,omitempty"`
+	// Description is the agent's description of what the job does and why.
+	Description  string     `json:"description,omitempty"`
+	Actor        string     `json:"actor,omitempty"`
+	ActorName    string     `json:"actorName,omitempty"`
+	DecidedAt    *time.Time `json:"decidedAt,omitempty"`
+	KilledBy     string     `json:"killedBy,omitempty"`
+	KilledByName string     `json:"killedByName,omitempty"`
+	KilledAt     *time.Time `json:"killedAt,omitempty"`
+	Exit         *int       `json:"exit,omitempty"`
+	OutputHash   string     `json:"outputHash,omitempty"`
+	Created      time.Time  `json:"created"`
+	Updated      time.Time  `json:"updated"`
+	Activity     string     `json:"activity,omitempty"`
+	Status       string     `json:"status,omitempty"`
+	CanDecide    bool       `json:"canDecide,omitempty"`
+	CanKill      bool       `json:"canKill,omitempty"`
 }
 
-// JobDetail is one job with what the approval view adds: the bundle's files (read on demand for a pending job, bound to its hash),
-// the descriptions of the secret references and services it asks for, the egress profile's allowed hosts, and the requesting
-// agent's recent job requests.
+// JobDetail is one job with what the approval view adds: the bundle's files, the descriptions of the secret references and
+// services it asks for, the egress profile's allowed hosts, and the requesting agent's recent job requests.
 type JobDetail struct {
 	JobView
 	Bundle              map[string]string   `json:"bundle,omitempty"`
-	BundleError         string              `json:"bundleError,omitempty"`
 	SpecError           string              `json:"specError,omitempty"`
 	SecretDescriptions  map[string]string   `json:"secretDescriptions"`
 	ServiceDescriptions map[string]string   `json:"serviceDescriptions"`
@@ -141,7 +190,14 @@ type JobDetail struct {
 	// SSHServers are the ssh servers of the job's egress profile: the name the job values as its Host (ssh <name>), and the
 	// account@host and port the proxy reaches, so an approver sees them like the profile's hosts.
 	SSHServers []SSHServerView `json:"sshServers"`
-	RecentJobs []JobView       `json:"recentJobs"`
+	// Stdout, Stderr and Output are the clipped output the link kept for the hub: the two streams separately, and both in the
+	// engine's order. OutputClipped says a stream was cut past its limit; OutputHash covers all of the output. Only this
+	// admin/owner view carries them, and a job can print a secret into them.
+	Stdout        string    `json:"stdout,omitempty"`
+	Stderr        string    `json:"stderr,omitempty"`
+	Output        string    `json:"output,omitempty"`
+	OutputClipped bool      `json:"outputClipped"`
+	RecentJobs    []JobView `json:"recentJobs"`
 }
 
 // SSHServerView is one ssh server of a job's egress profile as the approval view shows it: no key, no pinned host key.
@@ -159,7 +215,8 @@ func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job,
 	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
 		Request: job.Request, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: effectiveJobResources(job.Resources),
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
-		Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash, Created: job.Created, Updated: job.Updated,
+		DeniedReason: job.DeniedReason, Description: job.Description, Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash,
+		Created: job.Created, Updated: job.Updated,
 		KilledBy: job.KilledBy, KilledByName: killedByName}
 	if v.Command == nil {
 		v.Command = []string{}
@@ -365,9 +422,9 @@ func (h *Hub) Jobs(ctx context.Context, user store.User, project string) ([]JobV
 	return out, nil
 }
 
-// Job reads one job with what its approval view shows: the bundle's files for a pending job, read over the link and covered by
-// the request hash, the secret and service descriptions and egress hosts from the project's spec snapshot, and the requesting
-// agent's recent job requests.
+// Job reads one job with what its approval view and audit page show: the bundle's files kept with the record, the description,
+// denial reason and clipped output for admins and owners, the secret and service descriptions and egress hosts from the project's
+// spec snapshot, and the requesting agent's recent job requests.
 func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (JobDetail, error) {
 	role, err := h.access(ctx, user, project)
 	if err != nil {
@@ -390,7 +447,11 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 	}
 	shown, _ := h.overlay(reg, h.heldOf(reg))
 	detail := JobDetail{JobView: h.jobViewOf(ctx, shown, job, role), SecretDescriptions: map[string]string{},
-		ServiceDescriptions: map[string]string{}, AllowedHosts: []string{}, ServiceHosts: map[string][]string{}, SSHServers: []SSHServerView{}, RecentJobs: []JobView{}}
+		ServiceDescriptions: map[string]string{}, AllowedHosts: []string{}, ServiceHosts: map[string][]string{}, SSHServers: []SSHServerView{}, RecentJobs: []JobView{},
+		Stdout: job.Stdout, Stderr: job.Stderr, Output: job.Output, OutputClipped: job.OutputClipped}
+	if len(job.Bundle) > 0 {
+		detail.Bundle = maps.Clone(job.Bundle)
+	}
 
 	recent, err := h.store.JobsOfAgent(ctx, project, job.Agent, 10)
 	if err != nil {
@@ -404,23 +465,6 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 		detail.SpecError = err.Error()
 	}
 
-	if job.State == hublink.JobPending && job.Request != "" {
-		readCtx, cancel := context.WithTimeout(ctx, readLimit)
-		defer cancel()
-		var bundle links.JobBundle
-		err := h.call(readCtx, project, func(ctx context.Context, e links.Engine) error {
-			var err error
-			bundle, err = e.JobBundle(ctx, job.ID, job.Request)
-			return err
-		})
-		if err != nil {
-			detail.BundleError = err.Error()
-		} else if bundle.ID != job.ID || bundle.Request != job.Request {
-			detail.BundleError = fmt.Sprintf("the link returned a bundle for job %q and request %q, not this request", bundle.ID, bundle.Request)
-		} else {
-			detail.Bundle = bundle.Files
-		}
-	}
 	return detail, nil
 }
 

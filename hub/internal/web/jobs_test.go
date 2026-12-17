@@ -12,12 +12,19 @@ import (
 )
 
 func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
-	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Job: &hublink.JobEvent{
+	job := &hublink.JobEvent{
 		Template: "prod-deploy", Image: "docker.io/library/alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		Request: "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata",
 		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}, Command: []string{"./deploy.sh"},
-		Files: []string{"deploy.sh"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state, Reason: reason,
-	}}
+		Files: []string{"deploy.sh"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state,
+		Description: "deploy the release",
+	}
+	if kind == "job.denied" {
+		job.DeniedReason = reason
+	} else {
+		job.Reason = reason
+	}
+	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Job: job}
 }
 
 func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
@@ -31,8 +38,11 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	r.store.SetRole(ctx, r.id("web"), r.userID("alice"), rbac.User)
 
 	ev := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", "pending", "")
+	files := map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"}
+	ev.Job.Bundle = files
+	ev.Job.Request = hublink.JobEventHash(*ev.Job, files)
+	request := ev.Job.Request
 	web.SetJob("coder-1", "j1", *ev.Job)
-	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"})
 	web.PushEvent(ev)
 	r.waitFor("the inbox to count the job", func() bool {
 		_, s := admin.get("/session")
@@ -60,6 +70,9 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 		at(json_(job), "serviceDescriptions", "db") != "the production database" {
 		t.Errorf("the approval view = %v", job)
 	}
+	if at(json_(job), "description") != "deploy the release" {
+		t.Errorf("description = %v", at(json_(job), "description"))
+	}
 	if at(json_(job), "resources", "cpus") != 1.5 || at(json_(job), "resources", "memory") != "512m" || at(json_(job), "resources", "pids") != float64(64) {
 		t.Errorf("resources = %v", at(json_(job), "resources"))
 	}
@@ -80,10 +93,10 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	if err := r.store.SetRole(ctx, r.id("web"), r.userID("alice"), rbac.User); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := alice.post(path+"/j1/approve", map[string]string{"request": "the-request-hash"}); code != http.StatusForbidden {
+	if code, _ := alice.post(path+"/j1/approve", map[string]string{"request": request}); code != http.StatusForbidden {
 		t.Errorf("a user approving = %d", code)
 	}
-	if code, out := admin.post(path+"/j1/approve", map[string]string{"request": "the-request-hash"}); code != http.StatusOK {
+	if code, out := admin.post(path+"/j1/approve", map[string]string{"request": request}); code != http.StatusOK {
 		t.Fatalf("approve = %d %v", code, out)
 	}
 	_, listed := admin.get(path)
@@ -91,7 +104,7 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	if len(jobs) != 1 || jobs[0]["state"] != "approved" || jobs[0]["actor"] == "" || jobs[0]["decidedAt"] == nil {
 		t.Errorf("jobs = %v", listed)
 	}
-	if calls := web.Calls(); calls[len(calls)-1] != "approve_job j1 the-request-hash user:"+r.userID("admin") {
+	if calls := web.Calls(); calls[len(calls)-1] != "approve_job j1 "+request+" user:"+r.userID("admin") {
 		t.Errorf("the link heard %q", calls)
 	}
 
@@ -103,7 +116,7 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 		_, l := admin.get(path)
 		return len(list(l, "jobs")) == 2
 	})
-	if code, out := admin.post(path+"/j2/deny", map[string]string{"request": "the-request-hash", "reason": "not today"}); code != http.StatusOK {
+	if code, out := admin.post(path+"/j2/deny", map[string]string{"request": "the-request-hash", "denied_reason": "not today"}); code != http.StatusOK {
 		t.Fatalf("deny = %d %v", code, out)
 	}
 	if calls := web.Calls(); calls[len(calls)-1] != "deny_job j2 the-request-hash user:"+r.userID("admin")+" not today" {
@@ -132,7 +145,7 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	}
 }
 
-func TestTheJobsApprovalSaysWhenTheLinkDoesNotOfferJobs(t *testing.T) {
+func TestJobEventsOfALinkWithoutJobsAreNotListed(t *testing.T) {
 	r := newRig(t)
 	f := fake.New("off", "laptop", "coder")
 	f.SetFeaturesOff([]string{"jobs"})
@@ -140,18 +153,12 @@ func TestTheJobsApprovalSaysWhenTheLinkDoesNotOfferJobs(t *testing.T) {
 	f.SetAgent(agent("coder-1", "operator"))
 	b := r.browser()
 	b.signIn("admin")
-	ev := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", "pending", "")
-	f.PushEvent(ev)
+	f.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", "pending", ""))
 	path := "/p/" + r.id("off") + "/jobs"
-	r.waitFor("the job to be listed", func() bool {
-		_, out := b.get(path)
-		return len(list(out, "jobs")) == 1
-	})
-	code, out := b.get(path + "/j1")
-	if code != http.StatusOK || at(out, "job", "bundleError") == nil || at(out, "job", "bundleError") == "" {
-		t.Errorf("the approval view = %d %v", code, out)
+	if code, out := b.get(path); code != http.StatusOK || len(list(out, "jobs")) != 0 {
+		t.Errorf("a job event from a link without jobs was listed: %d %v", code, out)
 	}
-	if code, out := b.post(path+"/j1/approve", map[string]string{"request": "the-request-hash"}); code != http.StatusConflict || out["code"] != "feature_off" {
-		t.Errorf("approve with jobs off = %d %v", code, out)
+	if code, out := b.get(path + "/j1"); code != http.StatusNotFound {
+		t.Errorf("the approval view of an ignored job = %d %v", code, out)
 	}
 }

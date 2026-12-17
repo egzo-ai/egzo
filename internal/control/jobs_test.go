@@ -126,11 +126,12 @@ func (r *rig) toolResult(agent, tool string, arguments map[string]any) (map[stri
 
 func deploy(change func(map[string]any)) map[string]any {
 	arguments := map[string]any{
-		"template": "prod-deploy",
-		"files":    map[string]any{"deploy.sh": "#!/bin/sh\nset -eu\nssh deploy@prod ./release\n"},
-		"command":  []any{"./deploy.sh"},
-		"secrets":  []any{"env/DEPLOY_KEY"},
-		"services": []any{"db"},
+		"template":    "prod-deploy",
+		"files":       map[string]any{"deploy.sh": "#!/bin/sh\nset -eu\nssh deploy@prod ./release\n"},
+		"command":     []any{"./deploy.sh"},
+		"description": "deploy the release",
+		"secrets":     []any{"env/DEPLOY_KEY"},
+		"services":    []any{"db"},
 	}
 	if change != nil {
 		change(arguments)
@@ -140,7 +141,7 @@ func deploy(change func(map[string]any)) map[string]any {
 
 func (r *rig) decide(verb, job, request, actor, reason string) (int, string) {
 	r.t.Helper()
-	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor, "reason": reason})
+	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor, "denied_reason": reason})
 	response := r.asOperator("POST", "/v1/jobs/"+job+"/"+verb, string(body))
 	defer response.Body.Close()
 	text, _ := io.ReadAll(response.Body)
@@ -165,6 +166,10 @@ func TestTheCheckRefusesWhatTheAgentCanFixAndCreatesNothing(t *testing.T) {
 		says   string
 	}{
 		{"a job template it does not list", "coder", func(a map[string]any) { a["template"] = "mail" }, "may request only prod-deploy"},
+		{"no description", "coder", func(a map[string]any) { delete(a, "description") }, "describe what the job does and why"},
+		{"a blank description", "coder", func(a map[string]any) { a["description"] = " \n " }, "describe what the job does and why"},
+		{"a description over the limit", "coder", func(a map[string]any) { a["description"] = strings.Repeat("x", hublink.MaxJobReason+1) }, "over the limit of 2 KB"},
+		{"a control character in the description", "coder", func(a map[string]any) { a["description"] = "deploy\x1bnow" }, "control character"},
 		{"a secret it does not allow", "coder", func(a map[string]any) { a["secrets"] = []any{"env/OTHER"} }, `"env/OTHER" is not a secret the job template allows`},
 		{"a service it does not allow", "coder", func(a map[string]any) { a["services"] = []any{"ghost"} }, `"ghost" is not a service the job template allows`},
 		{"no bundle", "coder", func(a map[string]any) { a["files"] = map[string]any{} }, "needs a bundle"},
@@ -255,6 +260,12 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 		feed.Digest != testDigest || len(feed.Request) != 64 || !slices.Equal(feed.Files, []string{"deploy.sh"}) {
 		t.Fatalf("the approval request says %+v", feed)
 	}
+	if feed.Description != "deploy the release" || feed.Reason != "" {
+		t.Errorf("the approval request's description = %q, reason = %q", feed.Description, feed.Reason)
+	}
+	if feed.Bundle["deploy.sh"] != "#!/bin/sh\nset -eu\nssh deploy@prod ./release\n" || len(feed.Bundle) != 1 {
+		t.Errorf("the approval request's bundle = %+v", feed.Bundle)
+	}
 	if feed.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("the approval request's resources = %+v", feed.Resources)
 	}
@@ -291,56 +302,6 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 	}
 }
 
-func TestTheBundleOfAPendingRequestIsReadableOnlyWithItsOwnHash(t *testing.T) {
-	r := jobbing(t)
-	result, refused := r.runJob("coder", deploy(nil))
-	if refused != "" {
-		t.Fatal(refused)
-	}
-	id := result["id"].(string)
-	bundle := func(request string) (int, map[string]any, string) {
-		t.Helper()
-		path := "/v1/jobs/" + id + "/bundle"
-		if request != "" {
-			path += "?request=" + request
-		}
-		response := r.asOperator("GET", path, "")
-		defer response.Body.Close()
-		body, _ := io.ReadAll(response.Body)
-		var out map[string]any
-		if response.StatusCode == http.StatusOK {
-			if err := json.Unmarshal(body, &out); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return response.StatusCode, out, string(body)
-	}
-	if code, _, body := bundle(""); code != http.StatusBadRequest {
-		t.Errorf("no hash = %d %s", code, body)
-	}
-	event, _ := r.jobEvent("job.request", id)
-	var feed hublink.JobEvent
-	_ = json.Unmarshal(event.Data, &feed)
-	code, got, body := bundle(feed.Request)
-	if code != http.StatusOK || got["id"] != id || got["request"] != feed.Request {
-		t.Fatalf("the bundle = %d %v %s", code, got, body)
-	}
-	files, _ := got["files"].(map[string]any)
-	if len(files) != 1 || !strings.Contains(files["deploy.sh"].(string), "ssh deploy@prod") {
-		t.Errorf("files = %+v", files)
-	}
-	// A hash that is not the request's, or a job already decided, has no bundle to give.
-	if code, _, body := bundle(strings.Repeat("a", 64)); code != http.StatusConflict || !strings.Contains(body, "another hash") {
-		t.Errorf("a wrong hash = %d %s", code, body)
-	}
-	if code, body := r.decide("deny", id, feed.Request, "user:7", "no"); code != http.StatusNoContent {
-		t.Fatalf("deny: %d %s", code, body)
-	}
-	if code, _, body := bundle(feed.Request); code != http.StatusConflict || !strings.Contains(body, "only a pending job") {
-		t.Errorf("a denied job's bundle = %d %s", code, body)
-	}
-}
-
 func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 	base := &jobRecord{Files: map[string]string{"deploy.sh": "one"}, JobEvent: hublink.JobEvent{Template: "prod-deploy",
 		Reference: "docker.io/library/alpine@" + testDigest, Egress: "prod", Command: []string{"./deploy.sh"},
@@ -353,6 +314,7 @@ func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 		func(j *jobRecord) { j.Files = map[string]string{"deploy.sh": "two"} },
 		func(j *jobRecord) { j.Files = map[string]string{"other.sh": "one"} },
 		func(j *jobRecord) { j.Command = []string{"./deploy.sh", "--force"} },
+		func(j *jobRecord) { j.Description = "another description" },
 		func(j *jobRecord) { j.Secrets = []string{"env/DEPLOY_KEY", "env/OTHER"} },
 		func(j *jobRecord) { j.Services = nil },
 		func(j *jobRecord) { j.Egress = "default" },
@@ -438,7 +400,7 @@ func TestADenialGoesBackToTheAgentWithItsReason(t *testing.T) {
 	if code, body := r.decide("deny", id, feed.Request, "user:7", "it deploys on a Sunday"); code != http.StatusNoContent {
 		t.Fatalf("deny: %d %s", code, body)
 	}
-	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobDenied || jobs[0].Reason != "it deploys on a Sunday" {
+	if jobs := r.srv.listJobs("coder"); jobs[0].State != hublink.JobDenied || jobs[0].DeniedReason != "it deploys on a Sunday" {
 		t.Errorf("jobs: %+v", jobs[0])
 	}
 	var told *Message
@@ -756,7 +718,7 @@ func TestAFailedMintDeniesAnApprovalInFlight(t *testing.T) {
 		t.Fatalf("failed: %d", response.StatusCode)
 	}
 	jobs := r.srv.listJobs("coder")
-	if jobs[0].State != hublink.JobDenied || jobs[0].Reason != "the proxy refused to mint it" || len(jobs[0].Files) != 1 {
+	if jobs[0].State != hublink.JobDenied || jobs[0].DeniedReason != "the proxy refused to mint it" || len(jobs[0].Files) != 1 {
 		t.Errorf("after a failed mint: %+v", jobs[0])
 	}
 	r.srv.jobs.mu.Lock()
@@ -832,7 +794,7 @@ func TestTheJobsFeatureOffOrMissingRefusesARequest(t *testing.T) {
 	if _, refused := other.runJob("coder", deploy(nil)); !strings.Contains(refused, "the hub does not have the jobs feature") {
 		t.Errorf("with a hub that lacks it: %q", refused)
 	}
-	// The link says the hub has it: the request is taken.
+	// The link says the hub has the jobs feature: the request is taken.
 	response = other.asOperator("PUT", "/v1/features", `{"features":["core","messages","jobs"]}`)
 	response.Body.Close()
 	if _, refused := other.runJob("coder", deploy(nil)); refused != "" {
@@ -1036,7 +998,7 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	}
 	response.Body.Close()
 	if run.ID != id || run.Request != request || run.Digest != testDigest || run.Files["deploy.sh"] == "" || run.Runtime != "" ||
-		run.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
+		run.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) || run.Description != "deploy the release" {
 		t.Errorf("run = %+v", run)
 	}
 
@@ -1090,7 +1052,7 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	}
 
 	// The end carries the exit code, the output's hash, and tells the agent; the bundle is dropped, its names kept.
-	end := `{"state":"killed","exit":137,"stdout":"secret-ok\n","stderr":"","hash":"` + strings.Repeat("b", 64) + `","killed_by":"user:7","reason":"killed"}`
+	end := `{"state":"killed","exit":137,"stdout":"secret-ok\n","stderr":"","output":"secret-ok\n","hash":"` + strings.Repeat("b", 64) + `","killed_by":"user:7","reason":"killed"}`
 	if response := r.asOperator("POST", "/v1/jobs/"+id+"/done", end); response.StatusCode != http.StatusNoContent {
 		t.Fatalf("end: %d", response.StatusCode)
 	} else {
@@ -1113,7 +1075,8 @@ func TestAnApprovedJobIsRunThroughItsRecordAndItsEnd(t *testing.T) {
 	if err := json.Unmarshal(event.Data, &feed); err != nil {
 		t.Fatal(err)
 	}
-	if feed.Exit != 137 || feed.OutputHash != strings.Repeat("b", 64) || feed.KilledBy != "user:7" {
+	if feed.Exit != 137 || feed.OutputHash != strings.Repeat("b", 64) || feed.KilledBy != "user:7" ||
+		feed.Stdout != "secret-ok\n" || feed.Output != "secret-ok\n" || feed.Description != "deploy the release" {
 		t.Errorf("the end's event = %+v", feed)
 	}
 	// A retried end is not an error; a second end after the record settled is.

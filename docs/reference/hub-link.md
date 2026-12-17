@@ -186,21 +186,22 @@ link carries the decision:
   mints the job's proxy credential (#422); the decision is **approved** only once the mint succeeded. While approving, the agent
   cannot cancel and nobody else can decide, and a mint that succeeds but cannot be recorded is revoked at the proxy. One approval
   covers exactly one run.
-- **`deny_job`** carries the same, and `Reason`, an optional why that reaches the agent as a message.
+- **`deny_job`** carries the same, and `DeniedReason`, an optional why that reaches the agent as a message.
 - **`kill_job`** carries `Job`, `Request` and `Actor`: a person stopping a job that is running (#366). Control checks that the
   request is the one they approved and that the job is running; the link kills the container, and the agent gets a message saying so.
-- **`job_bundle`** reads the files of a pending request for its approval view (#367): `Job`, and `Request`, the hash of the request
-  the person saw. It answers `JobBundle` (`Files`: path to contents, with `ID` and `Request`); control refuses a hash that is not the
-  request's, one being approved, or one that is no longer pending. The contents only cross the link for this view, never the events
-  feed.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
   (core). Each carries a `Job`: the job template, the image pinned to its digest at `project up` (`reference`, the repository at the
   digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
-  secret references and service names. The hash covers the template, the reference, the egress profile, the timeout, the resource
-  limits (`cpus`, `memory`, `pids`, effective: a template without `pids` carries the default 4096), the runtime, the command, the
-  files, the secrets and the services. It never carries the bundle's contents or a secret value. A run adds `job.running`, then
-  `job.done` or `job.killed`, with the command's `exit` code and `output_hash` (sha256 of its output): the output itself goes to the
-  agent as a message, never to the feed.
+  secret references and service names, `description` (the agent's description of what the job does and why, on every event),
+  `denied_reason` (the approver's or egzo's reason on `job.denied`), and `reason` (the non-denial end reason: why a killed run
+  stopped or why a done job did not run). `job.request` carries `bundle` (`Files` contents), and the hub verifies it against
+  `request` before storing it. The hash covers the template, the reference, the egress profile, the timeout, the resource limits
+  (`cpus`, `memory`, `pids`, effective: a template without `pids` carries the default 4096), the runtime, the command, the files,
+  the secrets, the services and the description. No secret value is ever a field. A run adds `job.running`, then `job.done` or
+  `job.killed`, with the command's `exit` code, `output_hash` (sha256 of all its output), `stdout`, `stderr`, `output` (the first
+  8 KB of each stream in engine order) and `output_clipped` when a stream was cut. The hub checks an unclipped output against
+  `output_hash`, stores the output, and shows it only to the project's admins and owners; it is not in a push notification, inbox
+  preview or event feed other roles read.
 
 ## Services
 
@@ -273,7 +274,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 | `terminal`    | `attach`                                                                                                         |
 | `previews`    | `forward`, and the preview address in the verdict                                                                |
 | `resources`   | `resources` ([Resources](#resources))                                                                            |
-| `jobs`        | `approve_job`, `deny_job`, `kill_job`, `job_bundle` ([Jobs](#jobs))                                                |
+| `jobs`        | `approve_job`, `deny_job`, `kill_job`; `job.request` carries the description and bundle, end events carry the clipped output, and the hub keeps the audit record ([Jobs](#jobs)) |
 | `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
 
 - **Who says what.** The link says its features in its `Hello` (`Hello.Features`), less what the project turned off, which it names in
@@ -335,6 +336,7 @@ project's choice, so the **Features off** banner, which is about what an upgrade
 | events with another schema | `core_v2`; a hub keeps `core` until no link it takes is that old |
 | schedules, a new subsystem | `schedules`, a new feature |
 | approving a denied host from the hub | `network-approve`, a new feature |
+| a job's description, bundle and output kept by the hub | `jobs`; the job protocol carries them, changed in place before 1.0 with no new feature |
 | AHP itself moves to a new upstream version | nothing: AHP agrees on its version in its own `initialize`, inside `ahp-preview` |
 
 ### The control sidecar and the CLI

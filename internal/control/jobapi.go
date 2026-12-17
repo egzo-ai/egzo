@@ -79,14 +79,17 @@ func (s *server) jobApproved(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// jobDeny is the hub's deny verb: a person's reason reaches the agent.
+// jobDeny is the hub's deny verb: a person's denied_reason reaches the agent.
 func (s *server) jobDeny(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Request, Actor, Reason string }
+	var body struct {
+		Request, Actor string
+		DeniedReason   string `json:"denied_reason"`
+	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
-		http.Error(w, `expected {"request": the request's hash, "actor": user:<id>, "reason": why}`, http.StatusBadRequest)
+		http.Error(w, `expected {"request": the request's hash, "actor": user:<id>, "denied_reason": why}`, http.StatusBadRequest)
 		return
 	}
-	if err := s.denyJob(r.PathValue("id"), body.Request, body.Actor, body.Reason); err != nil {
+	if err := s.denyJob(r.PathValue("id"), body.Request, body.Actor, body.DeniedReason); err != nil {
 		fail(w, err)
 		return
 	}
@@ -173,49 +176,6 @@ func (s *server) jobRunRecord(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// jobBundle is what the hub reads for the approval view (#367), in the control sidecar's JSON: the bundle's files, covered by
-// the request hash the person saw.
-type jobBundle struct {
-	ID      string            `json:"id"`
-	Request string            `json:"request"`
-	Files   map[string]string `json:"files"`
-}
-
-// jobBundle returns the files of a pending job request whose hash is the one the hub asks for. The contents stay on the project's
-// control volume and only cross the link for an approver's view; a wrong hash or one already decided is refused.
-func (s *server) jobBundle(w http.ResponseWriter, r *http.Request) {
-	request := r.URL.Query().Get("request")
-	if request == "" {
-		http.Error(w, `expected ?request=the request hash the person saw`, http.StatusBadRequest)
-		return
-	}
-	s.jobs.mu.Lock()
-	record := s.jobs.records[r.PathValue("id")]
-	if record == nil {
-		s.jobs.mu.Unlock()
-		http.Error(w, "no such job", http.StatusNotFound)
-		return
-	}
-	if record.State != hublink.JobPending {
-		state := record.State
-		s.jobs.mu.Unlock()
-		http.Error(w, fmt.Sprintf("job %s is %s: only a pending job's bundle can be read", record.ID, state), http.StatusConflict)
-		return
-	}
-	if request != record.Request {
-		s.jobs.mu.Unlock()
-		http.Error(w, fmt.Sprintf("job %s was requested with another hash: the bundle covers exactly the request the person saw", record.ID), http.StatusConflict)
-		return
-	}
-	files := make(map[string]string, len(record.Files))
-	for path, content := range record.Files {
-		files[path] = content
-	}
-	id := record.ID
-	s.jobs.mu.Unlock()
-	reply(w, http.StatusOK, jobBundle{ID: id, Request: request, Files: files})
-}
-
 // jobApprovedList is the approved jobs control holds, for the link to run: those approved while no link ran them, and those whose
 // link died before it started.
 func (s *server) jobApprovedList(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +238,7 @@ func (s *server) jobEnded(w http.ResponseWriter, r *http.Request) {
 	copied, err := s.transitionLocked(record, body.State, egzoSender, reason, func(r *jobRecord) {
 		r.Exit = body.Exit
 		r.OutputHash = body.Hash
+		r.Stdout, r.Stderr, r.Output, r.OutputClipped = body.Stdout, body.Stderr, body.Output, body.Truncated
 		r.KilledBy = ""
 		if body.State == hublink.JobKilled {
 			switch {

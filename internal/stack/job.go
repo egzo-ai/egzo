@@ -87,6 +87,8 @@ type JobOutcome struct {
 	Exit   int
 	Stdout string
 	Stderr string
+	// Output is what the link reports to the hub: the first jobReplyBytes of each stream, in the order the engine gave them.
+	Output string
 	// OutputHash is sha256 over all the bytes of both streams in the order the engine gave them, before the reply truncates them.
 	OutputHash string
 	Truncated  bool
@@ -170,8 +172,8 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer stop()
-	stdout, stderr, hash, truncated := jobLogs(cleanup, c, id)
-	outcome.Stdout, outcome.Stderr, outcome.OutputHash, outcome.Truncated = stdout, stderr, hash, truncated
+	stdout, stderr, output, hash, truncated := jobLogs(cleanup, c, id)
+	outcome.Stdout, outcome.Stderr, outcome.Output, outcome.OutputHash, outcome.Truncated = stdout, stderr, output, hash, truncated
 	return outcome, nil
 }
 
@@ -347,17 +349,17 @@ func waitJob(ctx context.Context, c *engine.Client, id string) (exit int64, kill
 
 // jobLogs reads what the job wrote, hashes all of it, and keeps the first jobReplyBytes of each stream for the reply. The hash
 // covers the two streams in the order the engine sent them, before any reply truncation.
-func jobLogs(ctx context.Context, c *engine.Client, id string) (stdout, stderr, hash string, truncated bool) {
+func jobLogs(ctx context.Context, c *engine.Client, id string) (stdout, stderr, combined, hash string, truncated bool) {
 	reader, err := c.API.ContainerLogs(ctx, id, container.LogsOptions{ShowStdout: true, ShowStderr: true})
 	if err != nil {
-		return "", "", "", false
+		return "", "", "", "", false
 	}
 	defer func() { _ = reader.Close() }() // read only
 	output := &jobOutput{sum: sha256.New()}
-	out, errs := &bytes.Buffer{}, &bytes.Buffer{}
-	_, _ = engine.Demux(&cappedStream{output: output, keep: out, limit: jobReplyBytes},
-		&cappedStream{output: output, keep: errs, limit: jobReplyBytes}, reader)
-	return out.String(), errs.String(), hex.EncodeToString(output.sum.Sum(nil)), output.truncated
+	out, errs, both := &bytes.Buffer{}, &bytes.Buffer{}, &bytes.Buffer{}
+	_, _ = engine.Demux(&cappedStream{output: output, keep: out, combined: both, limit: jobReplyBytes},
+		&cappedStream{output: output, keep: errs, combined: both, limit: jobReplyBytes}, reader)
+	return out.String(), errs.String(), both.String(), hex.EncodeToString(output.sum.Sum(nil)), output.truncated
 }
 
 type jobOutput struct {
@@ -366,9 +368,10 @@ type jobOutput struct {
 }
 
 type cappedStream struct {
-	output *jobOutput
-	keep   *bytes.Buffer
-	limit  int
+	output   *jobOutput
+	keep     *bytes.Buffer
+	combined *bytes.Buffer // what each stream kept, interleaved in the order the engine gave it
+	limit    int
 }
 
 func (s *cappedStream) Write(p []byte) (int, error) {
@@ -386,6 +389,9 @@ func (s *cappedStream) Write(p []byte) (int, error) {
 		s.output.truncated = true
 	}
 	_, _ = s.keep.Write(p)
+	if s.combined != nil {
+		_, _ = s.combined.Write(p)
+	}
 	return n, nil // the engine's stream is never refused: what is past the limit is counted, not written
 }
 

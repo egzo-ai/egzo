@@ -45,10 +45,8 @@ type Engine struct {
 	servers    map[string]*server // what listens in an agent, by "agent:port"
 	workspaces []links.Workspace
 	resources  []links.Resources
-	files      map[string]*server  // the file server of a workspace, by "workspace/instance"
-	jobs       map[string]*fakeJob // job requests seeded by a test or the e2e server, by job id
-	bundleID   string              // JobBundle answers with this ID and Request when set: SetJobBundleReply
-	bundleReq  string
+	files      map[string]*server                            // the file server of a workspace, by "workspace/instance"
+	jobs       map[string]*fakeJob                           // job requests seeded by a test or the e2e server, by job id
 	ahps       map[string]func(conn net.Conn, readOnly bool) // the AHP server of an agent: ServeAHP
 	keys       map[string]string                             // the messages sent, and the answers, by actor and key
 	answers    map[string][2]string                          // message -> who answered it and their answer's id
@@ -869,9 +867,8 @@ func (e *Engine) Attach(ctx context.Context, agent string, term links.Terminal) 
 // fakeJob is a job request a test or the e2e server seeded: the fake project's job verbs act on it and tell the hub, as control
 // would.
 type fakeJob struct {
-	agent  string
-	job    hublink.JobEvent
-	bundle map[string]string
+	agent string
+	job   hublink.JobEvent
 }
 
 // SetJob records a job request the fake project holds: what its job.request event says (ID is the job's id).
@@ -883,33 +880,8 @@ func (e *Engine) SetJob(agent, id string, job hublink.JobEvent) {
 	}
 	kept := job
 	kept.Command, kept.Files, kept.Secrets, kept.Services = slices.Clone(job.Command), slices.Clone(job.Files), slices.Clone(job.Secrets), slices.Clone(job.Services)
+	kept.Bundle = maps.Clone(job.Bundle)
 	e.jobs[id] = &fakeJob{agent: agent, job: kept}
-}
-
-// SetJobBundleReply makes JobBundle answer with this ID and Request instead of the job's own: a mismatched link reply for tests.
-// Empty values answer the job's own.
-func (e *Engine) SetJobBundleReply(id, request string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.bundleID, e.bundleReq = id, request
-}
-
-// SetJobBundle records the files of a pending job request, covered by its request hash: what JobBundle answers.
-func (e *Engine) SetJobBundle(id, request string, files map[string]string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.jobs == nil {
-		e.jobs = map[string]*fakeJob{}
-	}
-	f := e.jobs[id]
-	if f == nil {
-		f = &fakeJob{}
-		e.jobs[id] = f
-	}
-	if request != "" {
-		f.job.Request = request
-	}
-	f.bundle = maps.Clone(files)
 }
 
 // pushJobEvent updates a seeded job and pushes its job.* event to the hub.
@@ -921,7 +893,9 @@ func (e *Engine) pushJobEvent(id, kind, actor, reason string, exit int, hasExit 
 		return
 	}
 	f.job.State = strings.TrimPrefix(kind, "job.")
-	if reason != "" {
+	if kind == "job.denied" {
+		f.job.DeniedReason, f.job.Reason = reason, ""
+	} else if reason != "" {
 		f.job.Reason = reason
 	}
 	if hasExit {
@@ -1018,34 +992,6 @@ func (e *Engine) KillJob(ctx context.Context, job, request, actor string) error 
 		e.pushJobEvent(job, "job.killed", "egzo", "killed by "+actor, 0, false)
 	}
 	return nil
-}
-
-// JobBundle reads the files of a pending job request, covered by its request hash.
-func (e *Engine) JobBundle(ctx context.Context, job, request string) (links.JobBundle, error) {
-	if err := e.unsupported(hublink.VerbFeature(hublink.VerbJobBundle)); err != nil {
-		return links.JobBundle{}, err
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.dropped(); err != nil {
-		return links.JobBundle{}, err
-	}
-	e.record("job_bundle %s %s", job, request)
-	f := e.jobs[job]
-	if f == nil || f.bundle == nil || (f.job.State != "" && f.job.State != "pending" && f.job.State != "approving") {
-		return links.JobBundle{}, fmt.Errorf("job %s is not pending: there is no bundle to read", job)
-	}
-	if f.job.Request != request {
-		return links.JobBundle{}, fmt.Errorf("job %s was requested with another hash", job)
-	}
-	id, covered := job, request
-	if e.bundleID != "" {
-		id = e.bundleID
-	}
-	if e.bundleReq != "" {
-		covered = e.bundleReq
-	}
-	return links.JobBundle{ID: id, Request: covered, Files: maps.Clone(f.bundle)}, nil
 }
 
 // Expose has an agent expose a port, as the status feed says it. Without an agent's exposures: Unexpose.

@@ -79,11 +79,16 @@ hosts and service hosts, from the same profile description, so the agent and the
 - `template`: one of the job templates the agent's own template lists;
 - `files`: the bundle, a map of relative path to contents;
 - `command`: the main command, as argv;
+- `description`: **required**: describe what the job does and why it is needed, as UTF-8 text of at most 2 KB with no control
+  characters except newlines. It is covered by the request hash, shown to the approver, listed by `jobs`, kept in the job's record
+  and written to the hub's audit log;
 - `secrets`: the secret references to fetch, from the template's `secrets:`;
 - `services`: the service names to get a stand-in for, from the template's `services:`.
 
 It checks the request before anyone is asked, and returns at once with a job id and state `pending`. The check fails closed if
 the `jobs` feature is turned off, the hub lacks it, its features have not been reported yet, or the project has no link at all.
+The job protocol carries the description and bundle on `job.request` and the clipped output on `job.done` and `job.killed`, so
+the hub can keep the full audit record.
 
 The check refuses:
 
@@ -94,6 +99,7 @@ The check refuses:
 - a `command[0]` that is not a relative path to a file in the bundle. egzo runs `command[0]` directly and its shebang picks the
   interpreter (`#!/bin/sh`, `#!/usr/bin/env python3`). The other arguments are free-form and shown to the approver. `sh -c "…"`
   is refused because its first argument is not a bundle file, and an interpreter flag cannot smuggle a program from the image;
+- a missing, blank, non-UTF-8 or over-2-KB `description`, or one with a control character other than a newline;
 - a secret or service the job template does not allow, or more than 32 of either;
 - a second pending request from the same agent. One pending request (or one approval being carried out) per agent is allowed;
   the refusal names the first job's id.
@@ -104,8 +110,8 @@ The request always carries the digest `up` pinned the job template's image to, a
 it; the request reaches the hub without waiting on the link or the engine. The approval covers the reference
 `repository@digest`, and the job runs exactly that digest; before starting the container, the link still makes sure that exact
 digest is on the engine (pulling it again if it was pruned). What an approval covers is hashed as one value: the template,
-`repository@digest`, egress profile, timeout, runtime, effective `resources`, command, every file's path and contents, and the
-sorted secret and service names. Each decision names that hash, the proxy binds the job's credential to it, and the job presents
+`repository@digest`, egress profile, timeout, runtime, effective `resources`, command, every file's path and contents, the
+sorted secret and service names, and the `description`. Each decision names that hash, the proxy binds the job's credential to it, and the job presents
 it when it fetches its secrets: a replayed or edited request, or a fetch with another hash, is refused. Before the link starts
 the container, it recomputes the hash from exactly what it is about to run and compares it with the hash the approval named and
 the proxy bound the credential to, never with one the control sidecar hands it next to the files. On a mismatch nothing runs:
@@ -113,7 +119,7 @@ the job ends `done` with exit code `-1` and the reason, and its credential is re
 
 `cancel_job` withdraws a request that is still `pending`; a request being approved, approved, denied or run cannot be cancelled.
 `jobs` lists the agent's requests newest first, with each one's state, template, image and digest, reference, request hash,
-command, file names, resources, secrets, services and any reason.
+command, file names, `description`, resources, secrets, services, any `denied_reason` and the end reason of a killed or failed run.
 
 A pending request waits until it is approved, denied or cancelled: it does not expire. It survives a restart of the project's
 control sidecar.
@@ -121,10 +127,11 @@ control sidecar.
 ## Approval in the hub
 
 The hub's pending request appears as a card in the inbox of every **admin and owner** of the project, and under **Approvals**.
-Users, viewers, operators without a role, and agents are never approvers. The card opens an approval view showing:
+Users, viewers, operators without a role, and agents are never approvers. The card shows the description and opens an approval view
+showing:
 
-- every file of the bundle, read from the project's control sidecar on demand and bound to the request hash; the hub does not
-  keep the bundle's contents;
+- the description the agent gave (which must match the code), the files of the bundle kept with the job record, readable after
+  the run too, and the request hash the person saw;
 - the main command, with `command[0]` marked as the bundle file that runs;
 - the secret references and services, each with the description the job template gives it;
 - the image as `repository@digest`, the runtime or the engine's default, the timeout, and the effective resource limits (`cpus`,
@@ -135,8 +142,8 @@ Users, viewers, operators without a role, and agents are never approvers. The ca
 - the requesting agent, its activity and status line, and its recent job requests.
 
 Only admins and owners can **Approve**, **Deny** or **Kill**. Each decision is bound to the request hash the person saw and
-recorded with who made it and when, in the job's record and the project's audit log. **Deny** carries an optional reason; it
-goes back to the agent as a message and nothing runs. **Kill** stops a job that is `running`, bound to the hash it was approved
+recorded with who made it and when, in the job's record and the project's audit log. **Deny** carries an optional `denied_reason`;
+it goes back to the agent as a message and nothing runs. **Kill** stops a job that is `running`, bound to the hash it was approved
 with, and the agent is told who stopped it.
 
 States are `pending`, `approving` (the link is minting the job's proxy credential), `approved`, `running`, `done`, `denied`,
@@ -250,19 +257,25 @@ serves no port and runs no browser, so approving a job cannot also mean Docker i
 browser.
 
 Every end cleans up: the proxy credential is revoked, the container and its network are removed, the bundle is dropped from
-the control sidecar's records (the file names stay), the hub gets the end event, and the agent gets its message. `egzo project
-up` removes leftover job containers and networks; `down` removes them with everything else.
+the control sidecar's records (the file names stay; the hub keeps its verified copy for the audit record), the hub gets the end
+event, and the agent gets its message. `egzo project up` removes leftover job containers and networks; `down` removes them with
+everything else.
 
 ## Output
 
 The agent gets the exit code, stdout and stderr back as a message. The link keeps the first 8 KB of each stream; the control
-sidecar clips both to fit a 16 KB message and adds a note when either was cut. The `job.done` or `job.killed` event carries
-the exit code and the `sha256` of all the output streamed, both streams in the order the engine sent them: the reply is cut to
-what a message carries, the hash covers all of it.
+sidecar clips both to fit a 16 KB message and adds a note when either was cut.
 
-**Output is returned as is.** egzo does not filter, redact or scan it: a job can print a secret to stdout or stderr, and it
-reaches the agent in the message. Treat a job's output as sensitive as the secret it was given. The audit hash shows what the
-job wrote was not changed in transit; it does not keep a secret out.
+The hub also keeps the output for the job's audit record: the link sends the clipped output (the first 8 KB of each stream, in
+engine order) with the `job.done` or `job.killed` event, the hub checks it against `output_hash` (the `sha256` of all output
+streamed, both streams in the order the engine sent them) when neither stream was clipped, records `output_clipped` when one
+was, and stores the full hash either way. Project admins and owners see the output on the job's page; no other role can read it,
+and it is never in a push notification, inbox preview or event feed other roles read.
+
+**Output is kept as is, in the hub's database too.** egzo does not filter, redact or scan it: a job can print a secret to stdout
+or stderr, and that text reaches the agent in its message, the hub's message record, and the hub's job record. Treat a job's
+output as sensitive as any secret it was given. The audit hash shows what the job wrote was not changed in transit; it does not
+keep a secret out, and nothing removes a secret a job printed from the hub's database.
 
 ## What an approver should check
 
@@ -272,6 +285,8 @@ An approval is a decision that code written by an agent may run once with the ac
   hides a script, fetch or command inside another file or argument, deny it.
 - **The main command and its arguments.** `command[0]` is a bundle file run directly, with its shebang choosing the
   interpreter. Check the interpreter and every argument.
+- **The description.** Check the agent's description matches what the bundle and command actually do, and that this is work the
+  job is needed for. The description is covered by the request hash and kept in the job's audit record.
 - **The image.** The view shows `repository@digest`: the digest was pinned when `egzo project up` last ran, the hash covers
   this digest, and the job runs exactly this digest. Check it is the repository and image you expect. A tag changed since
   `up` does not change the pinned digest until `up` runs again.

@@ -51,7 +51,9 @@ const (
 	MaxJobCommandArgs = 32
 	MaxJobArgBytes    = 4 << 10
 	MaxJobAllowList   = 32
-	MaxJobReason      = 1024
+	MaxJobReason      = 2 << 10  // a description, a denial reason, or a kill's or failed run's reason
+	MaxJobOutputBytes = 8 << 10  // each stream kept for the hub, as for the agent's message
+	MaxJobOutputTotal = 16 << 10 // both streams together, at most
 )
 
 // JobEvent is a job request as a job.* event carries it to the hub (#367): the names and the hash a person decides on, never the
@@ -68,15 +70,29 @@ type JobEvent struct {
 	Runtime   string           `json:"runtime,omitempty"`
 	Command   []string         `json:"command,omitempty"`
 	Files     []string         `json:"files,omitempty"`
-	Secrets   []string         `json:"secrets,omitempty"`
-	Services  []string         `json:"services,omitempty"`
-	State     string           `json:"state,omitempty"`
-	Reason    string           `json:"reason,omitempty"`
+	// Bundle is the request's files and their contents, carried by job.request (#463). Later events leave it empty.
+	Bundle   map[string]string `json:"bundle,omitempty"`
+	Secrets  []string          `json:"secrets,omitempty"`
+	Services []string          `json:"services,omitempty"`
+	State    string            `json:"state,omitempty"`
+	// Description is the agent's description of what the job does and why, on every event (#463).
+	Description string `json:"description,omitempty"`
+	// DeniedReason is the approver's (or egzo's) reason when a request is denied (#463).
+	DeniedReason string `json:"denied_reason,omitempty"`
+	// Reason is the non-denial end or state reason: why a killed run stopped (timeout or killer), or why a done job did not run.
+	Reason string `json:"reason,omitempty"`
 	// KilledBy is who or what stopped a killed run: timeout, or user:<id> (#367).
 	KilledBy string `json:"killed_by,omitempty"`
 	// Exit and OutputHash are the end of a run: the command's exit code, and sha256 of the output it wrote (#366).
-	Exit       int    `json:"exit,omitempty"`
-	OutputHash string `json:"output_hash,omitempty"`
+	Exit int `json:"exit,omitempty"`
+	// Output is the clipped output the link kept for people in the hub: the first MaxJobOutputBytes of each stream in the order
+	// the engine gave them, with Stdout and Stderr as the two streams separately. OutputClipped says a stream was cut past its
+	// limit; when it is false the hub checks the output against OutputHash. A job's output can hold a secret it printed.
+	Stdout        string `json:"stdout,omitempty"`
+	Stderr        string `json:"stderr,omitempty"`
+	Output        string `json:"output,omitempty"`
+	OutputClipped bool   `json:"output_clipped,omitempty"`
+	OutputHash    string `json:"output_hash,omitempty"`
 }
 
 // JobRun is an approved job as control hands it to the link (#366): what the approval covers, and the bundle it read before the
@@ -95,6 +111,7 @@ type JobEnd struct {
 	Exit      int    `json:"exit"`
 	Stdout    string `json:"stdout,omitempty"`
 	Stderr    string `json:"stderr,omitempty"`
+	Output    string `json:"output,omitempty"`
 	Hash      string `json:"hash,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 	// Error is why the job did not run at all, when it could not (the image, the container, the proxy).
@@ -128,12 +145,4 @@ type ApprovingJob struct {
 type JobState struct {
 	State string `json:"state"`
 	Actor string `json:"actor,omitempty"`
-}
-
-// JobBundle is the files of a pending job request, as the hub reads them for its approval view (#367). Request is the hash the
-// files are covered by: the same hash the person approves or denies.
-type JobBundle struct {
-	ID      string `json:",omitempty"`
-	Request string `json:",omitempty"`
-	Files   map[string]string
 }

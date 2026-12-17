@@ -111,6 +111,7 @@
           {#if i.kind === "job" && i.job}
             <h2 class="subject">{i.job.template}</h2>
             <p class="text">asks to run <code>{i.job.command.join(" ")}</code></p>
+            {#if i.job.description}<p class="text job-description" data-testid="job-description">{i.job.description}</p>{/if}
             <p class="muted job-meta">
               {i.job.files.length} {i.job.files.length === 1 ? "file" : "files"}
               {#if i.job.secrets?.length} · {i.job.secrets.length} {i.job.secrets.length === 1 ? "secret" : "secrets"}{/if}

@@ -335,7 +335,7 @@ func jobRunFixture(request string) hublink.JobRun {
 			Request:   request, Egress: "prod", Timeout: "10m",
 			Resources: config.Resources{CPUs: 1, Memory: "512m", Pids: 64}, Runtime: "runc",
 			Command: []string{"./run.sh"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"},
-			State: hublink.JobApproved,
+			Description: "deploy the release", State: hublink.JobApproved,
 		},
 	}
 }
@@ -343,7 +343,7 @@ func jobRunFixture(request string) hublink.JobRun {
 func jobRunHashForTest(run hublink.JobRun) string {
 	return hublink.JobHash(hublink.JobHashInput{Template: run.Template, Image: run.Reference, Egress: run.Egress,
 		Timeout: run.Timeout, Resources: run.Resources, Runtime: run.Runtime, Command: run.Command, Files: run.Files,
-		Secrets: run.Secrets, Services: run.Services})
+		Secrets: run.Secrets, Services: run.Services, Description: run.Description})
 }
 
 // startJobRig fakes control and proxy for one job start, and records what the link would run and report.
@@ -391,7 +391,7 @@ func startJobRig(t *testing.T, run hublink.JobRun, approved string) (*fakeSideca
 	engine.runJobCall = func(_ context.Context, got stack.JobRun, _ io.Writer) (stack.JobOutcome, error) {
 		started++
 		ran = got
-		return stack.JobOutcome{Exit: 0, Stdout: "ok", OutputHash: strings.Repeat("c", 64)}, nil
+		return stack.JobOutcome{Exit: 0, Stdout: "ok", Output: "ok", OutputHash: strings.Repeat("c", 64)}, nil
 	}
 	l := New(Options{Project: "web", Hub: "https://hub", Dir: t.TempDir(), Engine: engine})
 	return f, l, ended, &started, &ran
@@ -412,7 +412,8 @@ func TestTheLinkStartsARunThatMatchesTheApprovedHash(t *testing.T) {
 	if len(ran.SSH) != 1 || ran.SSH[0] != "prod" {
 		t.Errorf("ran with ssh servers %v, want the profile's prod", ran.SSH)
 	}
-	if ended.State != hublink.JobDone || ended.Exit != 0 || ended.Error != "" || ended.Hash != strings.Repeat("c", 64) {
+	if ended.State != hublink.JobDone || ended.Exit != 0 || ended.Error != "" || ended.Hash != strings.Repeat("c", 64) ||
+		ended.Stdout != "ok" || ended.Output != "ok" {
 		t.Errorf("ended %+v", ended)
 	}
 	if n := f.count("proxy DELETE /jobs/" + url.PathEscape(jobTestID)); n != 1 {
@@ -429,6 +430,7 @@ func TestTheLinkRefusesARunThatDoesNotMatchTheApprovedHash(t *testing.T) {
 		"an extra secret": func(run *hublink.JobRun) {
 			run.Secrets = []string{"env/DEPLOY_KEY", "env/OTHER_SECRET"}
 		},
+		"a changed description": func(run *hublink.JobRun) { run.Description = "deploy something else" },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {

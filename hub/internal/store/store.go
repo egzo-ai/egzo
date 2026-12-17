@@ -22,7 +22,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 11
+const schemaVersion = 12
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -242,8 +242,9 @@ CREATE TABLE IF NOT EXISTS preview_sessions (
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
 	preview TEXT NOT NULL
 );
--- The job requests agents make, and how people decide them (hub/internal/hub/jobs.go, #367). The hub hears of them from the
--- events feed: never a secret's value, and only the bundle's file names, never the contents. The record stays after the job ends.
+-- The job requests agents make, and how people decide them (hub/internal/hub/jobs.go, #367, #463). The hub hears of them from
+-- the events feed, verifies the request's bundle against its hash before keeping it, and keeps the clipped output too: never a
+-- secret's value is sent by the hub, but a job's output can hold a secret it printed. The record stays after the job ends.
 CREATE TABLE IF NOT EXISTS jobs (
 	id TEXT NOT NULL,
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -259,17 +260,24 @@ CREATE TABLE IF NOT EXISTS jobs (
 	resources TEXT NOT NULL DEFAULT '{}',   -- JSON object of the effective approved limits: cpus, memory, pids
 	command TEXT NOT NULL DEFAULT '[]',    -- JSON list of argv strings
 	files TEXT NOT NULL DEFAULT '[]',      -- JSON list of bundle file names
+	bundle TEXT NOT NULL DEFAULT '{}',     -- JSON object of the bundle's paths to contents, kept for the audit record
 	secrets TEXT NOT NULL DEFAULT '[]',    -- JSON list of secret references
 	services TEXT NOT NULL DEFAULT '[]',   -- JSON list of service names
 	state TEXT NOT NULL,
-	reason TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL DEFAULT '',        -- the non-denial end reason: why a killed run stopped, or why a done job did not run
+	denied_reason TEXT NOT NULL DEFAULT '', -- the approver's or egzo's reason when the request was denied
+	description TEXT NOT NULL DEFAULT '',   -- the agent's description of what the job does and why
 	actor TEXT NOT NULL DEFAULT '',        -- who approved, denied or cancelled it: user:<id>, egzo, or agent:<name>
 	decided_at INTEGER,                     -- Unix milliseconds, null until an approval, denial or cancellation
 	killed_by TEXT NOT NULL DEFAULT '',    -- timeout or user:<id>: who or what stopped a killed run
 	killed_at INTEGER,                      -- Unix milliseconds, null until a kill
 	exit INTEGER NOT NULL DEFAULT 0,
 	has_exit INTEGER NOT NULL DEFAULT 0,
-	output_hash TEXT NOT NULL DEFAULT '',
+	stdout TEXT NOT NULL DEFAULT '',        -- clipped output of the run: stdout, stderr, and both in engine order
+	stderr TEXT NOT NULL DEFAULT '',
+	output TEXT NOT NULL DEFAULT '',
+	output_clipped INTEGER NOT NULL DEFAULT 0, -- a stream was cut; output is not the full hash's input
+	output_hash TEXT NOT NULL DEFAULT '',   -- sha256 of all the output, even when clipped
 	created_at INTEGER NOT NULL,            -- Unix milliseconds
 	updated_at INTEGER NOT NULL,
 	PRIMARY KEY (project, id)

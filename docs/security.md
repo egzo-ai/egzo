@@ -214,11 +214,12 @@ model has two parts: **the hub decides approvals, and the proxy bounds them by t
 
 - **The hub decides approvals.** Only a project admin or owner of the hub can approve, deny or kill a job. Agents, users,
   viewers and operators without a project role cannot. A decision is a `user:<id>` bound to the request hash the approver saw;
-  a replayed or edited request is refused. The hub keeps the request's names, command, hash and decision, and reads the
-  bundle's files from the project's control sidecar only for the approval view, bound to that hash: the bundle's contents are
-  not kept in the hub and not sent on the events feed. Before the link starts the job's container, it recomputes the request
-  hash from exactly what it will run and refuses to start if it does not match the approved hash, so a control sidecar that
-  changed the request after the approval cannot run other code under it.
+  a replayed or edited request is refused. The hub keeps the request's names, command, description, bundle, hash, decision,
+  denied reason and clipped output. The bundle travels with `job.request` and is verified against the request hash before it is stored, for every
+  request including denied, cancelled and killed ones and those that failed to prepare; the hash covers the description too. Before
+  the link starts the job's container, it recomputes the request hash from exactly what it will run and refuses to start if it
+  does not match the approved hash, so a control sidecar that changed the request after the approval cannot run other code under
+  it.
 - **The proxy bounds approvals by the project file's allowlist.** `egzo project up` publishes the `jobs:` templates (and any
   egress profile only jobs use) to the proxy. A file edited after `up` adds no job template until `up` runs again. When a
   person approves a request, the proxy mints a proxy identity for that job only, after checking the job template, its egress
@@ -235,9 +236,12 @@ model has two parts: **the hub decides approvals, and the proxy bounds them by t
   in a tmpfs, readable by the job's user; the `services:` allowlist gives only a per-job stand-in the proxy swaps for the
   credential. A job with a real secret can print it, copy it, or send it to a host its egress profile allows, as an agent can
   use its stand-in while it runs. Output comes back **as is**: a job can print a secret to stdout or stderr, and that text
-  reaches the agent as a message (and the hub's message record). Output is truncated to what a message carries; egzo does not
-  detect or redact secrets in it. The approver must read the bundle and command with that in mind ([what an approver should
-  check](jobs.md#what-an-approver-should-check)).
+  reaches the agent as a message, the hub's message record, and the hub's job record. The link sends the clipped output (first
+  8 KB of each stream) to the hub with the end event; the hub checks it against the output hash when it was not clipped,
+  records the clipped flag, keeps the full hash either way, and shows the output only to the project's admins and owners on the
+  job's page. It is never in a push notification, inbox preview or event feed other roles read. egzo does not detect or redact
+  secrets in it, so a secret a job prints ends up in the hub's database. The approver must read the bundle and command with that
+  in mind ([what an approver should check](jobs.md#what-an-approver-should-check)).
 - **The container is an agent's with nothing extra.** A job's container uses the same isolation as an agent's: its own internal
   network, only the proxy for egress, the CA read-only, tmpfs `/tmp`, `/var/tmp` and `/run/egzo`, every capability dropped,
   `no-new-privileges`, an init, and a non-zero user on every engine. It has no workspace, no home, no harness, no ports and no

@@ -227,7 +227,7 @@ type verbRequest struct {
 	Project, Verb, Template, Name, Actor, Agent, Container, Input string
 	Workspace, Instance                                           string                    // files
 	Subject, Text, Key, Message, Outcome                          string                    // send, resolve, undelivered
-	Job, Request, Reason                                          string                    // approve_job, deny_job
+	Job, Request, DeniedReason                                    string                    // approve_job, deny_job
 	Interrupt                                                     bool                      // send
 	StarterName, Task                                             string                    // spawn
 	Unattended, AHP                                               bool                      // spawn
@@ -312,12 +312,9 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 	case hublink.VerbApproveJob:
 		return nil, steps, peer.ApproveJob(ctx, q.Job, q.Request, q.Actor)
 	case hublink.VerbDenyJob:
-		return nil, steps, peer.DenyJob(ctx, q.Job, q.Request, q.Actor, q.Reason)
+		return nil, steps, peer.DenyJob(ctx, q.Job, q.Request, q.Actor, q.DeniedReason)
 	case hublink.VerbKillJob:
 		return nil, steps, peer.KillJob(ctx, q.Job, q.Request, q.Actor)
-	case hublink.VerbJobBundle:
-		result, err := peer.JobBundle(ctx, q.Job, q.Request)
-		return result, steps, err
 	case hublink.VerbFiles:
 		conn, err := peer.DialFiles(ctx, q.Workspace, q.Instance)
 		if err != nil {

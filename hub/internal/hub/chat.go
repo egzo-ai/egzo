@@ -169,6 +169,12 @@ func (h *Hub) usesMessages(project string) bool {
 	return c == nil || c.uses(hublink.FeatureMessages)
 }
 
+// usesJobs says whether a project's connection uses jobs: what is not connected is taken to.
+func (h *Hub) usesJobs(project string) bool {
+	c := h.connected(project)
+	return c == nil || c.uses(hublink.FeatureJobs)
+}
+
 // handleEvent is one event of a project's events feed. What an agent and a user said to each other goes in the outbox for the bridges, and
 // the cursor moves past the event in the same step. A message to a user goes to one bridge: the one of the account they linked last, and to
 // none when they linked none. To someone who may not hear from the project, it is not kept, and the agent is told. Every message, whoever
@@ -176,7 +182,7 @@ func (h *Hub) usesMessages(project string) bool {
 // error is an event that was not kept: the feed must not go past it.
 func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event) error {
 	jobEvent := strings.HasPrefix(event.Type, "job.")
-	if jobEvent {
+	if jobEvent && h.usesJobs(project) {
 		if err := h.handleJobEvent(ctx, project, event); err != nil {
 			return err
 		}

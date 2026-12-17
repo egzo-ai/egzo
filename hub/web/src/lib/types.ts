@@ -89,8 +89,8 @@ export interface JobResources {
   pids?: number;
 }
 
-/** A job request an agent made for a person to approve (#367), as the hub keeps it: names, command and hash, never a bundle's
- * contents or a secret's value. */
+/** A job request an agent made for a person to approve (#367, #463), as the hub's lists show it: names, command, hash and
+ * reason; the bundle and output are on JobDetail only. */
 export interface JobView {
   id: string;
   project?: string;
@@ -113,7 +113,12 @@ export interface JobView {
   secrets?: string[];
   services?: string[];
   state: "pending" | "approving" | "approved" | "running" | "done" | "denied" | "cancelled" | "killed" | string;
+  /** Non-denial end reason: a killed run's timeout/killer, or why a done job did not run. */
   reason?: string;
+  /** The approver's or egzo's reason when the request was denied. */
+  deniedReason?: string;
+  /** The agent's description of what the job does and why (#463). */
+  description?: string;
   /** Who approved, denied or cancelled it: user:<id> (or egzo/agent:<name>), and their name. */
   actor?: string;
   actorName?: string;
@@ -132,12 +137,11 @@ export interface JobView {
   canKill?: boolean;
 }
 
-/** One job with what its approval view shows: the bundle read on demand for a pending request, the descriptions and hosts from
- * the project's spec, and the requesting agent's recent requests. */
+/** One job with what its approval view and audit page show: the bundle kept for the record, the descriptions and hosts from
+ * the project's spec, the requesting agent's recent requests, and the clipped output kept for admins and owners. */
 export interface JobDetail extends JobView {
-  /** path -> contents, only for a pending request whose bundle the link answered. */
+  /** path -> contents, kept for every request once verified against the request hash. */
   bundle?: Record<string, string>;
-  bundleError?: string;
   specError?: string;
   secretDescriptions: Record<string, string>;
   serviceDescriptions: Record<string, string>;
@@ -147,6 +151,12 @@ export interface JobDetail extends JobView {
   serviceHosts: Record<string, string[]>;
   /** The ssh servers of the egress profile a job may run ssh to, by the name it types and the account@host it reaches. */
   sshServers: SSHServerView[];
+  /** The clipped output kept for admins and owners: stdout, stderr, and both in engine order. A job can print a secret into it. */
+  stdout?: string;
+  stderr?: string;
+  output?: string;
+  /** A stream was cut past its limit; the hub keeps the hash of all the output. */
+  outputClipped?: boolean;
   recentJobs: JobView[];
 }
 

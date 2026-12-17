@@ -13,7 +13,7 @@ import (
 
 // jobDenied tells the agent that its request was denied, and why.
 func (s *server) jobDenied(record *jobRecord) {
-	reason := record.Reason
+	reason := record.DeniedReason
 	if reason == "" {
 		reason = "no reason was given"
 	}

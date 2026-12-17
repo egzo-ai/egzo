@@ -185,14 +185,11 @@ const (
 	// VerbApproveJob is a person of the hub approving a job request agents made (#362, #364): the job's id, the hash of the request
 	// the person saw, and their actor (user:<id>). Control checks the hash, and the link mints the job's proxy credential.
 	VerbApproveJob = "approve_job"
-	// VerbDenyJob is a person denying a job request: as approve, with Reason, which goes back to the agent.
+	// VerbDenyJob is a person denying a job request: as approve, with DeniedReason, which goes back to the agent.
 	VerbDenyJob = "deny_job"
 	// VerbKillJob is a person of the hub stopping a running job (#366): Job, Request (the hash they approved) and their Actor. The
 	// link checks with control that it is running, then kills the container; the agent gets a reply saying so.
 	VerbKillJob = "kill_job"
-	// VerbJobBundle reads the files of a pending job request for the approver (#367): Job and Request (the hash of the request the
-	// person saw). Control refuses a hash that is not the request's, or a job that is not pending. The files never cross the feed.
-	VerbJobBundle = "job_bundle"
 )
 
 // The feeds a link pushes.
@@ -293,24 +290,24 @@ type Request struct {
 	// ahp: the client only watches the chat
 	ReadOnly bool `json:",omitempty"`
 	// people: by user:<id>
-	People    map[string]Person `json:",omitempty"`
-	Agent     string            `json:",omitempty"`
-	Container string            `json:",omitempty"` // logs
-	Tail      int               `json:",omitempty"` // logs
-	Limit     int               `json:",omitempty"` // events
-	Size      Size              `json:",omitempty"` // attach
-	Port      int               `json:",omitempty"` // forward
-	Workspace string            `json:",omitempty"` // files
-	Instance  string            `json:",omitempty"` // files: the instance whose worktree, for a git workspace
-	Subject   string            `json:",omitempty"` // send: "" takes the start of the text's first line
-	Text      string            `json:",omitempty"` // send, resolve; undelivered: why
-	Key       string            `json:",omitempty"` // send, resolve: makes it idempotent, the platform's id of the message or the click
-	Interrupt bool              `json:",omitempty"` // send
-	Message   string            `json:",omitempty"` // resolve: the id of the question or request; undelivered: of the agent's message
-	Outcome   string            `json:",omitempty"` // resolve: done, declined or failed; "" is done
-	Job       string            `json:",omitempty"` // approve_job, deny_job: the job's id
-	Request   string            `json:",omitempty"` // approve_job, deny_job: the hash of the request the person saw
-	Reason    string            `json:",omitempty"` // deny_job: why, in the person's words
+	People       map[string]Person `json:",omitempty"`
+	Agent        string            `json:",omitempty"`
+	Container    string            `json:",omitempty"` // logs
+	Tail         int               `json:",omitempty"` // logs
+	Limit        int               `json:",omitempty"` // events
+	Size         Size              `json:",omitempty"` // attach
+	Port         int               `json:",omitempty"` // forward
+	Workspace    string            `json:",omitempty"` // files
+	Instance     string            `json:",omitempty"` // files: the instance whose worktree, for a git workspace
+	Subject      string            `json:",omitempty"` // send: "" takes the start of the text's first line
+	Text         string            `json:",omitempty"` // send, resolve; undelivered: why
+	Key          string            `json:",omitempty"` // send, resolve: makes it idempotent, the platform's id of the message or the click
+	Interrupt    bool              `json:",omitempty"` // send
+	Message      string            `json:",omitempty"` // resolve: the id of the question or request; undelivered: of the agent's message
+	Outcome      string            `json:",omitempty"` // resolve: done, declined or failed; "" is done
+	Job          string            `json:",omitempty"` // approve_job, deny_job: the job's id
+	Request      string            `json:",omitempty"` // approve_job, deny_job: the hash of the request the person saw
+	DeniedReason string            `json:",omitempty"` // deny_job: why, in the person's words
 }
 
 // SpawnRequest is what the hub asks of a spawn. Actor is who starts the agent, and StarterName their name. Task is what the agent starts

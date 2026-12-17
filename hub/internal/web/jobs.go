@@ -40,13 +40,16 @@ func (s *Server) approveJob(w http.ResponseWriter, r *http.Request, user store.U
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// denyJob is an admin's or owner's denial of a pending request, with an optional reason that reaches the agent.
+// denyJob is an admin's or owner's denial of a pending request, with an optional denied_reason that reaches the agent.
 func (s *Server) denyJob(w http.ResponseWriter, r *http.Request, user store.User) {
-	var body struct{ Request, Reason string }
+	var body struct {
+		Request      string
+		DeniedReason string `json:"denied_reason"`
+	}
 	if !decode(w, r, &body) {
 		return
 	}
-	if err := s.hub.DenyJob(r.Context(), user, r.PathValue("project"), r.PathValue("job"), body.Request, body.Reason); err != nil {
+	if err := s.hub.DenyJob(r.Context(), user, r.PathValue("project"), r.PathValue("job"), body.Request, body.DeniedReason); err != nil {
 		s.problem(w, r, err)
 		return
 	}

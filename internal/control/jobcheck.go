@@ -105,9 +105,29 @@ func checkJobAllowlist(requested []string, allowed map[string]string, what strin
 	return out, nil
 }
 
+// checkJobDescription checks the agent's description of the job: required, UTF-8 text, no control characters but newlines, and
+// at most hublink.MaxJobReason bytes. It is covered by the request hash and shown to the approver.
+func checkJobDescription(description string) (string, error) {
+	if !utf8.ValidString(description) {
+		return "", badRequest("the job's description is not UTF-8 text")
+	}
+	if strings.TrimSpace(description) == "" {
+		return "", badRequest("describe what the job does and why: a job request needs a description")
+	}
+	if len(description) > hublink.MaxJobReason {
+		return "", badRequest("the job's description is %d bytes, over the limit of %d KB", len(description), hublink.MaxJobReason>>10)
+	}
+	for _, r := range description {
+		if r < 0x20 && r != '\n' || r == 0x7f {
+			return "", badRequest("the job's description holds a control character: only newlines are allowed between lines")
+		}
+	}
+	return description, nil
+}
+
 // jobHash is the hash of a record's request, through the one shared implementation hublink.JobHash.
 func jobHash(record *jobRecord) string {
 	return hublink.JobHash(hublink.JobHashInput{Template: record.Template, Image: record.Reference, Egress: record.Egress,
 		Timeout: record.Timeout, Resources: record.Resources, Runtime: record.Runtime, Command: record.Command, Files: record.Files,
-		Secrets: record.Secrets, Services: record.Services})
+		Secrets: record.Secrets, Services: record.Services, Description: record.Description})
 }

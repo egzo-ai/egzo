@@ -4,6 +4,9 @@
 package hub
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 	"github.com/egzo-ai/egzo/internal/config"
@@ -18,13 +22,20 @@ import (
 )
 
 func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
-	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Time: time.Now(), Job: &hublink.JobEvent{
+	job := &hublink.JobEvent{
 		Template: "prod-deploy", Image: "docker.io/library/alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		Reference: "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		Request:   "the-request-hash", Egress: "prod", Timeout: "10m", Runtime: "kata",
 		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}, Command: []string{"./deploy.sh", "--now"},
-		Files: []string{"deploy.sh", "notes/plan.txt"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state, Reason: reason,
-	}}
+		Files: []string{"deploy.sh", "notes/plan.txt"}, Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}, State: state,
+		Description: "deploy the release",
+	}
+	if kind == "job.denied" {
+		job.DeniedReason = reason
+	} else {
+		job.Reason = reason
+	}
+	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Time: time.Now(), Job: job}
 }
 
 func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T) {
@@ -159,7 +170,7 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 		t.Errorf("the link heard %q", calls)
 	}
 	job, _ = r.store.JobByID(ctx, id, "j2")
-	if job.State != hublink.JobDenied || job.Reason != "it deploys on a Sunday" || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() {
+	if job.State != hublink.JobDenied || job.DeniedReason != "it deploys on a Sunday" || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() {
 		t.Errorf("the recorded denial = %+v", job)
 	}
 	entries, _ = r.store.AuditOf(ctx, id, 20)
@@ -215,9 +226,9 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
 	r.store.SetRole(ctx, id, bob.ID, rbac.User)
 	web.SetAgent(agent("coder-1", "operator"))
-	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, "")
+	files := map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "notes/plan.txt": "plan\n"}
+	job := jobRequestWith("j1", "coder-1", files, "deploy the release")
 	web.SetJob("coder-1", "j1", *job.Job)
-	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "notes/plan.txt": "plan\n"})
 	web.PushEvent(job)
 	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == hublink.JobPending })
 	// An older request of the same agent shows under recent job requests.
@@ -227,8 +238,8 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if detail.Bundle["deploy.sh"] != "#!/bin/sh\necho hi\n" || detail.Bundle["notes/plan.txt"] != "plan\n" || detail.BundleError != "" {
-		t.Errorf("bundle = %+v %q", detail.Bundle, detail.BundleError)
+	if detail.Bundle["deploy.sh"] != "#!/bin/sh\necho hi\n" || detail.Bundle["notes/plan.txt"] != "plan\n" {
+		t.Errorf("bundle = %+v", detail.Bundle)
 	}
 	if detail.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("resources = %+v", detail.Resources)
@@ -249,9 +260,6 @@ func TestTheApprovalViewShowsTheBundleItsDescriptionsHostsAndRecentRequests(t *t
 	if len(detail.RecentJobs) < 2 || detail.RecentJobs[0].Agent != "coder-1" || !detail.CanDecide {
 		t.Errorf("recent jobs = %+v", detail.RecentJobs)
 	}
-	if calls := web.Calls(); !contains(calls, "job_bundle j1 the-request-hash") {
-		t.Errorf("the link heard %q", calls)
-	}
 	if _, err := r.hub.Job(ctx, bob, id, "j1"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user reading the approval view: %v", err)
 	}
@@ -265,7 +273,6 @@ func TestATimeoutKillKeepsTheApprovalAndRecordsTheTimeout(t *testing.T) {
 	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
 	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
 	web.SetAgent(agent("coder-1", "operator"))
-	web.SetJobBundle("jt", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\n"})
 	web.PushEvent(jobEvent("job.request", "jt", "coder-1", "agent:coder-1", hublink.JobPending, ""))
 	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "jt"); return j.State == hublink.JobPending })
 
@@ -344,37 +351,6 @@ func TestAHubKillKeepsTheApprovalAndRecordsTheKiller(t *testing.T) {
 	}
 }
 
-func TestTheApprovalViewRefusesABundleForAnotherRequest(t *testing.T) {
-	r := newRig(t)
-	web := r.link("web", "coder")
-	id := r.id("web")
-	alice := r.login("alice")
-	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
-	web.SetAgent(agent("coder-1", "operator"))
-	job := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, "")
-	web.SetJob("coder-1", "j1", *job.Job)
-	web.SetJobBundle("j1", "the-request-hash", map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"})
-	web.PushEvent(job)
-	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "j1"); return j.State == hublink.JobPending })
-
-	web.SetJobBundleReply("another-job", "")
-	detail, err := r.hub.Job(ctx, alice, id, "j1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if detail.Bundle != nil || !strings.Contains(detail.BundleError, "another-job") {
-		t.Errorf("a bundle for another job was shown: %v, error %q", detail.Bundle, detail.BundleError)
-	}
-	web.SetJobBundleReply("", "another-request")
-	detail, err = r.hub.Job(ctx, alice, id, "j1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if detail.Bundle != nil || !strings.Contains(detail.BundleError, "another-request") {
-		t.Errorf("a bundle for another request was shown: %v, error %q", detail.Bundle, detail.BundleError)
-	}
-}
-
 func TestAJobRequestSurvivesTheHubAndKeepsTheApproval(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
@@ -425,5 +401,235 @@ func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
 	}
 	if out := cleanJobEvent(hublink.JobEvent{Files: files}); len(out.Files) != hublink.MaxJobFiles {
 		t.Errorf("cleaned files = %d, want the shared limit %d", len(out.Files), hublink.MaxJobFiles)
+	}
+}
+
+// jobRequestWith returns a job.request event whose hash covers the bundle and description, as control sends it (#463).
+func jobRequestWith(id, agent string, bundle map[string]string, description string) links.Event {
+	event := jobEvent("job.request", id, agent, "agent:"+agent, hublink.JobPending, "")
+	event.Job.Description = description
+	event.Job.Bundle = bundle
+	event.Job.Request = hublink.JobEventHash(*event.Job, bundle)
+	return event
+}
+
+func TestTheJobAuditRecordKeepsTheDescriptionBundleAndVerifiedOutput(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob := r.login("alice"), r.login("bob")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.Owner)
+	web.SetAgent(agent("coder-1", "operator"))
+	files := map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n", "notes/plan.txt": "plan\n"}
+	request := jobRequestWith("ja", "coder-1", files, "deploy the release after review")
+	web.PushEvent(request)
+	eventually(t, "the audited request", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "ja")
+		return j.State == hublink.JobPending && len(j.Bundle) == 2
+	})
+	// The hub writes the agent's description into its audit log.
+	entries, _ := r.store.AuditOf(ctx, id, 20)
+	found := false
+	for _, entry := range entries {
+		if entry.Action == "job.request" && entry.Agent == "coder-1" && strings.Contains(entry.Detail, "deploy the release after review") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the audit log does not record the job's description: %+v", entries)
+	}
+
+	for _, user := range []store.User{alice, bob} {
+		detail, err := r.hub.Job(ctx, user, id, "ja")
+		if err != nil {
+			t.Fatalf("reading the job: %v", err)
+		}
+		if detail.Description != "deploy the release after review" {
+			t.Errorf("description = %q", detail.Description)
+		}
+		if detail.Bundle["deploy.sh"] != files["deploy.sh"] || detail.Bundle["notes/plan.txt"] != files["notes/plan.txt"] {
+			t.Errorf("bundle = %+v", detail.Bundle)
+		}
+	}
+
+	// The end carries the output; without clipping its hash must match, and the clipped flag stays what the link said.
+	output := "hi\nexit 0\n"
+	sum := sha256.Sum256([]byte(output))
+	done := jobEvent("job.done", "ja", "coder-1", "egzo", hublink.JobDone, "")
+	done.Job.Description = "deploy the release after review"
+	done.Job.Exit, done.Job.OutputHash = 0, hex.EncodeToString(sum[:])
+	done.Job.Stdout, done.Job.Output = "hi\n", output
+	web.PushEvent(done)
+	eventually(t, "the output to be kept", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "ja")
+		return j.State == hublink.JobDone && j.Output == output
+	})
+	detail, err := r.hub.Job(ctx, alice, id, "ja")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Stdout != "hi\n" || detail.Output != output || detail.OutputHash != hex.EncodeToString(sum[:]) || detail.OutputClipped {
+		t.Errorf("the audit output = %+v", detail)
+	}
+	if detail.Bundle["deploy.sh"] != files["deploy.sh"] {
+		t.Errorf("the bundle was lost when the job ended: %+v", detail.Bundle)
+	}
+
+	// A clipped output is kept with its flag and the full hash, even though the clipped text cannot match that hash.
+	clipped := jobEvent("job.done", "ja", "coder-1", "egzo", hublink.JobDone, "")
+	clipped.Job.Exit, clipped.Job.OutputHash = 0, strings.Repeat("f", 64)
+	clipped.Job.Stdout, clipped.Job.Output, clipped.Job.OutputClipped = "cut", "cut", true
+	// A later snapshot of the same finished state with the clipped flag replaces the record.
+	clipped.Job.Description = ""
+	clipped.Time = time.Now().Add(time.Second)
+	if err := r.hub.handleEvent(ctx, id, clipped); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := r.store.JobByID(ctx, id, "ja")
+	if job.Output != "cut" || !job.OutputClipped || job.OutputHash != strings.Repeat("f", 64) {
+		t.Errorf("the clipped output = %+v", job)
+	}
+}
+
+func TestBundlesAreKeptForDeniedAndCancelledRequests(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	web.SetAgent(agent("coder-1", "operator"))
+	files := map[string]string{"run.sh": "#!/bin/sh\ntrue\n"}
+	for _, state := range []struct{ job, kind, newState string }{
+		{"denied-job", "job.denied", hublink.JobDenied},
+		{"cancelled-job", "job.cancelled", hublink.JobCancelled},
+	} {
+		web.PushEvent(jobRequestWith(state.job, "coder-1", files, "why not"))
+		eventually(t, "the request", func() bool {
+			j, _ := r.store.JobByID(ctx, id, state.job)
+			return j.State == hublink.JobPending && len(j.Bundle) == 1
+		})
+		after := jobEvent(state.kind, state.job, "coder-1", "user:u1", state.newState, "no")
+		after.Job.Description = "why not"
+		web.PushEvent(after)
+		eventually(t, "the decision", func() bool { j, _ := r.store.JobByID(ctx, id, state.job); return j.State == state.newState })
+		job, _ := r.store.JobByID(ctx, id, state.job)
+		if job.Bundle["run.sh"] != files["run.sh"] || job.Description != "why not" {
+			t.Errorf("%s lost its audit record: %+v", state.newState, job)
+		}
+	}
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	for _, job := range []string{"denied-job", "cancelled-job"} {
+		detail, err := r.hub.Job(ctx, alice, id, job)
+		if err != nil || detail.Bundle["run.sh"] != files["run.sh"] {
+			t.Errorf("the %s bundle after the fact = %+v (%v)", job, detail.Bundle, err)
+		}
+	}
+}
+
+func TestAJobBundleOrOutputThatDoesNotMatchItsHashIsNotKept(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	id := r.id("web")
+	event := jobRequestWith("bad-bundle", "coder-1", map[string]string{"run.sh": "#!/bin/sh\ntrue\n"}, "a reason")
+	event.Job.Request = strings.Repeat("0", 64)
+	if err := r.hub.handleEvent(ctx, id, event); err != nil {
+		t.Fatal(err)
+	}
+	job, _ := r.store.JobByID(ctx, id, "bad-bundle")
+	if len(job.Bundle) != 0 {
+		t.Errorf("a bundle that does not match the request hash was kept: %+v", job.Bundle)
+	}
+
+	web := r.fakes["web"]
+	web.PushEvent(jobRequestWith("bad-output", "coder-1", map[string]string{"run.sh": "x"}, "ok"))
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "bad-output"); return j.State == hublink.JobPending })
+	done := jobEvent("job.done", "bad-output", "coder-1", "egzo", hublink.JobDone, "")
+	done.Job.Description, done.Job.Output, done.Job.Stdout, done.Job.OutputHash = "ok", "tampered", "tampered", strings.Repeat("1", 64)
+	web.PushEvent(done)
+	eventually(t, "the end", func() bool { j, _ := r.store.JobByID(ctx, id, "bad-output"); return j.State == hublink.JobDone })
+	job, _ = r.store.JobByID(ctx, id, "bad-output")
+	if job.Output != "" || job.Stdout != "" {
+		t.Errorf("output that does not match the output hash was kept: %+v", job)
+	}
+	if job.OutputHash != strings.Repeat("1", 64) {
+		t.Errorf("the output hash was not kept: %q", job.OutputHash)
+	}
+}
+
+func TestJobOutputIsVisibleToAdminsAndOwnersOnlyAndAbsentFromOtherViewsAndPushes(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	r.store.SetRole(ctx, id, bob.ID, rbac.Owner)
+	r.store.SetRole(ctx, id, carol.ID, rbac.User)
+	web.SetAgent(agent("coder-1", "operator"))
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "alice")
+	sink.subscribeOn(t, r.store, carol.ID, "carol")
+	web.PushEvent(jobRequestWith("jo", "coder-1", map[string]string{"run.sh": "#!/bin/sh\necho SECRET-OUT\n"}, "explain the job"))
+	sink.waitCount(t, "alice", 1)
+	got := sink.last(t, "alice")
+	if got.err != nil {
+		t.Fatalf("decrypting the job push: %v", got.err)
+	}
+	if strings.Contains(string(got.payload), "SECRET-OUT") || strings.Contains(string(got.payload), "explain the job") {
+		t.Errorf("a job push carried job details: %s", got.payload)
+	}
+
+	output := "SECRET-OUT\n"
+	sum := sha256.Sum256([]byte(output))
+	done := jobEvent("job.done", "jo", "coder-1", "egzo", hublink.JobDone, "")
+	done.Job.Description, done.Job.Output, done.Job.Stdout, done.Job.OutputHash = "explain the job", output, output, hex.EncodeToString(sum[:])
+	web.PushEvent(done)
+	eventually(t, "the output", func() bool {
+		j, _ := r.store.JobByID(ctx, id, "jo")
+		return j.State == hublink.JobDone && j.Output == output
+	})
+
+	for _, user := range []store.User{alice, bob} {
+		if detail, err := r.hub.Job(ctx, user, id, "jo"); err != nil || detail.Output != output || detail.Stdout != output {
+			t.Errorf("an approver cannot see the output: %+v (%v)", detail, err)
+		}
+	}
+	if _, err := r.hub.Job(ctx, carol, id, "jo"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user reading the job = %v", err)
+	}
+	if _, err := r.hub.Jobs(ctx, carol, id); !errors.Is(err, ErrForbidden) {
+		t.Errorf("a user listing the jobs = %v", err)
+	}
+	// Neither the admin's job list/inbox, nor any user inbox, carries the output.
+	for _, user := range []store.User{alice, carol} {
+		jobsList, _ := r.hub.Jobs(ctx, alice, id)
+		data, _ := json.Marshal(jobsList)
+		if strings.Contains(string(data), "SECRET-OUT") {
+			t.Errorf("the jobs list carried the output: %s", data)
+		}
+		inbox, _ := r.hub.Inbox(ctx, user, false)
+		data, _ = json.Marshal(inbox)
+		if strings.Contains(string(data), "SECRET-OUT") {
+			t.Errorf("inbox of %s carried the output: %s", user.Username, data)
+		}
+	}
+	if sink.count("carol") != 0 {
+		t.Errorf("a user without approval right was pushed %d times", sink.count("carol"))
+	}
+}
+
+func TestJobEventsFromALinkWithoutJobsAreIgnored(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeatures(without(hublink.Features, hublink.FeatureJobs))
+	web := r.adopt(f)
+	id := r.id("web")
+	web.SetAgent(agent("coder-1", "operator"))
+	request := jobRequestWith("old-1", "coder-1", map[string]string{"run.sh": "#!/bin/sh\ntrue\n"}, "a request from jobs v1")
+	if err := r.hub.handleEvent(ctx, id, request); err != nil {
+		t.Fatal(err)
+	}
+	if job, err := r.store.JobByID(ctx, id, "old-1"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a job event from a link without jobs was kept: %+v (%v)", job, err)
 	}
 }

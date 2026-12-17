@@ -15,16 +15,17 @@ import (
 // JobHashInput is the canonical encoding one approval covers: sha256 over this as JSON, with the map's keys sorted by
 // encoding/json, no whitespace, and the secret references and service names sorted. An edited or replayed request changes it.
 type JobHashInput struct {
-	Template  string            `json:"template"`
-	Image     string            `json:"image"` // the repository at the pinned digest
-	Egress    string            `json:"egress"`
-	Timeout   string            `json:"timeout"`
-	Resources config.Resources  `json:"resources"`
-	Runtime   string            `json:"runtime"`
-	Command   []string          `json:"command"`
-	Files     map[string]string `json:"files"`
-	Secrets   []string          `json:"secrets"`
-	Services  []string          `json:"services"`
+	Template    string            `json:"template"`
+	Image       string            `json:"image"` // the repository at the pinned digest
+	Egress      string            `json:"egress"`
+	Timeout     string            `json:"timeout"`
+	Resources   config.Resources  `json:"resources"`
+	Runtime     string            `json:"runtime"`
+	Command     []string          `json:"command"`
+	Files       map[string]string `json:"files"`
+	Secrets     []string          `json:"secrets"`
+	Services    []string          `json:"services"`
+	Description string            `json:"description"`
 }
 
 // JobHash is the hash of a request: control computes it when it prepares a request and the link recomputes it from what it is
@@ -40,4 +41,11 @@ func JobHash(in JobHashInput) string {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// JobEventHash recomputes the hash of a job event's request with files as its bundle and its description. The hub uses it to
+// verify a job.request event's bundle against the request hash before storing it.
+func JobEventHash(e JobEvent, files map[string]string) string {
+	return JobHash(JobHashInput{Template: e.Template, Image: e.Reference, Egress: e.Egress, Timeout: e.Timeout, Resources: e.Resources,
+		Runtime: e.Runtime, Command: e.Command, Files: files, Secrets: e.Secrets, Services: e.Services, Description: e.Description})
 }

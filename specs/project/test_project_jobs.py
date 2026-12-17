@@ -3,7 +3,7 @@
 
 """The jobs of #364: an agent asks a person to approve running one bundle of files, once, in a throwaway container. The MCP tools
 run_job, cancel_job and jobs, the deterministic check that refuses what the agent can fix before anyone is asked, the request
-hash, the job.* events that reach the hub, and the hub's approve_job, deny_job and job_bundle verbs. The hub here is
+hash, the job.* events that reach the hub, and the hub's approve_job, deny_job and kill_job verbs. The hub here is
 fixtures/fakehub, core's real hub side of the protocol; the hub's approval inbox and view (#367) are tested by the hub's Go unit
 tests and hub/e2e, and #366 runs the container."""
 
@@ -82,11 +82,11 @@ def tool(caller, name, /, **arguments):
 
 def deploy():
     return {"files": {"deploy.sh": "#!/bin/sh\nset -eu\nssh deploy@prod ./release\n"},
-            "command": ["./deploy.sh"], "secrets": ["env/DEPLOY_KEY"], "services": ["db"]}
+            "command": ["./deploy.sh"], "description": "deploy the release", "secrets": ["env/DEPLOY_KEY"], "services": ["db"]}
 
 
 def request(caller, **extra):
-    return tool(caller, "run_job", template="prod-deploy", **deploy(), **extra)
+    return tool(caller, "run_job", **{"template": "prod-deploy", **deploy(), **extra})
 
 
 def requested(hub, project, job):
@@ -100,8 +100,8 @@ def status(caller, job):
     return next(item for item in listed["jobs"] if item["id"] == job)
 
 
-def decide(hub, project, verb, job, request, actor="user:7", reason=""):
-    hub.must(project.name, verb, Job=job, Request=request, Actor=actor, Reason=reason)
+def decide(hub, project, verb, job, request, actor="user:7", denied_reason=""):
+    hub.must(project.name, verb, Job=job, Request=request, Actor=actor, DeniedReason=denied_reason)
 
 
 @pytest.mark.smoke
@@ -123,6 +123,16 @@ def test_the_check_refuses_what_the_agent_can_fix_and_asks_nobody(project, coder
         arguments = {"template": "prod-deploy", **deploy(), **change}
         _, error = tool(coder, "run_job", **arguments)
         assert error is not None and says in error, (change, error)
+    for mutate, says in [
+        (lambda a: a.pop("description"), "describe what the job does and why"),
+        (lambda a: a.update(description=""), "describe what the job does and why"),
+        (lambda a: a.update(description="x" * (2 << 10) + "x"), "over the limit of 2 KB"),
+        (lambda a: a.update(description="deploy\x1bnow"), "control character"),
+    ]:
+        arguments = {"template": "prod-deploy", **deploy()}
+        mutate(arguments)
+        _, error = tool(coder, "run_job", **arguments)
+        assert error is not None and says in error, (arguments.get("description"), error)
     assert not [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.request"], "a refused request reached the hub"
 
     # Only a template whose own jobs: lists it is offered the tools, and only it can request one.
@@ -147,11 +157,14 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     assert job["command"] == ["./deploy.sh"] and job["files"] == ["deploy.sh"]
     assert job["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, job
     assert job["secrets"] == ["env/DEPLOY_KEY"] and job["services"] == ["db"]
+    assert job["description"] == "deploy the release" and job.get("reason", "") == "", job
+    assert job["bundle"] == deploy()["files"], "the request event carries the bundle the hub keeps"
     assert event["Agent"] == "coder-1" and event["Actor"] == "agent:coder-1"
 
     pending = status(coder, accepted["id"])
     assert pending["state"] == "pending" and pending["digest"] == job["digest"] and pending["files"] == ["deploy.sh"]
     assert pending["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}, pending
+    assert pending["description"] == "deploy the release" and pending.get("reason", "") == "", pending
 
     # One pending request per agent.
     _, refused = request(coder)
@@ -168,36 +181,51 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
                                if e["Type"] == "job.approved" and e["ID"] == accepted["id"] and e["Actor"] == "user:7"])
 
 
-def test_the_approver_reads_the_bundle_of_a_pending_job_covered_by_its_hash(project, coder, fake_hub):
+def test_a_changed_description_changes_the_hash_and_an_old_approval_does_not_run_the_new_request(project, coder, fake_hub):
+    first, error = request(coder, description="deploy on Tuesday")
+    assert error is None, error
+    [first_event] = requested(fake_hub, project, first["id"])
+    first_hash = first_event["Job"]["request"]
+    cancelled, error = tool(coder, "cancel_job", job=first["id"])
+    assert error is None and cancelled["state"] == "cancelled", (cancelled, error)
+
+    second, error = request(coder, description="deploy on Wednesday")
+    assert error is None, error
+    [second_event] = requested(fake_hub, project, second["id"])
+    second_hash = second_event["Job"]["request"]
+    assert second_hash != first_hash and second_event["Job"]["description"] == "deploy on Wednesday", second_event["Job"]
+    try:
+        refused = fake_hub.verb(project.name, "approve_job", Job=second["id"], Request=first_hash, Actor="user:7")
+        assert "another hash" in refused["error"], refused
+        assert status(coder, second["id"])["state"] == "pending", "the old approval did not move the new request"
+    finally:
+        tool(coder, "cancel_job", job=second["id"])
+
+
+def test_the_request_event_carries_the_bundle_and_description_covered_by_its_hash(project, coder, fake_hub):
     files = {"deploy.sh": "#!/bin/sh\necho release\n", "notes/plan.txt": "what it does\n"}
-    accepted, error = tool(coder, "run_job", template="prod-deploy", files=files, command=["./deploy.sh"])
+    accepted, error = tool(coder, "run_job", template="prod-deploy", files=files, command=["./deploy.sh"],
+                           description="release the new build")
     assert error is None, error
     [event] = requested(fake_hub, project, accepted["id"])
     request_hash = event["Job"]["request"]
-
-    # The bundle never crossed the events feed: the hub reads it for a pending job, bound to the hash the person saw.
-    bundle = fake_hub.must(project.name, "job_bundle", Job=accepted["id"], Request=request_hash)
-    assert bundle["Files"] == files, bundle
-    wrong = fake_hub.verb(project.name, "job_bundle", Job=accepted["id"], Request="a" * 64)
-    assert "another hash" in wrong["error"], wrong
-
-    decide(fake_hub, project, "deny_job", accepted["id"], request_hash, reason="not today")
-    decided = fake_hub.verb(project.name, "job_bundle", Job=accepted["id"], Request=request_hash)
-    assert "only a pending job" in decided["error"], decided
+    assert event["Job"]["bundle"] == files and event["Job"]["description"] == "release the new build", event["Job"]
+    decide(fake_hub, project, "deny_job", accepted["id"], request_hash, denied_reason="not today")
 
 
 def test_a_denial_comes_back_to_the_agent_with_its_reason(project, coder, fake_hub):
     accepted, error = request(coder)
     assert error is None, error
     [event] = requested(fake_hub, project, accepted["id"])
-    decide(fake_hub, project, "deny_job", accepted["id"], event["Job"]["request"], reason="it deploys on a Sunday")
+    decide(fake_hub, project, "deny_job", accepted["id"], event["Job"]["request"], denied_reason="it deploys on a Sunday")
 
     told = eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
                                if e["Type"] == "message" and e["To"] == "agent:coder-1" and "Sunday" in (e.get("Text") or "")])
     assert told and "denied" in told[0]["Text"], told
     denied = status(coder, accepted["id"])
-    assert denied["state"] == "denied" and denied["reason"] == "it deploys on a Sunday"
-    assert [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.denied" and e["ID"] == accepted["id"]]
+    assert denied["state"] == "denied" and denied["denied_reason"] == "it deploys on a Sunday"
+    denied_events = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.denied" and e["ID"] == accepted["id"]]
+    assert denied_events and denied_events[0]["Job"]["denied_reason"] == "it deploys on a Sunday", denied_events
 
 
 def test_the_agent_can_cancel_a_pending_request_and_the_hub_hears_it(project, coder, fake_hub):
@@ -347,7 +375,7 @@ def test_a_job_image_only_in_the_registry_is_pinned_by_up_and_its_job_runs(engin
         pinned = listed["job_templates"]["prod-deploy"]["image"]
         assert pinned.startswith(repo + "@sha256:"), pinned
         accepted, error = tool(coder, "run_job", template="prod-deploy",
-                               files={"run.sh": "#!/bin/sh\necho registry-job-ok\n"}, command=["./run.sh"])
+                               files={"run.sh": "#!/bin/sh\necho registry-job-ok\n"}, command=["./run.sh"], description="run the registry job")
         assert error is None, error
         [event] = requested(fake_hub, p, accepted["id"])
         assert event["Job"]["image"] == pinned and event["Job"]["reference"] == pinned, event["Job"]
@@ -386,7 +414,7 @@ def test_retagging_and_pulling_a_job_image_does_not_change_the_pinned_digest_unt
         pulled = engine.run("pull", remote)
         assert pulled.returncode == 0, pulled.stderr
         accepted, error = tool(coder, "run_job", template="prod-deploy",
-                               files={"run.sh": "#!/bin/sh\necho one\n"}, command=["./run.sh"])
+                               files={"run.sh": "#!/bin/sh\necho one\n"}, command=["./run.sh"], description="run the first job")
         assert error is None, error
         [event] = requested(fake_hub, p, accepted["id"])
         assert event["Job"]["image"] == first and event["Job"]["digest"] == first.split("@", 1)[1], event["Job"]
@@ -399,7 +427,7 @@ def test_retagging_and_pulling_a_job_image_does_not_change_the_pinned_digest_unt
         second = listed["job_templates"]["prod-deploy"]["image"]
         assert second.startswith(repo + "@sha256:") and second != first, (first, second)
         accepted, error = tool(coder, "run_job", template="prod-deploy",
-                               files={"run.sh": "#!/bin/sh\necho two\n"}, command=["./run.sh"])
+                               files={"run.sh": "#!/bin/sh\necho two\n"}, command=["./run.sh"], description="run the second job")
         assert error is None, error
         [event] = requested(fake_hub, p, accepted["id"])
         assert event["Job"]["image"] == second and event["Job"]["digest"] == second.split("@", 1)[1], event["Job"]
@@ -426,12 +454,11 @@ def test_a_hub_without_the_jobs_feature_refuses_the_request(project, coder, fake
         project.ok("project up", timeout=300)
         assert eventually(lambda: "off: jobs" not in link_status(project)), link_status(project)
 
-
-
 def approve(hub, project, caller, template="prod-deploy", files=None, command=None, **extra):
     """Request a job with the given bundle, wait for the hub's job.request, and approve the hash a person saw."""
+    description = extra.pop("description", "run the test job")
     accepted, error = tool(caller, "run_job", template=template, files=files or {"run.sh": "#!/bin/sh\ntrue\n"},
-                           command=command or ["./run.sh"], **extra)
+                           command=command or ["./run.sh"], description=description, **extra)
     assert error is None, error
     [event] = requested(hub, project, accepted["id"])
     decide(hub, project, "approve_job", accepted["id"], event["Job"]["request"])
@@ -472,6 +499,9 @@ exit 7
     assert eventually(lambda: [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.done" and e["ID"] == job])
     [done] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.done" and e["ID"] == job]
     assert done["Job"]["exit"] == 7 and len(done["Job"]["output_hash"]) == 64, done
+    assert "secret-ok" in done["Job"].get("stdout", "") and "exit-7" in done["Job"].get("stderr", ""), done["Job"]
+    assert "secret-ok" in done["Job"].get("output", "") and "exit-7" in done["Job"].get("output", ""), done["Job"]
+    assert done["Job"]["description"] == "run the test job", done["Job"]
 
     # The run's container and network are gone, and the proxy no longer holds its credential.
     assert eventually(lambda: gone(engine, project, job)), "the job's container and network were removed"

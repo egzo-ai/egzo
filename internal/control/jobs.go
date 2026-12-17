@@ -38,11 +38,12 @@ const (
 // jobInput is the run_job tool's arguments: the job template, the bundle, its main command, and the secrets and services the
 // request names, each of which the template must allow.
 type jobInput struct {
-	Template string            `json:"template"`
-	Files    map[string]string `json:"files"`
-	Command  []string          `json:"command"`
-	Secrets  []string          `json:"secrets,omitempty"`
-	Services []string          `json:"services,omitempty"`
+	Template    string            `json:"template"`
+	Files       map[string]string `json:"files"`
+	Command     []string          `json:"command"`
+	Description string            `json:"description"`
+	Secrets     []string          `json:"secrets,omitempty"`
+	Services    []string          `json:"services,omitempty"`
 }
 
 // jobRecord is one request, as control keeps it and as jobs.json holds it. The job's wire fields (the job.* event) are embedded
@@ -87,6 +88,18 @@ func feedOf(record *jobRecord) hublink.JobEvent {
 func fileNamesOf(record *jobRecord) []string {
 	out := append([]string{}, record.FileNames...)
 	sort.Strings(out)
+	return out
+}
+
+// cloneJobFiles copies a bundle's contents into a job event, so the event cannot change the record's map.
+func cloneJobFiles(files map[string]string) map[string]string {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(files))
+	for path, content := range files {
+		out[path] = content
+	}
 	return out
 }
 
@@ -184,7 +197,7 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		return jobResult{}, &apiError{http.StatusForbidden, "the hub link has not reported its features yet; try again shortly"}
 	}
 	if !hublink.HasFeature(features, hublink.FeatureJobs) {
-		return jobResult{}, &apiError{http.StatusForbidden, "the hub does not have the jobs feature: upgrade the hub to one that can approve a job"}
+		return jobResult{}, &apiError{http.StatusForbidden, "the hub does not have the jobs feature: upgrade the hub to one that can approve a job and keep its audit record"}
 	}
 	identity, _ := s.readIdentity(agent)
 	published, _ := s.readPublished()
@@ -211,6 +224,10 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		return jobResult{}, err
 	}
 	if err := checkJobCommand(in.Command, files); err != nil {
+		return jobResult{}, err
+	}
+	description, err := checkJobDescription(in.Description)
+	if err != nil {
 		return jobResult{}, err
 	}
 	secrets, err := checkJobAllowlist(in.Secrets, template.Secrets, "secret")
@@ -246,7 +263,7 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
 	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
 		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
-		Runtime: runtime, State: hublink.JobPending}
+		Runtime: runtime, State: hublink.JobPending, Description: description}
 	record.Request = jobHash(record)
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
@@ -502,23 +519,28 @@ func (s *server) transitionLocked(r *jobRecord, state, actor, reason string, edi
 		edit(r)
 	}
 	r.State = state
-	r.Reason = reason
+	if state == hublink.JobDenied {
+		r.DeniedReason, r.Reason = reason, ""
+	} else {
+		r.Reason = reason
+	}
 	if hublink.JobFinished(state) {
 		r.Files = nil // a finished record keeps its file names, not its bundle
 	}
 	r.Updated = time.Now().UTC()
 	s.saveJobs()
-	feed := feedOf(r)
-	data, _ := json.Marshal(feed)
 	eventType := "job." + state
+	feed := feedOf(r)
 	text := r.Template
 	switch state {
 	case hublink.JobPending:
 		eventType = "job.request"
+		feed.Bundle = cloneJobFiles(r.Files) // the hub keeps the bundle for every request, verified against the request hash
 		text = termsafe.ClipRunes(r.Template+" "+r.Command[0], maxSubject)
 	case hublink.JobDenied:
 		text = termsafe.ClipRunes(reason, maxSubject)
 	}
+	data, _ := json.Marshal(feed)
 	_, _ = s.events.append(Event{Type: eventType, Agent: r.Agent, Actor: actor, ID: r.ID, Text: text, Data: data})
 	return *r, nil
 }

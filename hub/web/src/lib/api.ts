@@ -157,9 +157,9 @@ export const api = {
   /** Approves a pending request, bound to the request hash the person saw. */
   approveJob: (id: string, job: string, requestHash: string) =>
     request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/approve`, { request: requestHash }),
-  /** Denies a pending request, with an optional reason that goes back to the agent. */
-  denyJob: (id: string, job: string, requestHash: string, reason = "") =>
-    request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/deny`, { request: requestHash, reason }),
+  /** Denies a pending request, with an optional denied_reason that goes back to the agent. */
+  denyJob: (id: string, job: string, requestHash: string, deniedReason = "") =>
+    request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/deny`, { request: requestHash, denied_reason: deniedReason }),
   /** Stops a running job, bound to the request hash it was approved with. */
   killJob: (id: string, job: string, requestHash: string) =>
     request<{ ok: true }>("POST", `${project(id)}/jobs/${enc(job)}/kill`, { request: requestHash }),

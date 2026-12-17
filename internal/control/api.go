@@ -117,7 +117,6 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /features", s.putFeatures)
 	mux.HandleFunc("GET /jobs/approved", s.jobApprovedList)
 	mux.HandleFunc("GET /jobs/{id}", s.jobRunRecord)
-	mux.HandleFunc("GET /jobs/{id}/bundle", s.jobBundle)
 	mux.HandleFunc("POST /jobs/{id}/running", s.jobRunning)
 	mux.HandleFunc("POST /jobs/{id}/done", s.jobEnded)
 	mux.HandleFunc("POST /jobs/{id}/kill", s.jobKill)

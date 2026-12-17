@@ -240,24 +240,30 @@ type command struct {
 	// the requests of the connection, after its connect
 	Requests []auditRequest `json:"requests"`
 	// a job request (op job-request, job-event): its id, hash, fields, files and bundle
-	Job        string            `json:"job"`
-	Request    string            `json:"request"`
-	Image      string            `json:"image"`
-	Digest     string            `json:"digest"`
-	Reference  string            `json:"reference"`
-	Egress     string            `json:"egress"`
-	Timeout    string            `json:"timeout"`
-	Runtime    string            `json:"runtime"`
-	Resources  config.Resources  `json:"resources"`
-	Command    []string          `json:"command"`
-	Files      []string          `json:"files"`
-	Secrets    []string          `json:"secrets"`
-	Services   []string          `json:"services"`
-	Bundle     map[string]string `json:"bundle"`
-	Exit       int               `json:"exit"`
-	OutputHash string            `json:"output_hash"`
-	Reason     string            `json:"reason"`
-	KilledBy   string            `json:"killed_by"`
+	Job           string            `json:"job"`
+	Request       string            `json:"request"`
+	Image         string            `json:"image"`
+	Digest        string            `json:"digest"`
+	Reference     string            `json:"reference"`
+	Egress        string            `json:"egress"`
+	Timeout       string            `json:"timeout"`
+	Runtime       string            `json:"runtime"`
+	Resources     config.Resources  `json:"resources"`
+	Command       []string          `json:"command"`
+	Files         []string          `json:"files"`
+	Secrets       []string          `json:"secrets"`
+	Services      []string          `json:"services"`
+	Bundle        map[string]string `json:"bundle"`
+	Description   string            `json:"description"`
+	DeniedReason  string            `json:"denied_reason"`
+	Exit          int               `json:"exit"`
+	Stdout        string            `json:"stdout"`
+	Stderr        string            `json:"stderr"`
+	Output        string            `json:"output"`
+	OutputClipped bool              `json:"output_clipped"`
+	OutputHash    string            `json:"output_hash"`
+	Reason        string            `json:"reason"`
+	KilledBy      string            `json:"killed_by"`
 }
 
 // auditRequest is a request inside a terminated connection: whose credential went with it, or why none did.
@@ -519,8 +525,9 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			job := links.Event{Type: "job." + state, ID: c.Job, Agent: c.Agent, Actor: "agent:" + c.Agent, Job: &hublink.JobEvent{
 				Template: template, Image: image, Digest: digest, Reference: reference,
 				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
-				Runtime: c.Runtime, Resources: c.Resources, Command: c.Command, Files: c.Files, Secrets: c.Secrets, Services: c.Services, State: state,
-				Reason: c.Reason, KilledBy: c.KilledBy, Exit: c.Exit, OutputHash: c.OutputHash}}
+				Runtime: c.Runtime, Resources: c.Resources, Command: c.Command, Files: c.Files, Bundle: c.Bundle, Secrets: c.Secrets, Services: c.Services,
+				State: state, Reason: c.Reason, Description: c.Description, DeniedReason: c.DeniedReason, KilledBy: c.KilledBy, Exit: c.Exit,
+				Stdout: c.Stdout, Stderr: c.Stderr, Output: c.Output, OutputClipped: c.OutputClipped, OutputHash: c.OutputHash}}
 			if len(job.Job.Command) == 0 {
 				job.Job.Command = []string{"./deploy.sh"}
 			}
@@ -536,14 +543,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 					job.Actor = "egzo"
 				}
 			}
-			if c.Op == "job-request" {
-				e.SetJob(c.Agent, c.Job, *job.Job)
-				if c.Bundle != nil {
-					e.SetJobBundle(c.Job, job.Job.Request, c.Bundle)
-				}
-			} else {
-				e.SetJob(c.Agent, c.Job, *job.Job)
-			}
+			e.SetJob(c.Agent, c.Job, *job.Job)
 			e.PushEvent(job)
 		case "push-sub": // a fake browser push subscription (named by Text, default e2e): endpoint and keys for the PushManager stub
 			sub, err := w.push.subscriptionJSON(c.Text)

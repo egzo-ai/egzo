@@ -64,8 +64,6 @@ type Engine interface {
 	DenyJob(ctx context.Context, job, request, actor, reason string) error
 	// KillJob is one of the hub's users stopping a running job: the job's id, the hash they approved, and their actor.
 	KillJob(ctx context.Context, job, request, actor string) error
-	// JobBundle reads the files of a pending job request for its approval view, covered by the request hash the person saw.
-	JobBundle(ctx context.Context, job, request string) (JobBundle, error)
 }
 
 // Conn is a link that has proved its key: the project's verbs, and the connection they travel on.
@@ -118,7 +116,6 @@ type (
 	ServiceInfo      = hublink.ServiceInfo
 	SignInStatus     = hublink.SignInStatus
 	TemplateServices = hublink.TemplateServices
-	JobBundle        = hublink.JobBundle
 )
 
 // AuditBacklog is how many lines of a proxy's log a link reads first when the hub has no time to start from.

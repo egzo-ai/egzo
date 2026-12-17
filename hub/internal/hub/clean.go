@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/internal/config"
@@ -210,18 +211,59 @@ func cleanList(list []string, limit, size int) []string {
 	return out
 }
 
-// cleanJobEvent keeps of a job event what the approval view shows: names, the command, the bundle's file names and the hash, never
-// contents or a secret value.
+// cleanJobEvent keeps of a job event what the hub keeps and the approval view shows: names, the command, the description, any
+// denial or end reason, the bundle's file names and (on a request) its verified contents, and the clipped output with its hash. A
+// secret's value is never a field of the event; the output can still hold one the job printed, so it is kept only for the
+// project's admins and owners to see.
 func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
+	deniedReason := word(j.DeniedReason, hublink.MaxJobReason)
+	reason := word(j.Reason, maxText)
+	if j.State == hublink.JobDenied {
+		reason = ""
+	}
 	out := hublink.JobEvent{Template: word(j.Template, maxJobField), Image: word(j.Image, maxJobField), Digest: word(j.Digest, maxJobField),
 		Reference: word(j.Reference, maxJobField), Request: word(j.Request, maxJobField), Egress: word(j.Egress, maxJobField), Timeout: word(j.Timeout, maxJobField),
-		Runtime: word(j.Runtime, maxJobField), Resources: cleanJobResources(j.Resources), Reason: word(j.Reason, maxText), State: word(j.State, maxWord),
-		KilledBy: word(j.KilledBy, maxJobField), OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit}
+		Runtime: word(j.Runtime, maxJobField), Resources: cleanJobResources(j.Resources), Reason: reason, State: word(j.State, maxWord),
+		Description:  termsafe.Truncate(termsafe.Block(j.Description), hublink.MaxJobReason),
+		DeniedReason: deniedReason,
+		KilledBy:     word(j.KilledBy, maxJobField), OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit, OutputClipped: j.OutputClipped,
+		Stdout: cleanJobOutput(j.Stdout, hublink.MaxJobOutputBytes), Stderr: cleanJobOutput(j.Stderr, hublink.MaxJobOutputBytes),
+		Output: cleanJobOutput(j.Output, hublink.MaxJobOutputTotal)}
 	out.Command = cleanList(j.Command, hublink.MaxJobCommandArgs, hublink.MaxJobArgBytes)
 	out.Files = cleanList(j.Files, hublink.MaxJobFiles, maxJobField)
+	out.Bundle = cleanJobBundle(j.Bundle)
 	out.Secrets = cleanList(j.Secrets, hublink.MaxJobAllowList, maxJobField)
 	out.Services = cleanList(j.Services, hublink.MaxJobAllowList, maxJobField)
 	return &out
+}
+
+// cleanJobOutput keeps a job's clipped output as it came when it is within its limit; a peer's overlong output is clipped to fit.
+func cleanJobOutput(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return termsafe.ClipBytes(text, limit)
+}
+
+// cleanJobBundle keeps a bundle only if it is one a request may carry: paths inside the bundle, UTF-8 contents, and the limits
+// control checks. A missing or invalid bundle is nil, and the hub's verification of its hash then refuses it.
+func cleanJobBundle(bundle map[string]string) map[string]string {
+	if len(bundle) == 0 || len(bundle) > hublink.MaxJobFiles {
+		return nil
+	}
+	out := make(map[string]string, len(bundle))
+	total := 0
+	for path, content := range bundle {
+		if corenames.BundlePath(path) != "" || len(content) > hublink.MaxJobFileBytes || !utf8.ValidString(content) {
+			return nil
+		}
+		total += len(content)
+		if total > hublink.MaxJobBundleBytes {
+			return nil
+		}
+		out[path] = content
+	}
+	return out
 }
 
 // cleanJobResources keeps the job template's limits as the link says them: a negative or non-finite number is no limit, and memory

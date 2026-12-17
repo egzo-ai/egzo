@@ -254,23 +254,10 @@ func (l *Link) pushFeatures(ctx context.Context) {
 }
 
 // DenyJob carries one of the hub's users denying a job request, with an optional reason that reaches the agent.
-func (d *Engine) DenyJob(ctx context.Context, project, job, request, actor, reason string) error {
-	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor, "reason": reason})
+func (d *Engine) DenyJob(ctx context.Context, project, job, request, actor, deniedReason string) error {
+	body, _ := json.Marshal(map[string]string{"request": request, "actor": actor, "denied_reason": deniedReason})
 	_, err := d.control(ctx, project, "POST", "/v1/jobs/"+url.PathEscape(job)+"/deny", body)
 	return err
-}
-
-// JobBundle reads the files of a pending job request for the hub's approval view (#367), bound to the hash the person saw.
-func (d *Engine) JobBundle(ctx context.Context, project, job, request string) (hublink.JobBundle, error) {
-	data, err := stack.ControlRequest(ctx, d.client, project, "GET", "/v1/jobs/"+url.PathEscape(job)+"/bundle?request="+url.QueryEscape(request), nil)
-	if err != nil {
-		return hublink.JobBundle{}, err
-	}
-	var bundle hublink.JobBundle
-	if err := json.Unmarshal(data, &bundle); err != nil {
-		return hublink.JobBundle{}, fmt.Errorf("read job %s's bundle: %w", job, err)
-	}
-	return bundle, nil
 }
 
 // ReadJobRun reads the approved job the link is about to run, with its bundle. Control drops the bundle once the job ends, so the
@@ -614,8 +601,8 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	outcome, runErr := engine.runJob(runCtx, stack.JobRun{
 		Project: project, JobRun: pinned, Timeout: timeout, User: published.User, Token: token, StandIns: env, SSH: sshServers, Dir: published.Dir,
 	}, os.Stderr)
-	end := hublink.JobEnd{State: hublink.JobDone, Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Hash: outcome.OutputHash,
-		Truncated: outcome.Truncated}
+	end := hublink.JobEnd{State: hublink.JobDone, Exit: outcome.Exit, Stdout: outcome.Stdout, Stderr: outcome.Stderr, Output: outcome.Output,
+		Hash: outcome.OutputHash, Truncated: outcome.Truncated}
 	if outcome.Killed {
 		if outcome.TimedOut {
 			end.State = hublink.JobKilled
@@ -623,8 +610,8 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 			end.Reason = "it reached the job template's timeout (" + run.Timeout + ")"
 		} else {
 			killed := l.killedEnd(job, "")
-			killed.Exit, killed.Stdout, killed.Stderr, killed.Hash, killed.Truncated =
-				end.Exit, end.Stdout, end.Stderr, end.Hash, end.Truncated
+			killed.Exit, killed.Stdout, killed.Stderr, killed.Output, killed.Hash, killed.Truncated =
+				end.Exit, end.Stdout, end.Stderr, end.Output, end.Hash, end.Truncated
 			killed.Reason = "killed by " + killed.KilledBy
 			end = killed
 		}
@@ -648,7 +635,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 func jobRunHash(run hublink.JobRun) string {
 	return hublink.JobHash(hublink.JobHashInput{Template: run.Template, Image: run.Reference, Egress: run.Egress,
 		Timeout: run.Timeout, Resources: run.Resources, Runtime: run.Runtime, Command: run.Command, Files: run.Files,
-		Secrets: run.Secrets, Services: run.Services})
+		Secrets: run.Secrets, Services: run.Services, Description: run.Description})
 }
 
 // jobPublished reads the templates `up` published; a test may stand in for it.

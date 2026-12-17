@@ -152,7 +152,7 @@
               {#if detail.decidedAt} <span class="muted" title={stamp(detail.decidedAt ?? "")}>{ago(detail.decidedAt ?? "")}</span>{/if}
               {#if detail.exit !== undefined} · exit code <b>{detail.exit}</b>{/if}
             </p>
-            {#if detail.state === "denied" && detail.reason}<p class="reason">{detail.reason}</p>{/if}
+            {#if detail.state === "denied" && detail.deniedReason}<p class="reason" data-testid="job-denied-reason">{detail.deniedReason}</p>{/if}
             {#if detail.outputHash}<p class="muted">Output sha256: <code>{detail.outputHash}</code></p>{/if}
           </section>
         {/if}
@@ -183,6 +183,8 @@
             <dd data-testid="job-resources">{resourceLimits}</dd>
             <dt>Egress</dt>
             <dd data-testid="job-egress">{detail.egress || "default"}</dd>
+            <dt>Description</dt>
+            <dd class="request-reason" data-testid="job-description">{detail.description || "—"}</dd>
             <dt>Request hash</dt>
             <dd><code data-testid="job-hash">{detail.request || "—"}</code></dd>
             <dt>Requesting agent</dt>
@@ -268,10 +270,8 @@
       <div class="col">
         <section class="card">
           <h2 class="h-section">Bundle files</h2>
-          {#if detail.bundleError}
-            <p class="field-error" role="alert" data-testid="bundle-error">The bundle could not be read: {detail.bundleError}</p>
-          {:else if !files.length}
-            <p class="muted">{detail.state === "pending" ? "No bundle files were returned." : "The bundle is only readable while the request is pending."}</p>
+          {#if !files.length}
+            <p class="muted">No bundle files were recorded.</p>
           {:else}
             <div class="bundle" data-testid="bundle">
               <div class="filelist" role="tablist" aria-label="Bundle files">
@@ -292,6 +292,20 @@
             </div>
           {/if}
         </section>
+
+        {#if detail.state === "done" || detail.state === "killed" || detail.stdout || detail.stderr || detail.output || detail.outputClipped}
+          <section class="card">
+            <h2 class="h-section">Output</h2>
+            {#if detail.outputClipped}
+              <p class="muted" data-testid="job-output-clipped">Each stream was cut at 8 KB; the output sha256 covers all of it.</p>
+            {/if}
+            {#if detail.stdout}<h3 class="h-section">stdout</h3><pre class="code output" data-testid="job-stdout">{detail.stdout}</pre>{/if}
+            {#if detail.stderr}<h3 class="h-section">stderr</h3><pre class="code output" data-testid="job-stderr">{detail.stderr}</pre>{/if}
+            {#if !detail.stdout && !detail.stderr && detail.output}<pre class="code output" data-testid="job-output">{detail.output}</pre>{/if}
+            {#if !detail.stdout && !detail.stderr && !detail.output}<p class="muted">The job wrote no output.</p>{/if}
+            <p class="muted hint">Output is kept as the job wrote it: it can hold a secret the job printed, and only project admins and owners see it.</p>
+          </section>
+        {/if}
 
         <section class="card">
           <h2 class="h-section">Recent job requests of {detail.agent}</h2>
@@ -327,14 +341,17 @@
   @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   .col { display: grid; gap: var(--space-4); min-width: 0; }
   .card { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-2); min-width: 0; }
+  .card > * { min-width: 0; }
   .card.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }
   @media (max-width: 620px) { .card.two { grid-template-columns: minmax(0, 1fr); } }
-  .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-  .deny { display: flex; gap: var(--space-2); flex: 1 1 280px; }
-  .deny .input { flex: 1; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; width: 100%; min-width: 0; }
+  .deny { display: flex; gap: var(--space-2); flex: 1 1 280px; min-width: 0; max-width: 100%; }
+  .deny .input { flex: 1 1 8rem; width: 0; min-width: 0; }
   .decision .row { align-items: center; }
   .decision-line { margin: 0; font-size: var(--text-sm); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
   .reason { margin: 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); background: var(--surface-2); border-radius: var(--radius-1); }
+  .request-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .output { max-height: 360px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-1); background: var(--surface-2); }
   .meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; font-size: var(--text-sm); }
   .meta dt { color: var(--text-3); }
   .meta dd { margin: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
