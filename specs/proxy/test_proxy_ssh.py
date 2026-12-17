@@ -163,7 +163,9 @@ def test_a_server_of_another_profile_is_out_of_reach_and_nothing_reaches_the_ser
 
 def test_a_client_that_leaves_before_signing_in_is_an_aborted_connection_not_a_refused_identity(ssh_of):
     a = ssh_of()
-    a.inside("bash -c 'exec 3<>/dev/tcp/proxy/2222; sleep 1'")  # connects, sends nothing, leaves
+    # connects, sends nothing, leaves
+    left_early = a.inside("python3 -c 'import socket, time; s = socket.create_connection((\"proxy\", 2222), 5); time.sleep(1); s.close()'")
+    assert left_early.returncode == 0, left_early.stderr
     (left,) = a.unattributed()
     assert left["event"] == "connect" and left["decision"] == "error" and left["reason"]["code"] == "aborted"
     assert "server" not in left and "user_agent" not in left
