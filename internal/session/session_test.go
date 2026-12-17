@@ -256,6 +256,7 @@ type fakeControl struct {
 	claimBody []byte
 	task      string // the task that waits: the next claim gives it
 	taskPeeks int
+	onClaim   func() // called under mu, before the reply, for a test to observe the state at the claim
 }
 
 func (f *fakeControl) handler() http.Handler {
@@ -281,6 +282,9 @@ func (f *fakeControl) handler() http.Handler {
 		defer f.mu.Unlock()
 		f.claims++
 		f.claimBody, _ = io.ReadAll(r.Body)
+		if f.onClaim != nil {
+			f.onClaim()
+		}
 		if f.task != "" {
 			json.NewEncoder(w).Encode(claimed{Line: f.task})
 			f.task = ""
@@ -410,6 +414,26 @@ func TestQuiescenceReportsWorkingWhileOutputFlowsAndIdleWhenItStops(t *testing.T
 	t.Errorf("activity = %v", fake.activity)
 }
 
+type claimObservation struct {
+	at, lastOutput time.Time
+	raw            bool
+	output         string
+	readyFile      bool
+}
+
+// observeClaims shows what a test sees at the moment the delivery loop claims a line, rather than judging the claim by a clock started
+// elsewhere in the test.
+func observeClaims(fake *fakeControl, observe func() claimObservation) <-chan claimObservation {
+	seen := make(chan claimObservation, 1)
+	fake.onClaim = func() {
+		select {
+		case seen <- observe():
+		default:
+		}
+	}
+	return seen
+}
+
 func TestFramesRoundTripAndRejectOversizedOnes(t *testing.T) {
 	var buffer bytes.Buffer
 	writeFrame(&buffer, frameOutput, []byte("abc"))
@@ -424,29 +448,41 @@ func TestFramesRoundTripAndRejectOversizedOnes(t *testing.T) {
 }
 
 func TestNothingIsTypedBeforeTheProgramHasSpokenAndGoneQuiet(t *testing.T) {
-	holder, err := Start([]string{"sh", "-c", "sleep 0.6; printf first; sleep 0.3; printf second; sleep 5"}, os.Environ(), "")
+	// The program waits for the test before it speaks, so the first check does not depend on how fast it starts. Once it has spoken and
+	// stopped, the claim must come a whole Settle after the last output, however long the outputs were spread over.
+	goahead := filepath.Join(t.TempDir(), "go")
+	holder, err := Start([]string{"sh", "-c", "while [ ! -f " + goahead + " ]; do sleep 0.02; done; printf first; printf second; sleep 5"}, os.Environ(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(holder.Terminate)
 	fake := &fakeControl{}
+	seen := observeClaims(fake, func() claimObservation {
+		return claimObservation{at: time.Now(), lastOutput: holder.LastOutput()}
+	})
 	server := httptest.NewServer(fake.handler())
 	defer server.Close()
 	api := &agentclient.Client{URL: server.URL, Agent: "coder", Token: "t", HTTP: server.Client()}
-	started := time.Now()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go holder.RunDelivery(ctx, api, Delivery{HumanQuiet: 0, AckTimeout: time.Minute, IdleSignal: "state", Interval: 20 * time.Millisecond, Settle: 400 * time.Millisecond})
-	time.Sleep(100 * time.Millisecond)
+	waitUntil(t, func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return len(fake.activity) > 0 && fake.activity[0] == "starting"
+	})
+	time.Sleep(100 * time.Millisecond) // several ticks with the program still silent
 	if fake.claimCount() != 0 {
-		t.Fatalf("claimed %s after the start, before the program said anything", time.Since(started))
+		t.Fatal("claimed before the program said anything")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for fake.claimCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	if err := os.WriteFile(goahead, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if waited := time.Since(started); waited < 1300*time.Millisecond {
-		t.Errorf("claimed after %s: the program was still drawing until about 1.3s", waited)
+	waitUntil(t, func() bool { return bytes.Contains(holder.Output(), []byte("second")) })
+	waitUntil(t, func() bool { return fake.claimCount() > 0 })
+	obs := <-seen
+	if quiet := obs.at.Sub(obs.lastOutput); quiet < 400*time.Millisecond {
+		t.Errorf("claimed %s after the last output, before the 400ms Settle", quiet)
 	}
 }
 
@@ -477,19 +513,19 @@ func TestADeliveryThatRequiresRawWaitsForTheTerminalTakeoverNotForQuiet(t *testi
 	}
 	t.Cleanup(holder.Terminate)
 	fake := &fakeControl{}
+	seen := observeClaims(fake, func() claimObservation {
+		return claimObservation{raw: holder.Raw(), output: string(holder.Output())}
+	})
 	server := httptest.NewServer(fake.handler())
 	defer server.Close()
 	api := &agentclient.Client{URL: server.URL, Agent: "coder", Token: "t", HTTP: server.Client()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	started := time.Now()
 	go holder.RunDelivery(ctx, api, Delivery{HumanQuiet: 0, AckTimeout: time.Minute, IdleSignal: "state", Interval: 20 * time.Millisecond, Settle: 100 * time.Millisecond, RequireRaw: true})
-	deadline := time.Now().Add(5 * time.Second)
-	for fake.claimCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if waited := time.Since(started); waited < 1400*time.Millisecond {
-		t.Errorf("claimed after %s: the quiet gap while booting must not count as ready (raw at 1.2s, plus a moment)", waited)
+	waitUntil(t, func() bool { return fake.claimCount() > 0 })
+	obs := <-seen
+	if !obs.raw {
+		t.Errorf("claimed before the program took the terminal over (output %q)", obs.output)
 	}
 }
 
@@ -500,22 +536,22 @@ func TestADeliveryWithReadyMarkersWaitsForThePromptToBeDrawn(t *testing.T) {
 	}
 	t.Cleanup(holder.Terminate)
 	fake := &fakeControl{}
+	seen := observeClaims(fake, func() claimObservation {
+		return claimObservation{output: string(holder.Output())}
+	})
 	server := httptest.NewServer(fake.handler())
 	defer server.Close()
 	api := &agentclient.Client{URL: server.URL, Agent: "coder", Token: "t", HTTP: server.Client()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	started := time.Now()
 	go holder.RunDelivery(ctx, api, Delivery{
 		HumanQuiet: 0, AckTimeout: time.Minute, IdleSignal: "state", Interval: 20 * time.Millisecond,
 		RequireRaw: true, ReadyMarkers: []string{"Ask anything"},
 	})
-	deadline := time.Now().Add(5 * time.Second)
-	for fake.claimCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if waited := time.Since(started); waited < 1290*time.Millisecond {
-		t.Errorf("claimed after %s, before the prompt was drawn at 1.3s", waited)
+	waitUntil(t, func() bool { return fake.claimCount() > 0 })
+	obs := <-seen
+	if !strings.Contains(obs.output, "Ask anything") {
+		t.Errorf("claimed before the prompt was drawn (output %q)", obs.output)
 	}
 }
 
@@ -528,22 +564,23 @@ func TestADeliveryWithAReadyFileWaitsForTheHarnessToWriteIt(t *testing.T) {
 	}
 	t.Cleanup(holder.Terminate)
 	fake := &fakeControl{}
+	seen := observeClaims(fake, func() claimObservation {
+		_, statErr := os.Stat(ready)
+		return claimObservation{readyFile: statErr == nil}
+	})
 	server := httptest.NewServer(fake.handler())
 	defer server.Close()
 	api := &agentclient.Client{URL: server.URL, Agent: "coder", Token: "t", HTTP: server.Client()}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	started := time.Now()
 	go holder.RunDelivery(ctx, api, Delivery{
 		HumanQuiet: 0, AckTimeout: time.Minute, IdleSignal: "state", Interval: 20 * time.Millisecond,
 		RequireRaw: true, ReadyMarkers: []string{"Ask anything"}, ReadyFile: ready,
 	})
-	deadline := time.Now().Add(5 * time.Second)
-	for fake.claimCount() == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if waited := time.Since(started); waited < 1290*time.Millisecond || fake.claimCount() == 0 {
-		t.Errorf("claimed after %s (%d claims): it must wait for the file, written at 1.3s", waited, fake.claimCount())
+	waitUntil(t, func() bool { return fake.claimCount() > 0 })
+	obs := <-seen
+	if !obs.readyFile {
+		t.Error("claimed before the harness wrote its ready file")
 	}
 }
 
@@ -601,7 +638,10 @@ func TestDeliveryNeverTypesAnEscapeFromTheLine(t *testing.T) {
 
 // A client that never reads must not freeze the program or the other clients: the holder drops it.
 func TestAClientThatStopsReadingDoesNotFreezeTheProgram(t *testing.T) {
-	_, path := startHolder(t, "stty raw -echo; printf READY; i=0; while [ $i -lt 400 ]; do head -c 65536 /dev/zero | tr '\\0' x; i=$((i+1)); done; printf DONE; sleep 30")
+	goahead := filepath.Join(t.TempDir(), "go")
+	// 250 chunks of 64 KB: more than the stuck client's socket and its 256 queued frames can hold, in pieces slow enough that the healthy
+	// client keeps up.
+	h, path := startHolder(t, "stty raw -echo; printf READY; while [ ! -f "+goahead+" ]; do sleep 0.01; done; i=0; while [ $i -lt 250 ]; do head -c 65536 /dev/zero | tr '\\0' x; i=$((i+1)); done; printf DONE; sleep 30")
 	stuck, err := net.Dial("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -635,6 +675,15 @@ func TestAClientThatStopsReadingDoesNotFreezeTheProgram(t *testing.T) {
 			}
 		}
 	}()
+	// Both clients have been taken in before the flood starts: the healthy one reads as fast as it can, the stuck one cannot keep up.
+	waitUntil(t, func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return len(h.clients) == 2
+	})
+	if err := os.WriteFile(goahead, []byte("go"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	select {
 	case <-seen:
 	case <-time.After(20 * time.Second):
@@ -703,7 +752,7 @@ func TestInjectedTextIsNotInterleavedWithTyping(t *testing.T) {
 	c.waitFor("READY")
 	done := make(chan struct{})
 	go func() { h.Inject("ANNOUNCED"); close(done) }()
-	time.Sleep(50 * time.Millisecond) // inside the pause between the paste and Enter
+	c.waitFor("\x1b[200~ANNOUNCED\x1b[201~") // the paste is in the terminal, inside the pause before Enter
 	c.send("typed")
 	<-done
 	c.waitFor("\x1b[200~ANNOUNCED\x1b[201~\rtyped")
@@ -797,7 +846,8 @@ func TestAnAgentStuckWorkingIsReleasedWhenItsOutputGoesQuiet(t *testing.T) {
 }
 
 func TestAWorkingTUIThatKeepsDrawingIsNotReleased(t *testing.T) {
-	holder, err := Start([]string{"sh", "-c", "while :; do printf .; sleep 0.05; done"}, os.Environ(), "")
+	// A tight builtin loop, with no fork or sleep to wake from: the output flows whenever the program is scheduled at all.
+	holder, err := Start([]string{"sh", "-c", "while :; do printf .; done"}, os.Environ(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
