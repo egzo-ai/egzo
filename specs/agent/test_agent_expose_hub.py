@@ -136,7 +136,7 @@ def address(worker, name="app"):
     return worker.tool("expose", name=name, where="hub").get("structuredContent", {}).get("address", "")
 
 
-def test_a_hub_that_changes_its_domain_moves_the_address(linked, fake_hub, shared_project):
+def test_a_hub_that_changes_its_domain_moves_the_address(linked, fake_hub):
     first = expose(linked, "app")
     fake_hub.preview("https://%s-p1a2b3c4d5e6.other.example.net/")
     assert eventually(lambda: address(linked) == f"https://{first['id']}-p1a2b3c4d5e6.other.example.net/", seconds=30)
@@ -146,7 +146,7 @@ def test_a_hub_that_changes_its_domain_moves_the_address(linked, fake_hub, share
     unexpose(linked, "app")
 
 
-def test_a_hub_with_no_template_clears_it(linked, fake_hub, shared_project):
+def test_a_hub_with_no_template_clears_it(linked, fake_hub):
     fake_hub.preview("")
     assert eventually(lambda: has_no_hub(linked), seconds=30)
     fake_hub.preview(TEMPLATE)
