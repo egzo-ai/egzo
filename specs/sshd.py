@@ -8,6 +8,7 @@ answers on the engine's default network, at an address the proxy and the agents 
 and read back, so a spec can pin the host key, give the proxy the client key, or make a different pair to be refused."""
 
 import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -55,11 +56,39 @@ class SshServer:
         self.process.wait(timeout=30)
 
 
-def host_address():
-    """This machine's address on the network it reaches the world through (no packet is sent)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.connect(("192.0.2.1", 9))
-        return probe.getsockname()[0]
+HOST_ENV = "EGZO_SPECS_HOST"
+
+
+def host_address(engine):
+    """The address the engine's containers reach this machine at.
+
+    EGZO_SPECS_HOST, when set, is used as it is. Otherwise this machine's address on the network it reaches the world through (no
+    packet is sent); where this machine has no default route (an egzo sandbox), the gateway of the engine's default bridge network.
+    A rootless Podman has no bridge of its own: its callers use host.containers.internal instead (hub_host, start)."""
+    override = os.environ.get(HOST_ENV)
+    if override:
+        return override
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+    except OSError:
+        return default_bridge_gateway(engine)
+
+
+def default_bridge_gateway(engine):
+    """The gateway of the engine's default bridge network: Docker's `bridge`, rootful Podman's `podman`."""
+    network = "bridge" if engine.cli == "docker" else "podman"
+    inspected = engine.run("network", "inspect", network)
+    assert inspected.returncode == 0, f"could not inspect the {network} network of {engine.name}:\n{inspected.stderr}"
+    networks = json.loads(inspected.stdout)
+    if isinstance(networks, dict):
+        networks = [networks]
+    (config,) = networks
+    configs = (config.get("IPAM") or {}).get("Config") or config.get("subnets") or []
+    gateways = [g for c in configs if (g := c.get("Gateway") or c.get("gateway"))]
+    assert gateways, f"the {network} network of {engine.name} has no gateway:\n{inspected.stdout}"
+    return gateways[0]
 
 
 def start(engine):
@@ -69,9 +98,9 @@ def start(engine):
     if engine.run("image", "inspect", tag).returncode != 0:
         built = engine.run("build", "-t", tag, str(IMAGE_DIR))
         assert built.returncode == 0, f"could not build the sshd image with {engine.cli}:\n{built.stderr[-3000:]}"
-    host = host_address()
+    host = host_address(engine)
     reach = host
-    if engine.cli == "podman" and engine.rootless:
+    if engine.cli == "podman" and engine.rootless and not os.environ.get(HOST_ENV):
         # pasta gives a container the host's own address, so that address is the container itself: the host is
         # reached under the name Podman defines for it.
         reach = engine.run("run", "--rm", "docker.io/library/alpine:3", "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]

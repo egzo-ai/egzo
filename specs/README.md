@@ -49,6 +49,18 @@ typed at the start of a line, a pids limit inside the agent and file watching ac
 agent, that it runs under gVisor exactly when the platform says so, and that its ids are mapped when the platform is sysbox or a rootless engine. Nothing is probed or skipped: egzo is
 asked, and the outcome is the result. CI runs them on every platform: see [In CI](#in-ci).
 
+### The host's address the specs use
+
+A spec that starts a server on this machine for containers to reach (the fake hub in `hubkit.py`, the spec sshd in `sshd.py`) uses
+this machine's address on its default route. Where this machine has no default route (an egzo sandbox), it uses the gateway of the
+engine's default bridge network instead (`docker network inspect bridge`, or `podman network inspect podman` on rootful Podman; a
+rootless Podman keeps its `host.containers.internal` name). Set `EGZO_SPECS_HOST` to use another address as it is, for example when
+the engine does not report the address containers reach this machine at.
+
+The proxy variables of the environment the specs are run from (an egzo sandbox sets `HTTP_PROXY` and `HTTPS_PROXY` for the agent)
+are cleared for the egzo binary: they are the agent's egress proxy, not the project's, and must not carry the CLI's local requests
+or the link's dials. The engine's own proxy configuration still applies to pulls and builds.
+
 ### Pinned harness prompts
 
 `harness/test_harness_happy_path.py` pins the whole system prompt each harness gives its model, in
