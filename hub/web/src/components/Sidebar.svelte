@@ -2,7 +2,7 @@
   import { app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
   import { agentStatus } from "../lib/agentstatus";
   import { href, nav } from "../lib/router.svelte";
-  import { closeTerm, scopedTerms, showPage, showTerm, workspace, type Term } from "../lib/workspace.svelte";
+  import { closeTerm, scopedTerms, showPage, showPageKeepNav, showTerm, workspace, type Term } from "../lib/workspace.svelte";
   import AboutLine from "./AboutLine.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -89,7 +89,7 @@
 <nav class="side" aria-label={sections ? "Project" : "Hub menu"}>
   <div class="side-head">
     {#if sections}
-      <a class="back" href={href.home()} aria-label="All projects" title="All projects" onclick={showPage}>
+      <a class="back" href={href.home()} aria-label="All projects" title="All projects" onclick={showPageKeepNav}>
         <span class="arrow">←</span>
       </a>
       {@const p = sections.project}
@@ -99,7 +99,7 @@
         {#if p.offlineSince}<span class="pill" data-s="unreachable" style="height:16px;font-size:10px">offline</span>{:else if !p.up}<span class="pill" data-s="warn" style="height:16px;font-size:10px">down</span>{/if}
       </a>
     {:else}
-      <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPage}><Logo /><b>egzo<span>/hub</span></b></a>
+      <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPageKeepNav}><Logo /><b>egzo<span>/hub</span></b></a>
     {/if}
     <button class="btn close-nav" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close menu" onclick={() => (workspace.navOpen = false)}><Icon name="x" /></button>
   </div>
@@ -132,7 +132,7 @@
       </div>
     {:else}
       <div class="side-list" style="padding-top:var(--space-2)">
-        <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPage}>
+        <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPageKeepNav}>
           <span class="ic"><Icon name="stack" size="sm" /></span><span class="nm">Projects</span>
         </a>
         <a class="nav-item" href={href.inbox()} aria-current={route.name === "inbox" ? "page" : undefined}

@@ -156,13 +156,22 @@ export function showTerm(id: string): void {
 }
 
 /** Show the page again; the terminals stay open and mounted. */
-export function showPage(): void {
+function leaveTerminal(): void {
   workspace.active = null;
   workspace.fullscreen = false;
+  // the details are a drawer on a phone: it closes with the page it was opened on, while the column of a wide screen stays
+  if (!wideScreen()) workspace.panel = false;
+}
+
+export function showPage(): void {
+  leaveTerminal();
   // on a phone the pages are behind the drawer: a menu item closes it, so the page it opened is what you see
   workspace.navOpen = false;
-  // the details are a drawer there too: it closes with the page it was opened on, while the column of a wide screen stays
-  if (!wideScreen()) workspace.panel = false;
+}
+
+/** Show the page and keep the phone drawer open, for a step within the top-level menu (a project back to Projects). */
+export function showPageKeepNav(): void {
+  leaveTerminal();
 }
 
 export function closeTerm(id: string): void {

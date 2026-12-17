@@ -30,8 +30,12 @@
     startRouter();
     const stopKeys = startKeyboard();
     const stopViewport = startKeyboardViewport();
-    // anything that navigates shows the page; the terminals stay open and mounted
-    const onNavigate = () => { workspace.navOpen = false; showPage(); };
+    // anything that navigates shows the page; the terminals stay open and mounted. Going back to the project list keeps the phone menu open on its top level
+    const onNavigate = () => {
+      const keepNav = workspace.navOpen && nav.route.name === "home";
+      showPage();
+      if (keepNav) workspace.navOpen = true;
+    };
     window.addEventListener("egzo:navigate", onNavigate);
     void boot().then(() => {
       if (app.user) restore();
