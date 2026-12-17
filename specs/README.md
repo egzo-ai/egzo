@@ -133,11 +133,7 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   ([#136](https://github.com/egzo-ai/egzo/issues/136)). A cell that is not experimental holds every release (the release gate
   reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the smoke set everywhere and the
   security platforms' whole suite must pass. Docker and rootless Podman are supported platforms.
-  Rootful Podman (`podman`) is not supported for now: it has a diagnosed intermittent failure
-  ([docs/podman.md](../docs/podman.md), netavark leaves a stale per-bridge sysctl file that switches forwarding off
-  on a reused bridge name, containers/netavark#1497). Its cell stays `experimental` and its specs stay red, as they say what is true.
-  Whether it is supported in 1.0.0, probably with a minimum Podman and netavark version, is decided in
-  [#2](https://github.com/egzo-ai/egzo/issues/2).
+  Rootful Podman (`podman`) is unsupported in 1.0 and has no cell ([docs/podman.md](../docs/podman.md)).
 - **Serial.** Each cell runs the specs one at a time. Four `pytest-xdist` workers (`--dist loadfile`) were tried on the first
   runs: locally with Docker and gVisor they took 3 minutes instead of about 12, but 54 specs failed on `all predefined address
   pools have been fully subnetted` (every project and instance is a network and Docker's default pool holds about 30), and with
@@ -151,7 +147,7 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   (`scripts/ci-badges.sh`). Unsharded, docker-kata took about an hour.
 - **The Podman cell.** Something the first runs found that is about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
   the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker
-  does). CI has no rootful Podman cell: rootful Podman is unsupported in 1.0 ([docs/podman.md](../docs/podman.md)). gVisor comes from its release archive (`gvisor.tar.bz2`), as the separate
+  does). gVisor comes from its release archive (`gvisor.tar.bz2`), as the separate
   `runsc` files are gone; sysbox from its release package (`sysbox-ce_<version>.linux_<arch>.deb`), checked against the
   digest GitHub publishes, then made the default runtime in `daemon.json`. Podman 5.7 refuses the `uid=` option of a tmpfs mount, so egzo's sidecar tmpfs use `mode=1777`.
 - **The images are built once per run, and the specs run on them.** The `images (amd64)` and `images (arm64)` jobs of
@@ -224,8 +220,7 @@ $ scripts/flake-report --format json           # structured report (title, summa
 - A sandboxed runtime is checked on a pair of platforms: an agent really runs under gVisor where it is the engine's default
   runtime, and does not where it is not (`test_agents_run_under_the_engines_default_runtime…`); the same spec says an agent
   is in a user namespace on a sysbox platform.
-- Known host-level problems stay visible: the rootful Podman intermittent egress failure
-  ([docs/podman.md](../docs/podman.md)) should show up as a flaky cell and not be hidden by retries.
+- Known host-level problems stay visible: they show up as a flaky cell and are not hidden by retries.
 
 ## Status model
 
