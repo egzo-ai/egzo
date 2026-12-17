@@ -5,24 +5,27 @@
 the engine's containers can reach it, and a spec plays the hub through its control API: making link codes, revoking, asking verbs."""
 
 import json
+import os
 import re
 import subprocess
 import time
 import urllib.request
 from pathlib import Path
 
-from sshd import host_address
+from sshd import HOST_ENV, host_address
 
 ROOT = Path(__file__).parent.parent
 
 
 def hub_host(engine):
-    """The address the engine's containers reach this machine at: its own address (sshd.host_address), and for a rootless Podman
-    the name Podman defines for the host, because there a container has the host's own address (as in sshd.start). Not the default
-    network's gateway: rootful Podman's bridge exists only while a container is on that network, so its gateway is nobody's."""
-    if engine.cli == "podman" and engine.rootless:
+    """The address the engine's containers reach this machine at: EGZO_SPECS_HOST when set, else its own address
+    (sshd.host_address) or, without a default route, the engine's default bridge gateway; and for a rootless Podman the name
+    Podman defines for the host, because there a container has the host's own address (as in sshd.start). A rootful Podman's
+    bridge exists only while a container is on that network, so its gateway is nobody's: a host with no route out and no
+    container on the `podman` network still needs EGZO_SPECS_HOST."""
+    if engine.cli == "podman" and engine.rootless and not os.environ.get(HOST_ENV):
         return engine.run("run", "--rm", "docker.io/library/alpine:3", "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]
-    return host_address()
+    return host_address(engine)
 
 
 class FakeHub:

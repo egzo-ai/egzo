@@ -39,6 +39,15 @@ from support import SECRET_KEY_VALUE, SECRET_KEY_VARIABLE
 pytest_plugins = ["pytester", "spec_status"]
 
 LABEL_PREFIX = "ai.egzo."
+# egzo runs against this machine and the engine, not the outside world: a proxy the specs' own environment names (an egzo sandbox
+# has one for the agent) is not the project's egress proxy and must not carry the CLI's local requests or the link's dials.
+AMBIENT_PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+
+
+def clean_env(environment):
+    for name in AMBIENT_PROXIES:
+        environment.pop(name, None)
+    return environment
 
 
 @dataclass
@@ -58,7 +67,7 @@ class Egzo:
         self.binary = binary
 
     def run(self, *args, cwd=None, env=None, input=None, timeout=120):
-        environment = dict(os.environ)
+        environment = clean_env(dict(os.environ))
         environment.pop("EGZO_PROJECT_NAME", None)
         environment["NO_COLOR"] = "1"
         environment.update(env or {})
@@ -144,7 +153,7 @@ class Project:
         wrong = clitree.problem(self.egzo.binary, argv)
         if wrong:
             pytest.fail(f"this spec runs a command egzo does not have: egzo {command}\n{wrong}", pytrace=False)
-        environment = {**os.environ, **self.env, **(env or {})}
+        environment = {**clean_env(dict(os.environ)), **self.env, **(env or {})}
         environment.pop("EGZO_PROJECT_NAME", None)
         return pexpect.spawn(self.egzo.binary, argv, cwd=self.root, env=environment, dimensions=dimensions, encoding=None, timeout=timeout)
 
@@ -442,10 +451,16 @@ class Engine:
         is, minus Chromium."""
         root = Path(__file__).parent
         script = root / "fixtures" / "fake-tui.sh"
+        # apt over HTTPS, as harness/base does (#417): an egress proxy refuses plain HTTP. Debian's image has no ca-certificates,
+        # so Alpine lends it its public bundle; CaInfo names it until the package replaces it.
         dockerfile = (
+            "FROM docker.io/library/alpine:3 AS ca\n"
             "FROM docker.io/library/debian:bookworm-slim\n"
-            "RUN apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates curl \\\n"
-            " && rm -rf /var/lib/apt/lists/*\n"
+            "COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n"
+            "RUN printf 'Acquire::https::CaInfo \"/etc/ssl/certs/ca-certificates.crt\";\\n' > /etc/apt/apt.conf.d/99egzo-ca \\\n"
+            " && sed -i 's|^URIs: http://|URIs: https://|' /etc/apt/sources.list.d/debian.sources \\\n"
+            " && apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates curl \\\n"
+            " && rm /etc/apt/apt.conf.d/99egzo-ca && rm -rf /var/lib/apt/lists/*\n"
             "COPY fake-tui /usr/local/bin/fake-tui\n"
             "COPY egzo /usr/local/bin/egzo\n"
             'ENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]\n'
