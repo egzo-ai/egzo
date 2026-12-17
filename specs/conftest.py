@@ -621,7 +621,8 @@ class Engine:
                         value = raw.get(key)
                         if isinstance(value, str):
                             found.add(value.lstrip("/"))
-                missing = [identifier for identifier in ids if identifier not in found]
+                # The listing gives short ids (Docker and Podman print 12 characters) and inspect answers with full ones.
+                missing = [identifier for identifier in ids if not any(value.startswith(identifier) for value in found)]
                 lines = [line.lower() for line in last.stderr.splitlines()]
                 reported = all(
                     any("no such" in line and identifier.lower() in line for line in lines)
