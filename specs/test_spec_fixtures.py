@@ -93,6 +93,18 @@ def test_the_resource_listing_inspects_listed_ids_and_drops_a_container_that_van
     assert found[0].labels == labels and found[0].raw["Id"] == "aaa"
 
 
+def test_the_resource_listing_matches_the_short_listed_ids_to_the_full_ids_inspect_answers_with():
+    labels = {f"{LABEL_PREFIX}project": "demo", f"{LABEL_PREFIX}kind": "agent"}
+    kept, gone = "a" * 64, "b" * 64
+    engine = FakeEngine([
+        Result(0, f"{kept[:12]}\n{gone[:12]}\n", ""),
+        Result(1, json.dumps([inspected_container(kept, "demo-coder-1", labels)]) + "\n", f"error: no such object: {gone[:12]}\n"),
+    ])
+    found = engine.containers("demo")
+    assert [resource.name for resource in found] == ["demo-coder-1"]
+    assert found[0].raw["Id"] == kept
+
+
 def test_the_resource_listing_reads_the_list_again_when_the_inspect_answer_is_empty():
     labels = {f"{LABEL_PREFIX}project": "demo", f"{LABEL_PREFIX}kind": "control"}
     engine = FakeEngine([
