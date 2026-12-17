@@ -62,7 +62,7 @@ def engine_default_logging(engine, image):
     made = engine.run("create", "--name", name, "--entrypoint", "true", image)
     assert made.returncode == 0, f"cannot create a reference container: {made.stderr}"
     try:
-        config = json.loads(engine.run("inspect", name).stdout)[0]["HostConfig"]["LogConfig"]
+        config = engine.inspect(name)["HostConfig"]["LogConfig"]
         return config.get("Type"), dict(config.get("Config") or {})
     finally:
         engine.run("rm", "-f", name)
