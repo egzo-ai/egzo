@@ -57,7 +57,7 @@ def linked(shared_project, engine, egzo, fake_hub):
     shared_project.ok("project register", input=fake_hub.code("alice") + "\n")
     name = shared_project.spawn("web", "host")
     worker = Agent(engine, shared_project, name)
-    assert eventually(lambda: expose(worker, "app").get("address"), seconds=30), "the template never reached the control sidecar"
+    assert eventually(lambda: address(worker, "app"), seconds=30), "the template never reached the control sidecar"
     unexpose(worker, "app")
     return worker
 
