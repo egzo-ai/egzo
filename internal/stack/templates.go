@@ -269,7 +269,7 @@ func publishTemplates(ctx context.Context, c *engine.Client, p Published, contro
 		return false, err
 	}
 	if !fresh {
-		current, err := c.Exec(ctx, controlName, []string{"/egzo", "control", "request", "GET", "/v1/templates"}, nil)
+		current, err := SidecarRequest(ctx, c, controlName, "control", "GET", "/v1/templates", nil)
 		if err != nil {
 			return false, fmt.Errorf("check the published templates: %w", err)
 		}
@@ -277,7 +277,7 @@ func publishTemplates(ctx context.Context, c *engine.Client, p Published, contro
 			return false, nil
 		}
 	}
-	result, err := c.Exec(ctx, controlName, []string{"/egzo", "control", "request", "PUT", "/v1/templates"}, bytes.NewReader(data))
+	result, err := SidecarRequest(ctx, c, controlName, "control", "PUT", "/v1/templates", data)
 	if err != nil {
 		return false, fmt.Errorf("publish the templates: %w", err)
 	}

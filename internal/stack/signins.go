@@ -36,7 +36,7 @@ func signInEnv(ctx context.Context, c *engine.Client, project string, view *conf
 		return nil
 	}
 	for _, service := range SignInServices(view.Egress[agent.Egress], agent.Harness) {
-		result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "GET", "/oauth/" + service + "/stand-ins"}, nil)
+		result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/oauth/"+service+"/stand-ins", nil)
 		if err != nil || result.ExitCode != 0 {
 			continue
 		}
@@ -155,7 +155,7 @@ func ModelServices(profile *config.ResolvedProfile, harnessName string) []string
 
 // SignInStatuses asks the project's proxy for the state of the sign-in of each of its OAuth services: never a token.
 func SignInStatuses(ctx context.Context, c *engine.Client, project string) (map[string]proxy.SignInStatus, error) {
-	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "GET", "/oauth"}, nil)
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/oauth", nil)
 	if err != nil {
 		return nil, err
 	}

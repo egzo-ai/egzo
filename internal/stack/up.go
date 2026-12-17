@@ -226,7 +226,7 @@ func dryRunTemplates(ctx context.Context, c *engine.Client, controlName string, 
 	if err != nil {
 		return false
 	}
-	current, err := c.Exec(ctx, controlName, []string{"/egzo", "control", "request", "GET", "/v1/templates"}, nil)
+	current, err := SidecarRequest(ctx, c, controlName, "control", "GET", "/v1/templates", nil)
 	if err == nil && current.ExitCode == 0 && bytes.Equal(bytes.TrimSpace(current.Stdout), data) {
 		return false
 	}
@@ -240,7 +240,7 @@ func bindMissing(ctx context.Context, c *engine.Client, project string, instance
 	if len(instances) == 0 {
 		return nil
 	}
-	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "GET", "/agents"}, nil)
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/agents", nil)
 	if err != nil {
 		return fmt.Errorf("list the agents bound in the proxy: %w", err)
 	}
@@ -298,7 +298,7 @@ func fetchTokens(ctx context.Context, c *engine.Client, controlName string, name
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			result, err := c.Exec(ctx, controlName, []string{"/egzo", "control", "request", "GET", "/v1/tokens/" + name}, nil)
+			result, err := SidecarRequest(ctx, c, controlName, "control", "GET", "/v1/tokens/"+name, nil)
 			switch {
 			case err != nil:
 				errs[i] = fmt.Errorf("token for agent %q: %w", name, err)
@@ -324,7 +324,7 @@ func fetchTokens(ctx context.Context, c *engine.Client, controlName string, name
 // a secret.
 func bindProxy(ctx context.Context, c *engine.Client, project, name, id, token, profile string) error {
 	body, _ := json.Marshal(BindingFor(id, token, profile))
-	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "PUT", "/agents/" + name}, bytes.NewReader(body))
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "PUT", "/agents/"+name, body)
 	if err != nil {
 		return fmt.Errorf("bind %s in the proxy: %w", name, err)
 	}
@@ -335,7 +335,7 @@ func bindProxy(ctx context.Context, c *engine.Client, project, name, id, token, 
 }
 
 func unbindProxy(ctx context.Context, c *engine.Client, project, name string) error {
-	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "DELETE", "/agents/" + name}, nil)
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "DELETE", "/agents/"+name, nil)
 	if err != nil {
 		return err
 	}
@@ -379,7 +379,7 @@ func ReloadPolicy(ctx context.Context, c *engine.Client, project *config.Resolve
 	proxyName := project.Name + "-proxy-1"
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		result, err := c.Exec(ctx, proxyName, []string{"/egzo", "proxy", "request", "PUT", "/policy"}, bytes.NewReader(body))
+		result, err := SidecarRequest(ctx, c, proxyName, "proxy", "PUT", "/policy", body)
 		if err == nil && result.ExitCode == 0 {
 			break
 		}
@@ -422,7 +422,7 @@ func pushPolicy(
 		}
 		if secrets != nil {
 			policy := BuildPolicy(project, secrets)
-			loaded, err := c.Exec(ctx, desired.Proxy, []string{"/egzo", "proxy", "request", "GET", "/policy"}, nil)
+			loaded, err := SidecarRequest(ctx, c, desired.Proxy, "proxy", "GET", "/policy", nil)
 			var current struct {
 				Hash string `json:"hash"`
 			}
@@ -442,7 +442,7 @@ func pushPolicy(
 
 	// The policy lives in the proxy's memory only: a proxy this run just created has none.
 	if !fresh {
-		loaded, err := c.Exec(ctx, desired.Proxy, []string{"/egzo", "proxy", "request", "GET", "/policy"}, nil)
+		loaded, err := SidecarRequest(ctx, c, desired.Proxy, "proxy", "GET", "/policy", nil)
 		if err != nil {
 			return false, fmt.Errorf("query proxy policy: %w", err)
 		}
@@ -462,7 +462,7 @@ func pushPolicy(
 		return false, err
 	}
 	fmt.Fprintln(out, "load egress policy into proxy")
-	result, err := c.Exec(ctx, desired.Proxy, []string{"/egzo", "proxy", "request", "PUT", "/policy"}, bytes.NewReader(body))
+	result, err := SidecarRequest(ctx, c, desired.Proxy, "proxy", "PUT", "/policy", body)
 	if err != nil {
 		return false, fmt.Errorf("load proxy policy: %w", err)
 	}

@@ -4,8 +4,20 @@
 package stack
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/docker/docker/client"
+
+	"github.com/egzo-ai/egzo/internal/engine"
 )
 
 func TestAnHTTPAnswerFromASidecarIsADefiniteRefusal(t *testing.T) {
@@ -27,5 +39,124 @@ func TestAnHTTPAnswerFromASidecarIsADefiniteRefusal(t *testing.T) {
 	var refusal *SidecarError
 	if !errors.As(err, &refusal) {
 		t.Error("the typed refusal was lost")
+	}
+}
+
+func TestAnOlderSidecarIsToldToRunProjectUp(t *testing.T) {
+	err := sidecarError("proxy sidecar", "Error: accepts 2 arg(s), received 3", "PUT", "/policy")
+	if !errors.Is(err, errOlderSidecar) || !strings.Contains(err.Error(), "egzo project up") {
+		t.Fatalf("old sidecar error = %v; want the fix named", err)
+	}
+}
+
+func TestControlAboutMapsATwoArgumentSidecarToNoAbout(t *testing.T) {
+	c, fake := newExecEngine(t)
+	fake.stderr = []byte("Error: accepts 2 arg(s), received 3\n")
+	fake.exit = 1
+	if _, err := ControlAbout(context.Background(), c, "proj"); !errors.Is(err, ErrNoAbout) {
+		t.Fatalf("ControlAbout of a 2-argument sidecar = %v; want ErrNoAbout", err)
+	}
+}
+
+// execEngine is just enough of the Docker API for one exec, recording what Exec was asked to run and attach.
+type execEngine struct {
+	mu     sync.Mutex
+	calls  []execCall
+	stdout []byte
+	stderr []byte
+	exit   int
+}
+
+type execCall struct {
+	Cmd         []string
+	AttachStdin bool
+}
+
+func newExecEngine(t *testing.T) (*engine.Client, *execEngine) {
+	t.Helper()
+	fake := &execEngine{}
+	server := httptest.NewServer(http.HandlerFunc(fake.serve))
+	t.Cleanup(server.Close)
+	api, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), client.WithVersion("1.45"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &engine.Client{API: api}, fake
+}
+
+func (f *execEngine) serve(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v1.45")
+	switch {
+	case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/exec") && r.Method == http.MethodPost:
+		var body struct {
+			Cmd         []string
+			AttachStdin bool
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, execCall{Cmd: body.Cmd, AttachStdin: body.AttachStdin})
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]string{"Id": "exec-1"})
+	case path == "/exec/exec-1/start" && r.Method == http.MethodPost:
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		_, _ = rw.WriteString("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+		_ = rw.Flush()
+		f.mu.Lock()
+		stdout, stderr := append([]byte(nil), f.stdout...), append([]byte(nil), f.stderr...)
+		f.mu.Unlock()
+		if len(stdout) > 0 {
+			_, _ = rw.Write(execFrame(1, stdout))
+		}
+		if len(stderr) > 0 {
+			_, _ = rw.Write(execFrame(2, stderr))
+		}
+		_ = rw.Flush()
+		_ = conn.Close()
+	case path == "/exec/exec-1/json" && r.Method == http.MethodGet:
+		f.mu.Lock()
+		exit := f.exit
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"Running": false, "ExitCode": exit})
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func execFrame(stream byte, data []byte) []byte {
+	frame := make([]byte, 8+len(data))
+	frame[0] = stream
+	frame[4], frame[5], frame[6], frame[7] = byte(len(data)>>24), byte(len(data)>>16), byte(len(data)>>8), byte(len(data))
+	copy(frame[8:], data)
+	return frame
+}
+
+func TestSidecarRequestWithAnEmptyBodyDoesNotAttachStdinAndPassesZeroLength(t *testing.T) {
+	c, fake := newExecEngine(t)
+	result, err := SidecarRequest(context.Background(), c, "c1", "control", "GET", "/v1/agents", nil)
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("SidecarRequest = %+v, %v", result, err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.calls) != 1 {
+		t.Fatalf("exec calls = %+v; want one", fake.calls)
+	}
+	call := fake.calls[0]
+	if call.AttachStdin {
+		t.Error("an empty body attached stdin")
+	}
+	want := []string{"/egzo", "control", "request", "GET", "/v1/agents", "0"}
+	if !reflect.DeepEqual(call.Cmd, want) {
+		t.Errorf("command = %q; want %q", call.Cmd, want)
 	}
 }

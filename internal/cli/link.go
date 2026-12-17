@@ -123,12 +123,16 @@ func newLinkCommand() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&healthcheck, "healthcheck", false, "exit 0 when the sidecar is healthy")
 	cmd.AddCommand(&cobra.Command{
-		Use:   "request METHOD PATH",
+		Use:   "request METHOD PATH [LENGTH]",
 		Short: "Send one request to the operator API, with stdin as the body",
-		Args:  cobra.ExactArgs(2),
+		Args:  cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			body, err := operator.Request(linkOperatorSocket, args[0], args[1], cmd.InOrStdin())
-			if _, werr := os.Stdout.Write(body); err == nil {
+			body, err := requestBody(cmd, args)
+			if err != nil {
+				return err
+			}
+			reply, err := operator.Request(linkOperatorSocket, args[0], args[1], body)
+			if _, werr := os.Stdout.Write(reply); err == nil {
 				err = werr
 			}
 			return err

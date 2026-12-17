@@ -4,11 +4,9 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -16,6 +14,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/operator"
 	"github.com/egzo-ai/egzo/internal/proxy"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 func newProxyCommand(opts *options) *cobra.Command {
@@ -44,13 +43,17 @@ func newProxyCommand(opts *options) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:    "request METHOD PATH",
+			Use:    "request METHOD PATH [LENGTH]",
 			Short:  "Send one request to the proxy's operator API (runs inside a container)",
 			Hidden: true,
-			Args:   cobra.ExactArgs(2),
+			Args:   cobra.RangeArgs(2, 3),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				body, err := operator.Request(proxy.DefaultConfig().Socket, args[0], args[1], cmd.InOrStdin())
-				fmt.Fprint(os.Stdout, string(body))
+				body, err := requestBody(cmd, args)
+				if err != nil {
+					return err
+				}
+				reply, err := operator.Request(proxy.DefaultConfig().Socket, args[0], args[1], body)
+				fmt.Fprint(os.Stdout, string(reply))
 				return err
 			},
 		},
@@ -93,11 +96,7 @@ func proxyRequest(ctx context.Context, s *session, method, path string, body []b
 	if sidecar.State != "running" {
 		return nil, fmt.Errorf("the proxy is %s: run `egzo project up` first", sidecar.State)
 	}
-	var input io.Reader
-	if body != nil {
-		input = bytes.NewReader(body)
-	}
-	result, err := s.engine.Exec(ctx, sidecar.ID, []string{"/egzo", "proxy", "request", method, path}, input)
+	result, err := stack.SidecarRequest(ctx, s.engine, sidecar.ID, "proxy", method, path, body)
 	if err != nil {
 		return nil, err
 	}

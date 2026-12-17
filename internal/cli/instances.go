@@ -134,12 +134,28 @@ func newSpawnCommand(opts *options) *cobra.Command {
 }
 
 // lockOrWait takes the project lock, saying so when it has to wait for another command.
-func lockOrWait(s *session, cmd *cobra.Command) (func(), error) {
-	if release, err := stack.Lock(cmd.Context(), s.engine, s.Resolved.Name, imageRef()); err == nil {
+func lockOrWait(ctx context.Context, s *session, cmd *cobra.Command) (func() error, error) {
+	release, err := stack.Lock(ctx, s.engine, s.Resolved.Name, imageRef())
+	if err == nil {
 		return release, nil
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), "waiting for another egzo command that is changing this project...")
-	return stack.LockWait(cmd.Context(), s.engine, s.Resolved.Name, imageRef(), lockWait)
+	var locked *stack.LockedError
+	if !errors.As(err, &locked) {
+		return nil, err
+	}
+	held := locked.Holder
+	if !locked.Since.IsZero() {
+		held = fmt.Sprintf("%s for %s", held, locked.Age())
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "waiting for another egzo command that is changing this project (held by %s)...\n", held)
+	return stack.LockWait(ctx, s.engine, s.Resolved.Name, imageRef(), lockWait)
+}
+
+// releaseLock removes the project lock at the end of a command and says so on stderr when that fails.
+func releaseLock(cmd *cobra.Command, release func() error) {
+	if err := release(); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the project lock was not released: %v\n", err)
+	}
 }
 
 // warnIfTemplateMoved says so when egzo.yaml no longer matches the template an instance was made from:
@@ -182,11 +198,11 @@ func noteSignIns(ctx context.Context, cmd *cobra.Command, s *session, spawned st
 
 // spawnLocked spawns under the project lock, which is released before the caller waits or attaches.
 func spawnLocked(ctx context.Context, s *session, request stack.SpawnRequest, cmd *cobra.Command) (stack.Spawned, error) {
-	release, err := lockOrWait(s, cmd)
+	release, err := lockOrWait(ctx, s, cmd)
 	if err != nil {
 		return stack.Spawned{}, err
 	}
-	defer release()
+	defer releaseLock(cmd, release)
 	return stack.Spawn(ctx, s.engine, s.Resolved.Name, s.Dir, request, cmd.ErrOrStderr())
 }
 
@@ -202,11 +218,11 @@ func attachAfterSpawn(ctx context.Context, s *session, name string) error {
 // removeInstances removes the instances named, and with them their worktrees. Nothing is removed unless
 // everything may be.
 func removeInstances(ctx context.Context, cmd *cobra.Command, s *session, names []string, force, worktrees bool) ([]string, error) {
-	release, err := lockOrWait(s, cmd)
+	release, err := lockOrWait(ctx, s, cmd)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	defer releaseLock(cmd, release)
 	observed, err := stack.Observe(ctx, s.engine, s.Resolved.Name)
 	if err != nil {
 		return nil, err
@@ -374,11 +390,11 @@ func removeMatching(cmd *cobra.Command, opts *options, stopped, stale bool, olde
 	}
 	// What was listed and confirmed may have changed meanwhile: under the lock, only what still matches
 	// every filter and was confirmed is removed.
-	release, err := lockOrWait(s, cmd)
+	release, err := lockOrWait(ctx, s, cmd)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer releaseLock(cmd, release)
 	observed, err := stack.Observe(ctx, s.engine, s.Resolved.Name)
 	if err != nil {
 		return err

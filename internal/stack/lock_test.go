@@ -6,8 +6,11 @@ package stack
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,13 +27,14 @@ import (
 type fakeEngine struct {
 	mu         sync.Mutex
 	containers map[string]map[string]string // id -> labels
+	created    map[string]time.Time         // id -> creation time
 	names      map[string]string            // name -> id
 	next       int
 }
 
 func newFakeEngine(t *testing.T) (*engine.Client, *fakeEngine) {
 	t.Helper()
-	fake := &fakeEngine{containers: map[string]map[string]string{}, names: map[string]string{}}
+	fake := &fakeEngine{containers: map[string]map[string]string{}, created: map[string]time.Time{}, names: map[string]string{}}
 	server := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(server.Close)
 	api, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), client.WithVersion("1.45"))
@@ -63,6 +67,7 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 		f.next++
 		id := "id" + strconv.Itoa(f.next)
 		f.containers[id], f.names[name] = body.Labels, id
+		f.created[id] = time.Now()
 		reply(201, map[string]any{"Id": id})
 	case strings.HasPrefix(path, "/containers/") && strings.HasSuffix(path, "/json"):
 		key := strings.TrimSuffix(strings.TrimPrefix(path, "/containers/"), "/json")
@@ -75,7 +80,11 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 			reply(404, map[string]string{"message": "No such container: " + key})
 			return
 		}
-		reply(200, map[string]any{"Id": id, "Config": map[string]any{"Labels": labels}})
+		created := ""
+		if at, ok := f.created[id]; ok {
+			created = at.Format(time.RFC3339Nano)
+		}
+		reply(200, map[string]any{"Id": id, "Created": created, "Config": map[string]any{"Labels": labels}})
 	case strings.HasPrefix(path, "/containers/") && r.Method == http.MethodDelete:
 		key := strings.TrimPrefix(path, "/containers/")
 		id, ok := f.names[key]
@@ -122,10 +131,12 @@ func TestOnlyOneCommandChangesAProjectAtATime(t *testing.T) {
 	}
 	if other, err := Lock(ctx, c, "other", "egzo:test"); err != nil {
 		t.Errorf("another project was blocked: %v", err)
-	} else {
-		other()
+	} else if err := other(); err != nil {
+		t.Errorf("release other: %v", err)
 	}
-	release()
+	if err := release(); err != nil {
+		t.Fatalf("release: %v", err)
+	}
 	if fake.holds("proj.lock") {
 		t.Fatal("the lease was not removed on release")
 	}
@@ -133,7 +144,9 @@ func TestOnlyOneCommandChangesAProjectAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the lock was not released: %v", err)
 	}
-	again()
+	if err := again(); err != nil {
+		t.Errorf("release again: %v", err)
+	}
 }
 
 func TestLockWaitWaitsForTheHolderAndGivesUpAfterTheTimeout(t *testing.T) {
@@ -149,13 +162,17 @@ func TestLockWaitWaitsForTheHolderAndGivesUpAfterTheTimeout(t *testing.T) {
 	}
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		release()
+		if err := release(); err != nil {
+			t.Errorf("release: %v", err)
+		}
 	}()
 	got, err := LockWait(ctx, c, "proj", "egzo:test", 5*time.Second)
 	if err != nil {
 		t.Fatalf("the lock was not taken once released: %v", err)
 	}
-	got()
+	if err := got(); err != nil {
+		t.Errorf("release got: %v", err)
+	}
 }
 
 func TestAnExpiredLeaseIsTakenOverAndItsHolderCannotRemoveTheNewOne(t *testing.T) {
@@ -171,20 +188,152 @@ func TestAnExpiredLeaseIsTakenOverAndItsHolderCannotRemoveTheNewOne(t *testing.T
 	if fake.names["proj.lock"] == "old" {
 		t.Fatal("the old lease is still the lock")
 	}
-	release()
+	if err := release(); err != nil {
+		t.Errorf("release: %v", err)
+	}
 	if fake.holds("proj.lock") {
 		t.Error("the lease was not released")
 	}
 }
 
-func TestALiveLeaseNamesItsHolder(t *testing.T) {
+func TestALiveLeaseNamesItsHolderAndItsAge(t *testing.T) {
 	c, fake := newFakeEngine(t)
 	fake.names["proj.lock"], fake.containers["held"] = "held", map[string]string{
 		engine.LabelLockHolder: "egzo 0.3.0, pid 77 on elsewhere", engine.LabelLockExpires: strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10),
 	}
+	fake.created["held"] = time.Now().Add(-2 * time.Minute)
 	_, err := Lock(context.Background(), c, "proj", "egzo:test")
-	if err == nil || !strings.Contains(err.Error(), "pid 77 on elsewhere") {
-		t.Errorf("err = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "pid 77 on elsewhere") || !strings.Contains(err.Error(), "held for 2m") {
+		t.Errorf("err = %v, want the holder and its age", err)
+	}
+}
+
+func deadpid(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", "exit 0")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return cmd.Process.Pid
+}
+
+func leaseLabels(t *testing.T, holder string) map[string]string {
+	t.Helper()
+	labels := selfLockLabels()
+	if labels == nil {
+		t.Skip("the lock liveness labels need Linux's /proc")
+	}
+	out := map[string]string{}
+	for key, value := range labels {
+		out[key] = value
+	}
+	out[engine.LabelLockHolder] = holder
+	out[engine.LabelLockExpires] = strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	return out
+}
+
+func TestAHolderOnThisHostWhosePidIsGoneIsTakenOverAtOnce(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := deadpid(t)
+	labels := leaseLabels(t, fmt.Sprintf("egzo 0.3.0, pid %d on %s", pid, host))
+	labels[engine.LabelLockPID] = strconv.Itoa(pid)
+	labels[engine.LabelLockStart] = "1"
+	fake.names["proj.lock"], fake.containers["dead"] = "dead", labels
+	fake.created["dead"] = time.Now()
+	release, err := Lock(context.Background(), c, "proj", "egzo:test")
+	if err != nil {
+		t.Fatalf("a lease of a killed process on this host was not taken over: %v", err)
+	}
+	if fake.names["proj.lock"] == "dead" {
+		t.Fatal("the dead holder's lease is still the lock")
+	}
+	if err := release(); err != nil {
+		t.Errorf("release: %v", err)
+	}
+}
+
+func TestAHolderInTheSameNamespaceWithTheSameStartTimeIsAlive(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := fmt.Sprintf("egzo 0.3.0, pid %d on %s", os.Getpid(), host)
+	labels := leaseLabels(t, holder)
+	fake.names["proj.lock"], fake.containers["alive"] = "alive", labels
+	fake.created["alive"] = time.Now()
+	if _, err := Lock(context.Background(), c, "proj", "egzo:test"); err == nil || !strings.Contains(err.Error(), holder) {
+		t.Fatalf("a live holder's lease was taken over: %v", err)
+	}
+}
+
+func TestASameHostnameWithAnotherPIDNamespaceKeepsItsLease(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := deadpid(t)
+	holder := fmt.Sprintf("egzo 0.3.0, pid %d on %s", pid, host)
+	labels := leaseLabels(t, holder)
+	labels[engine.LabelLockPID] = strconv.Itoa(pid)
+	labels[engine.LabelLockPIDNS] = "/proc/another-pid-namespace/ns/pid"
+	fake.names["proj.lock"], fake.containers["namespace"] = "namespace", labels
+	fake.created["namespace"] = time.Now()
+	if _, err := Lock(context.Background(), c, "proj", "egzo:test"); err == nil || !strings.Contains(err.Error(), holder) {
+		t.Fatalf("a lease from another pid namespace was taken over: %v", err)
+	}
+}
+
+func TestAHolderWhosePIDWasReusedByAProcessWithAnotherStartTimeIsTakenOver(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := fmt.Sprintf("egzo 0.3.0, pid %d on %s", os.Getpid(), host)
+	labels := leaseLabels(t, holder)
+	labels[engine.LabelLockPID] = strconv.Itoa(os.Getpid())
+	labels[engine.LabelLockStart] = "9" + labels[engine.LabelLockStart]
+	fake.names["proj.lock"], fake.containers["reused"] = "reused", labels
+	fake.created["reused"] = time.Now()
+	release, err := Lock(context.Background(), c, "proj", "egzo:test")
+	if err != nil {
+		t.Fatalf("a lease whose pid now names another process was not taken over: %v", err)
+	}
+	if fake.names["proj.lock"] == "reused" {
+		t.Fatal("a reused pid's lease is still the lock")
+	}
+	if err := release(); err != nil {
+		t.Errorf("release: %v", err)
+	}
+}
+
+func TestAHolderOnAnotherHostKeepsItsLeaseEvenIfItsPidIsGoneHere(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	holder := fmt.Sprintf("egzo 0.3.0, pid %d on elsewhere", deadpid(t))
+	labels := leaseLabels(t, holder)
+	labels[engine.LabelLockBootID] = "a-different-boot-id"
+	fake.names["proj.lock"], fake.containers["remote"] = "remote", labels
+	fake.created["remote"] = time.Now()
+	if _, err := Lock(context.Background(), c, "proj", "egzo:test"); err == nil || !strings.Contains(err.Error(), holder) {
+		t.Fatalf("a lease of another host was taken over: %v", err)
+	}
+}
+
+func TestAHolderWithNoMachineReadableLabelsKeepsItsLease(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	holder := fmt.Sprintf("egzo 0.3.0, pid %d on here", deadpid(t))
+	fake.names["proj.lock"], fake.containers["remote"] = "remote", map[string]string{
+		engine.LabelLockHolder: holder, engine.LabelLockExpires: strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10),
+	}
+	fake.created["remote"] = time.Now()
+	if _, err := Lock(context.Background(), c, "proj", "egzo:test"); err == nil || !strings.Contains(err.Error(), holder) {
+		t.Fatalf("a lease without machine-readable labels was taken over: %v", err)
 	}
 }
 
@@ -208,16 +357,21 @@ func TestATakerThatSawAnExpiredLeaseCannotRemoveTheOneAnotherTakerMadeSince(t *t
 	ctx := context.Background()
 	fake.names["proj.lock"], fake.containers["old"] = "old", map[string]string{engine.LabelLockHolder: "dead", engine.LabelLockExpires: "1"}
 	// B read the expired lease (id "old") ...
-	oldID, _, _, found, err := readLease(ctx, c, "proj")
-	if err != nil || !found || oldID != "old" {
-		t.Fatalf("read = %q %v %v", oldID, found, err)
+	old, found, err := readLease(ctx, c, "proj")
+	if err != nil || !found || old.id != "old" {
+		t.Fatalf("read = %q %v %v", old.id, found, err)
 	}
+	oldID := old.id
 	// ... then A took over ...
 	release, err := Lock(ctx, c, "proj", "egzo:test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release()
+	defer func() {
+		if err := release(); err != nil {
+			t.Errorf("release: %v", err)
+		}
+	}()
 	// ... and B removes what it read, which is gone: A's lease must stand.
 	c.API.ContainerRemove(ctx, oldID, container.RemoveOptions{Force: true})
 	if !fake.holds("proj.lock") {

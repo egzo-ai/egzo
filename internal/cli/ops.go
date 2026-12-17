@@ -256,7 +256,7 @@ func newRotateCACommand(opts *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := s.engine.Exec(ctx, proxy.ID, []string{"/egzo", "proxy", "request", "POST", "/ca/rotate"}, bytes.NewReader(body))
+			result, err := stack.SidecarRequest(ctx, s.engine, proxy.ID, "proxy", "POST", "/ca/rotate", body)
 			if err != nil {
 				return err
 			}

@@ -12,7 +12,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -81,15 +84,82 @@ func openSession(ctx context.Context, opts *options) (*session, error) {
 	return &session{project: p, engine: c, observed: observed}, nil
 }
 
+// quitGrace is how long a command has to unwind, release its project lock and return after SIGQUIT before it is
+// ended anyway.
+var quitGrace = 10 * time.Second
+
+// stoppedBySIGQUIT says a SIGQUIT asked the running command to stop. main exits with status 2 when it did, whatever
+// the command returned, once the command and its deferred functions have run.
+var stoppedBySIGQUIT atomic.Bool
+
+// StoppedBySIGQUIT reports whether a SIGQUIT asked the running command to stop.
+func StoppedBySIGQUIT() bool { return stoppedBySIGQUIT.Load() }
+
 func commandContext(cmd *cobra.Command) (context.Context, context.CancelFunc) {
-	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
-	// The first Ctrl-C asks the command to stop; once it has, the default behaviour comes back, so a
-	// second one ends a command that is slow to wind down.
+	ctx, cancel := context.WithCancel(cmd.Context())
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	done := make(chan struct{})
+	var once sync.Once
+	var mu sync.Mutex
+	finished := false
+	var force *time.Timer
+	stop := func() {
+		once.Do(func() {
+			signal.Stop(signals)
+			mu.Lock()
+			finished = true
+			if force != nil {
+				force.Stop()
+			}
+			close(done)
+			mu.Unlock()
+			cancel()
+		})
+	}
 	go func() {
-		<-ctx.Done()
-		stop()
+		select {
+		case <-done:
+			return
+		case sig := <-signals:
+			mu.Lock()
+			doneAlready := finished
+			mu.Unlock()
+			if doneAlready {
+				return
+			}
+			if sig == syscall.SIGQUIT {
+				// Like the Go runtime, say where every goroutine is waiting, then let the command unwind and
+				// release what it holds. A command that cannot ends after quitGrace instead of waiting forever.
+				dumpGoroutines(os.Stderr)
+				stoppedBySIGQUIT.Store(true)
+				mu.Lock()
+				if !finished {
+					force = time.AfterFunc(quitGrace, func() { os.Exit(2) })
+				}
+				mu.Unlock()
+			}
+			// The first signal asks the command to stop; once it has, the default behaviour comes back, so a
+			// second one ends a command that is slow to wind down.
+			signal.Stop(signals)
+			cancel()
+		}
 	}()
 	return ctx, stop
+}
+
+// dumpGoroutines writes every goroutine's stack to w, as the Go runtime does on SIGQUIT before exiting. SIGQUIT is
+// caught so the command can release its project lock; the stacks are written first, while it is still blocked.
+func dumpGoroutines(w io.Writer) {
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			_, _ = w.Write(buf[:n])
+			return
+		}
+		buf = make([]byte, 2*len(buf))
+	}
 }
 
 func newUpCommand(opts *options) *cobra.Command {
@@ -115,7 +185,7 @@ func newUpCommand(opts *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				defer release()
+				defer releaseLock(cmd, release)
 			}
 
 			options := stack.Options{DryRun: dryRun, Recreate: recreate, Image: imageRef(), HarnessPrefix: os.Getenv(EnvHarnessPrefix), Warnings: cmd.ErrOrStderr()}
@@ -179,7 +249,7 @@ func newDownCommand(opts *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer release()
+			defer releaseLock(cmd, release)
 			// what an instance made while this command waited for the lock must be removed too
 			if s.observed, err = stack.Observe(ctx, s.engine, s.Resolved.Name); err != nil {
 				return err

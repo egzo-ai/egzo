@@ -9,12 +9,129 @@ last, which changes what exists, has its own. Staleness is in test_agent_stale.p
 
 import json
 import os
+import re
+import signal
 import subprocess
+import tempfile
+import time
 
 import pytest
 
-from conftest import LABEL_PREFIX
-from support import custom, spec
+from conftest import LABEL_PREFIX, clean_env
+from support import agent, custom, spec
+
+
+def slow_holder(project, agent_image):
+    """A project whose `up` takes long enough to kill while it holds the lock: building an agent image sleeps."""
+    context = project.mkdir("slow-agent")
+    (context / "Dockerfile").write_text(
+        f"ARG BASE\nFROM ${{BASE}}\nRUN echo slow-holder-{project.name} && sleep 30\n"
+    )
+    return spec(agents={"slow": agent(harness="custom", build={"context": "./slow-agent", "args": {"BASE": agent_image}})})
+
+
+def start_in_background(project, *args):
+    environment = clean_env(dict(os.environ))
+    environment.pop("EGZO_PROJECT_NAME", None)
+    environment.update(project.env)
+    environment["NO_COLOR"] = "1"
+    return subprocess.Popen([project.egzo.binary, *args], cwd=project.root, env=environment,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+
+def lock_lease(engine, project):
+    return next((c for c in engine.containers(project.name) if c.labels.get(f"{LABEL_PREFIX}kind") == "lock"), None)
+
+
+def wait_for_lock(engine, project, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        lease = lock_lease(engine, project)
+        if lease is not None:
+            return lease
+        time.sleep(0.1)
+    raise AssertionError("the lock holder never took the project's lease")
+
+
+def test_a_holder_killed_with_sigkill_does_not_hold_the_lock_until_its_lease_expires(live_project, engine, agent_image):
+    p = live_project
+    p.write(slow_holder(p, agent_image))
+    holder = start_in_background(p, "project", "up")
+    try:
+        lease = wait_for_lock(engine, p)
+        label = lease.labels[f"{LABEL_PREFIX}lock-holder"]
+        assert f"pid {holder.pid} on " in label, f"the lease does not name the holder's pid: {label}"
+        holder.kill()  # SIGKILL leaves no deferred release
+        holder.wait(timeout=10)
+        assert lock_lease(engine, p) is not None, "the lease is left behind by SIGKILL"
+
+        started = time.time()
+        result = p.sh("agent rm --force ghost", timeout=20)
+        elapsed = time.time() - started
+        assert result.returncode != 0 and "ghost" in result.stderr, (result.returncode, result.stderr)
+        assert "waiting for another egzo command" not in result.stderr, result.stderr
+        assert elapsed < 15, f"the next command waited {elapsed:.1f}s for the killed holder's lease"
+        assert lock_lease(engine, p) is None, "the next command's lease was not released"
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=10)
+        holder.stdout.close()
+        holder.stderr.close()
+
+
+def test_a_holder_sent_sigquit_dumps_goroutines_releases_the_lock_and_exits(live_project, engine, agent_image):
+    p = live_project
+    p.write(slow_holder(p, agent_image))
+    holder = start_in_background(p, "project", "up")
+    try:
+        wait_for_lock(engine, p)
+        holder.send_signal(signal.SIGQUIT)
+        _, stderr = holder.communicate(timeout=15)
+        assert holder.returncode == 2, f"SIGQUIT exited with {holder.returncode}, not 2"
+        assert "goroutine " in stderr, f"SIGQUIT did not dump the goroutines:\n{stderr[-2000:]}"
+        assert lock_lease(engine, p) is None, "SIGQUIT did not release the project lock"
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=10)
+        if not holder.stdout.closed:
+            holder.stdout.close()
+        if not holder.stderr.closed:
+            holder.stderr.close()
+
+
+def test_a_command_waiting_for_the_lock_names_the_holder_and_its_age(sandbox, engine):
+    p = sandbox
+    holder = "another-command-elsewhere"
+    labels = ["--label", f"{LABEL_PREFIX}project={p.name}", "--label", f"{LABEL_PREFIX}kind=lock",
+              "--label", f"{LABEL_PREFIX}lock-holder={holder}", "--label", f"{LABEL_PREFIX}lock-expires={int(time.time()) + 3600}"]
+    assert engine.run("create", "--name", f"{p.name}.lock", *labels, engine.agent_image()).returncode == 0
+    with tempfile.TemporaryFile(mode="w+") as stderr:
+        waiting = subprocess.Popen([p.egzo.binary, "agent", "rm", "--force", "ghost"], cwd=p.root,
+                                   env={**clean_env(dict(os.environ)), **p.env, "NO_COLOR": "1"},
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=stderr, text=True)
+        try:
+            def waiting_line():
+                stderr.flush()
+                stderr.seek(0)
+                return next((line for line in stderr.read().splitlines() if "waiting for another egzo command" in line), None)
+
+            deadline = time.time() + 20
+            line = None
+            while time.time() < deadline and line is None and waiting.poll() is None:
+                line = waiting_line()
+                time.sleep(0.1)
+            assert line is not None, f"no waiting message was printed (exit {waiting.poll()})"
+            assert holder in line and re.search(r"for \d", line), f"the waiting message does not name the holder and its age: {line}"
+            engine.run("rm", "-f", f"{p.name}.lock")
+            waiting.wait(timeout=20)
+        finally:
+            if waiting.poll() is None:
+                waiting.kill()
+                waiting.wait(timeout=10)
+            engine.run("rm", "-f", f"{p.name}.lock")
+
 
 SECRETS = {"DEPLOY_TOKEN": "first-value", "API_SECRET": "very-secret-value-1234567890"}
 

@@ -31,9 +31,15 @@ const (
 	// and its worktrees too. A worktree volume also carries the instance labels above.
 	LabelWorkspace = LabelPrefix + "workspace"
 
-	// Labels of the lease that is a project's lock (LabelKind is "lock"): who holds it, and until when (Unix seconds).
+	// Labels of the lease that is a project's lock (LabelKind is "lock"): who holds it, until when (Unix seconds),
+	// and the machine-readable identity that lets a command on the same boot and pid namespace tell its process is gone:
+	// the kernel boot id, the pid-namespace inode, the pid, and the process start time (field 22 of /proc/<pid>/stat).
 	LabelLockHolder  = LabelPrefix + "lock-holder"
 	LabelLockExpires = LabelPrefix + "lock-expires"
+	LabelLockBootID  = LabelPrefix + "lock-boot-id"
+	LabelLockPIDNS   = LabelPrefix + "lock-pid-ns"
+	LabelLockPID     = LabelPrefix + "lock-pid"
+	LabelLockStart   = LabelPrefix + "lock-start"
 
 	// Semantic labels that let a tool show an agent card without parsing a spec.
 	LabelAgentHarness = LabelPrefix + "agent.harness"
