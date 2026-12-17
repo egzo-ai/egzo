@@ -24,7 +24,7 @@ def hub_host(engine):
     bridge exists only while a container is on that network, so its gateway is nobody's: a host with no route out and no
     container on the `podman` network still needs EGZO_SPECS_HOST."""
     if engine.cli == "podman" and engine.rootless and not os.environ.get(HOST_ENV):
-        return engine.run("run", "--rm", "docker.io/library/alpine:3", "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]
+        return engine.run("run", "--rm", engine.agent_image(), "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]
     return host_address(engine)
 
 

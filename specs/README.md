@@ -161,7 +161,9 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   harness archives of its architecture, takes the egzo binary under test out of the egzo image (`scripts/ci-images.sh cli`), so
   the CLI and the images are one build, loads the images into its engine (Docker, root's Podman or the runner user's), and sets
   `EGZO_SPEC_IMAGES` (below); `load` removes each archive once loaded and fails naming any image the engine does not then have. The `hub-stack` job runs `hub/e2e/stack.sh` on the hub and egzo images of the run the same way.
-  The test images of the specs (the stand-in agent, session, forward and ssh agent images) are still built by the specs.
+  The test images of the specs are still built by the specs, all from one base image (`Engine.base_image`: Alpine and every tool a
+  spec uses inside a container, so a run pulls one image and installs packages once): the stand-in sidecar, agent, session (also
+  the ssh agent image), forward and sshd images add only files.
 - **A release ships what the specs passed.** `release.yml` calls `specs.yml` (`workflow_call`) with its tag as the version: the
   images jobs push each image by digest, with its provenance, from the same build they save for the specs (a second output of
   one `docker buildx bake`), and the cells that are not experimental run on them. Only when they pass are the binaries taken out
@@ -369,11 +371,12 @@ it covers and how the project it runs on is shared.
 ## Not covered
 
 A model is never called: the harness specs stop at what egzo configures, what the TUI shows and what the
-harness reports as states (prompt submitted, session idle), which needs no credential. The specs that still need
-the outside world (github.com for the git specs, Docker Hub for a few images) fail when it is unreachable (a known weakness:
-[#105](https://github.com/egzo-ai/egzo/issues/105), [#451](https://github.com/egzo-ai/egzo/issues/451)).
+harness reports as states (prompt submitted, session idle), which needs no credential. The outside world the specs still
+reach, on purpose: small public repositories on github.com for the git specs (a git server of the specs' own would be more test
+code than the risk is worth), and Docker Hub for the base images and for the specs about pulling and pinning images. A run without
+them fails, it does not skip ([#105](https://github.com/egzo-ai/egzo/issues/105), [#451](https://github.com/egzo-ai/egzo/issues/451)).
 The harness specs build the real images from `harness/` (a few minutes the first time, cached by content), on a stand-in
-sidecar image (alpine, git and the egzo binary of the run).
+sidecar image (the specs' base image and the egzo binary of the run).
 
 ### The released images instead: `EGZO_SPEC_IMAGES`
 

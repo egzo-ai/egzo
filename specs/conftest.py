@@ -250,6 +250,11 @@ class Resource:
     raw: dict = field(repr=False)
 
 
+# What the specs run inside their containers (base_image): curl, git and python3 in agents; ca-certificates, git and mkfs.ext4 (e2fsprogs)
+# in the stand-in sidecar; the ssh client in ssh agents and job images; the ssh server and chpasswd (shadow) in fixtures/sshd.
+BASE_PACKAGES = ("ca-certificates", "curl", "git", "python3", "e2fsprogs", "openssh-client", "openssh-server", "shadow")
+
+
 class Engine:
     """A supported container engine, reached through its Docker-compatible socket.
 
@@ -363,38 +368,47 @@ class Engine:
         released = self.released_image("egzo")
         if released:
             return released
-        digest = hashlib.sha256(b"alpine-git-e2fsprogs:" + Path(binary).read_bytes()).hexdigest()[:12]
+        base = self.base_image()
+        digest = hashlib.sha256(base.encode() + Path(binary).read_bytes()).hexdigest()[:12]
         tag = f"egzo-spec:{digest}"
         if self.run("image", "inspect", tag).returncode == 0:
             return tag
         with tempfile.TemporaryDirectory() as context:
             shutil.copy(binary, Path(context) / "egzo")
             # like the published image: CA roots for the proxy, git (>= 2.47) for the prep role, mkfs.ext4 for disk images
-            (Path(context) / "Dockerfile").write_text(
-                "FROM docker.io/library/alpine:3\n"
-                "RUN apk add --no-cache ca-certificates git e2fsprogs\n"
-                "COPY egzo /egzo\n"
-            )
+            (Path(context) / "Dockerfile").write_text(f"FROM {base}\nCOPY egzo /egzo\n")
             built = self.run("build", "-t", tag, context)
         assert built.returncode == 0, f"could not build the sidecar image with {self.cli}:\n{built.stderr}"
         return tag
 
-    def agent_image(self):
-        """A small image that stays up, standing in for a harness (the custom harness takes any image)."""
-        tag = "egzo-spec-agent:4"
+    def base_image(self):
+        """The one small image every image of the specs starts from: Alpine and every tool a spec uses inside a container, so a run
+        pulls one image and installs packages once (#451). The others add only files of the specs or the egzo binary."""
+        dockerfile = f"FROM docker.io/library/alpine:3\nRUN apk add --no-cache {' '.join(BASE_PACKAGES)}\n"
+        tag = f"egzo-spec-base:{hashlib.sha256(dockerfile.encode()).hexdigest()[:12]}"
         if self.run("image", "inspect", tag).returncode == 0:
             return tag
         with tempfile.TemporaryDirectory() as context:
-            (Path(context) / "Dockerfile").write_text(
-                'FROM docker.io/library/alpine:3\nRUN apk add --no-cache curl git python3\nCMD ["sleep", "infinity"]\n'
-            )
+            (Path(context) / "Dockerfile").write_text(dockerfile)
+            built = self.run("build", "-t", tag, context)
+        assert built.returncode == 0, f"could not build the base image of the specs with {self.cli}:\n{built.stderr[-3000:]}"
+        return tag
+
+    def agent_image(self):
+        """A small image that stays up, standing in for a harness (the custom harness takes any image)."""
+        base = self.base_image()
+        tag = f"egzo-spec-agent:{base.split(':')[1]}"
+        if self.run("image", "inspect", tag).returncode == 0:
+            return tag
+        with tempfile.TemporaryDirectory() as context:
+            (Path(context) / "Dockerfile").write_text(f'FROM {base}\nCMD ["sleep", "infinity"]\n')
             built = self.run("build", "-t", tag, context)
         assert built.returncode == 0, f"could not build the agent image with {self.cli}:\n{built.stderr}"
         return tag
 
     def user_image(self):
         """The agent image with a USER of its own (uid 1000), as many published images have: egzo picks the agent's user anyway."""
-        tag = "egzo-spec-agent-user:1"
+        tag = f"egzo-spec-agent-user:{self.agent_image().split(':')[1]}"
         if self.run("image", "inspect", tag).returncode == 0:
             return tag
         with tempfile.TemporaryDirectory() as context:
@@ -406,7 +420,8 @@ class Engine:
     def session_image(self, binary):
         """An agent image whose entrypoint is the egzo session holder, running the fake TUI of the specs."""
         script = Path(__file__).parent / "fixtures" / "fake-tui.sh"
-        digest = hashlib.sha256(Path(binary).read_bytes() + script.read_bytes()).hexdigest()[:12]
+        base = self.base_image()
+        digest = hashlib.sha256(base.encode() + Path(binary).read_bytes() + script.read_bytes()).hexdigest()[:12]
         tag = f"egzo-spec-session:{digest}"
         if self.run("image", "inspect", tag).returncode == 0:
             return tag
@@ -414,8 +429,7 @@ class Engine:
             shutil.copy(script, Path(context) / "fake-tui")
             shutil.copy(binary, Path(context) / "egzo")
             (Path(context) / "Dockerfile").write_text(
-                "FROM docker.io/library/alpine:3\n"
-                "RUN apk add --no-cache curl git\n"
+                f"FROM {base}\n"
                 "COPY fake-tui /usr/local/bin/fake-tui\n"
                 "COPY egzo /usr/local/bin/egzo\n"
                 'ENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]\n'
@@ -431,7 +445,7 @@ class Engine:
         local = Path(__file__).parent / "fixtures" / "local-server.py"
         base = self.session_image(binary)
         dockerfile = (
-            f"FROM {base}\nRUN apk add --no-cache python3\nCOPY forward-server /usr/local/bin/forward-server\nCOPY local-server /usr/local/bin/local-server\n"
+            f"FROM {base}\nCOPY forward-server /usr/local/bin/forward-server\nCOPY local-server /usr/local/bin/local-server\n"
             "RUN chmod +x /usr/local/bin/forward-server /usr/local/bin/local-server\n"
         )
         digest = hashlib.sha256(script.read_bytes() + local.read_bytes() + dockerfile.encode()).hexdigest()[:12]
@@ -448,35 +462,8 @@ class Engine:
 
     def ssh_agent_image(self, binary):
         """An agent image with an ssh client and the egzo session holder as entrypoint running the fake TUI: what a harness image
-        is, minus Chromium."""
-        root = Path(__file__).parent
-        script = root / "fixtures" / "fake-tui.sh"
-        # apt over HTTPS, as harness/base does (#417): an egress proxy refuses plain HTTP. Debian's image has no ca-certificates,
-        # so Alpine lends it its public bundle; CaInfo names it until the package replaces it.
-        dockerfile = (
-            "FROM docker.io/library/alpine:3 AS ca\n"
-            "FROM docker.io/library/debian:bookworm-slim\n"
-            "COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n"
-            "RUN printf 'Acquire::https::CaInfo \"/etc/ssl/certs/ca-certificates.crt\";\\n' > /etc/apt/apt.conf.d/99egzo-ca \\\n"
-            " && sed -i 's|^URIs: http://|URIs: https://|' /etc/apt/sources.list.d/debian.sources \\\n"
-            " && apt-get update && apt-get install -y --no-install-recommends openssh-client ca-certificates curl \\\n"
-            " && rm /etc/apt/apt.conf.d/99egzo-ca && rm -rf /var/lib/apt/lists/*\n"
-            "COPY fake-tui /usr/local/bin/fake-tui\n"
-            "COPY egzo /usr/local/bin/egzo\n"
-            'ENTRYPOINT ["/usr/local/bin/egzo", "agent", "run", "--"]\n'
-            'CMD ["/usr/local/bin/fake-tui"]\n'
-        )
-        digest = hashlib.sha256(Path(binary).read_bytes() + script.read_bytes() + dockerfile.encode()).hexdigest()[:12]
-        tag = f"egzo-spec-ssh-agent:{digest}"
-        if self.run("image", "inspect", tag).returncode == 0:
-            return tag
-        with tempfile.TemporaryDirectory() as context:
-            shutil.copy(script, Path(context) / "fake-tui")
-            shutil.copy(binary, Path(context) / "egzo")
-            (Path(context) / "Dockerfile").write_text(dockerfile)
-            built = self.run("build", "-t", tag, context)
-        assert built.returncode == 0, f"could not build the ssh agent image with {self.cli}:\n{built.stderr[-3000:]}"
-        return tag
+        is, minus Chromium. The base image carries the ssh client, so it is the session image."""
+        return self.session_image(binary)
 
     def harness_image(self, name, binary):
         """The real harness image of the repository (harness/<name>), on the real base image (harness/base), with the egzo
@@ -908,7 +895,7 @@ class Registry:
         self.engine.run("image", "rm", "-f", remote)
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def registry(engine):
     """The test registry (EGZO_SPEC_REGISTRY, default localhost:5000). Pushing needs EGZO_SPEC_REGISTRY_USER
     and a password in the file named by EGZO_SPEC_REGISTRY_PASSWORD_FILE (defaults: cedric, ~/.registry-password)."""
