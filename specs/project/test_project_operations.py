@@ -18,6 +18,7 @@ import time
 import pytest
 
 from conftest import LABEL_PREFIX, clean_env
+from sitekit import make_certificates, serving, upstream
 from support import agent, custom, spec
 
 
@@ -141,14 +142,17 @@ SECRETS = {"DEPLOY_TOKEN": "first-value", "API_SECRET": "very-secret-value-12345
 def sandbox(shared_project, engine):
     image = engine.agent_image()
     shared_project.env.update(SECRETS)
+    make_certificates(shared_project.root)  # example.com is the specs' own stand-in (sitekit.py)
     shared_project.up(spec(
         egress={
             "default": {"allow": ["example.com", "docs.example.org"], "services": {"echo": {"hosts": ["example.net"], "placeholder": "ECHO_KEY", "headers": ["X-Key"], "credential": "env/DEPLOY_TOKEN"}}},
             "wide": {"extend": "default", "services": {"svc": {"hosts": ["api.test"], "placeholder": "SVC_KEY", "headers": ["x-key"], "credential": "env/API_SECRET"}}},
         },
         agents={"coder": custom(image), "reviewer": custom(image, egress="wide")},
+        proxy=upstream(),
     ))
-    return shared_project
+    with serving(engine, shared_project):
+        yield shared_project
 
 
 @pytest.fixture(autouse=True)

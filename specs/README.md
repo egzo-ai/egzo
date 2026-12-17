@@ -276,8 +276,15 @@ A spec must not depend on a site it does not control. `ssh_server` (`sshd.py`, i
 server in a container of the engine under test, up for the whole run, with one unprivileged user (`ops`), key authentication only,
 and keys made when it starts: `host`, `port`, `user`, `private_key`, `public_key`, `host_key`, `fingerprint` (`SHA256:...`), `sh(script)` to
 look inside, and `keygen()` for a key pair it does not know. It is published on the host's address (on a rootless Podman, under
-the name Podman gives the host), which a container of every platform can reach. It is the first piece of a server of the specs' own:
-the HTTPS sites the proxy specs fetch today are meant to move here, so that the suite needs no internet.
+the name Podman gives the host), which a container of every platform can reach.
+
+The public HTTPS sites the specs reach through the proxy are the specs' own too (`sitekit.py`, serving `fixtures/local_site.py`):
+a container on the project's egress network under the names `example.com`, `www.example.com`, `example.org`, `httpbin.org` and
+`httpbingo.org`, with a certificate of a test CA. The project trusts that CA upstream and lets those names be private addresses
+(`proxy.upstream`, the setting an operator uses for an internal CA and internal hosts), so the proxy reaches the stand-in as it would the
+real site. It serves a page under any path, a form, a redirect to another host, and httpbin's echo (`/headers`, `/get`, `/post`,
+`/anything/...`). Call `sitekit.make_certificates(p.root)` before `up`, put `proxy=sitekit.upstream()` in the file, and start the site
+with `sitekit.serving(engine, p)` after `up`; it must be gone before `project down`, which removes the egress network.
 
 ## Output contract assumed by the specs
 
@@ -351,8 +358,8 @@ it covers and how the project it runs on is shared.
 | `message/test_message_announcements.py` | agent states, announcing queued messages, the human-quiet rule, acks, interrupt |
 | `session/test_session_attach.py` | `agent attach` and the session fidelity matrix, against a stand-in TUI |
 | `proxy/test_proxy_isolation.py` | how an agent reaches the proxy, private addresses, Encrypted Client Hello (no internet needed) |
-| `proxy/test_proxy_egress.py` | profiles, the audit trail, `inspect` and wildcard services, bindings of instances (needs the internet) |
-| `proxy/test_proxy_secrets.py` | injection, placeholders, rotation, refused secrets (needs httpbin.org) |
+| `proxy/test_proxy_egress.py` | profiles, the audit trail, `inspect` and wildcard services, bindings of instances |
+| `proxy/test_proxy_secrets.py` | injection, placeholders, rotation, refused secrets |
 | `harness/test_harness_integrations.py` | the Claude Code and OpenCode images: bypass, first-run state, state reports, MCP, the real TUIs |
 | `browser/test_browser.py` | the Chromium and Playwright MCP server built into both harness images, browsing through the proxy, a form login with a placeholder |
 | `workspace/test_git_workspaces.py` | the base clone at `up`, a worktree per instance at spawn, fetch, `--reuse`, removal with the instance (clones from github.com) |
@@ -360,9 +367,9 @@ it covers and how the project it runs on is shared.
 ## Not covered
 
 A model is never called: the harness specs stop at what egzo configures, what the TUI shows and what the
-harness reports as states (prompt submitted, session idle), which needs no credential. The specs that need
-the outside world (github.com, httpbin.org, example.com, the registry) fail when it is unreachable (a known weakness:
-[#105](https://github.com/egzo-ai/egzo/issues/105)).
+harness reports as states (prompt submitted, session idle), which needs no credential. The specs that still need
+the outside world (github.com for the git specs, Docker Hub for a few images) fail when it is unreachable (a known weakness:
+[#105](https://github.com/egzo-ai/egzo/issues/105), [#451](https://github.com/egzo-ai/egzo/issues/451)).
 The harness specs build the real images from `harness/` (a few minutes the first time, cached by content), on a stand-in
 sidecar image (alpine, git and the egzo binary of the run).
 

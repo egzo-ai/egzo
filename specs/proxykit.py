@@ -9,6 +9,7 @@ A spec spawns the instance of the profile it is about and does not change the po
 import json
 
 from conftest import LABEL_PREFIX
+from sitekit import upstream
 from support import custom, spec
 
 SECRET = "sk-spec-injected-0123456789abcdef"
@@ -34,12 +35,15 @@ PROFILES = {
 }
 
 
-def document(image, *profiles):
-    """A project with one template per named profile (`echo` uses the profile `echo`), and the two secrets from the environment."""
+def document(image, *profiles, sites=False):
+    """A project with one template per named profile (`echo` uses the profile `echo`), and the two secrets from the environment.
+    With sites, the proxy reaches the specs' stand-ins for the public sites (sitekit.py) under their real names."""
     chosen = profiles or tuple(PROFILES)
+    extra = {"proxy": upstream()} if sites else {}
     return spec(
         egress={name: PROFILES[name] for name in chosen},
         agents={name: custom(image, egress=name) for name in chosen},
+        **extra,
     )
 
 

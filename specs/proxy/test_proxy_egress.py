@@ -2,24 +2,27 @@
 # Copyright (C) Neopeak Internet Solutions inc.
 
 """What an agent may reach through the proxy: the profile of its template (deny unless allowed), what the audit trail records about it,
-`inspect` and wildcard services, and how instances are bound to their profile (and unbound). These specs need the internet:
-example.com, example.org and httpbin.org are fetched for real, and fail when they cannot be reached. One project is up for the whole
-module; the profiles are in proxykit.py and a spec spawns the one it is about."""
+`inspect` and wildcard services, and how instances are bound to their profile (and unbound). example.com, example.org and httpbin.org
+are the specs' own stand-ins (sitekit.py), reached through the proxy under those names: no internet is needed. One project is up for the
+whole module; the profiles are in proxykit.py and a spec spawns the one it is about."""
 
 import json
 
 import pytest
 
 from proxykit import SECRET, Probe, document
+from sitekit import make_certificates, serving
 
-pytestmark = pytest.mark.usefixtures("internet")
+PROFILES = ("allow", "open", "none", "inspect", "wild", "wildsub")
 
 
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine):
     shared_project.env.update({"DEPLOY_TOKEN": SECRET, "SITE_SECRET": "unused"})
-    shared_project.up(document(engine.agent_image(), "allow", "open", "none", "inspect", "wild", "wildsub"))
-    return shared_project
+    make_certificates(shared_project.root)
+    shared_project.up(document(engine.agent_image(), *PROFILES, sites=True))
+    with serving(engine, shared_project):
+        yield shared_project
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +33,7 @@ def probe(sandbox, engine):
 @pytest.fixture(autouse=True)
 def start_from_no_instance(sandbox, engine):
     sandbox.retire()
-    sandbox.write(document(engine.agent_image(), "allow", "open", "none", "inspect", "wild", "wildsub"))
+    sandbox.write(document(engine.agent_image(), *PROFILES, sites=True))
     yield
 
 
@@ -110,7 +113,7 @@ def test_the_bindings_of_instances_to_their_profile_follow_spawn_rm_and_the_rest
     assert probe.status(second, "example.com").stdout == "200"
 
     # a restart through egzo uses the published profiles, not a file edited since, and an instance spawned after it gets its template's profile
-    edited = document(engine.agent_image(), "allow", "open", "none", "inspect", "wild", "wildsub")
+    edited = document(engine.agent_image(), *PROFILES, sites=True)
     edited["egress"]["allow"] = {"allow": ["example.org"]}
     p.write(edited)  # edited, not applied by `up`
     p.ok("restart proxy")
@@ -123,7 +126,7 @@ def test_the_bindings_of_instances_to_their_profile_follow_spawn_rm_and_the_rest
         return json.loads(reply.stdout)["ca"]
 
     before, name = ca(), probe.container("proxy").name
-    p.write(document(engine.agent_image(), "allow", "open", "none", "inspect", "wild", "wildsub"))
+    p.write(document(engine.agent_image(), *PROFILES, sites=True))
     p.ok("project up --recreate")
     assert probe.container("proxy").name == name and ca() == before
     assert probe.status(second, "example.com").stdout == "200"
@@ -135,7 +138,7 @@ def test_a_changed_profile_reaches_a_running_instance_at_the_next_up_without_rec
     refused = probe.status(allow, "example.org")
     assert refused.returncode != 0 and "403" in refused.stderr
 
-    wider = document(engine.agent_image(), "allow", "open", "none", "inspect", "wild", "wildsub")
+    wider = document(engine.agent_image(), *PROFILES, sites=True)
     wider["egress"]["allow"] = {"allow": ["example.com", "example.org"]}
     sandbox.write(wider)
     try:
@@ -144,7 +147,7 @@ def test_a_changed_profile_reaches_a_running_instance_at_the_next_up_without_rec
         assert sandbox.ps()[allow]["STALE"] == ""
         assert probe.status(allow, "example.org").stdout == "200", "the newly allowed host is reached at once"
     finally:
-        sandbox.write(document(engine.agent_image(), "allow", "open", "none", "inspect", "wild", "wildsub"))
+        sandbox.write(document(engine.agent_image(), *PROFILES, sites=True))
         sandbox.ok("project up", timeout=300)
     narrowed = probe.status(allow, "example.org")
     assert narrowed.returncode != 0 and "403" in narrowed.stderr, "and taking it back closes it again"

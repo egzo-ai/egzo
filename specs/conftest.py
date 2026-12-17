@@ -836,11 +836,6 @@ def internet():
 
 
 @pytest.fixture
-def httpbin():
-    require_reachable("httpbin.org")
-
-
-@pytest.fixture
 def github():
     """The git specs clone a public repository: without the internet they fail, never skip."""
     if not _reachable("github.com"):

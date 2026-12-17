@@ -3,9 +3,10 @@
 
 """Secrets and the proxy: the agent holds its own random stand-in, never the secret, and the proxy swaps the stand-in for the secret on
 its way out, only on that agent's requests and only where the service says; a request without it gets no credential; nothing a secret
-touches is recorded; and what happens to all of it when the secret is rotated, missing or refused. The specs of the swap need
-httpbin.org, which echoes what it receives, and fail when it cannot be reached. One project is up for the whole module for the first
-specs; the last, which changes the policy and the secrets, has its own."""
+touches is recorded; and what happens to all of it when the secret is rotated, missing or refused. The specs of the swap read what
+arrived from httpbin.org and httpbingo.org, which echo what they receive: the specs' own stand-ins (sitekit.py), reached through the proxy
+under those names, so no internet is needed. One project is up for the whole module for the first specs; the last, which changes the
+policy and the secrets, has its own."""
 
 import base64
 import json
@@ -13,19 +14,20 @@ import re
 
 import pytest
 
-from conftest import require_reachable
 from proxykit import ECHO, SECRET, SITE_SECRET, Probe, document
+from sitekit import make_certificates, serving, upstream
 from support import FakePass, anthropic_profile, custom, spec
 
-pytestmark = pytest.mark.usefixtures("httpbin")
 PLACEHOLDER = re.compile(r"egzo-ph-[0-9a-f]{32}")
 
 
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine):
     shared_project.env.update({"DEPLOY_TOKEN": SECRET, "SITE_SECRET": SITE_SECRET})
-    shared_project.up(document(engine.agent_image(), "echo", "paths", "basic", "login", "plain"))
-    return shared_project
+    make_certificates(shared_project.root)
+    shared_project.up(document(engine.agent_image(), "echo", "paths", "basic", "login", "plain", sites=True))
+    with serving(engine, shared_project):
+        yield shared_project
 
 
 @pytest.fixture(scope="module")
@@ -175,7 +177,6 @@ def test_the_agent_types_a_placeholder_and_the_proxy_swaps_it_for_the_secret_whe
     assert "substituted" not in requests["/get"] and requests["/get"]["reason"]["code"] == "outside-fields" and "login" in requests["/get"]["reason"]["text"]
     assert "substituted" not in requests["/anything/nothing-typed"] and not any("injected" in e for e in requests.values())
 
-    require_reachable("httpbingo.org")
     elsewhere = probe.shell(name, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbingo.org/headers')
     sent = json.loads(elsewhere.stdout)["headers"]["X-Site-Key"]
     assert PLACEHOLDER.fullmatch(sent if isinstance(sent, str) else sent[0]) and SITE_SECRET not in elsewhere.stdout, "not swapped on any other host"
@@ -220,29 +221,32 @@ def test_up_refuses_a_missing_secret_and_a_token_bound_to_the_wrong_service_befo
 
 def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_stand_ins_stay_and_pass_is_read_for_its_first_line(live_project, engine, agent_image, tmp_path):
     p = live_project
-    both = document(agent_image, "echo", "login")
+    make_certificates(p.root)
+    both = document(agent_image, "echo", "login", sites=True)
     p.write(both)
     p.ok("project up", env={"DEPLOY_TOKEN": "first-value-0123456789", "SITE_SECRET": "site-first-0123456789"}, timeout=300)
-    probe = Probe(engine, p)
-    echo, login = p.spawn("echo"), p.spawn("login")
-    before = {s: probe.container(s).raw["Id"] for s in ("control", "proxy", echo, login)}
-    placeholder = engine.exec(probe.container(login).name, "printenv", "SITE_PASSWORD").stdout.strip()
+    with serving(engine, p):  # after `up`, which made the egress network; gone before the fixture takes the project down
+        probe = Probe(engine, p)
+        echo, login = p.spawn("echo"), p.spawn("login")
+        before = {s: probe.container(s).raw["Id"] for s in ("control", "proxy", echo, login)}
+        placeholder = engine.exec(probe.container(login).name, "printenv", "SITE_PASSWORD").stdout.strip()
 
-    p.ok("project up", env={"DEPLOY_TOKEN": "second-value-0123456789", "SITE_SECRET": "site-second-0123456789"}, timeout=300)
-    assert {s: probe.container(s).raw["Id"] for s in ("control", "proxy", echo, login)} == before
-    assert echoed_header(probe, echo, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "second-value-0123456789"
-    assert engine.exec(probe.container(login).name, "printenv", "SITE_PASSWORD").stdout.strip() == placeholder, "it never changes, even if the secret is rotated"
-    sent = json.loads(probe.shell(login, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbin.org/headers').stdout)["headers"]["X-Site-Key"]
-    assert sent == "site-second-0123456789", "a running agent gets the new value"
+        p.ok("project up", env={"DEPLOY_TOKEN": "second-value-0123456789", "SITE_SECRET": "site-second-0123456789"}, timeout=300)
+        assert {s: probe.container(s).raw["Id"] for s in ("control", "proxy", echo, login)} == before
+        assert echoed_header(probe, echo, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "second-value-0123456789"
+        assert engine.exec(probe.container(login).name, "printenv", "SITE_PASSWORD").stdout.strip() == placeholder, "it never changes, even if the secret is rotated"
+        sent = json.loads(probe.shell(login, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbin.org/headers').stdout)["headers"]["X-Site-Key"]
+        assert sent == "site-second-0123456789", "a running agent gets the new value"
 
-    p.retire()
-    fake_pass = FakePass(tmp_path / "pass", **{"deploy/token": "first-line-secret-0123456789\nurl: https://example.com\n"})
-    passed = spec(
-        vaults={"main": {"backend": "pass"}},
-        egress={"default": {"services": {"echo": {**ECHO, "credential": "main/deploy/token"}}}},
-        agents={"coder": custom(agent_image)},
-    )
-    p.write(passed)
-    p.ok("project up", env=fake_pass.env, timeout=300)
-    name = p.spawn("coder")
-    assert echoed_header(probe, name, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "first-line-secret-0123456789"
+        p.retire()
+        fake_pass = FakePass(tmp_path / "pass", **{"deploy/token": "first-line-secret-0123456789\nurl: https://example.com\n"})
+        passed = spec(
+            vaults={"main": {"backend": "pass"}},
+            egress={"default": {"services": {"echo": {**ECHO, "credential": "main/deploy/token"}}}},
+            agents={"coder": custom(agent_image)},
+            proxy=upstream(),
+        )
+        p.write(passed)
+        p.ok("project up", env=fake_pass.env, timeout=300)
+        name = p.spawn("coder")
+        assert echoed_header(probe, name, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "first-line-secret-0123456789"
