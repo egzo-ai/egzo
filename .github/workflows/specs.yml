@@ -2,7 +2,7 @@ name: specs
 
 # The images, built once per architecture, and the specs (specs/) run on them on the reference platforms: one fresh VM per job.
 # What runs where:
-#   pull_request   the smoke set (`pytest -m smoke`) on every platform but rootful podman, and the whole suite, in four shards, on
+#   pull_request   the smoke set (`pytest -m smoke`) on every platform, and the whole suite, in four shards, on
 #                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373);
 #   push           every platform's whole suite, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
@@ -65,8 +65,7 @@ jobs:
             {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
             {"cell":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"pull_request":"smoke"},
             {"cell":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
-            {"cell":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
-            {"cell":"podman","engine":"podman","arch":"amd64","runner":"ubuntu-26.04","experimental":true}]'
+            {"cell":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"}]'
           cells=$(jq --arg event "$EVENT" --argjson release "$RELEASE" '
             def full: if .sharded then . as $p | ("harness-ahp", "harness-tui", "project", "rest") | $p + {name: "\($p.cell)-\(.)", part: ., shard: .}
               else . + {name: .cell} end;
@@ -253,11 +252,8 @@ jobs:
         run: |
           {
             echo "# /run/sysctl.d/10-netavark-*.conf"; ls -l /run/sysctl.d/ 2>&1
-            echo "# forwarding of the rootful bridges"; grep -H . /proc/sys/net/ipv4/conf/podman*/forwarding 2>&1
-            if [ "${{ matrix.engine }}" = podman-rootless ]; then
-              echo "# forwarding of the rootless bridges"
-              podman unshare --rootless-netns sh -c 'grep -H . /proc/sys/net/ipv4/conf/*/forwarding' 2>&1
-            fi
+            echo "# forwarding of the rootless bridges"
+            podman unshare --rootless-netns sh -c 'grep -H . /proc/sys/net/ipv4/conf/*/forwarding' 2>&1
           } | tee netstate-${{ matrix.name }}.log
           scripts/ci-annotate.sh "${{ matrix.name }} network state" netstate-${{ matrix.name }}.log tail
       # The logs of a run need a login; annotations do not, so a failure is also written as annotations.
