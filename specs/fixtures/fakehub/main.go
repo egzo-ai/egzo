@@ -139,6 +139,7 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 		if !good {
 			h.mu.Unlock()
 			_ = peer.Send(hublink.Verdict{State: hublink.StateUnregistered})
+			_ = peer.Finish()
 			return
 		}
 		delete(h.codes, peer.Code)
@@ -155,6 +156,7 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request) {
 	if reg.State != hublink.StateApproved {
 		h.mu.Unlock()
 		_ = peer.Send(verdict)
+		_ = peer.Finish()
 		return
 	}
 	reg.peer, reg.Online = peer, true
@@ -399,7 +401,7 @@ func (h *hub) control() http.Handler {
 		h.mu.Unlock()
 		if peer != nil {
 			_ = peer.Send(verdict)
-			_ = peer.Close()
+			go func() { _ = peer.Finish() }() // let the verdict leave before the session is closed, as the real hub does
 		}
 		answer(w, reg)
 	})
@@ -467,8 +469,24 @@ func (h *hub) control() http.Handler {
 		var q struct{ Template string }
 		_ = json.NewDecoder(r.Body).Decode(&q)
 		h.mu.Lock()
-		defer h.mu.Unlock()
 		h.preview = q.Template
+		// A hub that changes what it serves tells the links it has approved now, as a person revoking one does, without dropping them.
+		type sending struct {
+			peer    *hublink.Peer
+			verdict hublink.Verdict
+		}
+		var sends []sending
+		for _, reg := range h.regs {
+			if reg.State != hublink.StateApproved || reg.peer == nil {
+				continue
+			}
+			v := hublink.Verdict{State: reg.State, Project: reg.ID, Owner: reg.Owner, Preview: h.preview, Release: h.release, Features: h.hubFeatures()}
+			sends = append(sends, sending{peer: reg.peer, verdict: v})
+		}
+		h.mu.Unlock()
+		for _, s := range sends {
+			_ = s.peer.Send(s.verdict)
+		}
 	})
 	mux.HandleFunc("POST /drop", func(w http.ResponseWriter, r *http.Request) {
 		reg := h.find(r.URL.Query().Get("project"))

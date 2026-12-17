@@ -139,21 +139,17 @@ def address(worker, name="app"):
 def test_a_hub_that_changes_its_domain_moves_the_address(linked, fake_hub, shared_project):
     first = expose(linked, "app")
     fake_hub.preview("https://%s-p1a2b3c4d5e6.other.example.net/")
-    fake_hub.drop(shared_project.name)
     assert eventually(lambda: address(linked) == f"https://{first['id']}-p1a2b3c4d5e6.other.example.net/", seconds=30)
     assert expose(linked, "app")["id"] == first["id"]
     fake_hub.preview(TEMPLATE)
-    fake_hub.drop(shared_project.name)
     assert eventually(lambda: address(linked) == first["address"], seconds=30)
     unexpose(linked, "app")
 
 
 def test_a_hub_with_no_template_clears_it(linked, fake_hub, shared_project):
     fake_hub.preview("")
-    fake_hub.drop(shared_project.name)
     assert eventually(lambda: has_no_hub(linked), seconds=30)
     fake_hub.preview(TEMPLATE)
-    fake_hub.drop(shared_project.name)
     assert eventually(lambda: address(linked), seconds=30)
     unexpose(linked, "app")
 
