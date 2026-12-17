@@ -44,15 +44,17 @@
     {#if status}<span class="ast" data-testid="mbar-agent-status" data-s={status.kind} title={status.title || status.label} role="status" aria-live="polite"><StatusDot kind={status.kind} /><span class="sr-only">{status.label}</span></span>{/if}
   </span>
   <nav class="hubbar-links" aria-label="Hub">
-    <a class="hide-sm" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPage}>Projects</a>
-    <a class="btn inbox-btn" data-variant="quiet" data-icon-only href={href.inbox()} aria-current={route.name === "inbox" ? "page" : undefined}
+    <a class="hide-sm" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPage}>
+      <Icon name="stack" size="sm" /><span>Projects</span>
+    </a>
+    <a class="inbox-link" href={href.inbox()} aria-current={route.name === "inbox" ? "page" : undefined}
       aria-label={app.inboxOpen ? `Inbox, ${app.inboxOpen} open` : "Inbox"} title="Inbox: what agents ask you, in every project" onclick={showPage}>
-      <Icon name="mail" size="sm" />
+      <Icon name="mail" size="sm" /><span class="hide-sm">Inbox</span>
       {#if app.inboxOpen}<span class="badge" data-tone="accent" data-testid="inbox-count" aria-hidden="true">{app.inboxOpen}</span>{/if}
     </a>
     {#if seesLinks()}
       <a class="hide-sm" href={href.settings()} aria-current={route.name === "settings" && route.tab !== "account" ? "page" : undefined} aria-label={offline ? `Settings: ${offline} of ${app.projects.length} projects offline` : "Settings"} onclick={showPage}>
-        Settings{#if offline}<span class="warn">&nbsp;⌁ {offline} offline</span>{/if}
+        <Icon name="gear" size="sm" /><span>Settings</span>{#if offline}<span class="warn">⌁ {offline} offline</span>{/if}
       </a>
     {/if}
   </nav>

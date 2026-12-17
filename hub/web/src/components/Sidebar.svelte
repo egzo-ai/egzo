@@ -133,11 +133,16 @@
     {:else}
       <div class="side-list" style="padding-top:var(--space-2)">
         <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPage}>
-          <span class="ic"><Icon name="list" size="sm" /></span><span class="nm">Projects</span>
+          <span class="ic"><Icon name="stack" size="sm" /></span><span class="nm">Projects</span>
+        </a>
+        <a class="nav-item" href={href.inbox()} aria-current={route.name === "inbox" ? "page" : undefined}
+          aria-label={app.inboxOpen ? `Inbox, ${app.inboxOpen} open` : "Inbox"} title="Inbox: what agents ask you, in every project" onclick={showPage}>
+          <span class="ic"><Icon name="mail" size="sm" /></span><span class="nm">Inbox</span>
+          {#if app.inboxOpen}<span class="end"><span class="badge" data-tone="accent" aria-hidden="true">{app.inboxOpen}</span></span>{/if}
         </a>
         {#if seesLinks()}
           <a class="nav-item" href={href.settings()} aria-current={route.name === "settings" && route.tab !== "account" ? "page" : undefined} onclick={showPage}>
-            <span class="ic"><Icon name="server" size="sm" /></span><span class="nm">Settings</span>
+            <span class="ic"><Icon name="gear" size="sm" /></span><span class="nm">Settings</span>
           </a>
         {/if}
       </div>
