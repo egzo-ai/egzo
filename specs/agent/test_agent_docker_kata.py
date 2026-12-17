@@ -96,7 +96,7 @@ def start_registry_tls(engine, project, certs, upstream_host, upstream_port):
 def trust_test_ca(engine, project, image, ca_path):
     """Append the test CA to the project CA bundle agents mount, so the guest Docker daemon trusts the registry's TLS."""
     appended = engine.run(
-        "run", "--rm", "-v", f"{project.name}_ca:/ca", image, "sh", "-c", "cat >> /ca/ca-bundle.crt", input="\n" + ca_path.read_text()
+        "run", "--rm", "-i", "-v", f"{project.name}_ca:/ca", image, "sh", "-c", "cat >> /ca/ca-bundle.crt", input="\n" + ca_path.read_text()
     )
     assert appended.returncode == 0, appended.stderr
 
