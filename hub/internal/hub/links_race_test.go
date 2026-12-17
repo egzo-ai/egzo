@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,11 +29,13 @@ func testYamuxConfig() *yamux.Config {
 type slowProofWrite struct {
 	net.Conn
 	delay time.Duration
+	fired *atomic.Int64
 }
 
 func (c slowProofWrite) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	if err == nil && bytes.HasPrefix(p, []byte(`{"Signature"`)) {
+		c.fired.Add(1)
 		time.Sleep(c.delay)
 	}
 	return n, err
@@ -61,10 +64,11 @@ func TestARevokedKeyAlwaysHearsWhyItWasTurnedAway(t *testing.T) {
 
 	const rounds = 20
 	lost := 0
+	var fired atomic.Int64
 	for i := 0; i < rounds; i++ {
 		a, b := net.Pipe()
 		conf := testYamuxConfig()
-		linkSession, err := yamux.Client(slowProofWrite{Conn: a, delay: 20 * time.Millisecond}, conf)
+		linkSession, err := yamux.Client(slowProofWrite{Conn: a, delay: 20 * time.Millisecond, fired: &fired}, conf)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,6 +123,9 @@ func TestARevokedKeyAlwaysHearsWhyItWasTurnedAway(t *testing.T) {
 		if result.err != nil || result.verdict.State != hublink.StateRevoked || result.verdict.Message != "the laptop was stolen" {
 			lost++
 		}
+	}
+	if fired.Load() == 0 {
+		t.Fatal("the slower proof write never fired: the test no longer exercises the race")
 	}
 	if lost != 0 {
 		t.Errorf("%d of %d revoked verdicts were lost", lost, rounds)
