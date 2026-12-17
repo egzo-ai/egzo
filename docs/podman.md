@@ -1,8 +1,9 @@
 # Using Podman
 
 egzo works with **rootless Podman**, a supported platform. **Rootful Podman** is unsupported in 1.0, because of a netavark bug
-that makes outbound connections fail at random (below). Support can come after 1.0, once netavark ships the fix; it is tracked in
-[#2](https://github.com/egzo-ai/egzo/issues/2).
+that makes outbound connections fail at random (below). Netavark has fixed it on its main branch, but no release has the fix yet
+(the latest, 2.1.0, does not). Rootful Podman can be supported once a netavark release ships it; this is tracked in
+[#2](https://github.com/egzo-ai/egzo/issues/2). Until then, use Docker or rootless Podman. egzo's CI has no rootful Podman cell.
 
 ## Rootless Podman
 
@@ -66,8 +67,9 @@ netavark bridge. Not confirmed: nobody has looked at the bridge's `forwarding` o
 
 ## Rootful Podman: outbound connections fail at random
 
-A netavark bug, not an egzo one: very likely [containers/netavark#1497](https://github.com/containers/netavark/issues/1497) (fix proposed in
-[#1498](https://github.com/containers/netavark/pull/1498)). Netavark leaves a `/run/sysctl.d/10-netavark-<bridge>.conf` with
+A netavark bug, not an egzo one: [containers/netavark#1497](https://github.com/containers/netavark/issues/1497), fixed on netavark's
+main branch by [5d96959](https://github.com/containers/netavark/commit/5d969595efeaf20b30ddaa135f43bbc7c95d3a19) and confirmed with egzo's
+specs ([#2](https://github.com/egzo-ai/egzo/issues/2)), but in no release yet. Netavark leaves a `/run/sysctl.d/10-netavark-<bridge>.conf` with
 `forwarding = 0` behind when an internal network is removed, bridge names are reused, and `systemd-sysctl` applies the stale file to the
 next network that gets the name, racing with netavark's own setup.
 
@@ -115,4 +117,4 @@ Without `no-new-privileges`, or with `--security-opt apparmor=unconfined`, both 
 operator's `egzo agent exec`) acting on one the container started: reading another process's working directory, writing to
 `/proc/1/fd/1`, and the browser (`kill EACCES` in the MCP client).
 
-**Workaround.** Set `apparmor_profile = "unconfined"` in `containers.conf`. egzo's CI no longer has a rootful Podman cell, as rootful Podman is unsupported in 1.0.
+**Workaround.** Set `apparmor_profile = "unconfined"` in `containers.conf`.

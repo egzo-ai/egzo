@@ -114,9 +114,7 @@ Known not to work:
 
 ## Known problems
 
-- **Rootful Podman, intermittent loss of outbound connectivity.** The proxy's first outbound connection sometimes
-  times out; a project that comes up broken stays broken. It reproduces without egzo, appears host-level and is open
-  ([Using Podman](podman.md#rootful-podman-outbound-connections-fail-at-random)). Rootful Podman is unsupported in 1.0: use Docker or rootless Podman.
+- **Rootful Podman** is unsupported in 1.0: outbound connections fail at random ([Using Podman](podman.md)).
 - **`pi` has no integration**, because it has no MCP support ([Supported harnesses](harnesses.md#a-harness-needs-mcp)).
 - **The specs run on Ubuntu 26.04 only**, and only Docker is a required check ([#136](https://github.com/egzo-ai/egzo/issues/136), [#139](https://github.com/egzo-ai/egzo/issues/139)).
 
