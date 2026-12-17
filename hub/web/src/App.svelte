@@ -6,13 +6,12 @@
   import { nav, navigate, startRouter } from "./lib/router.svelte";
   import { reset, restore, showPage, termById, workspace } from "./lib/workspace.svelte";
   import { startKeyboardViewport } from "./lib/viewport";
-  import HubBar from "./components/HubBar.svelte";
   import ConfirmHost from "./components/ConfirmHost.svelte";
   import KeyRef from "./components/KeyRef.svelte";
   import LeaderHud from "./components/LeaderHud.svelte";
-  import Mbar from "./components/Mbar.svelte";
   import Palette from "./components/Palette.svelte";
   import Sidebar from "./components/Sidebar.svelte";
+  import TopBar from "./components/TopBar.svelte";
   import TermView from "./components/TermView.svelte";
   import Toasts from "./components/Toasts.svelte";
   import AgentDetails from "./components/AgentDetails.svelte";
@@ -95,9 +94,9 @@
 {:else if app.ready && app.user}
   <div class="app" data-hub={workspace.scope === null ? "" : undefined} data-fullscreen={workspace.fullscreen && workspace.active ? "" : undefined}
        data-nav-open={workspace.navOpen ? "" : undefined} data-details={panelOpen ? "" : undefined}>
-    {#if workspace.scope !== null}<Sidebar onsignout={leave} />{/if}
+    <TopBar onsignout={leave} />
+    {#if workspace.scope !== null || workspace.phone}<Sidebar onsignout={leave} />{/if}
     <main class="stage">
-      {#if workspace.scope === null}<HubBar onsignout={leave} />{:else}<Mbar />{/if}
       <div class="viewport">
         <div class="hubview" hidden={workspace.active !== null}>
           {#if app.offline}

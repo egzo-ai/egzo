@@ -280,7 +280,7 @@ project: it is the record of who asked what.
 
 ## The inbox
 
-**Inbox** (in the top bar on hub pages, at the top of a project's left nav, and in the top bar on a phone even while a terminal is active, with the number waiting) is where a person answers what agents ask them, in every
+**Inbox** (in the common top bar, on every page and while a terminal is open, with the number waiting) is where a person answers what agents ask them, in every
 project they see. It holds the open requests and questions agents sent them, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
 [Graph](#graph) links there); updates and results stay in the agent's Activity tab. The count comes with the session the app polls every 3 seconds, so the badge stays live.
 

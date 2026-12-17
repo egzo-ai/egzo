@@ -39,7 +39,7 @@ Then set `EGZO_OIDC_ISSUER` (exactly as the provider writes it, trailing slash i
 Signing in with the provider is not enough: somebody the hub does not know is refused, and nothing is stored for them, until they come
 with an [invite](#invites).
 
-**Moving from the starter account to SSO:** sign in as `admin`, open your account (your name at the bottom of the sidebar), click
+**Moving from the starter account to SSO:** sign in as `admin`, open your account (your name at the top right), click
 **Link**, sign in at the provider, sign out and back in with SSO to check, then set `EGZO_LOCAL_LOGIN=false` and restart. The
 operator, and everything they own, is the same user throughout.
 

@@ -1421,9 +1421,10 @@ def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub
     panel = page.get_by_test_id("agent-panel")
     expect(panel).to_be_visible()
     box = panel.bounding_box()
-    assert box, "the panel is laid out"
-    assert round(box["y"]) == 0, box
-    assert round(box["height"]) == page.viewport_size["height"], box
+    topbar = page.locator("header.topbar").bounding_box()
+    assert box and topbar, "the panel and top bar are laid out"
+    assert round(box["y"]) == round(topbar["y"] + topbar["height"]), box
+    assert round(box["height"]) == page.viewport_size["height"] - round(topbar["y"] + topbar["height"]), box
 
 
 def test_a_phone_keeps_the_warnings_that_have_no_banner_of_their_own(single_hub, page):
@@ -1585,39 +1586,49 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-1")
 
 
-def test_the_inbox_sits_at_the_top_of_a_project_and_not_in_its_tabs(single_hub, page):
+def test_the_same_top_bar_holds_the_inbox_on_hub_and_project_pages(single_hub, page):
     single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", user="admin", kind="question",
                      subject="Which branch", text="?")
     sign_in(page, single_hub, "admin")
-    page.goto(single_hub.url + single_hub.p("web"))
-    side = page.locator("nav.side")
-    inbox = side.locator(".side-head").get_by_role("link", name="Inbox, 1 open")
+    inbox = page.locator("header.topbar").get_by_role("link", name="Inbox, 1 open")
     expect(inbox).to_be_visible()
     expect(inbox).to_have_attribute("href", "/inbox")
     expect(inbox).to_have_attribute("title", "Inbox: what agents ask you, in every project")
     expect(inbox.get_by_test_id("inbox-count")).to_have_text("1")
-    expect(side.locator(".side-scroll").get_by_role("link", name=re.compile("Inbox"))).to_have_count(0)
+    page.goto(single_hub.url + single_hub.p("web"))
+    expect(inbox).to_be_visible()
+    expect(page.locator("nav.side").get_by_role("link", name=re.compile("Inbox"))).to_have_count(0)
+    expect(page.locator("header.topbar").get_by_role("navigation", name="Hub").get_by_role("link", name="Projects", exact=True)).to_be_visible()
     inbox.click()
     expect(page).to_have_url(single_hub.url + "/inbox")
-    expect(page.get_by_role("navigation", name="Hub").get_by_role("link", name="Inbox, 1 open")).to_be_visible()
+    expect(inbox).to_be_visible()
 
 
-def test_a_phone_keeps_the_inbox_in_its_top_bar_with_a_terminal_open(single_hub, browser):
+def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_hub, browser):
     single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", user="admin", kind="request",
                      subject="Rename the repo", text="May I rename it?")
     context = browser.new_context(viewport={"width": 390, "height": 800})
     page = context.new_page()
     sign_in_phone(page, single_hub)
-    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
-    mbar = page.locator("header.mbar")
-    inbox = mbar.get_by_role("link", name="Inbox, 1 open")
+    topbar = page.locator("header.topbar")
+    inbox = topbar.get_by_role("link", name="Inbox, 1 open")
+    expect(topbar).to_be_visible()
+    expect(topbar.get_by_role("button", name="Open menu")).to_be_visible()
     expect(inbox).to_be_visible()
     expect(inbox).to_have_attribute("title", "Inbox: what agents ask you, in every project")
+    # the hub menu opens the same drawer; a project has its own nav in it
+    topbar.get_by_role("button", name="Open menu").click()
+    expect(page.locator("nav.side").get_by_role("link", name="Projects", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Close menu").click()
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    expect(topbar).to_be_visible()
+    expect(topbar.get_by_role("button", name="Open menu")).to_be_visible()
+    expect(inbox).to_be_visible()
     # beside the search button, on the same row
-    search = mbar.get_by_role("button", name="Go to")
+    search = topbar.get_by_role("button", name="Go to")
     assert search.bounding_box() and inbox.bounding_box()
     assert abs(inbox.bounding_box()["y"] - search.bounding_box()["y"]) < 20
-    # a terminal open over the page keeps it
+    # a terminal open over the page keeps the same top bar
     page.goto(single_hub.url + single_hub.p("web"))
     page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
     expect(terminal_state(page)).to_have_text("connected")
@@ -1625,5 +1636,5 @@ def test_a_phone_keeps_the_inbox_in_its_top_bar_with_a_terminal_open(single_hub,
     expect(page.get_by_test_id("inbox-count")).to_have_text("1")
     inbox.click()
     expect(page).to_have_url(single_hub.url + "/inbox")
-    expect(page.get_by_role("navigation", name="Hub").get_by_role("link", name="Inbox, 1 open")).to_be_visible()
+    expect(inbox).to_be_visible()
     context.close()

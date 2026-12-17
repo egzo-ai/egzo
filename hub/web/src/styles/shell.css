@@ -3,12 +3,12 @@
    Pages scroll inside the stage; terminal views fill it and stay mounted when hidden.
    ≤720px the sidebar becomes the full-screen nav and the stage gets a one-line bar. */
 html, body { height: 100%; }
-.app { height: var(--app-height, calc(100dvh - env(safe-area-inset-top, 0px))); min-height: 420px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); min-width: 0; }
+.app { height: var(--app-height, calc(100dvh - env(safe-area-inset-top, 0px))); min-height: 420px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
 .app[data-fullscreen] { grid-template-columns: 0 minmax(0, 1fr); }
 html[data-keyboard] .app { min-height: 0; }
 .app[data-fullscreen] .side { overflow: hidden; border: 0; }
 
-.side { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);
+.side { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);
   border-right: 1px solid var(--border); padding-left: env(safe-area-inset-left, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px); z-index: var(--z-tabbar); }
 .side-head { display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--border); }
@@ -86,9 +86,8 @@ html[data-keyboard] .app { min-height: 0; }
 .me { text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); background: none; border: 0; color: var(--text-2); font: inherit; font-size: var(--text-xs); cursor: pointer; height: 28px; border-radius: var(--radius-2); min-width: 0; }
 .me:hover { background: var(--surface-2); }
 
-.stage { position: relative; min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.mbar { display: none; grid-row: 1; }
-.viewport { position: relative; min-height: 0; grid-row: 2; }
+.stage { position: relative; min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+.viewport { position: relative; min-height: 0; }
 .hubview { position: absolute; inset: 0; overflow: auto; }
 .termview { position: absolute; inset: 0; display: grid; gap: 1px; background: var(--border); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .termview[data-layout="1"] { grid-template-columns: 1fr; }
@@ -227,11 +226,6 @@ html[data-keyboard] .app { min-height: 0; }
   .app[data-nav-open] .side { display: grid; position: fixed; inset: 0; z-index: var(--z-dialog); padding-right: env(safe-area-inset-right, 0px); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
   .app[data-nav-open] .side-head .close-nav { display: inline-flex; }
   .nav-item, .term-item { min-height: 40px; }
-  .mbar { display: flex; align-items: center; gap: var(--space-2); height: 44px; padding: 0 var(--space-2); background: var(--surface-1); border-bottom: 1px solid var(--border);
-    padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
-  .mbar .t { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
-  .mbar .t .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .mbar .t .ast { flex: none; display: inline-flex; align-items: center; }
   .termview[data-layout="2"], .termview[data-layout="4"] { grid-template-columns: 1fr; grid-template-rows: none; }
   .hide-sm { display: none; }
   .grid2 { grid-template-columns: 1fr; }
@@ -239,19 +233,32 @@ html[data-keyboard] .app { min-height: 0; }
 }
 .side-head .close-nav { display: none; }
 
-/* ═══ Two levels of nav ═══
-   Hub pages (projects, settings): no left nav, a top bar. A project (its pages and its terminals): the left nav is dedicated to it. */
+/* ═══ One top bar and one left nav ═══
+   The top bar is the same on hub pages, projects and terminals. Hub pages have no left nav; a project has its own sidebar. */
 .app[data-hub] { grid-template-columns: minmax(0, 1fr); }
-.hubbar { grid-row: 1; display: flex; align-items: center; gap: var(--space-3); height: 48px; padding: 0 var(--space-4); background: var(--surface-1); border-bottom: 1px solid var(--border); min-width: 0; }
-.hubbar .brand { flex: none; }
-.hubbar .grow { flex: 1; }
-.hubbar .goto { margin: 0; width: 220px; }
+.topbar { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: var(--space-3); height: 48px; padding: 0 var(--space-4); background: var(--surface-1); border-bottom: 1px solid var(--border); min-width: 0; }
+.topbar .menu-btn, .topbar .ctx { display: none; }
+.topbar .brand { flex: none; }
+.topbar .grow { flex: 1; }
+.topbar .goto { margin: 0; width: 220px; }
 .hubbar-links { display: flex; gap: var(--space-1); }
 .hubbar-links a { display: inline-flex; align-items: center; height: 30px; padding: 0 var(--space-3); color: var(--text-2); text-decoration: none; border-radius: var(--radius-1); font-size: var(--text-sm); }
 .hubbar-links a:hover { background: var(--surface-2); color: var(--text); }
 .hubbar-links a[aria-current="page"] { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .hubbar-links .warn { color: var(--status-unreachable); font-size: var(--text-xs); }
-.hubbar .me { height: 30px; }
+.topbar .me { height: 30px; }
+@media (max-width: 720px) {
+  .topbar { gap: var(--space-2); height: 44px; padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .topbar .menu-btn { display: inline-flex; }
+  .topbar .brand { display: none; }
+  .topbar .hide-sm { display: none; }
+  .topbar .ctx { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+  .topbar .ctx .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .ctx .ast { flex: none; display: inline-flex; align-items: center; }
+  .topbar .goto { width: var(--control-h); padding: 0; justify-content: center; border-color: transparent; background: transparent; color: var(--text-2); }
+  .topbar .goto:hover { background: var(--surface-2); color: var(--text); border-color: transparent; }
+  .topbar .goto .t, .topbar .goto .kbd { display: none; }
+}
 
 .inbox-btn { position: relative; flex: none; }
 .inbox-btn .badge { position: absolute; top: -1px; right: -3px; height: 14px; min-width: 14px; padding: 0 3px; justify-content: center; font-size: 9px; line-height: 1; }
@@ -279,11 +286,7 @@ html[data-keyboard] .app { min-height: 0; }
 .tile .agentsbar { width: 100%; height: 4px; margin: 0; }
 .tile footer { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-2xs); color: var(--text-3); margin-top: auto; }
 .tile footer .grow { flex: 1; }
-@media (max-width: 720px) {
-  .hubbar { padding: 0 var(--space-2); gap: var(--space-2); }
-  .hubbar .goto { width: auto; }
-  .hubbar .goto .t, .hubbar .goto .kbd, .hubbar .brand b { display: none; }
-}
+
 
 /* Agents by template */
 .tgroups { display: grid; gap: var(--space-4); }

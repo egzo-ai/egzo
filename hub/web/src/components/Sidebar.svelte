@@ -86,12 +86,12 @@
   });
 </script>
 
-<nav class="side" aria-label="Project">
+<nav class="side" aria-label={sections ? "Project" : "Hub menu"}>
   <div class="side-head">
-    <a class="back" href={href.home()} aria-label="All projects" title="All projects" onclick={showPage}>
-      <span class="arrow">←</span>
-    </a>
     {#if sections}
+      <a class="back" href={href.home()} aria-label="All projects" title="All projects" onclick={showPage}>
+        <span class="arrow">←</span>
+      </a>
       {@const p = sections.project}
       <a class="proj-title" href={href.project(p.id)} title="{p.name} on {p.host}" onclick={showPage}>
         <span class="ini" aria-hidden="true">{p.name.slice(0, 2)}</span>
@@ -99,20 +99,10 @@
         {#if p.offlineSince}<span class="pill" data-s="unreachable" style="height:16px;font-size:10px">offline</span>{:else if !p.up}<span class="pill" data-s="warn" style="height:16px;font-size:10px">down</span>{/if}
       </a>
     {:else}
-      <span class="proj-title"><span class="who"><b>{workspace.scope}</b></span></span>
-    {/if}
-    {#if !workspace.phone}
-      <a class="btn inbox-btn" data-variant="quiet" data-icon-only href={href.inbox()} title="Inbox: what agents ask you, in every project"
-        aria-label={app.inboxOpen ? `Inbox, ${app.inboxOpen} open` : "Inbox"} aria-current={route.name === "inbox" ? "page" : undefined} onclick={showPage}>
-        <Icon name="mail" size="sm" />
-        {#if app.inboxOpen}<span class="badge" data-tone="accent" data-testid="inbox-count" aria-hidden="true">{app.inboxOpen}</span>{/if}
-      </a>
+      <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPage}><Logo /><b>egzo<span>/hub</span></b></a>
     {/if}
     <button class="btn close-nav" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close menu" onclick={() => (workspace.navOpen = false)}><Icon name="x" /></button>
   </div>
-  <button class="goto" aria-label="Go to a project or agent" onclick={() => (app.palette = true)}>
-    <Icon name="search" size="sm" /><span class="t">Go to…</span><span class="kbd">:</span>
-  </button>
 
   <div class="side-scroll">
     {#if sections}
@@ -139,6 +129,17 @@
             </div>
           {/if}
         {/each}
+      </div>
+    {:else}
+      <div class="side-list" style="padding-top:var(--space-2)">
+        <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPage}>
+          <span class="ic"><Icon name="list" size="sm" /></span><span class="nm">Projects</span>
+        </a>
+        {#if seesLinks()}
+          <a class="nav-item" href={href.settings()} aria-current={route.name === "settings" && route.tab !== "account" ? "page" : undefined} onclick={showPage}>
+            <span class="ic"><Icon name="server" size="sm" /></span><span class="nm">Settings</span>
+          </a>
+        {/if}
       </div>
     {/if}
 
@@ -188,14 +189,16 @@
   </div>
 
 <div class="side-foot">
-    <div class="row">
-      <a class="me" data-testid="signed-in-as" href={href.account()} title="Your account" onclick={showPage}>
-        {#if app.user}<Avatar user={app.user} me />{/if}<span class="t">{app.user?.username}{#if app.user?.isOperator}&nbsp;· operator{/if}</span>
-      </a>
-      <span class="grow"></span>
-      <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Switch theme" onclick={toggleTheme}><Icon name="sun" /></button>
-      <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Sign out" title="Sign out" onclick={onsignout}><Icon name="signout" /></button>
-    </div>
+    {#if workspace.phone}
+      <div class="row">
+        <a class="me" data-testid="signed-in-as" href={href.account()} title="Your account" onclick={showPage}>
+          {#if app.user}<Avatar user={app.user} me />{/if}<span class="t">{app.user?.username}{#if app.user?.isOperator}&nbsp;· operator{/if}</span>
+        </a>
+        <span class="grow"></span>
+        <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Switch theme" onclick={toggleTheme}><Icon name="sun" /></button>
+        <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Sign out" title="Sign out" onclick={onsignout}><Icon name="signout" /></button>
+      </div>
+    {/if}
     <AboutLine />
   </div>
 </nav>
