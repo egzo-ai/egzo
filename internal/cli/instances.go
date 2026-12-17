@@ -144,8 +144,8 @@ func lockOrWait(ctx context.Context, s *session, cmd *cobra.Command) (func() err
 		return nil, err
 	}
 	held := locked.Holder
-	if !locked.Since.IsZero() {
-		held = fmt.Sprintf("%s for %s", held, locked.Age())
+	if age := locked.Age(); age != 0 {
+		held = fmt.Sprintf("%s for %s", held, age)
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(), "waiting for another egzo command that is changing this project (held by %s)...\n", held)
 	return stack.LockWait(ctx, s.engine, s.Resolved.Name, imageRef(), lockWait)

@@ -107,6 +107,7 @@ def test_a_command_waiting_for_the_lock_names_the_holder_and_its_age(sandbox, en
     labels = ["--label", f"{LABEL_PREFIX}project={p.name}", "--label", f"{LABEL_PREFIX}kind=lock",
               "--label", f"{LABEL_PREFIX}lock-holder={holder}", "--label", f"{LABEL_PREFIX}lock-expires={int(time.time()) + 3600}"]
     assert engine.run("create", "--name", f"{p.name}.lock", *labels, engine.agent_image()).returncode == 0
+    time.sleep(1.1)  # the age is left out under a second; let the lease be old enough to name it
     with tempfile.TemporaryFile(mode="w+") as stderr:
         waiting = subprocess.Popen([p.egzo.binary, "agent", "rm", "--force", "ghost"], cwd=p.root,
                                    env={**clean_env(dict(os.environ)), **p.env, "NO_COLOR": "1"},

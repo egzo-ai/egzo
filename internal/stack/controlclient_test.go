@@ -42,8 +42,11 @@ func TestAnHTTPAnswerFromASidecarIsADefiniteRefusal(t *testing.T) {
 	}
 }
 
-func TestAnOlderSidecarIsToldToRunProjectUp(t *testing.T) {
-	err := sidecarError("proxy sidecar", "Error: accepts 2 arg(s), received 3", "PUT", "/policy")
+func TestSidecarRequestTellsAnOlderSidecarToRunProjectUp(t *testing.T) {
+	c, fake := newExecEngine(t)
+	fake.stderr = []byte("Error: accepts 2 arg(s), received 3\n")
+	fake.exit = 1
+	_, err := SidecarRequest(context.Background(), c, "proj-proxy-1", "proxy", "PUT", "/policy", []byte("x"))
 	if !errors.Is(err, errOlderSidecar) || !strings.Contains(err.Error(), "egzo project up") {
 		t.Fatalf("old sidecar error = %v; want the fix named", err)
 	}
@@ -55,6 +58,15 @@ func TestControlAboutMapsATwoArgumentSidecarToNoAbout(t *testing.T) {
 	fake.exit = 1
 	if _, err := ControlAbout(context.Background(), c, "proj"); !errors.Is(err, ErrNoAbout) {
 		t.Fatalf("ControlAbout of a 2-argument sidecar = %v; want ErrNoAbout", err)
+	}
+}
+
+func TestControlAboutMapsA404ToNoAbout(t *testing.T) {
+	c, fake := newExecEngine(t)
+	fake.stderr = []byte("GET /v1/about: 404 Not Found\n")
+	fake.exit = 1
+	if _, err := ControlAbout(context.Background(), c, "proj"); !errors.Is(err, ErrNoAbout) {
+		t.Fatalf("ControlAbout of a 404 = %v; want ErrNoAbout", err)
 	}
 }
 
