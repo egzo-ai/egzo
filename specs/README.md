@@ -285,6 +285,8 @@ a container on the project's egress network under the names `example.com`, `www.
 real site. It serves a page under any path, a form, a redirect to another host, and httpbin's echo (`/headers`, `/get`, `/post`,
 `/anything/...`). Call `sitekit.make_certificates(p.root)` before `up`, put `proxy=sitekit.upstream()` in the file, and start the site
 with `sitekit.serving(engine, p)` after `up`; it must be gone before `project down`, which removes the egress network.
+Where the proxy only tunnels (a plain `allow`), the agent checks the certificate itself: give curl the test CA (`Probe.trust_site`,
+`Probe.tunnel` in `proxykit.py`). Chromium needs nothing: it sends Encrypted Client Hello, which the proxy terminates with the project CA.
 
 ## Output contract assumed by the specs
 
