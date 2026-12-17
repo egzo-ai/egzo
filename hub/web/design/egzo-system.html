@@ -657,6 +657,7 @@ pre.code .c { color: var(--term-bright-black); } pre.code .k { color: var(--term
 <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 2.75v10.5 M2.75 8h10.5"/></symbol>
 <symbol id="i-engine" viewBox="0 0 16 16"><path d="M1.75 2.25h12.5v4.5H1.75z M1.75 9.25h12.5v4.5H1.75z M4.25 4.5h1 M4.25 11.5h1 M8 4.5h3.75 M8 11.5h3.75"/></symbol>
 <symbol id="i-key" viewBox="0 0 16 16"><path d="M7.5 10.5a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0z M6.75 8.5l6.5-6.5 M10.5 4.75l1.75 1.75"/></symbol>
+<symbol id="i-bot" viewBox="0 0 16 16"><path d="M4.75 4.75h6.5a2.25 2.25 0 0 1 2.25 2.25v4a2.25 2.25 0 0 1-2.25 2.25h-6.5A2.25 2.25 0 0 1 2.5 11V7a2.25 2.25 0 0 1 2.25-2.25z M8 4.75V2.75 M5.75 8.25h1 M9.25 8.25h1"/><circle cx="8" cy="2" r=".75"/></symbol>
 <symbol id="i-users" viewBox="0 0 16 16"><path d="M8.5 5.25a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z M1.5 13.75c0-2.5 2-4.25 4.5-4.25s4.5 1.75 4.5 4.25 M10.75 3a2.25 2.25 0 0 1 0 4.5 M12.25 9.75c1.4.6 2.25 2 2.25 4"/></symbol>
 <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.5l5.5 2v4.25c0 3.25-2.25 5.5-5.5 6.75-3.25-1.25-5.5-3.5-5.5-6.75V3.5z"/></symbol>
 <symbol id="i-list" viewBox="0 0 16 16"><path d="M2.25 4h1.5 M6 4h7.75 M2.25 8h1.5 M6 8h7.75 M2.25 12h1.5 M6 12h7.75"/></symbol>
@@ -1015,7 +1016,7 @@ function swatches() {
   document.querySelectorAll('.themebar [data-t]').forEach((b) => b.setAttribute('aria-pressed', (root.dataset.theme || 'system') === b.dataset.t));
 }
 document.getElementById('spacebars').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const v = val(`--space-${i}`); return `<div><code style="background:none;padding:0">--space-${i}</code><span class="muted">${v}</span><i style="width:${v}"></i></div>`; }).join('');
-const ICONS = ['term', 'attach', 'play', 'stop', 'trash', 'plus', 'engine', 'key', 'users', 'shield', 'list', 'pulse', 'file', 'logs', 'search', 'x', 'single', 'split', 'grid', 'max', 'popout', 'refresh', 'chev-d', 'chev-r', 'check', 'alert', 'lock', 'swap', 'plug-off', 'ask', 'more', 'home', 'cmd', 'copy', 'signout', 'sun', 'moon'];
+const ICONS = ['term', 'attach', 'play', 'stop', 'trash', 'plus', 'engine', 'key', 'bot', 'users', 'shield', 'list', 'pulse', 'file', 'logs', 'search', 'x', 'single', 'split', 'grid', 'max', 'popout', 'refresh', 'chev-d', 'chev-r', 'check', 'alert', 'lock', 'swap', 'plug-off', 'ask', 'more', 'home', 'cmd', 'copy', 'signout', 'sun', 'moon'];
 document.getElementById('iconlist').innerHTML = ICONS.map((n) => `<div><svg class="icon" aria-hidden="true"><use href="#i-${n}"/></svg>${n}</div>`).join('');
 document.querySelector('.themebar').addEventListener('click', (e) => { const t = e.target.dataset.t; if (!t) return; if (t === 'system') delete root.dataset.theme; else root.dataset.theme = t; swatches(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', swatches);

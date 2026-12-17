@@ -522,7 +522,7 @@ function swatches() {
   document.querySelectorAll('.themebar [data-t]').forEach((b) => b.setAttribute('aria-pressed', (root.dataset.theme || 'system') === b.dataset.t));
 }
 document.getElementById('spacebars').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const v = val(`--space-${i}`); return `<div><code style="background:none;padding:0">--space-${i}</code><span class="muted">${v}</span><i style="width:${v}"></i></div>`; }).join('');
-const ICONS = ['term', 'attach', 'play', 'stop', 'trash', 'plus', 'engine', 'key', 'users', 'shield', 'list', 'pulse', 'file', 'logs', 'search', 'x', 'single', 'split', 'grid', 'max', 'popout', 'refresh', 'chev-d', 'chev-r', 'check', 'alert', 'lock', 'swap', 'plug-off', 'ask', 'more', 'home', 'cmd', 'copy', 'signout', 'sun', 'moon'];
+const ICONS = ['term', 'attach', 'play', 'stop', 'trash', 'plus', 'engine', 'key', 'bot', 'users', 'shield', 'list', 'pulse', 'file', 'logs', 'search', 'x', 'single', 'split', 'grid', 'max', 'popout', 'refresh', 'chev-d', 'chev-r', 'check', 'alert', 'lock', 'swap', 'plug-off', 'ask', 'more', 'home', 'cmd', 'copy', 'signout', 'sun', 'moon'];
 document.getElementById('iconlist').innerHTML = ICONS.map((n) => `<div><svg class="icon" aria-hidden="true"><use href="#i-${n}"/></svg>${n}</div>`).join('');
 document.querySelector('.themebar').addEventListener('click', (e) => { const t = e.target.dataset.t; if (!t) return; if (t === 'system') delete root.dataset.theme; else root.dataset.theme = t; swatches(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', swatches);

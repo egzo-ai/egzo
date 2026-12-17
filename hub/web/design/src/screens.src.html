@@ -626,7 +626,7 @@ function agentRows() {
 const timeline = (rows) => `<ol class="timeline">${rows.map(([t, ty, ag, by, tx]) => `<li><time>${t}</time><span class="type" data-t="${ty}">${ty}</span><span class="text">${ag ? `<b>${ag}</b> ` : ''}${esc(tx)}${by ? ` <span class="muted">· ${P[by].me ? 'you' : P[by].name}</span>` : ''}</span></li>`).join('')}</ol>`;
 
 function pageProject() {
-  const tabs = [['agents', 'Agents', AGENTS.length, 'users'], ['services', 'Services', SERVICES.length], ['timeline', 'Timeline'], ['spec', 'Spec'], ['audit', 'Audit log'], ['members', 'Members', MEMBERS.length]];
+  const tabs = [['agents', 'Agents', AGENTS.length, 'bot'], ['services', 'Services', SERVICES.length], ['timeline', 'Timeline'], ['spec', 'Spec'], ['audit', 'Audit log'], ['members', 'Members', MEMBERS.length]];
   let body = '';
   if (S.projTab === 'agents') body = `<div class="table-wrap"><table class="table"><thead><tr><th>Agent</th><th>Activity</th><th class="hide-md">Status</th><th>Terminal</th><th class="hide-sm">Spawned by</th><th></th></tr></thead><tbody>${agentRows()}</tbody></table></div>
     <p class="muted" style="margin:0;font-size:var(--text-xs)"><span class="kbd">j</span> <span class="kbd">k</span> move · <span class="kbd">Enter</span> open · <span class="kbd">a</span> attach · <span class="kbd">s</span> spawn</p>`;
