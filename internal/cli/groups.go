@@ -297,8 +297,9 @@ func newUnlockCommand(opts *options) *cobra.Command {
 		Use:   "unlock",
 		Short: "Remove the project's lock, left by a command that was killed",
 		Long: "One command at a time changes a project, and the lock is a lease in the engine that the command removes when\n" +
-			"it ends. A command that was killed leaves it until it expires (30 minutes); this removes it now and says who\n" +
-			"held it. Do not use it while another egzo command is changing the project.",
+			"it ends. A command that was killed leaves it: a later command takes it over at once when the killed command ran\n" +
+			"on this host, and otherwise it expires after 30 minutes. This removes it now and says who held it. Do not use it\n" +
+			"while another egzo command is changing the project.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := commandContext(cmd)

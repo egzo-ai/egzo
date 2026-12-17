@@ -28,8 +28,9 @@ func ControlAbout(ctx context.Context, c *engine.Client, project string) (contro
 	reply, err := ControlRequest(ctx, c, project, "GET", "/v1/about", nil)
 	if err != nil {
 		// The status is all an older sidecar can say: its `egzo control request` exits 1 with "GET /v1/about: 404 Not Found: ...", the
-		// operator API's answer to a path it does not know. Only that answer to this request is taken as the question being unknown.
-		if strings.Contains(err.Error(), "GET /v1/about: 404 ") {
+		// operator API's answer to a path it does not know. One older than the request length refuses its third argument
+		// before it looks at the path. Both mean it does not know the question: an older release, to be replaced by up.
+		if strings.Contains(err.Error(), "GET /v1/about: 404 ") || errors.Is(err, errOlderSidecar) {
 			return controlabout.About{}, ErrNoAbout
 		}
 		return controlabout.About{}, err

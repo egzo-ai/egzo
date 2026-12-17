@@ -31,7 +31,7 @@ func standInEnv(ctx context.Context, c *engine.Client, project string, profile *
 	if len(variables) == 0 {
 		return nil, nil
 	}
-	result, err := c.Exec(ctx, project+"-proxy-1", []string{"/egzo", "proxy", "request", "GET", "/agents/" + name + "/stand-ins"}, nil)
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/agents/"+name+"/stand-ins", nil)
 	if err != nil {
 		return nil, fmt.Errorf("get the stand-ins of %s: %w", name, err)
 	}

@@ -4,7 +4,6 @@
 package stack
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -53,12 +52,12 @@ func newSnapshot(project *config.Resolved, desired Desired) ([]byte, string, err
 func pushSnapshot(ctx context.Context, c *engine.Client, data []byte, hash string, desired Desired, fresh bool, out io.Writer) (bool, error) {
 	// A control volume this run just created holds no snapshot yet.
 	if !fresh {
-		probe, err := c.Exec(ctx, desired.Control, []string{"/egzo", "control", "request", "GET", "/v1/specs/" + hash}, nil)
+		probe, err := SidecarRequest(ctx, c, desired.Control, "control", "GET", "/v1/specs/"+hash, nil)
 		if err != nil {
 			return false, fmt.Errorf("check spec snapshot: %w", err)
 		}
 		if probe.ExitCode == 0 {
-			current, err := c.Exec(ctx, desired.Control, []string{"/egzo", "control", "request", "PUT", "/v1/specs/current"}, strings.NewReader(hash))
+			current, err := SidecarRequest(ctx, c, desired.Control, "control", "PUT", "/v1/specs/current", []byte(hash))
 			if err != nil {
 				return false, fmt.Errorf("record the current spec snapshot: %w", err)
 			}
@@ -68,7 +67,7 @@ func pushSnapshot(ctx context.Context, c *engine.Client, data []byte, hash strin
 			return false, nil
 		}
 	}
-	result, err := c.Exec(ctx, desired.Control, []string{"/egzo", "control", "request", "PUT", "/v1/specs/" + hash}, bytes.NewReader(data))
+	result, err := SidecarRequest(ctx, c, desired.Control, "control", "PUT", "/v1/specs/"+hash, data)
 	if err != nil {
 		return false, fmt.Errorf("store spec snapshot: %w", err)
 	}

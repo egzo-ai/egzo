@@ -323,10 +323,13 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   and the name with them. The link lists a clone from the agent's labels with `Clone` set and its `files` verb refuses one
   (`stack.NotReadable`).
 - **The project lock** is an engine-side lease, not a file: a container `<project>.lock` created and never started
-  (creating a container under a name is atomic), labelled with its holder and its expiry (30 minutes). The command
-  that took it removes it when it ends; `egzo project unlock` removes one left by a killed command. It is not
-  observed, so `ps`, `up` and `down` never see it. A flock on the project directory would not work for a client that
-  has no access to the directory.
+  (creating a container under a name is atomic), labelled with its holder (egzo release, pid and host), its expiry (30
+  minutes), and on Linux the holder's boot id, pid-namespace inode and process start time (field 22 of
+  `/proc/<pid>/stat`). The command that took it removes it when it ends. A holder is taken over at once only when its
+  boot id and pid namespace are this machine's and its pid is gone or now has another start time; a holder on another
+  machine or namespace, or one without these labels, keeps the lock until it expires or `egzo project unlock` removes
+  it. It is not observed, so `ps`, `up` and `down` never see it. A flock on the project directory would not work for a
+  client that has no access to the directory.
 - **The prompt** of an agent is read by `up` and published in the template (at most 64 KB); an instance gets it in
   `EGZO_PROMPT`, so a spawn needs no file of the host.
 - Harness integrations map extra workspaces to the harness (e.g. Claude Code additional directories) and seed

@@ -84,8 +84,8 @@ class Egzo:
             try:
                 stdout, stderr = process.communicate(input, timeout=timeout)
             except subprocess.TimeoutExpired:
-                # What egzo printed says which step it got to, and SIGQUIT makes the Go runtime print every goroutine's stack on
-                # stderr as it exits: where it is waiting. A retried communicate loses none of the output.
+                # What egzo printed says which step it got to, and SIGQUIT makes egzo print every goroutine's stack on stderr
+                # before it unwinds and exits: where it is waiting. A retried communicate loses none of the output.
                 process.send_signal(signal.SIGQUIT)
                 try:
                     stdout, stderr = process.communicate(timeout=15)

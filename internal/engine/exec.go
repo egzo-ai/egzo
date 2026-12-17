@@ -20,13 +20,15 @@ type ExecResult struct {
 	ExitCode int
 }
 
+// execTimeout is how long an exec may run before its stream is closed: a sidecar that does not answer must not hang the CLI for ever.
+const execTimeout = 2 * time.Minute
+
 // Exec runs command in a container and feeds it stdin (which may be nil). It is how the CLI and the
 // hub talk to the sidecars: nothing is published on the network, and what is piped through stdin
 // never appears in `inspect`.
 func (c *Client) Exec(ctx context.Context, containerID string, command []string, stdin io.Reader) (ExecResult, error) {
 	var result ExecResult
-	// A sidecar that does not answer must not hang the CLI for ever.
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
 	created, err := c.API.ContainerExecCreate(ctx, containerID, container.ExecOptions{
 		Cmd:          command,
@@ -42,6 +44,17 @@ func (c *Client) Exec(ctx context.Context, containerID string, command []string,
 		return result, err
 	}
 	defer attached.Close()
+	// The stream is a hijacked connection: the engine does not close it when ctx ends, and Demux would wait for
+	// the command to end however long ago the caller's deadline passed. Closing the connection ends the read.
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		select {
+		case <-ctx.Done():
+			attached.Close()
+		case <-finished:
+		}
+	}()
 
 	if stdin != nil {
 		go func() {
@@ -52,12 +65,23 @@ func (c *Client) Exec(ctx context.Context, containerID string, command []string,
 	what := "the output of `" + strings.Join(command, " ") + "`"
 	stdout, stderr := boundedBuffer{what: what}, boundedBuffer{what: what}
 	if _, err := Demux(&stdout, &stderr, attached.Reader); err != nil && err != io.EOF {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return result, execStopped(command, ctxErr)
+		}
 		return result, err
 	}
 	result.Stdout, result.Stderr = stdout.Bytes(), stderr.Bytes()
 
 	result.ExitCode, err = c.waitExit(ctx, created.ID)
+	if err != nil && ctx.Err() != nil {
+		return result, execStopped(command, err)
+	}
 	return result, err
+}
+
+// execStopped is what Exec returns when its context ends the stream: the caller's cancellation or Exec's timeout, named.
+func execStopped(command []string, err error) error {
+	return fmt.Errorf("the command `%s` did not finish: %w", strings.Join(command, " "), err)
 }
 
 // exitWait is how long to wait for the engine to report that a command has finished.

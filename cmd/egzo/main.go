@@ -12,7 +12,11 @@ import (
 )
 
 func main() {
-	if err := cli.New().Execute(); err != nil {
+	err := cli.New().Execute()
+	if cli.StoppedBySIGQUIT() {
+		os.Exit(2) // the goroutine dump is printed; deferred functions have run
+	}
+	if err != nil {
 		if code, ok := cli.IsExitError(err); ok {
 			os.Exit(code) // the command ran in a container and said what it had to say
 		}

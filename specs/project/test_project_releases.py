@@ -18,21 +18,28 @@ from support import custom, spec
 
 SHIM = """#!/bin/sh
 if [ "$1" = control ] && [ "$2" = request ] && [ "$3" = GET ] && [ "$4" = /v1/about ]; then
+{reject}
 {answer}
 fi
 exec /egzo.real "$@"
 """
 
+# A sidecar whose `request` command takes exactly METHOD and PATH, as one older than the length argument does.
+TWO_ARGUMENTS = """  if [ $# -gt 4 ]; then
+    echo 'Error: accepts 2 arg(s), received 3' >&2
+    exit 1
+  fi"""
 # A release from before /v1/about: the operator API answers what it does not know with a 404.
 NO_ABOUT = "  echo 'GET /v1/about: 404 Not Found: 404 page not found' >&2\n  exit 1"
 # An older release, of this core.
 OLDER = """  echo '{"Release":"0.0.1","Core":1}'\n  exit 0"""
 
 
-def older_image(engine, egzo, answer):
-    """The sidecar image of this run, with a binary that answers /v1/about as `answer` says."""
+def older_image(engine, egzo, answer, two_argument=True):
+    """The sidecar image of this run, with a binary that answers /v1/about as `answer` says (and, by default, takes
+    exactly the two arguments an older sidecar's `request` takes)."""
     base = engine.image_for(egzo.binary)
-    script = SHIM.format(answer=answer)
+    script = SHIM.format(reject=TWO_ARGUMENTS if two_argument else "", answer=answer)
     tag = f"egzo-spec-older:{hashlib.sha256((base + script).encode()).hexdigest()[:12]}"
     if engine.run("image", "inspect", tag).returncode == 0:
         return tag
@@ -67,7 +74,7 @@ def test_the_control_sidecar_says_its_release_and_its_core(live_project, engine)
 
 
 def test_ps_and_system_check_say_the_control_sidecar_is_of_another_release(live_project, engine, egzo):
-    live_project.env["EGZO_IMAGE"] = older_image(engine, egzo, OLDER)
+    live_project.env["EGZO_IMAGE"] = older_image(engine, egzo, OLDER, two_argument=False)
     live_project.up(project_file(engine))
     status = rows(live_project)["control"]["status"]
     assert "egzo 0.0.1" in status and f"this egzo ({version(live_project)})" in status

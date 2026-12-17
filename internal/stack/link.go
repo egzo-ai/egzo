@@ -4,7 +4,6 @@
 package stack
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -147,8 +146,8 @@ type LinkUnlock struct {
 	Proxy     string // a company proxy, which may hold credentials
 }
 
-func linkRequest(ctx context.Context, c *engine.Client, project, method, path string, body io.Reader) ([]byte, error) {
-	result, err := c.Exec(ctx, project+"-link-1", []string{"/egzo", "link", "request", method, path}, body)
+func linkRequest(ctx context.Context, c *engine.Client, project, method, path string, body []byte) ([]byte, error) {
+	result, err := SidecarRequest(ctx, c, project+"-link-1", "link", method, path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +173,7 @@ const settleLink = 5 * time.Second
 // unlockLink gives the link the secret key and says where it stands.
 func unlockLink(ctx context.Context, c *engine.Client, project, secretKey string, out, warnings io.Writer) error {
 	body, _ := json.Marshal(LinkUnlock{SecretKey: secretKey, Proxy: os.Getenv("HTTPS_PROXY")})
-	if _, err := linkRequest(ctx, c, project, "PUT", "/unlock", bytes.NewReader(body)); err != nil {
+	if _, err := linkRequest(ctx, c, project, "PUT", "/unlock", body); err != nil {
 		return fmt.Errorf("the link: %w", err)
 	}
 	status, err := LinkStatus(ctx, c, project, settleLink)
@@ -202,7 +201,7 @@ type LinkRegistration struct {
 func RegisterLink(ctx context.Context, c *engine.Client, project, code string) (hublink.Status, error) {
 	var status hublink.Status
 	body, _ := json.Marshal(LinkRegistration{Code: code})
-	reply, err := linkRequest(ctx, c, project, "PUT", "/register", bytes.NewReader(body))
+	reply, err := linkRequest(ctx, c, project, "PUT", "/register", body)
 	if err != nil {
 		return status, err
 	}
@@ -212,7 +211,7 @@ func RegisterLink(ctx context.Context, c *engine.Client, project, code string) (
 // RekeyLink moves the link's key to another secret key, for `egzo project rotate-ca`.
 func RekeyLink(ctx context.Context, c *engine.Client, project, secretKey string) error {
 	body, _ := json.Marshal(LinkUnlock{SecretKey: secretKey})
-	_, err := linkRequest(ctx, c, project, "PUT", "/rekey", bytes.NewReader(body))
+	_, err := linkRequest(ctx, c, project, "PUT", "/rekey", body)
 	return err
 }
 

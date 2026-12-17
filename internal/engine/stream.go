@@ -5,7 +5,9 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -117,8 +119,17 @@ func (c *Client) ExecStream(ctx context.Context, containerID string, command []s
 	default:
 	}
 	if err != nil && err != io.EOF {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 1, fmt.Errorf("the command `%s` did not finish: %w", strings.Join(command, " "), ctxErr)
+		}
 		return 1, err
 	}
-
-	return c.waitExit(ctx, created.ID)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return 1, fmt.Errorf("the command `%s` did not finish: %w", strings.Join(command, " "), ctxErr)
+	}
+	code, err := c.waitExit(ctx, created.ID)
+	if err != nil && ctx.Err() != nil {
+		return 1, fmt.Errorf("the command `%s` did not finish: %w", strings.Join(command, " "), err)
+	}
+	return code, err
 }

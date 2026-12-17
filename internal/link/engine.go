@@ -346,7 +346,7 @@ func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnReque
 		Unattended: s.Unattended, AHP: s.AHP}, progress)
 }
 
-func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (string, error) {
+func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (name string, err error) {
 	published, err := stack.ReadPublished(ctx, d.client, project)
 	if err != nil {
 		return "", err
@@ -356,7 +356,11 @@ func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnR
 	if err != nil {
 		return "", err
 	}
-	defer release()
+	defer func() {
+		if releaseErr := release(); releaseErr != nil {
+			err = errors.Join(err, releaseErr)
+		}
+	}()
 	spawned, err := stack.Spawn(ctx, d.client, project, "", request, &steps{progress: progress})
 	if err != nil {
 		return "", err
@@ -399,7 +403,7 @@ func (d *Engine) Stop(ctx context.Context, project, agent string) error {
 	return d.client.API.ContainerStop(ctx, target.ID, container.StopOptions{Timeout: &timeout})
 }
 
-func (d *Engine) Remove(ctx context.Context, project, agent string, progress func(string)) error {
+func (d *Engine) Remove(ctx context.Context, project, agent string, progress func(string)) (err error) {
 	published, err := stack.ReadPublished(ctx, d.client, project)
 	if err != nil {
 		return err
@@ -409,7 +413,11 @@ func (d *Engine) Remove(ctx context.Context, project, agent string, progress fun
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer func() {
+		if releaseErr := release(); releaseErr != nil {
+			err = errors.Join(err, releaseErr)
+		}
+	}()
 	observed, _, err := d.instance(ctx, project, agent)
 	if err != nil {
 		return err
