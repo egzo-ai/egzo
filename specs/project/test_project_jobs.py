@@ -32,7 +32,7 @@ PROD = {
 }
 
 
-def document(engine, egzo, hub, ssh_server):
+def document(engine, egzo, hub, ssh_server, ssh_image):
     image = engine.session_image(egzo.binary)
     worker = lambda **extra: custom(image, env={"FAKE_TUI": "cat"}, **extra)
     job = lambda **extra: {"image": "docker.io/library/alpine:3", "egress": "prod", "secrets": {"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"},
@@ -50,16 +50,23 @@ def document(engine, egzo, hub, ssh_server):
             "slow": job(timeout="2s", services={}),
             # A template that would wait long enough for a person to kill it.
             "long": job(timeout="10m", services={}, resources={"cpus": 1, "memory": "256m", "pids": 64}),
-            # A job image with openssh-client, for the ssh through the proxy spec.
-            "ssh": {"image": "docker.io/library/buildpack-deps:bookworm-scm", "egress": "ops", "timeout": "1m", "secrets": {}, "services": {}},
+            # A job image with openssh-client, for the ssh through the proxy spec (ssh_job_image).
+            "ssh": {"image": ssh_image, "egress": "ops", "timeout": "1m", "secrets": {}, "services": {}},
         },
     )
 
 
 @pytest.fixture(scope="module")
-def project(shared_project, engine, egzo, fake_hub, ssh_server):
+def ssh_job_image(engine, registry):
+    """A job image with openssh-client: the specs' base image, pushed to the test registry, since `up` pins a job's image to the
+    digest a registry gave it."""
+    return registry.push(engine.base_image(), "egzo-spec-base", engine.base_image().split(":")[1])
+
+
+@pytest.fixture(scope="module")
+def project(shared_project, engine, egzo, fake_hub, ssh_server, ssh_job_image):
     shared_project.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": ssh_server.private_key})
-    shared_project.write(document(engine, egzo, fake_hub, ssh_server))
+    shared_project.write(document(engine, egzo, fake_hub, ssh_server, ssh_job_image))
     shared_project.ok("project up")
     shared_project.ok("project register", input=fake_hub.code("alice") + "\n")
     fake_hub.must(shared_project.name, "spawn", Template="coder", Name="coder-1", Actor="user:7")
@@ -273,13 +280,13 @@ def test_agents_shows_what_a_template_may_run_and_what_each_job_allows(project, 
     assert "ssh" not in ssh_job, "ssh servers are described only under egress, not as a top-level field"
 
 
-def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(project, coder, engine, egzo, fake_hub, ssh_server):
+def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(project, coder, engine, egzo, fake_hub, ssh_server, ssh_job_image):
     listed, error = tool(coder, "agents")
     assert error is None, error
     before = listed["job_templates"]["prod-deploy"]["egress"]
     assert before["allow"] == ["api.example.com"] and before["ssh"] == ["prod"], before
 
-    changed = document(engine, egzo, fake_hub, ssh_server)
+    changed = document(engine, egzo, fake_hub, ssh_server, ssh_job_image)
     changed["egress"]["prod"]["allow"].append("new.example.com")
     changed["egress"]["prod"]["ssh"]["staging"] = {
         "host": "staging.example.com", "user": "deploy", "key": "env/PROD_SSH_KEY", "host_key": SSH_HOST_KEY}
@@ -292,7 +299,7 @@ def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(pro
         assert after["allow"] == ["api.example.com", "new.example.com"], after
         assert after["ssh"] == ["prod", "staging"], after
     finally:
-        project.write(document(engine, egzo, fake_hub, ssh_server))
+        project.write(document(engine, egzo, fake_hub, ssh_server, ssh_job_image))
         project.ok("project up", timeout=300)
     listed, error = tool(coder, "agents")
     assert error is None, error
@@ -300,12 +307,12 @@ def test_an_agent_sees_up_changes_to_a_job_profiles_egress_without_a_restart(pro
     assert restored["allow"] == ["api.example.com"] and restored["ssh"] == ["prod"], restored
 
 
-def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, egzo, fake_hub, ssh_server, make_project):
+def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, egzo, fake_hub, ssh_server, ssh_job_image, make_project):
     """features.off: [jobs] is published with the templates, so control refuses before a person is asked: the hub could never
     draw the approval."""
     p = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.kata)
     p.env.update({"DEPLOY_KEY": "a-deploy-key", "PROD_DB_URL": "postgres://db", "PROD_SSH_KEY": ssh_server.private_key})
-    doc = document(engine, egzo, fake_hub, ssh_server)
+    doc = document(engine, egzo, fake_hub, ssh_server, ssh_job_image)
     doc["features"] = {"off": ["jobs"]}
     p.write(doc)
     try:

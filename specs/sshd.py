@@ -93,17 +93,18 @@ def default_bridge_gateway(engine):
 
 def start(engine):
     """Build the image (once per content), start a server and return it when sshd says it listens."""
-    digest = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(IMAGE_DIR.iterdir()))).hexdigest()[:12]
+    base = engine.base_image()
+    digest = hashlib.sha256(base.encode() + b"".join(p.read_bytes() for p in sorted(IMAGE_DIR.iterdir()))).hexdigest()[:12]
     tag = f"egzo-spec-sshd:{digest}"
     if engine.run("image", "inspect", tag).returncode != 0:
-        built = engine.run("build", "-t", tag, str(IMAGE_DIR))
+        built = engine.run("build", "--build-arg", f"BASE={base}", "-t", tag, str(IMAGE_DIR))
         assert built.returncode == 0, f"could not build the sshd image with {engine.cli}:\n{built.stderr[-3000:]}"
     host = host_address(engine)
     reach = host
     if engine.cli == "podman" and engine.rootless and not os.environ.get(HOST_ENV):
         # pasta gives a container the host's own address, so that address is the container itself: the host is
         # reached under the name Podman defines for it.
-        reach = engine.run("run", "--rm", "docker.io/library/alpine:3", "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]
+        reach = engine.run("run", "--rm", engine.agent_image(), "sh", "-c", "getent hosts host.containers.internal").stdout.split()[0]
     name = f"egzo-spec-sshd-{os.getpid()}"
     engine.run("rm", "-f", name)
     # Attached: the log is read as it comes, so there is nothing to poll. sshd logs to stderr (-e).
