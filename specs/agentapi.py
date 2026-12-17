@@ -46,15 +46,113 @@ class Agent:
     def token(self):
         return dict(i.split("=", 1) for i in self.container.raw["Config"]["Env"])["EGZO_TOKEN"]
 
+    @staticmethod
+    def _is_connect_timeout(result):
+        """Whether curl could not connect or timed out talking to control (exit 7 or 28)."""
+        return result.returncode in (7, 28) or bool(re.search(r"curl: \((?:7|28)\)|curl exit (?:7|28)\b", result.stderr))
+
+    def _diagnostics(self):
+        """What both sides looked like when an agent-to-control call timed out. Best effort: this never replaces the assertion."""
+        sections = []
+
+        def section(title, read):
+            try:
+                value = read()
+            except Exception as error:  # noqa: BLE001 - a diagnostic must not replace the failure it explains
+                value = f"(unreadable: {error!r})"
+            sections.append(f"{title}:\n{value}")
+
+        def inside_agent():
+            script = (
+                "echo '== ip neigh =='; ip neigh 2>&1 || cat /proc/net/arp 2>&1; "
+                "echo '== ip route =='; (ip route 2>&1 || true); "
+                "echo '== /etc/hosts =='; cat /etc/hosts 2>&1; "
+                "echo '== curl -v control /healthz =='; curl -v -m 5 \"$EGZO_CONTROL_URL/healthz\" 2>&1"
+            )
+            result = self.exec(script)
+            return f"exit {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+
+        def names():
+            control_name = f"{self.project.name}-control-1"
+            agent_name = self._container_name or self.project.container(self.name)
+            try:
+                for resource in self.engine.containers(self.project.name):
+                    if resource.labels.get(f"{LABEL_PREFIX}service") == "control":
+                        control_name = resource.name
+                    elif resource.labels.get(f"{LABEL_PREFIX}kind") == "agent" and resource.labels.get(f"{LABEL_PREFIX}instance") == self.name:
+                        agent_name = resource.name
+            except Exception:  # noqa: BLE001 - fall back to the conventional names
+                pass
+            return control_name, agent_name
+
+        try:
+            control_name, agent_name = names()
+        except Exception:  # noqa: BLE001 - still gather the inside-agent half
+            control_name, agent_name = f"{self.project.name}-control-1", f"{self.project.name}-{self.name}"
+
+        def agent_networks():
+            raw = self.engine.inspect(agent_name)
+            return json.dumps(raw.get("NetworkSettings", {}).get("Networks"), indent=2, sort_keys=True, default=str)
+
+        def control_inspect():
+            raw = self.engine.inspect(control_name)
+            agent_raw = self.engine.inspect(agent_name)
+            agent_nets = agent_raw.get("NetworkSettings", {}).get("Networks") or {}
+            control_nets = raw.get("NetworkSettings", {}).get("Networks") or {}
+            if isinstance(agent_nets, dict):
+                net_names = list(agent_nets)
+            elif isinstance(agent_nets, list):
+                net_names = [entry.get("Name") for entry in agent_nets if isinstance(entry, dict) and entry.get("Name")]
+            else:
+                net_names = []
+            lines = [
+                "state: " + json.dumps(raw.get("State"), sort_keys=True, default=str),
+                "control on the agent's network(s):",
+            ]
+            for net in net_names:
+                if isinstance(control_nets, dict):
+                    info = control_nets.get(net)
+                elif isinstance(control_nets, list):
+                    info = next((entry for entry in control_nets if isinstance(entry, dict) and entry.get("Name") == net), None)
+                else:
+                    info = None
+                lines.append(f"  {net}: {json.dumps(info, sort_keys=True, default=str)}")
+                if isinstance(info, dict):
+                    lines.append(f"    ip={info.get('IPAddress')} mac={info.get('MacAddress')} gateway={info.get('Gateway')}")
+            if not net_names:
+                lines.append("  (agent has no networks) control networks: " + json.dumps(control_nets, sort_keys=True, default=str))
+            return "\n".join(lines)
+
+        def control_logs():
+            result = self.engine.run("logs", control_name)
+            lines = result.stdout.splitlines() + result.stderr.splitlines()
+            text = "\n".join(lines[-50:]) if lines else "(empty)"
+            if result.returncode != 0:
+                text += f"\n(logs exited {result.returncode})"
+            return text
+
+        section("inside agent", inside_agent)
+        section(f"agent networks ({agent_name})", agent_networks)
+        section(f"control inspect ({control_name})", control_inspect)
+        section(f"control logs, last 50 lines ({control_name})", control_logs)
+        return "\n".join(sections)
+
+    def _failure(self, result, base):
+        if self._is_connect_timeout(result):
+            return f"{base}\n{self._diagnostics()}"
+        return base
+
     def calls(self, *requests):
         """Each request is (verb, path) or (verb, path, body); returns [(status, json or text)], all from one exec."""
         script = []
         for verb, path, *body in requests:
             data = f" -H 'content-type: application/json' -d {shlex.quote(json.dumps(body[0]))}" if body and body[0] is not None else ""
-            script.append(
+            curl = (
                 f'curl -sS -m 10 -w "\\n%{{http_code}}\\n{END}\\n" -u "$EGZO_AGENT:$EGZO_TOKEN" -X {verb} "$EGZO_CONTROL_URL{path}"{data}'
             )
-        out = self.exec("\n".join(script)).stdout
+            script.append(f'{curl}; code=$?; [ $code -eq 0 ] || echo "curl exit $code" >&2')
+        result = self.exec("\n".join(script))
+        out = result.stdout
         results = []
         for chunk in out.split(f"{END}\n")[:-1]:
             text, _, code = chunk.rstrip("\n").rpartition("\n")
@@ -62,7 +160,7 @@ class Agent:
                 results.append((int(code), json.loads(text)))
             except ValueError:
                 results.append((int(code or 0), text))
-        assert len(results) == len(requests), out
+        assert len(results) == len(requests), self._failure(result, f"{out}stderr:\n{result.stderr}" if result.stderr else out)
         return results
 
     def call(self, verb, path, body=None):
@@ -92,7 +190,7 @@ class Agent:
             f"-H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d {shlex.quote(body)}"
         )
         reply = self.exec(command)
-        assert reply.returncode == 0, reply.stderr
+        assert reply.returncode == 0, self._failure(reply, reply.stderr)
         return json.loads(reply.stdout)
 
     def tool(self, name, /, **arguments):
