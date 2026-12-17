@@ -30,7 +30,8 @@ def make_certificates(directory, names=(IDP, API)):
     def openssl(*args):
         subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=directory)
     openssl("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "ca.key", "-days", "2",
-            "-subj", "/CN=oauth spec root", "-out", "stub-ca.pem")
+            "-subj", "/CN=oauth spec root", "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-out", "stub-ca.pem")
     openssl("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", "stub.key", "-subj", f"/CN={names[0]}", "-out", "stub.csr")
     (directory / "san.ext").write_text("subjectAltName=" + ",".join(f"DNS:{name}" for name in names) + "\n")
     openssl("x509", "-req", "-in", "stub.csr", "-CA", "stub-ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-extfile", "san.ext", "-out", "stub.crt")

@@ -5,8 +5,9 @@
 
 A browser is a basic tool, so it is built into the stock `claude-code` and `opencode` images and registered with the harness: no flavor of
 the image, no recipe. These specs drive it the way a harness does (they start the MCP server the harness configuration names and call its
-tools) and let the real Chromium reach real sites through the real proxy, with nothing configured in the client but the project's egress
-profile. No model is called. They need example.com and httpbin.org, and fail when those cannot be reached.
+tools) and let the real Chromium reach real HTTPS sites through the real proxy, with nothing configured in the client but the project's
+egress profile. No model is called. The sites are a local stand-in (`fixtures/local_site.py`) under the names example.com and
+httpbin.org, with a certificate of a test CA the project trusts upstream (`proxy.upstream`), so the specs need no public internet.
 
 One project is up for the whole module, with the harnesses, their copies without a browser, and the profiles these specs browse with."""
 
@@ -18,12 +19,13 @@ from pathlib import Path
 
 import pytest
 
+from oauthkit import make_certificates
 from support import agent, spec
-
-pytestmark = pytest.mark.usefixtures("internet", "httpbin")
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 HARNESSES = ["claude-code", "opencode"]
+SITE_HOSTS = ("example.com", "httpbin.org")
+SITE = "local-site"
 PASSWORD = 's3cr"t p&ss=w0rd+/%'
 DEV_PAGE = "require('http').createServer((q, r) => r.end('<title>dev</title><h1>local dev page</h1>')).listen(8123)"
 CONFIG_FILE = {"claude-code": "$HOME/.claude.json", "opencode": "$HOME/.config/opencode/opencode.json"}
@@ -50,6 +52,7 @@ def without_browser(engine, base):
 def sandbox(shared_project, engine, egzo):
     p = shared_project
     p.env.update(ANTHROPIC_API_KEY="sk-ant-egzo-spec-not-a-real-key-0000000000", DEPLOY_TOKEN=PASSWORD)
+    make_certificates(p.root, SITE_HOSTS)
     images = {name: engine.harness_image(name, egzo.binary) for name in HARNESSES}
     agents = {name: agent(harness=name, image=image, egress="example") for name, image in images.items()}
     agents |= {f"{name}-bare": agent(harness=name, image=without_browser(engine, image), egress="example") for name, image in images.items()}
@@ -57,6 +60,7 @@ def sandbox(shared_project, engine, egzo):
     agents["login"] = agent(harness="claude-code", image=images["claude-code"], egress="login")
     p.up(
         spec(
+            proxy={"upstream": {"ca": "./stub-ca.pem", "private_hosts": list(SITE_HOSTS)}},
             egress={
                 "example": {**MODEL_API, "allow": [*MODEL_API["allow"], "example.com"]},
                 "wild": {**MODEL_API, "services": {**MODEL_API["services"], "browse": {"hosts": ["*"], "inspect": True}}},
@@ -67,7 +71,24 @@ def sandbox(shared_project, engine, egzo):
         ),
         timeout=900,
     )
-    return p
+    site = f"{p.name}-{SITE}"
+    aliases = [flag for host in SITE_HOSTS for flag in ("--network-alias", host)]
+    started = engine.run("run", "-d", "--name", site, "--network", f"{p.name}_egress", *aliases, engine.agent_image(), "sleep", "infinity")
+    assert started.returncode == 0, started.stderr
+    for source in ("stub.crt", "stub.key"):
+        engine.put_file(site, p.root / source, f"/tmp/{source}")
+    engine.put_file(site, FIXTURES / "local_site.py", "/tmp/local_site.py")
+    engine.exec(site, "python3", "/tmp/local_site.py", "/tmp/stub.crt", "/tmp/stub.key", "/tmp/site.log", detach=True)
+    for _ in range(100):
+        if engine.exec(site, "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 443), 1).close()").returncode == 0:
+            break
+        time.sleep(0.2)
+    else:
+        pytest.fail("the local HTTPS site did not start")
+    try:
+        yield p
+    finally:
+        engine.run("rm", "-f", site)
 
 
 @pytest.fixture(autouse=True)
