@@ -29,7 +29,27 @@ func SidecarRequest(ctx context.Context, c *engine.Client, container, program, m
 	if len(body) > 0 {
 		stdin = bytes.NewReader(body)
 	}
-	return c.Exec(ctx, container, []string{"/egzo", program, "request", method, path, strconv.Itoa(len(body))}, stdin)
+	result, err := c.Exec(ctx, container, []string{"/egzo", program, "request", method, path, strconv.Itoa(len(body))}, stdin)
+	if err != nil {
+		return result, err
+	}
+	if result.ExitCode != 0 {
+		message := strings.TrimSpace(string(result.Stderr))
+		if message == "" {
+			message = strings.TrimSpace(string(result.Stdout))
+		}
+		if isOlderSidecarMessage(message) {
+			return result, fmt.Errorf("%s sidecar: %w: %s; run `egzo project up` to update it", program, errOlderSidecar, message)
+		}
+	}
+	return result, nil
+}
+
+// isOlderSidecarMessage reports whether message is the refusal of a sidecar whose `request` takes exactly 2 arguments.
+func isOlderSidecarMessage(message string) bool {
+	text := strings.TrimSpace(message)
+	text = strings.TrimPrefix(text, "Error: ")
+	return strings.Contains(text, "accepts 2 arg(s), received 3")
 }
 
 // sidecarRequest sends one request to a sidecar's operator API through exec: program is the sidecar's subcommand
@@ -37,6 +57,9 @@ func SidecarRequest(ctx context.Context, c *engine.Client, container, program, m
 func sidecarRequest(ctx context.Context, c *engine.Client, container, program, name, method, path string, body []byte) ([]byte, error) {
 	result, err := SidecarRequest(ctx, c, container, program, method, path, body)
 	if err != nil {
+		if errors.Is(err, errOlderSidecar) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%s: %w (is the project up?)", name, err)
 	}
 	if result.ExitCode != 0 {
@@ -67,14 +90,10 @@ func (e *SidecarError) Refused() bool { return e.Status >= 400 && e.Status < 500
 var errOlderSidecar = errors.New("older than this egzo")
 
 // sidecarError reads the HTTP status out of the error `egzo control request` (or `proxy request`) printed for non-2xx. The
-// operator client formats it as "<METHOD> <PATH>: <STATUS> <TEXT>...", after main's "Error: " prefix. A sidecar older
-// than this egzo refuses the third argument of `request`; it gets the fix every such caller wants: run `egzo project up`.
+// operator client formats it as "<METHOD> <PATH>: <STATUS> <TEXT>...", after main's "Error: " prefix.
 func sidecarError(name, message, method, path string) error {
 	text := strings.TrimSpace(message)
 	text = strings.TrimPrefix(text, "Error: ")
-	if strings.Contains(text, "accepts 2 arg(s), received 3") {
-		return fmt.Errorf("%s: %w: %s; run `egzo project up` to update it", name, errOlderSidecar, message)
-	}
 	prefix := method + " " + path + ": "
 	if strings.HasPrefix(text, prefix) {
 		rest := strings.TrimPrefix(text, prefix)

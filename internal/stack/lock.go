@@ -51,13 +51,13 @@ type LockedError struct {
 	Expires time.Time
 }
 
-// Age is how long the lease has been held.
+// Age is how long the lease has been held, rounded to the second: zero when Since is unknown or under a second.
 func (e *LockedError) Age() time.Duration {
 	if e.Since.IsZero() {
 		return 0
 	}
 	age := time.Since(e.Since)
-	if age < 0 {
+	if age < time.Second {
 		return 0
 	}
 	return age.Round(time.Second)
@@ -65,8 +65,8 @@ func (e *LockedError) Age() time.Duration {
 
 func (e *LockedError) Error() string {
 	held := ""
-	if !e.Since.IsZero() {
-		held = fmt.Sprintf(", held for %s", e.Age())
+	if age := e.Age(); age != 0 {
+		held = fmt.Sprintf(", held for %s", age)
 	}
 	return fmt.Sprintf("another egzo command is changing this project right now (held by %s%s, until %s): wait for it to finish; "+
 		"if that command was killed, `egzo project unlock` removes its lock", e.Holder, held, e.Expires.Local().Format("15:04:05"))

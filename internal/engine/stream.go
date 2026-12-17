@@ -124,9 +124,6 @@ func (c *Client) ExecStream(ctx context.Context, containerID string, command []s
 		}
 		return 1, err
 	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return 1, fmt.Errorf("the command `%s` did not finish: %w", strings.Join(command, " "), ctxErr)
-	}
 	code, err := c.waitExit(ctx, created.ID)
 	if err != nil && ctx.Err() != nil {
 		return 1, fmt.Errorf("the command `%s` did not finish: %w", strings.Join(command, " "), err)
