@@ -26,11 +26,10 @@ usage() {
 	exit 2
 }
 
-# The CLI of an engine of scripts/ci-engine.sh. The rootful Podman's storage is root's; the rootless one's is the runner user's.
+# The CLI of an engine of scripts/ci-engine.sh.
 engine_cli() {
 	case "$1" in
 	docker | docker-*) echo docker ;;
-	podman) echo "sudo podman" ;;
 	podman-rootless) echo podman ;;
 	*) echo "unknown engine: $1" >&2; exit 2 ;;
 	esac

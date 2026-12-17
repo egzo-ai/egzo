@@ -115,5 +115,4 @@ Without `no-new-privileges`, or with `--security-opt apparmor=unconfined`, both 
 operator's `egzo agent exec`) acting on one the container started: reading another process's working directory, writing to
 `/proc/1/fd/1`, and the browser (`kill EACCES` in the MCP client).
 
-**Workaround.** Set `apparmor_profile = "unconfined"` in `containers.conf`. egzo's CI does this for its rootful Podman cell
-(`scripts/ci-engine.sh`).
+**Workaround.** Set `apparmor_profile = "unconfined"` in `containers.conf`. egzo's CI no longer has a rootful Podman cell, as rootful Podman is unsupported in 1.0.

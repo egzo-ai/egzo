@@ -92,7 +92,6 @@ The specs run on GitHub Actions, one fresh VM per reference platform (`.github/w
 | `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | smoke set | experimental |
 | `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | smoke set, four shards | four shards, experimental |
 | `podman-rootless` | a rootless Podman host, no gVisor | smoke set, four shards | four shards, experimental |
-| `podman` | a rootful Podman host, no gVisor | none | experimental, and not a supported platform |
 
 The smoke set is the specs marked `smoke` (`pytest -m smoke`): one or two per core area, about a minute on Docker. Every job a pull
 request runs is a required check ([#373](https://github.com/egzo-ai/egzo/issues/373)): `specs (<cell>, smoke)` and
@@ -150,11 +149,9 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   serially (`pytest --shard <name>`; `SHARDS` in `conftest.py` maps paths to shards, and a file it does not name is in `rest`). Only
   the harness shards and the smoke set download the harness images. A cell's badge is failing when one of its shards failed
   (`scripts/ci-badges.sh`). Unsharded, docker-kata took about an hour.
-- **Podman cells.** Things the first runs found that are about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
-  the rootful socket is served by `podman system service` in a `/run/podman` the runner user can enter (systemd leaves it
-  root-only); the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker
-  does); and the rootful cell runs without Ubuntu's AppArmor container profile
-  ([docs/podman.md](../docs/podman.md#rootful-podman-on-apparmor-hosts-exec-cannot-reach-the-containers-processes)). gVisor comes from its release archive (`gvisor.tar.bz2`), as the separate
+- **The Podman cell.** Something the first runs found that is about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
+  the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker
+  does). CI has no rootful Podman cell: rootful Podman is unsupported in 1.0 ([docs/podman.md](../docs/podman.md)). gVisor comes from its release archive (`gvisor.tar.bz2`), as the separate
   `runsc` files are gone; sysbox from its release package (`sysbox-ce_<version>.linux_<arch>.deb`), checked against the
   digest GitHub publishes, then made the default runtime in `daemon.json`. Podman 5.7 refuses the `uid=` option of a tmpfs mount, so egzo's sidecar tmpfs use `mode=1777`.
 - **The images are built once per run, and the specs run on them.** The `images (amd64)` and `images (arm64)` jobs of

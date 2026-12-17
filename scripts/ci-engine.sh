@@ -2,7 +2,7 @@
 # Prepare a fresh CI runner to be one reference platform of the specs (specs/README.md). The runner is a throwaway VM, so it
 # is changed freely: nothing here is meant for a developer machine.
 #
-#   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | docker-kata | podman | podman-rootless
+#   scripts/ci-engine.sh docker | docker-gvisor | docker-sysbox | docker-kata | podman-rootless
 #
 # Docker and Podman come with the runner image; this installs gVisor or sysbox as Docker's default runtime, or Kata as a runtime besides
 # it, and starts the Podman API socket the platform names. For podman-rootless the socket's directory is exported through $GITHUB_ENV, as the specs look for it there.
@@ -176,24 +176,6 @@ docker-kata)
 	fi
 	echo "container kernel: $started (host: $(uname -r)), first Kata container in $(($(date +%s) - start))s"
 	[ "$started" != "$(uname -r)" ] || { echo "the container does not run under Kata" >&2; exit 1; }
-	;;
-podman)
-	insecure_test_registry
-	# rootful Podman: the API service of root on /run/podman/podman.sock, which the runner user may use (the VM is thrown away).
-	# systemd's podman.socket makes /run/podman readable by root only, so the service is started here instead.
-	# Ubuntu's AppArmor puts a rootful Podman container's init and its exec'd processes in two stacked profiles as soon as
-	# no-new-privileges is set, and they then cannot signal or inspect each other (docs/podman.md).
-	sudo mkdir -p /etc/containers/containers.conf.d
-	printf '[containers]\napparmor_profile = "unconfined"\n' | sudo tee /etc/containers/containers.conf.d/50-spec-apparmor.conf
-	sudo systemctl disable --now podman.socket podman.service 2>/dev/null || true
-	sudo rm -rf /run/podman
-	sudo mkdir -m 0755 /run/podman
-	sudo nohup podman system service --time=0 unix:///run/podman/podman.sock >/tmp/podman-service.log 2>&1 &
-	for _ in $(seq 1 30); do [ -S /run/podman/podman.sock ] && break; sleep 1; done
-	[ -S /run/podman/podman.sock ] || { cat /tmp/podman-service.log; echo "the Podman socket did not appear" >&2; exit 1; }
-	sudo chmod 0666 /run/podman/podman.sock
-	ls -ld /run/podman /run/podman/podman.sock
-	sudo podman version
 	;;
 podman-rootless)
 	insecure_test_registry
