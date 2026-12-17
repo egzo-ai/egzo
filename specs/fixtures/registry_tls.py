@@ -17,7 +17,7 @@ import sys
 import threading
 
 CERT, KEY, HOST, PORT = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-CONTEXT = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+CONTEXT = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
 CONTEXT.minimum_version = ssl.TLSVersion.TLSv1_2
 CONTEXT.load_cert_chain(CERT, KEY)
 
