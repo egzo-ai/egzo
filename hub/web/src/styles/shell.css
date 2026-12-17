@@ -253,6 +253,8 @@ html[data-keyboard] .app { min-height: 0; }
 .hubbar-links .warn { color: var(--status-unreachable); font-size: var(--text-xs); }
 .hubbar .me { height: 30px; }
 
+.inbox-btn { position: relative; flex: none; }
+.inbox-btn .badge { position: absolute; top: -1px; right: -3px; height: 14px; min-width: 14px; padding: 0 3px; justify-content: center; font-size: 9px; line-height: 1; }
 .side .back { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; flex: none; color: var(--text-2); text-decoration: none; border-radius: var(--radius-1); border: 1px solid var(--border-strong); }
 .side .back:hover { background: var(--surface-2); color: var(--text); }
 .side .proj-title { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text); text-decoration: none; }

@@ -101,6 +101,13 @@
     {:else}
       <span class="proj-title"><span class="who"><b>{workspace.scope}</b></span></span>
     {/if}
+    {#if !workspace.phone}
+      <a class="btn inbox-btn" data-variant="quiet" data-icon-only href={href.inbox()} title="Inbox: what agents ask you, in every project"
+        aria-label={app.inboxOpen ? `Inbox, ${app.inboxOpen} open` : "Inbox"} aria-current={route.name === "inbox" ? "page" : undefined} onclick={showPage}>
+        <Icon name="mail" size="sm" />
+        {#if app.inboxOpen}<span class="badge" data-tone="accent" data-testid="inbox-count" aria-hidden="true">{app.inboxOpen}</span>{/if}
+      </a>
+    {/if}
     <button class="btn close-nav" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close menu" onclick={() => (workspace.navOpen = false)}><Icon name="x" /></button>
   </div>
   <button class="goto" aria-label="Go to a project or agent" onclick={() => (app.palette = true)}>
@@ -108,11 +115,6 @@
   </button>
 
   <div class="side-scroll">
-    <div class="side-list" style="padding-top:var(--space-2)">
-      <a class="nav-item" href={href.inbox()} title="Inbox: what agents ask you, in every project" onclick={showPage}>
-        <span class="ic"><Icon name="mail" size="sm" /></span><span class="nm">Inbox</span><span class="end">{#if app.inboxOpen}<span class="badge" data-tone="accent" data-testid="inbox-count" aria-label="{app.inboxOpen} waiting for you">{app.inboxOpen}</span>{/if}</span>
-      </a>
-    </div>
     {#if sections}
       {@const p = sections.project}
       <div class="side-list" style="padding-top:var(--space-2)">

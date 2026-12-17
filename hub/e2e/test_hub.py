@@ -1583,3 +1583,47 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     expect(page.locator('[data-message="m3"]')).to_be_visible()  # the 3 s poll brings it in
     page.locator('[data-message="m3"]').get_by_role("link", name="Open chat").click()
     expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-1")
+
+
+def test_the_inbox_sits_at_the_top_of_a_project_and_not_in_its_tabs(single_hub, page):
+    single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", user="admin", kind="question",
+                     subject="Which branch", text="?")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    side = page.locator("nav.side")
+    inbox = side.locator(".side-head").get_by_role("link", name="Inbox, 1 open")
+    expect(inbox).to_be_visible()
+    expect(inbox).to_have_attribute("href", "/inbox")
+    expect(inbox).to_have_attribute("title", "Inbox: what agents ask you, in every project")
+    expect(inbox.get_by_test_id("inbox-count")).to_have_text("1")
+    expect(side.locator(".side-scroll").get_by_role("link", name=re.compile("Inbox"))).to_have_count(0)
+    inbox.click()
+    expect(page).to_have_url(single_hub.url + "/inbox")
+    expect(page.get_by_role("navigation", name="Hub").get_by_role("link", name="Inbox, 1 open")).to_be_visible()
+
+
+def test_a_phone_keeps_the_inbox_in_its_top_bar_with_a_terminal_open(single_hub, browser):
+    single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", user="admin", kind="request",
+                     subject="Rename the repo", text="May I rename it?")
+    context = browser.new_context(viewport={"width": 390, "height": 800})
+    page = context.new_page()
+    sign_in_phone(page, single_hub)
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    mbar = page.locator("header.mbar")
+    inbox = mbar.get_by_role("link", name="Inbox, 1 open")
+    expect(inbox).to_be_visible()
+    expect(inbox).to_have_attribute("title", "Inbox: what agents ask you, in every project")
+    # beside the search button, on the same row
+    search = mbar.get_by_role("button", name="Go to")
+    assert search.bounding_box() and inbox.bounding_box()
+    assert abs(inbox.bounding_box()["y"] - search.bounding_box()["y"]) < 20
+    # a terminal open over the page keeps it
+    page.goto(single_hub.url + single_hub.p("web"))
+    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
+    expect(terminal_state(page)).to_have_text("connected")
+    expect(inbox).to_be_visible()
+    expect(page.get_by_test_id("inbox-count")).to_have_text("1")
+    inbox.click()
+    expect(page).to_have_url(single_hub.url + "/inbox")
+    expect(page.get_by_role("navigation", name="Hub").get_by_role("link", name="Inbox, 1 open")).to_be_visible()
+    context.close()
