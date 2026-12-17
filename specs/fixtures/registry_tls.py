@@ -17,9 +17,6 @@ import sys
 import threading
 
 CERT, KEY, HOST, PORT = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-CONTEXT = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-CONTEXT.minimum_version = ssl.TLSVersion.TLSv1_2
-CONTEXT.load_cert_chain(CERT, KEY)
 
 
 def copy(source, destination):
@@ -37,8 +34,9 @@ def copy(source, destination):
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
+        client = self.request
         try:
-            client = CONTEXT.wrap_socket(self.request, server_side=True)
+            client.do_handshake()
         except OSError:
             return
         try:
@@ -62,4 +60,10 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
-Server(("0.0.0.0", 443), Handler).serve_forever()
+server = Server(("0.0.0.0", 443), Handler)
+context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+context.minimum_version = ssl.TLSVersion.TLSv1_2
+context.load_cert_chain(CERT, KEY)
+# The handshake is each connection's, in its handler thread, so a client that stalls in it holds up no other.
+server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+server.serve_forever()
