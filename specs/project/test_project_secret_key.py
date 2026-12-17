@@ -10,14 +10,18 @@ import subprocess
 
 import pytest
 
+from sitekit import make_certificates, serving, upstream
 from support import SECRET_KEY_VALUE, SECRET_KEY_VARIABLE, custom, spec
 
 OTHER_KEY = "another-spec-secret-key-" + "fedcba9876543210" * 3
 
 
-def document(image):
+def document(project, image):
     # example.com is inspected, so the proxy terminates TLS for it: a certificate minted with the CA's key, which must be open.
-    return spec(egress={"default": {"services": {"docs": {"hosts": ["example.com"], "inspect": True}}}}, agents={"coder": custom(image)})
+    # It is the specs' own stand-in (sitekit.py), started once `up` has made the egress network.
+    make_certificates(project.root)
+    return spec(egress={"default": {"services": {"docs": {"hosts": ["example.com"], "inspect": True}}}}, agents={"coder": custom(image)},
+                proxy=upstream())
 
 
 def proxy_volume(engine, project):
@@ -41,14 +45,19 @@ def reaches_example(engine, project, name):
     return reached.stdout.strip() == "200"
 
 
-def test_the_ca_key_is_sealed_another_key_stops_up_and_rotate_ca_moves_the_project_to_a_new_key(live_project, engine, agent_image, internet):
+def test_the_ca_key_is_sealed_another_key_stops_up_and_rotate_ca_moves_the_project_to_a_new_key(live_project, engine, agent_image):
     p = live_project
-    p.write(document(agent_image))
+    p.write(document(p, agent_image))
     short = p.sh("project up", env={SECRET_KEY_VARIABLE: "x" * 31}, timeout=300)
     assert short.returncode != 0 and "32 bytes" in short.stderr
     assert engine.containers(p.name) == [], "a short key is refused before anything is created"
 
     p.ok("project up", timeout=300)
+    with serving(engine, p):
+        ca_is_sealed_and_rotated(p, engine, agent_image)
+
+
+def ca_is_sealed_and_rotated(p, engine, agent_image):
     name = p.spawn("coder")
     first = ca_of(engine, p, name)
     assert first.startswith("-----BEGIN CERTIFICATE-----") and reaches_example(engine, p, name)
@@ -72,12 +81,12 @@ def test_the_ca_key_is_sealed_another_key_stops_up_and_rotate_ca_moves_the_proje
     assert p.sh("project up", timeout=300).returncode != 0, "the old key no longer opens the CA"
 
 
-def test_a_project_made_before_the_secret_key_stops_up_and_down_then_up_makes_it_again(live_project, engine, agent_image, internet, tmp_path):
+def test_a_project_made_before_the_secret_key_stops_up_and_down_then_up_makes_it_again(live_project, engine, agent_image, tmp_path):
     """Before the secret key, the proxy kept `ca.key` and `ca.crt` in clear in its volume. Before 1.0 egzo reads nothing an older one made."""
     if shutil.which("openssl") is None:
         pytest.fail("this spec makes an old-style CA with openssl, which is not on PATH", pytrace=False)
     p = live_project
-    p.write(document(agent_image))
+    p.write(document(p, agent_image))
     p.ok("project up", timeout=300)
     p.ok("stop proxy", timeout=300)
 
@@ -103,5 +112,6 @@ def test_a_project_made_before_the_secret_key_stops_up_and_down_then_up_makes_it
     p.ok("project up", timeout=300)
     name = p.spawn("coder")
     assert ca_of(engine, p, name).strip() != (old / "ca.crt").read_text().strip(), "a new CA"
-    assert reaches_example(engine, p, name)
+    with serving(engine, p):
+        assert reaches_example(engine, p, name)
     assert "PRIVATE KEY" not in volume_files(engine, p, agent_image)

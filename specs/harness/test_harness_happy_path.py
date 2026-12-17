@@ -3,7 +3,8 @@
 
 """The happy path of every harness, end to end: the real TUI, the real proxy, and a scripted model API (fixtures/model_api_stub.py) under the
 provider's real name on the egress network (`proxy.upstream`), so the harness needs no setting of its own and calls home as it does in
-production. It is pinged and answers, and then it opens a page in the browser it started itself. The page is a real one on the internet.
+production. It is pinged and answers, and then it opens a page in the browser it started itself, which redirects to another host. Both
+hosts are the specs' own stand-in (sitekit.py) under the names example.com and example.org: no internet is needed.
 
 What each harness gives its model as its system prompt, in full, is pinned in harness/prompts/<harness>.txt. A harness changes it often,
 and a change can break how it works with egzo: a version that words it differently fails here until someone has read the diff and pinned
@@ -18,7 +19,7 @@ from pathlib import Path
 import pexpect
 import pytest
 
-from oauthkit import make_certificates
+from sitekit import make_certificates, serving, upstream
 from support import agent, spec
 
 HOSTS = ("api.anthropic.com", "api.openai.com")
@@ -27,22 +28,22 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 PROMPTS = Path(__file__).parent / "prompts"
 DOCKERFILES = Path(__file__).parent.parent.parent / "harness"
 ANTHROPIC_KEY, OPENAI_KEY = "sk-ant-egzo-spec-not-a-real-key-" + "0" * 10, "sk-proj-egzo-spec-not-a-real-key-" + "0" * 40
-PAGE, LANDED = "https://egzo.ai", "github.com/egzo-ai/egzo"
+PAGE, LANDED = "https://example.com/redirect", "example.org/landing"
 STUB, STUB_LOG = "model-api-stub", "/tmp/model-api.log"
-BROWSE = ["egzo.ai", "github.com", "*.github.com", "*.githubassets.com", "*.githubusercontent.com"]
+BROWSE = ["example.com", "example.org"]
 
 
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine, egzo):
     p = shared_project
     p.env.update(ANTHROPIC_API_KEY=ANTHROPIC_KEY, OPENAI_API_KEY=OPENAI_KEY)
-    make_certificates(p.root, HOSTS)
+    make_certificates(p.root, also=HOSTS)  # one certificate for the model APIs' stub and the sites
     images = {name: engine.harness_image(name, egzo.binary) for name in HARNESSES}
     quick = {"inject": {"human_quiet": "1s"}}
     anthropic, openai = {"anthropic": "env/ANTHROPIC_API_KEY"}, {"openai": "env/OPENAI_API_KEY"}
     p.up(
         spec(
-            proxy={"upstream": {"ca": "./stub-ca.pem", "private_hosts": list(HOSTS)}},
+            proxy=upstream(also=HOSTS),
             egress={"anthropic": {"allow": BROWSE, "services": anthropic}, "openai": {"allow": BROWSE, "services": openai}},
             workspaces={"scratch": {}},
             agents={
@@ -62,8 +63,11 @@ def sandbox(shared_project, engine, egzo):
     engine.put_file(name, FIXTURES / "model_api_stub.py", "/tmp/model_api_stub.py")
     engine.exec(name, "python3", "/tmp/model_api_stub.py", "/tmp/stub.crt", "/tmp/stub.key", STUB_LOG, PAGE, ANTHROPIC_KEY, f"Bearer {OPENAI_KEY}", detach=True)
     p.stub = name
-    yield p
-    engine.run("rm", "-f", name)
+    try:
+        with serving(engine, p):
+            yield p
+    finally:
+        engine.run("rm", "-f", name)
 
 
 @pytest.fixture(autouse=True)
@@ -119,7 +123,7 @@ def test_a_harness_pinged_calls_home_through_the_proxy_and_shows_the_answer(sand
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect(sandbox, engine, harness, internet):
+def test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect(sandbox, engine, harness):
     p = sandbox
     engine.exec(p.stub, "touch", "/tmp/browse")
     name = start(p, harness)

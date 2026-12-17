@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from sitekit import make_certificates, serving, upstream
 from support import custom, spec
 
 # One id per spec: a job's credential lives in the proxy until the end of its run, and the module keeps the proxy up.
@@ -48,14 +49,17 @@ def document(image, **job):
         }}},
         agents={"coder": custom(image, jobs=["prod-deploy"])},
         jobs={"prod-deploy": section},
+        proxy=upstream(),  # example.com is the specs' own stand-in (sitekit.py)
     )
 
 
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine):
     shared_project.env.update({"DEPLOY_KEY": JOB_SECRET, "DEPLOY_TOKEN": SERVICE_SECRET, "OTHER_TOKEN": OTHER_SECRET})
+    make_certificates(shared_project.root)
     shared_project.up(document(engine.agent_image()))
-    return shared_project
+    with serving(engine, shared_project):
+        yield shared_project
 
 
 @pytest.fixture(scope="module")
@@ -138,7 +142,6 @@ def test_the_proxy_checks_the_allowlists_itself(sandbox, engine, change, says):
     assert says in result.stdout + result.stderr, result.stdout + result.stderr
 
 
-@pytest.mark.usefixtures("internet")
 def test_a_job_runs_under_its_templates_profile_and_gets_stand_ins_for_its_approved_services_only(sandbox, engine, coder):
     job = credential(engine, sandbox, job=EGRESS_JOB)
     stand_ins = json.loads(operator(engine, sandbox, "GET", f"/jobs/{EGRESS_JOB}/stand-ins").stdout)
