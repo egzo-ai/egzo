@@ -107,7 +107,6 @@ def guest_with_registry(engine, project, egzo, request, kata):
 
     The image is the specs' agent image, pushed on the host before the pull; the guest never reaches Docker Hub.
     """
-    project.retire()
     image = engine.docker_harness_image("claude-code", egzo.binary)
     base = engine.agent_image()
     project.write(document(image, {"name": kata, "disk": "4GB"}, drop_capabilities=False, cap_add=CAP_ADD, security_opt=SECURITY_OPT))
