@@ -99,7 +99,7 @@
         {#if p.offlineSince}<span class="pill" data-s="unreachable" style="height:16px;font-size:10px">offline</span>{:else if !p.up}<span class="pill" data-s="warn" style="height:16px;font-size:10px">down</span>{/if}
       </a>
     {:else}
-      <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPageKeepNav}><Logo /><b>egzo<span>/hub</span></b></a>
+      <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPage}><Logo /><b>egzo<span>/hub</span></b></a>
     {/if}
     <button class="btn close-nav" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close menu" onclick={() => (workspace.navOpen = false)}><Icon name="x" /></button>
   </div>
@@ -132,7 +132,7 @@
       </div>
     {:else}
       <div class="side-list" style="padding-top:var(--space-2)">
-        <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPageKeepNav}>
+        <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPage}>
           <span class="ic"><Icon name="stack" size="sm" /></span><span class="nm">Projects</span>
         </a>
         {#if app.projects.length}

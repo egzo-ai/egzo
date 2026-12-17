@@ -1622,8 +1622,10 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     expect(menu.get_by_role("link", name="Projects", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Inbox, 1 open", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Settings", exact=True)).to_be_visible()
+    # clicking the selected top-level item closes the menu, like Inbox and Settings
     menu.get_by_role("link", name="Projects", exact=True).click()
-    expect(menu.get_by_role("link", name="Settings", exact=True)).to_be_visible()
+    expect(menu).not_to_be_visible()
+    topbar.get_by_role("button", name="Open menu").click()
     # each project is a sub-item under Projects; opening one closes the menu
     projects = menu.get_by_role("group", name="Projects")
     expect(projects.get_by_role("link", name="web on local")).to_be_visible()
