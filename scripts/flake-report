@@ -1,0 +1,1282 @@
+#!/usr/bin/env python3
+"""Per-spec flake report from the specs workflow's JUnit artifacts.
+
+Runs `gh` (read-only) to list the completed runs of specs.yml, reads the artifacts
+of their specs jobs (`specs-<cell>[-<shard>]` containing `specs-<...>.xml`), caches
+the downloaded XML outside the repository, and prints a Markdown report (or JSON).
+The first full run downloads ~4000 artifact zips and takes a while.
+
+Classification is per (spec, cell), counting one outcome per (artifact, spec) with
+failure winning over pass/skip within an artifact; skips/xfails count as neither:
+  * flaky: the spec both passes and fails on that cell on the same head sha, or
+    across at least 5 main runs with a failure rate from 2% to under 80%. A PR
+    failure is flaky only with same-sha pass evidence on that cell;
+  * platform-consistent ("broken on <cell>"): it fails on >= 80% of at least 5
+    main runs on that cell;
+  * a consistent failure on a sha fails in every occurrence on that sha (no pass
+    anywhere on that sha), checked before flaky, and is reported separately as
+    probably real.
+
+Known issues are the issues labelled `flaky` (`gh issue list --label flaky
+--state all`, read-only), matched by signature/mechanism: built-in rules keyed by
+issue number (#450, #451, #452, #453, #454, #467), or a line
+`flake-signature: <regex>` in the issue body. A failure matching a closed `flaky`
+issue after it was closed is flagged as a regression of that issue.
+
+Experimental cells (currently rootful `podman`) are excluded from the flake
+ranking and summaries by default; --include-experimental includes them.
+
+Usage:
+  scripts/flake-report [--cache DIR] [--limit 300] [--top 30]
+                       [--include-experimental] [--format markdown|json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import datetime as dt
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import xml.etree.ElementTree as ET
+import zipfile
+
+CELLS = (
+    "docker-arm64",
+    "docker-gvisor",
+    "docker-sysbox",
+    "docker-kata",
+    "podman-rootless",
+    "docker",
+    "podman",
+)
+SHARDS = ("smoke", "harness-ahp", "harness-tui", "project", "rest")
+
+# The matrix of .github/workflows/specs.yml marks rootful Podman experimental
+# and does not run it on pull requests (continue-on-error on main). It is kept
+# out of the flake ranking by default; --include-experimental puts it back.
+EXPERIMENTAL_CELLS = ("podman",)
+
+# Classification thresholds.
+MIN_MAIN_RUNS = 5
+FLAKY_MIN_RATE = 0.02
+BROKEN_MIN_RATE = 0.80
+
+# Built-in mechanism rules for known flaky issues, keyed by issue number. A rule is used only when
+# that issue is among the `flaky`-labelled issues read from GitHub; an issue body can also declare
+# its own pattern with a line `flake-signature: <regex>`.
+PUBLIC_HOSTS = re.compile(
+    r"docker\.io|registry-1\.docker\.io|auth\.docker\.io|github\.com|"
+    r"example\.com|httpbin\.org|docker-images-prod",
+    re.IGNORECASE,
+)
+PUBLIC_NETWORK_FAULT = re.compile(
+    r"ERR_NETWORK_CHANGED|net::ERR_NETWORK|i/o timeout|no such host|"
+    r"failed to resolve|dial tcp[^\n]*:443|failed to fetch oauth token|"
+    r"500 Internal Server Error|Forbidden|"
+    r"timed out waiting for the browser to land on github\.com|"
+    r"Temporary failure in name resolution",
+    re.IGNORECASE,
+)
+
+
+def _rule_450(haystack: str) -> bool:
+    return bool(re.search(r"ttrpc: closed|failed to create shim task|\bvsock\b", haystack, re.IGNORECASE))
+
+
+def _rule_451(haystack: str) -> bool:
+    return bool(re.search(r"ERR_NETWORK_CHANGED|net::ERR_NETWORK", haystack, re.IGNORECASE)) or bool(
+        PUBLIC_HOSTS.search(haystack) and PUBLIC_NETWORK_FAULT.search(haystack)
+    )
+
+
+def _rule_452(haystack: str) -> bool:
+    return bool(re.search(r"JSONDecodeError|Expecting value: line 1 column 1", haystack)) and "_list" in haystack
+
+
+def _rule_453(haystack: str) -> bool:
+    return bool(
+        re.search(
+            r"waiting for another egzo command|another egzo command is changing this project",
+            haystack,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _rule_454(haystack: str) -> bool:
+    return bool(re.search(r"test_stack\.py|Link a project|\bhub-stack\b", haystack, re.IGNORECASE))
+
+
+def _rule_467(haystack: str) -> bool:
+    return bool(re.search(r"curl: \(28\).*?connection timed out", haystack, re.IGNORECASE)) and bool(
+        re.search(r"EGZO_CONTROL_URL|/mcp\b|agentapi\.py", haystack, re.IGNORECASE)
+    )
+
+
+BUILTIN_ISSUE_RULES = {
+    450: _rule_450,
+    451: _rule_451,
+    452: _rule_452,
+    453: _rule_453,
+    454: _rule_454,
+    467: _rule_467,
+}
+
+FLAG_SIGNATURE_LINE = re.compile(r"^\s*flake-signature:\s*(.+?)\s*$", re.IGNORECASE)
+
+
+def parse_time(value: str | None):
+    if not value:
+        return None
+    try:
+        return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def declared_patterns(body: str) -> list[re.Pattern]:
+    patterns = []
+    for line in (body or "").splitlines():
+        match = FLAG_SIGNATURE_LINE.match(line)
+        if not match:
+            continue
+        raw = match.group(1).strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] == "`":
+            raw = raw[1:-1].strip()
+        try:
+            patterns.append(re.compile(raw, re.IGNORECASE))
+        except re.error as exc:
+            print(f"warning: ignoring invalid flake-signature on a flaky issue: {exc}", file=sys.stderr)
+    return patterns
+
+
+class FlakyIssues:
+    """Matching rules from the `flaky`-labelled issues, read-only from GitHub."""
+
+    def __init__(self, issues: list[dict]):
+        self.issues = {int(issue["number"]): issue for issue in issues}
+        self.rules: list[tuple[int, object]] = []
+        for number in sorted(self.issues):
+            issue = self.issues[number]
+            declared = declared_patterns(issue.get("body") or "")
+            if declared:
+                self.rules.append(
+                    (number, lambda haystack, patterns=declared: any(p.search(haystack) for p in patterns))
+                )
+            elif number in BUILTIN_ISSUE_RULES:
+                self.rules.append((number, BUILTIN_ISSUE_RULES[number]))
+
+    def classify(self, haystack: str, when: str) -> tuple[int | None, int | None]:
+        matches = []
+        for number, rule in self.rules:
+            if rule(haystack):
+                matches.append(number)
+        if not matches:
+            return None, None
+        open_matches = [n for n in matches if (self.issues[n].get("state") or "").lower() == "open"]
+        primary = (open_matches or matches)[0]
+        regression = None
+        when_dt = parse_time(when)
+        if when_dt is not None:
+            for number in matches:
+                issue = self.issues[number]
+                if (issue.get("state") or "").lower() != "closed":
+                    continue
+                closed_dt = parse_time(issue.get("closedAt"))
+                if closed_dt is not None and when_dt > closed_dt:
+                    regression = number
+                    break
+        return primary, regression
+
+
+DEFAULT_CACHE = os.path.join(
+    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+    "egzo-flake-report",
+)
+
+
+def default_repo() -> str:
+    env = os.environ.get("GITHUB_REPOSITORY")
+    if env:
+        return env
+    try:
+        url = subprocess.check_output(
+            ["git", "config", "--get", "remote.origin.url"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        url = ""
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", url)
+    if match:
+        return match.group(1)
+    out = subprocess.check_output(
+        ["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
+        text=True,
+    )
+    return out.strip()
+
+
+def gh(args: list[str], *, text: bool = True):
+    proc = subprocess.run(
+        ["gh", *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=text,
+    )
+    if proc.returncode != 0:
+        err = proc.stderr if text else proc.stderr.decode("utf-8", "replace")
+        raise RuntimeError(f"gh {' '.join(args)} failed: {err.strip()}")
+    return proc.stdout
+
+
+def gh_json(args: list[str]):
+    return json.loads(gh(args))
+
+
+def artifact_identity(name: str) -> tuple[str, str]:
+    """Split specs-<cell>[-<shard>] into (cell, shard); unsharded is 'all'."""
+    rest = name[len("specs-") :]
+    for cell in sorted(CELLS, key=len, reverse=True):
+        if rest == cell:
+            return cell, "all"
+        if rest.startswith(cell + "-"):
+            shard = rest[len(cell) + 1 :]
+            if shard:
+                if shard.isdigit():
+                    # Old matrix retry/clone jobs were named specs-<cell>-2, specs-<cell>-3: not shards.
+                    return cell, "all"
+                return cell, shard
+    for shard in sorted(SHARDS, key=len, reverse=True):
+        if rest.endswith("-" + shard):
+            return rest[: -(len(shard) + 1)], shard
+    return rest, "all"
+
+
+def spec_file_from_classname(classname: str) -> str:
+    """agent.test_agent_lifecycle -> specs/agent/test_agent_lifecycle.py."""
+    path = classname.replace(".", "/")
+    if not path.endswith(".py"):
+        path += ".py"
+    return "specs/" + path
+
+
+def spec_display(classname: str, name: str) -> str:
+    return f"{spec_file_from_classname(classname)}::{name}"
+
+
+def first_line(message: str) -> str:
+    for line in (message or "").splitlines():
+        line = line.strip()
+        if line:
+            return line
+    return ""
+
+
+# Normalisation of a failure's first line into a signature.
+RE_TIMESTAMP = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b"
+)
+RE_EPOCH = re.compile(r"\b1\d{9}(?:\.\d+)?\b")
+RE_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+RE_TIME = re.compile(r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b")
+RE_UUID = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+RE_ULID = re.compile(r"\b[0-7][0-9A-HJKMNP-TV-Z]{25}\b")
+RE_PROJECT_TEMP = re.compile(
+    r"\bspec-(?:[0-9a-f]{6,}(?:_[A-Za-z0-9]+)?|\d{6,})\b", re.IGNORECASE
+)
+RE_HASH = re.compile(
+    r"\b(?:sha(?:1|224|256|384|512):)?[0-9a-fA-F]{7,64}\b"
+)
+RE_TMP_PATH = re.compile(r"(?:/tmp|/var/tmp|/private/tmp)/[^\s:;,'\"()\[\]{}]+")
+RE_TMP_NAME = re.compile(r"\b(?:tmp|temp)[A-Za-z0-9_-]{4,}\b")
+RE_IPV4_PORT = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})\b")
+RE_IPV6_PORT = re.compile(r"\[([0-9a-fA-F:]+)\]:(\d{2,5})\b")
+RE_HOST_PORT = re.compile(
+    r"\b((?:localhost|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+)):(\d{2,5})\b"
+)
+RE_PORT_WORD = re.compile(r"\b(port\s+)\d+\b", re.IGNORECASE)
+RE_DURATION = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:milliseconds?|seconds?|ms|s)\b"
+)
+RE_ID = re.compile(r"\b\d{4,}\b")
+
+
+def normalize_signature(line: str) -> str:
+    sig = line.strip()
+    # Pytest's assertion repr escapes newlines as literal \n; keep one line.
+    sig = sig.replace("\\n", " ").replace("\\t", " ")
+    sig = RE_TIMESTAMP.sub("<timestamp>", sig)
+    sig = RE_EPOCH.sub("<timestamp>", sig)
+    sig = RE_DATE.sub("<date>", sig)
+    sig = RE_TIME.sub("<time>", sig)
+    sig = RE_UUID.sub("<uuid>", sig)
+    sig = RE_ULID.sub("<id>", sig)
+    sig = RE_PROJECT_TEMP.sub("<project>", sig)
+    sig = RE_HASH.sub("<hash>", sig)
+    sig = RE_TMP_PATH.sub("<tmp>", sig)
+    sig = RE_TMP_NAME.sub("<tmp>", sig)
+    sig = RE_IPV4_PORT.sub(lambda m: f"{m.group(1)}:<port>", sig)
+    sig = RE_IPV6_PORT.sub(lambda m: f"[{m.group(1)}]:<port>", sig)
+    sig = RE_HOST_PORT.sub(lambda m: f"{m.group(1)}:<port>", sig)
+    sig = RE_PORT_WORD.sub(r"\1<port>", sig)
+    sig = RE_DURATION.sub("<duration>", sig)
+    sig = RE_ID.sub("<id>", sig)
+    sig = re.sub(r"\s+", " ", sig).strip()
+    return sig or "<empty>"
+
+
+def display_signature(signature: str, limit: int = 110) -> str:
+    if len(signature) <= limit:
+        return signature
+    return signature[: limit - 1].rstrip() + "…"
+
+
+def xml_cache_path(cache_dir: str, artifact_id: int) -> str:
+    return os.path.join(cache_dir, "xml", f"{artifact_id}.xml")
+
+
+def no_xml_cache_path(cache_dir: str, artifact_id: int) -> str:
+    return os.path.join(cache_dir, "xml", f"{artifact_id}.none")
+
+
+def download_artifact_xml(
+    repo: str, artifact: dict, cache_dir: str
+) -> tuple[dict, str | None, str | None]:
+    """Return (artifact, xml_path or None, error or None)."""
+    path = xml_cache_path(cache_dir, artifact["id"])
+    if os.path.exists(path):
+        return artifact, path, None
+    if os.path.exists(no_xml_cache_path(cache_dir, artifact["id"])):
+        return artifact, None, None
+    try:
+        data = gh(
+            [
+                "api",
+                f"repos/{repo}/actions/artifacts/{artifact['id']}/zip",
+            ],
+            text=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported by the caller
+        return artifact, None, str(exc)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = zf.namelist()
+            wanted = artifact["name"] + ".xml"
+            if wanted in names:
+                xml_name = wanted
+            else:
+                xml_names = [n for n in names if n.endswith(".xml")]
+                if not xml_names:
+                    marker = no_xml_cache_path(cache_dir, artifact["id"])
+                    with open(marker, "w") as fh:
+                        fh.write("no JUnit XML\n")
+                    return artifact, None, None
+                xml_name = xml_names[0]
+            contents = zf.read(xml_name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(contents)
+        os.replace(tmp, path)
+        return artifact, path, None
+    except Exception as exc:  # noqa: BLE001
+        return artifact, None, str(exc)
+
+
+def run_branch(run: dict) -> str:
+    """main only for runs on the main branch (push/schedule/workflow_dispatch there, not a PR)."""
+    if run.get("headBranch") == "main" and run.get("event") != "pull_request":
+        return "main"
+    return "PR"
+
+
+def parse_xml(path: str, artifact: dict, run: dict, repo: str, flaky_issues: FlakyIssues) -> dict:
+    root = ET.parse(path).getroot()
+    cell, shard = artifact_identity(artifact["name"])
+    branch = run_branch(run)
+    sha = run.get("headSha") or artifact.get("workflow_run", {}).get("head_sha", "")
+    run_id = artifact["workflow_run"]["id"]
+    url = run.get("url") or f"https://github.com/{repo}/actions/runs/{run_id}"
+    created_at = artifact.get("created_at") or run.get("createdAt", "")
+    outcomes: dict[str, str] = {}
+    failures_for_spec: dict[str, list[tuple[str, str]]] = {}
+    classes: dict[str, tuple[str, str]] = {}
+    for tc in root.iter("testcase"):
+        classname = tc.get("classname", "")
+        name = tc.get("name", "")
+        spec = f"{classname}::{name}"
+        classes[spec] = (classname, name)
+        failure = tc.find("failure")
+        if failure is None:
+            failure = tc.find("error")
+        skip = tc.find("skipped")
+        if failure is not None:
+            message = failure.get("message") or ""
+            detail = failure.text or ""
+            if not message:
+                message = detail
+            outcomes[spec] = "failed"
+            failures_for_spec.setdefault(spec, []).append((message, detail))
+        elif skip is not None:
+            if outcomes.get(spec) not in ("failed", "passed"):
+                outcomes[spec] = "skipped"
+        else:
+            if outcomes.get(spec) != "failed":
+                outcomes[spec] = "passed"
+    passed = {spec for spec, outcome in outcomes.items() if outcome == "passed"}
+    skipped = sum(1 for outcome in outcomes.values() if outcome == "skipped")
+    failed: list[dict] = []
+    for spec, outcome in outcomes.items():
+        if outcome != "failed":
+            continue
+        classname, name = classes[spec]
+        pairs = failures_for_spec.get(spec, [("", "")])
+        message = "\n".join(m for m, _ in pairs)
+        detail = "\n".join(d for _, d in pairs)
+        line = first_line(message)
+        signature = normalize_signature(line)
+        issue, regression = flaky_issues.classify(f"{signature}\n{message}\n{detail}", created_at)
+        failed.append(
+            {
+                "spec": spec,
+                "classname": classname,
+                "name": name,
+                "display": spec_display(classname, name),
+                "spec_file": spec_file_from_classname(classname),
+                "cell": cell,
+                "shard": shard,
+                "branch": branch,
+                "sha": sha,
+                "run_id": run_id,
+                "run_url": url,
+                "artifact_id": artifact["id"],
+                "outcome": "failed",
+                "first_line": line,
+                "signature": signature,
+                "message": message,
+                "detail": detail,
+                "created_at": created_at,
+                "issue": issue,
+                "regression_of": regression,
+                "blocked": "blocked on" in (line + " " + message).lower(),
+            }
+        )
+    return {
+        "artifact_id": artifact["id"],
+        "cell": cell,
+        "shard": shard,
+        "total": len(outcomes),
+        "skipped": skipped,
+        "passed": passed,
+        "failed": failed,
+    }
+
+
+def escape_cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def md_code(text: str) -> str:
+    return "`" + text.replace("`", "'").replace("|", "\\|") + "`"
+
+
+def md_sig(signature: str) -> str:
+    return md_code(display_signature(signature))
+
+
+def link_issue(repo: str, number: int) -> str:
+    return f"[#{number}](https://github.com/{repo}/issues/{number})"
+
+
+def classify_cell(d: dict) -> dict:
+    """Classify one (spec, cell) pair from its per-artifact outcomes."""
+    main_total = d["main_passes"] + d["main_fails"]
+    sample = len(d["main_runs"]) >= MIN_MAIN_RUNS
+    main_rate = d["main_fails"] / main_total if main_total else 0.0
+    rate_flaky = bool(
+        sample
+        and d["main_passes"] > 0
+        and d["main_fails"] > 0
+        and FLAKY_MIN_RATE <= main_rate < BROKEN_MIN_RATE
+    )
+    broken = bool(sample and main_total > 0 and main_rate >= BROKEN_MIN_RATE)
+    same_sha = sorted(d["sha_pass"] & d["sha_fail"])
+    if d["fails"] == 0:
+        kind = "ok"
+    elif broken:
+        kind = "broken"
+    elif rate_flaky or same_sha:
+        kind = "flaky"
+    else:
+        kind = "other"
+    return {
+        "kind": kind,
+        "main_total": main_total,
+        "main_passes": d["main_passes"],
+        "main_fails": d["main_fails"],
+        "main_rate": main_rate,
+        "sample": sample,
+        "rate_flaky": rate_flaky,
+        "broken": broken,
+        "same_sha": same_sha,
+    }
+
+
+def summarize_records(records: list[dict], key_fields: tuple[str, ...]) -> list[dict]:
+    out: dict = {}
+    for rec in records:
+        key = tuple(rec[f] for f in key_fields)
+        item = out.setdefault(
+            key,
+            {
+                "spec": rec["spec"],
+                "display": rec["display"],
+                "count": 0,
+                "cells": set(),
+                "shas": set(),
+                "signatures": {},
+                "sig_issues": {},
+                "runs": [],
+                "issues": {},
+                "regressions": {},
+                "blocked": False,
+            },
+        )
+        item["count"] += 1
+        item["cells"].add(rec["cell"])
+        item["shas"].add(rec["sha"])
+        item["signatures"][rec["signature"]] = item["signatures"].get(rec["signature"], 0) + 1
+        si = item["sig_issues"].setdefault(rec["signature"], {})
+        si[rec["issue"]] = si.get(rec["issue"], 0) + 1
+        item["runs"].append((rec["created_at"], rec["run_id"], rec["run_url"]))
+        if rec["issue"]:
+            item["issues"][rec["issue"]] = item["issues"].get(rec["issue"], 0) + 1
+        if rec.get("regression_of"):
+            n = rec["regression_of"]
+            item["regressions"][n] = item["regressions"].get(n, 0) + 1
+        if rec.get("blocked"):
+            item["blocked"] = True
+    return list(out.values())
+
+
+def build_report(
+    repo: str,
+    runs: list[dict],
+    stats: dict,
+    sha_stats: dict,
+    failures: list[dict],
+    top_n: int,
+    artifacts_read: int,
+    include_experimental: bool,
+) -> dict:
+    experimental = set(EXPERIMENTAL_CELLS)
+    cell_info = {key: classify_cell(d) for key, d in stats.items()}
+
+    # Give every failure occurrence one primary category:
+    #   consistent on sha > broken on cell > flaky on cell > other.
+    # Consistent-on-sha is checked first for every sha, so a PR's real regression is never counted
+    # as a flake. A PR failure is flaky only with same-sha pass evidence on the same cell.
+    for rec in failures:
+        passes, _ = sha_stats.get((rec["sha"], rec["spec"]), (0, 0))
+        if passes == 0:
+            rec["category"] = "consistent"
+            continue
+        info = cell_info.get((rec["spec"], rec["cell"]))
+        kind = info["kind"] if info else "other"
+        if kind == "broken":
+            rec["category"] = "broken"
+            continue
+        if kind == "flaky":
+            same_evidence = rec["sha"] in info["same_sha"]
+            if rec["branch"] == "PR":
+                rec["category"] = "flaky" if same_evidence else "other"
+            else:
+                rec["category"] = "flaky" if (info["rate_flaky"] or same_evidence) else "other"
+            continue
+        rec["category"] = "other"
+
+    flaky_all = [r for r in failures if r["category"] == "flaky"]
+    ranked_records = (
+        flaky_all
+        if include_experimental
+        else [r for r in flaky_all if r["cell"] not in experimental]
+    )
+    flaky_specs = summarize_records(ranked_records, ("spec",))
+    for item in flaky_specs:
+        cells = {}
+        for rec in ranked_records:
+            if rec["spec"] != item["spec"]:
+                continue
+            c = rec["cell"]
+            info = cell_info[(item["spec"], c)]
+            cell = cells.setdefault(
+                c,
+                {
+                    "failures": 0,
+                    "main_fails": info["main_fails"],
+                    "main_total": info["main_total"],
+                    "main_rate": info["main_rate"],
+                    "rate_flaky": info["rate_flaky"],
+                    "same_sha": len(info["same_sha"]),
+                },
+            )
+            cell["failures"] += 1
+        item["cells"] = cells
+    flaky_specs.sort(key=lambda x: (-x["count"], x["display"]))
+
+    # Platform-consistent: broken on a cell (>=80% of >=5 main runs).
+    broken_all_by_cell: dict[str, list[dict]] = {}
+    for (spec, cell), info in cell_info.items():
+        if info["kind"] != "broken":
+            continue
+        recs = [r for r in failures if r["spec"] == spec and r["cell"] == cell and r["category"] == "broken"]
+        if not recs:
+            recs = [r for r in failures if r["spec"] == spec and r["cell"] == cell]
+        if not recs:
+            continue
+        item = {
+            "spec": spec,
+            "display": recs[0]["display"],
+            "cell": cell,
+            "failures": info["main_fails"],
+            "runs": info["main_total"],
+            "rate": info["main_rate"],
+            "signatures": {},
+            "issues": {},
+            "regressions": {},
+            "runs_list": [],
+        }
+        for rec in recs:
+            item["signatures"][rec["signature"]] = item["signatures"].get(rec["signature"], 0) + 1
+            if rec["issue"]:
+                item["issues"][rec["issue"]] = item["issues"].get(rec["issue"], 0) + 1
+            if rec.get("regression_of"):
+                n = rec["regression_of"]
+                item["regressions"][n] = item["regressions"].get(n, 0) + 1
+            item["runs_list"].append((rec["created_at"], rec["run_id"], rec["run_url"]))
+        broken_all_by_cell.setdefault(cell, []).append(item)
+    broken_all = [
+        item
+        for cell in sorted(broken_all_by_cell)
+        for item in sorted(broken_all_by_cell[cell], key=lambda x: (-x["failures"], x["display"]))
+    ]
+    broken = [
+        item for item in broken_all
+        if include_experimental or item["cell"] not in experimental
+    ]
+
+    experimental_summary = []
+    for cell in EXPERIMENTAL_CELLS:
+        cell_recs = [r for r in failures if r["cell"] == cell]
+        flaky_recs = [r for r in cell_recs if r["category"] == "flaky"]
+        broken_items = broken_all_by_cell.get(cell, [])
+        experimental_summary.append(
+            {
+                "cell": cell,
+                "failed": len(cell_recs),
+                "flaky_specs": len({r["spec"] for r in flaky_recs}),
+                "flaky_failures": len(flaky_recs),
+                "broken_specs": len({x["spec"] for x in broken_items}),
+                "broken_failures": sum(x["failures"] for x in broken_items),
+                "included": include_experimental,
+            }
+        )
+
+    consistent_records = [
+        r
+        for r in failures
+        if r["category"] == "consistent"
+        and (include_experimental or r["cell"] not in experimental)
+    ]
+    consistent_specs = summarize_records(consistent_records, ("spec",))
+    consistent_specs.sort(key=lambda x: (-len(x["shas"]), -x["count"], x["display"]))
+
+    regression_records = [
+        r
+        for r in failures
+        if r.get("regression_of")
+        and (include_experimental or r["cell"] not in experimental)
+    ]
+    regression_specs = [x for x in summarize_records(regression_records, ("spec",)) if x["regressions"]]
+    regression_specs.sort(key=lambda x: (-x["count"], x["display"]))
+
+    run_dates = sorted(r.get("createdAt", "")[:10] for r in runs if r.get("createdAt"))
+    first_date = run_dates[0] if run_dates else ""
+    last_date = run_dates[-1] if run_dates else ""
+    title = f"Specs: flake report ({first_date} – {last_date})"
+
+    return {
+        "title": title,
+        "first_date": first_date,
+        "last_date": last_date,
+        "repo": repo,
+        "runs": len(runs),
+        "artifacts": artifacts_read,
+        "include_experimental": include_experimental,
+        "flaky_specs": flaky_specs,
+        "top": flaky_specs[:top_n],
+        "broken": broken,
+        "experimental": experimental_summary,
+        "consistent_specs": consistent_specs,
+        "regressions": regression_specs,
+    }
+
+
+def cell_evidence(cell: str, info: dict) -> str:
+    parts = []
+    if info["rate_flaky"]:
+        parts.append(f"{info['failures']} flaky, {info['main_fails']}/{info['main_total']} main ({info['main_rate']:.0%})")
+    else:
+        parts.append(f"{info['failures']} flaky")
+        if info["main_total"]:
+            parts.append(f"main {info['main_fails']}/{info['main_total']} ({info['main_rate']:.0%})")
+    if info["same_sha"]:
+        parts.append(f"same-sha {info['same_sha']} sha")
+    return f"{cell}: " + ", ".join(parts)
+
+
+def issue_cell(repo: str, issues: dict, regressions: dict) -> str:
+    parts = []
+    for number, _ in sorted(regressions.items(), key=lambda kv: (-kv[1], kv[0])):
+        parts.append(f"regression of {link_issue(repo, number)}")
+    for number, _ in sorted(issues.items(), key=lambda kv: (-kv[1], kv[0])):
+        if number in regressions:
+            continue
+        parts.append(link_issue(repo, number))
+    return ", ".join(parts) if parts else "no issue yet"
+
+
+def render_markdown(report: dict, counts: dict) -> str:
+    repo = report["repo"]
+    lines: list[str] = []
+    title = report["title"]
+    lines.append(f"# {title}")
+    lines.append("")
+    lines.append(
+        f"Generated by `scripts/flake-report` from {report['runs']} completed runs of "
+        f"`specs.yml` ({report['artifacts']} JUnit artifacts, {counts['testcases']} testcases; "
+        f"{report['first_date']} – {report['last_date']}). Artifacts of jobs that failed before "
+        f"pytest ran contain no JUnit XML and were skipped."
+    )
+    lines.append("")
+    lines.append(
+        "Classification is per **(spec, cell)** and counts one outcome per (artifact, spec) (a "
+        "failure wins over a pass in the same artifact; skips and xfails count as neither). A "
+        "**flake** is a spec that on the same cell both passed and failed on the same head sha, or "
+        "across at least 5 main runs with a failure rate from 2% to under 80%. A PR failure counts "
+        "as flaky only with same-sha pass evidence on that cell. A **consistent failure on a sha** "
+        "failed in every occurrence on that sha (no pass on that sha) and is listed separately as "
+        "probably real. A cell where a spec fails on 80% or more of at least 5 main runs is **broken "
+        "on that cell** (platform-consistent), not a flake."
+    )
+    if not report["include_experimental"]:
+        lines.append("")
+        lines.append(
+            "Experimental cells (currently rootful `podman`, not a required pull-request check) "
+            "are excluded from the flake ranking and from the summaries below; pass "
+            "`--include-experimental` to include them. They have their own section."
+        )
+    lines.append("")
+    lines.append("## Summary by cell")
+    lines.append("")
+    lines.append(
+        "| cell | artifacts | testcases | passed | failed | skipped | flaky | broken-on-cell | consistent-on-sha | other |"
+    )
+    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for cell in sorted(counts["by_cell"]):
+        c = counts["by_cell"][cell]
+        label = cell + (" (experimental)" if cell in EXPERIMENTAL_CELLS else "")
+        lines.append(
+            f"| {label} | {c['artifacts']} | {c['testcases']} | {c['passed']} | {c['failed']} | "
+            f"{c['skipped']} | {c['flaky']} | {c['broken']} | {c['consistent']} | {c['other']} |"
+        )
+    lines.append("")
+    lines.append("## Summary by shard")
+    lines.append("")
+    lines.append(
+        "| shard | artifacts | testcases | passed | failed | skipped | flaky | broken-on-cell | consistent-on-sha | other |"
+    )
+    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    shard_order = sorted(
+        counts["by_shard"],
+        key=lambda s: (0 if s == "all" else 1, SHARDS.index(s) if s in SHARDS else 99, s),
+    )
+    for shard in shard_order:
+        c = counts["by_shard"][shard]
+        lines.append(
+            f"| {shard} | {c['artifacts']} | {c['testcases']} | {c['passed']} | {c['failed']} | "
+            f"{c['skipped']} | {c['flaky']} | {c['broken']} | {c['consistent']} | {c['other']} |"
+        )
+    lines.append("")
+    top = report["top"]
+    lines.append(f"## Top {len(top)} flaky specs by flaky failures")
+    lines.append("")
+    if not top:
+        lines.append("No flakes found.")
+    else:
+        lines.append(
+            "| # | spec | flaky failures | cells (classified evidence) | signature(s) | example run | issue |"
+        )
+        lines.append("|---:|---|---:|---|---|---|---|")
+        for i, item in enumerate(top, 1):
+            cells = "; ".join(
+                cell_evidence(cell, info)
+                for cell, info in sorted(item["cells"].items())
+            )
+            sigs = sorted(item["signatures"].items(), key=lambda kv: (-kv[1], kv[0]))
+            shown = sigs[:3]
+            sig_text = "<br>".join(md_sig(s) for s, _ in shown)
+            if len(sigs) > len(shown):
+                sig_text += f" <br>(+{len(sigs) - len(shown)} more)"
+            runs_sorted = sorted(item["runs"], key=lambda r: (r[0], r[1]))
+            _, run_id, run_url = runs_sorted[-1] if runs_sorted else ("", "", "")
+            lines.append(
+                f"| {i} | {md_code(item['display'])} | {item['count']} | "
+                f"{escape_cell(cells)} | {sig_text} | "
+                f"[#{run_id}]({run_url}) | {issue_cell(repo, item['issues'], item['regressions'])} |"
+            )
+    lines.append("")
+    broken = report["broken"]
+    lines.append("## Broken on a cell (platform-consistent)")
+    lines.append("")
+    if not broken:
+        lines.append("None.")
+    else:
+        lines.append(
+            "Specs that fail on at least 80% of that cell's main runs (at least 5 main runs required): "
+            "platform-consistent, not flakes."
+        )
+        lines.append("")
+        lines.append(
+            "| cell | spec | main failures/runs (rate) | signature(s) | example run | issue |"
+        )
+        lines.append("|---|---|---|---|---|---|")
+        for item in broken:
+            sigs = sorted(item["signatures"].items(), key=lambda kv: (-kv[1], kv[0]))
+            shown = sigs[:2]
+            sig_text = "<br>".join(md_sig(s) for s, _ in shown)
+            if len(sigs) > len(shown):
+                sig_text += f" <br>(+{len(sigs) - len(shown)} more)"
+            runs_sorted = sorted(item["runs_list"], key=lambda r: (r[0], r[1]))
+            _, run_id, run_url = runs_sorted[-1] if runs_sorted else ("", "", "")
+            lines.append(
+                f"| {item['cell']} | {md_code(item['display'])} | "
+                f"{item['failures']}/{item['runs']} ({item['rate']:.0%}) | {sig_text} | "
+                f"[#{run_id}]({run_url}) | {issue_cell(repo, item['issues'], item['regressions'])} |"
+            )
+    lines.append("")
+    experimental = report["experimental"]
+    if experimental:
+        lines.append("## Experimental cells")
+        lines.append("")
+        if report["include_experimental"]:
+            lines.append("Experimental cells are included in the flake ranking (`--include-experimental`).")
+        else:
+            lines.append(
+                "Experimental cells are excluded from the flake ranking and summaries "
+                "(`--include-experimental` includes them)."
+            )
+        lines.append("")
+        lines.append(
+            "| cell | artifacts | testcases | failed | flaky specs | flaky failures | broken-on-cell specs | broken-on-cell failures |"
+        )
+        lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
+        for item in experimental:
+            lines.append(
+                f"| {item['cell']} | {item.get('artifacts', 0)} | {item.get('testcases', 0)} | "
+                f"{item['failed']} | {item['flaky_specs']} | {item['flaky_failures']} | "
+                f"{item['broken_specs']} | {item['broken_failures']} |"
+            )
+        lines.append("")
+    regressions = report["regressions"]
+    if regressions:
+        lines.append("## Regressions of closed flaky issues")
+        lines.append("")
+        lines.append("Failures that match a closed `flaky` issue and happened after it was closed.")
+        lines.append("")
+        lines.append("| spec | regressions | failures | signature(s) | example run |")
+        lines.append("|---|---|---:|---|---|")
+        for item in regressions:
+            regs = ", ".join(
+                f"regression of {link_issue(repo, n)}"
+                for n, _ in sorted(item["regressions"].items(), key=lambda kv: (-kv[1], kv[0]))
+            )
+            sigs = sorted(item["signatures"].items(), key=lambda kv: (-kv[1], kv[0]))
+            shown = sigs[:2]
+            sig_text = "<br>".join(md_sig(s) for s, _ in shown)
+            if len(sigs) > len(shown):
+                sig_text += f" <br>(+{len(sigs) - len(shown)} more)"
+            runs_sorted = sorted(item["runs"], key=lambda r: (r[0], r[1]))
+            _, run_id, run_url = runs_sorted[-1] if runs_sorted else ("", "", "")
+            lines.append(
+                f"| {md_code(item['display'])} | {regs} | {item['count']} | {sig_text} | "
+                f"[#{run_id}]({run_url}) |"
+            )
+        lines.append("")
+    consistent = report["consistent_specs"]
+    lines.append("## Consistent failures on a sha (probably real)")
+    lines.append("")
+    if not consistent:
+        lines.append("None.")
+    else:
+        total = sum(len(x["shas"]) for x in consistent)
+        lines.append(
+            f"{len(consistent)} specs failed in every occurrence on a sha (no pass on that sha), "
+            f"across {total} spec/sha pairs. Specs marked `blocked on …` are intentionally red "
+            f"(`pytest.fail`). The top 3 by number of shas:"
+        )
+        lines.append("")
+        lines.append(
+            "| spec | shas | occurrences | cells | signature(s) | example run | issue |"
+        )
+        lines.append("|---|---:|---:|---|---|---|---|")
+        shown_specs = consistent[:3]
+        for item in shown_specs:
+            cells = ", ".join(sorted(item["cells"]))
+            sigs = sorted(item["signatures"].items(), key=lambda kv: (-kv[1], kv[0]))
+            shown = sigs[:2]
+            sig_text = "<br>".join(md_sig(s) for s, _ in shown)
+            if len(sigs) > len(shown):
+                sig_text += f" <br>(+{len(sigs) - len(shown)} more)"
+            runs_sorted = sorted(item["runs"], key=lambda r: (r[0], r[1]))
+            _, run_id, run_url = runs_sorted[-1] if runs_sorted else ("", "", "")
+            blocked = " _(blocked on …)_" if item.get("blocked") else ""
+            lines.append(
+                f"| {md_code(item['display'])}{blocked} | {len(item['shas'])} | {item['count']} | "
+                f"{escape_cell(cells)} | {sig_text} | "
+                f"[#{run_id}]({run_url}) | {issue_cell(repo, item['issues'], item['regressions'])} |"
+            )
+        rest = consistent[3:]
+        if rest:
+            lines.append("")
+            lines.append(
+                f"<details><summary>The other {len(rest)} consistent failure specs</summary>"
+            )
+            lines.append("")
+            for item in rest:
+                short = item["display"].removeprefix("specs/").replace(".py::", "::")
+                blocked = " — intentionally red (blocked on …)" if item.get("blocked") else ""
+                lines.append(f"- `{short}` ({len(item['shas'])} sha){blocked}")
+            lines.append("")
+            lines.append("</details>")
+    lines.append("")
+    lines.append("## Method")
+    lines.append("")
+    lines.append(
+        "- Runs: every completed run of `specs.yml` in the last `--limit` runs that still has "
+        "`specs-<cell>[-<shard>]` artifacts. Artifacts are read as GitHub returns them (mostly the "
+        "latest attempt; where an earlier attempt's artifact still exists, it is read as a separate "
+        "artifact and its same-sha pass/fail is same-sha evidence)."
+    )
+    lines.append(
+        "- One outcome per (artifact, spec), failure winning over pass/skip within an artifact; "
+        "skips/xfails count as neither pass nor fail. Classification per (spec, cell): flaky when "
+        "same-sha pass and fail occur on that cell, or across at least 5 main runs with failure rate "
+        "2% to <80%; broken on cell when it fails on >=80% of at least 5 main runs; consistent on a "
+        "sha when it fails in every occurrence on that sha (no pass anywhere on that sha). "
+        "Consistent-on-sha is checked before flaky; a PR failure is flaky only with same-sha pass "
+        "evidence on that cell. Experimental cells (rootful `podman`) are excluded from the ranking "
+        "and summaries unless `--include-experimental` is passed."
+    )
+    lines.append(
+        "- Signature: the first non-empty line of the JUnit failure message, with timestamps, "
+        "dates/times, UUIDs, ULIDs, hashes, temp paths/names, project temp names, ports, durations "
+        "and long ids replaced by placeholders."
+    )
+    lines.append(
+        "- Known issues: open and closed issues labelled `flaky`, read from GitHub with `gh issue "
+        "list --label flaky --state all` (read-only). Matching is by mechanism: built-in rules "
+        "keyed by issue number (#450, #451, #452, #453, #454, #467) or a line "
+        "`flake-signature: <regex>` in the issue body; otherwise `no issue yet`. A failure matching "
+        "a closed `flaky` issue after its `closedAt` is flagged as a regression of that issue."
+    )
+    lines.append(
+        "- Downloads are cached under the `--cache` directory (default `~/.cache/egzo-flake-report`), "
+        "outside the repository."
+    )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", default=None, help="owner/name (default: from git remote or GITHUB_REPOSITORY)")
+    parser.add_argument("--workflow", default="specs.yml")
+    parser.add_argument("--limit", type=int, default=300, help="runs to list (default 300)")
+    parser.add_argument("--top", type=int, default=30, help="flaky specs in the top table (default 30)")
+    parser.add_argument("--cache", default=DEFAULT_CACHE, help=f"download cache directory (default {DEFAULT_CACHE})")
+    parser.add_argument("--jobs", type=int, default=8, help="parallel gh download workers (default 8)")
+    parser.add_argument("--include-experimental", action="store_true", help="include experimental cells (rootful podman) in the flake ranking")
+    parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    args = parser.parse_args(argv)
+
+    repo = args.repo or default_repo()
+    cache_dir = os.path.abspath(args.cache)
+    os.makedirs(os.path.join(cache_dir, "xml"), exist_ok=True)
+
+    runs_raw = gh_json(
+        [
+            "run",
+            "list",
+            "-R",
+            repo,
+            "--workflow",
+            args.workflow,
+            "-L",
+            str(args.limit),
+            "--json",
+            "databaseId,headSha,headBranch,event,conclusion,status,createdAt,url,attempt,displayTitle",
+        ]
+    )
+    completed = [r for r in runs_raw if r.get("status") == "completed"]
+    run_by_id = {r["databaseId"]: r for r in completed}
+    for r in completed:
+        r["branch"] = run_branch(r)
+    print(
+        f"{len(completed)} completed runs of {args.workflow}; reading artifact list...",
+        file=sys.stderr,
+    )
+
+    pages = gh_json(
+        [
+            "api",
+            "--paginate",
+            "--slurp",
+            f"repos/{repo}/actions/artifacts?per_page=100",
+        ]
+    )
+    all_artifacts = [a for page in pages for a in page.get("artifacts", [])]
+    artifacts = [
+        a
+        for a in all_artifacts
+        if a.get("name", "").startswith("specs-")
+        and not a.get("expired")
+        and a.get("workflow_run", {}).get("id") in run_by_id
+    ]
+    artifacts.sort(key=lambda a: (a.get("created_at", ""), a["id"]))
+    print(f"{len(artifacts)} JUnit artifacts to read (cache {cache_dir})", file=sys.stderr)
+
+    flaky_issues = FlakyIssues(
+        gh_json(
+            [
+                "issue",
+                "list",
+                "--repo",
+                repo,
+                "--label",
+                "flaky",
+                "--state",
+                "all",
+                "--limit",
+                "500",
+                "--json",
+                "number,title,body,state,closedAt,url",
+            ]
+        )
+    )
+    print(
+        f"{len(flaky_issues.issues)} issues labelled flaky ({sum(1 for i in flaky_issues.issues.values() if (i.get('state') or '').lower() == 'open')} open)",
+        file=sys.stderr,
+    )
+
+    stats: dict[tuple[str, str], dict] = {}
+    sha_stats: dict[tuple[str, str], list[int]] = {}
+    failures: list[dict] = []
+    bucket_fields = (
+        "artifacts",
+        "testcases",
+        "passed",
+        "failed",
+        "skipped",
+        "flaky",
+        "broken",
+        "consistent",
+        "other",
+    )
+    counts = {
+        "testcases": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "flaky": 0,
+        "broken": 0,
+        "consistent": 0,
+        "other": 0,
+        "by_cell_shard": {},
+    }
+    used_runs: dict[int, dict] = {}
+    artifacts_with_xml = 0
+    artifacts_without_xml = 0
+
+    def cell_stats(spec: str, cell: str) -> dict:
+        return stats.setdefault(
+            (spec, cell),
+            {
+                "passes": 0,
+                "fails": 0,
+                "main_passes": 0,
+                "main_fails": 0,
+                "main_runs": set(),
+                "sha_pass": set(),
+                "sha_fail": set(),
+            },
+        )
+
+    def ensure_bucket(table: dict, key) -> dict:
+        return table.setdefault(key, {field: 0 for field in bucket_fields})
+
+    done = 0
+    errors: list[str] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
+        futures = {
+            ex.submit(download_artifact_xml, repo, a, cache_dir): a for a in artifacts
+        }
+        for fut in concurrent.futures.as_completed(futures):
+            done += 1
+            artifact, path, err = fut.result()
+            if err:
+                errors.append(f"{artifact['name']} (id {artifact['id']}): {err}")
+                if "rate limit" in err.lower():
+                    for f in futures:
+                        f.cancel()
+                    break
+                continue
+            if done % 200 == 0:
+                print(f"  {done}/{len(artifacts)} artifacts read", file=sys.stderr)
+            if path is None:
+                artifacts_without_xml += 1
+                continue
+            try:
+                run_id = artifact["workflow_run"]["id"]
+                parsed = parse_xml(path, artifact, run_by_id[run_id], repo, flaky_issues)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{artifact['name']} (id {artifact['id']}): {exc}")
+                continue
+            artifacts_with_xml += 1
+            run = run_by_id[run_id]
+            used_runs[run_id] = run
+            cell = parsed["cell"]
+            shard = parsed["shard"]
+            bucket = ensure_bucket(counts["by_cell_shard"], (cell, shard))
+            bucket["artifacts"] += 1
+            total = parsed["total"]
+            failed_n = len(parsed["failed"])
+            skipped_n = parsed["skipped"]
+            passed_n = len(parsed["passed"])
+            bucket["testcases"] += total
+            bucket["passed"] += passed_n
+            bucket["failed"] += failed_n
+            bucket["skipped"] += skipped_n
+            counts["testcases"] += total
+            counts["passed"] += passed_n
+            counts["failed"] += failed_n
+            counts["skipped"] += skipped_n
+
+            sha = run.get("headSha") or artifact["workflow_run"].get("head_sha", "")
+            branch = run_branch(run)
+            for spec in parsed["passed"]:
+                d = cell_stats(spec, cell)
+                d["passes"] += 1
+                d["sha_pass"].add(sha)
+                if branch == "main":
+                    d["main_passes"] += 1
+                    d["main_runs"].add(run_id)
+                sha_stats.setdefault((sha, spec), [0, 0])[0] += 1
+            for rec in parsed["failed"]:
+                d = cell_stats(rec["spec"], cell)
+                d["fails"] += 1
+                d["sha_fail"].add(sha)
+                if branch == "main":
+                    d["main_fails"] += 1
+                    d["main_runs"].add(run_id)
+                sha_stats.setdefault((sha, rec["spec"]), [0, 0])[1] += 1
+                failures.append(rec)
+
+    if errors:
+        for err in errors[:20]:
+            print(f"warning: {err}", file=sys.stderr)
+        if len(errors) > 20:
+            print(f"warning: {len(errors) - 20} more artifact errors", file=sys.stderr)
+        if any("rate limit" in e.lower() for e in errors):
+            print(
+                "error: GitHub API rate limit reached; rerun later to resume from the cache",
+                file=sys.stderr,
+            )
+            return 2
+
+    report = build_report(
+        repo,
+        list(used_runs.values()),
+        stats,
+        sha_stats,
+        failures,
+        args.top,
+        artifacts_with_xml,
+        args.include_experimental,
+    )
+    for rec in failures:
+        cat = rec.get("category", "other")
+        counts[cat] += 1
+        bucket = ensure_bucket(counts["by_cell_shard"], (rec["cell"], rec["shard"]))
+        bucket[cat] += 1
+
+    raw_by_cell: dict[str, dict] = {}
+    for (cell, shard), bucket in counts["by_cell_shard"].items():
+        agg = raw_by_cell.setdefault(cell, {field: 0 for field in bucket_fields})
+        for field in bucket_fields:
+            agg[field] += bucket.get(field, 0)
+
+    by_cell: dict[str, dict] = {}
+    by_shard: dict[str, dict] = {}
+    for (cell, shard), bucket in counts["by_cell_shard"].items():
+        if not args.include_experimental and cell in EXPERIMENTAL_CELLS:
+            continue
+        for table, key in ((by_cell, cell), (by_shard, shard)):
+            agg = table.setdefault(key, {field: 0 for field in bucket_fields})
+            for field in bucket_fields:
+                agg[field] += bucket.get(field, 0)
+    counts["by_cell"] = by_cell
+    counts["by_shard"] = by_shard
+    for item in report["experimental"]:
+        raw = raw_by_cell.get(item["cell"], {})
+        item["artifacts"] = raw.get("artifacts", 0)
+        item["testcases"] = raw.get("testcases", 0)
+        item["failed"] = raw.get("failed", item["failed"])
+
+    if args.format == "json":
+        payload = dict(report)
+        public_counts = {k: v for k, v in counts.items() if k != "by_cell_shard"}
+        payload["counts"] = public_counts
+
+        def clean(x):
+            return {
+                k: (sorted(v) if isinstance(v, set) else v)
+                for k, v in x.items()
+            }
+
+        payload["flaky_specs"] = [clean(x) for x in report["flaky_specs"]]
+        payload["consistent_specs"] = [clean(x) for x in report["consistent_specs"]]
+        payload["top"] = [clean(x) for x in report["top"]]
+        print(json.dumps(payload, indent=2, default=list))
+    else:
+        print(render_markdown(report, counts))
+    print(
+        f"read {artifacts_with_xml}/{len(artifacts)} artifacts, {counts['testcases']} testcases, "
+        f"{len(failures)} failures, {counts['flaky']} flaky, {counts['broken']} broken, "
+        f"{counts['consistent']} consistent, {counts['other']} other",
+        file=sys.stderr,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
