@@ -135,6 +135,19 @@
         <a class="nav-item" href={href.home()} aria-current={route.name === "home" ? "page" : undefined} onclick={showPageKeepNav}>
           <span class="ic"><Icon name="stack" size="sm" /></span><span class="nm">Projects</span>
         </a>
+        {#if app.projects.length}
+          <div class="nav-sub" role="group" aria-label="Projects">
+            {#each app.projects as p (p.id)}
+              <a class="nav-item" href={href.project(p.id)} aria-label="{p.name} on {p.host}" title="{p.name} on {p.host}" onclick={showPage}>
+                <span class="nm">{p.name}</span>
+                <span class="end">
+                  {#if p.offlineSince}<span class="pill" data-s="unreachable" style="height:16px;font-size:10px">offline</span>{:else if !p.up}<span class="pill" data-s="warn" style="height:16px;font-size:10px">down</span>{/if}
+                  <span class="n">{p.host}</span>
+                </span>
+              </a>
+            {/each}
+          </div>
+        {/if}
         <a class="nav-item" href={href.inbox()} aria-current={route.name === "inbox" ? "page" : undefined}
           aria-label={app.inboxOpen ? `Inbox, ${app.inboxOpen} open` : "Inbox"} title="Inbox: what agents ask you, in every project" onclick={showPage}>
           <span class="ic"><Icon name="mail" size="sm" /></span><span class="nm">Inbox</span>
