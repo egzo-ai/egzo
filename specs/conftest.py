@@ -555,9 +555,19 @@ class Engine:
 
     def inspect(self, container):
         result = self.run("inspect", container)
+        assert result.returncode == 0, f"could not inspect {container} with {self.cli}: {result.stderr.strip()}"
         stdout = result.stdout.strip()
-        assert stdout, f"could not inspect {container} with {self.cli}: {result.stderr.strip()}"
-        return json.loads(stdout)[0]
+        assert stdout, f"could not inspect {container} with {self.cli}: empty answer\nstderr:\n{result.stderr.strip()}"
+        try:
+            raws = json.loads(stdout)
+        except ValueError:
+            raise AssertionError(
+                f"could not inspect {container} with {self.cli}: the answer is not JSON\nstdout:\n{stdout}\nstderr:\n{result.stderr.strip()}"
+            ) from None
+        assert isinstance(raws, list) and raws, (
+            f"could not inspect {container} with {self.cli}: no object in the answer\nstdout:\n{stdout}\nstderr:\n{result.stderr.strip()}"
+        )
+        return raws[0]
 
     def volume_exists(self, name):
         return self.run("volume", "inspect", name).returncode == 0
@@ -588,25 +598,44 @@ class Engine:
             if not ids:
                 return []
             # One call for all of them: each one costs a process and an API round trip, and rootless Podman charges dearly for both.
-            # A resource removed since the listing makes the engine exit non-zero after printing the ones it still has (Docker and
-            # Podman both): keep what was printed and drop the missing ones. An empty or unparseable answer is a list that changed
-            # underneath us: read the list again rather than crash. This is re-reading state, not retrying the test.
+            # A resource removed since the listing makes inspect exit non-zero: Docker prints the ones it still has, and Podman
+            # prints `[]` with exit 125 when every listed resource is gone. Keep a partial answer only when stderr reports "no such"
+            # for each missing id; any other failure is the engine's and is raised with its stderr. An empty or unparseable answer,
+            # or `[]`, means the list changed underneath us: read the listing again. This is re-reading state, not retrying a test.
             last = self.run(*inspect, *ids)
             stdout = last.stdout.strip()
-            if not stdout:
-                continue
-            try:
-                raws = json.loads(stdout)
-            except ValueError:
-                continue
-            if isinstance(raws, dict):
-                raws = [raws]
-            if not isinstance(raws, list) or not raws:
+            raws = []
+            if stdout:
+                try:
+                    decoded = json.loads(stdout)
+                except ValueError:
+                    decoded = []
+                if isinstance(decoded, dict):
+                    decoded = [decoded]
+                if isinstance(decoded, list):
+                    raws = [raw for raw in decoded if isinstance(raw, dict)]
+            if last.returncode != 0:
+                found = set()
+                for raw in raws:
+                    for key in ("Id", "Name", "name"):
+                        value = raw.get(key)
+                        if isinstance(value, str):
+                            found.add(value.lstrip("/"))
+                missing = [identifier for identifier in ids if identifier not in found]
+                lines = [line.lower() for line in last.stderr.splitlines()]
+                reported = all(
+                    any("no such" in line and identifier.lower() in line for line in lines)
+                    for identifier in missing
+                )
+                if not missing or not reported:
+                    raise AssertionError(
+                        f"could not inspect {kind}s of {project} with {self.cli}: inspect exited {last.returncode}\n"
+                        f"ids: {' '.join(ids)}\nstdout:\n{last.stdout}\nstderr:\n{last.stderr}"
+                    )
+            if not raws:
                 continue
             resources = []
             for raw in raws:
-                if not isinstance(raw, dict):
-                    continue
                 if kind == "container":
                     labels = raw.get("Config", {}).get("Labels")
                 else:  # podman reports network labels in lowercase

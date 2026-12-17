@@ -119,3 +119,39 @@ def test_the_resource_listing_returns_empty_when_every_listed_resource_vanished(
     ])
     assert engine.containers("demo") == []
     assert len(engine.calls) == 3
+
+
+def test_the_resource_listing_handles_podman_returning_an_empty_list_when_every_listed_resource_vanished():
+    engine = FakeEngine([
+        Result(0, "gone-id\n", ""),
+        Result(125, "[]\n", "Error: no such object: gone-id\n"),
+        Result(0, "", ""),
+    ])
+    assert engine.containers("demo") == []
+    assert engine.calls == [
+        ("ps", "-aq", "--filter", "label=ai.egzo.project=demo"),
+        ("inspect", "gone-id"),
+        ("ps", "-aq", "--filter", "label=ai.egzo.project=demo"),
+    ]
+
+
+def test_the_resource_listing_reports_an_inspect_failure_that_is_not_a_vanished_resource():
+    engine = FakeEngine([
+        Result(0, "aaa\n", ""),
+        Result(1, "", "Error: daemon is not responding\n"),
+    ])
+    with pytest.raises(AssertionError, match="daemon is not responding"):
+        engine.containers("demo")
+    assert engine.calls == [
+        ("ps", "-aq", "--filter", "label=ai.egzo.project=demo"),
+        ("inspect", "aaa"),
+    ]
+
+
+def test_the_single_inspect_helper_rejects_a_failed_or_empty_answer():
+    engine = FakeEngine([Result(125, "[]\n", "Error: no such object: gone\n")])
+    with pytest.raises(AssertionError, match="no such object: gone"):
+        engine.inspect("gone")
+    engine = FakeEngine([Result(0, "[]\n", "")])
+    with pytest.raises(AssertionError, match="no object"):
+        engine.inspect("gone")

@@ -129,7 +129,7 @@ def test_a_project_without_local_ports_has_no_relay_and_no_network_for_them(live
 
 
 def control_env(engine, project):
-    return dict(e.split("=", 1) for e in json.loads(engine.run("inspect", f"{project.name}-control-1").stdout)[0]["Config"]["Env"])
+    return dict(e.split("=", 1) for e in engine.inspect(f"{project.name}-control-1")["Config"]["Env"])
 
 
 def test_the_default_bound_is_ten(live_project, engine, egzo):
