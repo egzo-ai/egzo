@@ -156,13 +156,16 @@ func (h *Hub) Link(ctx context.Context, hello links.Hello, code string, conn lin
 	}
 	if errors.Is(err, ErrUnregistered) || errors.Is(err, ErrBadCode) {
 		_ = conn.Send(links.Verdict{State: hublink.StateUnregistered})
+		_ = conn.Finish()
 		return err
 	}
 	if err != nil {
 		return err
 	}
 	if reg.State != hublink.StateApproved {
-		return conn.Send(h.verdict(ctx, reg))
+		err := conn.Send(h.verdict(ctx, reg))
+		_ = conn.Finish()
+		return err
 	}
 	return h.hold(ctx, reg.ID, hello, conn)
 }
@@ -183,6 +186,8 @@ func (h *Hub) hold(ctx context.Context, id string, hello links.Hello, conn links
 		return err
 	}
 	if reg.State != hublink.StateApproved {
+		c.served.Store(false)
+		_ = conn.Finish()
 		return nil
 	}
 	return conn.Run(ctx, h.handlers(c))

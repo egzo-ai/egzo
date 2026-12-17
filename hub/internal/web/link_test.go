@@ -437,9 +437,10 @@ func TestAProofIsForTheConfiguredAddressWhateverTheRequestSays(t *testing.T) {
 func TestAnAddressThatKeepsFailingIsToldToWait(t *testing.T) {
 	r := newRig(t)
 	for range 20 {
-		stranger(t, r.linkURL, "egzo-link-wrong")
+		session, _ := stranger(t, r.linkURL, "egzo-link-wrong")
+		session.Close() // as a link does once it has heard its last verdict; the hub counts the failure when its handler is done
 	}
-	time.Sleep(100 * time.Millisecond) // the stranger hears its verdict before the hub has counted it
+	time.Sleep(100 * time.Millisecond)
 	session, err := hublink.Dialer{Hub: r.linkURL}.Dial(ctx)
 	if err == nil {
 		session.Close()
