@@ -1619,6 +1619,7 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     # the hub menu opens the same drawer, and stays open on its top level
     topbar.get_by_role("button", name="Open menu").click()
     menu = page.locator("nav.side")
+    home_menu_head = menu.locator(".side-head").bounding_box()
     expect(menu.get_by_role("link", name="Projects", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Inbox, 1 open", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Settings", exact=True)).to_be_visible()
@@ -1637,11 +1638,15 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     expect(topbar).to_be_visible()
     expect(topbar.get_by_role("button", name="Open menu")).to_be_visible()
     expect(inbox).to_be_visible()
-    # going back to the project list keeps the menu open on the top level
+    # going back to the project list keeps the menu open on the top level, with the same header height (no jump)
     topbar.get_by_role("button", name="Open menu").click()
+    project_menu_head = menu.locator(".side-head").bounding_box()
+    assert home_menu_head and project_menu_head and home_menu_head["height"] == project_menu_head["height"]
     menu.get_by_role("link", name="All projects", exact=True).click()
     expect(page).to_have_url(single_hub.url + "/")
     expect(menu.get_by_role("link", name="Projects", exact=True)).to_be_visible()
+    back_menu_head = menu.locator(".side-head").bounding_box()
+    assert back_menu_head and back_menu_head["height"] == home_menu_head["height"]
     expect(menu.get_by_role("link", name="Inbox, 1 open", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Settings", exact=True)).to_be_visible()
     page.get_by_role("button", name="Close menu").click()

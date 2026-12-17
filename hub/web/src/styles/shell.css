@@ -11,7 +11,7 @@ html[data-keyboard] .app { min-height: 0; }
 .side { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; background: var(--surface-1);
   border-right: 1px solid var(--border); padding-left: env(safe-area-inset-left, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px); z-index: var(--z-tabbar); }
-.side-head { display: flex; align-items: center; gap: var(--space-2); height: var(--hud-h); padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--border); }
+.side-head { display: flex; align-items: center; gap: var(--space-2); height: 52px; padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; flex: 1; min-width: 0; }
 .brand svg { width: 20px; height: 20px; flex: none; }
 .brand b { font-family: var(--font-display); font-weight: 400; font-size: var(--text-sm); letter-spacing: -0.02em; }
@@ -270,7 +270,6 @@ html[data-keyboard] .app { min-height: 0; }
 .side .proj-title .who b, .side .proj-title .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side .proj-title .who small { font-size: var(--text-2xs); color: var(--text-3); }
 .side .proj-title .ini { display: grid; place-items: center; flex: none; width: 24px; height: 24px; font-size: var(--text-2xs); text-transform: uppercase; color: var(--accent-text); border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: var(--radius-1); }
-.app:not([data-hub]) .side-head { height: 52px; }
 
 /* Project tiles */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
