@@ -15,6 +15,7 @@ from support import custom, spec
 SECRET = "sk-spec-injected-0123456789abcdef"
 SITE_SECRET = 's3cr"t p&ss=w0rd+/%'  # characters that break a form or a JSON body unless encoded for the place they land in
 ECH_HOST = "ech.egzo-spec.invalid"
+SITE_CA = "/tmp/site-ca.pem"
 # The agent holds its own stand-in in DEPLOY_KEY and sends it in X-Egzo-Secret; the proxy swaps it for the secret there.
 ECHO = {"hosts": ["httpbin.org"], "placeholder": "DEPLOY_KEY", "headers": ["X-Egzo-Secret"], "credential": "env/DEPLOY_TOKEN"}
 
@@ -72,6 +73,17 @@ class Probe:
 
     def status(self, name, host, *extra):
         return self.curl(name, "-o", "/dev/null", "-w", "%{http_code}", f"https://{host}/", *extra)
+
+    def trust_site(self, name):
+        """For a host the proxy only tunnels to (`allow`), the agent checks the certificate itself: curl arguments that trust the test
+        CA of the specs' stand-in (sitekit.py) and nothing else, so an answer also shows that the proxy did not intercept."""
+        copied = self.engine.put_file(self.container(name).name, self.project.root / "stub-ca.pem", SITE_CA)
+        assert copied.returncode == 0, copied.stderr
+        return ("--cacert", SITE_CA)
+
+    def tunnel(self, name, host, *extra):
+        """status() for a host the proxy only tunnels to."""
+        return self.status(name, host, *self.trust_site(name), *extra)
 
     def shell(self, name, script):
         """A shell command inside an instance, so that $SITE_PASSWORD is expanded there, the way an agent would use it."""

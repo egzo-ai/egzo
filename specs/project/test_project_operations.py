@@ -192,7 +192,10 @@ def test_rotate_ca_issues_a_new_ca_restarts_the_agents_and_the_proxy_still_serve
     assert new.startswith("-----BEGIN CERTIFICATE-----") and new != old
     assert engine.instance(p.name, name).raw["State"]["StartedAt"] != started, "the agents that trust the CA are restarted"
     assert "nothing to do" in p.ok("project up").stdout
-    reached = engine.exec(engine.instance(p.name, name).name, "sh", "-c", 'curl -sS -m 20 -o /dev/null -w "%{http_code}" https://example.com/')
+    # example.com is only tunneled: the agent checks the stand-in's certificate itself, against the specs' test CA (sitekit.py)
+    container = engine.instance(p.name, name).name
+    assert engine.put_file(container, p.root / "stub-ca.pem", "/tmp/site-ca.pem").returncode == 0
+    reached = engine.exec(container, "sh", "-c", 'curl -sS -m 20 --cacert /tmp/site-ca.pem -o /dev/null -w "%{http_code}" https://example.com/')
     assert reached.stdout.strip() == "200", reached.stderr
 
 

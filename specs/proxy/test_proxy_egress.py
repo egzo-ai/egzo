@@ -40,12 +40,12 @@ def start_from_no_instance(sandbox, engine):
 @pytest.mark.smoke
 def test_each_instance_gets_the_profile_of_its_template_and_every_decision_is_in_the_audit_trail(sandbox, probe):
     none, allow, open_ = sandbox.spawn("none"), sandbox.spawn("allow"), sandbox.spawn("open")  # spawned one after the other, long after the policy was loaded
-    assert probe.status(allow, "example.com").stdout == "200"
+    assert probe.tunnel(allow, "example.com").stdout == "200"
     refused = probe.status(allow, "example.org")
     assert refused.returncode != 0 and "403" in refused.stderr, "a host outside the profile is refused"
     reached = probe.status(none, "example.com")
     assert reached.returncode != 0 and "403" in reached.stderr, "a profile that allows nothing"
-    assert probe.status(open_, "example.org").stdout == "200", "allow * grants the whole internet through the proxy"
+    assert probe.tunnel(open_, "example.org").stdout == "200", "allow * grants the whole internet through the proxy"
     assert probe.container(allow).labels["ai.egzo.service"] == "allow"
 
     events = probe.audit(agent=allow)
@@ -100,7 +100,7 @@ def test_the_bindings_of_instances_to_their_profile_follow_spawn_rm_and_the_rest
     p = sandbox
     first, second = p.spawn("allow"), p.spawn("allow")
     borrowed = probe.env(first)["HTTPS_PROXY"]
-    through = ["--proxy", borrowed, "-o", "/dev/null", "-w", "%{http_code}", "https://example.com/"]
+    through = [*probe.trust_site(second), "--proxy", borrowed, "-o", "/dev/null", "-w", "%{http_code}", "https://example.com/"]
     assert probe.curl(second, *through).stdout == "200", "the proxy authenticates the credential"
     p.ok("agent rm --force", first)
     revoked = probe.curl(second, *through)
@@ -110,7 +110,7 @@ def test_the_bindings_of_instances_to_their_profile_follow_spawn_rm_and_the_rest
     engine.run("stop", probe.container("proxy").name)
     engine.run("start", probe.container("proxy").name)
     p.ok("project up")
-    assert probe.status(second, "example.com").stdout == "200"
+    assert probe.tunnel(second, "example.com").stdout == "200"
 
     # a restart through egzo uses the published profiles, not a file edited since, and an instance spawned after it gets its template's profile
     edited = document(engine.agent_image(), *PROFILES, sites=True)
@@ -118,7 +118,7 @@ def test_the_bindings_of_instances_to_their_profile_follow_spawn_rm_and_the_rest
     p.write(edited)  # edited, not applied by `up`
     p.ok("restart proxy")
     third = p.spawn("allow")
-    assert probe.status(second, "example.com").stdout == "200" and probe.status(third, "example.com").stdout == "200"
+    assert probe.tunnel(second, "example.com").stdout == "200" and probe.tunnel(third, "example.com").stdout == "200"
 
     # the CA survives recreating the proxy, and the policy comes back
     def ca():
@@ -129,7 +129,7 @@ def test_the_bindings_of_instances_to_their_profile_follow_spawn_rm_and_the_rest
     p.write(document(engine.agent_image(), *PROFILES, sites=True))
     p.ok("project up --recreate")
     assert probe.container("proxy").name == name and ca() == before
-    assert probe.status(second, "example.com").stdout == "200"
+    assert probe.tunnel(second, "example.com").stdout == "200"
 
 
 def test_a_changed_profile_reaches_a_running_instance_at_the_next_up_without_recreating_it(sandbox, probe, engine):
@@ -145,7 +145,7 @@ def test_a_changed_profile_reaches_a_running_instance_at_the_next_up_without_rec
         sandbox.ok("project up", timeout=300)
         assert probe.container(allow).raw["Id"] == before, "the instance keeps running: the policy is the proxy's"
         assert sandbox.ps()[allow]["STALE"] == ""
-        assert probe.status(allow, "example.org").stdout == "200", "the newly allowed host is reached at once"
+        assert probe.tunnel(allow, "example.org").stdout == "200", "the newly allowed host is reached at once"
     finally:
         sandbox.write(document(engine.agent_image(), *PROFILES, sites=True))
         sandbox.ok("project up", timeout=300)

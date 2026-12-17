@@ -177,11 +177,11 @@ def test_the_agent_types_a_placeholder_and_the_proxy_swaps_it_for_the_secret_whe
     assert "substituted" not in requests["/get"] and requests["/get"]["reason"]["code"] == "outside-fields" and "login" in requests["/get"]["reason"]["text"]
     assert "substituted" not in requests["/anything/nothing-typed"] and not any("injected" in e for e in requests.values())
 
-    elsewhere = probe.shell(name, '-H "X-Site-Key: $SITE_PASSWORD" https://httpbingo.org/headers')
+    elsewhere = probe.shell(name, " ".join(probe.trust_site(name)) + ' -H "X-Site-Key: $SITE_PASSWORD" https://httpbingo.org/headers')  # only tunneled
     sent = json.loads(elsewhere.stdout)["headers"]["X-Site-Key"]
     assert PLACEHOLDER.fullmatch(sent if isinstance(sent, str) else sent[0]) and SITE_SECRET not in elsewhere.stdout, "not swapped on any other host"
 
-    lacking = probe.shell(other, f'-H "X-Site-Key: {typed}" https://httpbin.org/headers')
+    lacking = probe.shell(other, " ".join(probe.trust_site(other)) + f' -H "X-Site-Key: {typed}" https://httpbin.org/headers')  # only tunneled
     assert json.loads(lacking.stdout)["headers"]["X-Site-Key"] == typed, "not swapped for an agent whose profile lacks the service"
     borrowed = probe.shell(second, f'-H "X-Site-Key: {typed}" https://httpbin.org/headers')
     assert json.loads(borrowed.stdout)["headers"]["X-Site-Key"] == typed, "not swapped for another agent of the same profile"
