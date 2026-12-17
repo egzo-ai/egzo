@@ -163,10 +163,13 @@ var finishGrace = 2 * time.Second
 // Finish ends a connection after its last verdict. The link hangs up when it hears one. Closing first would reset a connection with what the
 // link pushed still on its way, and the verdict can go with it, so what it sends goes on being read until then. One that does not hang up
 // is closed all the same.
-func (p *Peer) Finish() error {
+func (p *Peer) Finish() error { return p.FinishWithin(finishGrace) }
+
+// FinishWithin is Finish, giving the link at most grace to hang up.
+func (p *Peer) FinishWithin(grace time.Duration) error {
 	select {
 	case <-p.session.CloseChan():
-	case <-time.After(finishGrace):
+	case <-time.After(grace):
 	}
 	return p.session.Close()
 }

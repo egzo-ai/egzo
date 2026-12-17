@@ -233,20 +233,66 @@ func stranger(t *testing.T, address, code string) (*yamux.Session, hublink.Verdi
 	return session, verdict
 }
 
+// proveLink proves a key to the hub at address and returns the verdict it heard.
+func proveLink(address, code string) (*yamux.Session, *hublink.Lines, hublink.Verdict, error) {
+	session, err := hublink.Dialer{Hub: address}.Dial(ctx)
+	if err != nil {
+		return nil, nil, hublink.Verdict{}, err
+	}
+	public, private, _ := ed25519.GenerateKey(nil)
+	stream, err := session.OpenStream()
+	if err != nil {
+		session.Close()
+		return nil, nil, hublink.Verdict{}, err
+	}
+	control := hublink.NewLines(stream)
+	if err := control.Write(hublink.Hello{Protocol: hublink.Version, Project: "web", Key: public, Features: hublink.Features}); err != nil {
+		session.Close()
+		return nil, nil, hublink.Verdict{}, err
+	}
+	var greeting hublink.Greeting
+	if err := control.Read(&greeting); err != nil {
+		session.Close()
+		return nil, nil, hublink.Verdict{}, err
+	}
+	if err := control.Write(hublink.Proof{Signature: ed25519.Sign(private, hublink.Signed(address, greeting.Nonce, public, code)), Code: code}); err != nil {
+		session.Close()
+		return nil, nil, hublink.Verdict{}, err
+	}
+	var verdict hublink.Verdict
+	if err := control.Read(&verdict); err != nil {
+		session.Close()
+		return nil, nil, hublink.Verdict{}, err
+	}
+	return session, control, verdict, nil
+}
+
 // proves is stranger, with the control stream.
 func proves(t *testing.T, address, code string) (*yamux.Session, *hublink.Lines, hublink.Verdict) {
+	t.Helper()
+	session, control, verdict, err := proveLink(address, code)
+	if err != nil {
+		t.Fatalf("the verdict did not arrive before the close: %v", err)
+	}
+	t.Cleanup(func() { session.Close() })
+	return session, control, verdict
+}
+
+// badProof makes a handshake whose signature does not verify and waits for the hub to close it, so its failure is counted.
+func badProof(t *testing.T, address string) {
 	t.Helper()
 	session, err := hublink.Dialer{Hub: address}.Dial(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { session.Close() })
-	public, private, _ := ed25519.GenerateKey(nil)
+	defer session.Close()
 	stream, err := session.OpenStream()
 	if err != nil {
 		t.Fatal(err)
 	}
 	control := hublink.NewLines(stream)
+	public, _, _ := ed25519.GenerateKey(nil)
+	_, wrong, _ := ed25519.GenerateKey(nil)
 	if err := control.Write(hublink.Hello{Protocol: hublink.Version, Project: "web", Key: public, Features: hublink.Features}); err != nil {
 		t.Fatal(err)
 	}
@@ -254,14 +300,91 @@ func proves(t *testing.T, address, code string) (*yamux.Session, *hublink.Lines,
 	if err := control.Read(&greeting); err != nil {
 		t.Fatal(err)
 	}
-	if err := control.Write(hublink.Proof{Signature: ed25519.Sign(private, hublink.Signed(address, greeting.Nonce, public, code)), Code: code}); err != nil {
-		t.Fatal(err)
+	_ = control.Write(hublink.Proof{Signature: ed25519.Sign(wrong, hublink.Signed(address, greeting.Nonce, public, "")), Code: ""}) // the hub may close while it is still being acknowledged
+	select {
+	case <-session.CloseChan():
+	case <-time.After(3 * time.Second):
+		t.Fatal("a proof that did not verify left the connection open")
 	}
-	var verdict hublink.Verdict
-	if err := control.Read(&verdict); err != nil {
-		t.Fatalf("the verdict did not arrive before the close: %v", err)
+}
+
+func TestAStrangerThatNeverHangsUpIsCountedFailedBeforeTheWait(t *testing.T) {
+	r := newRig(t)
+	for range 18 { // two short of maxFailures
+		badProof(t, r.linkURL)
 	}
-	return session, control, verdict
+	type held struct {
+		session *yamux.Session
+		verdict hublink.Verdict
+		err     error
+	}
+	results := make(chan held, 2)
+	for range 2 {
+		go func() {
+			session, _, verdict, err := proveLink(r.linkURL, "")
+			results <- held{session, verdict, err}
+		}()
+	}
+	var sessions []*yamux.Session
+	for range 2 {
+		got := <-results
+		if got.err != nil || got.verdict.State != hublink.StateUnregistered {
+			t.Fatalf("a stranger heard %+v, %v", got.verdict, got.err)
+		}
+		sessions = append(sessions, got.session)
+	}
+	defer func() {
+		for _, session := range sessions {
+			session.Close()
+		}
+	}()
+	time.Sleep(100 * time.Millisecond) // the handlers count the failures before their short wait; the links stay connected
+	session, err := hublink.Dialer{Hub: r.linkURL}.Dial(ctx)
+	if err == nil {
+		session.Close()
+		t.Fatal("after 20 failures, another stranger was let in while the two were still connected")
+	}
+	if !strings.Contains(err.Error(), "429") {
+		t.Fatalf("after 20 failures: %v", err)
+	}
+}
+
+func TestAStrangerThatNeverHangsUpStaysInItsAddresssHandshakeShare(t *testing.T) {
+	r := newRig(t)
+	const heldCount = 8 // maxProving
+	type held struct {
+		session *yamux.Session
+		verdict hublink.Verdict
+		err     error
+	}
+	results := make(chan held, heldCount)
+	for range heldCount {
+		go func() {
+			session, _, verdict, err := proveLink(r.linkURL, "")
+			results <- held{session, verdict, err}
+		}()
+	}
+	var sessions []*yamux.Session
+	for range heldCount {
+		got := <-results
+		if got.err != nil || got.verdict.State != hublink.StateUnregistered {
+			t.Fatalf("a stranger heard %+v, %v", got.verdict, got.err)
+		}
+		sessions = append(sessions, got.session)
+	}
+	defer func() {
+		for _, session := range sessions {
+			session.Close()
+		}
+	}()
+	session, err := hublink.Dialer{Hub: r.linkURL}.Dial(ctx)
+	if err == nil {
+		session.Close()
+		t.Fatal("a stranger that never hung up was not kept in its address's share of the handshakes")
+	}
+	if !strings.Contains(err.Error(), "429") {
+		t.Fatalf("a ninth stranger: %v", err)
+	}
 }
 
 func TestAStrangerIsToldAndClosedAndCanPushNothing(t *testing.T) {

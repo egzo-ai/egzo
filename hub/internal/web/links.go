@@ -22,7 +22,46 @@ const (
 	// handshakeLimit is how long a link gets to open its control stream and prove its key: three lines. A link asks its engine what to
 	// say before it dials.
 	handshakeLimit = 10 * time.Second
+	// strangerFinishGrace is how long an unknown key or a bad code gets to hang up after hearing it is not registered. It is short:
+	// anyone can present a fresh key without a code, and while it waits it keeps its address's handshake slot.
+	strangerFinishGrace = 250 * time.Millisecond
 )
+
+// gatedLink is a link's connection as the handler counts it: it keeps the handshake limits until the link is approved or gone, and
+// counts a turned-away stranger as a failure before the short wait for it to hang up.
+type gatedLink struct {
+	*hublink.Peer
+	release  func()
+	failed   func() bool
+	stranger bool
+	logged   bool
+}
+
+func (c *gatedLink) Send(v hublink.Verdict) error {
+	if v.State == hublink.StateApproved {
+		c.release()
+	} else if v.State == hublink.StateUnregistered {
+		c.stranger = true
+	}
+	return c.Peer.Send(v)
+}
+
+func (c *gatedLink) Finish() error {
+	if c.stranger {
+		c.logged = c.failed()
+		err := c.Peer.FinishWithin(strangerFinishGrace)
+		c.release()
+		return err
+	}
+	err := c.Peer.Finish()
+	c.release()
+	return err
+}
+
+func (c *gatedLink) Close() error {
+	c.release()
+	return c.Peer.Close()
+}
 
 // link takes one link's connection: its WebSocket, its proof, and then the hub holds it until it ends. A proof that does not verify is
 // refused here, so that what reaches the hub is a key somebody holds. All that a stranger can reach is this, so what one address may
@@ -67,12 +106,18 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	proved()
-	leave()
+	var released sync.Once
+	release := func() { released.Do(func() { proved(); leave() }) }
+	conn := &gatedLink{Peer: peer, release: release, failed: func() bool { return s.gate.failed(client) }}
+	defer release()
 	// the connection is hijacked, and r.Context() knows nothing of its end: Run does
-	err = s.hub.Link(s.clientContext(context.Background(), r), peer.Hello, peer.Code, peer)
+	err = s.hub.Link(s.clientContext(context.Background(), r), peer.Hello, peer.Code, conn)
 	switch {
-	case errors.Is(err, hub.ErrUnregistered), errors.Is(err, hub.ErrBadCode), errors.Is(err, hub.ErrBadHello):
+	case errors.Is(err, hub.ErrUnregistered), errors.Is(err, hub.ErrBadCode):
+		if conn.logged {
+			s.log.Info("a link that is not registered was turned away", "err", err, "from", client)
+		}
+	case errors.Is(err, hub.ErrBadHello):
 		if s.gate.failed(client) {
 			s.log.Info("a link that is not registered was turned away", "err", err, "from", client)
 		}
