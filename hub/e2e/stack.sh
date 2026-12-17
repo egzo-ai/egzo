@@ -100,7 +100,8 @@ browser test_a_real_project
 
 # an agent serves a page and exposes it, and a person reaches it through the hub, over TLS, as it would be
 (cd "$WORK/$NAME" && EGZO_IMAGE=$SIDECAR "$BIN" agent spawn coder preview >/dev/null)
-AGENT=$(docker ps --filter "label=ai.egzo.project=$NAME" --filter label=ai.egzo.instance=preview --format '{{.Names}}')
+AGENT=$(docker ps -q --filter "label=ai.egzo.project=$NAME" --filter label=ai.egzo.instance=preview)
+[ -n "$AGENT" ] || { echo "hub-stack: the preview agent is not running" >&2; exit 1; }
 docker exec -d -w /tmp "$AGENT" python3 -m http.server --bind 127.0.0.1 8000
 PREVIEW=$(docker exec "$AGENT" sh -c 'curl -sS -m 10 -u "$EGZO_AGENT:$EGZO_TOKEN" -H "content-type: application/json" -d "{\"name\":\"demo\",\"where\":\"hub\"}" "$EGZO_CONTROL_URL/v1/expose"' | sed 's/.*"address":"\([^"]*\)".*/\1/')
 case $PREVIEW in

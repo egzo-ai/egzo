@@ -9,7 +9,6 @@ with a destination on the sidecar's other network, and the sidecar passes it on.
 
 One project for the module, with a template that keeps its capabilities and declares a port, so that its instance has a relay."""
 
-import json
 import secrets
 import time
 
@@ -121,7 +120,7 @@ def test_an_agent_that_sends_raw_frames_cannot_route_them_through_a_sidecar(proj
     seen_listener = engine.inspect(name)["NetworkSettings"]["Networks"]
     attempts = {}
     for kind, container in sidecars(engine, project).items():
-        sidecar = json.loads(engine.run("inspect", container.name).stdout)[0]["NetworkSettings"]["Networks"][agent_network]
+        sidecar = networks(container)[agent_network]
         token = f"through-{kind}-{secrets.token_hex(4)}"
         # as root in the agent's container: what an agent with sudo in a template that keeps its capabilities is
         sent = engine.run("exec", "-u", "0", agent.name, "python3", "-c", SEND_FRAME, "eth0", mine["MacAddress"], mine["IPAddress"],

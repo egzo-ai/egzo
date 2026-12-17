@@ -554,7 +554,10 @@ class Engine:
         return self.run("exec", *flags, container, *command)
 
     def inspect(self, container):
-        return json.loads(self.run("inspect", container).stdout)[0]
+        result = self.run("inspect", container)
+        stdout = result.stdout.strip()
+        assert stdout, f"could not inspect {container} with {self.cli}: {result.stderr.strip()}"
+        return json.loads(stdout)[0]
 
     def volume_exists(self, name):
         return self.run("volume", "inspect", name).returncode == 0
@@ -577,22 +580,46 @@ class Engine:
             "network": ["network", "ls", "-q"],
         }[kind]
         label = ["--filter", f"label={LABEL_PREFIX}project={project}"]
-        names = self.run(*listing, *label).stdout.split()
-        if not names:
-            return []
         inspect = {"container": ["inspect"], "volume": ["volume", "inspect"], "network": ["network", "inspect"]}[kind]
-        # One call for all of them: each one costs a process and an API round trip, and rootless Podman charges dearly for both.
-        # A resource removed since the listing is missing from the answer; what was found is still printed.
-        resources = []
-        for raw in json.loads(self.run(*inspect, *names).stdout):
-            if kind == "container":
-                labels = raw.get("Config", {}).get("Labels")
-            else:  # podman reports network labels in lowercase
-                labels = raw.get("Labels") or raw.get("labels")
-            labels = labels or {}
-            real_name = (raw.get("Name") or raw.get("name") or raw.get("Id", "")).lstrip("/")  # ps -q and ls -q print ids
-            resources.append(Resource(kind, real_name, labels, raw))
-        return resources
+        last = None
+        for _attempt in range(5):
+            # Inspect the ids the listing printed (names for volumes), never names a container could have given up meanwhile.
+            ids = self.run(*listing, *label).stdout.split()
+            if not ids:
+                return []
+            # One call for all of them: each one costs a process and an API round trip, and rootless Podman charges dearly for both.
+            # A resource removed since the listing makes the engine exit non-zero after printing the ones it still has (Docker and
+            # Podman both): keep what was printed and drop the missing ones. An empty or unparseable answer is a list that changed
+            # underneath us: read the list again rather than crash. This is re-reading state, not retrying the test.
+            last = self.run(*inspect, *ids)
+            stdout = last.stdout.strip()
+            if not stdout:
+                continue
+            try:
+                raws = json.loads(stdout)
+            except ValueError:
+                continue
+            if isinstance(raws, dict):
+                raws = [raws]
+            if not isinstance(raws, list) or not raws:
+                continue
+            resources = []
+            for raw in raws:
+                if not isinstance(raw, dict):
+                    continue
+                if kind == "container":
+                    labels = raw.get("Config", {}).get("Labels")
+                else:  # podman reports network labels in lowercase
+                    labels = raw.get("Labels") or raw.get("labels")
+                labels = labels or {}
+                real_name = (raw.get("Name") or raw.get("name") or raw.get("Id", "")).lstrip("/")  # ps -q and ls -q print ids
+                resources.append(Resource(kind, real_name, labels, raw))
+            if resources:
+                return resources
+        raise AssertionError(
+            f"could not list {kind}s of {project}: the engine's answer stayed inconsistent after 5 reads\n"
+            f"stdout:\n{last.stdout}\nstderr:\n{last.stderr}"
+        )
 
     def resources(self, project):
         """Every container, volume and network labelled as belonging to the project."""
