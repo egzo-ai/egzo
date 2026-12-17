@@ -466,7 +466,6 @@ def point_opencode_at_the_stub(engine, project, name):
     done = engine.exec(engine.instance(project.name, name).name, "node", "-e", script, f"http://127.0.0.1:{STUB_PORT}/v1")
     assert done.returncode == 0, done.stderr
     project.ok("restart", name, timeout=300)
-    wait_until(lambda: in_instance(engine, project, name, "pgrep -x opencode").returncode == 0, "OpenCode to start again", 60)
     assert read_json(engine, project, name, "$HOME/.config/opencode/opencode.json")["provider"]["anthropic"]["options"]["baseURL"].endswith("/v1")
 
 
@@ -478,10 +477,6 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     a harness may not have registered the browser's MCP server by its first turn; test_harness_happy_path.py's browser spec waits for them."""
     p = sandbox
     name = p.spawn(SCRIPTED[harness], f"{harness}-scripted", timeout=900)
-    if harness == "opencode":
-        point_opencode_at_the_stub(engine, p, name)
-    marker = "/home/agent/workspace/scratch/ran-by-the-model"
-    start_model_stub(engine, p, name, f"touch {marker}")
 
     def mine(kind):
         return [e for e in events(p) if e["type"] == kind and e.get("agent") == name]
@@ -492,8 +487,22 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
         rows = [json.dumps({k: v for k, v in r.items() if k != "described"}) for r in asked]
         return "the model was asked:\n" + "\n".join(rows) + f"\nthe agent's events:\n{seen}"
 
-    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report that its session started", 120,
+    def started_after(seq):
+        # The harness reports its session started as a state, idle, which is recorded even when its activity was already idle (after a restart).
+        return any(e["type"] == "state" and e.get("agent") == name and e["text"] == "idle" and e["seq"] > seq for e in events(p))
+
+    # Wait for the TUI to have written its configuration and reported its session before editing it or restarting it: the harness's setup
+    # and the spec's edit of OpenCode's config would otherwise race, and the edited config can be replaced by the setup's own.
+    before = max((e["seq"] for e in events(p)), default=0)
+    wait_until(lambda: started_after(before), "the harness to report that its session started", 120,
                context=lambda: session_dump(engine, p, name))
+    if harness == "opencode":
+        before = max((e["seq"] for e in events(p)), default=0)
+        point_opencode_at_the_stub(engine, p, name)
+        wait_until(lambda: started_after(before), "the harness to report that its session started after the restart", 120,
+                   context=lambda: session_dump(engine, p, name))
+    marker = "/home/agent/workspace/scratch/ran-by-the-model"
+    start_model_stub(engine, p, name, f"touch {marker}")
     before = max((e["seq"] for e in events(p)), default=0)
     sent = p.ok("message send", name, "run the scripted check").stdout.split()[1]
 
@@ -512,7 +521,7 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     placeholder = env_of(engine, p, name)["ANTHROPIC_API_KEY"]
     assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the stand-in egzo gave the harness"
 
-    wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "the harness to report idle when its turn is over", 60, context=context)
+    wait_until(lambda: started_after(before), "the harness to report idle when its turn is over", 60, context=context)
     states = [e["text"] for e in mine("state") if e["seq"] > before]
     assert "working" in states, f"the harness reports working while it works: {states}"
     assert "blocked" not in states, f"nothing asked for a permission: {states}"
