@@ -44,7 +44,10 @@ func addressesIn(subnet netip.Prefix) (control, proxy string) {
 	return below(1), below(2)
 }
 
-// connectSidecar joins control or the proxy to a network under its alias, at its fixed address there.
+// connectSidecar joins control or the proxy to a network under its alias, at its fixed address and a MAC derived from it.
+// Podman's Docker-compatible API pins the endpoint to the MAC given on connect. Docker Engine only reads MacAddress at
+// container creation and ignores it on connect (Docker 29.1.3; the daemon passes it to endpoint creation only at create),
+// and announces a new MAC when it attaches a running container, so the agent's cache stays right there anyway.
 func connectSidecar(ctx context.Context, c *engine.Client, net, container, alias string) error {
 	control, proxy, err := sidecarAddresses(ctx, c, net)
 	if err != nil {
@@ -54,9 +57,26 @@ func connectSidecar(ctx context.Context, c *engine.Client, net, container, alias
 	if alias == "proxy" {
 		address = proxy
 	}
+	mac, err := sidecarMAC(address)
+	if err != nil {
+		return err
+	}
 	return c.API.NetworkConnect(ctx, net, container, &network.EndpointSettings{
-		Aliases: []string{alias}, IPAMConfig: &network.EndpointIPAMConfig{IPv4Address: address},
+		Aliases: []string{alias}, IPAMConfig: &network.EndpointIPAMConfig{IPv4Address: address}, MacAddress: mac,
 	})
+}
+
+// sidecarMAC is the MAC a fixed-address sidecar endpoint is pinned to: the locally administered 02:42 prefix (Docker's
+// own address-derived prefix) and the address's four bytes. A peer's ARP entry for the address therefore stays valid
+// when the sidecar restarts or is recreated, where an engine-chosen MAC would leave its SYNs unanswered until the
+// neighbour entry expired.
+func sidecarMAC(address string) (string, error) {
+	addr, err := netip.ParseAddr(address)
+	if err != nil || !addr.Is4() {
+		return "", fmt.Errorf("fixed sidecar address %q is not an IPv4 address", address)
+	}
+	ip := addr.As4()
+	return fmt.Sprintf("02:42:%02x:%02x:%02x:%02x", ip[0], ip[1], ip[2], ip[3]), nil
 }
 
 // sidecarHosts are the lines an agent's /etc/hosts gets for control and the proxy: the engine's resolver does not reach

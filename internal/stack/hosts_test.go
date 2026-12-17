@@ -19,3 +19,22 @@ func TestSidecarsSitAtTheTopOfTheSubnet(t *testing.T) {
 		}
 	}
 }
+
+func TestSidecarMACTakesTheTopOfTheSubnetsAddresses(t *testing.T) {
+	for address, want := range map[string]string{
+		"172.20.255.254": "02:42:ac:14:ff:fe",
+		"172.20.255.253": "02:42:ac:14:ff:fd",
+		"10.89.3.254":    "02:42:0a:59:03:fe",
+		"192.168.31.253": "02:42:c0:a8:1f:fd",
+	} {
+		got, err := sidecarMAC(address)
+		if err != nil || got != want {
+			t.Errorf("sidecarMAC(%s) = %q, %v; want %q", address, got, err, want)
+		}
+	}
+	for _, address := range []string{"", "not-an-address", "2001:db8::1"} {
+		if got, err := sidecarMAC(address); err == nil {
+			t.Errorf("sidecarMAC(%q) = %q, want an error", address, got)
+		}
+	}
+}

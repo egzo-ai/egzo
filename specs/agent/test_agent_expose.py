@@ -208,11 +208,22 @@ def test_an_agent_ls_shows_them_too(ported, pair):
     assert next(r for r in rows if r["name"] == a.name)["exposed"][0]["name"] == "docs"
 
 
+def reaches_proxy(worker):
+    """A request straight to the proxy answers from the agent's network, without a profile allowing anything."""
+    result = worker.exec('curl --noproxy "*" -sS -m 10 -o /dev/null -w "%{http_code}" http://proxy:3128/')
+    assert result.returncode == 0 and result.stdout.strip() not in ("", "000"), (result.returncode, result.stdout, result.stderr)
+
+
 def test_a_restart_of_the_sidecar_ends_nothing(ported, engine, fresh):
     a = fresh()
     first = expose(a, "db")
     assert engine.run("restart", f"{ported.name}-control-1").returncode == 0
+    tools = a.mcp("tools/list")["result"]["tools"]
+    assert "expose" in [tool["name"] for tool in tools], "the old agent reaches control right after it restarts"
     assert eventually(lambda: [e["address"] for e in exposed(ported, a.name)] == [first["address"]], seconds=30)
+    reaches_proxy(a)
+    ported.ok("restart proxy")
+    reaches_proxy(a)
 
 
 def test_a_new_instance_of_a_name_inherits_nothing(ported, fresh):
