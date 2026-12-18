@@ -422,7 +422,12 @@ agents:
 - **`egress:`** is the egress profile the job's container reaches the network under, and the profile whose services its
   `services:` must name. It is `default` when left out, as for an agent. Its `ssh:` servers are reachable from the job with
   `ssh <name>` when the image carries `openssh-client`; the key stays in the proxy ([jobs](jobs.md#ssh-to-servers)).
-- **`image:`** is the image a job's container runs, any image, and it is required. egzo adds what it gives an agent's container
+- **`build:`** is an image `up` builds, as for an agent template ([images](images.md)): a context directory, or `{context, dockerfile,
+  args, target}`. It excludes `image:`, and one of the two is required. `up` builds it (the tag is `localhost/egzo-build/<project>-job-<name>:<hash>`),
+  then pins the job template to the built image's repository digest as it does for a pulled image: the approval binds that digest
+  and the link checks it is on the engine before a run. **A locally built image must stay on the engine** (it cannot be pulled
+  back if it is removed or pruned): run `egzo project up` again to build it.
+- **`image:`** is the image a job's container runs, any image; `image:` or `build:` is required. egzo adds what it gives an agent's container
   (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
   no egzo changes. `egzo project up` makes sure the image is on the engine (pulling it if missing) and pins the job template to
   its repository digest (`repository@sha256:…`): the approval covers that digest, and the job runs exactly it. An image that
@@ -450,8 +455,9 @@ agents:
   code and the output (each stream cut to what a message carries), and the event carries the sha256 of all output streamed
   (the reply is truncated, but the hash covers everything).
 
-The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
-`cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,
+A job template and an agent template share the settings of their container: `image`, `build`, `runtime`, `egress` and `resources`.
+The capability settings are **agent-only**, and a job template refuses them: `drop_capabilities`, `cap_add` and `security_opt`, with
+`workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,
 mounts only its bundle, read-only, serves no port and runs no browser: an approval for a job must not also mean Docker inside it,
 a workspace, a published port or a browser.
 
@@ -459,7 +465,7 @@ A template's `jobs:` works as `spawns:` does: it names job templates under `jobs
 of the file, or one named twice, is refused. A change of `jobs:` makes no agent stale, as for `spawns:`: the control sidecar
 reads it when an agent asks.
 
-`egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
+`egzo project check` refuses a job template with neither an `image:` nor a `build:` (or both), an unknown egress profile, a secret reference that does not
 resolve (an unknown vault, an invalid name) or is the project's `secret_key`, a service the job's egress profile does not declare
 with a credential, a service that is an OAuth sign-in (a job has no sign-in, so the proxy would have no token to put in its
 stand-in's place), an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under

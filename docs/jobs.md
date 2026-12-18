@@ -31,7 +31,14 @@ agents:
 
 - `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request; without that
   key, an agent cannot request a job.
-- `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
+- `image:` or `build:` is required, not both. A job template and an agent template share the settings of their container (`image`,
+  `build`, `runtime`, `egress`, `resources`), and `up` prepares both kinds' images the same way. `build:` is the agent's: a context
+  directory, or `{context, dockerfile, args, target}`, which `egzo project up` builds on the engine and tags
+  `localhost/egzo-build/<project>-job-<name>:<hash>`. Then, as for a pulled image, `up` pins the job template to the built image's
+  repository digest, the approval binds that digest, and the link checks it is on the engine before a run. **A locally built image
+  must stay on the engine**: it cannot be pulled back from a registry if it is removed or pruned, and a job requested after that
+  fails until `egzo project up` builds it again. An engine that gives a local build no repository digest (Docker's classic image
+  store, for one) fails `up`, naming the job template. `image:` is any image: `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
   agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
   template that already names a digest is published as written, once the image is on the engine. An image that cannot be
   pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
@@ -46,8 +53,9 @@ agents:
   `disk:` is refused: a job has no volumes. `project check` applies the same runtime rules as for templates, and refuses a
   runtime on Podman.
 - `secrets:` and `services:` are the allowlists, each a map of name to the description an agent reads before writing a job.
-- The settings that give an agent extra privileges are refused: `drop_capabilities: false`, `cap_add`, `security_opt`,
-  `workspaces`, `ports` and a `browser`.
+- The settings that give an agent extra privileges are **agent-only** and refused under a job: `drop_capabilities`, `cap_add`,
+  `security_opt`, `workspaces`, `ports` and a `browser`. They are not in the settings the two kinds share, so a job cannot be given
+  them.
 
 This page is the request, the approval, what reaches the job, and what an approver should check.
 

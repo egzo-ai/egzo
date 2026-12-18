@@ -187,6 +187,18 @@ func effectiveJobResources(r config.Resources) config.Resources {
 	return r
 }
 
+// jobEvent is what a job template decides of a request: its image (the pinned reference), the container's settings and the timeout.
+// Every field of the template's container core that reaches the job's container must be here, so the hash and the hub's view cover
+// it (TestTheApprovalHashCoversTheWholeCore).
+func jobEvent(name string, template config.ResolvedJob, reference, digest string) hublink.JobEvent {
+	event := hublink.JobEvent{Template: name, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
+		Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources), State: hublink.JobPending}
+	if template.Runtime != nil {
+		event.Runtime = template.Runtime.Name
+	}
+	return event
+}
+
 // runJob is the run_job tool: the deterministic check of #364, and a request held for a person's approval.
 func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeatureJobs) {
@@ -256,14 +268,9 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		fileNames = append(fileNames, path)
 	}
 	sort.Strings(fileNames)
-	runtime := ""
-	if template.Runtime != nil {
-		runtime = template.Runtime.Name
-	}
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
-	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
-		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
-		Runtime: runtime, State: hublink.JobPending, Description: description}
+	record.JobEvent = jobEvent(in.Template, template, reference, digest)
+	record.Command, record.Secrets, record.Services, record.Description = in.Command, secrets, services, description
 	record.Request = jobHash(record)
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)

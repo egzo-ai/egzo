@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strings"
 
@@ -106,22 +107,31 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		return Published{}, err
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
-		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
-	for _, job := range project.Jobs {
+		Jobs: maps.Clone(project.Jobs), JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
+	tags := map[string]string{} // the tags `up` builds, by template key: they cover the context, so a changed file changes the template
+	for _, t := range templateImages(project) {
+		if t.Build != nil {
+			plan, err := planBuild(project.Name, dir, t, harnessPrefix)
+			if err != nil {
+				return Published{}, err
+			}
+			tags[t.key] = plan.Tag
+		}
+	}
+	for name, job := range published.Jobs {
 		if profile := project.Egress[job.Egress]; profile != nil {
 			published.JobProfiles[job.Egress] = profile
+		}
+		if tag, built := tags["job-"+name]; built {
+			job.Image = tag // `up` then pins the job to the digest of what it built
+			published.Jobs[name] = job
 		}
 	}
 	for _, name := range sortedKeys(project.Agents) {
 		agent := project.Agents[name]
 		image := agentImage(agent, harnessPrefix)
-		if agent.Build != nil {
-			// the tag `up` builds: it covers the context, so a changed file changes the template
-			plan, err := planBuild(project.Name, dir, name, agent, harnessPrefix)
-			if err != nil {
-				return Published{}, err
-			}
-			image = plan.Tag
+		if tag, built := tags[name]; built {
+			image = tag
 		}
 		template := Template{
 			Agent:      agent,
@@ -153,6 +163,14 @@ func templateHash(template Template) string {
 		Template Template
 		Egress   agentFacing
 	}{template, facing})
+}
+
+// imageOf is the image a template is published with: the tag of its build, or the image it names.
+func (p Published) imageOf(t templateImage) string {
+	if t.job {
+		return p.Jobs[t.name].Image
+	}
+	return p.Templates[t.name].Image
 }
 
 // Names lists the templates, sorted.
