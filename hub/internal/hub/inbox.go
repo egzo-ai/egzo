@@ -36,15 +36,16 @@ type InboxItem struct {
 	ID          string `json:"id"`
 	Project     string `json:"project"`
 	ProjectName string `json:"projectName"`
-	// Agent is who asked; Activity and Status are where it stands now, when the hub knows.
-	Agent    string    `json:"agent"`
-	Activity string    `json:"activity,omitempty"`
-	Status   string    `json:"status,omitempty"`
-	Kind     string    `json:"kind"` // request, question, or chat: the agent waits on the user in its chat since Time
-	Subject  string    `json:"subject"`
-	Text     string    `json:"text"`
-	Choices  []string  `json:"choices,omitempty"`
-	Time     time.Time `json:"time"`
+	// Agent is who asked, by its id, and AgentName its name; Activity and Status are where it stands now, when the hub knows.
+	Agent     string    `json:"agent"`
+	AgentName string    `json:"agentName"`
+	Activity  string    `json:"activity,omitempty"`
+	Status    string    `json:"status,omitempty"`
+	Kind      string    `json:"kind"` // request, question, or chat: the agent waits on the user in its chat since Time
+	Subject   string    `json:"subject"`
+	Text      string    `json:"text"`
+	Choices   []string  `json:"choices,omitempty"`
+	Time      time.Time `json:"time"`
 	// Re is the subject of the user's own request it is part of, when it is.
 	Re string `json:"re,omitempty"`
 	// Resolved, Outcome, Answer and AnsweredBy are, in the archive, when it was resolved, how, the resolution's text and who sent it, in
@@ -67,7 +68,7 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 	projects := map[string]*store.Registration{} // by id: nil when the user does not see it
 	out := []InboxItem{}
 	for _, m := range list {
-		agent := strings.TrimPrefix(m.From, "agent:")
+		agent := agentIDOf(m.From)
 		reg, seen := projects[m.Project]
 		if !seen {
 			reg = h.seenProject(ctx, user, m.Project)
@@ -76,17 +77,17 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		if reg == nil {
 			continue
 		}
-		item := InboxItem{ID: m.ID, Project: m.Project, ProjectName: reg.Name, Agent: agent, Kind: m.Kind, Subject: m.Subject, Text: m.Text,
+		item := InboxItem{ID: m.ID, Project: m.Project, ProjectName: reg.Name, Agent: agent, AgentName: h.agentName(ctx, m.Project, agent), Kind: m.Kind, Subject: m.Subject, Text: m.Text,
 			Choices: m.Choices, Time: m.At, Re: m.ReSubject}
 		shown, _ := h.overlay(*reg, h.heldOf(*reg))
-		if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.Name == agent }); i >= 0 {
+		if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.ID == agent }); i >= 0 {
 			item.Activity, item.Status = shown.Agents[i].Activity, shown.Agents[i].Status
 		}
 		if !m.ResolvedAt.IsZero() {
 			at := m.ResolvedAt
 			item.Resolved, item.Outcome, item.Answer = &at, m.Outcome, m.Answer
 			if m.AnsweredBy != "" {
-				item.AnsweredBy, _ = h.addressName(ctx, m.AnsweredBy)
+				item.AnsweredBy = h.addressName(ctx, m.Project, m.AnsweredBy)
 			}
 		}
 		out = append(out, item)
@@ -120,8 +121,8 @@ func (h *Hub) chatWaits(ctx context.Context, user store.User) ([]InboxItem, erro
 		var waits []InboxItem
 		for _, a := range shown.Agents {
 			if waitsInChat(a, user) {
-				waits = append(waits, InboxItem{ID: reg.ID + "/" + a.Name, Project: reg.ID, ProjectName: reg.Name, Agent: a.Name, Activity: a.Activity,
-					Status: a.Status, Kind: "chat", Time: cmp.Or(h.feeds.changed(reg.ID, a.Name), time.Now())})
+				waits = append(waits, InboxItem{ID: reg.ID + "/" + a.ID, Project: reg.ID, ProjectName: reg.Name, Agent: a.ID, AgentName: a.Name, Activity: a.Activity,
+					Status: a.Status, Kind: "chat", Time: cmp.Or(h.feeds.changed(reg.ID, a.ID), time.Now())})
 			}
 		}
 		if len(waits) > 0 && h.seenProject(ctx, user, reg.ID) != nil {
@@ -198,6 +199,6 @@ func (h *Hub) Answer(ctx context.Context, user store.User, project, id string, a
 	if a.Outcome == "" {
 		a.Outcome = "done"
 	}
-	_, err = h.deliverAs(ctx, user, project, strings.TrimPrefix(m.From, "agent:"), Inbound{Via: "web", Answer: id, Text: a.Text, Outcome: a.Outcome})
+	_, err = h.deliverAs(ctx, user, project, agentIDOf(m.From), Inbound{Via: "web", Answer: id, Text: a.Text, Outcome: a.Outcome})
 	return err
 }

@@ -191,7 +191,7 @@
             <dd><code data-testid="job-hash">{detail.request || "—"}</code></dd>
             <dt>Requesting agent</dt>
             <dd>
-              <b><Actor actor={{ kind: "agent", name: detail.agent }} {project} /></b>
+              <b><Actor actor={{ kind: "agent", id: detail.agent, name: detail.agentName }} {project} /></b>
               {#if detail.activity}{@const st = agentStatus({ running: true, activity: detail.activity, waiting: false })}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
               {#if detail.status}<span class="status muted">{detail.status}</span>{/if}
             </dd>
@@ -310,7 +310,7 @@
         {/if}
 
         <section class="card">
-          <h2 class="h-section">Recent job requests of {detail.agent}</h2>
+          <h2 class="h-section">Recent job requests of {detail.agentName}</h2>
           {#if detail.recentJobs.length}
             <div class="table-wrap">
               <table class="table" data-testid="recent-jobs">

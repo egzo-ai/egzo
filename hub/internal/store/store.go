@@ -22,7 +22,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 13
+const schemaVersion = 14
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -70,6 +70,20 @@ CREATE TABLE IF NOT EXISTS projects (
 	offline_since INTEGER                 -- Unix milliseconds; null while its link is connected
 );
 CREATE INDEX IF NOT EXISTS projects_state ON projects (state, created_at);
+-- Every agent the hub saw in a project, removed or not (agents.go): what every agent reference points to, and how the hub names an agent
+-- that is gone. An agent is its instance id: a name can come back, an id never does.
+-- Keyed by project too: a project speaks for itself only, and an id one project reports never names another project's agent.
+CREATE TABLE IF NOT EXISTS agents (
+	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	id TEXT NOT NULL,                     -- the instance id
+	name TEXT NOT NULL,                   -- for people to read: another agent of the project may have it later
+	template TEXT NOT NULL DEFAULT '',
+	owner TEXT NOT NULL DEFAULT '',       -- who it works for in the end (links.Agent.Owner): who may see its history depends on it
+	created_at INTEGER NOT NULL,          -- Unix milliseconds: when the hub first saw it
+	removed_at INTEGER,                   -- Unix milliseconds; null while the project has it
+	PRIMARY KEY (project, id)
+);
+CREATE INDEX IF NOT EXISTS agents_project ON agents (project, name);
 -- A link code is what lets a project register: a person with quota makes one, and the project presents it, once (linkcodes.go).
 CREATE TABLE IF NOT EXISTS link_codes (
 	id TEXT PRIMARY KEY,
@@ -109,7 +123,7 @@ CREATE TABLE IF NOT EXISTS audit (
 	actor TEXT NOT NULL,
 	action TEXT NOT NULL,
 	project TEXT NOT NULL DEFAULT '',
-	agent TEXT NOT NULL DEFAULT '',
+	agent_id TEXT NOT NULL DEFAULT '',
 	detail TEXT NOT NULL DEFAULT '',
 	allowed INTEGER NOT NULL,
 	client TEXT NOT NULL DEFAULT ''  -- the address the request came from, as far as the hub can tell (publicurl.ClientIP)
@@ -118,17 +132,16 @@ CREATE INDEX IF NOT EXISTS audit_project ON audit (project, id);
 -- What the proxies denied, grouped: one row per instance, protocol, host and reason code (docs/hub.md, "Network").
 CREATE TABLE IF NOT EXISTS denials (
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-	instance TEXT NOT NULL,              -- the instance's id; '' when the proxy could not tell who it was
+	agent_id TEXT NOT NULL,              -- '' when the proxy could not tell who it was
 	protocol TEXT NOT NULL,
 	host TEXT NOT NULL,
 	code TEXT NOT NULL,
 	event TEXT NOT NULL,                 -- the step that was refused or failed
 	decision TEXT NOT NULL,              -- deny or error
-	agent TEXT NOT NULL DEFAULT '',      -- the instance's name when it was last seen
-	claimed_agent TEXT NOT NULL DEFAULT '', -- the name the client sent in its proxy credentials, proved or not
+	claimed_agent_id TEXT NOT NULL DEFAULT '', -- the agent the client's proxy credentials named, proved or not
 	client TEXT NOT NULL DEFAULT '',     -- the address of the latest one
 	user_agent TEXT NOT NULL DEFAULT '', -- what the latest client said it was
-	actor TEXT NOT NULL DEFAULT '',      -- who spawned the instance, when the hub knew it
+	actor TEXT NOT NULL DEFAULT '',      -- who spawned the agent, when the hub knew it
 	profile TEXT NOT NULL DEFAULT '',
 	server TEXT NOT NULL DEFAULT '',
 	text TEXT NOT NULL DEFAULT '',       -- the latest reason, for people
@@ -136,7 +149,7 @@ CREATE TABLE IF NOT EXISTS denials (
 	first_at INTEGER NOT NULL,           -- Unix milliseconds
 	last_at INTEGER NOT NULL,
 	fixed_at INTEGER,                    -- the same instance got through since the last one
-	PRIMARY KEY (project, instance, claimed_agent, protocol, host, code)
+	PRIMARY KEY (project, agent_id, claimed_agent_id, protocol, host, code)
 );
 CREATE INDEX IF NOT EXISTS denials_recent ON denials (project, last_at);
 -- What the hub did on the projects, and how it went (hub/internal/hub/tasks.go). Times are Unix milliseconds.
@@ -144,7 +157,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 	id TEXT PRIMARY KEY,
 	verb TEXT NOT NULL,                  -- spawn, start, stop or rm
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-	agent TEXT NOT NULL,
+	agent_id TEXT NOT NULL DEFAULT '',   -- '' until a spawn made the agent
+	name TEXT NOT NULL DEFAULT '',       -- the agent's when the task started, a spawn's the name asked for: for people to read
 	template TEXT NOT NULL DEFAULT '',
 	actor TEXT NOT NULL,
 	state TEXT NOT NULL,                 -- running, done, failed or interrupted
@@ -184,7 +198,7 @@ CREATE TABLE IF NOT EXISTS messages (
 	id TEXT PRIMARY KEY,                 -- the message's id
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
 	at INTEGER NOT NULL,                 -- Unix milliseconds
-	sender TEXT NOT NULL,                -- agent:<name>, user:<id>, operator or egzo
+	sender TEXT NOT NULL,                -- agent:<id>, user:<id>, operator or egzo
 	recipient TEXT NOT NULL,
 	kind TEXT NOT NULL,                  -- request, question, resolution, update
 	subject TEXT NOT NULL,
@@ -219,7 +233,7 @@ CREATE TABLE IF NOT EXISTS preview_sessions (
 CREATE TABLE IF NOT EXISTS jobs (
 	id TEXT NOT NULL,
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-	agent TEXT NOT NULL,
+	agent_id TEXT NOT NULL,                 -- the agent that asked
 	template TEXT NOT NULL DEFAULT '',
 	image TEXT NOT NULL DEFAULT '',
 	digest TEXT NOT NULL DEFAULT '',
@@ -238,7 +252,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	reason TEXT NOT NULL DEFAULT '',        -- the non-denial end reason: why a killed run stopped, or why a done job did not run
 	denied_reason TEXT NOT NULL DEFAULT '', -- the approver's or egzo's reason when the request was denied
 	description TEXT NOT NULL DEFAULT '',   -- the agent's description of what the job does and why
-	actor TEXT NOT NULL DEFAULT '',        -- who approved, denied or cancelled it: user:<id>, egzo, or agent:<name>
+	actor TEXT NOT NULL DEFAULT '',        -- who approved, denied or cancelled it: user:<id>, egzo, or agent:<id>
 	decided_at INTEGER,                     -- Unix milliseconds, null until an approval, denial or cancellation
 	killed_by TEXT NOT NULL DEFAULT '',    -- timeout or user:<id>: who or what stopped a killed run
 	killed_at INTEGER,                      -- Unix milliseconds, null until a kill
@@ -254,7 +268,7 @@ CREATE TABLE IF NOT EXISTS jobs (
 	PRIMARY KEY (project, id)
 );
 CREATE INDEX IF NOT EXISTS jobs_project ON jobs (project, created_at DESC);
-CREATE INDEX IF NOT EXISTS jobs_agent ON jobs (project, agent, created_at DESC);
+CREATE INDEX IF NOT EXISTS jobs_agent ON jobs (project, agent_id, created_at DESC);
 -- The hub's VAPID key pair for Web Push (RFC 8292): one row, made on first use. The private scalar and public point are base64url.
 CREATE TABLE IF NOT EXISTS push_vapid (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -1136,13 +1150,13 @@ func (s *Store) PurgeSessions(ctx context.Context) error {
 
 // AuditEntry is one thing somebody did, or was refused.
 type AuditEntry struct {
-	ID             int64
-	At             time.Time
-	Actor, Action  string
-	Project, Agent string
-	Detail         string
-	Allowed        bool
-	Client         string
+	ID               int64
+	At               time.Time
+	Actor, Action    string
+	Project, AgentID string
+	Detail           string
+	Allowed          bool
+	Client           string
 }
 
 type clientKey struct{}
@@ -1163,8 +1177,8 @@ type executor interface {
 
 func audit(ctx context.Context, x executor, e AuditEntry) error {
 	client, _ := ctx.Value(clientKey{}).(string)
-	_, err := x.ExecContext(ctx, `INSERT INTO audit (at, actor, action, project, agent, detail, allowed, client) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		time.Now().Unix(), e.Actor, e.Action, e.Project, e.Agent, e.Detail, boolInt(e.Allowed), client)
+	_, err := x.ExecContext(ctx, `INSERT INTO audit (at, actor, action, project, agent_id, detail, allowed, client) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		time.Now().Unix(), e.Actor, e.Action, e.Project, e.AgentID, e.Detail, boolInt(e.Allowed), client)
 	return err
 }
 
@@ -1183,7 +1197,7 @@ func (s *Store) AuditAll(ctx context.Context, before int64, limit int) ([]AuditE
 }
 
 func (s *Store) auditEntries(ctx context.Context, query string, args ...any) ([]AuditEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, at, actor, action, project, agent, detail, allowed, client FROM audit `+query, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, at, actor, action, project, agent_id, detail, allowed, client FROM audit `+query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1193,7 +1207,7 @@ func (s *Store) auditEntries(ctx context.Context, query string, args ...any) ([]
 		var e AuditEntry
 		var at int64
 		var allowed int
-		if err := rows.Scan(&e.ID, &at, &e.Actor, &e.Action, &e.Project, &e.Agent, &e.Detail, &allowed, &e.Client); err != nil {
+		if err := rows.Scan(&e.ID, &at, &e.Actor, &e.Action, &e.Project, &e.AgentID, &e.Detail, &allowed, &e.Client); err != nil {
 			return nil, err
 		}
 		e.At, e.Allowed = time.Unix(at, 0), allowed == 1

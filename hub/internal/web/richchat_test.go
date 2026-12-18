@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"bufio"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"net"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestTheRichChatBridgesTheBrowserToTheAgentsAHP(t *testing.T) {
 	})
 	root := r.browser()
 	root.signIn("admin")
-	path := "/p/" + r.id("web") + "/a/oc-1/chat"
+	path := "/p/" + r.id("web") + "/a/" + fake.IDOf("oc-1") + "/chat"
 	chat, err := root.dial(path)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +64,7 @@ func TestTheRichChatBridgesTheBrowserToTheAgentsAHP(t *testing.T) {
 	}
 
 	// an agent spawned without it has no chat, and someone without a role gets nothing
-	if _, err := root.dial("/p/" + r.id("web") + "/a/plain-1/chat"); err == nil {
+	if _, err := root.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("plain-1") + "/chat"); err == nil {
 		t.Error("an agent without the Rich UI opened a chat")
 	}
 	eve := r.browser()

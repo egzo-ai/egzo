@@ -119,9 +119,9 @@ func TestWhatAnAgentSaysToAUserWithoutMessagesIsKept(t *testing.T) {
 	web := r.adopt(f)
 	id := r.id("web")
 	bob := r.login("bob")
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?", ID: "m1"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: "user:" + bob.ID, Kind: "question", Text: "where?", ID: "m1"})
 	eventually(t, "the message to be kept as the record", func() bool {
-		kept, _ := r.store.MessagesOf(ctx, id, "agent:coder-1", time.Now().Add(time.Minute), 10)
+		kept, _ := r.store.MessagesOf(ctx, id, "agent:"+fake.IDOf("coder-1"), time.Now().Add(time.Minute), 10)
 		return len(kept) == 1
 	})
 	for _, c := range web.Calls() {

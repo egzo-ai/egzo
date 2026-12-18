@@ -75,7 +75,7 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	if state == hublink.JobDenied {
 		reason = ""
 	}
-	job := store.Job{ID: event.ID, Project: project, Agent: event.AgentName, Template: j.Template, Image: j.Image, Digest: j.Digest,
+	job := store.Job{ID: event.ID, Project: project, AgentID: event.AgentID, Template: j.Template, Image: j.Image, Digest: j.Digest,
 		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Resources: j.Resources,
 		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: reason, DeniedReason: deniedReason,
 		Description: description, Exit: j.Exit, OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled,
@@ -116,7 +116,7 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		if description != "" {
 			detail += ": " + description
 		}
-		h.record(ctx, store.AuditEntry{Actor: event.Actor, Action: "job.request", Project: project, Agent: event.AgentName, Detail: detail, Allowed: true})
+		h.record(ctx, store.AuditEntry{Actor: event.Actor, Action: "job.request", Project: project, AgentID: event.AgentID, Detail: detail, Allowed: true})
 		h.notifyProjectApprovers(ctx, project)
 	}
 	return nil
@@ -142,7 +142,8 @@ type JobView struct {
 	ID           string           `json:"id"`
 	Project      string           `json:"project,omitempty"`
 	ProjectName  string           `json:"projectName,omitempty"`
-	Agent        string           `json:"agent"`
+	Agent        string           `json:"agent"`     // the id of the agent that asked
+	AgentName    string           `json:"agentName"` // its name
 	Template     string           `json:"template"`
 	Image        string           `json:"image"`
 	Digest       string           `json:"digest,omitempty"`
@@ -210,9 +211,9 @@ type SSHServerView struct {
 
 // jobViewOf builds one job's view for a user holding role on the project.
 func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job, role rbac.Role) JobView {
-	actorName, _ := h.addressName(ctx, job.Actor)
-	killedByName, _ := h.addressName(ctx, job.KilledBy)
-	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
+	actorName := h.addressName(ctx, job.Project, job.Actor)
+	killedByName := h.addressName(ctx, job.Project, job.KilledBy)
+	v := JobView{ID: job.ID, Agent: job.AgentID, AgentName: h.agentName(ctx, job.Project, job.AgentID), Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
 		Request: job.Request, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: effectiveJobResources(job.Resources),
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
 		DeniedReason: job.DeniedReason, Description: job.Description, Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash,
@@ -236,7 +237,7 @@ func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job,
 		exit := job.Exit
 		v.Exit = &exit
 	}
-	if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.Name == job.Agent }); i >= 0 {
+	if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.ID == job.AgentID }); i >= 0 {
 		v.Activity, v.Status = shown.Agents[i].Activity, shown.Agents[i].Status
 	}
 	v.CanDecide = rbac.Can(rbac.Subject{}, role, rbac.ApproveJob, "") && job.State == hublink.JobPending
@@ -282,7 +283,7 @@ func (h *Hub) jobWaits(ctx context.Context, user store.User) ([]InboxItem, error
 			view := h.jobViewOf(ctx, shown, job, role)
 			view.Project, view.ProjectName = reg.ID, reg.Name
 			subject := "Job approval: " + job.Template
-			out = append(out, InboxItem{ID: job.ID, Project: reg.ID, ProjectName: reg.Name, Agent: job.Agent, Activity: view.Activity,
+			out = append(out, InboxItem{ID: job.ID, Project: reg.ID, ProjectName: reg.Name, Agent: job.AgentID, AgentName: view.AgentName, Activity: view.Activity,
 				Status: view.Status, Kind: "job", Subject: subject, Text: strings.Join(view.Command, " "), Time: job.Created, Job: &view})
 		}
 	}
@@ -309,7 +310,7 @@ func (h *Hub) jobAction(ctx context.Context, user store.User, project, id, reque
 	} else if err != nil {
 		return store.Job{}, nil, err
 	}
-	audit.Agent = job.Agent
+	audit.AgentID = job.AgentID
 	if !canApprove(user, role) {
 		return store.Job{}, nil, refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.ApproveJob, role))
 	}
@@ -453,7 +454,7 @@ func (h *Hub) Job(ctx context.Context, user store.User, project, id string) (Job
 		detail.Bundle = maps.Clone(job.Bundle)
 	}
 
-	recent, err := h.store.JobsOfAgent(ctx, project, job.Agent, 10)
+	recent, err := h.store.JobsOfAgent(ctx, project, job.AgentID, 10)
 	if err != nil {
 		return JobDetail{}, err
 	}

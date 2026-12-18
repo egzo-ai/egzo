@@ -3,6 +3,7 @@ package web_test
 import (
 	"context"
 	"fmt"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"net/http"
 	"net/url"
 	"strings"
@@ -143,7 +144,7 @@ func TestADisabledUserIsRefusedLosesTheirSessionsAndTheirTerminals(t *testing.T)
 	bob := r.browser()
 	bob.signIn("bob")
 	r.store.SetRole(ctx, r.id("web"), r.userID("bob"), rbac.Admin)
-	term, err := bob.dial("/p/" + r.id("web") + "/a/coder-1/terminal")
+	term, err := bob.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func TestSigningOutClosesTheTerminalsOfThatSession(t *testing.T) {
 	r.fakes["web"].SetAgent(agent("coder-1", "operator"))
 	b := r.browser()
 	b.signIn("admin")
-	term, err := b.dial("/p/" + r.id("web") + "/a/coder-1/terminal")
+	term, err := b.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +215,7 @@ func TestLosingTheRoleClosesTheTerminalAndSaysWhy(t *testing.T) {
 	bob := r.browser()
 	bob.signIn("bob")
 	r.store.SetRole(ctx, r.id("web"), r.userID("bob"), rbac.Admin)
-	term, err := bob.dial("/p/" + r.id("web") + "/a/coder-1/terminal")
+	term, err := bob.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +244,7 @@ func TestATerminalEndsWithItsSession(t *testing.T) {
 	}
 	u, _ := url.Parse(b.base)
 	b.client.Jar.SetCookies(u, []*http.Cookie{{Name: "egzo_session", Value: token, Path: "/"}})
-	term, err := b.dial("/p/" + r.id("web") + "/a/coder-1/terminal")
+	term, err := b.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal")
 	if err != nil {
 		t.Fatal(err)
 	}

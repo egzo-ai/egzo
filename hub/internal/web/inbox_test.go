@@ -4,6 +4,7 @@
 package web_test
 
 import (
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"testing"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
@@ -16,13 +17,13 @@ func TestTheInboxListsWhatAgentsAskAndAnswersWithAChoice(t *testing.T) {
 	b.signIn("admin")
 	me := "user:" + r.userID("admin")
 	web.SetAgent(agent("coder-1", me))
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: me, Kind: "request", Subject: "Which branch",
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: me, Kind: "request", Subject: "Which branch",
 		Text: "push to which branch?", Choices: []string{"main", "dev"}, ID: "m1"})
 	r.waitFor("the session to count it", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(1) })
 
 	_, out := b.get("/inbox")
 	items := list(out, "items")
-	if len(items) != 1 || items[0]["id"] != "m1" || items[0]["projectName"] != "web" || items[0]["agent"] != "coder-1" || items[0]["subject"] != "Which branch" {
+	if len(items) != 1 || items[0]["id"] != "m1" || items[0]["projectName"] != "web" || items[0]["agent"] != fake.IDOf("coder-1") || items[0]["agentName"] != "coder-1" || items[0]["subject"] != "Which branch" {
 		t.Fatalf("inbox = %v", out)
 	}
 	if _, out := b.get("/inbox?archived=1"); len(list(out, "items")) != 0 {

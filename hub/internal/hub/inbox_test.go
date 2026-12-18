@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
@@ -21,15 +22,15 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 	r.store.SetRole(ctx, r.id("api"), alice.ID, rbac.User)
 	web.SetAgent(agent("coder-1", to))
 	api.SetAgent(agent("coder-2", to))
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: to, To: "agent:coder-1", Kind: "request", Subject: "Fix the login", Text: "fix it", ID: "m1"})
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: to, Kind: "question", Subject: "Re: Fix the login", Text: "which branch?",
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, To: "agent:" + fake.IDOf("coder-1"), Kind: "request", Subject: "Fix the login", Text: "fix it", ID: "m1"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: to, Kind: "question", Subject: "Re: Fix the login", Text: "which branch?",
 		Re: "m1", Choices: []string{"main", "dev"}, ID: "m2"})
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: to, Kind: "update", Text: "on it", Re: "m1", ID: "m3"})
-	api.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-2", To: to, Kind: "request", Subject: "Deploy?", Text: "may I deploy?", ID: "m4"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: to, Kind: "update", Text: "on it", Re: "m1", ID: "m3"})
+	api.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-2"), To: to, Kind: "request", Subject: "Deploy?", Text: "may I deploy?", ID: "m4"})
 	eventually(t, "both questions in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 2 })
 
 	open, err := r.hub.Inbox(ctx, alice, false)
-	if err != nil || len(open) != 2 || open[0].ID != "m4" || open[0].ProjectName != "api" || open[0].Agent != "coder-2" {
+	if err != nil || len(open) != 2 || open[0].ID != "m4" || open[0].ProjectName != "api" || open[0].Agent != fake.IDOf("coder-2") || open[0].AgentName != "coder-2" {
 		t.Fatalf("open = %+v %v", open, err)
 	}
 	if q := open[1]; q.ID != "m2" || q.Re != "Fix the login" || len(q.Choices) != 2 || q.Kind != "question" || q.Resolved != nil {
@@ -67,10 +68,10 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 	}
 
 	// the project says what was resolved: by alice's answer, and by the agent closing its own
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: to, To: "agent:coder-1", Kind: "resolution", Text: "dev", Re: "m2", Outcome: "done", ID: "m5"})
-	web.PushEvent(links.Event{Type: "resolved", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: to, ID: "m2", Outcome: "done"})
-	api.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-2", To: to, Kind: "resolution", Text: "answered in the chat", Re: "m4", Outcome: "done", ID: "m6"})
-	api.PushEvent(links.Event{Type: "resolved", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-2", ID: "m4", Outcome: "done"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, To: "agent:" + fake.IDOf("coder-1"), Kind: "resolution", Text: "dev", Re: "m2", Outcome: "done", ID: "m5"})
+	web.PushEvent(links.Event{Type: "resolved", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, ID: "m2", Outcome: "done"})
+	api.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-2"), To: to, Kind: "resolution", Text: "answered in the chat", Re: "m4", Outcome: "done", ID: "m6"})
+	api.PushEvent(links.Event{Type: "resolved", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-2"), ID: "m4", Outcome: "done"})
 	eventually(t, "the inbox empty", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 0 })
 	archived, err := r.hub.Inbox(ctx, alice, true)
 	if err != nil || len(archived) != 2 {
@@ -88,7 +89,7 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 	}
 
 	// a project she no longer sees is not in her inbox
-	api.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-2", To: to, Kind: "question", Text: "and now?", ID: "m7"})
+	api.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-2"), To: to, Kind: "question", Text: "and now?", ID: "m7"})
 	eventually(t, "the new question", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 1 })
 	r.store.SetRole(ctx, r.id("api"), alice.ID, rbac.None)
 	if n, _ := r.hub.InboxOpen(ctx, alice); n != 0 {
@@ -102,7 +103,7 @@ func TestAnAgentBlockedInItsChatWaitsInItsPrincipalsInboxAndOnTheGraphUntilItIsU
 	alice, bob := r.login("alice"), r.login("bob")
 	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.User)
 	r.store.SetRole(ctx, r.id("web"), bob.ID, rbac.User)
-	po := agent("po-1", "agent:lead-1") // spawned by an agent working for alice: it is alice it needs
+	po := agent("po-1", "agent:"+fake.IDOf("lead-1")) // spawned by an agent working for alice: it is alice it needs
 	po.Principal, po.Activity, po.Status = rbac.Actor(alice.ID), "blocked", "asking which branch"
 	web.SetAgent(po)
 	web.SetAgent(agent("coder-1", rbac.Actor(alice.ID)))
@@ -117,7 +118,7 @@ func TestAnAgentBlockedInItsChatWaitsInItsPrincipalsInboxAndOnTheGraphUntilItIsU
 	if err != nil || len(open) != 1 {
 		t.Fatalf("open = %+v %v", open, err)
 	}
-	if w := open[0]; w.Kind != "chat" || w.Agent != "po-1" || w.ProjectName != "web" || w.Status != po.Status || w.Activity != "blocked" || w.Time.IsZero() {
+	if w := open[0]; w.Kind != "chat" || w.Agent != fake.IDOf("po-1") || w.AgentName != "po-1" || w.ProjectName != "web" || w.Status != po.Status || w.Activity != "blocked" || w.Time.IsZero() {
 		t.Errorf("the card = %+v", w)
 	}
 	if archive, _ := r.hub.Inbox(ctx, alice, true); len(archive) != 0 {

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"io"
 	"log/slog"
 	"net"
@@ -318,7 +319,7 @@ func TestPushFailureLogsOnlyTheEndpointHost(t *testing.T) {
 	r.hub.pushClient = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("dial failed")
 	})}
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m1"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "request", "m1"))
 	eventually(t, "the delivery failure log", func() bool { return strings.Contains(logs.String(), "delivery failed") })
 	got := logs.String()
 	if strings.Contains(got, secretPath) || strings.Contains(got, "secret-capability-token") {

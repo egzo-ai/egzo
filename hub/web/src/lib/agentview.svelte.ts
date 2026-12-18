@@ -4,6 +4,7 @@ import type { AgentAnswer, AgentResources } from "./types";
  *  polled rather than polling the same agent twice. */
 export const agentView = $state<{
   project: string;
+  /** The agent's id. */
   agent: string;
   data: AgentAnswer | null;
   resources: AgentResources | null;

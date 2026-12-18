@@ -19,7 +19,7 @@
           <td title={stamp(t.startedAt)}>{ago(t.startedAt)}</td>
           <td><Actor actor={t.creator} /></td>
           <td>{verbs[t.verb] ?? t.verb}{#if t.template}{" "}<span class="muted">{t.template}</span>{/if}</td>
-          {#if agentColumn}<td><Actor actor={{ kind: "agent", name: t.agent }} {project} /></td>{/if}
+          {#if agentColumn}<td><Actor actor={t.agent} {project} /></td>{/if}
           <td>
             {#if t.state === "running"}<Pill kind="starting" label={taskDoing(t.verb)} />
             {:else if t.state === "done"}<Pill kind="done" label="done" />

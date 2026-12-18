@@ -1,7 +1,7 @@
 // What the Network view says about the proxy's audit trail: why a denial happened and how to fix it, by its reason code
 // (docs/sandboxing.md, "See what happened"), and the events of one connection as one row.
 
-import type { Denial, NetworkEvent, NetworkReason } from "./types";
+import type { ActorRef, Denial, NetworkEvent, NetworkReason } from "./types";
 
 export interface Explanation {
   /** A few words, for the table. */
@@ -127,21 +127,24 @@ export interface Connection {
 
 const worse = { "": 0, allow: 1, challenge: 2, error: 3, deny: 4 } as const;
 
+/** An agent as a connection says it: its name. */
+const nameOf = (a: ActorRef | undefined) => (a?.kind === "agent" ? a.name : "");
+
 /** The events as connections, the one with the newest event first. events is newest first, as the API answers it. */
 export function connections(events: NetworkEvent[]): Connection[] {
   const byConn = new Map<string, Connection>();
   for (const e of [...events].reverse()) {
     let c = byConn.get(e.conn);
     if (!c) {
-      c = { conn: e.conn, time: e.time, protocol: e.protocol, agent: e.agent ?? "", claimedAgent: "", client: e.client ?? "", userAgent: e.userAgent ?? "",
+      c = { conn: e.conn, time: e.time, protocol: e.protocol, agent: nameOf(e.agent), claimedAgent: "", client: e.client ?? "", userAgent: e.userAgent ?? "",
         host: e.host ?? "", server: e.server ?? "", decision: "", mode: "", service: "", requests: 0,
         injected: new Map(), substituted: new Map(), withoutCredential: 0, bytesUp: 0, bytesDown: 0, durationMs: null, commands: [], steps: [] };
       byConn.set(e.conn, c);
     }
     c.steps.push(e);
     c.time = e.time;
-    if (e.agent) c.agent = e.agent;
-    if (e.claimedAgent) c.claimedAgent = e.claimedAgent;
+    if (e.agent) c.agent = nameOf(e.agent);
+    if (e.claimedAgent) c.claimedAgent = nameOf(e.claimedAgent);
     if (e.client) c.client = e.client;
     if (e.userAgent) c.userAgent = e.userAgent;
     if (e.host) c.host = e.host;

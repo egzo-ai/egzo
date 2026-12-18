@@ -26,7 +26,7 @@ def chat(page):
 
 
 def open_chat(page, hub, agent):
-    page.goto(hub.url + hub.p("web") + f"/a/{agent}")
+    page.goto(hub.url + hub.a(agent))
     expect(chat(page)).to_be_visible()
 
 
@@ -75,7 +75,7 @@ def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_chat_tab_says_it_was_
     page.goto(hub.url + hub.p("web"))
     spawn(page, "plain", template="coder")
     assert not hub.spawns()[-1].get("AHP"), hub.spawns()[-1]
-    page.goto(hub.url + hub.p("web") + "/a/plain")
+    page.goto(hub.url + hub.a("plain"))
     expect(page.get_by_role("heading", name="plain", exact=True)).to_be_visible()
     page.get_by_test_id("chat-tab").click()
     blank = page.get_by_test_id("chat-blank")
@@ -88,7 +88,7 @@ def test_a_harness_without_a_rich_ui_says_so_on_its_chat_tab(single_hub, page):
     """No AHP mode for its harness at all: the same tab, the other sentence."""
     hub = single_hub
     sign_in(page, hub, "admin")
-    page.goto(hub.url + hub.p("web") + "/a/coder-1")
+    page.goto(hub.url + hub.a("coder-1"))
     page.get_by_test_id("chat-tab").click()
     blank = page.get_by_test_id("chat-blank")
     expect(blank).to_contain_text("This agent does not support a rich chat interface.")
@@ -97,7 +97,7 @@ def test_a_harness_without_a_rich_ui_says_so_on_its_chat_tab(single_hub, page):
     # a stopped one offers what gets to a terminal — Start — rather than a button that cannot work
     page.goto(hub.url + hub.p("web"))
     page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Stop coder-1").click()
-    page.goto(hub.url + hub.p("web") + "/a/coder-1/chat")
+    page.goto(hub.url + hub.a("coder-1") + "/chat")
     expect(blank.get_by_test_id("chat-start")).to_be_visible()
     expect(blank.get_by_test_id("chat-attach")).to_have_count(0)
 
@@ -110,7 +110,7 @@ def test_a_rich_agent_that_is_not_running_says_so_in_its_chat_and_can_be_started
     # stopped from its row in the project's list, where the actions are
     page.goto(hub.url + hub.p("web"))
     page.locator("tr[data-agent=chatty]").get_by_role("button", name="Stop chatty").click()
-    page.goto(hub.url + hub.p("web") + "/a/chatty")
+    page.goto(hub.url + hub.a("chatty"))
     blank = page.get_by_test_id("chat-blank")
     expect(blank).to_contain_text("This agent is not currently running.")
     expect(blank.get_by_test_id("chat-start")).to_be_visible()
@@ -259,7 +259,7 @@ def test_signing_out_clears_unsent_drafts(single_hub, page):
     page.get_by_role("button", name="Sign out").click()
     expect(page).to_have_url(re.compile(r"/login"))
     sign_in(page, hub, "admin")
-    page.goto(hub.url + hub.p("web") + "/a/draftbye")
+    page.goto(hub.url + hub.a("draftbye"))
     expect(chat(page).get_by_label("Prompt")).to_have_value("")
 
 
@@ -627,6 +627,7 @@ def test_a_message_from_another_agent_shows_who_sent_it_and_its_subject(single_h
     open_chat(page, hub, "peer")
     expect(chat(page).get_by_test_id("chat-status")).to_have_text("Connected")
     code = "m5d0c3b2a19f8e7d6c5b4a39281706f5e"
+    hub.world("set-agent", project="web", agent="reviewer")
     hub.world("ahp-message", project="web", agent="peer", actor="agent:reviewer", code=code, subject="Rebase your branch", text="It conflicts with main")
     turn = chat(page).locator("article.turn").last
     message = turn.get_by_test_id("prompt-message")
@@ -645,8 +646,9 @@ def test_the_activity_tab_lists_what_the_agent_sent_and_was_sent(single_hub, pag
     sign_in(page, hub, "admin")
     hub.world("rich-agent", project="web", agent="worker")
     hub.world("message-event", project="web", agent="worker", code="m1aaaaaaaaaaaaaaa", actor="operator", role="agent:worker", subject="Check the logs", text="the logs of last night")
+    hub.world("set-agent", project="web", agent="helper")
     hub.world("message-event", project="web", agent="helper", code="m2bbbbbbbbbbbbbbb", actor="agent:worker", role="agent:helper", subject="Count the files", text="in src/, please")
-    page.goto(hub.url + hub.p("web") + "/a/worker/activity")
+    page.goto(hub.url + hub.a("worker") + "/activity")
     rows = page.get_by_test_id("messages").locator("tbody tr[data-message]")
     expect(rows).to_have_count(2)
     sent, received = rows.nth(0), rows.nth(1)

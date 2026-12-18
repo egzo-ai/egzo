@@ -22,7 +22,7 @@ var ErrNotAHP = errors.New("this agent was not spawned with Rich UI: it has a te
 // watch it: they see the chat but cannot send a prompt or stop a turn.
 type RichChat struct {
 	hub            *Hub
-	project, agent string
+	project, agent string // the agent's id
 	ReadOnly       bool
 	user           store.User
 	creator        string // the agent's: what the right to its chat depends on
@@ -50,16 +50,17 @@ func (h *Hub) OpenChat(ctx context.Context, user store.User, project, agent stri
 	if err != nil {
 		return nil, err
 	}
-	creator, ahp, err := h.agentOf(ctx, project, agent)
+	live, err := h.liveAgent(ctx, project, agent)
 	if err != nil {
 		return nil, err
 	}
+	creator := live.Owner()
 	if !rbac.Can(user.Subject(), role, rbac.Inspect, creator) {
-		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.chat", Project: project, Agent: agent,
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.chat", Project: project, AgentID: agent,
 			Detail: fmt.Sprintf("refused: %s needs more than %s", rbac.Inspect, role)})
 		return nil, ErrForbidden
 	}
-	if !ahp {
+	if !live.AHP {
 		return nil, ErrNotAHP
 	}
 	readOnly := !rbac.Can(user.Subject(), role, rbac.Operate, creator)
@@ -67,7 +68,7 @@ func (h *Hub) OpenChat(ctx context.Context, user store.User, project, agent stri
 	if readOnly {
 		detail = "open, read only"
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.chat", Project: project, Agent: agent, Detail: detail, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.chat", Project: project, AgentID: agent, Detail: detail, Allowed: true})
 	return &RichChat{hub: h, project: project, agent: agent, ReadOnly: readOnly, user: user, creator: creator}, nil
 }
 
@@ -145,32 +146,9 @@ func (h *Hub) endLostChats(ctx context.Context, project, userID string, role rba
 	h.chatMu.Unlock()
 	for _, c := range lost {
 		c.end()
-		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(userID), Action: "agent.chat", Project: project, Agent: c.agent,
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(userID), Action: "agent.chat", Project: project, AgentID: c.agent,
 			Detail: "closed: the role changed", Allowed: true})
 	}
-}
-
-// agentOf reads who started an agent, and whether it was spawned in AHP mode.
-func (h *Hub) agentOf(ctx context.Context, id, agent string) (creator string, ahp bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, readLimit)
-	defer cancel()
-	err = h.call(ctx, id, func(ctx context.Context, e links.Engine) error {
-		p, err := e.Project(ctx)
-		if err != nil {
-			return err
-		}
-		for _, a := range p.Agents {
-			if a.Name == agent {
-				creator, ahp = a.Owner(), a.AHP
-				return nil
-			}
-		}
-		return ErrNotFound
-	})
-	if errors.As(err, new(links.ErrNoProject)) {
-		return "", false, ErrNotFound
-	}
-	return creator, ahp, err
 }
 
 // ChatMessage is a message of a project as the hub shows it: in an agent's Rich UI chat, where egzo's line announcing it names it ("check
@@ -178,10 +156,10 @@ func (h *Hub) agentOf(ctx context.Context, id, agent string) (creator string, ah
 type ChatMessage struct {
 	ID        string    `json:"id"`
 	From      string    `json:"from"`                // who sent it, in words: a person's name on the hub, an agent's, "operator" or "egzo"
-	FromAgent bool      `json:"fromAgent,omitempty"` // an agent of the project sent it
-	FromUser  string    `json:"fromUser,omitempty"`  // the id of the person who sent it: a name alone could be an agent's too
+	FromAgent string    `json:"fromAgent,omitempty"` // the id of the agent of the project who sent it: a name alone could be a person's too
+	FromUser  string    `json:"fromUser,omitempty"`  // the id of the person who sent it
 	To        string    `json:"to"`                  // who it went to, in the same words
-	ToAgent   bool      `json:"toAgent,omitempty"`
+	ToAgent   string    `json:"toAgent,omitempty"`
 	ToUser    string    `json:"toUser,omitempty"`
 	Kind      string    `json:"kind"` // request, question, resolution, update
 	Subject   string    `json:"subject"`
@@ -226,17 +204,17 @@ func (h *Hub) AgentMessages(ctx context.Context, user store.User, project, agent
 	return out, nil
 }
 
-// mayInspectAgent is whether the user may see what an agent did: its chat, its activity.
+// mayInspectAgent is whether the user may see what an agent did: its chat, its activity. A removed agent's too: its history stays.
 func (h *Hub) mayInspectAgent(ctx context.Context, user store.User, project, agent string) error {
 	role, err := h.access(ctx, user, project)
 	if err != nil {
 		return err
 	}
-	creator, _, err := h.agentOf(ctx, project, agent)
+	owner, err := h.ownerOf(ctx, project, agent)
 	if err != nil {
 		return err
 	}
-	if !rbac.Can(user.Subject(), role, rbac.Inspect, creator) {
+	if !rbac.Can(user.Subject(), role, rbac.Inspect, owner) {
 		return ErrForbidden
 	}
 	return nil
@@ -245,8 +223,8 @@ func (h *Hub) mayInspectAgent(ctx context.Context, user store.User, project, age
 func (h *Hub) chatMessage(ctx context.Context, m store.Message) ChatMessage {
 	c := ChatMessage{ID: m.ID, Kind: m.Kind, Subject: m.Subject, Text: m.Text, Re: m.Re, Choices: m.Choices, Outcome: m.Outcome,
 		Resolved: !m.ResolvedAt.IsZero(), Time: m.At}
-	c.From, c.FromAgent = h.addressName(ctx, m.From)
-	c.To, c.ToAgent = h.addressName(ctx, m.To)
+	c.From, c.To = h.addressName(ctx, m.Project, m.From), h.addressName(ctx, m.Project, m.To)
+	c.FromAgent, c.ToAgent = agentIDOf(m.From), agentIDOf(m.To)
 	c.FromUser, c.ToUser = userIDOf(m.From), userIDOf(m.To)
 	return c
 }
@@ -259,17 +237,25 @@ func userIDOf(address string) string {
 	return ""
 }
 
-// addressName is an address in words: a person's name on the hub ("someone" for one it does not know), an agent's name, or operator or
-// egzo as they are; and whether it is an agent.
-func (h *Hub) addressName(ctx context.Context, address string) (string, bool) {
-	if name, ok := strings.CutPrefix(address, "agent:"); ok {
-		return name, true
+// agentIDOf is the id of the agent an address names, "" for a person, the operator or egzo.
+func agentIDOf(address string) string {
+	if id, ok := strings.CutPrefix(address, "agent:"); ok {
+		return id
+	}
+	return ""
+}
+
+// addressName is an address of a project in words: a person's name on the hub ("someone" for one it does not know), an agent's name ("an
+// agent" for one it never saw), or operator or egzo as they are.
+func (h *Hub) addressName(ctx context.Context, project, address string) string {
+	if id, ok := strings.CutPrefix(address, "agent:"); ok {
+		return cmp.Or(h.agentName(ctx, project, id), id) // one the hub never saw: the only name it has
 	}
 	if id, ok := strings.CutPrefix(address, "user:"); ok {
 		if u, err := h.store.User(ctx, id); err == nil {
-			return cmp.Or(u.Name, u.Username), false
+			return cmp.Or(u.Name, u.Username)
 		}
-		return "someone", false
+		return "someone"
 	}
-	return address, false
+	return address
 }

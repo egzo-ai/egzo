@@ -46,8 +46,8 @@ func TestTheNetworkOfAProjectHasItsDenialsGroupedAndItsLatestEventsAndTheAgentsC
 		t.Fatalf("denials = %v", denials)
 	}
 	d := denials[0]
-	if d["host"] != "registry.npmjs.org" || d["code"] != "not-in-profile" || d["profile"] != "default" || d["agent"] != "coder-1" ||
-		d["count"] != float64(1) || d["fixed"] != nil || d["creator"] == "" || d["claimedAgent"] != "coder-1" || d["client"] != "10.89.3.2" ||
+	if d["host"] != "registry.npmjs.org" || d["code"] != "not-in-profile" || d["profile"] != "default" || !isAgent(d["agent"], "01JBX7Q0000000000000000000", "coder-1") ||
+		d["count"] != float64(1) || d["fixed"] != nil || d["creator"] == "" || !isAgent(d["claimedAgent"], "01JBX7Q0000000000000000000", "coder-1") || d["client"] != "10.89.3.2" ||
 		d["userAgent"] != "curl/8.11.1" {
 		t.Errorf("denial = %v", d)
 	}
@@ -61,10 +61,10 @@ func TestTheNetworkOfAProjectHasItsDenialsGroupedAndItsLatestEventsAndTheAgentsC
 	if reason := events[2]["reason"].(map[string]any); reason["code"] != "not-in-profile" {
 		t.Errorf("reason = %v", reason)
 	}
-	if e := events[0]; e["claimedAgent"] != "coder-1" || e["client"] != "10.89.3.2" || e["userAgent"] != "curl/8.11.1" {
+	if e := events[0]; !isAgent(e["claimedAgent"], "01JBX7Q0000000000000000000", "coder-1") || e["client"] != "10.89.3.2" || e["userAgent"] != "curl/8.11.1" {
 		t.Errorf("who and from where = %v", e)
 	}
-	_, one := b.get("/p/" + r.id("web") + "/network?agent=coder-1")
+	_, one := b.get("/p/" + r.id("web") + "/network?agent=01JBX7Q0000000000000000000")
 	if len(list(one, "denials")) != 1 {
 		t.Errorf("one agent's = %v", one)
 	}

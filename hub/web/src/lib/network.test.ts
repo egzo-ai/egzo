@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { bytes, connections, duration, explain, sharedParents } from "./network";
 import type { NetworkEvent } from "./types";
 
+const coder = { kind: "agent" as const, id: "01JAB3C4D5E6F7G8H9JKMNPQRS", name: "coder-1" };
+
 describe("the network view", () => {
   it("says how to fix a host that is not in the profile, with the profile's own name", () => {
     const e = explain({ code: "not-in-profile", host: "registry.npmjs.org", profile: "builders", protocol: "https", text: "" });
@@ -27,7 +29,7 @@ describe("the network view", () => {
   });
 
   it("counts, for a connection, the requests that carried each service's credential and those that went without it", () => {
-    const base = { conn: "k", protocol: "https" as const, agent: "coder-1", host: "opencode.ai" };
+    const base = { conn: "k", protocol: "https" as const, agent: coder, host: "opencode.ai" };
     const [row] = connections([
       { ...base, time: "2026-10-27T10:00:04Z", event: "request", decision: "allow", path: "/", status: 200, reason: { code: "outside-paths", text: "not under the paths" } },
       { ...base, time: "2026-10-27T10:00:03Z", event: "request", decision: "allow", path: "/zen/v1", status: 200, injected: "opencode", substituted: ["login"] },
@@ -45,12 +47,12 @@ describe("the network view", () => {
   it("makes one row of a connection's events, with its worst decision, its requests and what its close says", () => {
     const at = (s: number) => `2026-10-23T10:00:0${s}Z`;
     const newestFirst: NetworkEvent[] = [
-      { time: at(5), conn: "b", protocol: "https", event: "connect", decision: "deny", agent: "coder-1", host: "evil.example", reason: { code: "not-in-profile", text: "no" } },
-      { time: at(4), conn: "a", protocol: "https", event: "close", agent: "coder-1", host: "example.com", bytesUp: 10, bytesDown: 2048, durationMs: 1500 },
-      { time: at(3), conn: "a", protocol: "https", event: "request", decision: "deny", agent: "coder-1", host: "example.com", method: "POST", path: "/x", reason: { code: "placeholder", text: "too large" } },
-      { time: at(2), conn: "a", protocol: "https", event: "request", decision: "allow", agent: "coder-1", host: "example.com", method: "GET", path: "/", status: 200 },
-      { time: at(1), conn: "a", protocol: "https", event: "connect", decision: "allow", mode: "inspect", agent: "coder-1", host: "example.com" },
-      { time: at(0), conn: "c", protocol: "https", event: "connect", decision: "error", agent: "coder-1", host: "api.example.com", reason: { code: "aborted", text: "left" } },
+      { time: at(5), conn: "b", protocol: "https", event: "connect", decision: "deny", agent: coder, host: "evil.example", reason: { code: "not-in-profile", text: "no" } },
+      { time: at(4), conn: "a", protocol: "https", event: "close", agent: coder, host: "example.com", bytesUp: 10, bytesDown: 2048, durationMs: 1500 },
+      { time: at(3), conn: "a", protocol: "https", event: "request", decision: "deny", agent: coder, host: "example.com", method: "POST", path: "/x", reason: { code: "placeholder", text: "too large" } },
+      { time: at(2), conn: "a", protocol: "https", event: "request", decision: "allow", agent: coder, host: "example.com", method: "GET", path: "/", status: 200 },
+      { time: at(1), conn: "a", protocol: "https", event: "connect", decision: "allow", mode: "inspect", agent: coder, host: "example.com" },
+      { time: at(0), conn: "c", protocol: "https", event: "connect", decision: "error", agent: coder, host: "api.example.com", reason: { code: "aborted", text: "left" } },
     ];
     const rows = connections(newestFirst);
     expect(rows.map((r) => r.conn)).toEqual(["b", "a", "c"]);
@@ -63,9 +65,9 @@ describe("the network view", () => {
   it("says where a connection came from and what its client is, and keeps a claimed name apart from a proved one", () => {
     const at = (n: number) => `2026-10-25T14:00:0${n}Z`;
     const rows = connections([
-      { time: at(4), conn: "b", protocol: "https", event: "connect", decision: "deny", claimedAgent: "coder-1", client: "10.89.3.2", userAgent: "curl/8.11.1", host: "example.com", reason: { code: "credentials", text: "" } },
-      { time: at(2), conn: "a", protocol: "https", event: "close", agent: "coder-1", claimedAgent: "coder-1", client: "10.89.3.2", userAgent: "Chrome/155", host: "example.com" },
-      { time: at(1), conn: "a", protocol: "https", event: "connect", decision: "allow", agent: "coder-1", claimedAgent: "coder-1", client: "10.89.3.2", userAgent: "Chrome/155", host: "example.com" },
+      { time: at(4), conn: "b", protocol: "https", event: "connect", decision: "deny", claimedAgent: coder, client: "10.89.3.2", userAgent: "curl/8.11.1", host: "example.com", reason: { code: "credentials", text: "" } },
+      { time: at(2), conn: "a", protocol: "https", event: "close", agent: coder, claimedAgent: coder, client: "10.89.3.2", userAgent: "Chrome/155", host: "example.com" },
+      { time: at(1), conn: "a", protocol: "https", event: "connect", decision: "allow", agent: coder, claimedAgent: coder, client: "10.89.3.2", userAgent: "Chrome/155", host: "example.com" },
     ] as NetworkEvent[]);
     expect(rows.map((r) => [r.conn, r.agent, r.claimedAgent, r.client, r.userAgent])).toEqual([
       ["b", "", "coder-1", "10.89.3.2", "curl/8.11.1"],

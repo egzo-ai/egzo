@@ -8,7 +8,7 @@
   import "@xterm/xterm/css/xterm.css";
   import { terminalURL } from "../lib/api";
   import { operate } from "../lib/agentops";
-  import { app, projectName, setRenderer, toast } from "../lib/app.svelte";
+  import { agentName, app, projectName, setRenderer, toast } from "../lib/app.svelte";
   import { href, navigate } from "../lib/router.svelte";
   import { copyText, osc52Text } from "../lib/clipboard";
   import { terminalLinkHandler } from "../lib/links";
@@ -35,7 +35,8 @@
 
   const visible = $derived(slot >= 0 && workspace.active !== null);
   const focused = $derived(workspace.active === term.id);
-  const agent = $derived(app.projects.find((p) => p.id === term.project)?.agents.find((a) => a.name === term.agent));
+  const agent = $derived(app.projects.find((p) => p.id === term.project)?.agents.find((a) => a.id === term.agent));
+  const name = $derived(agentName(term.project, term.agent));
   const shown: TermState | "stopped" = $derived(term.state !== "connected" && term.state !== "connecting" && agent && !agent.running ? "stopped" : term.state);
 
   // The pane carries .theme-dark (see tokens.css), so it reads the dark palette whatever the theme:
@@ -205,11 +206,11 @@
   hidden={!visible}
   style:grid-column={workspace.layout === 1 ? 1 : (slot % 2) + 1}
   style:grid-row={workspace.layout === 4 ? Math.floor(slot / 2) + 1 : 1}
-  aria-label="Terminal of {term.agent}"
+  aria-label="Terminal of {name}"
   onmousedown={() => focusPane(slot)}
 >
   <div class="thead">
-    <span class="id" title="{projectName(term.project)}/{term.agent}"><b>{term.agent}</b> {projectName(term.project)}</span>
+    <span class="id" title="{projectName(term.project)}/{name}"><b>{name}</b> {projectName(term.project)}</span>
     {#if agent}{@const st = agentStatus(agent)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
     <span class="grow"></span>
     <span class="tools">
@@ -221,7 +222,7 @@
       <button class="btn" data-variant="quiet" data-size="sm" title="Terminal renderer: {renderer === 'webgl' ? 'WebGL' : 'DOM'}{app.renderer === 'dom' ? ' (forced)' : ' (auto)'}. Click to switch" onclick={() => setRenderer(app.renderer === "auto" ? "dom" : "auto")}>{renderer === "webgl" ? "WebGL" : "DOM"}</button>
       <a class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Agent page" title="Agent page" href={href.agent(term.project, term.agent)} onclick={() => (workspace.active = null)}><Icon name="file" size="sm" /></a>
       <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Full screen" title="Full screen (Ctrl+] f)" onclick={() => (workspace.fullscreen = !workspace.fullscreen)}><Icon name="max" size="sm" /></button>
-      <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close terminal" title="Detach and close (Ctrl+] d)" onclick={() => { closeTerm(term.id); toast(`Detached from ${term.agent}. The agent keeps running.`); }}><Icon name="x" size="sm" /></button>
+      <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Close terminal" title="Detach and close (Ctrl+] d)" onclick={() => { closeTerm(term.id); toast(`Detached from ${name}. The agent keeps running.`); }}><Icon name="x" size="sm" /></button>
     </span>
   </div>
 
@@ -231,7 +232,7 @@
       <div class="tstate">
         <div class="tcard" data-tone={shown === "error" ? "error" : shown === "busy" || shown === "taken" ? shown : undefined} role="status">
           {#if shown === "connecting"}
-            <h3>Connecting to {term.agent}…</h3>
+            <h3>Connecting to {name}…</h3>
             <div class="connecting"><span class="now">attaching to the terminal…</span></div>
           {:else if shown === "busy"}
             <h3><Icon name="lock" /> {term.holder || "Someone"} is at this terminal</h3>
@@ -251,7 +252,7 @@
             <div class="acts"><button class="btn" data-variant="primary" onclick={() => reconnect(term.id)}>Reconnect</button><button class="btn" onclick={() => closeTerm(term.id)}>Close</button></div>
           {:else if shown === "stopped"}
             <h3><StatusDot kind="stopped" /> Agent stopped</h3>
-            <p>{term.agent} is not running, so it has no terminal.</p>
+            <p>{name} is not running, so it has no terminal.</p>
             <div class="acts"><button class="btn" data-variant="primary" onclick={startAndReconnect}>Start and reconnect</button><button class="btn" onclick={() => closeTerm(term.id)}>Close</button></div>
           {/if}
         </div>

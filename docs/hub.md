@@ -435,7 +435,8 @@ network sees its services.
 ## Resources
 
 Each agent's **Owner** is who spawned it: a person (a person icon and their username) or another agent (a bot icon and its name,
-linking to its chat while the project has it), never confused with each other whatever their names. An agent spawned from the CLI has no
+linking to its page), never confused with each other whatever their names. A removed agent's name is dimmed, and its page still opens on
+what it did: an agent is its id, so one spawned later under the same name is another agent and starts with an empty history. An agent spawned from the CLI has no
 owner on the hub: `-`. Every page that names who did something shows it the same way.
 
 The agents tables of the **Agents** page have two columns for what an agent may use and uses, and each agent's page says the same in full next to who made it:
@@ -532,8 +533,8 @@ address and scheme.
 
 The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
 refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
-release moves the schema to version 13 (the chat bridges are gone, and with them the outbox and the linked chat accounts), so an
-existing `hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
+release moves the schema to version 14 (every reference to an agent is its instance id, and the hub keeps the agents it has seen, removed
+ones too), so an existing `hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
 again on each browser.
 
 ## Previews

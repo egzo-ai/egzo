@@ -121,6 +121,23 @@ func (r *rig) id(name string) string {
 	return reg.ID
 }
 
+// aid is the id of the agent of that name a project (by its id) has now; for one it does not have, the id the fake gives an agent of that
+// name (fake.IDOf).
+func (r *rig) aid(project, name string) string {
+	r.t.Helper()
+	for p, f := range r.fakes {
+		if r.id(p) != project {
+			continue
+		}
+		for _, a := range f.Agents() {
+			if a.Name == name {
+				return a.ID
+			}
+		}
+	}
+	return fake.IDOf(name)
+}
+
 const testIssuer = "https://idp.example.com"
 
 // login signs in through single sign-on as sub, whose username is sub too.
@@ -225,13 +242,13 @@ func TestAnOperatorGoesNoFurtherThanTheStateWithoutARole(t *testing.T) {
 		t.Fatalf("the project shows %+v, %v", view.Agents, err)
 	}
 	refused := map[string]func() error{
-		"logs":    func() error { _, err := r.hub.Logs(ctx, other, id, "coder-1", 10); return err },
+		"logs":    func() error { _, err := r.hub.Logs(ctx, other, id, r.aid(id, "coder-1"), 10); return err },
 		"spec":    func() error { _, err := r.hub.Spec(ctx, other, id); return err },
 		"tasks":   func() error { _, err := r.hub.Tasks(ctx, other, id, "", 10); return err },
 		"network": func() error { _, err := r.hub.Network(ctx, other, id, ""); return err },
 		"audit":   func() error { _, err := r.hub.Audit(ctx, other, id, 10); return err },
-		"attach":  func() error { _, err := r.hub.Attach(ctx, other, id, "coder-1", false); return err },
-		"stop":    func() error { return r.hub.Operate(ctx, other, "stop", id, "coder-1") },
+		"attach":  func() error { _, err := r.hub.Attach(ctx, other, id, r.aid(id, "coder-1"), false); return err },
+		"stop":    func() error { return r.hub.Operate(ctx, other, "stop", id, r.aid(id, "coder-1")) },
 		"spawn":   func() error { return r.hub.Spawn(ctx, other, id, "coder", "coder-2") },
 		"unlink":  func() error { return r.hub.Unlink(ctx, other, id) },
 	}
@@ -244,7 +261,7 @@ func TestAnOperatorGoesNoFurtherThanTheStateWithoutARole(t *testing.T) {
 	if err := r.hub.SetRole(ctx, other, id, other.ID, rbac.Admin); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.hub.Logs(ctx, other, id, "coder-1", 10); err != nil {
+	if _, err := r.hub.Logs(ctx, other, id, r.aid(id, "coder-1"), 10); err != nil {
 		t.Errorf("logs with a role: %v", err)
 	}
 	members, _ := r.hub.Members(ctx, r.operator(), id)
@@ -350,25 +367,25 @@ func TestUsersOperateTheirOwnAgentsAndAdministratorsAllOfThem(t *testing.T) {
 	if calls := r.fakes["web"].Calls(); calls[len(calls)-1] != "spawn coder-1 user:"+alice.ID {
 		t.Errorf("the agent was not made on behalf of the user: %v", calls)
 	}
-	if err := r.hub.Operate(ctx, alice, "stop", r.id("web"), "coder-1"); err != nil {
+	if err := r.hub.Operate(ctx, alice, "stop", r.id("web"), r.aid(r.id("web"), "coder-1")); err != nil {
 		t.Errorf("alice stopping her own agent: %v", err)
 	}
-	if err := r.hub.Operate(ctx, bob, "start", r.id("web"), "coder-1"); !errors.Is(err, ErrForbidden) {
+	if err := r.hub.Operate(ctx, bob, "start", r.id("web"), r.aid(r.id("web"), "coder-1")); !errors.Is(err, ErrForbidden) {
 		t.Errorf("bob starting alice's agent: %v", err)
 	}
-	if err := r.hub.Operate(ctx, carol, "start", r.id("web"), "coder-1"); err != nil {
+	if err := r.hub.Operate(ctx, carol, "start", r.id("web"), r.aid(r.id("web"), "coder-1")); err != nil {
 		t.Errorf("an administrator: %v", err)
 	}
-	if err := r.hub.Operate(ctx, bob, "rm", r.id("web"), "coder-1"); !errors.Is(err, ErrForbidden) {
+	if err := r.hub.Operate(ctx, bob, "rm", r.id("web"), r.aid(r.id("web"), "coder-1")); !errors.Is(err, ErrForbidden) {
 		t.Errorf("bob removing: %v", err)
 	}
-	if err := r.hub.Operate(ctx, alice, "rm", r.id("web"), "coder-1"); err != nil {
+	if err := r.hub.Operate(ctx, alice, "rm", r.id("web"), r.aid(r.id("web"), "coder-1")); err != nil {
 		t.Errorf("alice removing her own: %v", err)
 	}
-	if err := r.hub.Operate(ctx, alice, "rm", r.id("web"), "coder-1"); !errors.Is(err, ErrNotFound) {
+	if err := r.hub.Operate(ctx, alice, "rm", r.id("web"), r.aid(r.id("web"), "coder-1")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("removing a removed agent: %v", err)
 	}
-	if err := r.hub.Operate(ctx, op, "explode", r.id("web"), "coder-1"); err == nil {
+	if err := r.hub.Operate(ctx, op, "explode", r.id("web"), r.aid(r.id("web"), "coder-1")); err == nil {
 		t.Error("an unknown verb was accepted")
 	}
 
@@ -396,13 +413,13 @@ func TestAgentsSpawnedFromTheCLIAreForAdministrators(t *testing.T) {
 	bob := r.login("bob")
 	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.User)
 	r.store.SetRole(ctx, r.id("web"), bob.ID, rbac.Admin)
-	if err := r.hub.Operate(ctx, alice, "stop", r.id("web"), "coder-1"); !errors.Is(err, ErrForbidden) {
+	if err := r.hub.Operate(ctx, alice, "stop", r.id("web"), r.aid(r.id("web"), "coder-1")); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user stopping a CLI agent: %v", err)
 	}
-	if err := r.hub.Operate(ctx, bob, "stop", r.id("web"), "coder-1"); err != nil {
+	if err := r.hub.Operate(ctx, bob, "stop", r.id("web"), r.aid(r.id("web"), "coder-1")); err != nil {
 		t.Errorf("an administrator stopping a CLI agent: %v", err)
 	}
-	if err := r.hub.Operate(ctx, op, "start", r.id("web"), "coder-1"); err != nil {
+	if err := r.hub.Operate(ctx, op, "start", r.id("web"), r.aid(r.id("web"), "coder-1")); err != nil {
 		t.Errorf("the owner starting a CLI agent: %v", err)
 	}
 	view, _ := r.hub.Project(ctx, alice, r.id("web"))
@@ -435,25 +452,25 @@ func TestOneHolderPerAgentAndAnyoneMayTakeOver(t *testing.T) {
 	r.store.SetRole(ctx, r.id("web"), bob.ID, rbac.User)
 	stranger := r.login("eve")
 
-	first, err := r.hub.Attach(ctx, op, r.id("web"), "coder-1", false)
+	first, err := r.hub.Attach(ctx, op, r.id("web"), r.aid(r.id("web"), "coder-1"), false)
 	if err != nil {
 		t.Fatalf("first attach: %v", err)
 	}
 	var inUse *InUseError
-	if _, err := r.hub.Attach(ctx, alice, r.id("web"), "coder-1", false); !errors.As(err, &inUse) || inUse.Holder != "admin" {
+	if _, err := r.hub.Attach(ctx, alice, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.As(err, &inUse) || inUse.Holder != "admin" {
 		t.Errorf("second attach: %v", err)
 	}
-	if _, err := r.hub.Attach(ctx, bob, r.id("web"), "coder-1", false); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.Attach(ctx, bob, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user who may not operate the agent attached: %v", err)
 	}
-	if _, err := r.hub.Attach(ctx, stranger, r.id("web"), "coder-1", false); !errors.Is(err, ErrNotFound) {
+	if _, err := r.hub.Attach(ctx, stranger, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.Is(err, ErrNotFound) {
 		t.Errorf("attach without a role: %v", err)
 	}
-	if got, _ := r.hub.Holder(ctx, bob, r.id("web"), "coder-1"); got != "admin" {
+	if got, _ := r.hub.Holder(ctx, bob, r.id("web"), r.aid(r.id("web"), "coder-1")); got != rbac.Actor(op.ID) {
 		t.Errorf("holder = %q", got)
 	}
 
-	second, err := r.hub.Attach(ctx, alice, r.id("web"), "coder-1", true)
+	second, err := r.hub.Attach(ctx, alice, r.id("web"), r.aid(r.id("web"), "coder-1"), true)
 	if err != nil {
 		t.Fatalf("take over: %v", err)
 	}
@@ -466,14 +483,14 @@ func TestOneHolderPerAgentAndAnyoneMayTakeOver(t *testing.T) {
 		t.Errorf("taken by %q", first.TakenBy())
 	}
 	first.Close() // the old terminal ending must not free the new holder's seat
-	if got := r.hub.holder(r.id("web"), "coder-1"); got != "alice" {
+	if got := r.hub.holder(r.id("web"), fake.IDOf("coder-1")); got != rbac.Actor(alice.ID) {
 		t.Errorf("holder after the old terminal closed = %q", got)
 	}
 	second.Close()
-	if got := r.hub.holder(r.id("web"), "coder-1"); got != "" || len(r.hub.attached) != 0 {
+	if got := r.hub.holder(r.id("web"), fake.IDOf("coder-1")); got != "" || len(r.hub.attached) != 0 {
 		t.Errorf("holder after everybody left: %q", got)
 	}
-	again, err := r.hub.Attach(ctx, op, r.id("web"), "coder-1", false)
+	again, err := r.hub.Attach(ctx, op, r.id("web"), r.aid(r.id("web"), "coder-1"), false)
 	if err != nil {
 		t.Errorf("the seat was not freed: %v", err)
 	}
@@ -488,12 +505,12 @@ func TestARoleChangeEndsOnlyTheTerminalsItTakesAway(t *testing.T) {
 	alice := r.login("alice")
 	r.fakes["web"].SetAgent(agent("hers-1", rbac.Actor(alice.ID)))
 	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.Admin)
-	theirs, err := r.hub.Attach(ctx, alice, r.id("web"), "cli-1", false)
+	theirs, err := r.hub.Attach(ctx, alice, r.id("web"), r.aid(r.id("web"), "cli-1"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer theirs.Close()
-	own, err := r.hub.Attach(ctx, alice, r.id("web"), "hers-1", false)
+	own, err := r.hub.Attach(ctx, alice, r.id("web"), r.aid(r.id("web"), "hers-1"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,11 +551,11 @@ func TestATakenOverAttachmentEndsWithoutAnError(t *testing.T) {
 	r.link("web", "coder")
 	r.fakes["web"].SetAgent(agent("coder-1", "operator"))
 	op := r.operator()
-	a, _ := r.hub.Attach(ctx, op, r.id("web"), "coder-1", false)
+	a, _ := r.hub.Attach(ctx, op, r.id("web"), r.aid(r.id("web"), "coder-1"), false)
 	done := make(chan error, 1)
 	in, _ := io.Pipe()
 	go func() { done <- a.Run(ctx, links.Terminal{In: in, Out: io.Discard}) }()
-	b, err := r.hub.Attach(ctx, op, r.id("web"), "coder-1", true)
+	b, err := r.hub.Attach(ctx, op, r.id("web"), r.aid(r.id("web"), "coder-1"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -842,10 +859,10 @@ func TestLogsAndSpecNeedARole(t *testing.T) {
 	if _, err := r.hub.Spec(ctx, alice, r.id("web")); err != nil {
 		t.Errorf("spec: %v", err)
 	}
-	if _, err := r.hub.Logs(ctx, alice, r.id("web"), "coder-1", 50); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.Logs(ctx, alice, r.id("web"), r.aid(r.id("web"), "coder-1"), 50); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user reading the log of an agent that is not theirs: %v", err)
 	}
-	if out, err := r.hub.Logs(ctx, op, r.id("web"), "coder-1", 50); err != nil || !strings.Contains(out, "coder-1") {
+	if out, err := r.hub.Logs(ctx, op, r.id("web"), r.aid(r.id("web"), "coder-1"), 50); err != nil || !strings.Contains(out, "coder-1") {
 		t.Errorf("logs = %q %v", out, err)
 	}
 }
@@ -859,10 +876,10 @@ func TestTheAuditLogHasWhatWasRefusedAndHowATerminalEnded(t *testing.T) {
 	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.User)
 	id := r.id("web")
 
-	if _, err := r.hub.Attach(ctx, alice, id, "coder-1", false); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.Attach(ctx, alice, id, r.aid(id, "coder-1"), false); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("attach: %v", err)
 	}
-	if _, err := r.hub.Logs(ctx, alice, id, "coder-1", 10); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.Logs(ctx, alice, id, r.aid(id, "coder-1"), 10); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("logs: %v", err)
 	}
 	if _, err := r.hub.Audit(ctx, alice, id, 10); !errors.Is(err, ErrForbidden) {
@@ -874,11 +891,11 @@ func TestTheAuditLogHasWhatWasRefusedAndHowATerminalEnded(t *testing.T) {
 		}
 	}
 
-	first, err := r.hub.Attach(ctx, op, id, "coder-1", false)
+	first, err := r.hub.Attach(ctx, op, id, r.aid(id, "coder-1"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := r.hub.Attach(ctx, op, id, "coder-1", true)
+	second, err := r.hub.Attach(ctx, op, id, r.aid(id, "coder-1"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -909,24 +926,24 @@ func TestAnAgentsChildBelongsToThePersonWhoStartedTheTreeAndToAdministrators(t *
 	r := newRig(t)
 	r.link("web", "coder")
 	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
-	child := agent("coder-2", "agent:coder-1")
+	child := agent("coder-2", "agent:"+fake.IDOf("coder-1"))
 	child.Principal = "user:" + alice.ID
 	r.fakes["web"].SetAgent(child) // its parent is gone: the principal still says whose it is
 	id := r.id("web")
 	r.store.SetRole(ctx, id, alice.ID, rbac.User)
 	r.store.SetRole(ctx, id, bob.ID, rbac.User)
 	r.store.SetRole(ctx, id, carol.ID, rbac.Admin)
-	if err := r.hub.Operate(ctx, bob, "stop", id, "coder-2"); !errors.Is(err, ErrForbidden) {
+	if err := r.hub.Operate(ctx, bob, "stop", id, r.aid(id, "coder-2")); !errors.Is(err, ErrForbidden) {
 		t.Errorf("another user stopping it: %v", err)
 	}
-	if err := r.hub.Operate(ctx, alice, "stop", id, "coder-2"); err != nil {
+	if err := r.hub.Operate(ctx, alice, "stop", id, r.aid(id, "coder-2")); err != nil {
 		t.Errorf("the person who started the tree stopping it: %v", err)
 	}
-	if err := r.hub.Operate(ctx, carol, "start", id, "coder-2"); err != nil {
+	if err := r.hub.Operate(ctx, carol, "start", id, r.aid(id, "coder-2")); err != nil {
 		t.Errorf("an administrator starting it: %v", err)
 	}
 	view, _ := r.hub.Project(ctx, alice, id)
-	if !view.Agents[0].CanOperate || view.Agents[0].Actor != "agent:coder-1" {
+	if !view.Agents[0].CanOperate || view.Agents[0].Actor != "agent:"+fake.IDOf("coder-1") {
 		t.Errorf("alice sees %+v", view.Agents[0])
 	}
 }

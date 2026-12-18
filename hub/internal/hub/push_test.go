@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"io"
 	"log/slog"
 	"net/http"
@@ -240,7 +241,7 @@ func vapidSubject(header string) string {
 }
 
 func messageEvent(agent, from, to, kind, id string) links.Event {
-	return links.Event{Type: "message", ID: id, AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: agent, Actor: from, To: to, Kind: kind, Subject: "Subject of " + id, Text: "Body of " + id}
+	return links.Event{Type: "message", ID: id, AgentID: fake.IDOf(agent), AgentName: agent, Actor: from, To: to, Kind: kind, Subject: "Subject of " + id, Text: "Body of " + id}
 }
 
 func assertNoticePayload(t *testing.T, payload []byte, forbidden ...string) {
@@ -269,7 +270,7 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 	alice, bob, carol := r.login("alice"), r.login("bob"), r.login("carol")
 	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
 	r.store.SetRole(ctx, id, bob.ID, rbac.User)
-	web.SetAgent(agent("coder-1", "agent:lead-1"))
+	web.SetAgent(agent("coder-1", "agent:"+fake.IDOf("lead-1")))
 
 	sink := newPushSink(t)
 	r.hub.pushClient = sink.server.Client()
@@ -278,7 +279,7 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 	sink.subscribeOn(t, r.store, carol.ID, "carol") // no role on the project: not addressed here
 
 	// A request from an agent to alice pushes alice and nobody else, carrying only the notice and link.
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m1"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "request", "m1"))
 	sink.waitCount(t, "alice", 1)
 	if sink.count("bob") != 0 || sink.count("carol") != 0 {
 		t.Errorf("a message to alice reached bob=%d carol=%d", sink.count("bob"), sink.count("carol"))
@@ -304,23 +305,23 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 	}
 
 	// An update or resolution does not push; a question does.
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "update", "m2"))
-	web.PushEvent(links.Event{Type: "resolved", ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", Outcome: "done"})
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "question", "m3"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "update", "m2"))
+	web.PushEvent(links.Event{Type: "resolved", ID: "m1", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), Outcome: "done"})
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "question", "m3"))
 	sink.waitCount(t, "alice", 2)
 
 	// A message an agent addresses to bob pushes bob.
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+bob.ID, "request", "m4"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+bob.ID, "request", "m4"))
 	sink.waitCount(t, "bob", 1)
 
 	// A message to a user who may not hear from the project does not push.
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+carol.ID, "request", "m5"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+carol.ID, "request", "m5"))
 	time.Sleep(100 * time.Millisecond)
 	if sink.count("carol") != 0 {
 		t.Errorf("a stranger was pushed %d times", sink.count("carol"))
 	}
 	// A user's own message to an agent is not addressed to them.
-	web.PushEvent(messageEvent("coder-1", "user:"+alice.ID, "agent:coder-1", "request", "m6"))
+	web.PushEvent(messageEvent("coder-1", "user:"+alice.ID, "agent:"+fake.IDOf("coder-1"), "request", "m6"))
 	time.Sleep(100 * time.Millisecond)
 	if sink.count("alice") != 2 {
 		t.Errorf("alice was pushed %d times", sink.count("alice"))
@@ -343,7 +344,7 @@ func TestAPendingJobApprovalPushesOnlyToApproversWithNoJobDetails(t *testing.T) 
 	sink.subscribeOn(t, r.store, bob.ID, "bob")
 	sink.subscribeOn(t, r.store, carol.ID, "carol")
 
-	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:"+fake.IDOf("coder-1"), hublink.JobPending, ""))
 	sink.waitCount(t, "alice", 1)
 	sink.waitCount(t, "bob", 1)
 	if sink.count("carol") != 0 {
@@ -356,12 +357,12 @@ func TestAPendingJobApprovalPushesOnlyToApproversWithNoJobDetails(t *testing.T) 
 	assertNoticePayload(t, got.payload, "prod-deploy", "./deploy.sh", "j1", "env/DEPLOY_KEY", "kata", "prod", "coder-1", id)
 
 	// A replayed pending snapshot does not push again; another request does.
-	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:"+fake.IDOf("coder-1"), hublink.JobPending, ""))
 	time.Sleep(100 * time.Millisecond)
 	if sink.count("alice") != 1 {
 		t.Errorf("a replayed pending job pushed %d times", sink.count("alice"))
 	}
-	web.PushEvent(jobEvent("job.request", "j2", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	web.PushEvent(jobEvent("job.request", "j2", "coder-1", "agent:"+fake.IDOf("coder-1"), hublink.JobPending, ""))
 	sink.waitCount(t, "alice", 2)
 	sink.waitCount(t, "bob", 2)
 	// Later states of a job are not a new inbox item.
@@ -384,7 +385,7 @@ func TestManyEventsForOneUserCoalesceToABoundedNumberOfPushes(t *testing.T) {
 	sink.subscribeOn(t, r.store, alice.ID, "alice")
 	started, release := sink.block("alice")
 
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m0"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "request", "m0"))
 	select {
 	case <-started:
 	case <-time.After(3 * time.Second):
@@ -392,7 +393,7 @@ func TestManyEventsForOneUserCoalesceToABoundedNumberOfPushes(t *testing.T) {
 	}
 	const burst = 40
 	for i := 1; i <= burst; i++ {
-		web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m"+strconv.Itoa(i)))
+		web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "request", "m"+strconv.Itoa(i)))
 	}
 	eventually(t, "all the questions to be kept", func() bool {
 		n, _ := r.hub.InboxOpen(ctx, alice)
@@ -582,19 +583,19 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	sink.setStatus("bob", http.StatusNotFound)          // 404
 	sink.setStatus("carol", http.StatusTooManyRequests) // 429: keep
 
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "request", "m1"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "request", "m1"))
 	sink.waitCount(t, "alice", 1)
 	eventually(t, "alice's gone subscription removed", func() bool {
 		subs, _ := r.store.PushSubscriptionsOfUser(ctx, alice.ID)
 		return len(subs) == 0
 	})
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+bob.ID, "request", "m2"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+bob.ID, "request", "m2"))
 	sink.waitCount(t, "bob", 1)
 	eventually(t, "bob's gone subscription removed", func() bool {
 		subs, _ := r.store.PushSubscriptionsOfUser(ctx, bob.ID)
 		return len(subs) == 0
 	})
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+carol.ID, "request", "m3"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+carol.ID, "request", "m3"))
 	sink.waitCount(t, "carol", 1)
 	eventually(t, "carol's subscription kept with its failure status", func() bool {
 		subs, _ := r.store.PushSubscriptionsOfUser(ctx, carol.ID)
@@ -609,9 +610,9 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	sink.subscribeOn(t, r.store, erin.ID, "erin")
 	sink.setStatus("dave", http.StatusUnauthorized)
 	sink.setStatus("erin", http.StatusForbidden)
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+dave.ID, "request", "m4"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+dave.ID, "request", "m4"))
 	sink.waitCount(t, "dave", 1)
-	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+erin.ID, "request", "m5"))
+	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+erin.ID, "request", "m5"))
 	sink.waitCount(t, "erin", 1)
 	time.Sleep(100 * time.Millisecond)
 	eventually(t, "401 and 403 recorded as failures and kept", func() bool {
@@ -628,7 +629,7 @@ func TestAGoneSubscriptionIsRemovedAndOtherErrorsKeepIt(t *testing.T) {
 	if _, _, err := r.store.SetDisabled(ctx, carol.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", hublink.JobPending, ""))
+	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:"+fake.IDOf("coder-1"), hublink.JobPending, ""))
 	time.Sleep(100 * time.Millisecond)
 	if sink.count("carol") != 1 {
 		t.Errorf("a disabled approver was pushed")

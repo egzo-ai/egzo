@@ -144,7 +144,7 @@ func (m *feedManager) loadAudit(ctx context.Context, key string, f *auditFollowe
 	f.cursor, f.resumed = cursor, !cursor.IsZero()
 	for _, d := range groups {
 		if d.Fixed.IsZero() {
-			f.opened(groupKey{d.Instance, d.ClaimedAgent, d.Protocol, d.Host, d.Code}, openGroup{event: proxy.Kind(d.Event), last: d.Last})
+			f.opened(groupKey{d.AgentID, d.ClaimedAgentID, d.Protocol, d.Host, d.Code}, openGroup{event: proxy.Kind(d.Event), last: d.Last})
 		}
 	}
 }
@@ -175,9 +175,12 @@ func (m *feedManager) handleAudit(key string, e links.AuditEvent) {
 		return
 	}
 	denial := isDenial(e)
-	var actor string
-	if denial && e.AgentID != "" {
-		actor = m.hub.actorOf(key, e.AgentID) // before the lock: it takes the hub's
+	var actor, claimed string
+	if denial { // before the lock: it takes the hub's
+		if e.AgentID != "" {
+			actor = m.hub.actorOf(key, e.AgentID)
+		}
+		claimed = e.ClaimedAgentID
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -200,14 +203,14 @@ func (m *feedManager) handleAudit(key string, e links.AuditEvent) {
 		if e.Reason != nil {
 			code, text = string(e.Reason.Code), e.Reason.Text
 		}
-		k := groupKey{e.AgentID, e.ClaimedAgentID, string(e.Protocol), e.Host, code}
+		k := groupKey{e.AgentID, claimed, string(e.Protocol), e.Host, code}
 		d := f.pending[k]
 		if d == nil {
-			d = &store.Denial{Project: key, Instance: e.AgentID, ClaimedAgent: e.ClaimedAgentID, Protocol: string(e.Protocol),
+			d = &store.Denial{Project: key, AgentID: e.AgentID, ClaimedAgentID: claimed, Protocol: string(e.Protocol),
 				Host: e.Host, Code: code, First: e.Time}
 			f.pending[k] = d
 		}
-		d.Event, d.Decision, d.Agent, d.Profile, d.Server, d.Text, d.Last = string(e.Kind), string(e.Decision), e.AgentID, e.Profile, e.Server, text, e.Time
+		d.Event, d.Decision, d.Profile, d.Server, d.Text, d.Last = string(e.Kind), string(e.Decision), e.Profile, e.Server, text, e.Time
 		d.Client, d.UserAgent = e.Client, e.UserAgent
 		if actor != "" {
 			d.Actor = actor
@@ -370,7 +373,7 @@ type NetworkView struct {
 	IgnoredWhy string
 }
 
-// Network reads what a project's proxy recorded, or what it recorded for one agent (the instance of that name that exists now).
+// Network reads what a project's proxy recorded, or what it recorded for one agent, by its id: a removed one's too.
 // An administrator sees every agent; a user sees the agents they may operate, as for their logs.
 func (h *Hub) Network(ctx context.Context, user store.User, project, agent string) (NetworkView, error) {
 	role, err := h.inspect(ctx, user, project)
@@ -388,12 +391,13 @@ func (h *Hub) Network(ctx context.Context, user store.User, project, agent strin
 		if a.ID != "" {
 			actors[a.ID] = a.Owner()
 		}
-		if a.Name == agent {
-			only = a.ID
-		}
 	}
-	if agent != "" && only == "" {
-		return NetworkView{}, ErrNotFound
+	if agent != "" {
+		owner, err := h.ownerOf(ctx, project, agent)
+		if err != nil {
+			return NetworkView{}, err
+		}
+		only, actors[agent] = agent, owner
 	}
 	// what the follower heard and has not written yet is written first: the view is never behind the agents list
 	m := h.feeds
@@ -408,8 +412,8 @@ func (h *Hub) Network(ctx context.Context, user store.User, project, agent strin
 		return NetworkView{}, err
 	}
 	for _, d := range denials {
-		if _, known := actors[d.Instance]; !known && d.Actor != "" {
-			actors[d.Instance] = d.Actor // a removed instance
+		if _, known := actors[d.AgentID]; !known && d.Actor != "" {
+			actors[d.AgentID] = d.Actor // a removed agent
 		}
 	}
 	everyone := role.AtLeast(rbac.Admin)
@@ -426,7 +430,7 @@ func (h *Hub) Network(ctx context.Context, user store.User, project, agent strin
 
 	view := NetworkView{Denials: []store.Denial{}, Events: []links.AuditEvent{}}
 	for _, d := range denials {
-		if visible(d.Instance) {
+		if visible(d.AgentID) {
 			view.Denials = append(view.Denials, d)
 		}
 	}

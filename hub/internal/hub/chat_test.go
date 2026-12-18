@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
@@ -29,7 +30,7 @@ func TestAUserChatsWithTheirOwnAgentsAndAnAdministratorWithAnyAndEveryRefusalIsA
 
 	say := func(who store.User, to, key string) error {
 		who, _ = r.store.User(ctx, who.ID)
-		_, err := r.hub.deliverAs(ctx, who, id, to, Inbound{Via: "web", Text: "hello", Key: key})
+		_, err := r.hub.deliverAs(ctx, who, id, fake.IDOf(to), Inbound{Via: "web", Text: "hello", Key: key})
 		return err
 	}
 	if err := say(alice, "coder-1", "k1"); err != nil {
@@ -91,20 +92,20 @@ func TestAnAnswerGoesToTheProjectUnderTheSameRule(t *testing.T) {
 	r.store.SetRole(ctx, id, alice.ID, rbac.User)
 	r.store.SetRole(ctx, id, bob.ID, rbac.User)
 	web.SetAgent(agent("coder-1", "user:"+alice.ID))
-	if _, err := r.hub.deliverAs(ctx, bob, id, "coder-1", Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c1"}); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.deliverAs(ctx, bob, id, r.aid(id, "coder-1"), Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c1"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("bob answering for alice's agent: %v", err)
 	}
-	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
+	if _, err := r.hub.deliverAs(ctx, alice, id, r.aid(id, "coder-1"), Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
 		t.Errorf("alice: %v", err)
 	}
 	calls := web.Calls()
 	if last := calls[len(calls)-1]; last != "resolve mq user:"+alice.ID+" yes c2" {
 		t.Errorf("last call = %q", last)
 	}
-	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
+	if _, err := r.hub.deliverAs(ctx, alice, id, r.aid(id, "coder-1"), Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
 		t.Errorf("alice's answer, retried: %v", err)
 	}
-	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "no", Answer: "mq", Key: "c3"}); !errors.Is(err, ErrAnsweredAlready) {
+	if _, err := r.hub.deliverAs(ctx, alice, id, r.aid(id, "coder-1"), Inbound{Via: "web", Text: "no", Answer: "mq", Key: "c3"}); !errors.Is(err, ErrAnsweredAlready) {
 		t.Errorf("alice answering again: %v, want that she answered already", err)
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 50)
@@ -128,7 +129,7 @@ func TestAMessageForAnOfflineProjectIsDroppedAndAudited(t *testing.T) {
 	web.SetAgent(agent("coder-1", rbac.CLI))
 	web.Drop()
 	eventually(t, "the hub to see it go", func() bool { return r.hub.connected(id) == nil })
-	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "x", Key: "k"}); err == nil {
+	if _, err := r.hub.deliverAs(ctx, alice, id, r.aid(id, "coder-1"), Inbound{Via: "web", Text: "x", Key: "k"}); err == nil {
 		t.Error("a message for an offline project went somewhere")
 	}
 }
@@ -140,11 +141,11 @@ func TestWhatAgentsAndUsersSayToEachOtherIsKeptAndTheFeedResumesWhereTheHubIs(t 
 	bob := r.login("bob")
 	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
 	carol := r.login("carol") // no role on the project
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?\nstaging or prod", ID: "m1", Choices: []string{"staging", "prod"}})
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "agent:reviewer-1", Kind: "request", ID: "m2"})
-	web.PushEvent(links.Event{Type: "status", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Text: "thinking"})
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + carol.ID, Kind: "request", Text: "hello stranger", ID: "m4"})
-	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "user:" + bob.ID, To: "agent:coder-1", Kind: "resolution", Text: "staging", Re: "m1", ID: "m3"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: "user:" + bob.ID, Kind: "question", Text: "where?\nstaging or prod", ID: "m1", Choices: []string{"staging", "prod"}})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: "agent:" + fake.IDOf("reviewer-1"), Kind: "request", ID: "m2"})
+	web.PushEvent(links.Event{Type: "status", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Text: "thinking"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: "user:" + carol.ID, Kind: "request", Text: "hello stranger", ID: "m4"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "user:" + bob.ID, To: "agent:" + fake.IDOf("coder-1"), Kind: "resolution", Text: "staging", Re: "m1", ID: "m3"})
 
 	eventually(t, "carol's agent told", func() bool {
 		return slices.Contains(web.Calls(), "undelivered m4 carol may not hear from this project")
@@ -182,7 +183,7 @@ func TestAnEventThatWasNotKeptIsAnErrorAndTheCursorStays(t *testing.T) {
 	}
 	gone, cancel := context.WithCancel(ctx)
 	cancel() // the write fails
-	event := links.Event{Seq: 8, Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + alice.ID, Kind: "request", Text: "hi", ID: "m1"}
+	event := links.Event{Seq: 8, Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: "user:" + alice.ID, Kind: "request", Text: "hi", ID: "m1"}
 	if err := r.hub.handleEvent(gone, id, event); err == nil {
 		t.Error("a write that failed was not an error")
 	}
@@ -196,9 +197,9 @@ func TestWhatAnAgentDidToAnAgentItSpawnedIsAudited(t *testing.T) {
 	r.link("web", "coder")
 	id := r.id("web")
 	for seq, event := range []links.Event{
-		{Type: "agent.spawn", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-1", Text: "coder"},
-		{Type: "agent.stop", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-1"},
-		{Type: "agent.spawn", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "x", Actor: "user:someone"}, // only an agent's: the hub audits its users itself
+		{Type: "agent.spawn", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-1"), Text: "coder"},
+		{Type: "agent.stop", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-1")},
+		{Type: "agent.spawn", AgentID: fake.IDOf("x"), AgentName: "x", Actor: "user:someone"}, // only an agent's: the hub audits its users itself
 	} {
 		event.Seq = seq + 1
 		if err := r.hub.handleEvent(ctx, id, event); err != nil {
@@ -209,11 +210,12 @@ func TestWhatAnAgentDidToAnAgentItSpawnedIsAudited(t *testing.T) {
 	var got []string
 	for _, e := range entries {
 		if strings.HasPrefix(e.Action, "agent.") {
-			got = append(got, fmt.Sprintf("%s %s %s %s %v", e.Actor, e.Action, e.Agent, e.Detail, e.Allowed))
+			got = append(got, fmt.Sprintf("%s %s %s %s %v", e.Actor, e.Action, e.AgentID, e.Detail, e.Allowed))
 		}
 	}
 	slices.Sort(got)
-	want := []string{"agent:coder-1 agent.spawn coder-2 coder true", "agent:coder-1 agent.stop coder-2  true"}
+	c1, c2 := fake.IDOf("coder-1"), fake.IDOf("coder-2")
+	want := []string{"agent:" + c1 + " agent.spawn " + c2 + " coder true", "agent:" + c1 + " agent.stop " + c2 + "  true"}
 	if !slices.Equal(got, want) {
 		t.Errorf("audit = %q, want %q", got, want)
 	}

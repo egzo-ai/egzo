@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
@@ -63,22 +64,22 @@ func TestTheChatIsWatchedWithInspectAndActedInWithOperate(t *testing.T) {
 	web.SetAgent(rich)
 	web.SetAgent(agent("plain-1", rbac.Actor(alice.ID)))
 
-	if c, err := r.hub.OpenChat(ctx, alice, r.id("web"), "oc-1"); err != nil || c.ReadOnly {
+	if c, err := r.hub.OpenChat(ctx, alice, r.id("web"), r.aid(r.id("web"), "oc-1")); err != nil || c.ReadOnly {
 		t.Errorf("the agent's starter acts in its chat: %+v %v", c, err)
 	}
-	if c, err := r.hub.OpenChat(ctx, op, r.id("web"), "oc-1"); err != nil || c.ReadOnly {
+	if c, err := r.hub.OpenChat(ctx, op, r.id("web"), r.aid(r.id("web"), "oc-1")); err != nil || c.ReadOnly {
 		t.Errorf("an operator acts in it: %+v %v", c, err)
 	}
-	if c, err := r.hub.OpenChat(ctx, bob, r.id("web"), "oc-1"); err != nil || !c.ReadOnly {
+	if c, err := r.hub.OpenChat(ctx, bob, r.id("web"), r.aid(r.id("web"), "oc-1")); err != nil || !c.ReadOnly {
 		t.Errorf("another user only watches: %+v %v", c, err)
 	}
-	if _, err := r.hub.OpenChat(ctx, carol, r.id("web"), "oc-1"); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
+	if _, err := r.hub.OpenChat(ctx, carol, r.id("web"), r.aid(r.id("web"), "oc-1")); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
 		t.Errorf("an overseer sees the task, not the chat: %v", err)
 	}
-	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), "plain-1"); !errors.Is(err, ErrNotAHP) {
+	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), r.aid(r.id("web"), "plain-1")); !errors.Is(err, ErrNotAHP) {
 		t.Errorf("an agent without the Rich UI: %v", err)
 	}
-	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), "nobody"); !errors.Is(err, ErrNotFound) {
+	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), r.aid(r.id("web"), "nobody")); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an agent that is not there: %v", err)
 	}
 }
@@ -107,7 +108,7 @@ func TestTheChatCarriesLinesAndTheLinkHearsWhetherItIsReadOnly(t *testing.T) {
 		if who.name == "bob" {
 			user = bob
 		}
-		c, err := r.hub.OpenChat(ctx, user, r.id("web"), "oc-1")
+		c, err := r.hub.OpenChat(ctx, user, r.id("web"), r.aid(r.id("web"), "oc-1"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,13 +141,13 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 	web.SetAgent(agent("oc-2", rbac.Actor(alice.ID)))
 	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	for i, e := range []links.Event{
-		{Type: "message", ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "user:" + alice.ID, To: "agent:oc-1", Kind: "request", Subject: "Login page", Text: "Fix the login page"},
-		{Type: "message", ID: "m2", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-1", To: "user:" + alice.ID, Kind: "update", Subject: "Re: Login page", Text: "Done", Re: "m1"},
-		{Type: "message", ID: "m3", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-2", Actor: "user:" + alice.ID, To: "agent:oc-2", Kind: "request", Subject: "Other", Text: "Not this agent's"},
-		{Type: "message", ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-2", To: "agent:oc-1", Kind: "question", Re: "m1", Subject: "Which page?", Text: "Which **page**?"},
-		{Type: "message", ID: "m5", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-2", Actor: "agent:oc-1", To: "agent:oc-2", Kind: "resolution", Re: "m4", Subject: "Re: Which page?", Text: "The login one", Outcome: "done"},
-		{Type: "resolved", ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-1", Outcome: "done"},
-		{Type: "message", ID: "m6", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "operator", To: "agent:oc-1", Kind: "request", Subject: "From the CLI", Text: "check the logs"},
+		{Type: "message", ID: "m1", AgentID: fake.IDOf("oc-1"), AgentName: "oc-1", Actor: "user:" + alice.ID, To: "agent:" + fake.IDOf("oc-1"), Kind: "request", Subject: "Login page", Text: "Fix the login page"},
+		{Type: "message", ID: "m2", AgentID: fake.IDOf("oc-1"), AgentName: "oc-1", Actor: "agent:" + fake.IDOf("oc-1"), To: "user:" + alice.ID, Kind: "update", Subject: "Re: Login page", Text: "Done", Re: "m1"},
+		{Type: "message", ID: "m3", AgentID: fake.IDOf("oc-2"), AgentName: "oc-2", Actor: "user:" + alice.ID, To: "agent:" + fake.IDOf("oc-2"), Kind: "request", Subject: "Other", Text: "Not this agent's"},
+		{Type: "message", ID: "m4", AgentID: fake.IDOf("oc-1"), AgentName: "oc-1", Actor: "agent:" + fake.IDOf("oc-2"), To: "agent:" + fake.IDOf("oc-1"), Kind: "question", Re: "m1", Subject: "Which page?", Text: "Which **page**?"},
+		{Type: "message", ID: "m5", AgentID: fake.IDOf("oc-2"), AgentName: "oc-2", Actor: "agent:" + fake.IDOf("oc-1"), To: "agent:" + fake.IDOf("oc-2"), Kind: "resolution", Re: "m4", Subject: "Re: Which page?", Text: "The login one", Outcome: "done"},
+		{Type: "resolved", ID: "m4", AgentID: fake.IDOf("oc-1"), AgentName: "oc-1", Actor: "agent:" + fake.IDOf("oc-1"), Outcome: "done"},
+		{Type: "message", ID: "m6", AgentID: fake.IDOf("oc-1"), AgentName: "oc-1", Actor: "operator", To: "agent:" + fake.IDOf("oc-1"), Kind: "request", Subject: "From the CLI", Text: "check the logs"},
 	} {
 		e.Seq, e.Time = i+1, at.Add(time.Duration(i)*time.Minute)
 		if err := r.hub.handleEvent(ctx, id, e); err != nil {
@@ -154,21 +155,21 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 		}
 	}
 	// read again after a restart: nothing changes
-	if err := r.hub.handleEvent(ctx, id, links.Event{Seq: 4, Type: "message", ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-2", To: "agent:oc-1", Kind: "question", Text: "changed"}); err != nil {
+	if err := r.hub.handleEvent(ctx, id, links.Event{Seq: 4, Type: "message", ID: "m4", AgentID: fake.IDOf("oc-1"), AgentName: "oc-1", Actor: "agent:" + fake.IDOf("oc-2"), To: "agent:" + fake.IDOf("oc-1"), Kind: "question", Text: "changed"}); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, who := range []store.User{alice, bob} {
-		m, err := r.hub.ChatMessageOf(ctx, who, id, "oc-1", "m1")
-		if err != nil || m.Text != "Fix the login page" || m.Subject != "Login page" || m.From != "alice" || m.FromUser != alice.ID || m.FromAgent || m.Kind != "request" {
+		m, err := r.hub.ChatMessageOf(ctx, who, id, r.aid(id, "oc-1"), "m1")
+		if err != nil || m.Text != "Fix the login page" || m.Subject != "Login page" || m.From != "alice" || m.FromUser != alice.ID || m.FromAgent != "" || m.Kind != "request" {
 			t.Errorf("%s: %+v %v", who.Username, m, err)
 		}
 	}
-	m, err := r.hub.ChatMessageOf(ctx, bob, id, "oc-1", "m4")
-	if err != nil || m.From != "oc-2" || !m.FromAgent || m.FromUser != "" || m.Subject != "Which page?" || m.Text != "Which **page**?" || m.Re != "m1" || !m.Resolved || m.Outcome != "done" {
+	m, err := r.hub.ChatMessageOf(ctx, bob, id, r.aid(id, "oc-1"), "m4")
+	if err != nil || m.From != "oc-2" || m.FromAgent != fake.IDOf("oc-2") || m.FromUser != "" || m.Subject != "Which page?" || m.Text != "Which **page**?" || m.Re != "m1" || !m.Resolved || m.Outcome != "done" {
 		t.Errorf("a message from another agent: %+v %v", m, err)
 	}
-	if m, err := r.hub.ChatMessageOf(ctx, bob, id, "oc-1", "m6"); err != nil || m.From != "operator" || m.FromAgent || m.FromUser != "" {
+	if m, err := r.hub.ChatMessageOf(ctx, bob, id, r.aid(id, "oc-1"), "m6"); err != nil || m.From != "operator" || m.FromAgent != "" || m.FromUser != "" {
 		t.Errorf("a message from the operator: %+v %v", m, err)
 	}
 	for _, c := range []struct{ agent, msg, why string }{
@@ -183,7 +184,7 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 	}
 
 	// its activity: what it sent and was sent, newest first
-	list, err := r.hub.AgentMessages(ctx, bob, id, "oc-1", time.Time{}, 100)
+	list, err := r.hub.AgentMessages(ctx, bob, id, r.aid(id, "oc-1"), time.Time{}, 100)
 	var ids []string
 	for _, m := range list {
 		ids = append(ids, m.ID)
@@ -191,17 +192,17 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 	if err != nil || strings.Join(ids, " ") != "m6 m5 m4 m2 m1" {
 		t.Errorf("oc-1's messages: %v %v", ids, err)
 	}
-	if list[3].To != "alice" || list[3].ToAgent || list[2].To != "oc-1" || !list[2].ToAgent {
+	if list[3].To != "alice" || list[3].ToAgent != "" || list[2].To != "oc-1" || list[2].ToAgent != fake.IDOf("oc-1") {
 		t.Errorf("who each went to, in words: %+v", list)
 	}
-	if older, _ := r.hub.AgentMessages(ctx, bob, id, "oc-1", list[2].Time, 100); len(older) != 2 || older[0].ID != "m2" {
+	if older, _ := r.hub.AgentMessages(ctx, bob, id, r.aid(id, "oc-1"), list[2].Time, 100); len(older) != 2 || older[0].ID != "m2" {
 		t.Errorf("paging back: %+v", older)
 	}
 	for _, who := range []store.User{carol} {
-		if _, err := r.hub.AgentMessages(ctx, who, id, "oc-1", time.Time{}, 100); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
+		if _, err := r.hub.AgentMessages(ctx, who, id, r.aid(id, "oc-1"), time.Time{}, 100); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
 			t.Errorf("an overseer does not see the agent's messages: %v", err)
 		}
-		if _, err := r.hub.ChatMessageOf(ctx, who, id, "oc-1", "m1"); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
+		if _, err := r.hub.ChatMessageOf(ctx, who, id, r.aid(id, "oc-1"), "m1"); !errors.Is(err, ErrForbidden) && !errors.Is(err, ErrNotFound) {
 			t.Errorf("nor its chat's: %v", err)
 		}
 	}
@@ -245,7 +246,7 @@ func TestARoleChangeEndsTheChatsItTakesAway(t *testing.T) {
 	// open runs a chat until it ends: send writes a line to the agent, ended says it is over
 	open := func(user store.User, agent string) (send chan string, ended chan error) {
 		t.Helper()
-		c, err := r.hub.OpenChat(ctx, user, r.id("web"), agent)
+		c, err := r.hub.OpenChat(ctx, user, r.id("web"), fake.IDOf(agent))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -320,7 +321,7 @@ func TestARoleChangeEndsTheChatsItTakesAway(t *testing.T) {
 		t.Errorf("a line sent after her role was removed reached the agent: %q", got)
 	case <-time.After(300 * time.Millisecond):
 	}
-	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), "hers-1"); err == nil {
+	if _, err := r.hub.OpenChat(ctx, alice, r.id("web"), r.aid(r.id("web"), "hers-1")); err == nil {
 		t.Error("she opened it again")
 	}
 }

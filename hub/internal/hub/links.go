@@ -360,10 +360,15 @@ func (h *Hub) pushed(c *connection, update links.ProjectUpdate) {
 		project.AHP = nil // no Rich UI is offered of a link that does not have it
 	}
 	h.mu.Lock()
-	if c.served.Load() { // under the lock: what forgets a project stops listening first, and deletes this under the same lock
+	served := c.served.Load()
+	if served { // under the lock: what forgets a project stops listening first, and deletes this under the same lock
 		h.held[c.project] = &heldProject{project: project, known: true}
 	}
 	h.mu.Unlock()
+	if served {
+		h.seeAgents(c.project, project)
+		h.spawned(c.project, project)
+	}
 	go h.tellPeople(c.project) // its agents, and so who started them, may have changed
 }
 

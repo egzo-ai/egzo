@@ -52,7 +52,8 @@ type workspaceJSON struct {
 }
 
 type worktreeJSON struct {
-	Instance string    `json:"instance"`
+	Instance string    `json:"instance"` // its id: what its files' address takes
+	Name     string    `json:"name"`     // for people to read
 	State    string    `json:"state"`
 	Creator  actorJSON `json:"creator"`
 	Clone    bool      `json:"clone,omitempty"` // the instance's own clone, in clone mode: egzo does not read it, so it does not open
@@ -72,7 +73,7 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request, user store.U
 			row.Remote, row.Branch = shownRemote(ws.Remote), termsafe.Truncate(termsafe.Line(ws.Branch), 200)
 		}
 		for _, t := range ws.Worktrees {
-			row.Worktrees = append(row.Worktrees, worktreeJSON{Instance: t.InstanceID, State: t.State, Creator: n.ref(t.Actor), Clone: t.Clone})
+			row.Worktrees = append(row.Worktrees, worktreeJSON{Instance: t.InstanceID, Name: t.Name, State: t.State, Creator: n.ref(r.PathValue("project"), t.Actor), Clone: t.Clone})
 		}
 		out = append(out, row)
 	}
@@ -105,7 +106,7 @@ type filesState struct {
 // files serves a file or a directory listing of a workspace volume: a directory workspace's, or with {instance} a worktree's.
 func (s *Server) files(w http.ResponseWriter, r *http.Request, user store.User) {
 	target := filesTarget{project: r.PathValue("project"), workspace: r.PathValue("workspace"), instance: r.PathValue("instance")}
-	if !names.Identifier(target.workspace) || target.instance != "" && !names.Instance(target.instance) {
+	if !names.Identifier(target.workspace) || target.instance != "" && !names.InstanceID(target.instance) {
 		s.apiFail(w, http.StatusNotFound, "not_found", "There is no such workspace.")
 		return
 	}

@@ -47,7 +47,7 @@ func action(in Inbound) string {
 // they are enabled and may chat with the agent, hands it to the project, and audits it either way.
 func (h *Hub) deliverAs(ctx context.Context, user store.User, project, agent string, in Inbound) (string, error) {
 	refuse := func(err error, why string) (string, error) {
-		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action(in), Project: project, Agent: agent, Detail: fmt.Sprintf("refused, via %s: %s", in.Via, why)})
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action(in), Project: project, AgentID: agent, Detail: fmt.Sprintf("refused, via %s: %s", in.Via, why)})
 		return "", err
 	}
 	if user.Disabled() {
@@ -57,11 +57,11 @@ func (h *Hub) deliverAs(ctx context.Context, user store.User, project, agent str
 	if err != nil {
 		return refuse(err, "no role on the project")
 	}
-	creator, err := h.creatorOf(ctx, project, agent)
+	live, err := h.liveAgent(ctx, project, agent)
 	if err != nil {
 		return refuse(err, "no such agent, or the project is offline")
 	}
-	if !rbac.Can(user.Subject(), role, rbac.Chat, creator) {
+	if !rbac.Can(user.Subject(), role, rbac.Chat, live.Owner()) {
 		return refuse(ErrForbidden, fmt.Sprintf("%s needs more than %s", rbac.Chat, role))
 	}
 	var id string
@@ -88,7 +88,7 @@ func (h *Hub) deliverAs(ctx context.Context, user store.User, project, agent str
 	} else {
 		detail += ", " + id
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action(in), Project: project, Agent: agent, Detail: detail, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: action(in), Project: project, AgentID: agent, Detail: detail, Allowed: true})
 	return id, nil
 }
 
@@ -149,7 +149,7 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 	// what an agent did to the project's agents, through the link: the hub records it, it did not approve it (the template's spawns: did)
 	audited := agentOperation[event.Type] && strings.HasPrefix(event.Actor, "agent:")
 	if audited {
-		if err := h.store.Audit(ctx, store.AuditEntry{Actor: event.Actor, Action: event.Type, Project: project, Agent: event.AgentName, Detail: event.Text,
+		if err := h.store.Audit(ctx, store.AuditEntry{Actor: event.Actor, Action: event.Type, Project: project, AgentID: event.AgentID, Detail: event.Text,
 			Allowed: true}); err != nil {
 			return err
 		}

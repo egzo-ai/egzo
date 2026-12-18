@@ -106,7 +106,7 @@ func TestAProjectOffersOnlyWhatTheRoleAllows(t *testing.T) {
 	if list(user, "agents")[0]["canOperate"] != false {
 		t.Errorf("a user may operate the operator's agent: %v", user)
 	}
-	if code, _ := alice.post("/p/"+r.id("web")+"/a/coder-1/stop", nil); code != 403 {
+	if code, _ := alice.post("/p/"+r.id("web")+"/a/"+fake.IDOf("coder-1")+"/stop", nil); code != 403 {
 		t.Errorf("a user stopping an agent of the operator = %d", code)
 	}
 	for _, path := range []string{"/members", "/audit"} {
@@ -191,7 +191,7 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 	r.fakes["web"].Hold()
 	code, out := b.post("/p/"+r.id("web")+"/spawn", json_{"template": "coder", "name": "fix-bug"})
 	started, _ := out["task"].(map[string]any)
-	if code != http.StatusAccepted || started["state"] != "running" || started["id"] == "" || started["verb"] != "spawn" || started["agent"] != "fix-bug" ||
+	if code != http.StatusAccepted || started["state"] != "running" || started["id"] == "" || started["verb"] != "spawn" || !isAgent(started["agent"], "", "fix-bug") ||
 		started["template"] != "coder" || !isActor(started["creator"], "user", "admin") {
 		t.Fatalf("spawn = %d %v", code, out)
 	}
@@ -208,9 +208,11 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 	}
 	r.fakes["web"].Release()
 	r.hub.WaitForTasks()
-	if a := agentNamed("fix-bug"); a["state"] != "running" || a["task"] != nil {
-		t.Errorf("once made: %v", a)
+	made := agentNamed("fix-bug")
+	if made["state"] != "running" || made["task"] != nil || made["id"] == "" {
+		t.Errorf("once made: %v", made)
 	}
+	fixBug, _ := made["id"].(string)
 	if code, out := b.get("/p/" + r.id("web") + "/tasks/" + started["id"].(string)); code != 200 || taskOf(out)["state"] != "done" || taskOf(out)["endedAt"] == nil {
 		t.Errorf("the task once ended = %d %v", code, out)
 	}
@@ -227,7 +229,7 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 		verb    string
 		running bool
 	}{{"stop", false}, {"start", true}} {
-		code, out := b.post("/p/"+r.id("web")+"/a/fix-bug/"+step.verb, nil)
+		code, out := b.post("/p/"+r.id("web")+"/a/"+fixBug+"/"+step.verb, nil)
 		if task, _ := out["task"].(map[string]any); code != http.StatusAccepted || task["verb"] != step.verb {
 			t.Errorf("%s = %d %v", step.verb, code, out)
 		}
@@ -236,12 +238,16 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 			t.Errorf("after %s: %v", step.verb, a)
 		}
 	}
-	if code, _ := b.post("/p/"+r.id("web")+"/a/fix-bug/rm", nil); code != http.StatusAccepted {
+	if code, _ := b.post("/p/"+r.id("web")+"/a/"+fixBug+"/rm", nil); code != http.StatusAccepted {
 		t.Errorf("rm = %d", code)
 	}
 	r.hub.WaitForTasks()
+	// a removed agent is still read by its id, removed, for its history; its name means nothing any more
+	if code, out := b.get("/p/" + r.id("web") + "/a/" + fixBug); code != 200 || at(out, "agent", "name") != "fix-bug" || at(out, "agent", "removedAt") == nil {
+		t.Errorf("a removed agent = %d %v", code, out)
+	}
 	if code, _ := b.get("/p/" + r.id("web") + "/a/fix-bug"); code != 404 {
-		t.Errorf("a removed agent = %d", code)
+		t.Errorf("an agent by its name = %d", code)
 	}
 
 	// a failed spawn stays an agent, with why, until it is dismissed; the activity keeps it
@@ -261,10 +267,10 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 		t.Errorf("dismissing it again = %d", code)
 	}
 	_, out = b.get("/p/" + r.id("web") + "/tasks")
-	if rows := list(out, "tasks"); len(rows) != 5 || rows[0]["agent"] != "lost" || rows[0]["state"] != "failed" || rows[4]["verb"] != "spawn" {
+	if rows := list(out, "tasks"); len(rows) != 5 || !isAgent(rows[0]["agent"], "", "lost") || rows[0]["state"] != "failed" || rows[4]["verb"] != "spawn" {
 		t.Errorf("the activity = %v", rows)
 	}
-	if _, out = b.get("/p/" + r.id("web") + "/tasks?agent=fix-bug"); len(list(out, "tasks")) != 4 {
+	if _, out = b.get("/p/" + r.id("web") + "/tasks?agent=" + fixBug); len(list(out, "tasks")) != 4 {
 		t.Errorf("one agent's activity = %v", out)
 	}
 	if code, _ := b.post("/p/"+r.id("web")+"/a/x/explode", nil); code != 404 {
@@ -280,7 +286,7 @@ func TestAnAgentWaitingOnAQuestion(t *testing.T) {
 	r.fakes["web"].SetAgent(a)
 	b := r.browser()
 	b.signIn("admin")
-	_, v := b.get("/p/" + r.id("web") + "/a/coder-1")
+	_, v := b.get("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1"))
 	got := v["agent"].(map[string]any)
 	if got["waiting"] != true || got["status"] != "reading the code" || got["activity"] != "idle" {
 		t.Errorf("agent = %v", got)
@@ -528,7 +534,7 @@ func TestTheTerminalBridgesTheBrowserToTheAgent(t *testing.T) {
 	r.fakes["web"].SetAgent(agent("coder-1", "operator"))
 	root := r.browser()
 	root.signIn("admin")
-	path := "/p/" + r.id("web") + "/a/coder-1/terminal"
+	path := "/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal"
 
 	writer, err := root.dial(path)
 	if err != nil {
@@ -543,7 +549,7 @@ func TestTheTerminalBridgesTheBrowserToTheAgent(t *testing.T) {
 	readUntil(t, writer, "resized to 120x40")
 
 	// the agent says who is at the terminal
-	if _, v := root.get("/p/" + r.id("web") + "/a/coder-1"); at(v, "agent", "holder") != "admin" {
+	if _, v := root.get("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1")); !isActor(at(v, "agent", "holder"), "user", "admin") {
 		t.Errorf("presence missing: %v", v)
 	}
 
@@ -580,11 +586,11 @@ func TestTheTerminalRefusesWhatTheAPIRefuses(t *testing.T) {
 	r.browser().signIn("admin")
 	eve := r.browser()
 	eve.signIn("eve")
-	if _, err := eve.dial("/p/" + r.id("web") + "/a/coder-1/terminal"); err == nil {
+	if _, err := eve.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal"); err == nil {
 		t.Error("a person without a role opened a terminal")
 	}
 	anon := r.browser()
-	if _, err := anon.dial("/p/" + r.id("web") + "/a/coder-1/terminal"); err == nil {
+	if _, err := anon.dial("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal"); err == nil {
 		t.Error("an anonymous visitor opened a terminal")
 	}
 	// another origin is refused even with a valid cookie
@@ -595,7 +601,7 @@ func TestTheTerminalRefusesWhatTheAPIRefuses(t *testing.T) {
 	for _, c := range root.client.Jar.Cookies(u) {
 		cookies = append(cookies, c.Name+"="+c.Value)
 	}
-	_, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(root.base, "http")+"/api/v1/p/"+r.id("web")+"/a/coder-1/terminal", &websocket.DialOptions{
+	_, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(root.base, "http")+"/api/v1/p/"+r.id("web")+"/a/"+fake.IDOf("coder-1")+"/terminal", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Cookie": {strings.Join(cookies, "; ")}, "Origin": {"https://evil.example"}},
 	})
 	if err == nil {
@@ -609,7 +615,7 @@ func TestALinkFollowedFromAnotherSiteTakesNoTerminal(t *testing.T) {
 	r.fakes["web"].SetAgent(agent("coder-1", "operator"))
 	holder := r.browser()
 	holder.signIn("admin")
-	path := "/p/" + r.id("web") + "/a/coder-1/terminal"
+	path := "/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/terminal"
 	term, err := holder.dial(path)
 	if err != nil {
 		t.Fatal(err)
@@ -622,7 +628,7 @@ func TestALinkFollowedFromAnotherSiteTakesNoTerminal(t *testing.T) {
 	if code, _ := holder.get(path + "?takeover=1"); code != 403 {
 		t.Errorf("a plain GET of the terminal = %d", code)
 	}
-	if _, v := holder.get("/p/" + r.id("web") + "/a/coder-1"); at(v, "agent", "holder") != "admin" {
+	if _, v := holder.get("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1")); !isActor(at(v, "agent", "holder"), "user", "admin") {
 		t.Errorf("the seat changed: %v", v)
 	}
 	term.Write(ctx, websocket.MessageBinary, []byte("still here\r"))
@@ -648,7 +654,7 @@ func TestSpecAndLogsAreReadOnlyText(t *testing.T) {
 	if _, v := b.get("/p/" + r.id("web") + "/spec"); !strings.Contains(v["text"].(string), "name: web") {
 		t.Errorf("spec: %v", v)
 	}
-	if _, v := b.get("/p/" + r.id("web") + "/a/coder-1/logs"); !strings.Contains(v["text"].(string), "log of coder-1") {
+	if _, v := b.get("/p/" + r.id("web") + "/a/" + fake.IDOf("coder-1") + "/logs"); !strings.Contains(v["text"].(string), "log of coder-1") {
 		t.Errorf("logs: %v", v)
 	}
 }
@@ -681,7 +687,7 @@ func TestAuditListsRefusals(t *testing.T) {
 	alice := r.browser()
 	alice.signIn("alice")
 	r.store.SetRole(ctx, r.id("web"), r.userID("alice"), rbac.User)
-	alice.post("/p/"+r.id("web")+"/a/coder-1/rm", nil)
+	alice.post("/p/"+r.id("web")+"/a/"+fake.IDOf("coder-1")+"/rm", nil)
 	_, v := root.get("/p/" + r.id("web") + "/audit")
 	var refused map[string]any
 	for _, e := range list(v, "entries") {
@@ -689,7 +695,7 @@ func TestAuditListsRefusals(t *testing.T) {
 			refused = e
 		}
 	}
-	if refused == nil || refused["action"] != "agent.rm" || !isActor(refused["actor"], "user", "alice") || refused["agent"] != "coder-1" {
+	if refused == nil || refused["action"] != "agent.rm" || !isActor(refused["actor"], "user", "alice") || !isAgent(refused["agent"], fake.IDOf("coder-1"), "coder-1") {
 		t.Errorf("audit = %v", v)
 	}
 }
@@ -714,4 +720,11 @@ func isActor(v any, kind, name string) bool {
 		return id != ""
 	}
 	return true
+}
+
+// isAgent says v is an agent reference with that id ("" for one a spawn has not made yet) and name.
+func isAgent(v any, id, name string) bool {
+	a, ok := v.(map[string]any)
+	got, _ := a["id"].(string)
+	return ok && a["kind"] == "agent" && got == id && a["name"] == name
 }

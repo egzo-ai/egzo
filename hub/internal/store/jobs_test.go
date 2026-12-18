@@ -13,7 +13,7 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	web := registered(t, s, "web")
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	created := now.Add(-time.Minute)
-	base := Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
+	base := Job{ID: "j1", Project: web, AgentID: "01JBX7Q0000000000000000001", Template: "deploy", Image: "alpine:3",
 		Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64},
 		Command:   []string{"./run.sh"}, Files: []string{"run.sh"}, Bundle: map[string]string{"run.sh": "#!/bin/sh\ntrue\n"},
 		Description: "deploy the release", State: "pending", Created: created, Updated: created}
@@ -43,7 +43,7 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 		t.Errorf("decided = %+v", job)
 	}
 	// A kill records who asked and when in its own fields; it never overwrites the approval's actor or time.
-	base2 := Job{ID: "j2", Project: web, Agent: "coder-2", Template: "deploy", State: "pending", Created: now, Updated: now}
+	base2 := Job{ID: "j2", Project: web, AgentID: "01JBX7Q0000000000000000002", Template: "deploy", State: "pending", Created: now, Updated: now}
 	if err := s.SaveJob(ctx, base2); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
 	if _, err := s.JobByID(ctx, web, "missing"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing job = %v", err)
 	}
-	if list, _ := s.JobsOfAgent(ctx, web, "coder-1", 5); len(list) != 1 || list[0].ID != "j1" {
+	if list, _ := s.JobsOfAgent(ctx, web, "01JBX7Q0000000000000000001", 5); len(list) != 1 || list[0].ID != "j1" {
 		t.Errorf("agent jobs = %+v", list)
 	}
 	// Forgetting the project drops its jobs.
@@ -110,7 +110,7 @@ func TestAReplayedSnapshotCannotMoveAJobBackwards(t *testing.T) {
 	s := open(t)
 	web := registered(t, s, "web")
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	base := Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", Image: "alpine:3",
+	base := Job{ID: "j1", Project: web, AgentID: "01JBX7Q0000000000000000001", Template: "deploy", Image: "alpine:3",
 		Resources: config.Resources{Pids: 64}, Command: []string{"./run.sh"}, Files: []string{"run.sh"},
 		State: "pending", Created: now, Updated: now}
 	if err := s.SaveJob(ctx, base); err != nil {

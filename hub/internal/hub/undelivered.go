@@ -25,7 +25,7 @@ func (h *Hub) notDelivered(project string, event links.Event) {
 	if !strings.HasPrefix(event.Actor, "agent:") || event.Kind == "update" {
 		return
 	}
-	h.record(context.Background(), store.AuditEntry{Actor: "hub", Action: "agent.undelivered", Project: project, Agent: event.AgentName,
+	h.record(context.Background(), store.AuditEntry{Actor: "hub", Action: "agent.undelivered", Project: project, AgentID: event.AgentID,
 		Detail: event.ID + ": " + UndeliveredNoAccess, Allowed: true})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), undeliveredLimit)

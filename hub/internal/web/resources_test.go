@@ -13,19 +13,27 @@ func TestTheResourcesOfAProjectsAgentsSayTheirRuntimeLimitsAndUsage(t *testing.T
 	r := newRig(t)
 	f := r.link("web", "coder")
 	cpus := 0.4
+	for _, name := range []string{"coder-1", "coder-2", "coder-3"} {
+		f.SetAgent(links.Agent{Name: name, Template: "coder", State: "running", Actor: "operator"})
+	}
 	f.SetResources(
-		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
-		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Runtime: "docker/kata\x1b[31m"},
-		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-3", Runtime: "podman", Memory: -1, Usage: &links.Usage{Memory: 1 << 20}},
+		links.Resources{AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
+		links.Resources{AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Runtime: "docker/kata\x1b[31m"},
+		links.Resources{AgentID: fake.IDOf("coder-3"), AgentName: "coder-3", Runtime: "podman", Memory: -1, Usage: &links.Usage{Memory: 1 << 20}},
 	)
 	b := r.browser()
 	b.signIn("admin")
-	code, page := b.get("/p/" + r.id("web") + "/resources")
+	var code int
+	var page json_
+	r.waitFor("the hub to hear of the agents", func() bool {
+		code, page = b.get("/p/" + r.id("web") + "/resources")
+		return len(list(page, "resources")) == 3
+	})
 	rows := list(page, "resources")
 	if code != 200 || len(rows) != 3 {
 		t.Fatalf("%d %v", code, page)
 	}
-	if a := rows[0]; a["agent"] != "coder-1" || a["runtime"] != "docker/runc" || a["memory"] != float64(4<<30) || a["cpus"] != float64(2) ||
+	if a := rows[0]; a["agent"] != fake.IDOf("coder-1") || a["runtime"] != "docker/runc" || a["memory"] != float64(4<<30) || a["cpus"] != float64(2) ||
 		at(a, "usage", "memory") != float64(312<<20) || at(a, "usage", "cpus") != 0.4 {
 		t.Errorf("a running agent: %v", a)
 	}

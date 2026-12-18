@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"io"
 	"net/http"
 	"os"
@@ -31,7 +32,7 @@ func filesRig(t *testing.T) (*rig, *browser, *headersSeen) {
 	os.WriteFile(filepath.Join(docs, "page.html"), []byte("<script>alert(1)</script>"), 0o644)
 	os.WriteFile(filepath.Join(worktree, "wip.txt"), []byte("not committed\n"), 0o644)
 	seen := &headersSeen{}
-	for _, served := range []struct{ workspace, instance, dir string }{{"docs", "", docs}, {"repo", "gone", worktree}} {
+	for _, served := range []struct{ workspace, instance, dir string }{{"docs", "", docs}, {"repo", fake.IDOf("gone"), worktree}} {
 		root, err := os.Open(served.dir)
 		if err != nil {
 			t.Fatal(err)
@@ -41,8 +42,8 @@ func filesRig(t *testing.T) (*rig, *browser, *headersSeen) {
 	}
 	f.SetWorkspaces(
 		links.Workspace{Name: "docs", Kind: "directory", Worktrees: []links.Worktree{}},
-		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "gone", State: "removed", Actor: rbac.Actor(r.userID("admin"))},
-			{InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "solo", State: "running", Actor: rbac.Actor(r.userID("admin")), Clone: true}},
+		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{InstanceID: fake.IDOf("gone"), Name: "gone", State: "removed", Actor: rbac.Actor(r.userID("admin"))},
+			{InstanceID: fake.IDOf("solo"), Name: "solo", State: "running", Actor: rbac.Actor(r.userID("admin")), Clone: true}},
 			Remote: "https://github.com/egzo-ai/egzo.git", Branch: "main"},
 	)
 	b := r.browser()
@@ -91,10 +92,10 @@ func TestWorkspacesAreListedWithTheWorktreesAgentsLeftAndWhoMadeThem(t *testing.
 		t.Errorf("remotes: %v", listed)
 	}
 	worktree := listed[1]["worktrees"].([]any)[0].(map[string]any)
-	if worktree["instance"] != "gone" || worktree["state"] != "removed" || !isActor(worktree["creator"], "user", "admin") || worktree["clone"] != nil {
+	if worktree["instance"] != fake.IDOf("gone") || worktree["name"] != "gone" || worktree["state"] != "removed" || !isActor(worktree["creator"], "user", "admin") || worktree["clone"] != nil {
 		t.Errorf("worktree = %v", worktree)
 	}
-	if clone := listed[1]["worktrees"].([]any)[1].(map[string]any); clone["instance"] != "solo" || clone["clone"] != true {
+	if clone := listed[1]["worktrees"].([]any)[1].(map[string]any); clone["instance"] != fake.IDOf("solo") || clone["clone"] != true {
 		t.Errorf("an instance's clone is not said to be one: %v", clone)
 	}
 }
@@ -122,7 +123,7 @@ func TestADirectoryIsAListingAndAFileIsADownloadThatRunsNothing(t *testing.T) {
 	if resp.StatusCode != http.StatusPartialContent || body != "lph" {
 		t.Errorf("range: %d %q", resp.StatusCode, body)
 	}
-	if code, v := b.get("/p/" + r.id("web") + "/worktrees/repo/gone/"); code != 200 || list(v, "entries")[0]["name"] != "wip.txt" {
+	if code, v := b.get("/p/" + r.id("web") + "/worktrees/repo/" + fake.IDOf("gone") + "/"); code != 200 || list(v, "entries")[0]["name"] != "wip.txt" {
 		t.Errorf("a removed agent's worktree: %d %v", code, v)
 	}
 }
@@ -218,7 +219,7 @@ func TestAFileIsViewedAsTextWhenItsBytesAreTextAndTheViewIsAudited(t *testing.T)
 	if _, v := b.get(base + "notes/bidi.go?view"); v["bidi"] != float64(1) {
 		t.Errorf("bidi: %v", v)
 	}
-	if code, v := b.get("/p/" + r.id("web") + "/worktrees/repo/gone/wip.txt?view"); code != 200 || v["text"] != "not committed\n" {
+	if code, v := b.get("/p/" + r.id("web") + "/worktrees/repo/" + fake.IDOf("gone") + "/wip.txt?view"); code != 200 || v["text"] != "not committed\n" {
 		t.Errorf("a worktree: %d %v", code, v)
 	}
 	for path, want := range map[string]int{"notes/?view": 400, "notes?view": 400, "nothing?view": 404} {

@@ -23,12 +23,12 @@
     // every project, then every agent: a group is listed once
     for (const p of app.projects) out.push({ group: "Projects", label: p.name, hint: p.host, run: () => { showPage(); navigate(href.project(p.id)); } });
     for (const p of app.projects) {
-      for (const a of p.agents) {
+      for (const a of p.agents.filter((a) => a.id)) {
         out.push({
           group: "Agents", label: `${p.name}/${a.name}`, hint: p.host + " · " + (a.running ? "attach" : "stopped"),
           run: () => {
-            if (a.running) roomMade(openTerm(p.id, a.name));
-            else { showPage(); navigate(href.agent(p.id, a.name)); }
+            if (a.running) roomMade(openTerm(p.id, a.id));
+            else { showPage(); navigate(href.agent(p.id, a.id)); }
           },
         });
       }

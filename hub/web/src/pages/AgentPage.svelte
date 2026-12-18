@@ -3,7 +3,7 @@
   import { api } from "../lib/api";
   import { errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
-  import { taskDoing, taskFailedLabel } from "../lib/format";
+  import { ago, taskDoing, taskFailedLabel } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
@@ -28,8 +28,9 @@
   let { project, agent, tab }: { project: string; agent: string; tab: AgentTab } = $props();
 
   let data = $state<AgentAnswer | null>(null);
-  // the agent's first section is its chat when it was spawned with the Rich UI, else its activity: the address without a section shows it
-  const shown = $derived(tab === "overview" ? (data?.agent.richUI ? "chat" : "activity") : tab);
+  // the agent's first section is its chat when it was spawned with the Rich UI, else its activity: the address without a section shows it.
+  // A removed agent's first section is its activity: its history is what is left of it.
+  const shown = $derived(tab === "overview" ? (data?.agent.richUI && !data.agent.removedAt ? "chat" : "activity") : tab);
 
   let failure = $state<unknown>(null);
   let logs = $state<string | null>(null);
@@ -40,6 +41,8 @@
   const status = $derived(a ? agentStatus(a) : null);
   // the project does not have the agent while it is being made, or once a spawn failed: it has a task and no state
   const made = $derived(!!a?.state);
+  // the project removed it: its page keeps its history, and another agent may have its name since
+  const removed = $derived(!!a?.removedAt);
   const busy = $derived(a?.task?.state === "running");
   const offline = $derived(!!data?.project.offlineSince);
   const isOpen = $derived(workspace.terms.some((t) => t.id === termId(project, agent)));
@@ -58,7 +61,7 @@
   const overseeing = $derived(data?.project.role === "overseer");
   // its runtime, limits and usage (docs/hub.md, "Resources"), read again every minute while the page is visible, and when it starts or stops
   let resources = $state<AgentResources | null>(null);
-  const readsResources = $derived(made && !offline && !featureOff(data?.project, "resources"));
+  const readsResources = $derived(made && !removed && !offline && !featureOff(data?.project, "resources"));
   let resourcesPoll: Poll | null = null; // not state: the effects below do not follow it
   $effect(() => {
     if (!readsResources) return;
@@ -80,7 +83,7 @@
     }, 5000);
   });
   $effect(() => {
-    if (tab === "logs") void api.logs(project, agent).then((t) => (logs = t)).catch((e) => toast(errorText(e), "error"));
+    if (tab === "logs" && made && !removed) void api.logs(project, agent).then((t) => (logs = t)).catch((e) => toast(errorText(e), "error"));
   });
 
   // a removal goes on in the project's list, where the agent says it is being removed until it is gone
@@ -156,6 +159,10 @@
       <div class="alerts" data-testid="alerts">{@render warnings()}</div>
     {/if}
 
+    {#if a.removedAt}
+      <div class="banner" data-tone="info" role="status" data-testid="removed"><span class="tag">Removed</span>
+        <div class="body">The project removed this agent {ago(a.removedAt)}. What it did stays here; another agent may have its name now.</div></div>
+    {/if}
     {#if a.task && !busy}
       <div class="banner" role="alert"><span class="tag">! {taskFailedLabel(a.task.verb, a.task.state)}</span>
         <div class="body" data-testid="task-error">{a.task.error}</div>
@@ -173,7 +180,7 @@
         <a class="tab" role="tab" href={href.agent(project, agent, "chat")} aria-selected={shown === "chat"} data-testid="chat-tab">Chat</a>
         <a class="tab" role="tab" href={href.agent(project, agent, a.richUI ? "activity" : "overview")} aria-selected={shown === "activity"}>Activity</a>
         <a class="tab" role="tab" href={href.agent(project, agent, "network")} aria-selected={tab === "network"}>Network{#if a.denied} <span class="count">{a.denied}</span>{/if}</a>
-        <a class="tab" role="tab" href={href.agent(project, agent, "logs")} aria-selected={tab === "logs"}>Logs</a>
+        {#if !removed}<a class="tab" role="tab" href={href.agent(project, agent, "logs")} aria-selected={tab === "logs"}>Logs</a>{/if}
       </div>
     {/if}
 
@@ -185,6 +192,11 @@
         <div class="chat-blank" data-testid="chat-blank"><div>
           <h2>This agent is {taskDoing(a.task.verb)}…</h2>
           {#if a.task.step}<p>{a.task.step}</p>{/if}
+        </div></div>
+      {:else if removed}
+        <div class="chat-blank" data-testid="chat-blank"><div>
+          <h2>This agent was removed.</h2>
+          <p>Its activity and network stay readable.</p>
         </div></div>
       {:else if !made}
         <!-- no state at all: a spawn failed, and its banner is above -->
@@ -223,13 +235,15 @@
       {/if}
     {:else if shown === "activity" && !overseeing}
       {#if activity && sent}
-        <section class="activity" aria-label="Messages"><h2 class="h-section">Messages</h2><MessageTable {agent} messages={sent} /></section>
+        <section class="activity" aria-label="Messages"><h2 class="h-section">Messages</h2><MessageTable {agent} {project} messages={sent} /></section>
         <section class="activity" aria-label="Tasks"><h2 class="h-section">Tasks from the hub</h2><TaskTable {project} tasks={activity} agentColumn={false} /></section>
       {:else}<p class="muted">Loading…</p>{/if}
     {:else if tab === "network" && !overseeing}
       <NetworkView {project} {agent} />
     {:else if overseeing}
       <!-- said above the tabs -->
+    {:else if removed}
+      <p class="muted">A removed agent has no logs: its container is gone.</p>
     {:else if logs === null}
       <p class="muted">Loading…</p>
     {:else}

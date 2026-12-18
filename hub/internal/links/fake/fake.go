@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -351,10 +352,10 @@ func (e *Engine) SendMessage(ctx context.Context, agent, actor, subject, text, k
 	}
 	id := fmt.Sprintf("m%032d", len(e.keys)+1)
 	e.keys[actor+" "+key] = id
-	e.record("send %s %s %s", agent, actor, key)
+	e.record("send %s %s %s", e.agentNameOf(agent), actor, key)
 	lost := e.lost()
 	e.mu.Unlock()
-	e.PushEvent(links.Event{Type: "message", AgentID: e.agentIDOf(agent), AgentName: agent, Actor: actor, ID: id, To: "agent:" + e.agentIDOf(agent), Kind: "request", Text: text})
+	e.PushEvent(links.Event{Type: "message", AgentID: e.agentIDOf(agent), AgentName: e.agentNameOf(agent), Actor: actor, ID: id, To: "agent:" + e.agentIDOf(agent), Kind: "request", Text: text})
 	if lost != nil {
 		return links.Sent{}, lost
 	}
@@ -536,8 +537,23 @@ func (e *Engine) copyOf() links.Project {
 	return c
 }
 
-// SetAgent adds or replaces an agent.
+// IDOf is the id SetAgent gives an agent that has none: tests know it from the name. It has the form of an instance id (a ULID), which
+// the hub checks what a link says against. A spawn makes a new id each time, as core does.
+func IDOf(name string) string {
+	const letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	sum := sha256.Sum256([]byte(name))
+	id := make([]byte, 26)
+	for i := range id {
+		id[i] = letters[int(sum[i])%len(letters)]
+	}
+	return string(id)
+}
+
+// SetAgent adds or replaces an agent, by name. One with no id gets IDOf its name.
 func (e *Engine) SetAgent(a links.Agent) {
+	if a.ID == "" {
+		a.ID = IDOf(a.Name)
+	}
 	e.mu.Lock()
 	replaced := false
 	for i := range e.project.Agents {
@@ -625,19 +641,29 @@ func (e *Engine) Agents() []links.Agent {
 
 func (e *Engine) agentIDOf(name string) string {
 	for _, a := range e.project.Agents {
-		if a.Name == name {
+		if a.Name == name || a.ID == name {
 			return a.ID
 		}
 	}
 	return name
 }
 
+func (e *Engine) agentNameOf(id string) string {
+	for _, a := range e.project.Agents {
+		if a.Name == id || a.ID == id {
+			return a.Name
+		}
+	}
+	return id
+}
+
+// agent finds an agent by its id, as every verb of the link takes it; a test's helpers give its name, which finds it too.
 func (e *Engine) agent(name string) (*links.Agent, error) {
 	if err := e.dropped(); err != nil {
 		return nil, err
 	}
 	for i := range e.project.Agents {
-		if e.project.Agents[i].Name == name {
+		if a := e.project.Agents[i]; a.ID == name || a.Name == name {
 			return &e.project.Agents[i], nil
 		}
 	}
@@ -761,7 +787,7 @@ func (e *Engine) Start(ctx context.Context, agent string) error {
 	if err != nil {
 		return err
 	}
-	e.record("start %s", agent)
+	e.record("start %s", a.Name)
 	a.State, a.Activity = "running", "idle"
 	return nil
 }
@@ -781,7 +807,7 @@ func (e *Engine) Stop(ctx context.Context, agent string) error {
 	if err != nil {
 		return err
 	}
-	e.record("stop %s", agent)
+	e.record("stop %s", a.Name)
 	a.State, a.Activity = "exited", "stopped"
 	return nil
 }
@@ -800,12 +826,13 @@ func (e *Engine) Remove(ctx context.Context, agent string, progress func(string)
 	e.mu.Lock()
 	defer func() { e.push("change") }()
 	defer e.mu.Unlock()
-	if _, err := e.agent(agent); err != nil {
+	gone, err := e.agent(agent)
+	if err != nil {
 		return err
 	}
-	e.record("rm %s", agent)
+	e.record("rm %s", gone.Name)
 	for i := range e.project.Agents {
-		if e.project.Agents[i].Name == agent {
+		if e.project.Agents[i].Name == agent || e.project.Agents[i].ID == agent {
 			e.project.Agents = append(e.project.Agents[:i], e.project.Agents[i+1:]...)
 			break
 		}
@@ -825,7 +852,7 @@ func (e *Engine) Attach(ctx context.Context, agent string, term links.Terminal) 
 		err = fmt.Errorf("agent %q is %s", agent, a.State)
 	}
 	if err == nil {
-		e.record("attach %s", agent)
+		e.record("attach %s", e.agentNameOf(agent))
 		e.attached[agent]++
 	}
 	closed := e.current.closed
@@ -833,7 +860,7 @@ func (e *Engine) Attach(ctx context.Context, agent string, term links.Terminal) 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(term.Out, "attached to %s/%s (%dx%d)\r\n$ ", project, agent, term.Size.Cols, term.Size.Rows)
+	fmt.Fprintf(term.Out, "attached to %s/%s (%dx%d)\r\n$ ", project, e.agentNameOf(agent), term.Size.Cols, term.Size.Rows)
 	if term.Resize != nil {
 		go func() {
 			for s := range term.Resize {
@@ -1063,10 +1090,10 @@ func (e *Engine) DialPort(ctx context.Context, agent string, port int) (net.Conn
 	if err == nil && a.State != "running" {
 		err = fmt.Errorf("agent %q is %s", agent, a.State)
 	}
-	listening := e.servers[fmt.Sprintf("%s:%d", agent, port)]
+	listening := e.servers[fmt.Sprintf("%s:%d", e.agentNameOf(agent), port)]
 	closed := e.current.closed
 	if err == nil {
-		e.record("dial %s %d", agent, port)
+		e.record("dial %s %d", e.agentNameOf(agent), port)
 	}
 	e.mu.Unlock()
 	if err != nil {
@@ -1151,10 +1178,10 @@ func (e *Engine) DialAHP(ctx context.Context, agent string, readOnly bool) (net.
 	}
 	e.mu.Lock()
 	err := e.dropped()
-	serve := e.ahps[agent]
+	serve := e.ahps[e.agentNameOf(agent)]
 	closed := e.current.closed
 	if err == nil {
-		e.record("ahp %s read-only=%v", agent, readOnly)
+		e.record("ahp %s read-only=%v", e.agentNameOf(agent), readOnly)
 	}
 	e.mu.Unlock()
 	if err != nil {
@@ -1210,7 +1237,7 @@ func (e *Engine) Logs(ctx context.Context, name string, tail int) (string, error
 	if err := e.dropped(); err != nil {
 		return "", err
 	}
-	return "log of " + name + "\nline 2\n", nil
+	return "log of " + e.agentNameOf(name) + "\nline 2\n", nil
 }
 
 // Spec returns the published templates.

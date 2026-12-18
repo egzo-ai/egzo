@@ -1,5 +1,6 @@
 import { api, ApiError } from "./api";
 import { refreshProjects, toast, updateToast } from "./app.svelte";
+import { actorText } from "./actors";
 import { taskDoing, taskEnded } from "./format";
 import { href, nav } from "./router.svelte";
 import type { Task } from "./types";
@@ -34,15 +35,17 @@ export function onScreen(project: string, agent: string): boolean {
 
 function report(f: Followed): void {
   const t = f.task;
-  const link = href.agent(f.project, t.agent);
-  const seen = onScreen(f.project, t.agent);
+  // a spawn that has not made its agent yet has no page: its project's list shows it
+  const link = t.agent.kind === "agent" && t.agent.id ? href.agent(f.project, t.agent.id) : href.project(f.project);
+  const seen = onScreen(f.project, t.agent.kind === "agent" ? (t.agent.id ?? "") : "");
+  const name = t.agent.kind === "agent" ? t.agent.name : "";
   if (t.state === "running") {
-    const text = `${taskDoing(t.verb)[0]!.toUpperCase()}${taskDoing(t.verb).slice(1)} ${t.agent}${t.step ? " · " + t.step : ""}`;
+    const text = `${taskDoing(t.verb)[0]!.toUpperCase()}${taskDoing(t.verb).slice(1)} ${name}${t.step ? " · " + t.step : ""}`;
     if (f.toast !== null) f.toast = updateToast(f.toast, text, "busy", link);
     else if (!seen) f.toast = toast(text, "busy", link);
     return;
   }
-  const text = taskEnded(t.verb, t.agent, t.state, t.error);
+  const text = taskEnded(t.verb, name, t.state, t.error);
   const tone = t.state === "done" ? "ok" : "error";
   if (f.toast !== null) updateToast(f.toast, text, tone, link);
   else if (tone === "error" || !seen) toast(text, tone, link);
@@ -58,7 +61,7 @@ async function tick(): Promise<void> {
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 404) continue; // the next tick asks again
         followed.splice(followed.indexOf(f), 1);
-        if (f.toast !== null) updateToast(f.toast, `${f.task.agent} can no longer be followed: look for it in ${f.project}`, "error");
+        if (f.toast !== null) updateToast(f.toast, `${actorText(f.task.agent)} can no longer be followed: look for it in ${f.project}`, "error");
         continue;
       }
       report(f);

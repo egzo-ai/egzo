@@ -202,6 +202,8 @@ type AgentView struct {
 	Task *TaskView
 	// Previews are the ports it exposed.
 	Previews []PreviewView
+	// Removed is when the project removed it; zero for an agent it has. A removed agent is read by its id, for its history.
+	Removed time.Time
 }
 
 // ProjectView is the project page.
@@ -325,12 +327,12 @@ func (h *Hub) Project(ctx context.Context, user store.User, id string) (ProjectV
 	denied := h.deniedCounts(id)
 	for _, a := range project.Agents {
 		av := AgentView{Agent: a, CanOperate: rbac.Can(user.Subject(), role, rbac.Operate, a.Owner())}
-		av.Holder = h.holder(id, a.Name)
+		av.Holder = h.holder(id, a.ID)
 		if seesNetworkOf(user, role, a) {
 			av.Denied = denied[a.ID]
 			view.Denied += av.Denied
 		}
-		av.Previews = h.previewsOf(id, a.Name)
+		av.Previews = h.previewsOf(id, a.ID)
 		view.Agents = append(view.Agents, av)
 	}
 	view.Agents = h.withTasks(user, role, id, view.Agents)
@@ -365,18 +367,28 @@ func (h *Hub) knownProject(id string) (links.Project, bool) {
 	return links.Project{}, false
 }
 
-// Agent reads one agent of a project.
+// Agent reads one agent of a project, by its id. An agent the project no longer has is still read, removed, with its name: its history
+// stays the hub's.
 func (h *Hub) Agent(ctx context.Context, user store.User, id, agent string) (ProjectView, AgentView, error) {
 	view, err := h.Project(ctx, user, id)
 	if err != nil {
 		return view, AgentView{}, err
 	}
 	for _, a := range view.Agents {
-		if a.Name == agent {
+		if a.ID == agent && agent != "" {
 			return view, a, nil
 		}
 	}
-	return view, AgentView{}, ErrNotFound
+	gone, err := h.store.Agent(ctx, id, agent)
+	if errors.Is(err, store.ErrNotFound) || err == nil && !gone.Gone() {
+		return view, AgentView{}, ErrNotFound // not yet in the table, or the project's snapshot is behind: not an agent to show
+	}
+	if err != nil {
+		return view, AgentView{}, err
+	}
+	// who it belonged to stands for who spawned it: the table keeps the owner, what permissions read
+	return view, AgentView{Agent: links.Agent{Name: gone.Name, ID: gone.ID, Template: gone.Template, State: "removed", Actor: gone.Owner,
+		Created: gone.Created}, Removed: gone.Removed}, nil
 }
 
 // authorize checks one action, writes the audit entry either way, and returns the role.
@@ -386,7 +398,7 @@ func (h *Hub) authorize(ctx context.Context, user store.User, id, agent string, 
 		return rbac.None, err
 	}
 	allowed := rbac.Can(user.Subject(), role, action, creator)
-	entry := store.AuditEntry{Actor: rbac.Actor(user.ID), Action: audit, Project: id, Agent: agent, Allowed: allowed}
+	entry := store.AuditEntry{Actor: rbac.Actor(user.ID), Action: audit, Project: id, AgentID: agent, Allowed: allowed}
 	if !allowed {
 		entry.Detail = fmt.Sprintf("refused: %s needs more than %s", action, role)
 	}
@@ -419,9 +431,10 @@ func (h *Hub) require(ctx context.Context, user store.User, id string, action rb
 	return nil
 }
 
-// creatorOf reads who spawned an agent, from the project.
-func (h *Hub) creatorOf(ctx context.Context, id, agent string) (string, error) {
-	var found string
+// liveAgent reads an agent the project has now, by its id, from the project: who it belongs to, its name and template.
+// ErrNotFound for an agent it does not have, removed or never there.
+func (h *Hub) liveAgent(ctx context.Context, id, agent string) (links.Agent, error) {
+	var found links.Agent
 	ctx, cancel := context.WithTimeout(ctx, readLimit)
 	defer cancel()
 	err := h.call(ctx, id, func(ctx context.Context, e links.Engine) error {
@@ -430,41 +443,42 @@ func (h *Hub) creatorOf(ctx context.Context, id, agent string) (string, error) {
 			return err
 		}
 		for _, a := range p.Agents {
-			if a.Name == agent {
-				found = a.Owner()
+			if a.ID == agent && agent != "" {
+				found = a
 				return nil
 			}
 		}
 		return ErrNotFound
 	})
 	if errors.As(err, new(links.ErrNoProject)) {
-		return "", ErrNotFound
+		return links.Agent{}, ErrNotFound
 	}
 	return found, err
 }
 
-// Logs returns the end of a container's log: an agent or a sidecar. Administrators only: a log can show what an agent printed
-// from another user's session.
-func (h *Hub) Logs(ctx context.Context, user store.User, id, container string, tail int) (string, error) {
+// Logs returns the end of an agent's log, by its id. Administrators, and whoever may operate the agent: a log can show what an agent
+// printed from another user's session.
+func (h *Hub) Logs(ctx context.Context, user store.User, id, agent string, tail int) (string, error) {
 	role, err := h.inspect(ctx, user, id)
 	if err != nil {
 		return "", err
 	}
-	if !role.AtLeast(rbac.Admin) {
-		creator, err := h.creatorOf(ctx, id, container)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return "", err // a project that cannot answer has refused nobody
+	live, err := h.liveAgent(ctx, id, agent)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return "", err // a project that cannot answer has refused nobody
+	}
+	if err != nil || !role.AtLeast(rbac.Admin) && !rbac.Can(user.Subject(), role, rbac.Operate, live.Owner()) {
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.logs", Project: id, AgentID: agent, Detail: fmt.Sprintf("refused: reading a log needs more than %s", role)})
+		if err != nil {
+			return "", err
 		}
-		if err != nil || !rbac.Can(user.Subject(), role, rbac.Operate, creator) {
-			h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.logs", Project: id, Agent: container, Detail: fmt.Sprintf("refused: reading a log needs more than %s", role)})
-			return "", ErrForbidden
-		}
+		return "", ErrForbidden
 	}
 	var out string
 	ctx, cancel := context.WithTimeout(ctx, readLimit)
 	defer cancel()
 	err = h.call(ctx, id, func(ctx context.Context, e links.Engine) (err error) {
-		out, err = e.Logs(ctx, container, tail)
+		out, err = e.Logs(ctx, agent, tail)
 		return err
 	})
 	return out, err
