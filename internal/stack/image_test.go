@@ -15,6 +15,7 @@ import (
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -144,14 +145,14 @@ func TestDryRunPinsALocalImageWithoutPulling(t *testing.T) {
 	c := inspectClient(t, http.StatusOK, `{"RepoTags":["localhost/egzo-spec-agent:4"],
 		"RepoDigests":["localhost/egzo-spec-agent@`+imageDigest+`"]}`)
 	var out bytes.Buffer
-	pinned, changed, err := pinJobImageDryRun(context.Background(), c, "prod-deploy", "egzo-spec-agent:4", &out)
+	pinned, changed, err := pinImage(context.Background(), c, config.TemplateContainer{Kind: "job", Name: "prod-deploy"}, "egzo-spec-agent:4", true, &out)
 	if err != nil || changed || pinned != "localhost/egzo-spec-agent@"+imageDigest || out.Len() != 0 {
 		t.Errorf("dry run of a local image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
 	}
 
 	missing := inspectClient(t, http.StatusNotFound, `{"message":"No such image"}`)
 	out.Reset()
-	pinned, changed, err = pinJobImageDryRun(context.Background(), missing, "prod-deploy", "egzo-spec-agent:4", &out)
+	pinned, changed, err = pinImage(context.Background(), missing, config.TemplateContainer{Kind: "job", Name: "prod-deploy"}, "egzo-spec-agent:4", true, &out)
 	if err != nil || !changed || pinned != "" || !strings.Contains(out.String(), "would pull image egzo-spec-agent:4 for job prod-deploy") {
 		t.Errorf("dry run of a missing image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
 	}
