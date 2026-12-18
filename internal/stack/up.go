@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -66,13 +65,8 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
-		if err := refuseRuntime(c, fmt.Sprintf("template %q", name), project.Agents[name].Runtime); err != nil {
-			return err
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
-		if err := refuseRuntime(c, fmt.Sprintf("job %q", name), project.Jobs[name].Runtime); err != nil {
+	for _, t := range templateImages(project) {
+		if err := refuseRuntime(c, t.subject, t.Runtime); err != nil {
 			return err
 		}
 	}
@@ -478,7 +472,7 @@ func markFresh(fresh map[string]bool, plan []Action) {
 }
 
 // refuseRuntime refuses a runtime a template or a job template names on Podman, whose Docker API ignores it (#353 lifts this once
-// Podman honours it). subject is what names it: `template "coder"` or `job "deploy"`.
+// Podman honours it). subject is what names it: `agent "coder"` or `job "deploy"`.
 func refuseRuntime(c *engine.Client, subject string, runtime *config.Runtime) error {
 	if runtime == nil || !c.IsPodman() {
 		return nil

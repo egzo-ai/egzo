@@ -596,3 +596,24 @@ func TestShrinkingAJobOnlyProfileShrinksItsPublishedViewAndPolicy(t *testing.T) 
 		t.Fatalf("the larger profile before shrinking = %+v", beforeEntry)
 	}
 }
+
+func TestPublishGivesABuildJobTheTagOfItsBuild(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, filepath.Join(dir, "job"), map[string]string{"Dockerfile": "FROM x\n"})
+	project := &config.Resolved{Name: "shop", Egress: map[string]*config.ResolvedProfile{"default": {}},
+		Jobs: map[string]config.ResolvedJob{"deploy": {Timeout: "10m", ResolvedContainer: config.ResolvedContainer{
+			Egress: "default", Build: &config.ResolvedBuild{Context: "job", Dockerfile: "Dockerfile"}}}}}
+	published := publish(t, project, dir)
+	tag := published.Jobs["deploy"].Image
+	if !strings.HasPrefix(tag, BuildRepository+"shop-job-deploy:") {
+		t.Errorf("the job's image = %q, want the tag of its build", tag)
+	}
+	if project.Jobs["deploy"].Image != "" {
+		t.Errorf("Publish changed the project: image = %q", project.Jobs["deploy"].Image)
+	}
+	// the same context as an agent of that name builds the same bytes, but each kind has its own repository
+	agent := templateImage{subject: "agent", key: "deploy", ResolvedContainer: project.Jobs["deploy"].ResolvedContainer}
+	if plan, err := planBuild("shop", dir, agent, ""); err != nil || plan.Tag == tag {
+		t.Errorf("an agent and a job of one name share a tag: %v %v", plan, err)
+	}
+}

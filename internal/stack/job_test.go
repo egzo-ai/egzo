@@ -287,3 +287,20 @@ func TestAJobGetsASSHHomeAndServerListOnlyWhenItsProfileNamesSSHServers(t *testi
 		t.Errorf("/run/egzo tmpfs = %q", spec.Tmpfs["/run/egzo"])
 	}
 }
+
+// A job's container starts from the base an agent's does, and nothing in a job gives it capabilities back: it keeps the engine's
+// hardened default, with no cap_add and no security_opt.
+func TestAJobContainerHasNoCapabilitySettings(t *testing.T) {
+	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		JobEvent: hublink.JobEvent{Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64), Runtime: "kata"}}}
+	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.KeepCapabilities || len(spec.CapAdd) != 0 || len(spec.SecurityOpt) != 0 {
+		t.Errorf("job container keeps capabilities: %+v", spec)
+	}
+	if spec.Runtime != "kata" || !spec.Init || len(spec.Mounts) != 1 || spec.Mounts[0].Target != caAgentDir || spec.Env == nil {
+		t.Errorf("job container lacks the shared base: runtime %q init %v mounts %v", spec.Runtime, spec.Init, spec.Mounts)
+	}
+}
