@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Actor from "./Actor.svelte";
   import { api } from "../lib/api";
   import { errorText } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
@@ -43,7 +44,7 @@
         {#each jobs as j (j.id)}
           <tr data-job={j.id} data-state={j.state}>
             <td><a class="name" href={href.job(project, j.id)}>{j.template}</a></td>
-            <td><a href={href.agent(project, j.agent)}>{j.agent}</a></td>
+            <td><Actor actor={{ kind: "agent", name: j.agent }} {project} /></td>
             <td><Pill kind={jobStateKind(j.state)} label={jobStateLabel(j.state)} /></td>
             <td class="wrap"><code>{j.command.join(" ")}</code></td>
             <td>{j.files.length}</td>

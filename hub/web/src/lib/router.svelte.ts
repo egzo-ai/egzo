@@ -71,7 +71,8 @@ export const href = {
   account: () => "/settings/account",
   project: (project: string, tab: ProjectTab = "agents") => `/p/${enc(project)}${tab === "agents" ? "" : "/" + tab}`,
   job: (project: string, job: string) => `/p/${enc(project)}/approvals/${enc(job)}`,
-  agent: (project: string, agent: string, tab: AgentTab = "overview") =>
+  // an agent's link opens its chat, wherever it is: the chat says so when the agent has none
+  agent: (project: string, agent: string, tab: AgentTab = "chat") =>
     `/p/${enc(project)}/a/${enc(agent)}${tab === "overview" ? "" : "/" + tab}`,
 };
 

@@ -2,6 +2,7 @@
   // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved, wherever it was.
   // An agent that waits on the user in its chat (blocked on its harness's question or permission) is a card too, until it is unblocked.
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
+  import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
@@ -101,7 +102,7 @@
       {#each shown as i (i.id)}
         <article class="card" data-testid="inbox-item" data-message={i.id}>
           <header>
-            <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><a href={href.agent(i.project, i.agent)}><b>{i.agent}</b></a>
+            <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><b><Actor actor={{ kind: "agent", name: i.agent }} project={i.project} /></b>
             {#if i.activity || i.kind === "chat"}{@const st = shownStatus(i)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
             {#if i.kind === "job" && i.job}<Pill kind={jobStateKind(i.job.state)} label={jobStateLabel(i.job.state)} />{/if}

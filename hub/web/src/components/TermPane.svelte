@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { userNamed } from "../lib/actors";
+  import Actor from "./Actor.svelte";
   import { onMount, untrack } from "svelte";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
@@ -259,7 +261,7 @@
 
   <div class="tfoot">
     <span class="st"><StatusDot kind={shown === "connected" ? "running" : shown === "error" ? "error" : shown === "connecting" ? "starting" : "stopped"} /><span data-testid="terminal-state">{stateLabel[shown]}</span></span>
-    {#if term.holder && (shown === "busy" || shown === "taken")}<span>{term.holder}</span>{/if}
+    {#if term.holder && (shown === "busy" || shown === "taken")}<Actor actor={userNamed(term.holder)} />{/if}
     <span class="grow"></span>
     {#if shown === "connected"}<span>{size.cols}×{size.rows}</span>{/if}
     <span class="hide-sm">Ctrl+] then ? for shortcuts</span>

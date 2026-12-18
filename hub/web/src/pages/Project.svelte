@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { actorText } from "../lib/actors";
+  import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
   import Previews from "../components/Previews.svelte";
   import { app, errorText, refreshProjects, toast } from "../lib/app.svelte";
@@ -228,28 +230,27 @@
 </script>
 
 {#snippet agentCols()}
-  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-terminal" /><col class="c-by" /><col class="c-actions" /></colgroup>
+  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-by" /><col class="c-actions" /></colgroup>
 {/snippet}
 
-{#snippet row(a: Agent)}
+{#snippet namePills(a: Agent)}<a class="name" href={href.agent(id, a.name)}>{a.name}</a>{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.name, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}{/snippet}
+
+{#snippet activity(a: Agent)}
+  {@const st = agentStatus(a)}
+  {#if a.state !== "" || a.task}<Pill kind={st.kind} label={st.label} title={st.title} testid={a.task ? "task" : undefined} />{/if}
+{/snippet}
+
+{#snippet statusLine(a: Agent)}
+  {@const busy = a.task?.state === "running"}
+                    {#if a.task && busy}<span class="muted" data-testid="task-step">{a.task.step || "…"} · {actorText(a.task.creator)}</span>
+                    {:else if a.task}<span class="status" style:color="var(--status-error)" data-testid="task-error">{a.task.error}</span>
+                    {:else}<span class="status line" style:color={a.waiting ? "var(--status-waiting)" : undefined} title={a.status || undefined}>{a.status}</span>{/if}
+{/snippet}
+
+{#snippet actions(a: Agent)}
   {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
-  {@const st = agentStatus(a)}
-                <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
-                  <td><a class="name" href={href.agent(id, a.name)}>{a.name}</a>{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.name, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}</td>
-                  <td>
-                    {#if made || a.task}<Pill kind={st.kind} label={st.label} title={st.title} testid={a.task ? "task" : undefined} />{/if}
-                  </td>
-                  <td class="wrap" style="white-space:normal;min-width:18ch">
-                    {#if a.task && busy}<span class="muted" data-testid="task-step">{a.task.step || "…"} · {a.task.creator}</span>
-                    {:else if a.task}<span class="status" style:color="var(--status-error)" data-testid="task-error">{a.task.error}</span>
-                    {:else}<span class="status line" style:color={a.waiting ? "var(--status-waiting)" : undefined} title={a.status || undefined}>{a.status}</span>{/if}
-                  </td>
-                  {#if showResources}<ResourceCells r={made ? resources[a.name] : undefined} />{/if}
-                  <td>{#if !made}<span class="muted">—</span>{:else if a.holder}<span class="presence" data-live><span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{:else}<span class="muted">free</span>{/if}</td>
-                  <td>{a.creator}</td>
-                  <td class="actions">
                     <span class="row-actions">
                       {#if a.task?.canDismiss}<button class="btn" data-size="sm" data-icon-only aria-label="Dismiss the failure on {a.name}" title="Dismiss" onclick={() => dismiss(a.task!)}><Icon name="x" size="sm" /></button>{/if}
                       {#if made && a.canOperate && !offline}
@@ -259,8 +260,32 @@
                         <button class="btn" data-variant="danger" data-size="sm" data-icon-only aria-label="Remove {a.name}" title="Remove" disabled={busy} onclick={() => act(a.name, "rm")}><Icon name="trash" size="sm" /></button>
                       {/if}
                     </span>
-                  </td>
+{/snippet}
+
+{#snippet row(a: Agent)}
+  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
+  {@const busy = a.task?.state === "running"}
+  {@const made = a.state !== ""}
+                <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
+                  <td class="c-name">{@render namePills(a)}</td>
+                  <td class="c-act">{@render activity(a)}</td>
+                  <td class="wrap c-status" style="white-space:normal;min-width:18ch">{@render statusLine(a)}</td>
+                  {#if showResources}<ResourceCells r={made ? resources[a.name] : undefined} />{/if}
+                  <td class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></td>
+                  <td class="actions">{@render actions(a)}</td>
                 </tr>
+{/snippet}
+
+<!-- a phone: each agent is a card of three lines, not a row of a table too wide for the screen -->
+{#snippet card(a: Agent)}
+  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
+  {@const busy = a.task?.state === "running"}
+  {@const made = a.state !== ""}
+                <li class="agent-card" data-agent={a.name} aria-current={open ? "true" : undefined} aria-busy={busy}>
+                  <div class="l1"><span class="nm">{@render namePills(a)}</span>{@render actions(a)}</div>
+                  <div class="l2">{@render activity(a)}<span class="st">{@render statusLine(a)}</span><span class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></span></div>
+                  {#if showResources && made && resources[a.name]}<div class="l3"><ResourceCells r={resources[a.name]} tag="span" /></div>{/if}
+                </li>
 {/snippet}
 
 {#if failure}
@@ -328,7 +353,6 @@
                   <a class="pill" data-s={ts.signIn === "ended" ? "error" : "warn"} data-testid="signin-warning" href={href.project(id, "services")}
                     title="{ts.model.join(', ')}: {ts.signIn === 'ended' ? 'the sign-in ended' : 'nobody signed in'}. The first agent to sign in signs in for every agent of the project.">new agents will ask to sign in</a>
                 {/if}
-                {#if project.canSpawn && g.published}<button class="btn" data-size="sm" aria-label="Spawn an agent from {g.name}" onclick={() => openSpawn(g.name)} disabled={!project.up}><Icon name="plus" size="sm" />Spawn agent</button>{/if}
               </header>
               {#if d && open}
                 {@const ts = servicesOf(g.name)}
@@ -347,13 +371,17 @@
                 </dl>
               {/if}
               {#if g.agents.length}
+                {#if workspace.phone}
+                <ul class="agent-cards" data-testid="agents">{#each g.agents as a (a.name)}{@render card(a)}{/each}</ul>
+                {:else}
                 <div class="table-wrap">
                   <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
                     {@render agentCols()}
-                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Terminal</th><th>Spawned by</th><th><span class="sr-only">Actions</span></th></tr></thead>
+                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Owner</th><th><span class="sr-only">Actions</span></th></tr></thead>
                     <tbody>{#each g.agents as a (a.name)}{@render row(a)}{/each}</tbody>
                   </table>
                 </div>
+                {/if}
                 {#each g.agents.filter((a) => a.previews?.length) as a (a.name)}
                   <h3 class="h-section">Previews of {a.name}</h3>
                   <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />

@@ -606,7 +606,8 @@ def test_a_message_egzo_announces_shows_as_what_the_person_sent(single_hub, page
     expect(message.locator(".from")).to_have_text("admin")
     expect(message).to_contain_text("From:")
     expect(message.locator(".kind")).to_have_text("· request")
-    expect(message.locator(".tag")).to_have_count(0)
+    # a person: the person icon, never the agent's
+    expect(message.locator(".from .actor")).to_have_attribute("data-kind", "user")
     expect(message.get_by_test_id("prompt-message-subject")).to_have_text("The login page")
     expect(message).not_to_contain_text("Please fix", ignore_case=True)  # the subject only: the agent's tool call shows the text
     expect(turn).not_to_contain_text("check egzo message")
@@ -632,7 +633,7 @@ def test_a_message_from_another_agent_shows_who_sent_it_and_its_subject(single_h
     expect(message).to_have_attribute("data-from-agent", "true")
     expect(message).to_contain_text("From:")
     expect(message.locator(".from")).to_have_text("reviewer")
-    expect(message.locator(".tag")).to_have_text("agent")
+    expect(message.locator(".from .actor")).to_have_attribute("data-kind", "agent")
     expect(message.locator(".kind")).to_have_text("· request")
     expect(message.locator(".id")).to_have_text("m5d0c3b2a")
     expect(message.get_by_test_id("prompt-message-subject")).to_have_text("Rebase your branch")

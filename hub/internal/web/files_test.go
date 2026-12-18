@@ -91,7 +91,7 @@ func TestWorkspacesAreListedWithTheWorktreesAgentsLeftAndWhoMadeThem(t *testing.
 		t.Errorf("remotes: %v", listed)
 	}
 	worktree := listed[1]["worktrees"].([]any)[0].(map[string]any)
-	if worktree["instance"] != "gone" || worktree["state"] != "removed" || worktree["creator"] != "admin" || worktree["clone"] != nil {
+	if worktree["instance"] != "gone" || worktree["state"] != "removed" || !isActor(worktree["creator"], "user", "admin") || worktree["clone"] != nil {
 		t.Errorf("worktree = %v", worktree)
 	}
 	if clone := listed[1]["worktrees"].([]any)[1].(map[string]any); clone["instance"] != "solo" || clone["clone"] != true {
@@ -185,7 +185,7 @@ func TestReadingFilesTakesARoleAboveViewerAndADownloadIsAudited(t *testing.T) {
 	_, v := admin.get("/p/" + r.id("web") + "/audit")
 	found := false
 	for _, e := range list(v, "entries") {
-		if e["action"] == "files.download" && e["actor"] == "alice" && strings.Contains(e["detail"].(string), "page.html") {
+		if e["action"] == "files.download" && isActor(e["actor"], "user", "alice") && strings.Contains(e["detail"].(string), "page.html") {
 			found = true
 		}
 	}

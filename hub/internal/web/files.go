@@ -52,10 +52,10 @@ type workspaceJSON struct {
 }
 
 type worktreeJSON struct {
-	Instance string `json:"instance"`
-	State    string `json:"state"`
-	Creator  string `json:"creator"`
-	Clone    bool   `json:"clone,omitempty"` // the instance's own clone, in clone mode: egzo does not read it, so it does not open
+	Instance string    `json:"instance"`
+	State    string    `json:"state"`
+	Creator  actorJSON `json:"creator"`
+	Clone    bool      `json:"clone,omitempty"` // the instance's own clone, in clone mode: egzo does not read it, so it does not open
 }
 
 func (s *Server) workspaces(w http.ResponseWriter, r *http.Request, user store.User) {
@@ -72,7 +72,7 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request, user store.U
 			row.Remote, row.Branch = shownRemote(ws.Remote), termsafe.Truncate(termsafe.Line(ws.Branch), 200)
 		}
 		for _, t := range ws.Worktrees {
-			row.Worktrees = append(row.Worktrees, worktreeJSON{Instance: t.Instance, State: t.State, Creator: n.actor(t.Actor), Clone: t.Clone})
+			row.Worktrees = append(row.Worktrees, worktreeJSON{Instance: t.Instance, State: t.State, Creator: n.ref(t.Actor), Clone: t.Clone})
 		}
 		out = append(out, row)
 	}

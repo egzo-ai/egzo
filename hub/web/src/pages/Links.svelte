@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { userNamed } from "../lib/actors";
+  import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
   import { app, errorText, refreshProjects, refreshSession, toast } from "../lib/app.svelte";
   import { ask } from "../lib/confirm.svelte";
@@ -120,7 +122,7 @@ egzo project register</pre>
           <tbody>
             {#each codes as c (c.id)}
               <tr data-code={c.id}>
-                <td>{c.createdBy}</td>
+                <td><Actor actor={userNamed(c.createdBy)} /></td>
                 <td class="muted" title={stamp(c.expiresAt)}>{until(c.expiresAt)}</td>
                 <td class="actions"><button class="btn" data-size="sm" aria-label="Cancel code made by {c.createdBy}, expires {until(c.expiresAt)}" onclick={() => cancelCode(c)}>Cancel</button></td>
               </tr>

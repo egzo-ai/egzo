@@ -908,7 +908,7 @@ def test_the_graph_puts_each_agent_under_who_asks_it_the_most_and_its_list_says_
     expect(page.get_by_test_id("graph-messages").locator("tr", has_text="update")).to_contain_text("coder-2")
     page.get_by_role("button", name="Chart").click()
     graph.locator('[data-card="coder-2"]').click()
-    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-2")
+    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-2/chat")
 
 
 def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_line_on_hover(single_hub, page):
@@ -955,7 +955,7 @@ def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_l
     expect(page.get_by_test_id("inbox-item")).to_have_count(2)
     page.goto(single_hub.url + web + "/graph")
     page.locator('[data-card="coder-2"]').click(position={"x": 20, "y": 30})
-    expect(page).to_have_url(single_hub.url + web + "/a/coder-2")
+    expect(page).to_have_url(single_hub.url + web + "/a/coder-2/chat")
 
 
 def test_an_agent_blocked_in_its_chat_waits_in_its_principals_inbox_and_on_the_graph_until_it_is_unblocked(single_hub, page):
@@ -971,14 +971,14 @@ def test_an_agent_blocked_in_its_chat_waits_in_its_principals_inbox_and_on_the_g
     expect(card).to_contain_text("asking which branch to push to")
     expect(card).to_contain_text("Needs you in its chat.")
     expect(card.get_by_role("button")).to_have_count(0)  # no answer buttons: the answer happens in the chat
-    expect(card.get_by_role("link", name="Open chat")).to_have_attribute("href", web + "/a/coder-1")
+    expect(card.get_by_role("link", name="Open chat")).to_have_attribute("href", web + "/a/coder-1/chat")
     page.get_by_role("tab", name="Archive").click()
     expect(page.get_by_text("Nothing archived yet")).to_be_visible()
 
     # on the Graph, its envelope opens its chat
     page.goto(single_hub.url + web + "/graph")
     page.locator('[data-card="coder-1"]').get_by_test_id("waiting-on-you").click()
-    expect(page).to_have_url(single_hub.url + web + "/a/coder-1")
+    expect(page).to_have_url(single_hub.url + web + "/a/coder-1/chat")
 
     # unblocked, it leaves the inbox and the envelope goes
     page.goto(single_hub.url + "/inbox")
@@ -1312,12 +1312,11 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     legacy = page.locator("[data-testid=template][data-template=legacy]")
     expect(legacy).to_contain_text("retired")
     expect(legacy.locator("tr[data-agent=old-1]")).to_be_visible()
-    expect(legacy.get_by_role("button", name=re.compile("^Spawn"))).to_have_count(0)
-    # a template's Spawn button picks it; the page-wide one stays
-    page.locator("[data-testid=template][data-template=reviewer]").get_by_role("button", name="Spawn an agent from reviewer").click()
-    expect(page.get_by_role("dialog").get_by_label("Template")).to_have_value("reviewer")
+    # one Spawn button, the page's: a template has none of its own, its template is picked in the form
+    expect(page.locator("[data-testid=template]").get_by_role("button", name=re.compile("^Spawn"))).to_have_count(0)
+    page.get_by_role("button", name="Spawn agent", exact=True).click()
+    expect(page.get_by_role("dialog").get_by_label("Template")).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
-    expect(page.get_by_role("button", name="Spawn agent", exact=True)).to_be_visible()
     # no Templates entry, and its old address shows the Agents page
     expect(section(page, "Templates")).to_have_count(0)
     page.goto(single_hub.url + single_hub.p("web") + "/templates")
@@ -1325,20 +1324,80 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page).to_have_url(re.compile(r"/p/[^/]+$"))
 
 
+def test_an_agents_owner_is_a_person_or_an_agent_by_its_icon_and_the_cli_owns_nothing(single_hub, page):
+    """Who spawned an agent, as every page shows an actor: a person or a bot icon and the name, so the two never pass for each other."""
+    single_hub.world("set-agent", project="web", agent="planner-1", template="coder", user="admin", state="working")
+    single_hub.world("set-agent", project="web", agent="helper-1", template="coder", user="admin", actor="agent:planner-1")
+    single_hub.world("set-agent", project="web", agent="orphan-1", template="coder", user="admin", actor="agent:gone-1")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    agents = page.locator("[data-testid=template][data-template=coder]").get_by_test_id("agents")
+    person = agents.locator("tr[data-agent=planner-1]").get_by_test_id("owner").locator(".actor")
+    expect(person).to_have_attribute("data-kind", "user")
+    expect(person).to_have_text("admin")
+    agent = agents.locator("tr[data-agent=helper-1]").get_by_test_id("owner").locator(".actor")
+    expect(agent).to_have_attribute("data-kind", "agent")
+    expect(agent).to_have_text("planner-1")
+    expect(agent.get_by_role("link", name="planner-1")).to_have_attribute("href", re.compile(r"/a/planner-1/chat$"))
+    # an agent's link opens its chat
+    agent.get_by_role("link", name="planner-1").click()
+    expect(page).to_have_url(re.compile(r"/a/planner-1/chat$"))
+    page.go_back()
+    # a parent the project no longer has: its name, no link to a page that is gone
+    gone = agents.locator("tr[data-agent=orphan-1]").get_by_test_id("owner").locator(".actor")
+    expect(gone).to_have_text("gone-1")
+    expect(gone).to_have_attribute("data-removed", "true")
+    expect(gone.get_by_role("link")).to_have_count(0)
+    # the CLI is nobody on the hub: a dash
+    cli = agents.locator("tr[data-agent=coder-1]").get_by_test_id("owner").locator(".actor")
+    expect(cli).to_have_attribute("data-kind", "cli")
+    expect(cli).to_have_text("-")
+
+
+def test_a_phone_lists_each_agent_as_a_card_with_its_buttons_in_reach(single_hub, browser):
+    """A table of seven columns does not fit a phone: each agent is a card, nothing scrolls sideways and its buttons are on screen."""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    sign_in_phone(page, single_hub)
+    page.goto(single_hub.url + single_hub.p("web"))
+    coder = page.locator("[data-testid=template][data-template=coder]")
+    expect(coder.locator("table")).to_have_count(0)
+    card = coder.locator("li.agent-card[data-agent=coder-1]")
+    expect(card).to_contain_text("refactoring the parser")
+    expect(card.get_by_test_id("runtime")).to_have_text("docker")
+    expect(card.get_by_role("progressbar", name="mem")).to_be_visible()
+    attach = card.get_by_role("button", name="Attach coder-1")
+    expect(attach).to_be_visible()
+    box = attach.bounding_box()
+    assert box and box["x"] + box["width"] <= 390, box
+    assert page.evaluate("document.scrollingElement.scrollWidth") <= 390
+    context.close()
+
+
 def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_and_its_own(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))
     agents = page.locator("[data-testid=template][data-template=coder]").get_by_test_id("agents")
-    expect(agents.locator("thead")).to_contain_text("RuntimeResources")
+    expect(agents.locator("thead")).to_contain_text("RuntimeResourcesOwner")
+    # no Terminal column: Attach says whether the terminal is free
+    expect(agents.locator("thead")).not_to_contain_text("Terminal")
     coder = agents.locator("tr[data-agent=coder-1]")
-    expect(coder.get_by_test_id("runtime")).to_have_text("docker/runc")
-    expect(coder.get_by_test_id("resources")).to_have_text("312MiB · 0.4 CPU")
-    expect(coder.get_by_test_id("resources")).to_have_attribute("title", "memory 312MiB / 4GiB (8% of its limit)\nCPU 0.4 / 2 CPUs (20% of its limit)")
+    # the runtime by what isolates the agent, the engine's own name in its tooltip
+    expect(coder.get_by_test_id("runtime")).to_have_text("docker")
+    expect(coder.get_by_test_id("runtime")).to_have_attribute("title", "docker/runc")
+    # what it uses: a gauge of each limit, as on its page, and each in full in the tooltip
+    resources = coder.get_by_test_id("resources")
+    expect(resources.get_by_role("progressbar", name="mem")).to_have_attribute("aria-valuenow", "8")
+    expect(resources.get_by_role("progressbar", name="cpu")).to_have_attribute("aria-valuenow", "20")
+    expect(resources).to_contain_text("312MiB")
+    expect(resources).to_contain_text("0.4")
+    expect(resources).to_have_attribute("title", "memory 312MiB / 4GiB (8% of its limit)\nCPU 0.4 / 2 CPUs (20% of its limit)")
     # a status line is one line, whole in its tooltip
     expect(coder.locator(".status")).to_have_attribute("title", "refactoring the parser on local")
     # an agent that does not run has its runtime and limits, and no usage
     reviewer = page.locator("[data-testid=template][data-template=reviewer]").locator("tr[data-agent=reviewer-1]")
-    expect(reviewer.get_by_test_id("runtime")).to_have_text("docker/kata")
+    expect(reviewer.get_by_test_id("runtime")).to_have_text("microvm")
+    expect(reviewer.get_by_test_id("runtime")).to_have_attribute("title", "docker/kata")
     expect(reviewer.get_by_test_id("resources")).to_have_text("limit 1 CPU")
     # the same on the agent's own page
     page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1")
@@ -1572,7 +1631,7 @@ def test_the_sidebar_lists_every_agent_whatever_its_template_and_opens_the_one_c
     expect(side.locator("[data-agent=coder-1] .dot")).to_have_attribute("data-s", "working")
     expect(side.locator("[data-agent=reviewer-1] .dot")).to_have_attribute("data-s", "stopped")
     side.locator("[data-agent=reviewer-1]").click()
-    expect(page).to_have_url(re.compile(r"/a/reviewer-1$"))
+    expect(page).to_have_url(re.compile(r"/a/reviewer-1/chat$"))
     expect(side.locator("[data-agent=reviewer-1]")).to_have_attribute("aria-current", "page")
 
 
@@ -1639,7 +1698,7 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     single_hub.world("message-event", project="web", agent="coder-1", code="m3", actor="agent:coder-1", user="admin", subject="One more", text="?")
     expect(page.locator('[data-message="m3"]')).to_be_visible()  # the 3 s poll brings it in
     page.locator('[data-message="m3"]').get_by_role("link", name="Open chat").click()
-    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-1")
+    expect(page).to_have_url(single_hub.url + single_hub.p("web") + "/a/coder-1/chat")
 
 
 def test_the_same_top_bar_holds_the_inbox_on_hub_and_project_pages(single_hub, page):
@@ -1716,7 +1775,7 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     assert abs(inbox.bounding_box()["y"] - search.bounding_box()["y"]) < 20
     # a terminal open over the page keeps the same top bar
     page.goto(single_hub.url + single_hub.p("web"))
-    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
+    page.locator("li.agent-card[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
     expect(terminal_state(page)).to_have_text("connected")
     expect(inbox).to_be_visible()
     expect(page.get_by_test_id("inbox-count")).to_have_text("1")

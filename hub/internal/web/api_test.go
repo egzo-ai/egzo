@@ -96,7 +96,7 @@ func TestAProjectOffersOnlyWhatTheRoleAllows(t *testing.T) {
 		t.Errorf("owner view = %v", owner)
 	}
 	a := list(owner, "agents")[0]
-	if a["canOperate"] != true || a["status"] != "reading the code" || a["creator"] != "the CLI" {
+	if a["canOperate"] != true || a["status"] != "reading the code" || !isActor(a["creator"], "cli", "") {
 		t.Errorf("owner's agent = %v", a)
 	}
 	_, user := alice.get("/p/" + r.id("web"))
@@ -192,7 +192,7 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 	code, out := b.post("/p/"+r.id("web")+"/spawn", json_{"template": "coder", "name": "fix-bug"})
 	started, _ := out["task"].(map[string]any)
 	if code != http.StatusAccepted || started["state"] != "running" || started["id"] == "" || started["verb"] != "spawn" || started["agent"] != "fix-bug" ||
-		started["template"] != "coder" || started["creator"] != "admin" {
+		started["template"] != "coder" || !isActor(started["creator"], "user", "admin") {
 		t.Fatalf("spawn = %d %v", code, out)
 	}
 	a := agentNamed("fix-bug")
@@ -689,7 +689,7 @@ func TestAuditListsRefusals(t *testing.T) {
 			refused = e
 		}
 	}
-	if refused == nil || refused["action"] != "agent.rm" || refused["actor"] != "alice" || refused["agent"] != "coder-1" {
+	if refused == nil || refused["action"] != "agent.rm" || !isActor(refused["actor"], "user", "alice") || refused["agent"] != "coder-1" {
 		t.Errorf("audit = %v", v)
 	}
 }
@@ -701,4 +701,17 @@ func TestTheSessionSaysTheHubVersion(t *testing.T) {
 	if status, session := b.get("/session"); status != 200 || session["version"] != version.Version {
 		t.Errorf("session = %d %v, want version %q", status, session, version.Version)
 	}
+}
+
+// isActor says an actor of the API is of that kind and, when name is not empty, has that name; a user's carries an id, never a name alone.
+func isActor(v any, kind, name string) bool {
+	a, ok := v.(map[string]any)
+	if !ok || a["kind"] != kind || (name != "" && a["name"] != name) {
+		return false
+	}
+	if kind == "user" {
+		id, _ := a["id"].(string)
+		return id != ""
+	}
+	return true
 }

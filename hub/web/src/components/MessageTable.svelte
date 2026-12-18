@@ -1,6 +1,8 @@
 <script lang="ts">
   // What an agent sent and was sent, as the hub keeps it: its record of who asked what. A row says when, with whom and which way, the
   // kind, the subject and where a request stands; it opens on the message's text.
+  import { addressOf } from "../lib/actors";
+  import Actor from "./Actor.svelte";
   import { ago, stamp } from "../lib/format";
   import type { ChatMessage } from "../lib/types";
   import Pill from "./Pill.svelte";
@@ -23,7 +25,7 @@
           <td title={stamp(m.time)}>{ago(m.time)}</td>
           <td class="with">
             <span class="dir" title={out(m) ? "sent" : "received"} aria-label={out(m) ? "sent to" : "received from"}>{out(m) ? "→" : "←"}</span>
-            {out(m) ? m.to : m.from}{#if out(m) ? m.toAgent : m.fromAgent}<span class="muted ag">agent</span>{/if}
+            <Actor actor={out(m) ? addressOf(m.to, m.toAgent, m.toUser) : addressOf(m.from, m.fromAgent, m.fromUser)} operator />
           </td>
           <td>{kinds[m.kind] ?? m.kind}</td>
           <td class="wrap">
@@ -48,7 +50,6 @@
 <style>
   .with { white-space: nowrap; }
   .dir { display: inline-block; width: 1.2em; color: var(--text-3); }
-  .ag { margin-left: var(--space-1); font-size: var(--text-xs); }
   tr[data-out] .dir { color: var(--accent-text); }
   .subject { font: inherit; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
   .subject:hover { color: var(--accent-text); text-decoration: underline; }

@@ -1,3 +1,12 @@
+/** Who did something: a person by id (its name is read when the page asks, so a rename follows), an agent of the project by name, the CLI,
+ * the hub, or a user the hub no longer has. Shown by components/Actor.svelte everywhere, so a person and an agent are never taken for each other. */
+export type ActorRef =
+  | { kind: "user"; id: string; name: string }
+  | { kind: "agent"; name: string }
+  | { kind: "cli" }
+  | { kind: "hub" }
+  | { kind: "unknown"; id?: string; name?: string };
+
 // The shapes of the hub's JSON API (hub/internal/web/api.go; docs/api.md). Times are RFC 3339 strings.
 
 /** A role that can be granted. */
@@ -238,7 +247,7 @@ export interface Agent {
   status: string;
   waiting: boolean;
   stale: boolean;
-  creator: string;
+  creator: ActorRef;
   createdAt: string;
   canOperate: boolean;
   holder: string;
@@ -273,7 +282,7 @@ export interface Task {
   agent: string;
   template?: string;
   /** Who asked. */
-  creator: string;
+  creator: ActorRef;
   state: "running" | "done" | "failed" | "interrupted";
   /** What it does now, or did last. */
   step?: string;
@@ -440,7 +449,7 @@ export interface Members {
 
 export interface AuditEntry {
   at: string;
-  actor: string;
+  actor: ActorRef;
   action: string;
   agent: string;
   detail: string;
@@ -508,7 +517,7 @@ export interface Denial {
   /** The address of the latest one, and what its client said it was. */
   client?: string;
   userAgent?: string;
-  creator: string;
+  creator: ActorRef;
   protocol: "https" | "ssh";
   host: string;
   server?: string;
@@ -656,7 +665,7 @@ export interface WorkspaceRow {
   name: string;
   kind: "directory" | "git";
   /** clone: the instance's own clone, in a workspace in clone mode, which egzo does not read: it does not open. */
-  worktrees: { instance: string; state: "running" | "stopped" | "removed"; creator: string; clone?: boolean }[];
+  worktrees: { instance: string; state: "running" | "stopped" | "removed"; creator: ActorRef; clone?: boolean }[];
   /** A git workspace's remote (https, no credential) and branch, as the project was last brought up; absent when the link cannot tell. */
   remote?: string;
   branch?: string;
@@ -687,9 +696,12 @@ export interface ChatMessage {
   /** Who sent it, in words: a person's name on the hub, an agent's, "operator" or "egzo". */
   from: string;
   fromAgent?: boolean;
+  /** The sender's user id, when a person sent it. */
+  fromUser?: string;
   /** Who it went to, in the same words. */
   to: string;
   toAgent?: boolean;
+  toUser?: string;
   kind: "request" | "question" | "resolution" | "update" | string;
   /** One short line: what it is about. */
   subject: string;

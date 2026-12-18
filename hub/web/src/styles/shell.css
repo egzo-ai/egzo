@@ -310,21 +310,30 @@ html[data-keyboard] .app { min-height: 0; }
 .table.agentcols td { overflow: hidden; text-overflow: ellipsis; }
 /* an agent's name and its pills (stale, denied), and its activity pills, wrap rather than being cut off */
 .table.agentcols td:nth-child(1), .table.agentcols td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
-.table.agentcols .c-agent { width: 20%; }
-.table.agentcols .c-activity { width: 18%; }
-.table.agentcols .c-terminal { width: 12%; }
-.table.agentcols .c-by { width: 12%; }
+.table.agentcols .c-agent { width: 22%; }
+.table.agentcols .c-activity { width: 16%; }
+.table.agentcols .c-by { width: 10rem; }
 .table.agentcols .c-actions { width: 15rem; }
 .table.agentcols td.actions { width: auto; }
 /* with each agent's runtime and resources (docs/hub.md, "Resources"): the other columns give them room */
-.table.agentcols[data-resources] { min-width: 1000px; }
-.table.agentcols[data-resources] .c-agent { width: 13%; }
-.table.agentcols[data-resources] .c-activity { width: 10%; }
-.table.agentcols[data-resources] .c-runtime { width: 6.5rem; }
-.table.agentcols[data-resources] .c-resources { width: 9.5rem; }
-.table.agentcols[data-resources] .c-terminal { width: 7%; }
-.table.agentcols[data-resources] .c-by { width: 8%; }
+.table.agentcols[data-resources] { min-width: 900px; }
+.table.agentcols[data-resources] .c-agent { width: 14%; }
+.table.agentcols[data-resources] .c-activity { width: 11%; }
+.table.agentcols[data-resources] .c-runtime { width: 6rem; }
+.table.agentcols[data-resources] .c-resources { width: 11rem; }
+.table.agentcols[data-resources] .c-by { width: 10rem; }
 .table.agentcols[data-resources] .c-actions { width: 13.5rem; }
+/* a running agent's memory and CPU: a gauge of its limit each, as on its page; the numbers beside */
+.table.agentcols td.c-res { padding-top: 4px; padding-bottom: 4px; }
+.meters { display: grid; grid-template-columns: auto minmax(2rem, 1fr) auto; align-items: center; gap: 3px var(--space-2); white-space: nowrap; }
+.meter { display: contents; }
+.meter .k { color: var(--text-3); font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.meter .gauge { height: 4px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.meter .gauge i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.meter .gauge[data-tone="warn"] i { background: var(--status-warn); }
+.meter .gauge[data-tone="high"] i { background: var(--status-error); }
+.meter:not(:has(.gauge)) .v { grid-column: span 2; }
+.meter .v { font-variant-numeric: tabular-nums; text-align: right; }
 .table.agentcols td.res { font-size: var(--text-xs); }
 /* an agent's status line is one line, cut, and whole in its tooltip */
 .table.agentcols .status.line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
