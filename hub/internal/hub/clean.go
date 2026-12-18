@@ -267,7 +267,7 @@ func cleanJobBundle(bundle map[string]string) map[string]string {
 }
 
 // cleanJobResources keeps the job template's limits as the link says them: a negative or non-finite number is no limit, and memory
-// is one word. The approval view then shows the effective limits with effectiveJobResources.
+// is one word. The approval view then shows the effective limits with Resources.Effective.
 func cleanJobResources(r config.Resources) config.Resources {
 	if !(r.CPUs > 0) || math.IsInf(r.CPUs, 0) {
 		r.CPUs = 0
@@ -275,16 +275,6 @@ func cleanJobResources(r config.Resources) config.Resources {
 	r.Memory = word(r.Memory, maxWord)
 	if r.Pids < 0 {
 		r.Pids = 0
-	}
-	return r
-}
-
-// effectiveJobResources is what the approval view shows: the stored limits cleaned, with the default process limit control
-// resolves into every approved job when its template set none. A sparse event never makes the API say "no pids limit".
-func effectiveJobResources(r config.Resources) config.Resources {
-	r = cleanJobResources(r)
-	if r.Pids <= 0 {
-		r.Pids = config.DefaultPids
 	}
 	return r
 }

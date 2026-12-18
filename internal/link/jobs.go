@@ -632,11 +632,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 
 // jobRunHash recomputes the canonical request hash from exactly what the link is about to run: the approved request's fields
 // and bundle, with sorted secrets and services. It must equal the hash the approval carries.
-func jobRunHash(run hublink.JobRun) string {
-	return hublink.JobHash(hublink.JobHashInput{Template: run.Template, Image: run.Reference, Egress: run.Egress,
-		Timeout: run.Timeout, Resources: run.Resources, Runtime: run.Runtime, Command: run.Command, Files: run.Files,
-		Secrets: run.Secrets, Services: run.Services, Description: run.Description})
-}
+func jobRunHash(run hublink.JobRun) string { return run.JobEvent.RequestHash(run.Files) }
 
 // jobPublished reads the templates `up` published; a test may stand in for it.
 func (d *Engine) jobPublished(ctx context.Context, project string) (stack.Published, error) {

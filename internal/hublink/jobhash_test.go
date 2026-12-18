@@ -4,6 +4,7 @@
 package hublink
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/egzo-ai/egzo/internal/config"
@@ -35,5 +36,30 @@ func TestJobHashPinsTheCanonicalRequestEncoding(t *testing.T) {
 	reordered.Services = []string{"db", "web"}
 	if got := JobHash(reordered); got != want {
 		t.Errorf("JobHash with reordered secrets and services = %s, want %s", got, want)
+	}
+}
+
+// Every field of the shared container core that reaches a job's container must be in the request hash under some field of
+// JobHashInput. A new core field fails here until it is covered by the approval (Build is covered by the pinned Image digest).
+func TestEveryContainerCoreFieldIsInTheJobRequestHash(t *testing.T) {
+	covered := map[string]string{
+		"Image": "Image", "Build": "Image", "Runtime": "Runtime", "Egress": "Egress", "Resources": "Resources",
+	}
+	hashFields := map[string]bool{}
+	hashType := reflect.TypeOf(JobHashInput{})
+	for i := 0; i < hashType.NumField(); i++ {
+		hashFields[hashType.Field(i).Name] = true
+	}
+	coreType := reflect.TypeOf(config.ResolvedContainer{})
+	for i := 0; i < coreType.NumField(); i++ {
+		field := coreType.Field(i).Name
+		target, ok := covered[field]
+		if !ok {
+			t.Errorf("ResolvedContainer field %s is not in the job request hash: add it to JobHashInput and its callers", field)
+			continue
+		}
+		if !hashFields[target] {
+			t.Errorf("ResolvedContainer field %s is covered by %s, which JobHashInput does not have", field, target)
+		}
 	}
 }
