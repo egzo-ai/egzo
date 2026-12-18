@@ -1,0 +1,103 @@
+/* ═══ Touch and phone sizing ═════════════════════════════════════════════
+   Targets follow Apple's 44pt and Material's 48dp: a finger needs 44×44 CSS px whatever the drawing inside it.
+   - (pointer: coarse): any touch screen, phone or tablet: bigger controls, 16px inputs (iOS zooms on less), 20px icons.
+   - (max-width: 720px): the phone layout: a 44px top bar whose buttons fill its height, and a full-screen menu with room to spare.
+   Icons keep a constant stroke (vector-effect: non-scaling-stroke in the sprite), so a larger icon is not a thinner one. */
+:root { --tap: 44px; }
+.side .back .t { display: none; }
+.side .back .icon { width: 16px; height: 16px; }
+
+@media (pointer: coarse) {
+  :root { --control-h-sm: 32px; --control-h: 40px; --control-h-lg: 44px; }
+  .icon { width: 20px; height: 20px; stroke-width: 1.75; vertical-align: -5px; }
+  .icon[data-size="sm"] { width: 18px; height: 18px; vertical-align: -4px; }
+  .btn[data-icon-only] { position: relative; }
+  /* the target reaches 44×44 even where the button is drawn smaller */
+  .btn[data-icon-only]::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--tap)); height: max(100%, var(--tap)); transform: translate(-50%, -50%); }
+  .input, .select, .textarea, .palette input { font-size: 16px; }
+  .tab { height: 36px; padding: 0 var(--space-3); font-size: var(--text-sm); }
+  .palette .q { height: 52px; }
+  .search .icon { top: 10px; left: 10px; }
+  .search .input { padding-left: 38px; }
+  .search .kbd { display: none; }
+  .palette .menu-item { min-height: 44px; }
+}
+
+@media (max-width: 720px) {
+  /* ── Top bar: same 44px, every button the full height ── */
+  .topbar { gap: 0; padding-left: max(2px, env(safe-area-inset-left, 0px)); padding-right: max(2px, env(safe-area-inset-right, 0px)); }
+  .topbar .menu-btn, .topbar .goto, .topbar .hubbar-links .inbox-link, .topbar [data-testid="details-toggle"] {
+    width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--radius-2); justify-content: center; flex: none; }
+  .topbar .icon, .topbar .icon[data-size="sm"] { width: 22px; height: 22px; stroke-width: 1.75; vertical-align: middle; }
+  .topbar .hubbar-links { gap: 0; }
+  .topbar .hubbar-links .inbox-link .badge { top: 5px; right: 3px; height: 16px; min-width: 16px; font-size: 10px; }
+  .topbar .ctx { padding: 0 var(--space-1); font-size: 15px; height: var(--tap); }
+  .topbar .ctx .txt b { font-weight: var(--weight-medium); }
+  .topbar .ctx .ast { padding-left: var(--space-2); }
+  /* the agent page: its name, then its section as a control of its own, set apart from the name */
+  .topbar .sec-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; margin: 0 var(--space-2) 0 var(--space-3); padding: 0 var(--space-2) 0 var(--space-3);
+    border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; position: relative; }
+  .topbar .sec-btn::after { content: ""; position: absolute; inset: -5px 0; } /* 44px tall to the finger */
+  .topbar .sec-btn .icon { width: 16px; height: 16px; color: var(--text-2); }
+  .topbar .sec-btn[aria-expanded="true"] { border-color: var(--accent-line); background: var(--accent-soft); }
+  .agent-tabs-scrim { position: fixed; inset: 0; z-index: calc(var(--z-dialog) - 1); background: rgb(0 0 0 / 0.28); border: 0; padding: 0; }
+  .agent-tabs-menu { position: fixed; z-index: var(--z-dialog); left: var(--space-2); right: var(--space-2); top: calc(44px + env(safe-area-inset-top, 0px) + 4px);
+    display: grid; padding: var(--space-1); background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--radius-3); box-shadow: var(--shadow-float); }
+  .agent-tabs-menu a { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-3); border-radius: var(--radius-2);
+    color: var(--text-2); text-decoration: none; font-size: 16px; }
+  .agent-tabs-menu a .count { margin-left: auto; font-size: var(--text-xs); color: var(--status-error); }
+  .agent-tabs-menu a[aria-current="page"] { color: var(--text); background: var(--accent-soft); }
+  .agent-tabs-menu a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--accent); }
+
+  /* ── The open menu: it has the whole screen, so it uses it ── */
+  /* the menu's header is the top bar's height to the pixel: opening the menu does not move what is on that line */
+  .side-head { height: 44px; padding: 0 max(2px, env(safe-area-inset-right, 0px)) 0 max(2px, env(safe-area-inset-left, 0px)); gap: var(--space-1); }
+  /* back reads as back: a chevron and where it goes, like a phone's own navigation bar */
+  .side .back { height: var(--tap); padding: 0 var(--space-3) 0 var(--space-1); gap: 2px; border: 0; border-radius: var(--radius-2); color: var(--accent-text); font-size: 15px; }
+  .side .back .t { display: inline; }
+  .side .back:hover { background: none; color: var(--accent-text); }
+  .side .back:active { background: var(--surface-2); }
+  .side .proj-title { padding-left: var(--space-2); border-left: 1px solid var(--border); height: 28px; }
+  .side-head .close-nav, .side-head .close-nav[data-size="sm"] { width: var(--tap); height: var(--tap); }
+  .side-head .icon { width: 22px; height: 22px; }
+  .side .back .icon { width: 20px; height: 20px; stroke-width: 2; }
+  .side .proj-title .ini { width: 26px; height: 26px; }
+  .side .proj-title .who b { font-size: 15px; }
+  .side .proj-title .who small { font-size: var(--text-2xs); }
+  .side-head .brand { padding-left: var(--space-3); }
+  .side-head .brand svg { width: 22px; height: 22px; }
+  .side-head .brand b { font-size: 15px; }
+
+  .side-list { gap: 2px; padding: 0 var(--space-2); }
+  .side .nav-item { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 var(--space-3); min-height: 48px; padding: 0 var(--space-3); font-size: 16px; border-radius: var(--radius-2); }
+  .side .nav-item .ic .icon { width: 20px; height: 20px; }
+  .side .nav-item .n { font-size: var(--text-xs); }
+  .side .nav-item[aria-current="page"]::before { top: 10px; bottom: 10px; width: 3px; }
+  .side .nav-sub { padding-left: 36px; gap: 2px; }
+  .side .nav-sub .nav-item { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; font-size: 15px; padding: 0 var(--space-3); }
+  .side .nav-sub .agent-item { grid-template-columns: 10px minmax(0, 1fr) auto; }
+  .side .nav-sub .agent-item .q { font-size: var(--text-sm); }
+  .side-h { padding: var(--space-4) var(--space-3) var(--space-2); }
+  .side-h .label { font-size: var(--text-xs); }
+  .side .term-item { min-height: 60px; padding: 8px var(--space-3); grid-template-columns: 20px minmax(0, 1fr) auto; }
+  .side .term-item .nm { font-size: 15px; line-height: 22px; }
+  .side .term-item .what { font-size: var(--text-sm); }
+  .side .term-item .x { width: var(--tap); height: var(--tap); margin: -12px -12px -12px 0; display: inline-grid; place-items: center; opacity: 1; }
+  .side .term-item .x .icon { width: 16px; height: 16px; }
+  .side-foot .me .avatar { width: 28px; height: 28px; font-size: var(--text-xs); }
+  .side-empty { font-size: var(--text-sm); }
+
+  .side-foot { padding: var(--space-2) var(--space-2) var(--space-1); }
+  .side-foot .me { height: 48px; padding: 0 var(--space-2); font-size: 15px; gap: var(--space-3); }
+  .side-foot .btn[data-icon-only] { width: var(--tap); height: var(--tap); }
+  .side-foot .btn .icon { width: 22px; height: 22px; }
+  .side-foot .about { font-size: var(--text-xs); padding: 0 var(--space-2); }
+  .side-foot .about a { display: inline-block; padding: 10px 2px; }
+}
+
+/* the smallest phones: the section button gives up some margin so the agent's name keeps a few characters */
+@media (max-width: 360px) {
+  .topbar .sec-btn { margin: 0 var(--space-1) 0 var(--space-2); padding: 0 6px 0 10px; font-size: 13px; gap: 2px; }
+  .topbar .ctx { font-size: 14px; }
+  .topbar .ctx .txt { min-width: 7ch; }
+}
