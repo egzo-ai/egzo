@@ -204,9 +204,9 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if !ok {
 		return jobResult{}, &apiError{http.StatusForbidden, fmt.Sprintf("no job template %q is published: run `egzo project up`", in.Template)}
 	}
-	reference := strings.TrimSpace(template.Image)
-	repository, digest, found := strings.Cut(reference, "@")
-	if !found || repository == "" || !names.Digest(digest) {
+	template.Image = strings.TrimSpace(template.Image)
+	repository, digest, found := strings.Cut(template.Image, "@")
+	if !found || repository == "" || !names.Digest(digest) || template.Build != nil {
 		return jobResult{}, &apiError{http.StatusServiceUnavailable, fmt.Sprintf("job template %q has image %q, which is not pinned to a digest: run `egzo project up`", in.Template, template.Image)}
 	}
 	files, err := checkJobBundle(in.Files)
@@ -246,14 +246,11 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		fileNames = append(fileNames, path)
 	}
 	sort.Strings(fileNames)
-	runtime := ""
-	if template.Runtime != nil {
-		runtime = template.Runtime.Name
-	}
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
-	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
-		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: template.Resources.Effective(),
-		Runtime: runtime, State: hublink.JobPending, Description: description}
+	// what the template's container decides, every field of its core, then what the request says
+	record.JobEvent = hublink.JobEventOf(template.ResolvedContainer)
+	record.Template, record.Command, record.Secrets, record.Services = in.Template, in.Command, secrets, services
+	record.Timeout, record.State, record.Description = template.Timeout, hublink.JobPending, description
 	record.Request = jobHash(record)
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)

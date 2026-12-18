@@ -1207,3 +1207,29 @@ func TestAnIllegalJobTransitionLeavesTheRecordUntouched(t *testing.T) {
 		t.Errorf("the illegal transition changed the record: %+v, edit %v", record, edited)
 	}
 }
+
+// A published job template that still has a build was never pinned by `up`: its image is no digest a person could approve, and
+// the request is refused before anything is held.
+func TestABuildThatUpDidNotPinIsRefused(t *testing.T) {
+	r := jobbing(t)
+	path := filepath.Join(r.srv.dir, "templates.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var published map[string]any
+	if err := json.Unmarshal(data, &published); err != nil {
+		t.Fatal(err)
+	}
+	published["Jobs"].(map[string]any)["prod-deploy"].(map[string]any)["build"] = map[string]any{"Context": ".", "Dockerfile": "Dockerfile"}
+	data, _ = json.Marshal(published)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, says := r.runJob("coder", deploy(nil)); !strings.Contains(says, "not pinned to a digest: run `egzo project up`") {
+		t.Errorf("a job template with a build = %q, want it refused as not pinned", says)
+	}
+	if jobs := r.srv.listJobs("coder"); len(jobs) != 0 {
+		t.Errorf("jobs = %+v, want none held", jobs)
+	}
+}

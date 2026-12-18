@@ -203,7 +203,6 @@ const (
 	controlPids       = 512
 	proxyMemory       = 1 << 30
 	proxyPids         = 2048
-	defaultAgentPids  = config.DefaultPids
 	sidecarTmpfsState = "rw,nosuid,size=1m,mode=1777"
 	sidecarTmpfsRun   = "rw,noexec,nosuid,size=64k,mode=1777"
 )
@@ -511,16 +510,26 @@ type relayPort struct {
 // default is noexec, and gVisor and Kata applied it). Its size is agentTmpfsSize.
 const agentTmpfs = "rw,exec,nosuid,nodev,mode=1777"
 
-// applyResources sets a container's limits from r: CPU, memory with swap counted once, pids, and /tmp and /var/tmp sized from
-// the memory limit. subject names the agent or job in an error.
-func (s *ContainerSpec) applyResources(subject string, r config.Resources) error {
+// templateContainer is the container every template makes, an agent's or a job's, from its core (config.ResolvedContainer): its image,
+// runtime and limits, the network and the user, the project's CA, and the proxy's environment for instance, which identifies with
+// token. agentContainer and jobContainer add only their own parts on top of it, so what the core gains reaches both kinds. The
+// limits are applied as core says them, with no default of its own: CPU, memory with swap counted once, pids, and /tmp and
+// /var/tmp sized from the memory limit. An agent passes Resources.Effective; a job's approved record has the defaults resolved
+// already (hublink.JobEventOf), so it gets exactly what the person approved. subject names the template in an error.
+func templateContainer(subject string, core config.ResolvedContainer, name, instance, token, user, network string, identity engine.Identity) (ContainerSpec, map[string]string, error) {
+	s := ContainerSpec{Name: name, Image: core.Image, User: user, Network: network, Init: true, Identity: identity,
+		Mounts: []MountSpec{{Source: identity.Project + "_ca", Target: caAgentDir, ReadOnly: true}}}
+	if core.Runtime != nil {
+		s.Runtime = core.Runtime.Name
+	}
+	r := core.Resources
 	if r.CPUs > 0 {
 		s.NanoCPUs = int64(r.CPUs * 1e9)
 	}
 	if r.Memory != "" {
 		memory, err := units.RAMInBytes(r.Memory)
 		if err != nil {
-			return fmt.Errorf("%s: invalid memory %q: %w", subject, r.Memory, err)
+			return s, nil, fmt.Errorf("%s: invalid memory %q: %w", subject, r.Memory, err)
 		}
 		if memory > 0 {
 			s.Memory = memory
@@ -532,7 +541,7 @@ func (s *ContainerSpec) applyResources(subject string, r config.Resources) error
 	}
 	tmpfs := agentTmpfsSize(s.Memory)
 	s.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs}
-	return nil
+	return s, proxyEnv(identity.Project, instance, token), nil
 }
 
 // agentTmpfsSize is the size option of an agent's /tmp and /var/tmp: half its memory limit, so what it may hold means the same on
@@ -561,28 +570,17 @@ func agentContainer(
 	project *config.Resolved, dir, name string, agent config.ResolvedAgent, network string, in Inputs, identity engine.Identity,
 ) (ContainerSpec, error) {
 	token := in.Tokens[name]
-	spec := ContainerSpec{
-		Name:       InstanceContainer(project.Name, name),
-		Image:      agentImage(agent, in.HarnessPrefix),
-		User:       in.User,
-		Network:    network,
-		WorkingDir: agent.Workdir,
-		Harness:    agent.Harness,
-		Init:       true,
-		Identity:   identity,
-
-		PidsLimit:        defaultAgentPids,
-		KeepCapabilities: agent.KeepCapabilities,
-		CapAdd:           agent.CapAdd,
-		SecurityOpt:      agent.SecurityOpt,
+	core := agent.ResolvedContainer
+	core.Image, core.Resources = agentImage(agent, in.HarnessPrefix), core.Resources.Effective()
+	spec, env, err := templateContainer(fmt.Sprintf("agent %q", name), core, InstanceContainer(project.Name, name), name, token, in.User, network, identity)
+	if err != nil {
+		return spec, err
 	}
-	if agent.Runtime != nil {
-		spec.Runtime = agent.Runtime.Name
-	}
+	spec.Harness = agent.Harness
+	spec.KeepCapabilities, spec.CapAdd, spec.SecurityOpt = agent.KeepCapabilities, agent.CapAdd, agent.SecurityOpt
 
-	// Agents reach the world only through the proxy and trust only the project CA on top of the
-	// usual roots. The token identifies the agent to the proxy; it is not a provider secret.
-	env := proxyEnv(project.Name, name, token)
+	// Agents reach the world only through the proxy (templateContainer) and trust only the project CA on top of the usual roots. The
+	// token identifies the agent to the proxy; it is not a provider secret.
 	env["EGZO_PROJECT"] = project.Name
 	env["EGZO_AGENT"] = name
 	env["EGZO_CONTROL_URL"] = "http://control:7777"
@@ -627,7 +625,7 @@ func agentContainer(
 		env[harness.PortsEnv] = string(encoded)
 	}
 	if hasHome(agent) {
-		spec.Mounts = append(spec.Mounts, MountSpec{Source: homeVolume(project.Name, name), Target: homeDir})
+		spec.Mounts = append([]MountSpec{{Source: homeVolume(project.Name, name), Target: homeDir}}, spec.Mounts...) // before the CA
 		if in.User != "" {
 			spec.OwnedVolumes = append(spec.OwnedVolumes, homeVolume(project.Name, name))
 		}
@@ -637,7 +635,6 @@ func agentContainer(
 			env["HOME"] = homeDir
 		}
 	}
-	spec.Mounts = append(spec.Mounts, MountSpec{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true})
 
 	var workspaceNames []string
 	for _, mount := range agent.Workspaces {
@@ -670,10 +667,6 @@ func agentContainer(
 	}
 	for _, key := range sortedKeys(env) {
 		spec.Env = append(spec.Env, key+"="+env[key])
-	}
-
-	if err := spec.applyResources(fmt.Sprintf("agent %q", name), agent.Resources); err != nil {
-		return spec, err
 	}
 
 	if len(workspaceNames) > 0 {

@@ -147,7 +147,7 @@ func TestSidecarsRunUnprivilegedWithLimits(t *testing.T) {
 
 func TestAgentsGetAProcessLimitUnlessTheFileSetsOne(t *testing.T) {
 	d := desire(t, desireProject())
-	if c := findContainer(t, d, "proj-coder"); c.PidsLimit != defaultAgentPids {
+	if c := findContainer(t, d, "proj-coder"); c.PidsLimit != config.DefaultPids {
 		t.Errorf("pids = %d", c.PidsLimit)
 	}
 	project := desireProject()

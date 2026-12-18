@@ -4,6 +4,8 @@
 package hublink
 
 import (
+	"strings"
+
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -93,6 +95,29 @@ type JobEvent struct {
 	Output        string `json:"output,omitempty"`
 	OutputClipped bool   `json:"output_clipped,omitempty"`
 	OutputHash    string `json:"output_hash,omitempty"`
+}
+
+// JobEventOf is the part of a job request its template's container decides (config.ResolvedContainer, as `up` published it with
+// its image pinned): the image at its digest, the egress profile, the runtime, and the limits with their defaults resolved
+// (Resources.Effective), so the approval covers what the container applies. Container gives it back: what the approved job's
+// container is made from. A field of the core that neither carries would reach no job, and none can reach one unapproved: the job
+// hash tests check every field of the core.
+func JobEventOf(c config.ResolvedContainer) JobEvent {
+	_, digest, _ := strings.Cut(c.Image, "@")
+	e := JobEvent{Image: c.Image, Digest: digest, Reference: c.Image, Egress: c.Egress, Resources: c.Resources.Effective()}
+	if c.Runtime != nil {
+		e.Runtime = c.Runtime.Name
+	}
+	return e
+}
+
+// Container is the container an approved job runs, as its request carries it (see JobEventOf).
+func (e JobEvent) Container() config.ResolvedContainer {
+	c := config.ResolvedContainer{Image: e.Reference, Egress: e.Egress, Resources: e.Resources}
+	if e.Runtime != "" {
+		c.Runtime = &config.Runtime{Name: e.Runtime}
+	}
+	return c
 }
 
 // JobRun is an approved job as control hands it to the link (#366): what the approval covers, and the bundle it read before the

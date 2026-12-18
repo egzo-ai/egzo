@@ -264,10 +264,16 @@ func removeJobContainer(ctx context.Context, c *engine.Client, id string) error 
 	})
 }
 
-// jobContainer is a job's container as an agent's is made: the same network namespace rules, confinement, tmpfs, limits and
-// hosts.
+// jobContainer is a job's container: templateContainer from the approved core, as an agent's is made (the same network rules,
+// confinement, tmpfs, limits and hosts), with what only a job has: egzo's helper as the entrypoint, the bundle as the working
+// directory, the secrets' tmpfs, the job's own user and its stand-ins. It is never given a capability setting: those are an
+// agent's alone, so a job's container drops every capability and sets no-new-privileges.
 func jobContainer(run JobRun, network string, identity engine.Identity) (ContainerSpec, error) {
-	env := proxyEnv(run.Project, run.ID, run.Token)
+	spec, env, err := templateContainer(fmt.Sprintf("job %s", run.ID), run.Container(), JobContainer(run.Project, run.ID), run.ID, run.Token,
+		jobRunUser(run.User), network, identity)
+	if err != nil {
+		return spec, err
+	}
 	env["EGZO_JOB_REQUEST"] = run.Request
 	env["EGZO_JOB_SECRETS"] = jobSecretsDir
 	env["EGZO_JOB_BUNDLE"] = jobDir
@@ -281,28 +287,11 @@ func jobContainer(run JobRun, network string, identity engine.Identity) (Contain
 	for name, value := range run.StandIns {
 		env[name] = value
 	}
-	spec := ContainerSpec{
-		Name:  JobContainer(run.Project, run.ID),
-		Image: run.Image,
-		// egzo's helper fetches the secrets, then the command replaces it; the image's own entrypoint never runs.
-		Entrypoint:    []string{"/egzo"},
-		SetEntrypoint: true,
-		Cmd:           append([]string{"job", "run", "--"}, run.Command...),
-		User:          jobRunUser(run.User),
-		Env:           envList(env),
-		Mounts:        []MountSpec{{Source: run.Project + "_ca", Target: caAgentDir, ReadOnly: true}},
-		Network:       network,
-		WorkingDir:    jobDir,
-		Init:          true,
-		Runtime:       run.Runtime,
-		Identity:      identity,
-	}
-	// The approved resource limits, and nothing else: control resolved every default (including the default pids) into the
-	// record before hashing and approval, so the container applies exactly what the person approved. Its /tmp and /var/tmp are
-	// sized from its memory limit.
-	if err := spec.applyResources(fmt.Sprintf("job %s", run.ID), run.Resources); err != nil {
-		return spec, err
-	}
+	// egzo's helper fetches the secrets, then the command replaces it; the image's own entrypoint never runs.
+	spec.Entrypoint, spec.SetEntrypoint = []string{"/egzo"}, true
+	spec.Cmd = append([]string{"job", "run", "--"}, run.Command...)
+	spec.Env = envList(env)
+	spec.WorkingDir = jobDir
 	spec.Tmpfs["/run/egzo"] = jobStateTmpfs
 	return spec, nil
 }
