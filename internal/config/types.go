@@ -41,15 +41,21 @@ type Job struct {
 	// declares, with a credential.
 	Secrets  map[string]string `yaml:"secrets,omitempty"`
 	Services map[string]string `yaml:"services,omitempty"`
-	// Image is what a job's container runs; any image, with egzo adding what agents get (CA, proxy settings, /etc/hosts).
-	Image string `yaml:"image,omitempty"`
 	// Timeout is how long a job may run; 10m when left out.
 	Timeout string `yaml:"timeout,omitempty"`
-	// Egress is the profile a job's container reaches the network under; default when left out, as for an agent.
-	Egress string `yaml:"egress,omitempty"`
-	// Runtime is the OCI runtime a job's container runs under, in a template's short and long forms; nil is the engine's default.
-	Runtime *Runtime `yaml:"runtime,omitempty"`
-	// Resources are the limits of the job's container, as in an agent template: CPUs, memory and processes.
+	// Container is what a job's container is made of, as in an agent template. It holds no capability setting: a job always runs
+	// with every capability dropped and no-new-privileges.
+	Container `yaml:",inline"`
+}
+
+// Container is the settings of a template's container that agents and jobs share: the image it runs (named, or built by `up`), the
+// OCI runtime, the egress profile and the limits. Whatever is added here reaches both kinds, and a job's approval hash must cover it
+// (hublink.JobHashInput). What only an agent may set (capabilities, security options, env) is on Agent, never here.
+type Container struct {
+	Image     string    `yaml:"image,omitempty"`
+	Build     *Build    `yaml:"build,omitempty"`
+	Runtime   *Runtime  `yaml:"runtime,omitempty"`
+	Egress    string    `yaml:"egress,omitempty"`
 	Resources Resources `yaml:"resources,omitempty"`
 }
 
@@ -260,16 +266,12 @@ const (
 func (g *Git) Clone() bool { return g != nil && g.Layout == LayoutClone }
 
 type Agent struct {
-	Harness     string            `yaml:"harness"`
-	Image       string            `yaml:"image,omitempty"`
-	Build       *Build            `yaml:"build,omitempty"`
-	Runtime     *Runtime          `yaml:"runtime,omitempty"`
+	Harness     string `yaml:"harness"`
+	Container   `yaml:",inline"`
 	Workspaces  []string          `yaml:"workspaces,omitempty"`
 	Workdir     string            `yaml:"workdir,omitempty"`
-	Egress      string            `yaml:"egress,omitempty"`
 	Model       string            `yaml:"model,omitempty"`
 	Prompt      string            `yaml:"prompt,omitempty"`
-	Resources   Resources         `yaml:"resources,omitempty"`
 	Permissions string            `yaml:"permissions,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Inject      *AgentInject      `yaml:"inject,omitempty"`
