@@ -90,7 +90,7 @@
   <div class="side-head">
     {#if sections}
       <a class="back" href={href.home()} aria-label="All projects" title="All projects" onclick={showPageKeepNav}>
-        <span class="arrow">←</span>
+        <Icon name="chev-l" /><span class="t">Projects</span>
       </a>
       {@const p = sections.project}
       <a class="proj-title" href={href.project(p.id)} title="{p.name} on {p.host}" onclick={showPage}>

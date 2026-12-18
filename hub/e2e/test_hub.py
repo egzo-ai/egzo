@@ -1376,17 +1376,18 @@ def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(sin
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(url)
     expect(details).to_be_hidden()
-    # the top bar names the agent once and carries the details icon beside the search; the page does not repeat either
+    # the top bar names the agent once and carries the details icon; the page does not repeat either
     expect(page.get_by_role("heading", name="coder-1")).to_have_count(0)
     # the agent's status is the short icon beside its name in the top bar, taking no extra row
     expect(page.get_by_test_id("mbar-agent-status")).to_be_visible()
     expect(page.get_by_test_id("mbar-agent-status")).to_have_attribute("data-s", "working")
     expect(page.get_by_test_id("alerts")).to_have_count(0)
     expect(page.get_by_test_id("details-toggle")).to_be_visible()
-    # it is the right-most icon, to the right of the search
+    # it is the right-most icon; the agent's page has no search, so its name and section keep the room
+    expect(page.get_by_role("button", name="Go to")).to_have_count(0)
     icon = page.get_by_test_id("details-toggle").bounding_box()
-    search = page.get_by_role("button", name="Go to").bounding_box()
-    assert icon and search and icon["x"] > search["x"], (icon, search)
+    inbox = page.locator("header.topbar").get_by_role("link", name="Inbox").bounding_box()
+    assert icon and inbox and icon["x"] > inbox["x"], (icon, inbox)
     page.get_by_test_id("details-toggle").click()
     expect(details).to_be_visible()
     page.get_by_test_id("agent-panel").get_by_role("button", name="Hide details").click()
@@ -1411,6 +1412,61 @@ def test_every_section_has_the_same_compact_tabs_in_the_same_place(single_hub, p
         assert (round(box["y"]), round(box["height"])) == (round(first["y"]), round(first["height"])), (section, box, first)
         expect(page.get_by_role("tab", name="Chat")).to_have_css("height", "26px")
     expect(page.get_by_test_id("activity")).to_be_visible()
+
+
+def test_a_phone_switches_an_agents_section_from_the_top_bar_and_the_chat_starts_under_it(single_hub, browser):
+    """On a phone the section tabs are not a row of their own: the agent's name is the title, its section a button beside it with a menu."""
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    sign_in_phone(page, single_hub)
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1/chat")
+    topbar = page.locator("header.topbar")
+    expect(page.get_by_role("tablist")).to_have_count(0)
+    # the status, then the name
+    status = page.get_by_test_id("mbar-agent-status").bounding_box()
+    name = topbar.get_by_text("coder-1", exact=True).bounding_box()
+    assert status and name and status["x"] < name["x"], (status, name)
+    section = topbar.get_by_role("button", name=re.compile("^Section: Chat"))
+    expect(section).to_have_text("Chat")
+    section.click()
+    sections = page.get_by_role("navigation", name="Agent sections")
+    expect(sections.get_by_role("link", name="Chat")).to_have_attribute("aria-current", "page")
+    sections.get_by_role("link", name="Logs").click()
+    expect(page).to_have_url(re.compile(r"/a/coder-1/logs$"))
+    expect(sections).to_have_count(0)
+    expect(topbar.get_by_role("button", name=re.compile("^Section: Logs"))).to_be_visible()
+    # Escape and a tap beside the menu close it
+    topbar.get_by_role("button", name=re.compile("^Section:")).click()
+    page.keyboard.press("Escape")
+    expect(sections).to_have_count(0)
+    context.close()
+
+
+def test_a_touch_screen_gets_44px_targets_in_the_top_bar_and_the_menu(single_hub, browser):
+    """Apple's 44 pt and Material's 48 dp: on a touch phone every control of the top bar and of the open menu is at least 44×44."""
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    sign_in_phone(page, single_hub)
+    page.goto(single_hub.url + single_hub.p("web") + "/a/coder-1/chat")
+    topbar = page.locator("header.topbar")
+    expect(topbar.get_by_role("button", name="Open menu")).to_be_visible()
+    assert round(topbar.bounding_box()["height"]) == 44
+    for control in (topbar.get_by_role("button", name="Open menu"), topbar.get_by_role("link", name="Inbox"), page.get_by_test_id("details-toggle")):
+        box = control.bounding_box()
+        assert box and box["width"] >= 44 and box["height"] >= 44, box
+    topbar.get_by_role("button", name="Open menu").click()
+    menu = page.locator("nav.side")
+    for control in (menu.get_by_role("link", name="All projects"), menu.get_by_role("button", name="Close menu"),
+                    menu.get_by_role("link", name=re.compile("^Agents")), menu.locator("[data-testid=side-agent][data-agent=coder-1]"),
+                    menu.get_by_role("button", name="Switch theme"), menu.get_by_role("button", name="Sign out")):
+        box = control.bounding_box()
+        assert box and box["width"] >= 44 and box["height"] >= 44, box
+    # a project's name under Projects has the row's width, not an icon's column
+    menu.get_by_role("link", name="All projects").click()
+    row = menu.get_by_role("group", name="Projects").get_by_role("link", name="web on local")
+    label = row.get_by_text("web", exact=True).bounding_box()
+    assert label and label["width"] > 24, label
+    context.close()
 
 
 def test_its_details_are_a_full_height_column_whatever_the_page_holds(single_hub, page):
@@ -1620,6 +1676,8 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     topbar.get_by_role("button", name="Open menu").click()
     menu = page.locator("nav.side")
     home_menu_head = menu.locator(".side-head").bounding_box()
+    # the menu's header is the top bar's height to the pixel: opening the menu moves nothing on that line
+    assert home_menu_head and topbar.bounding_box() and home_menu_head["height"] == topbar.bounding_box()["height"], (home_menu_head, topbar.bounding_box())
     expect(menu.get_by_role("link", name="Projects", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Inbox, 1 open", exact=True)).to_be_visible()
     expect(menu.get_by_role("link", name="Settings", exact=True)).to_be_visible()
@@ -1642,6 +1700,8 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     topbar.get_by_role("button", name="Open menu").click()
     project_menu_head = menu.locator(".side-head").bounding_box()
     assert home_menu_head and project_menu_head and home_menu_head["height"] == project_menu_head["height"]
+    # back says where it goes
+    expect(menu.get_by_role("link", name="All projects", exact=True)).to_contain_text("Projects")
     menu.get_by_role("link", name="All projects", exact=True).click()
     expect(page).to_have_url(single_hub.url + "/")
     expect(menu.get_by_role("link", name="Projects", exact=True)).to_be_visible()
