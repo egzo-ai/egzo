@@ -13,7 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -44,7 +44,7 @@ func newInitCommand() *cobra.Command {
 
 func initProject(dir, harness string, cmd *cobra.Command) error {
 	known := config.HarnessNames()
-	if !contains(known, harness) {
+	if !slices.Contains(known, harness) {
 		return fmt.Errorf("unknown harness %q (one of: %s)", harness, strings.Join(known, ", "))
 	}
 	path := filepath.Join(dir, config.FileName)
@@ -217,11 +217,6 @@ func originURL(dir string) string {
 		return fmt.Sprintf("https://%s/%s.git", m[1], m[2])
 	}
 	return placeholderURL
-}
-
-func contains(list []string, value string) bool {
-	i := sort.SearchStrings(list, value)
-	return i < len(list) && list[i] == value
 }
 
 // withoutCredentials drops the user name and password of a URL: a token in an origin URL must not be

@@ -21,6 +21,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // Disks (runtime: {disk: SIZE}, #318). Under Kata every volume reaches the guest over virtio-fs, which is slow on small files. An
@@ -246,7 +247,7 @@ func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Ob
 		return nil
 	}
 	job := DiskJob{}
-	for _, name := range sortedKeys(gone) {
+	for _, name := range names.SortedKeys(gone) {
 		job.Disks = append(job.Disks, DiskEntry{Name: name, Key: gone[name], Do: "forget"})
 	}
 	result, err := runDisks(ctx, c, env, project, dir, job)

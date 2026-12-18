@@ -6,6 +6,7 @@ package stack
 import (
 	"context"
 	"io"
+	"slices"
 	"sync"
 )
 
@@ -58,7 +59,7 @@ func dependencies(desired Desired, plan []Action) [][]int {
 				// network: its first hook and its first tool call must not find nobody there.
 				if spec.Identity.Kind == kindAgent {
 					for _, attachment := range desired.Attachments {
-						if containsString(attachment.Networks, spec.Network) {
+						if slices.Contains(attachment.Networks, spec.Network) {
 							after(i, "create", "container", attachment.Container)
 							after(i, "start", "container", attachment.Container)
 							afterConnect(i, spec.Network, attachment.Container)

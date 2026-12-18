@@ -18,6 +18,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/gitprep"
 	"github.com/egzo-ai/egzo/internal/harness"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // A git workspace is a base clone and one worktree per instance, each in an engine volume (see volumes.go):
@@ -223,7 +224,7 @@ func leftOverNames(ctx context.Context, c *engine.Client, env PrepEnv, observed 
 			left[r.Instance] = true
 		}
 	}
-	for _, name := range sortedKeys(workspaces) {
+	for _, name := range names.SortedKeys(workspaces) {
 		if workspaces[name].Git == nil {
 			continue
 		}
@@ -253,7 +254,7 @@ func proxyEnv(project, agent, token string) map[string]string {
 
 func envList(env map[string]string) []string {
 	out := make([]string, 0, len(env))
-	for _, key := range sortedKeys(env) {
+	for _, key := range names.SortedKeys(env) {
 		out = append(out, key+"="+env[key])
 	}
 	return out
@@ -386,7 +387,7 @@ func gitFailure(project *config.Resolved, agent, workspace, rawURL string, err e
 // no base: each instance clones the remote itself when it starts, so `up` has nothing to fetch for it.
 // The clone goes through the proxy under the egress profile of the first template that lists the workspace.
 func CloneBases(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, out, warn io.Writer) {
-	for _, name := range sortedKeys(project.Workspaces) {
+	for _, name := range names.SortedKeys(project.Workspaces) {
 		ws := project.Workspaces[name]
 		agents := listing(project, name)
 		if ws.Git == nil || len(agents) == 0 {

@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 
 	"github.com/egzo-ai/egzo/internal/access"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // errNoAccess is the answer for an agent whose access core never gave: one spawned by an egzo that did not.
@@ -113,7 +113,7 @@ func (s *server) putAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	s.access.mu.Lock()
 	defer s.access.mu.Unlock()
-	for _, agent := range sortedNames(body) {
+	for _, agent := range names.SortedKeys(body) {
 		after := body[agent]
 		if _, ok := s.agentFile(agent); !ok || !s.knownAgent(agent) {
 			continue
@@ -156,13 +156,4 @@ func (s *server) storeAccess(agent string, before access.Access, known bool, aft
 	// a full inbox is not an error: the access is stored, the agent sees it at its next `access`
 	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + agent, Subject: "Your network access changed", Text: text, Notice: noticeAccess})
 	return nil
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for name := range m {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
 }

@@ -30,6 +30,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 	"github.com/egzo-ai/egzo/internal/version"
 )
@@ -89,7 +90,7 @@ func planBuild(project, dir, subject, name string, b *config.ResolvedBuild, harn
 	for _, s := range []string{buildFormat, project, name, plan.dockerfile, plan.target, plan.harnessImage, plan.harnessDockerImage} {
 		field(s)
 	}
-	for _, key := range sortedKeys(plan.args) {
+	for _, key := range names.SortedKeys(plan.args) {
 		field(key)
 		field(plan.args[key])
 	}

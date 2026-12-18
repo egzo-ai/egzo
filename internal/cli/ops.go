@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/stack"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
@@ -320,7 +321,7 @@ func newProxyRulesCommand(opts *options) *cobra.Command {
 			}
 			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(table, "AGENT\tPROFILE\tHOST\tACCESS")
-			for _, name := range sortedNames(templates) {
+			for _, name := range names.SortedKeys(templates) {
 				profileName := p.Resolved.Agents[templates[name]].Egress
 				profile := p.Resolved.Egress[profileName]
 				for _, host := range profile.Allow {
@@ -364,15 +365,6 @@ func instanceTemplate(ctx context.Context, project, name string) (string, bool) 
 	}
 	instance, ok := observed.Instance(name)
 	return instance.Template, ok
-}
-
-func sortedNames(m map[string]string) []string {
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }
 
 // agentLines passes on the audit lines of one agent.

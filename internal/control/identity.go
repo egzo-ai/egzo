@@ -61,7 +61,7 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected a JSON object of agent names to their template and harness", http.StatusBadRequest)
 		return
 	}
-	for _, agent := range sortedNames(body) {
+	for _, agent := range names.SortedKeys(body) {
 		if _, ok := s.agentFile(agent); !ok || !s.knownAgent(agent) {
 			continue
 		}

@@ -111,3 +111,13 @@ func TestBundlePathKeepsPathsInsideTheBundle(t *testing.T) {
 		}
 	}
 }
+
+func TestSortedKeys(t *testing.T) {
+	got := SortedKeys(map[string]int{"b": 1, "c": 2, "a": 3})
+	if len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "c" {
+		t.Errorf("SortedKeys = %v", got)
+	}
+	if got := SortedKeys[int](nil); len(got) != 0 {
+		t.Errorf("SortedKeys(nil) = %v", got)
+	}
+}

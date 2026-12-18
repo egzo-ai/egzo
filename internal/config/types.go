@@ -357,6 +357,14 @@ type AgentInject struct {
 // approved request before hashing, so what the approver sees is what the container applies.
 const DefaultPids int64 = 4096
 
+// WithDefaultPids is r with the default process limit when it sets none: the effective limits a job is approved under.
+func (r Resources) WithDefaultPids() Resources {
+	if r.Pids == 0 {
+		r.Pids = DefaultPids
+	}
+	return r
+}
+
 type Resources struct {
 	CPUs   float64 `yaml:"cpus,omitempty" json:"cpus,omitempty"`
 	Memory string  `yaml:"memory,omitempty" json:"memory,omitempty"`

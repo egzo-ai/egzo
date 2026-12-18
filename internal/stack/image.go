@@ -174,7 +174,7 @@ func pinnedReference(inspected image.InspectResponse, ref string) (string, error
 func ensureImages(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, published Published, opts Options, out io.Writer) (bool, error) {
 	keep := map[string]bool{}
 	changed := false
-	for _, name := range sortedKeys(project.Agents) {
+	for _, name := range names.SortedKeys(project.Agents) {
 		agent := project.Agents[name]
 		if agent.Build == nil {
 			continue
@@ -189,8 +189,14 @@ func ensureImages(ctx context.Context, c *engine.Client, project *config.Resolve
 		}
 		changed = changed || built
 	}
-	for _, name := range sortedKeys(project.Jobs) {
+	for _, name := range names.SortedKeys(project.Jobs) {
 		job := project.Jobs[name]
+		pin := func(job config.ResolvedJob) { // the pinned template, in the project and as published
+			project.Jobs[name] = job
+			if published.Jobs != nil {
+				published.Jobs[name] = job
+			}
+		}
 		if job.Build != nil {
 			tag := job.Image // Publish set it to the tag the build is made under
 			keep[tag] = true
@@ -209,10 +215,7 @@ func ensureImages(ctx context.Context, c *engine.Client, project *config.Resolve
 				return changed, fmt.Errorf("job %q: %w", name, err)
 			}
 			job.Image, job.Build = pinned, nil
-			project.Jobs[name] = job
-			if published.Jobs != nil {
-				published.Jobs[name] = job
-			}
+			pin(job)
 			continue
 		}
 		if opts.DryRun {
@@ -225,10 +228,7 @@ func ensureImages(ctx context.Context, c *engine.Client, project *config.Resolve
 			}
 			if pinned != "" {
 				job.Image = pinned
-				project.Jobs[name] = job
-				if published.Jobs != nil {
-					published.Jobs[name] = job
-				}
+				pin(job)
 			}
 			continue
 		}
@@ -242,10 +242,7 @@ func ensureImages(ctx context.Context, c *engine.Client, project *config.Resolve
 		}
 		if pinned != job.Image {
 			job.Image = pinned
-			project.Jobs[name] = job
-			if published.Jobs != nil {
-				published.Jobs[name] = job
-			}
+			pin(job)
 		}
 	}
 	if opts.DryRun {
@@ -279,23 +276,23 @@ func pinnedBuiltReference(inspected image.InspectResponse, ref string) (string, 
 	return imageAtRepository(repository, inspected.ID)
 }
 
+// digestedRef reports whether ref names a digest, and says why when it names a malformed one.
+func digestedRef(ref string) (bool, error) {
+	repository, digest, found := strings.Cut(ref, "@")
+	if found && (repository == "" || !names.Digest(digest)) {
+		return false, fmt.Errorf("image %q names a digest that is not sha256:<64 lowercase hex>", ref)
+	}
+	return found, nil
+}
+
 // pinJobImage ensures ref is on the engine and returns the reference a job template is published with: ref as written when
 // it already names a digest, else its repository at the chosen repository digest.
-func pinJobImage(ctx context.Context, c *engine.Client, ref string) (pinned string, pulled bool, err error) {
-	if repository, digest, found := strings.Cut(ref, "@"); found {
-		if repository == "" || !names.Digest(digest) {
-			return "", false, fmt.Errorf("image %q names a digest that is not sha256:<64 lowercase hex>", ref)
-		}
-		if _, err := c.API.ImageInspect(ctx, ref); cerrdefs.IsNotFound(err) {
-			pulled = true
-		} else if err != nil {
-			return "", false, err
-		}
-		if err := ensureImage(ctx, c, ref); err != nil {
-			return "", pulled, err
-		}
-		return ref, pulled, nil
+func pinJobImage(ctx context.Context, c *engine.Client, ref string) (string, bool, error) {
+	digested, err := digestedRef(ref)
+	if err != nil {
+		return "", false, err
 	}
+	pulled := false
 	if _, err := c.API.ImageInspect(ctx, ref); cerrdefs.IsNotFound(err) {
 		pulled = true
 	} else if err != nil {
@@ -304,38 +301,36 @@ func pinJobImage(ctx context.Context, c *engine.Client, ref string) (pinned stri
 	if err := ensureImage(ctx, c, ref); err != nil {
 		return "", pulled, err
 	}
+	if digested {
+		return ref, pulled, nil
+	}
 	inspected, err := c.API.ImageInspect(ctx, ref)
 	if err != nil {
 		return "", pulled, fmt.Errorf("inspect image %q: %w", ref, err)
 	}
-	pinned, err = pinnedReference(inspected, ref)
-	if err != nil {
-		return "", pulled, err
-	}
-	return pinned, pulled, nil
+	pinned, err := pinnedReference(inspected, ref)
+	return pinned, pulled, err
 }
 
 // pinJobImageDryRun says what `up` would pin a job's image to without pulling anything. A missing image is reported as one
 // `up` would pull; a local image names the digest it would pin.
 func pinJobImageDryRun(ctx context.Context, c *engine.Client, name, ref string, out io.Writer) (pinned string, changed bool, err error) {
-	if repository, digest, found := strings.Cut(ref, "@"); found {
-		if repository == "" || !names.Digest(digest) {
-			return "", false, fmt.Errorf("image %q names a digest that is not sha256:<64 lowercase hex>", ref)
-		}
-		if _, err := c.API.ImageInspect(ctx, ref); cerrdefs.IsNotFound(err) {
-			fmt.Fprintf(out, "would pull image %s for job %s\n", ref, name)
-			return ref, true, nil
-		} else if err != nil {
-			return "", false, err
-		}
-		return ref, false, nil
+	digested, err := digestedRef(ref)
+	if err != nil {
+		return "", false, err
 	}
 	inspected, err := c.API.ImageInspect(ctx, ref)
 	if cerrdefs.IsNotFound(err) {
 		fmt.Fprintf(out, "would pull image %s for job %s\n", ref, name)
+		if digested {
+			return ref, true, nil
+		}
 		return "", true, nil
 	} else if err != nil {
 		return "", false, err
+	}
+	if digested {
+		return ref, false, nil
 	}
 	pinned, err = pinnedReference(inspected, ref)
 	return pinned, false, err

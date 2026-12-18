@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -216,7 +217,7 @@ func (h *Host) request(c *conn, data []byte) {
 		for _, uri := range append([]string{ahp.RootChannel}, initial...) {
 			if snap := h.snapshotLocked(uri); snap != nil {
 				c.subscribe(uri)
-				if uri != ahp.RootChannel || contains(initial, uri) {
+				if uri != ahp.RootChannel || slices.Contains(initial, uri) {
 					snapshots = append(snapshots, snap)
 				}
 			}
@@ -304,13 +305,4 @@ func (h *Host) request(c *conn, data []byte) {
 	default:
 		fail(-32601, m.Method+" is not supported by Claude Code's adapter")
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

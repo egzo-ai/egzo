@@ -10,11 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // publishedVersion is bumped when what Published holds changes in a way an older spawn cannot read. Version 2 adds the job
@@ -109,13 +109,11 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
 		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
-	for _, job := range project.Jobs {
+	for _, name := range names.SortedKeys(project.Jobs) {
+		job := project.Jobs[name]
 		if profile := project.Egress[job.Egress]; profile != nil {
 			published.JobProfiles[job.Egress] = profile
 		}
-	}
-	for _, name := range sortedKeys(project.Jobs) {
-		job := project.Jobs[name]
 		if job.Build == nil {
 			continue
 		}
@@ -127,7 +125,7 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		job.Image = plan.Tag
 		published.Jobs[name] = job // published.Jobs is project.Jobs' map: the project sees the tag too, until ensureImages pins it
 	}
-	for _, name := range sortedKeys(project.Agents) {
+	for _, name := range names.SortedKeys(project.Agents) {
 		agent := project.Agents[name]
 		image := agentImage(agent, harnessPrefix)
 		if agent.Build != nil {
@@ -171,7 +169,7 @@ func templateHash(template Template) string {
 }
 
 // Names lists the templates, sorted.
-func (p Published) Names() []string { return sortedKeys(p.Templates) }
+func (p Published) Names() []string { return names.SortedKeys(p.Templates) }
 
 // Marshal is the form the templates are stored in.
 func (p Published) Marshal() ([]byte, error) { return json.Marshal(p) }
@@ -305,10 +303,8 @@ func publishTemplates(ctx context.Context, c *engine.Client, p Published, contro
 
 // templateNamesList is for messages.
 func templateNamesList(p Published) string {
-	names := p.Names()
-	if len(names) == 0 {
-		return "none"
+	if names := p.Names(); len(names) > 0 {
+		return strings.Join(names, ", ")
 	}
-	sort.Strings(names)
-	return strings.Join(names, ", ")
+	return "none"
 }

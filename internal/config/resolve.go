@@ -70,6 +70,22 @@ type ResolvedJob struct {
 // DefaultJobTimeout is how long a job may run when its timeout is left out.
 const DefaultJobTimeout = "10m"
 
+// EgressProfiles are the egress profiles some agent or job template runs under, sorted: the ones a policy needs.
+func (r *Resolved) EgressProfiles() []string {
+	seen := map[string]bool{}
+	for _, agent := range r.Agents {
+		if r.Egress[agent.Egress] != nil {
+			seen[agent.Egress] = true
+		}
+	}
+	for _, job := range r.Jobs {
+		if r.Egress[job.Egress] != nil {
+			seen[job.Egress] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
 // UnusedVaults are the warnings `project check` gives about the vaults nothing refers to. They are not warnings
 // of Resolve: every command would print them, and only the check is about the file.
 func (r *Resolved) UnusedVaults() []string {
@@ -394,75 +410,67 @@ func resolveJob(file *File, dir, name string, job Job, egress map[string]*Resolv
 	if job.Runtime != nil && job.Runtime.Disk != "" {
 		p.addf("job %q: runtime disk %q has no effect: a job has no volumes, only its bundle mounted read-only", name, job.Runtime.Disk)
 	}
-	resolved.Secrets = resolveJobSecrets(name, job.Secrets, file, secrets, p)
-	// A service the job's own profile does not declare with a credential would give it nothing: the proxy makes the job's
-	// stand-ins from that profile (#365). The egress error above already covers a profile that is not there.
-	if profile != nil {
-		resolved.Services = resolveJobServices(name, resolved.Egress, job.Services, profile, p)
-	}
-	return resolved
-}
-
-// resolveJobSecrets checks the secrets a job may request. Each is named by its full reference, <vault>/<name>, like every other
-// secret of the file: the list is the declaration, so `project check` reads the values and `up` has them ready. The description
-// is what an agent knows of a secret before it writes a job.
-func resolveJobSecrets(job string, raw map[string]string, file *File, secrets map[string]SecretRef, p *problems) map[string]string {
-	if len(raw) == 0 {
-		return nil
-	}
-	resolved := map[string]string{}
-	for _, ref := range slices.Sorted(maps.Keys(raw)) {
-		description := raw[ref]
-		if strings.TrimSpace(description) == "" {
-			p.addf("job %q: secrets: %s needs a description: what an agent may expect of it", job, ref)
+	// A job secret is named by its full reference, <vault>/<name>, like every other secret of the file: the list is the
+	// declaration, so `project check` reads the values and `up` has them ready for the jobs feature.
+	resolved.Secrets = resolveJobList(job.Secrets, func(ref string) bool {
+		if strings.TrimSpace(job.Secrets[ref]) == "" {
+			p.addf("job %q: secrets: %s needs a description: what an agent may expect of it", name, ref)
 		}
 		if ref == file.SecretKey {
-			p.addf("job %q: secrets: %s is the project's secret key: it seals what egzo keeps at rest, and is not for jobs", job, ref)
-			continue
+			p.addf("job %q: secrets: %s is the project's secret key: it seals what egzo keeps at rest, and is not for jobs", name, ref)
+			return false
 		}
 		if problem, ok := declareSecret(file, secrets, ref); !ok {
 			if problem != "" { // a vault with an invalid backend is reported once, by the vault
-				p.addf("job %q: secrets: %s", job, problem)
+				p.addf("job %q: secrets: %s", name, problem)
 			}
-			continue
+			return false
 		}
-		resolved[ref] = description
+		return true
+	})
+	// A service the job's own profile does not declare with a credential would give it nothing: the proxy makes the job's
+	// stand-ins from that profile (#365). The egress error above already covers a profile that is not there.
+	if profile != nil {
+		resolved.Services = resolveJobList(job.Services, func(serviceName string) bool {
+			if strings.TrimSpace(job.Services[serviceName]) == "" {
+				p.addf("job %q: services: %q needs a description: what an agent may expect of it", name, serviceName)
+			}
+			service := profile.Services[serviceName]
+			switch {
+			case service == nil:
+				p.addf("job %q: services: %q is not a service the job's egress profile %q declares: name it under that profile's "+
+					"services with its credential", name, serviceName, resolved.Egress)
+			case service.Credential == nil:
+				p.addf("job %q: services: %q is declared without a credential: a job gets a stand-in for it, which the proxy swaps "+
+					"for the service's credential", name, serviceName)
+			case service.OAuth():
+				p.addf("job %q: services: %q is an OAuth service: a job has no sign-in, so the proxy has no token to put in its "+
+					"stand-in's place. Name a service with a secret credential", name, serviceName)
+			default:
+				return true
+			}
+			return false
+		})
 	}
 	return resolved
 }
 
-// resolveJobServices checks the services a job may request: service names its egress profile declares with a credential, each
-// with the description an agent knows of it. A job gets a stand-in made for it alone, which the proxy swaps for the service's
-// credential (#365), so a service without one would give the job nothing.
-func resolveJobServices(job, egress string, raw map[string]string, profile *ResolvedProfile, p *problems) map[string]string {
+// resolveJobList checks one of a job template's allowlists (its secrets, or its services): check reports a name's
+// problems and keeps it or not, and every kept name carries the description the file gives it.
+func resolveJobList(raw map[string]string, check func(name string) bool) map[string]string {
 	if len(raw) == 0 {
 		return nil
 	}
 	resolved := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(raw)) {
-		description := raw[name]
-		if strings.TrimSpace(description) == "" {
-			p.addf("job %q: services: %q needs a description: what an agent may expect of it", job, name)
-		}
-		service := profile.Services[name]
-		switch {
-		case service == nil:
-			p.addf("job %q: services: %q is not a service the job's egress profile %q declares: name it under that profile's "+
-				"services with its credential", job, name, egress)
-		case service.Credential == nil:
-			p.addf("job %q: services: %q is declared without a credential: a job gets a stand-in for it, which the proxy swaps "+
-				"for the service's credential", job, name)
-		case service.OAuth():
-			p.addf("job %q: services: %q is an OAuth service: a job has no sign-in, so the proxy has no token to put in its "+
-				"stand-in's place. Name a service with a secret credential", job, name)
-		default:
-			resolved[name] = description
+		if check(name) {
+			resolved[name] = raw[name]
 		}
 	}
 	return resolved
 }
 
-// ResolvedBuild is an agent's build with its defaults: the context as the file wrote it (relative to the project
+// ResolvedBuild is a template's build with its defaults: the context as the file wrote it (relative to the project
 // file) and the Dockerfile relative to the context.
 type ResolvedBuild struct {
 	Context    string            `yaml:"context"`
@@ -629,16 +637,11 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 	}
 
 	refs := agentRefs(file, p)
-	agentNames := make([]string, 0, len(file.Agents))
-	for agentName := range file.Agents {
-		agentNames = append(agentNames, agentName)
-	}
-	sort.Strings(agentNames)
 
 	for _, vault := range resolved.Vaults {
 		sort.Strings(vault.Secrets)
 	}
-	for _, agentName := range agentNames {
+	for _, agentName := range slices.Sorted(maps.Keys(file.Agents)) {
 		agent := file.Agents[agentName]
 		resolvedAgent, agentWarnings := resolveAgent(file, agentName, agent, dir, resolved, refs, p)
 		resolved.Agents[agentName] = resolvedAgent
@@ -737,46 +740,41 @@ func resolveAgent(
 		KeepCapabilities:  agent.DropCapabilities != nil && !*agent.DropCapabilities,
 		CapAdd:            capAdd,
 		SecurityOpt:       agent.SecurityOpt,
-		Spawns:            checkSpawns(file, name, agent.Spawns, p),
-		Jobs:              checkAgentJobs(file, name, agent.Jobs, p),
+		Spawns: checkTemplateList(name, "spawns", agent.Spawns, func(spawned string) string {
+			if _, ok := file.Agents[spawned]; !ok && spawned != SpawnSelf {
+				return "which is not a template of this project (use a name under agents: or self)"
+			}
+			return ""
+		}, p),
+		Jobs: checkTemplateList(name, "jobs", agent.Jobs, func(job string) string {
+			if _, ok := file.Jobs[job]; !ok {
+				return "which is not a job template of this project (use a name under jobs:)"
+			}
+			return ""
+		}, p),
 	}, warnings
 }
 
 // SpawnSelf in a template's spawns: is another instance of the template itself.
 const SpawnSelf = "self"
 
-// checkSpawns checks that a template spawns only templates of the project, or itself, each named once.
-func checkSpawns(file *File, name string, spawns []string, p *problems) []string {
+// checkTemplateList checks that a template lists only known names, each once, for spawns: and jobs: alike. what is the
+// key, and unknown says of a name it does not know why it is not one.
+func checkTemplateList(name, what string, list []string, unknown func(string) string, p *problems) []string {
 	seen := map[string]bool{}
-	for _, spawned := range spawns {
-		if _, ok := file.Agents[spawned]; !ok && spawned != SpawnSelf {
-			p.addf("agent %q: spawns %q, which is not a template of this project (use a name under agents: or self)", name, spawned)
+	for _, item := range list {
+		if why := unknown(item); why != "" {
+			p.addf("agent %q: %s %q, %s", name, what, item, why)
 		}
-		if seen[spawned] {
-			p.addf("agent %q: spawns %q twice", name, spawned)
+		if seen[item] {
+			p.addf("agent %q: %s %q twice", name, what, item)
 		}
-		seen[spawned] = true
+		seen[item] = true
 	}
-	return spawns
+	return list
 }
 
-// checkAgentJobs checks that a template requests only job templates of the project, each named once. A template without jobs:
-// requests none.
-func checkAgentJobs(file *File, name string, jobs []string, p *problems) []string {
-	seen := map[string]bool{}
-	for _, job := range jobs {
-		if _, ok := file.Jobs[job]; !ok {
-			p.addf("agent %q: jobs %q, which is not a job template of this project (use a name under jobs:)", name, job)
-		}
-		if seen[job] {
-			p.addf("agent %q: jobs %q twice", name, job)
-		}
-		seen[job] = true
-	}
-	return jobs
-}
-
-// resolveBuild applies the defaults of an agent's build and checks that its context and Dockerfile exist, the
+// resolveBuild applies the defaults of a template's build and checks that its context and Dockerfile exist, the
 // Dockerfile inside the context, where the engine reads it.
 func resolveBuild(subject string, c Container, dir string, p *problems) *ResolvedBuild {
 	if c.Build == nil {

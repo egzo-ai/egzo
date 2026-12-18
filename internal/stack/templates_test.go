@@ -260,8 +260,8 @@ func TestAViewRunsTheInstanceUnderItsOwnNameFromItsTemplate(t *testing.T) {
 	project, dir := templateProject(t)
 	published := publish(t, project, dir)
 	view := published.View(map[string]string{"issue-1": "coder", "issue-2": "coder", "ghost": "missing"})
-	if !slices.Equal(sortedKeys(view.Agents), []string{"issue-1", "issue-2"}) {
-		t.Fatalf("agents = %v", sortedKeys(view.Agents))
+	if !slices.Equal(names.SortedKeys(view.Agents), []string{"issue-1", "issue-2"}) {
+		t.Fatalf("agents = %v", names.SortedKeys(view.Agents))
 	}
 	agent := view.Agents["issue-1"]
 	if agent.Prompt != "" || agent.Image != published.Templates["coder"].Image {

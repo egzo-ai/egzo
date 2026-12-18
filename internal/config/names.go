@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/egzo-ai/egzo/internal/names"
@@ -43,12 +42,7 @@ func CheckInstanceName(name string, templates []string) error {
 }
 
 func checkNames(file *File, p *problems) {
-	agents := make([]string, 0, len(file.Agents))
-	for name := range file.Agents {
-		agents = append(agents, name)
-	}
-	sort.Strings(agents)
-	for _, name := range agents {
+	for _, name := range slices.Sorted(maps.Keys(file.Agents)) {
 		switch {
 		case reservedAgents[name]:
 			p.addf("agent %q: %q is reserved for egzo's own use", name, name)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // maxRelayAttempts is how often a spawn tries again when the engine says a chosen host port is taken.
@@ -91,7 +92,7 @@ func startRelay(ctx context.Context, c *engine.Client, p spawnPlan, tokens map[s
 	}
 	name := RelayContainer(p.project, p.name)
 	taken := portsInUse(observed, name)
-	names := sortedKeys(agent.Ports)
+	names := names.SortedKeys(agent.Ports)
 	if err := ensureImage(ctx, c, p.published.Image); err != nil {
 		return nil, err
 	}

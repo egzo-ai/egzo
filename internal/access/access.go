@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // Credential kinds of a service.
@@ -58,7 +59,7 @@ func Of(profileName string, profile *config.ResolvedProfile) Access {
 		return out
 	}
 	out.Allow = append(out.Allow, profile.Allow...)
-	for _, name := range sortedKeys(profile.Services) {
+	for _, name := range names.SortedKeys(profile.Services) {
 		service := profile.Services[name]
 		entry := Service{Name: name, Hosts: append([]string{}, service.Hosts...), Paths: service.Paths, Inspect: service.Inspect, Credential: None}
 		switch {
@@ -72,7 +73,7 @@ func Of(profileName string, profile *config.ResolvedProfile) Access {
 		entry.How = How(entry)
 		out.Services = append(out.Services, entry)
 	}
-	out.SSH = append(out.SSH, sortedKeys(profile.SSH)...)
+	out.SSH = append(out.SSH, names.SortedKeys(profile.SSH)...)
 	return out
 }
 
@@ -162,7 +163,7 @@ func ReachableHosts(a Access, profile *config.ResolvedProfile) (allowed []string
 		add(host)
 	}
 	if profile != nil {
-		for _, name := range sortedKeys(profile.SSH) {
+		for _, name := range names.SortedKeys(profile.SSH) {
 			if server := profile.SSH[name]; server != nil {
 				add(server.Host)
 			}
@@ -180,15 +181,6 @@ func ReachableHosts(a Access, profile *config.ResolvedProfile) (allowed []string
 		}
 	}
 	return allowed, serviceHosts
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for name := range m {
-		out = append(out, name)
-	}
-	slices.Sort(out)
-	return out
 }
 
 // Equal reports whether two descriptions say the same.

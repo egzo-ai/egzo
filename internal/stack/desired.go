@@ -284,7 +284,7 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 
 	networks := []NetworkSpec{controlNetwork}
 	containers := []ContainerSpec{control}
-	agentNames := sortedKeys(project.Agents)
+	agentNames := names.SortedKeys(project.Agents)
 
 	// The sidecars join the network of every instance. The instances are spawned, not declared: the
 	// attachments only keep the ones that exist when a sidecar is created again.
@@ -459,7 +459,7 @@ func relayContainer(
 ) ContainerSpec {
 	var ports []relayPort
 	var published []PublishedPort
-	for _, portName := range sortedKeys(agent.Ports) {
+	for _, portName := range names.SortedKeys(agent.Ports) {
 		port := agent.Ports[portName]
 		ports = append(ports, relayPort{Name: portName, Port: port.Port, Protocol: port.Protocol})
 		protocol := port.Protocol
@@ -678,9 +678,7 @@ func agentContainer(
 	if workdirInClone(project, agent, spec.WorkingDir) {
 		spec.WorkingDir = config.WorkspaceRoot
 	}
-	for _, key := range sortedKeys(env) {
-		spec.Env = append(spec.Env, key+"="+env[key])
-	}
+	spec.Env = envList(env)
 
 	if len(workspaceNames) > 0 {
 		var paths []string
@@ -708,15 +706,6 @@ func agentImage(agent config.ResolvedAgent, prefix string) string {
 		return agent.Image
 	}
 	return harnessImage(agent.Harness, prefix)
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // hash fingerprints a resource definition. Identity is excluded from the hashed JSON, so the
