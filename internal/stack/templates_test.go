@@ -596,3 +596,74 @@ func TestShrinkingAJobOnlyProfileShrinksItsPublishedViewAndPolicy(t *testing.T) 
 		t.Fatalf("the larger profile before shrinking = %+v", beforeEntry)
 	}
 }
+
+// A job template with build: gets the build's content tag from Publish, as an agent template does, and the published form
+// carries it through the control sidecar until up builds and pins it to a digest.
+func TestPublishAssignsTheBuildTagToAJobTemplate(t *testing.T) {
+	project, dir := templateProject(t)
+	if err := os.MkdirAll(filepath.Join(dir, "ctx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ctx", "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	project.Jobs = map[string]config.ResolvedJob{"deploy": {
+		ResolvedContainer: config.ResolvedContainer{Build: &config.ResolvedBuild{Context: "ctx", Dockerfile: "Dockerfile"}, Egress: "default"},
+		Timeout:           "10m",
+	}}
+	published := publish(t, project, dir)
+	job := published.Jobs["deploy"]
+	if !strings.HasPrefix(job.Image, BuildRepository+"proj-deploy:") || job.Build == nil {
+		t.Fatalf("published job image = %q, build %+v", job.Image, job.Build)
+	}
+	data, err := published.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParsePublished(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Jobs["deploy"]; got.Image != job.Image || got.Build == nil || got.Build.Context != "ctx" || got.Egress != "default" {
+		t.Errorf("published job after a reload = %+v", got)
+	}
+}
+
+// A version 2 payload published before the shared core existed, with the old field names and no build field, still loads:
+// the inline core reads the old flat keys and every job field keeps its old JSON key.
+func TestPublishedTemplatesFromBeforeTheSharedCoreStillLoad(t *testing.T) {
+	data := []byte(`{
+		"Version": 2, "Project": "proj", "Dir": "/d", "Image": "egzo:1", "User": "1000:1000",
+		"Templates": {"coder": {
+			"Agent": {
+				"Harness": "custom", "Image": "alpine:3", "Build": null, "Runtime": null,
+				"Workdir": "/home/agent/workspace", "Egress": "default", "Workspaces": [],
+				"Permissions": "bypass", "Env": null, "Inject": {"HumanQuiet": "30s", "AckTimeout": "60s", "IdleSignal": "quiescence", "Quiescence": "5s"},
+				"Ports": null, "KeepCapabilities": false, "CapAdd": null, "SecurityOpt": null, "Spawns": null, "Jobs": ["prod-deploy"]
+			},
+			"Profile": null, "Workspaces": {}, "PromptText": "", "Image": "alpine:3", "LocalPorts": null, "Hub": false, "Hash": "h"
+		}},
+		"Jobs": {"prod-deploy": {
+			"Secrets": {"main/KEY": "a key"}, "Services": {}, "Image": "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			"Timeout": "10m", "Egress": "jobnet", "Runtime": {"name": "kata"}, "Resources": {"cpus": 1.5, "memory": "512m", "pids": 64}
+		}},
+		"JobProfiles": {}, "Spec": "spec", "FeaturesOff": null
+	}`)
+	parsed, err := ParsePublished(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := parsed.Templates["coder"].Agent
+	if agent.Harness != "custom" || agent.Image != "alpine:3" || agent.Egress != "default" || !slices.Equal(agent.Jobs, []string{"prod-deploy"}) {
+		t.Errorf("the old agent template = %+v", agent)
+	}
+	if parsed.Templates["coder"].Image != "alpine:3" || parsed.Templates["coder"].Hash != "h" {
+		t.Errorf("the old template = %+v", parsed.Templates["coder"])
+	}
+	job := parsed.Jobs["prod-deploy"]
+	if job.Image != "docker.io/library/alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" ||
+		job.Timeout != "10m" || job.Egress != "jobnet" || job.Runtime == nil || job.Runtime.Name != "kata" ||
+		job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) || job.Secrets["main/KEY"] != "a key" {
+		t.Errorf("the old job template = %+v", job)
+	}
+}

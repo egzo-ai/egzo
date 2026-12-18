@@ -92,7 +92,7 @@ func TestTheTagFollowsTheContentNotTheTimestamps(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n", "note.txt": "one"})
 	tag := func(agent config.ResolvedAgent) string {
-		plan, err := planBuild("shop", dir, "coder", agent, "")
+		plan, err := planBuild("shop", dir, "agent", "coder", agent.Build, agent.Harness, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +128,7 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n"})
 	const prefix = "registry.example/team/egzo-harness-"
-	plan, err := planBuild("shop", dir, "coder", buildAgent(nil), prefix)
+	plan, err := planBuild("shop", dir, "agent", "coder", buildAgent(nil).Build, "claude-code", prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 
 	custom := buildAgent(nil)
 	custom.Harness = "custom"
-	if plan, err := planBuild("shop", dir, "coder", custom, ""); err != nil {
+	if plan, err := planBuild("shop", dir, "agent", "coder", custom.Build, custom.Harness, ""); err != nil {
 		t.Fatal(err)
 	} else if plan.harnessImage != "" || plan.harnessDockerImage != "" {
 		t.Errorf("a custom harness got stock images: %q, %q", plan.harnessImage, plan.harnessDockerImage)
