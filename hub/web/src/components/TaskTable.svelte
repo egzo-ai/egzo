@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Actor from "./Actor.svelte";
   import { ago, duration, stamp, taskDoing, taskFailedLabel } from "../lib/format";
   import { href } from "../lib/router.svelte";
   import type { Task } from "../lib/types";
@@ -16,9 +17,9 @@
       {#each tasks as t (t.id)}
         <tr data-task={t.id}>
           <td title={stamp(t.startedAt)}>{ago(t.startedAt)}</td>
-          <td>{t.creator}</td>
+          <td><Actor actor={t.creator} /></td>
           <td>{verbs[t.verb] ?? t.verb}{#if t.template}{" "}<span class="muted">{t.template}</span>{/if}</td>
-          {#if agentColumn}<td><a href={href.agent(project, t.agent)}>{t.agent}</a></td>{/if}
+          {#if agentColumn}<td><Actor actor={{ kind: "agent", name: t.agent }} {project} /></td>{/if}
           <td>
             {#if t.state === "running"}<Pill kind="starting" label={taskDoing(t.verb)} />
             {:else if t.state === "done"}<Pill kind="done" label="done" />

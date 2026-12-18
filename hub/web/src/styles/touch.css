@@ -101,3 +101,37 @@
   .topbar .ctx { font-size: 14px; }
   .topbar .ctx .txt { min-width: 7ch; }
 }
+
+/* ═══ Agents page on a phone ═══
+   A table of seven columns does not fit 390px: it scrolled sideways and hid the runtime, the resources and the buttons.
+   Each agent is a card instead, three lines: name, activity and buttons; its status line; runtime, resources and owner. */
+@media (max-width: 720px) {
+  .tgroup { padding: var(--space-3); gap: var(--space-2); }
+  .tg-head { flex-wrap: nowrap; align-items: flex-start; }
+  .tg-ini { display: none; }
+  /* the separator ends a line rather than starting the next */
+  .tg-sub { gap: 0 var(--space-2); }
+  .tg-sub span { white-space: nowrap; }
+  .tg-sub span + span::before { content: none; }
+  .tg-sub span:not(:last-child)::after { content: "·"; color: var(--text-3); margin-left: var(--space-2); }
+  .tg-head > .btn { flex: none; }
+
+}
+.agent-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.agent-card { display: grid; gap: 6px; padding: var(--space-2) var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-2); background: var(--bg); min-width: 0; }
+.agent-card[aria-current="true"] { border-color: var(--accent-line); }
+.agent-card .l1 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.agent-card .l1 .nm { flex: 1; min-width: 0; font-size: 15px; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.agent-card .l1 .nm .name { color: var(--text); text-decoration: none; }
+.agent-card .l1 .row-actions { flex: none; display: inline-flex; gap: var(--space-1); }
+.agent-card .l2 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
+.agent-card .l2 .pill { flex: none; }
+.agent-card .l2 .st { flex: 1; min-width: 0; color: var(--text-2); }
+.agent-card .l2 .c-owner { flex: none; margin-left: auto; max-width: 9rem; font-size: var(--text-xs); color: var(--text-2); }
+.agent-card .l2 .st .status.line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-card .l3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-3); min-width: 0; font-size: var(--text-xs); color: var(--text-2); }
+.agent-card .c-runtime { flex: none; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-1); color: var(--text); }
+.agent-card .c-runtime.muted { border: 0; padding: 0; }
+.agent-card .c-res { flex: 1; min-width: 0; }
+.agent-card .meters { grid-template-columns: auto minmax(1.5rem, 1fr) auto auto minmax(1.5rem, 1fr) auto; column-gap: 6px; }
+

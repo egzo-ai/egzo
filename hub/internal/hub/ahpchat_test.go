@@ -160,15 +160,15 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 
 	for _, who := range []store.User{alice, bob} {
 		m, err := r.hub.ChatMessageOf(ctx, who, id, "oc-1", "m1")
-		if err != nil || m.Text != "Fix the login page" || m.Subject != "Login page" || m.From != "alice" || m.FromAgent || m.Kind != "request" {
+		if err != nil || m.Text != "Fix the login page" || m.Subject != "Login page" || m.From != "alice" || m.FromUser != alice.ID || m.FromAgent || m.Kind != "request" {
 			t.Errorf("%s: %+v %v", who.Username, m, err)
 		}
 	}
 	m, err := r.hub.ChatMessageOf(ctx, bob, id, "oc-1", "m4")
-	if err != nil || m.From != "oc-2" || !m.FromAgent || m.Subject != "Which page?" || m.Text != "Which **page**?" || m.Re != "m1" || !m.Resolved || m.Outcome != "done" {
+	if err != nil || m.From != "oc-2" || !m.FromAgent || m.FromUser != "" || m.Subject != "Which page?" || m.Text != "Which **page**?" || m.Re != "m1" || !m.Resolved || m.Outcome != "done" {
 		t.Errorf("a message from another agent: %+v %v", m, err)
 	}
-	if m, err := r.hub.ChatMessageOf(ctx, bob, id, "oc-1", "m6"); err != nil || m.From != "operator" || m.FromAgent {
+	if m, err := r.hub.ChatMessageOf(ctx, bob, id, "oc-1", "m6"); err != nil || m.From != "operator" || m.FromAgent || m.FromUser != "" {
 		t.Errorf("a message from the operator: %+v %v", m, err)
 	}
 	if out, _ := r.store.OutboxAfter(ctx, 0, 100); len(out) != 2 { // m1 and m3: alice links no chat account, so m2 reaches no bridge

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, share, usagePercent, usageTone } from "./resources";
+import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, runtimeLabel, share, usagePercent, usageTone } from "./resources";
 
 const MiB = 1024 * 1024;
 
@@ -57,5 +57,19 @@ describe("resource gauges", () => {
     expect(usageTone(89)).toBe("warn");
     expect(usageTone(90)).toBe("high");
     expect(usageTone(100)).toBe("high");
+  });
+
+  it("names a runtime by what isolates the agent", () => {
+    expect(runtimeLabel("docker/runc")).toBe("docker");
+    expect(runtimeLabel("docker/crun")).toBe("docker");
+    expect(runtimeLabel("docker")).toBe("docker");
+    expect(runtimeLabel("docker/runsc")).toBe("gvisor");
+    expect(runtimeLabel("docker/sysbox-runc")).toBe("sysbox");
+    expect(runtimeLabel("docker/kata")).toBe("microvm");
+    expect(runtimeLabel("docker/io.containerd.kata.v2")).toBe("microvm");
+    expect(runtimeLabel("podman/crun")).toBe("podman");
+    expect(runtimeLabel("podman")).toBe("podman");
+    // one it does not know keeps its own name rather than a guess
+    expect(runtimeLabel("docker/youki")).toBe("youki");
   });
 });

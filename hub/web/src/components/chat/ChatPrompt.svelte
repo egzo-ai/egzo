@@ -2,6 +2,8 @@
   // What started a turn. A prompt someone typed shows as they typed it. egzo's line announcing a message ("check egzo message m… and handle
   // the request for me.") shows the message it stands for, from the hub, when the hub has it: who sent it and its subject (the agent's
   // tool call that fetches it shows what it says; the agent's Activity tab has it too).
+  import { addressOf } from "../../lib/actors";
+  import Actor from "../Actor.svelte";
   import { announced, announcement, shortId } from "../../lib/richchat";
   import type { ChatMessage } from "../../lib/types";
   import Icon from "../Icon.svelte";
@@ -41,7 +43,7 @@
       <div class="mhead">
         <span class="env" aria-hidden="true"><Icon name="mail" /></span>
         <span class="k">From:</span>
-        <span class="from">{m.from}</span>{#if m.fromAgent}<span class="tag">agent</span>{/if}
+        <span class="from"><Actor actor={addressOf(m.from, m.fromAgent, m.fromUser)} operator /></span>
         <span class="muted kind">· {kinds[m.kind] ?? "message"}{#if m.re}<span title={m.re}> on {shortId(m.re)}</span>{/if}</span>
         <code class="id" title="{m.id}, through egzo">{shortId(m.id)}</code>
       </div>
@@ -71,7 +73,6 @@
   .egzo .said + .said::before { content: " "; }
   .id { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color: var(--text-2); }
   .muted { color: var(--text-3); }
-  .tag { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; margin-left: 2px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); }
   .message[data-from-agent] { background: var(--surface-2); }
   @media (max-width: 720px) { .prompt { max-width: 88%; } }
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Actor from "./Actor.svelte";
+  import { actorOf } from "../lib/actors";
   import { stratify, tree } from "d3-hierarchy";
   import { untrack } from "svelte";
   import { api } from "../lib/api";
@@ -278,7 +280,7 @@
         <thead><tr><th>From</th><th>To</th><th>Kind</th><th>Messages</th><th>Last</th></tr></thead>
         <tbody>
           {#each graph.messages as m (m.from + m.to + m.kind)}
-            <tr><td>{nameOf(m.from)}</td><td>{nameOf(m.to)}</td><td>{m.kind}</td><td>{m.count}</td><td>{ago(m.last)}</td></tr>
+            <tr><td><Actor actor={actorOf(m.from, nameOf(m.from))} {project} /></td><td><Actor actor={actorOf(m.to, nameOf(m.to))} {project} /></td><td>{m.kind}</td><td>{m.count}</td><td>{ago(m.last)}</td></tr>
           {:else}
             <tr><td colspan="5" class="muted">No message yet.</td></tr>
           {/each}

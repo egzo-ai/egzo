@@ -428,13 +428,19 @@ network sees its services.
 
 ## Resources
 
-The agents tables of the **Agents** page have two columns for them, and each agent's page says the same in full next to who made it:
+Each agent's **Owner** is who spawned it: a person (a person icon and their username) or another agent (a bot icon and its name,
+linking to its chat while the project has it), never confused with each other whatever their names. An agent spawned from the CLI has no
+owner on the hub: `-`. Every page that names who did something shows it the same way.
 
-- **Runtime**, as `engine/runtime`: `docker/runc`, `docker/runsc`, `docker/kata`, the container's runtime as the engine reports it, or
-  the engine's default when it names none. On Podman it is the default, the only one egzo lets an agent have there
-  ([`runtime:`](project-file.md#runtime)): `podman/crun`.
+The agents tables of the **Agents** page have two columns for what an agent may use and uses, and each agent's page says the same in full next to who made it:
+
+
+- **Runtime**, by what isolates the agent: `docker` (runc or crun), `gvisor` (runsc), `sysbox`, `microvm` (Kata) or `podman`, and a
+  runtime egzo does not know by its own name. Its tooltip, and the agent's page, give it in full as `engine/runtime`: `docker/runc`,
+  `docker/runsc`, `docker/kata`, the container's runtime as the engine reports it, or the engine's default when it names none. On Podman
+  it is the default, the only one egzo lets an agent have there ([`runtime:`](project-file.md#runtime)): `podman/crun`.
 - **Resources**, what a running agent uses: memory as `docker stats` counts it, without the page cache the kernel can take back, and CPUs,
-  `312MiB · 0.4 CPU`. Its tooltip, and the agent's page, give each against its limit (the template's `resources.memory` and
+  each a gauge of its limit with the amount beside it (`312MiB`, `0.4`), amber from 70% and red from 90%. Its tooltip, and the agent's page, give each against its limit (the template's `resources.memory` and
   `resources.cpus`) with the share of it: `312MiB / 4GiB`, `0.4 / 2 CPUs`, or `no limit`. An agent that does not run shows its limits,
   `limit 4GiB · 2 CPUs`. Podman sends no earlier reading with a single one, which the CPUs used between two readings need, so on Podman
   the CPU usage is not shown, only its limit.

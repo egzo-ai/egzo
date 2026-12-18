@@ -179,8 +179,10 @@ type ChatMessage struct {
 	ID        string    `json:"id"`
 	From      string    `json:"from"`                // who sent it, in words: a person's name on the hub, an agent's, "operator" or "egzo"
 	FromAgent bool      `json:"fromAgent,omitempty"` // an agent of the project sent it
+	FromUser  string    `json:"fromUser,omitempty"`  // the id of the person who sent it: a name alone could be an agent's too
 	To        string    `json:"to"`                  // who it went to, in the same words
 	ToAgent   bool      `json:"toAgent,omitempty"`
+	ToUser    string    `json:"toUser,omitempty"`
 	Kind      string    `json:"kind"` // request, question, resolution, update
 	Subject   string    `json:"subject"`
 	Text      string    `json:"text"`
@@ -245,7 +247,16 @@ func (h *Hub) chatMessage(ctx context.Context, m store.Message) ChatMessage {
 		Resolved: !m.ResolvedAt.IsZero(), Time: m.At}
 	c.From, c.FromAgent = h.addressName(ctx, m.From)
 	c.To, c.ToAgent = h.addressName(ctx, m.To)
+	c.FromUser, c.ToUser = userIDOf(m.From), userIDOf(m.To)
 	return c
+}
+
+// userIDOf is the id of the person an address names, "" for an agent, the operator or egzo.
+func userIDOf(address string) string {
+	if id, ok := strings.CutPrefix(address, "user:"); ok {
+		return id
+	}
+	return ""
 }
 
 // addressName is an address in words: a person's name on the hub ("someone" for one it does not know), an agent's name, or operator or

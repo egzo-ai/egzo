@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { userNamed } from "../lib/actors";
+  import Actor from "./Actor.svelte";
   import { api } from "../lib/api";
   import { app } from "../lib/app.svelte";
   import { agentView } from "../lib/agentview.svelte";
@@ -71,7 +73,7 @@
     {#if data && a}
       <div class="metaline" data-testid="details">
         <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
-        <span><span class="k">by</span> {a.creator}</span>
+        <span data-testid="owner"><span class="k">owner</span> <Actor actor={a.creator} {project} /></span>
         <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
         {#if a.status}
           <span><span class="k">status</span> <span class="v" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span></span>
@@ -84,7 +86,7 @@
           <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
           <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
         {/if}
-        {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <span class="avatar" data-me={a.holder === app.user?.username ? "" : undefined}>{initials(a.holder)}</span>{a.holder === app.user?.username ? "you" : a.holder}</span>{/if}
+        {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal held by</span> <Actor actor={userNamed(a.holder)} you /></span>{/if}
       </div>
       {#if a.previews?.length}<Previews agent={a.name} previews={a.previews} off={featureOff(data.project, "previews")} />{/if}
     {:else}

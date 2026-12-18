@@ -24,6 +24,8 @@ describe("the router", () => {
     expect(parse("/p/p1/services")).toEqual({ name: "project", project: "p1", tab: "services" });
     expect(parse("/p/p1/a/coder-1/network")).toEqual({ name: "agent", project: "p1", agent: "coder-1", tab: "network" });
     expect(href.agent("p1", "coder-1", "network")).toBe("/p/p1/a/coder-1/network");
+    // a link to an agent opens its chat, whatever its harness
+    expect(href.agent("p1", "coder-1")).toBe("/p/p1/a/coder-1/chat");
     expect(parse("/p/p1/audit")).toEqual({ name: "project", project: "p1", tab: "audit" });
     expect(parse("/p/p1/approvals")).toEqual({ name: "project", project: "p1", tab: "approvals" });
     expect(parse("/p/p1/approvals/j1")).toEqual({ name: "job", project: "p1", job: "j1" });

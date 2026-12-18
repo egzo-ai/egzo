@@ -247,3 +247,11 @@ img.avatar { object-fit: cover; padding: 0; }
 .about a:hover { color: var(--text-2); }
 .side-foot .about { padding: 0 var(--space-1); }
 .home-about { margin-top: var(--space-6); text-align: center; }
+
+/* ── Actor ─────────────────────────────────────────────────────────── */
+/* who did something: a person or a bot icon, then the name (components/Actor.svelte) */
+.actor { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; vertical-align: middle; }
+.actor .icon { flex: none; color: var(--text-3); }
+.actor .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.actor a.nm { color: inherit; text-decoration: none; }
+.actor a.nm:hover { text-decoration: underline; }

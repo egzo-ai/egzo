@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Actor from "./Actor.svelte";
   import { stamp } from "../lib/format";
   import type { AuditEntry, HubAuditEntry } from "../lib/types";
 
@@ -13,7 +14,7 @@
     <tbody>
       {#each entries as e}
         <tr class={e.allowed ? "" : "refused"}>
-          <td>{stamp(e.at)}</td><td>{e.actor}</td><td>{e.client ?? ""}</td>
+          <td>{stamp(e.at)}</td><td><Actor actor={e.actor} /></td><td>{e.client ?? ""}</td>
           <td>{e.action}{#if !e.allowed} <span class="pill" data-s="warn">refused</span>{/if}</td>
           {#if hub}<td>{projectOf(e)}</td>{/if}
           <td>{e.agent}</td><td class="wrap">{e.detail}</td>

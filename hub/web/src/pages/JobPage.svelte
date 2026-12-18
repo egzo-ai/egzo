@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { actorOf } from "../lib/actors";
+  import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
   import { errorText, refreshSession, toast } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
@@ -148,7 +150,7 @@
             <h2 class="h-section">Decision</h2>
             <p class="decision-line">
               {detail.state === "denied" ? "Denied" : detail.state === "cancelled" ? "Cancelled" : "Approved"}
-              {#if detail.actorName || detail.actor} by <b>{detail.actorName || detail.actor}</b>{/if}
+              {#if detail.actor} by <b><Actor actor={actorOf(detail.actor, detail.actorName)} /></b>{/if}
               {#if detail.decidedAt} <span class="muted" title={stamp(detail.decidedAt ?? "")}>{ago(detail.decidedAt ?? "")}</span>{/if}
               {#if detail.exit !== undefined} · exit code <b>{detail.exit}</b>{/if}
             </p>
@@ -161,7 +163,7 @@
           <section class="card">
             <h2 class="h-section">End</h2>
             <p class="decision-line">
-              Killed{#if detail.killedByName || detail.killedBy}{" by "}<b>{detail.killedByName || detail.killedBy}</b>{/if}
+              Killed{#if detail.killedBy}{" by "}<b><Actor actor={actorOf(detail.killedBy, detail.killedByName)} /></b>{/if}
               {#if detail.killedAt} <span class="muted" title={stamp(detail.killedAt ?? "")}>{ago(detail.killedAt ?? "")}</span>{/if}
               {#if detail.exit !== undefined && !detail.actor && !detail.decidedAt} · exit code <b>{detail.exit}</b>{/if}
             </p>
@@ -189,7 +191,7 @@
             <dd><code data-testid="job-hash">{detail.request || "—"}</code></dd>
             <dt>Requesting agent</dt>
             <dd>
-              <a href={href.agent(project, detail.agent)}><b>{detail.agent}</b></a>
+              <b><Actor actor={{ kind: "agent", name: detail.agent }} {project} /></b>
               {#if detail.activity}{@const st = agentStatus({ running: true, activity: detail.activity, waiting: false })}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
               {#if detail.status}<span class="status muted">{detail.status}</span>{/if}
             </dd>

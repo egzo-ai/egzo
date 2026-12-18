@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Actor from "./Actor.svelte";
   import { api } from "../lib/api";
   import { errorText } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
@@ -77,7 +78,7 @@
                   <td class="muted">worktree</td>
                 {/if}
                 <td><Pill kind={wt.state === "running" ? "running" : "stopped"} label={wt.state === "removed" ? "agent removed" : wt.state} /></td>
-                <td>{wt.creator}</td>
+                <td><Actor actor={wt.creator} {project} /></td>
               </tr>
             {/each}
           {/each}

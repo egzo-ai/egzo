@@ -66,3 +66,17 @@ export function resourcesTip(r: AgentResources): string {
   const line = (name: string, text: string, shared: string) => `${name} ${text}${shared ? ` (${shared})` : ""}`;
   return [line("memory", memoryText(r), share(r.usage?.memory, r.memory)), line("CPU", cpuText(r), share(r.usage?.cpus, r.cpus))].join("\n");
 }
+
+/** The runtime as the agents table names it: what isolates the agent, not the engine's exact OCI runtime, which its tooltip keeps.
+ * docker/runc → docker, docker/runsc → gvisor, docker/sysbox-runc → sysbox, docker/kata… → microvm, podman/… → podman. */
+export function runtimeLabel(runtime: string): string {
+  const slash = runtime.indexOf("/");
+  const engine = slash < 0 ? runtime : runtime.slice(0, slash);
+  const name = slash < 0 ? "" : runtime.slice(slash + 1).toLowerCase();
+  if (engine === "podman") return "podman";
+  if (name.includes("kata")) return "microvm";
+  if (name.includes("runsc") || name.includes("gvisor")) return "gvisor";
+  if (name.includes("sysbox")) return "sysbox";
+  if (name === "" || name === "runc" || name === "crun") return engine;
+  return name;
+}
