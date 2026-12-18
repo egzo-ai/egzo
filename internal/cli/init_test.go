@@ -185,18 +185,6 @@ func TestInitInAGitRepositoryUsesTheOriginAndHasGitIgnoreDotenv(t *testing.T) {
 	}
 }
 
-func TestContains(t *testing.T) {
-	sorted := []string{"a", "c", "e"}
-	for value, want := range map[string]bool{"a": true, "c": true, "e": true, "b": false, "z": false, "": false} {
-		if got := contains(sorted, value); got != want {
-			t.Errorf("contains(%q) = %v, want %v", value, got, want)
-		}
-	}
-	if contains(nil, "a") {
-		t.Error("contains(nil)")
-	}
-}
-
 func TestScaffoldQuotesAnUnusualURL(t *testing.T) {
 	for _, url := range []string{"https://h/o/r.git#frag", "https://h/o/r.git?a=b, c: d", "https://h/{x}.git"} {
 		file, err := config.Parse([]byte(scaffold("claude-code", url)))

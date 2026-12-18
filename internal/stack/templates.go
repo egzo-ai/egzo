@@ -10,17 +10,19 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // publishedVersion is bumped when what Published holds changes in a way an older spawn cannot read. Version 2 adds the job
 // templates (`Jobs`) and the profiles only they use (`JobProfiles`): a version 1 payload cannot say whether it had no jobs or was
-// written before jobs existed, so nothing may fall back to the project file for them.
-const publishedVersion = 2
+// written before jobs existed, so nothing may fall back to the project file for them. Version 3 embeds the container core in
+// ResolvedAgent and ResolvedJob: their JSON field order (and, for a job, the field names' case) changed, so a version 2
+// payload's hashes are not this version's — run `up` again, which refuses nothing but the stale instances it reports.
+const publishedVersion = 3
 
 // Template is one agent of the file as a spawn instantiates it: everything that decides what the
 // instance is, resolved by `up`, so that a spawn needs neither the file nor any secret.
@@ -107,17 +109,28 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
 		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
-	for _, job := range project.Jobs {
+	for _, name := range names.SortedKeys(project.Jobs) {
+		job := project.Jobs[name]
 		if profile := project.Egress[job.Egress]; profile != nil {
 			published.JobProfiles[job.Egress] = profile
 		}
+		if job.Build == nil {
+			continue
+		}
+		// The tag `up` builds, as for an agent below: ensureImages builds it, then pins the job to the built image's digest.
+		plan, err := planBuild(project.Name, dir, fmt.Sprintf("job %q", name), "job-"+name, job.Build, "", harnessPrefix)
+		if err != nil {
+			return Published{}, err
+		}
+		job.Image = plan.Tag
+		published.Jobs[name] = job // published.Jobs is project.Jobs' map: the project sees the tag too, until ensureImages pins it
 	}
-	for _, name := range sortedKeys(project.Agents) {
+	for _, name := range names.SortedKeys(project.Agents) {
 		agent := project.Agents[name]
 		image := agentImage(agent, harnessPrefix)
 		if agent.Build != nil {
 			// the tag `up` builds: it covers the context, so a changed file changes the template
-			plan, err := planBuild(project.Name, dir, name, agent, harnessPrefix)
+			plan, err := planBuild(project.Name, dir, fmt.Sprintf("agent %q", name), name, agent.Build, agent.Harness, harnessPrefix)
 			if err != nil {
 				return Published{}, err
 			}
@@ -156,7 +169,7 @@ func templateHash(template Template) string {
 }
 
 // Names lists the templates, sorted.
-func (p Published) Names() []string { return sortedKeys(p.Templates) }
+func (p Published) Names() []string { return names.SortedKeys(p.Templates) }
 
 // Marshal is the form the templates are stored in.
 func (p Published) Marshal() ([]byte, error) { return json.Marshal(p) }
@@ -290,10 +303,8 @@ func publishTemplates(ctx context.Context, c *engine.Client, p Published, contro
 
 // templateNamesList is for messages.
 func templateNamesList(p Published) string {
-	names := p.Names()
-	if len(names) == 0 {
-		return "none"
+	if names := p.Names(); len(names) > 0 {
+		return strings.Join(names, ", ")
 	}
-	sort.Strings(names)
-	return strings.Join(names, ", ")
+	return "none"
 }

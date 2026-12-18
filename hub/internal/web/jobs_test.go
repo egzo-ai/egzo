@@ -40,7 +40,7 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	ev := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", "pending", "")
 	files := map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"}
 	ev.Job.Bundle = files
-	ev.Job.Request = hublink.JobEventHash(*ev.Job, files)
+	ev.Job.Request = ev.Job.RequestHash(files)
 	request := ev.Job.Request
 	web.SetJob("coder-1", "j1", *ev.Job)
 	web.PushEvent(ev)

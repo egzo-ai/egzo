@@ -82,8 +82,8 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 	if spec.User != jobUser || strings.HasPrefix(spec.User, "0:") || spec.User == "0" {
 		t.Errorf("a job on a rootless engine runs as %q, want the fixed non-zero %q", spec.User, jobUser)
 	}
-	if spec.PidsLimit != 0 || spec.NanoCPUs != 0 || spec.Memory != 0 || spec.MemorySwap != 0 {
-		t.Errorf("a job without resources = pids %d cpus %d memory %d/%d, want no limits: defaults are resolved at approval, not at run time",
+	if spec.PidsLimit != config.DefaultPids || spec.NanoCPUs != 0 || spec.Memory != 0 || spec.MemorySwap != 0 {
+		t.Errorf("a job without resources = pids %d cpus %d memory %d/%d, want the default pids and no other limit",
 			spec.PidsLimit, spec.NanoCPUs, spec.Memory, spec.MemorySwap)
 	}
 
@@ -105,6 +105,32 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 	}
 	if spec.PidsLimit != config.DefaultPids {
 		t.Errorf("a job whose record holds the default pids = %d, want %d", spec.PidsLimit, config.DefaultPids)
+	}
+}
+
+func TestAJobContainerSharesTheAgentBaseAndNeverItsCapabilities(t *testing.T) {
+	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Agent: "coder-1",
+		JobEvent: hublink.JobEvent{Template: "deploy", Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64),
+			Runtime: "kata", Resources: config.Resources{CPUs: 1, Memory: "256m"}, Command: []string{"./run.sh"}}}}
+	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.KeepCapabilities || len(spec.CapAdd) > 0 || len(spec.SecurityOpt) > 0 {
+		t.Errorf("a job carries capabilities: keep=%v cap_add=%v security_opt=%v, want none, ever",
+			spec.KeepCapabilities, spec.CapAdd, spec.SecurityOpt)
+	}
+	if !spec.Init || spec.Runtime != "kata" || spec.Tmpfs["/run/egzo"] == "" {
+		t.Errorf("the shared base is missing: init=%v runtime=%q tmpfs=%v", spec.Init, spec.Runtime, spec.Tmpfs)
+	}
+	found := false
+	for _, mount := range spec.Mounts {
+		if mount.Source == "p_ca" && mount.Target == caAgentDir && mount.ReadOnly {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the project CA is not mounted read-only: %+v", spec.Mounts)
 	}
 }
 

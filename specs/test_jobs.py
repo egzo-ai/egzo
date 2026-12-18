@@ -53,6 +53,30 @@ def test_a_job_template_resolves_its_allowlists_and_defaults(project):
     assert "jobs" not in project.resolved(spec(agents={"coder": custom("alpine")}))["agents"]["coder"], "none, none requested"
 
 
+def test_a_job_template_takes_a_build_like_a_templates(project):
+    context = project.mkdir("jobctx")
+    (context / "Dockerfile").write_text("FROM alpine:3\n")
+    resolved = project.resolved(document(image=None, build="./jobctx"))
+    job = resolved["jobs"]["prod-deploy"]
+    assert job["build"] == {"context": "./jobctx", "dockerfile": "Dockerfile"}
+    assert "image" not in job, "the build makes the image"
+
+    resolved = project.resolved(document(image=None, build={"context": "./jobctx", "target": "run", "args": {"A": "1"}}))
+    assert resolved["jobs"]["prod-deploy"]["build"] == {"context": "./jobctx", "dockerfile": "Dockerfile", "args": {"A": "1"}, "target": "run"}
+
+
+def test_a_job_template_refuses_build_and_image_together_and_a_missing_context(project):
+    context = project.mkdir("jobctx")
+    (context / "Dockerfile").write_text("FROM alpine:3\n")
+    result = project.config(document(build="./jobctx"))
+    assert result.returncode != 0, result.stdout
+    assert 'job "prod-deploy": build and image exclude each other' in result.stderr, result.stderr
+
+    result = project.config(document(image=None, build="./nowhere"))
+    assert result.returncode != 0, result.stdout
+    assert "./nowhere" in result.stderr, result.stderr
+
+
 def test_a_job_template_resolves_and_validates_its_resources_like_a_templates(project):
     resolved = project.resolved(document(resources={"cpus": 1.5, "memory": "512m", "pids": 64}))
     assert resolved["jobs"]["prod-deploy"]["resources"] == {"cpus": 1.5, "memory": "512m", "pids": 64}
@@ -111,8 +135,10 @@ JOB_REFUSED = [
     ("an unknown service", {"services": {"nope": "x"}}, '"nope" is not a service'),
     ("a service without a description", {"services": {"db": ""}}, "needs a description"),
     ("a service of another profile", {"egress": None}, 'is not a service the job\'s egress profile "default" declares'),
-    # The settings that give an agent extra privileges are not for jobs.
+    # The capability settings are agent-only and are not for jobs.
     ("drop_capabilities", {"drop_capabilities": False}, 'unknown key "drop_capabilities"'),
+    ("cap_add", {"cap_add": ["SYS_ADMIN"]}, 'unknown key "cap_add"'),
+    ("security_opt", {"security_opt": ["seccomp=unconfined"]}, 'unknown key "security_opt"'),
     ("workspaces", {"workspaces": ["repo"]}, 'unknown key "workspaces"'),
     ("ports", {"ports": {"web": "8080/http"}}, 'unknown key "ports"'),
     ("the browser", {"browser": True}, 'unknown key "browser"'),

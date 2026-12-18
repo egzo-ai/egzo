@@ -325,7 +325,7 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 			for _, name := range runnable {
 				if template, ok := published.Jobs[name]; ok {
 					available[name] = JobTemplate{Secrets: template.Secrets, Services: template.Services, Image: template.Image,
-						Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
+						Timeout: template.Timeout, Resources: template.Resources.WithDefaultPids(),
 						Egress: access.JobOf(template.Egress, published.JobProfiles[template.Egress], template.Services)}
 				}
 			}

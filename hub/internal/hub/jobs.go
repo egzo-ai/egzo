@@ -82,7 +82,7 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		Created: at, Updated: at}
 	// A job.request carries the bundle: keep it only after it verifies against the request hash it is covered by.
 	if state == hublink.JobPending && len(j.Bundle) > 0 {
-		if j.Request != "" && hublink.JobEventHash(*j, j.Bundle) == j.Request {
+		if j.Request != "" && j.RequestHash(j.Bundle) == j.Request {
 			job.Bundle = maps.Clone(j.Bundle)
 		} else {
 			h.log.Warn("a job request's bundle does not match its request hash; not kept", "project", project, "job", job.ID)

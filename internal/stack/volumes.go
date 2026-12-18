@@ -16,6 +16,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // Workspaces live in engine volumes, never on the host, so everything that needs them needs only the engine.
@@ -112,12 +113,12 @@ func volumeExists(ctx context.Context, c *engine.Client, name string) (bool, err
 
 // EnsureDirectoryVolumes makes the volumes of the directory workspaces that are missing, empty and the agent user's.
 // With names it makes only those; a name that is not a directory workspace of the project is ignored.
-func EnsureDirectoryVolumes(ctx context.Context, c *engine.Client, env PrepEnv, project *config.Resolved, dir string, names ...string) error {
-	if len(names) == 0 {
-		names = sortedKeys(project.Workspaces)
+func EnsureDirectoryVolumes(ctx context.Context, c *engine.Client, env PrepEnv, project *config.Resolved, dir string, only ...string) error {
+	if len(only) == 0 {
+		only = names.SortedKeys(project.Workspaces)
 	}
-	sort.Strings(names)
-	for _, name := range names {
+	sort.Strings(only)
+	for _, name := range only {
 		ws, ok := project.Workspaces[name]
 		if !ok || ws.Git != nil {
 			continue

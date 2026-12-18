@@ -6,11 +6,11 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"slices"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // The templates are read from the project's spec snapshot: the resolved project file as `egzo project up` applied it. Only what the
@@ -69,15 +69,6 @@ type portJSON struct {
 	Protocol string `json:"protocol"`
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 // templates answers what each template of the project gives an agent, read from its spec snapshot.
 func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.User) {
 	spec, err := s.hub.Spec(r.Context(), user, r.PathValue("project"))
@@ -91,20 +82,20 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 		return
 	}
 	out := make([]templateJSON, 0, len(snap.Config.Agents))
-	for _, name := range sortedKeys(snap.Config.Agents) {
+	for _, name := range names.SortedKeys(snap.Config.Agents) {
 		a := snap.Config.Agents[name]
 		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions,
 			Workspaces: []mountJSON{}, Ports: []portJSON{}, Egress: egressJSON{Profile: a.Egress, Allow: []string{}, Services: []string{}, SSH: []string{}}}
 		for _, m := range a.Workspaces {
 			t.Workspaces = append(t.Workspaces, mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode})
 		}
-		for _, p := range sortedKeys(a.Ports) {
+		for _, p := range names.SortedKeys(a.Ports) {
 			t.Ports = append(t.Ports, portJSON{Name: p, Port: a.Ports[p].Port, Protocol: a.Ports[p].Protocol})
 		}
 		if profile := snap.Config.Egress[a.Egress]; profile != nil {
 			t.Egress.Allow = append(t.Egress.Allow, profile.Allow...)
-			t.Egress.Services = sortedKeys(profile.Services)
-			t.Egress.SSH = sortedKeys(profile.SSH)
+			t.Egress.Services = names.SortedKeys(profile.Services)
+			t.Egress.SSH = names.SortedKeys(profile.SSH)
 		}
 		out = append(out, t)
 	}

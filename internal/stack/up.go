@@ -102,11 +102,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 
 	// The images first: a build or a job image that cannot be pulled is where `up` is most likely to fail, and nothing is
 	// changed yet.
-	pinnedImages, err := pinJobImages(ctx, c, project, published, opts, out)
-	if err != nil {
-		return err
-	}
-	built, err := buildImages(ctx, c, project, dir, published, opts, out)
+	images, err := ensureImages(ctx, c, project, dir, published, opts, out)
 	if err != nil {
 		return err
 	}
@@ -193,7 +189,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 			return err
 		}
 	}
-	if len(plan) == 0 && !pinnedImages && !built && !pushed && !stored && !published2 {
+	if len(plan) == 0 && !images && !pushed && !stored && !published2 {
 		fmt.Fprintln(out, "nothing to do")
 	}
 	if !opts.DryRun {

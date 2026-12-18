@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/proxy"
 )
 
@@ -29,10 +30,10 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 	if project.Proxy != nil && project.Proxy.Upstream != nil {
 		policy.Upstream = &proxy.Upstream{CA: secrets[upstreamCAKey], PrivateHosts: project.Proxy.Upstream.PrivateHosts}
 	}
-	for _, name := range usedProfiles(project) {
+	for _, name := range project.EgressProfiles() {
 		profile := project.Egress[name]
 		entry := proxy.Profile{Allow: append([]string{}, profile.Allow...)}
-		for _, serviceName := range sortedKeys(profile.Services) {
+		for _, serviceName := range names.SortedKeys(profile.Services) {
 			service := profile.Services[serviceName]
 			service2 := proxy.Service{Name: serviceName, Hosts: service.Hosts, Paths: service.Paths, Secret: secrets[service.SecretRef()], Inspect: service.Inspect}
 			if service.OAuth() {
@@ -43,7 +44,7 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 			}
 			entry.Services = append(entry.Services, service2)
 		}
-		for _, serverName := range sortedKeys(profile.SSH) {
+		for _, serverName := range names.SortedKeys(profile.SSH) {
 			server := profile.SSH[serverName]
 			entry.SSH = append(entry.SSH, proxy.SSHServer{
 				Name: serverName, Host: server.Host, Port: server.Port, User: server.User, Key: secrets[server.Key], HostKey: server.HostKey,
@@ -53,9 +54,9 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 	}
 	// The job templates and their allowlists, with the values the proxy alone serves to an approved job (#365). The profiles
 	// only jobs use are in the policy too: a job signs in under its template's profile like an agent under its own.
-	for _, name := range sortedKeys(project.Jobs) {
+	for _, name := range names.SortedKeys(project.Jobs) {
 		job := project.Jobs[name]
-		entry := proxy.JobPolicy{Profile: job.Egress, Services: sortedKeys(job.Services), Secrets: map[string]string{}}
+		entry := proxy.JobPolicy{Profile: job.Egress, Services: names.SortedKeys(job.Services), Secrets: map[string]string{}}
 		for ref := range job.Secrets {
 			entry.Secrets[ref] = secrets[ref]
 		}
@@ -68,22 +69,6 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 	sum := sha256.Sum256(data)
 	policy.Hash = hex.EncodeToString(sum[:])
 	return policy
-}
-
-// usedProfiles lists, sorted, the egress profiles some agent or job template of the project runs under.
-func usedProfiles(project *config.Resolved) []string {
-	seen := map[string]bool{}
-	for _, agent := range project.Agents {
-		if project.Egress[agent.Egress] != nil {
-			seen[agent.Egress] = true
-		}
-	}
-	for _, job := range project.Jobs {
-		if project.Egress[job.Egress] != nil {
-			seen[job.Egress] = true
-		}
-	}
-	return sortedKeys(seen)
 }
 
 // BindingFor is what the proxy needs to let an instance through: its id, its credentials, the profile of its template and
@@ -103,20 +88,10 @@ const upstreamCAKey = "proxy.upstream.ca"
 // without the credentials its profile promises, and a job must not be approvable when its secret is gone.
 func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, error) {
 	// Every profile an agent or a job template runs under: a profile only jobs use holds the credentials of their services too.
-	profiles := map[string]bool{}
-	for _, agent := range project.Agents {
-		profiles[agent.Egress] = true
-	}
-	for _, job := range project.Jobs {
-		profiles[job.Egress] = true
-	}
 	needed := map[string]bool{}
 	keys := map[string]bool{}
-	for name := range profiles {
+	for _, name := range project.EgressProfiles() {
 		profile := project.Egress[name]
-		if profile == nil {
-			continue
-		}
 		for _, service := range profile.Services {
 			if service.Placeholder != "" && service.SecretRef() != "" {
 				needed[service.SecretRef()] = true
@@ -138,7 +113,7 @@ func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, er
 			values[project.SecretKey] = value
 		}
 	}
-	for _, ref := range sortedKeys(keys) {
+	for _, ref := range names.SortedKeys(keys) {
 		value, err := ReadSecretText(project.Secrets[ref], dir)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("secret %s: %v", ref, err))
@@ -171,7 +146,7 @@ func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, er
 			jobSecrets[ref] = true
 		}
 	}
-	for _, ref := range sortedKeys(jobSecrets) {
+	for _, ref := range names.SortedKeys(jobSecrets) {
 		if _, read := values[ref]; read {
 			continue
 		}
@@ -218,7 +193,7 @@ func checkCredentialKinds(project *config.Resolved, values map[string]string) []
 	seen := map[string]bool{}
 	for _, agent := range project.Agents {
 		for name, service := range project.Egress[agent.Egress].Services {
-			if service.Placeholder == "" || service.SecretRef() == "" || !contains(service.Hosts, "api.anthropic.com") || seen[name+service.SecretRef()] {
+			if service.Placeholder == "" || service.SecretRef() == "" || !slices.Contains(service.Hosts, "api.anthropic.com") || seen[name+service.SecretRef()] {
 				continue
 			}
 			seen[name+service.SecretRef()] = true
@@ -236,13 +211,4 @@ func checkCredentialKinds(project *config.Resolved, values map[string]string) []
 	}
 	sort.Strings(problems)
 	return problems
-}
-
-func contains(list []string, value string) bool {
-	for _, item := range list {
-		if item == value {
-			return true
-		}
-	}
-	return false
 }

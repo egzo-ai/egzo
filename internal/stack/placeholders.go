@@ -12,6 +12,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // standInEnv is what a new instance is given of its placeholder services: each one's variable, holding the instance's own
@@ -59,7 +60,7 @@ func standInEnv(ctx context.Context, c *engine.Client, project string, profile *
 func gitCredentialEnv(profile *config.ResolvedProfile, variables map[string]string) map[string]string {
 	env := map[string]string{}
 	count := 0
-	for _, name := range sortedKeys(profile.Services) {
+	for _, name := range names.SortedKeys(profile.Services) {
 		service := profile.Services[name]
 		if service.GitCredentialHelper == nil || variables[name] == "" {
 			continue

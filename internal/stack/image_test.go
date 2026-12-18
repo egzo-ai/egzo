@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -138,6 +140,107 @@ func inspectClient(t *testing.T, status int, body string) *engine.Client {
 		t.Fatal(err)
 	}
 	return &engine.Client{API: api}
+}
+
+func TestABuiltImagePinsByItsDigestWhenTheEngineReportsNone(t *testing.T) {
+	// A local build may have no repository digest (Docker's classic store): the image's own digest is what the engine
+	// knows it by, under the repository its tag names.
+	built := inspectFromJSON(t, `{"Id":"`+imageDigest+`","RepoTags":["localhost/egzo-build/shop-job-deploy:0123456789abcdef"]}`)
+	if got, err := pinnedBuiltReference(built, "localhost/egzo-build/shop-job-deploy:0123456789abcdef"); err != nil ||
+		got != "localhost/egzo-build/shop-job-deploy@"+imageDigest {
+		t.Errorf("built pin = %q %v, want localhost/egzo-build/shop-job-deploy@%s", got, err, imageDigest)
+	}
+	// With a repository digest the engine reports, that digest wins, as for a pulled image.
+	pulled := inspectFromJSON(t, `{"Id":"`+otherDigest+`","RepoTags":["localhost/egzo-build/shop-job-deploy:0123456789abcdef"],
+		"RepoDigests":["localhost/egzo-build/shop-job-deploy@`+imageDigest+`"]}`)
+	if got, err := pinnedBuiltReference(pulled, "localhost/egzo-build/shop-job-deploy:0123456789abcdef"); err != nil ||
+		got != "localhost/egzo-build/shop-job-deploy@"+imageDigest {
+		t.Errorf("built pin with a repository digest = %q %v, want the repository digest", got, err)
+	}
+	if _, err := pinnedBuiltReference(image.InspectResponse{}, "localhost/egzo-build/shop-job-deploy:0123456789abcdef"); err == nil {
+		t.Error("a built image with no digest at all was pinned")
+	}
+}
+
+// builtJobProject is a project with one job template that builds its image, published: its image is the build tag.
+func builtJobProject(t *testing.T) (*config.Resolved, Published, string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeTree(t, filepath.Join(dir, "jobctx"), map[string]string{"Dockerfile": "FROM alpine\n"})
+	project := &config.Resolved{
+		Name:   "shop",
+		Egress: map[string]*config.ResolvedProfile{"default": {}},
+		Jobs: map[string]config.ResolvedJob{"deploy": {
+			Timeout: "5m",
+			ResolvedContainer: config.ResolvedContainer{
+				Build:  &config.ResolvedBuild{Context: "jobctx", Dockerfile: "Dockerfile"},
+				Egress: "default",
+			},
+		}},
+	}
+	published := publish(t, project, dir)
+	return project, published, dir
+}
+
+// inspectEngine serves image inspect from inspect body (or 404 when empty) and an empty image list.
+func inspectEngine(t *testing.T, inspect string) *engine.Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/images/json"):
+			_, _ = w.Write([]byte("[]"))
+		case inspect == "":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"No such image"}`))
+		default:
+			_, _ = w.Write([]byte(inspect))
+		}
+	}))
+	t.Cleanup(server.Close)
+	api, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), client.WithVersion("1.45"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &engine.Client{API: api}
+}
+
+func TestEnsureImagesPinsABuiltJobToTheBuiltDigest(t *testing.T) {
+	project, published, dir := builtJobProject(t)
+	tag := published.Jobs["deploy"].Image
+	if !strings.HasPrefix(tag, BuildRepository+"shop-job-deploy:") {
+		t.Fatalf("published built job image = %q, want its build tag", tag)
+	}
+	// The tag is already on the engine (built by an earlier `up` that failed before pinning): no build, just the pin.
+	c := inspectEngine(t, `{"Id":"`+imageDigest+`","RepoTags":["`+tag+`"]}`)
+	var out bytes.Buffer
+	if _, err := ensureImages(context.Background(), c, project, dir, published, Options{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "localhost/egzo-build/shop-job-deploy@" + imageDigest
+	if job := project.Jobs["deploy"]; job.Image != want || job.Build != nil {
+		t.Errorf("project job after pinning = image %q build %+v, want pinned to %q with the build spent", job.Image, job.Build, want)
+	}
+	if job := published.Jobs["deploy"]; job.Image != want || job.Build != nil {
+		t.Errorf("published job after pinning = image %q build %+v, want the same pin", job.Image, job.Build)
+	}
+}
+
+func TestEnsureImagesDryRunReportsAJobBuildWithoutBuilding(t *testing.T) {
+	project, published, dir := builtJobProject(t)
+	tag := published.Jobs["deploy"].Image
+	c := inspectEngine(t, "")
+	var out bytes.Buffer
+	changed, err := ensureImages(context.Background(), c, project, dir, published, Options{DryRun: true}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed || !strings.Contains(out.String(), "would build image "+tag+` for job "deploy"`) {
+		t.Errorf("dry run = changed %v out %q, want a would-build for job deploy", changed, out.String())
+	}
+	if job := project.Jobs["deploy"]; job.Build == nil || job.Image != tag {
+		t.Errorf("a dry run pinned the job: %+v", job.ResolvedContainer)
+	}
 }
 
 func TestDryRunPinsALocalImageWithoutPulling(t *testing.T) {

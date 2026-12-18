@@ -92,7 +92,7 @@ func TestTheTagFollowsTheContentNotTheTimestamps(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n", "note.txt": "one"})
 	tag := func(agent config.ResolvedAgent) string {
-		plan, err := planBuild("shop", dir, "coder", agent, "")
+		plan, err := planBuild("shop", dir, `agent "coder"`, "coder", agent.Build, agent.Harness, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +128,8 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n"})
 	const prefix = "registry.example/team/egzo-harness-"
-	plan, err := planBuild("shop", dir, "coder", buildAgent(nil), prefix)
+	agent := buildAgent(nil)
+	plan, err := planBuild("shop", dir, `agent "coder"`, "coder", agent.Build, agent.Harness, prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +142,33 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 
 	custom := buildAgent(nil)
 	custom.Harness = "custom"
-	if plan, err := planBuild("shop", dir, "coder", custom, ""); err != nil {
+	if plan, err := planBuild("shop", dir, `agent "coder"`, "coder", custom.Build, custom.Harness, ""); err != nil {
 		t.Fatal(err)
 	} else if plan.harnessImage != "" || plan.harnessDockerImage != "" {
 		t.Errorf("a custom harness got stock images: %q, %q", plan.harnessImage, plan.harnessDockerImage)
+	}
+}
+
+func TestAJobBuildGetsNoHarnessImagesAndItsOwnTag(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n"})
+	build := &config.ResolvedBuild{Context: "agent", Dockerfile: "Dockerfile"}
+	job, err := planBuild("shop", dir, `job "coder"`, "job-coder", build, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.harnessImage != "" || job.harnessDockerImage != "" {
+		t.Errorf("a job build got stock harness images: %q %q", job.harnessImage, job.harnessDockerImage)
+	}
+	if !strings.HasPrefix(job.Tag, BuildRepository+"shop-job-coder:") {
+		t.Fatalf("job tag = %s, want the job- repository", job.Tag)
+	}
+	agent, err := planBuild("shop", dir, `agent "coder"`, "coder", build, "custom", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agent.Tag == job.Tag {
+		t.Errorf("an agent and a job of one name share a build tag: %s", agent.Tag)
 	}
 }
 

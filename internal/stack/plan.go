@@ -5,6 +5,7 @@ package stack
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -86,7 +87,7 @@ func BuildPlan(desired Desired, observed Observed, recreate bool) []Action {
 		}
 		// A sidecar may still be attached to a network that goes away: detach it first.
 		for _, c := range observed.Resources {
-			if c.Type == "container" && !removed[c.Name] && containsString(c.Networks, r.Name) {
+			if c.Type == "container" && !removed[c.Name] && slices.Contains(c.Networks, r.Name) {
 				disconnects = append(disconnects, Action{Verb: "disconnect", Type: "network", Name: r.Name, ID: r.ID, Peer: c.Name})
 			}
 		}
@@ -96,7 +97,7 @@ func BuildPlan(desired Desired, observed Observed, recreate bool) []Action {
 	for _, attachment := range desired.Attachments {
 		existing := observed.find("container", attachment.Container)
 		for _, network := range attachment.Networks {
-			if removed[attachment.Container] || existing == nil || !containsString(existing.Networks, network) {
+			if removed[attachment.Container] || existing == nil || !slices.Contains(existing.Networks, network) {
 				connects = append(connects, Action{Verb: "connect", Type: "network", Name: network, Peer: attachment.Container, Alias: attachment.Alias})
 			}
 		}
@@ -113,13 +114,4 @@ func BuildPlan(desired Desired, observed Observed, recreate bool) []Action {
 func rebuilt(desired Desired, spec ContainerSpec, existing *Resource) bool {
 	want := desired.ImageIDs[spec.Image]
 	return want != "" && existing.ImageID != "" && strings.TrimPrefix(want, "sha256:") != strings.TrimPrefix(existing.ImageID, "sha256:")
-}
-
-func containsString(list []string, value string) bool {
-	for _, item := range list {
-		if item == value {
-			return true
-		}
-	}
-	return false
 }

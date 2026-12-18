@@ -16,6 +16,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/harness"
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 func desireProject() *config.Resolved {
@@ -46,12 +47,12 @@ var desireInputs = Inputs{Image: "egzo:test", Tokens: map[string]string{"coder":
 // desireErr is the infrastructure of the project plus every agent of the project as an instance of the
 // same name: what the project looks like once each template was spawned once.
 func desireErr(project *config.Resolved, dir string, inputs Inputs) (Desired, error) {
-	inputs.Instances = sortedKeys(project.Agents)
+	inputs.Instances = names.SortedKeys(project.Agents)
 	desired, err := Desire(project, dir, inputs)
 	if err != nil {
 		return desired, err
 	}
-	for _, name := range sortedKeys(project.Agents) {
+	for _, name := range names.SortedKeys(project.Agents) {
 		instance, err := DesireInstance(project, dir, inputs, name, InstanceIdentity{Template: name, Actor: "operator", TemplateHash: "th"})
 		if err != nil {
 			return desired, err
@@ -214,8 +215,8 @@ func TestDesireAgentContainer(t *testing.T) {
 	}
 
 	wantMounts := []MountSpec{
-		{Source: "proj_coder-home", Target: "/home/agent"},
 		{Source: "proj_ca", Target: "/etc/egzo/ca", ReadOnly: true},
+		{Source: "proj_coder-home", Target: "/home/agent"},
 		{Source: "proj_ws.shared", Target: config.WorkspaceRoot + "/shared"},
 	}
 	if !slices.Equal(coder.Mounts, wantMounts) {
@@ -383,16 +384,6 @@ func TestAgentImage(t *testing.T) {
 	}
 	if got := agentImage(config.ResolvedAgent{Harness: "pi"}, "localhost:5000/h-"); !strings.HasPrefix(got, "localhost:5000/h-pi:") {
 		t.Errorf("image with a registry prefix = %q", got)
-	}
-}
-
-func TestSortedKeys(t *testing.T) {
-	got := sortedKeys(map[string]int{"b": 1, "c": 2, "a": 3})
-	if !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Errorf("sortedKeys = %v", got)
-	}
-	if got := sortedKeys[int](nil); len(got) != 0 {
-		t.Errorf("sortedKeys(nil) = %v", got)
 	}
 }
 

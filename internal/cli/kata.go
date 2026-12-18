@@ -127,17 +127,21 @@ func kataMemoryLines(templates []kataTemplate, runtimes map[string]probed, shmSi
 // reportKataMemory probes every runtime a template names and, for those whose VMs keep their memory on /dev/shm, checks /dev/shm on the
 // engine's host against one VM of each of their templates.
 func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Resolved, runtimeNames []engine.Runtime, report func(level, format string, a ...any)) {
+	// each visits every template's container core, agents then jobs; name is what a kata template is shown as.
+	each := func(visit func(string, config.ResolvedContainer)) {
+		for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
+			visit(name, project.Agents[name].ResolvedContainer)
+		}
+		for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
+			visit(fmt.Sprintf("job %q", name), project.Jobs[name].ResolvedContainer)
+		}
+	}
 	named := map[string]bool{}
-	for _, agent := range project.Agents {
-		if agent.Runtime != nil && engine.HasRuntime(runtimeNames, agent.Runtime.Name) {
-			named[agent.Runtime.Name] = true
+	each(func(_ string, core config.ResolvedContainer) {
+		if core.Runtime != nil && engine.HasRuntime(runtimeNames, core.Runtime.Name) {
+			named[core.Runtime.Name] = true
 		}
-	}
-	for _, job := range project.Jobs {
-		if job.Runtime != nil && engine.HasRuntime(runtimeNames, job.Runtime.Name) {
-			named[job.Runtime.Name] = true
-		}
-	}
+	})
 	if len(named) == 0 {
 		return
 	}
@@ -162,28 +166,16 @@ func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Res
 		}
 	}
 	var templates []kataTemplate
-	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
-		agent := project.Agents[name]
-		if agent.Runtime == nil {
-			continue
+	each(func(name string, core config.ResolvedContainer) {
+		if core.Runtime == nil {
+			return
 		}
-		if _, ok := runtimes[agent.Runtime.Name]; !ok {
-			continue
+		if _, ok := runtimes[core.Runtime.Name]; !ok {
+			return
 		}
-		memory, _ := units.RAMInBytes(agent.Resources.Memory) // valid, or empty: the file was checked
-		templates = append(templates, kataTemplate{name: name, runtime: agent.Runtime.Name, memory: max(0, memory)})
-	}
-	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
-		job := project.Jobs[name]
-		if job.Runtime == nil {
-			continue
-		}
-		if _, ok := runtimes[job.Runtime.Name]; !ok {
-			continue
-		}
-		memory, _ := units.RAMInBytes(job.Resources.Memory) // valid, or empty: the file was checked
-		templates = append(templates, kataTemplate{name: fmt.Sprintf("job %q", name), runtime: job.Runtime.Name, memory: max(0, memory)})
-	}
+		memory, _ := units.RAMInBytes(core.Resources.Memory) // valid, or empty: the file was checked
+		templates = append(templates, kataTemplate{name: name, runtime: core.Runtime.Name, memory: max(0, memory)})
+	})
 	if len(templates) == 0 {
 		return
 	}

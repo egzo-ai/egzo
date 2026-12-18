@@ -101,11 +101,11 @@ func (s *Server) BindJob(request JobRequest) (JobBinding, error) {
 	if _, ok := policy.Profiles[template.Profile]; !ok {
 		return JobBinding{}, fmt.Errorf("job template %q runs under egress profile %q, which the loaded policy does not have", request.Template, template.Profile)
 	}
-	secrets, err := approvedSecrets(request.Secrets, template.Secrets)
+	secrets, err := approvedNames(request.Secrets, func(ref string) bool { _, ok := template.Secrets[ref]; return ok }, "secret")
 	if err != nil {
 		return JobBinding{}, fmt.Errorf("job template %q: %w", request.Template, err)
 	}
-	services, err := approvedServices(request.Services, template.Services)
+	services, err := approvedNames(request.Services, func(name string) bool { return slices.Contains(template.Services, name) }, "service")
 	if err != nil {
 		return JobBinding{}, fmt.Errorf("job template %q: %w", request.Template, err)
 	}
@@ -394,30 +394,14 @@ func (s *Server) takeJobSecrets(policy *Policy, job *JobBinding) (map[string]str
 	return values, nil
 }
 
-// approvedSecrets checks that every secret a request named is one the job template allows, and returns them sorted and once each.
-func approvedSecrets(requested []string, allowed map[string]string) ([]string, error) {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(requested))
-	for _, ref := range requested {
-		if _, ok := allowed[ref]; !ok {
-			return nil, fmt.Errorf("secret %q is not one the job template allows", clip(ref))
-		}
-		if !seen[ref] {
-			seen[ref] = true
-			out = append(out, ref)
-		}
-	}
-	slices.Sort(out)
-	return out, nil
-}
-
-// approvedServices checks that every service a request named is one the job template allows, and returns them sorted and once each.
-func approvedServices(requested, allowed []string) ([]string, error) {
+// approvedNames checks that every name a request named is one the job template allows (allowed says so), and returns
+// them sorted and once each: the secrets a request named, and its services.
+func approvedNames(requested []string, allowed func(string) bool, what string) ([]string, error) {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(requested))
 	for _, name := range requested {
-		if !slices.Contains(allowed, name) {
-			return nil, fmt.Errorf("service %q is not one the job template allows", clip(name))
+		if !allowed(name) {
+			return nil, fmt.Errorf("%s %q is not one the job template allows", what, clip(name))
 		}
 		if !seen[name] {
 			seen[name] = true
