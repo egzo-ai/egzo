@@ -288,6 +288,7 @@ func jobContainer(run JobRun, network string, identity engine.Identity) (Contain
 		env[name] = value
 	}
 	// egzo's helper fetches the secrets, then the command replaces it; the image's own entrypoint never runs.
+	spec.Image = engineImage(spec.Image) // the approved digest, as the engine finds it
 	spec.Entrypoint, spec.SetEntrypoint = []string{"/egzo"}, true
 	spec.Cmd = append([]string{"job", "run", "--"}, run.Command...)
 	spec.Env = envList(env)

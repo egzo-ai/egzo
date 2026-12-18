@@ -443,6 +443,36 @@ def test_retagging_and_pulling_a_job_image_does_not_change_the_pinned_digest_unt
         registry.forget(remote)
 
 
+def test_a_job_template_built_by_up_is_pinned_to_the_built_image_and_its_job_runs_it(engine, egzo, fake_hub, session_image, make_project):
+    """`build:` on a job template, as on an agent's: `project up` builds the image through the same build path, then pins the
+    template to the built image's own digest. The approval covers that digest, and the link runs it from the engine."""
+    p = fresh_project(make_project, engine, egzo)
+    try:
+        (p.root / "job").mkdir()
+        (p.root / "job" / "Dockerfile").write_text("ARG BASE\nFROM ${BASE}\nRUN echo built-for-the-job > /marker\n")
+        document = job_document(fake_hub, session_image, session_image)
+        document["jobs"]["prod-deploy"] = {"build": {"context": "./job", "args": {"BASE": session_image}}, "egress": "default", "timeout": "1m"}
+        p.write(document)
+        up = p.ok("project up", timeout=300)
+        assert "for job prod-deploy" in up.stdout and "build image" in up.stdout, up.stdout
+        assert "build image" not in p.ok("project up", timeout=300).stdout, "an unchanged context is not built again"
+        p.ok("project register", input=fake_hub.code("alice") + "\n")
+        coder = Agent(engine, p, p.spawn("coder"))
+        listed, error = tool(coder, "agents")
+        assert error is None, error
+        pinned = listed["job_templates"]["prod-deploy"]["image"]
+        assert pinned.startswith(f"localhost/egzo-build/{p.name}-job-prod-deploy@sha256:"), pinned
+        job, request = approve(fake_hub, p, coder, files={"run.sh": "#!/bin/sh\ncat /marker\n"})
+        [event] = requested(fake_hub, p, job)
+        assert event["Job"]["image"] == pinned and event["Job"]["digest"] == pinned.split("@", 1)[1], event["Job"]
+        assert eventually(lambda: status(coder, job)["state"] == "done", 60), status(coder, job)
+        assert status(coder, job).get("exit", 0) == 0, status(coder, job)
+        [message] = result_message(fake_hub, p, job)
+        assert "built-for-the-job" in message["Text"], message["Text"]
+    finally:
+        cleanup(p, engine)
+
+
 def test_a_hub_without_the_jobs_feature_refuses_the_request(project, coder, fake_hub):
     """A hub that cannot decide a job (it lacks the feature) must not be handed one: run_job refuses at once, before anything is
     pending, and the link's status says why."""

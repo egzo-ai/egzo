@@ -120,7 +120,7 @@ func TestAJobWithARuntimeAndACPUCountNeedsMemory(t *testing.T) {
 func TestAJobTemplateRefusesWhatCannotWork(t *testing.T) {
 	with := func(old, new string) string { return strings.Replace(jobsBase, old, new, 1) }
 	cases := []struct{ name, yaml, want string }{
-		{"no image", with("    image: alpine:3\n", ""), "image is required"},
+		{"no image", with("    image: alpine:3\n", ""), "image or build is required"},
 		{"an image with a space", with("image: alpine:3", `image: alpine 3`), "not an image name"},
 		{"a bad timeout", with("    image: alpine:3\n", "    image: alpine:3\n    timeout: soon\n"), "timeout"},
 		{"a negative timeout", with("    image: alpine:3\n", "    image: alpine:3\n    timeout: -1m\n"), "timeout"},

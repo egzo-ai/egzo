@@ -107,7 +107,7 @@ agents:
     egress: prod
     drop_capabilities: false
     cap_add: [SYS_ADMIN]
-    jobs: [deploy]
+    jobs: [deploy, built]
 jobs:
   deploy:
     image: alpine:3
@@ -116,6 +116,8 @@ jobs:
     resources: { cpus: 1, memory: 1g }
     secrets: { env/DEPLOY_KEY: the key }
     services: { db: the db }
+  built:
+    build: .
 `
 
 // The resolved templates survive YAML (what `project check --resolved` prints) and JSON (what `up` publishes) whole, the core
@@ -126,7 +128,7 @@ func TestResolvedTemplatesRoundTripThroughYAMLAndJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolved, _ := mustResolve(t, dir, roundTripFile)
-	for name, want := range map[string]any{"agent": resolved.Agents["coder"], "job": resolved.Jobs["deploy"]} {
+	for name, want := range map[string]any{"agent": resolved.Agents["coder"], "job": resolved.Jobs["deploy"], "built job": resolved.Jobs["built"]} {
 		data, err := yaml.Marshal(want)
 		if err != nil {
 			t.Fatal(err)
@@ -225,5 +227,29 @@ func TestTheCoresDefaults(t *testing.T) {
 	}
 	if got := resolved.Containers(); len(got) != 2 || got[0].Subject() != `agent "a"` || got[1].Subject() != `job "j"` {
 		t.Errorf("Containers() = %+v", got)
+	}
+}
+
+// A job template may name a build instead of an image, as an agent template does, through the same checks.
+func TestAJobTemplateMayBuildItsImage(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "deploy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "deploy", "Dockerfile"), []byte("FROM alpine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolved, _ := mustResolve(t, dir, "jobs:\n  j:\n    build: { context: deploy, target: run }\n")
+	job := resolved.Jobs["j"]
+	if job.Build == nil || !reflect.DeepEqual(*job.Build, ResolvedBuild{Context: "deploy", Dockerfile: "Dockerfile", Target: "run"}) || job.Image != "" {
+		t.Errorf("job = %+v, build %+v", job, job.Build)
+	}
+	wantProblems(t, dir, "jobs:\n  j:\n    image: alpine:3\n    build: deploy\n", `job "j": build and image exclude each other`)
+	wantProblems(t, dir, "jobs:\n  j:\n    build: { context: deploy, args: { EGZO_HARNESS_IMAGE: x } }\n", `job "j": build argument EGZO_HARNESS_IMAGE is set by egzo`)
+	wantProblems(t, dir, "jobs:\n  j:\n    build: { context: deploy, dockerfile: ../Dockerfile }\n", `job "j": build dockerfile "../Dockerfile" is outside the build context`)
+	wantProblems(t, dir, "jobs:\n  j:\n    timeout: 5m\n", `job "j": image or build is required`)
+	out, err := yaml.Marshal(resolved.Jobs["j"])
+	if err != nil || !strings.HasPrefix(string(out), "build:\n    context: deploy\n") {
+		t.Errorf("the resolved job prints\n%s", out)
 	}
 }

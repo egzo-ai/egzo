@@ -423,8 +423,8 @@ func resolveJob(file *File, dir, name string, job Job, egress map[string]*Resolv
 	subject := fmt.Sprintf("job %q", name)
 	container, profile := resolveContainer(subject, job.Container, dir, egress, p)
 	resolved := ResolvedJob{ResolvedContainer: container, Timeout: DefaultJobTimeout}
-	if job.Image == "" {
-		p.addf("%s: image is required: the image a job's container runs, like alpine:3", subject)
+	if job.Image == "" && job.Build == nil {
+		p.addf("%s: image or build is required: the image a job's container runs, like alpine:3, or the one `up` builds", subject)
 	}
 	if job.Timeout != "" {
 		if timeout, err := time.ParseDuration(job.Timeout); err != nil || timeout <= 0 {
