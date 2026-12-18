@@ -23,6 +23,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
@@ -264,14 +265,15 @@ func removeJobContainer(ctx context.Context, c *engine.Client, id string) error 
 	})
 }
 
-// jobContainer is a job's container as an agent's is made: the same network namespace rules, confinement, tmpfs, limits and
-// hosts.
+// jobContainer is a job's container: the same base as an agent's, with the /egzo entrypoint, the bundle's working
+// directory, egzo's helper variables, the job user, the secrets tmpfs and the stand-ins, and every capability dropped.
 func jobContainer(run JobRun, network string, identity engine.Identity) (ContainerSpec, error) {
-	env := proxyEnv(run.Project, run.ID, run.Token)
-	env["EGZO_JOB_REQUEST"] = run.Request
-	env["EGZO_JOB_SECRETS"] = jobSecretsDir
-	env["EGZO_JOB_BUNDLE"] = jobDir
-	env["HOME"] = "/tmp"
+	env := map[string]string{
+		"EGZO_JOB_REQUEST": run.Request,
+		"EGZO_JOB_SECRETS": jobSecretsDir,
+		"EGZO_JOB_BUNDLE":  jobDir,
+		"HOME":             "/tmp",
+	}
 	if len(run.SSH) > 0 {
 		// The job has no home of its own. When its profile names ssh servers, give it a writable tmpfs as HOME (the passwd entry
 		// follows HOME) and tell the helper which servers to write, so ssh finds ~/.ssh/config there.
@@ -281,28 +283,21 @@ func jobContainer(run JobRun, network string, identity engine.Identity) (Contain
 	for name, value := range run.StandIns {
 		env[name] = value
 	}
-	spec := ContainerSpec{
-		Name:  JobContainer(run.Project, run.ID),
-		Image: run.Image,
-		// egzo's helper fetches the secrets, then the command replaces it; the image's own entrypoint never runs.
-		Entrypoint:    []string{"/egzo"},
-		SetEntrypoint: true,
-		Cmd:           append([]string{"job", "run", "--"}, run.Command...),
-		User:          jobRunUser(run.User),
-		Env:           envList(env),
-		Mounts:        []MountSpec{{Source: run.Project + "_ca", Target: caAgentDir, ReadOnly: true}},
-		Network:       network,
-		WorkingDir:    jobDir,
-		Init:          true,
-		Runtime:       run.Runtime,
-		Identity:      identity,
+	core := config.ResolvedContainer{Image: run.Image, Egress: run.Egress, Resources: run.Resources}
+	if run.Runtime != "" {
+		core.Runtime = &config.Runtime{Name: run.Runtime}
 	}
 	// The approved resource limits, and nothing else: control resolved every default (including the default pids) into the
 	// record before hashing and approval, so the container applies exactly what the person approved. Its /tmp and /var/tmp are
 	// sized from its memory limit.
-	if err := spec.applyResources(fmt.Sprintf("job %s", run.ID), run.Resources); err != nil {
+	spec, err := newContainer(run.Project, JobContainer(run.Project, run.ID), run.ID, fmt.Sprintf("job %s", run.ID),
+		run.Image, network, jobRunUser(run.User), jobDir, run.Token, core, identity, env)
+	if err != nil {
 		return spec, err
 	}
+	// egzo's helper fetches the secrets, then the command replaces it; the image's own entrypoint never runs.
+	spec.Entrypoint, spec.SetEntrypoint = []string{"/egzo"}, true
+	spec.Cmd = append([]string{"job", "run", "--"}, run.Command...)
 	spec.Tmpfs["/run/egzo"] = jobStateTmpfs
 	return spec, nil
 }

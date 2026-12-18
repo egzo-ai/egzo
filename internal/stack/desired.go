@@ -557,43 +557,48 @@ func hasHome(agent config.ResolvedAgent) bool {
 
 func homeVolume(project, agent string) string { return project + "_" + agent + "-home" }
 
+// newContainer is the container agent and job templates share: name, image, user, network, working directory, runtime,
+// limits with /tmp and /var/tmp, the proxy settings, the sorted environment and the project CA, after any mounts the kind
+// adds first. Each kind adds only what is its own.
+func newContainer(project, name, proxyID, subject, image, network, user, workdir, token string,
+	core config.ResolvedContainer, identity engine.Identity, env map[string]string, mounts ...MountSpec) (ContainerSpec, error) {
+	for key, value := range proxyEnv(project, proxyID, token) {
+		if _, set := env[key]; !set {
+			env[key] = value
+		}
+	}
+	spec := ContainerSpec{
+		Name: name, Image: image, User: user, Network: network, WorkingDir: workdir, Init: true, Identity: identity,
+		Mounts: append(mounts, MountSpec{Source: project + "_ca", Target: caAgentDir, ReadOnly: true}),
+	}
+	if core.Runtime != nil {
+		spec.Runtime = core.Runtime.Name
+	}
+	if err := spec.applyResources(subject, core.Resources); err != nil {
+		return spec, err
+	}
+	spec.Env = envList(env)
+	return spec, nil
+}
+
 func agentContainer(
 	project *config.Resolved, dir, name string, agent config.ResolvedAgent, network string, in Inputs, identity engine.Identity,
 ) (ContainerSpec, error) {
-	token := in.Tokens[name]
-	spec := ContainerSpec{
-		Name:       InstanceContainer(project.Name, name),
-		Image:      agentImage(agent, in.HarnessPrefix),
-		User:       in.User,
-		Network:    network,
-		WorkingDir: agent.Workdir,
-		Harness:    agent.Harness,
-		Init:       true,
-		Identity:   identity,
-
-		PidsLimit:        defaultAgentPids,
-		KeepCapabilities: agent.KeepCapabilities,
-		CapAdd:           agent.CapAdd,
-		SecurityOpt:      agent.SecurityOpt,
-	}
-	if agent.Runtime != nil {
-		spec.Runtime = agent.Runtime.Name
-	}
-
 	// Agents reach the world only through the proxy and trust only the project CA on top of the
 	// usual roots. The token identifies the agent to the proxy; it is not a provider secret.
-	env := proxyEnv(project.Name, name, token)
-	env["EGZO_PROJECT"] = project.Name
-	env["EGZO_AGENT"] = name
-	env["EGZO_CONTROL_URL"] = "http://control:7777"
-	env["EGZO_TOKEN"] = token
-	env["EGZO_HARNESS"] = agent.Harness
-	env["EGZO_TEMPLATE"] = identity.Service
-	env["EGZO_PERMISSIONS"] = agent.Permissions
-	env["EGZO_HUMAN_QUIET"] = agent.Inject.HumanQuiet
-	env["EGZO_ACK_TIMEOUT"] = agent.Inject.AckTimeout
-	env["EGZO_IDLE_SIGNAL"] = agent.Inject.IdleSignal
-	env["EGZO_QUIESCENCE"] = agent.Inject.Quiescence
+	env := map[string]string{
+		"EGZO_PROJECT":     project.Name,
+		"EGZO_AGENT":       name,
+		"EGZO_CONTROL_URL": "http://control:7777",
+		"EGZO_TOKEN":       in.Tokens[name],
+		"EGZO_HARNESS":     agent.Harness,
+		"EGZO_TEMPLATE":    identity.Service,
+		"EGZO_PERMISSIONS": agent.Permissions,
+		"EGZO_HUMAN_QUIET": agent.Inject.HumanQuiet,
+		"EGZO_ACK_TIMEOUT": agent.Inject.AckTimeout,
+		"EGZO_IDLE_SIGNAL": agent.Inject.IdleSignal,
+		"EGZO_QUIESCENCE":  agent.Inject.Quiescence,
+	}
 	if agent.Model != "" {
 		env["EGZO_MODEL"] = agent.Model
 	}
@@ -622,14 +627,16 @@ func agentContainer(
 		}
 		encoded, err := json.Marshal(ports)
 		if err != nil {
-			return spec, err
+			return ContainerSpec{}, err
 		}
 		env[harness.PortsEnv] = string(encoded)
 	}
+	var mounts []MountSpec
+	var owned []string
 	if hasHome(agent) {
-		spec.Mounts = append(spec.Mounts, MountSpec{Source: homeVolume(project.Name, name), Target: homeDir})
+		mounts = append(mounts, MountSpec{Source: homeVolume(project.Name, name), Target: homeDir})
 		if in.User != "" {
-			spec.OwnedVolumes = append(spec.OwnedVolumes, homeVolume(project.Name, name))
+			owned = append(owned, homeVolume(project.Name, name))
 		}
 		// An engine gives a user with no passwd entry the home "/", which nobody can write. A custom image keeps its own
 		// HOME: egzo mounted the volume for the workspaces, not to hand the agent a home.
@@ -637,45 +644,50 @@ func agentContainer(
 			env["HOME"] = homeDir
 		}
 	}
-	spec.Mounts = append(spec.Mounts, MountSpec{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true})
-
 	var workspaceNames []string
+	var workspaceMounts []MountSpec
 	for _, mount := range agent.Workspaces {
 		declared, ok := project.Workspaces[mount.Name]
 		if !ok {
-			return spec, fmt.Errorf("agent %q: workspace %q is not declared", name, mount.Name)
+			return ContainerSpec{}, fmt.Errorf("agent %q: workspace %q is not declared", name, mount.Name)
 		}
 		switch {
 		case declared.Git.Clone():
 			// The clone is a directory inside the instance's home: no volume, no mount. `egzo agent run` makes it.
 		case declared.Git != nil:
-			spec.Mounts = append(spec.Mounts, worktreeMounts(project.Name, mount.Name, name)...)
-			spec.OwnedVolumes = append(spec.OwnedVolumes, WorktreeVolume(project.Name, mount.Name, name))
+			workspaceMounts = append(workspaceMounts, worktreeMounts(project.Name, mount.Name, name)...)
+			owned = append(owned, WorktreeVolume(project.Name, mount.Name, name))
 		default:
 			volume := WorkspaceVolume(project.Name, mount.Name)
-			spec.Mounts = append(spec.Mounts, MountSpec{Source: volume, Target: mount.Mount, ReadOnly: mount.Mode == "ro"})
-			spec.OwnedVolumes = append(spec.OwnedVolumes, volume)
+			workspaceMounts = append(workspaceMounts, MountSpec{Source: volume, Target: mount.Mount, ReadOnly: mount.Mode == "ro"})
+			owned = append(owned, volume)
 		}
 		workspaceNames = append(workspaceNames, strings.TrimPrefix(mount.Mount, config.WorkspaceRoot+"/"))
 	}
 	// The instance's working directory, as the agent sees it, and where the container starts. A clone's directory is made by
 	// `egzo agent run`, after the container started, so the container starts at the workspace root (which exists) and the
 	// harness is put in its working directory there (EGZO_WORKDIR).
-	spec.WorkingDir = instanceWorkdir(project, agent, name)
+	workdir := instanceWorkdir(project, agent, name)
 	if hasHome(agent) {
-		env["EGZO_WORKDIR"] = spec.WorkingDir
+		env["EGZO_WORKDIR"] = workdir
 	}
-	if workdirInClone(project, agent, spec.WorkingDir) {
-		spec.WorkingDir = config.WorkspaceRoot
+	if workdirInClone(project, agent, workdir) {
+		workdir = config.WorkspaceRoot
 	}
-	for _, key := range sortedKeys(env) {
-		spec.Env = append(spec.Env, key+"="+env[key])
-	}
-
-	if err := spec.applyResources(fmt.Sprintf("agent %q", name), agent.Resources); err != nil {
+	spec, err := newContainer(project.Name, InstanceContainer(project.Name, name), name, fmt.Sprintf("agent %q", name),
+		agentImage(agent, in.HarnessPrefix), network, in.User, workdir, in.Tokens[name], agent.ResolvedContainer, identity, env, mounts...)
+	if err != nil {
 		return spec, err
 	}
-
+	spec.Harness = agent.Harness
+	spec.KeepCapabilities = agent.KeepCapabilities
+	spec.CapAdd = agent.CapAdd
+	spec.SecurityOpt = agent.SecurityOpt
+	if agent.Resources.Pids == 0 {
+		spec.PidsLimit = defaultAgentPids
+	}
+	spec.Mounts = append(spec.Mounts, workspaceMounts...)
+	spec.OwnedVolumes = owned
 	if len(workspaceNames) > 0 {
 		var paths []string
 		for _, mount := range agent.Workspaces {
@@ -689,7 +701,6 @@ func agentContainer(
 		spec.Env = append(spec.Env, env2, harness.WorkspacesEnv+"="+string(described))
 		sort.Strings(spec.Env)
 	}
-
 	spec.Identity.Extra = map[string]string{
 		engine.LabelAgentHarness:    agent.Harness,
 		engine.LabelAgentWorkspaces: strings.Join(workspaceNames, ","),

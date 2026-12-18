@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -285,5 +286,22 @@ func TestAJobGetsASSHHomeAndServerListOnlyWhenItsProfileNamesSSHServers(t *testi
 	}
 	if !strings.Contains(spec.Tmpfs["/run/egzo"], "rw") {
 		t.Errorf("/run/egzo tmpfs = %q", spec.Tmpfs["/run/egzo"])
+	}
+}
+
+// A job's container starts from the same shared base as an agent's: its runtime from the core, its CA, init and network.
+func TestAJobGetsTheSharedCoreContainerBase(t *testing.T) {
+	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Agent: "coder-1",
+		JobEvent: hublink.JobEvent{Template: "deploy", Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64),
+			Command: []string{"./run.sh"}, Runtime: "kata", Resources: config.Resources{CPUs: 1, Memory: "128m", Pids: 32}}}}
+	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Runtime != "kata" || !spec.Init || spec.Network != "p_job_x" || spec.Image != run.Image || spec.Name != JobContainer("p", run.ID) {
+		t.Errorf("job base = %+v", spec)
+	}
+	if !slices.Contains(spec.Mounts, MountSpec{Source: "p_ca", Target: caAgentDir, ReadOnly: true}) {
+		t.Errorf("job mounts = %+v, want the project CA", spec.Mounts)
 	}
 }
