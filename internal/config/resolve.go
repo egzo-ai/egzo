@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/docker/go-units"
+	"gopkg.in/yaml.v3"
 
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -53,13 +54,54 @@ type ResolvedJob struct {
 	// approved job.
 	Secrets  map[string]string `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 	Services map[string]string `yaml:"services,omitempty" json:"services,omitempty"`
-	Image    string            `yaml:"image" json:"image"`
-	Timeout  string            `yaml:"timeout" json:"timeout"`
-	// Egress is the profile the job's container reaches the network under: `default` when the file names none.
-	Egress  string   `yaml:"egress" json:"egress"`
-	Runtime *Runtime `yaml:"runtime,omitempty" json:"runtime,omitempty"` // nil: the engine's default
-	// Resources are the limits of the job's container, as in an agent template.
+	// ResolvedContainer is how the container runs, as for an agent. `up` pins Image to a digest and publishes the template with
+	// no Build: the image it built is the one pinned.
+	ResolvedContainer `yaml:",inline"`
+	Timeout           string `yaml:"timeout" json:"timeout"`
+}
+
+// MarshalYAML writes the job with its keys in the order the resolved output has always had.
+func (j ResolvedJob) MarshalYAML() (any, error) {
+	type plain ResolvedJob
+	return inOrder(plain(j), "secrets", "services", "image", "build", "timeout", "egress", "runtime", "resources")
+}
+
+// ResolvedContainer is Container with its defaults: what an agent template and a job template both say of their container. A job
+// request's hash covers every field of it (control's job hash tests check that none is left out), so a person approves exactly
+// what the job's container gets.
+type ResolvedContainer struct {
+	Image string         `yaml:"image,omitempty" json:"image"`
+	Build *ResolvedBuild `yaml:"build,omitempty" json:"build,omitempty"`
+	// Runtime is nil for the engine's default.
+	Runtime *Runtime `yaml:"runtime,omitempty" json:"runtime,omitempty"`
+	// Egress is the profile the container reaches the network under: `default` when the file names none.
+	Egress    string    `yaml:"egress" json:"egress"`
 	Resources Resources `yaml:"resources,omitempty" json:"resources,omitempty"`
+}
+
+// inOrder encodes v, a struct, as a mapping with its keys in order; a key order does not name comes after them. An agent and a
+// job embed their ResolvedContainer as a block, and the resolved output keeps the order it had before they did.
+func inOrder(v any, order ...string) (*yaml.Node, error) {
+	var node yaml.Node
+	if err := node.Encode(v); err != nil {
+		return nil, err
+	}
+	rank := func(key string) int {
+		if i := slices.Index(order, key); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	pairs := make([][2]*yaml.Node, 0, len(node.Content)/2)
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		pairs = append(pairs, [2]*yaml.Node{node.Content[i], node.Content[i+1]})
+	}
+	slices.SortStableFunc(pairs, func(a, b [2]*yaml.Node) int { return rank(a[0].Value) - rank(b[0].Value) })
+	node.Content = node.Content[:0]
+	for _, pair := range pairs {
+		node.Content = append(node.Content, pair[0], pair[1])
+	}
+	return &node, nil
 }
 
 // DefaultJobTimeout is how long a job may run when its timeout is left out.
@@ -143,20 +185,18 @@ type ResolvedProxy struct {
 	Upstream *Upstream `yaml:"upstream,omitempty"`
 }
 
+// ResolvedAgent is one agent template with its defaults: the container settings every template has (ResolvedContainer), and
+// what only an agent has.
 type ResolvedAgent struct {
-	Harness     string            `yaml:"harness"`
-	Image       string            `yaml:"image,omitempty"`
-	Build       *ResolvedBuild    `yaml:"build,omitempty"`
-	Runtime     *Runtime          `yaml:"runtime,omitempty" json:",omitempty"` // nil: the engine's default
-	Workdir     string            `yaml:"workdir"`
-	Egress      string            `yaml:"egress"`
-	Workspaces  []Mount           `yaml:"workspaces"`
-	Model       string            `yaml:"model,omitempty"`
-	Prompt      string            `yaml:"prompt,omitempty"`
-	Resources   Resources         `yaml:"resources,omitempty"`
-	Permissions string            `yaml:"permissions"`
-	Env         map[string]string `yaml:"env,omitempty"`
-	Inject      ResolvedInject    `yaml:"inject"`
+	Harness           string `yaml:"harness"`
+	ResolvedContainer `yaml:",inline"`
+	Workdir           string            `yaml:"workdir"`
+	Workspaces        []Mount           `yaml:"workspaces"`
+	Model             string            `yaml:"model,omitempty"`
+	Prompt            string            `yaml:"prompt,omitempty"`
+	Permissions       string            `yaml:"permissions"`
+	Env               map[string]string `yaml:"env,omitempty"`
+	Inject            ResolvedInject    `yaml:"inject"`
 	// Ports are the declared ports by name; nil when the template declares none.
 	Ports map[string]ResolvedPort `yaml:"ports,omitempty" json:",omitempty"`
 	// KeepCapabilities is drop_capabilities: false. Stored inverted so that the zero value, in a struct built in code or a template
@@ -171,13 +211,15 @@ type ResolvedAgent struct {
 	Jobs []string `yaml:"jobs,omitempty" json:",omitempty"`
 }
 
-// MarshalYAML writes the agent as the file would, with drop_capabilities filled in.
+// MarshalYAML writes the agent as the file would, with drop_capabilities filled in, and its keys in the order the resolved output
+// has always had.
 func (a ResolvedAgent) MarshalYAML() (any, error) {
 	type plain ResolvedAgent
-	return struct {
+	return inOrder(struct {
 		plain            `yaml:",inline"`
 		DropCapabilities bool `yaml:"drop_capabilities"`
-	}{plain(a), !a.KeepCapabilities}, nil
+	}{plain(a), !a.KeepCapabilities}, "harness", "image", "build", "runtime", "workdir", "egress", "workspaces", "model", "prompt",
+		"resources", "permissions", "env", "inject", "ports", "cap_add", "security_opt", "spawns", "jobs", "drop_capabilities")
 }
 
 // ResolvedPort is a declared port: its number and its protocol (http, tcp or udp).
