@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -404,12 +405,43 @@ func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
 	}
 }
 
+// TestTheApprovalViewShowsEveryCoreFieldTheContainerGets: whatever the shared container core holds that reaches a job's
+// container is in the hub's job view, so a person approves exactly what runs. Walked by reflection over the core: a field
+// added there without a view field fails here (build is shown as the digest its image was pinned to).
+func TestTheApprovalViewShowsEveryCoreFieldTheContainerGets(t *testing.T) {
+	view := map[string]bool{}
+	for i := 0; i < reflect.TypeOf(JobView{}).NumField(); i++ {
+		name, _, _ := strings.Cut(reflect.TypeOf(JobView{}).Field(i).Tag.Get("json"), ",")
+		view[name] = true
+	}
+	shown := map[string][]string{
+		"Image":     {"image", "reference"},
+		"Build":     {"reference", "digest"},
+		"Runtime":   {"runtime"},
+		"Egress":    {"egress"},
+		"Resources": {"resources"},
+	}
+	for i := 0; i < reflect.TypeOf(config.ResolvedContainer{}).NumField(); i++ {
+		field := reflect.TypeOf(config.ResolvedContainer{}).Field(i).Name
+		keys, ok := shown[field]
+		if !ok {
+			t.Errorf("core field %s is not shown in the approval view: add it to JobView or this test lets it slip past the approver", field)
+			continue
+		}
+		for _, key := range keys {
+			if !view[key] {
+				t.Errorf("core field %s: the view has no %q field", field, key)
+			}
+		}
+	}
+}
+
 // jobRequestWith returns a job.request event whose hash covers the bundle and description, as control sends it (#463).
 func jobRequestWith(id, agent string, bundle map[string]string, description string) links.Event {
 	event := jobEvent("job.request", id, agent, "agent:"+agent, hublink.JobPending, "")
 	event.Job.Description = description
 	event.Job.Bundle = bundle
-	event.Job.Request = hublink.JobEventHash(*event.Job, bundle)
+	event.Job.Request = event.Job.RequestHash(bundle)
 	return event
 }
 

@@ -546,7 +546,7 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		fail("the approved request hash is not available from the approval or the proxy")
 		return
 	}
-	if jobRunHash(run) != approved {
+	if run.RequestHash(run.Files) != approved {
 		fail("the request to run does not match the approved hash")
 		return
 	}
@@ -628,14 +628,6 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 	if err := engine.JobEnded(ctx, project, job, end); err != nil {
 		l.warnJob(job, "report", err)
 	}
-}
-
-// jobRunHash recomputes the canonical request hash from exactly what the link is about to run: the approved request's fields
-// and bundle, with sorted secrets and services. It must equal the hash the approval carries.
-func jobRunHash(run hublink.JobRun) string {
-	return hublink.JobHash(hublink.JobHashInput{Template: run.Template, Image: run.Reference, Egress: run.Egress,
-		Timeout: run.Timeout, Resources: run.Resources, Runtime: run.Runtime, Command: run.Command, Files: run.Files,
-		Secrets: run.Secrets, Services: run.Services, Description: run.Description})
 }
 
 // jobPublished reads the templates `up` published; a test may stand in for it.
