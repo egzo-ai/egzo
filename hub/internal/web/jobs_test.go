@@ -24,7 +24,7 @@ func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
 	} else {
 		job.Reason = reason
 	}
-	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Job: job}
+	return links.Event{Type: kind, ID: id, AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: agent, Actor: actor, Job: job}
 }
 
 func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {

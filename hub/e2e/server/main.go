@@ -191,8 +191,8 @@ func (w *world) seed(machine string) error {
 	e.SetAgent(links.Agent{Name: "reviewer-1", Template: "reviewer", State: "exited", Activity: "stopped", Actor: "operator", Created: now})
 	cpus := 0.4
 	e.SetResources(
-		links.Resources{Agent: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
-		links.Resources{Agent: "reviewer-1", Runtime: "docker/kata", CPUs: 1},
+		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
+		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRT", AgentName: "reviewer-1", Runtime: "docker/kata", CPUs: 1},
 	)
 	if err := seedFiles(e); err != nil {
 		return err
@@ -397,10 +397,10 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				return
 			}
 			event := links.AuditEvent{Conn: connID(), Protocol: proxy.HTTPS, Kind: proxy.KindConnect, Decision: proxy.Outcome(c.Decision),
-				Mode: proxy.Mode(c.Mode), Agent: a.Name, Instance: a.ID, Profile: "default", ClaimedAgent: a.Name, Client: "10.89.3.2",
+				Mode: proxy.Mode(c.Mode), AgentID: a.ID, Profile: "default", ClaimedAgentID: a.ID, Client: "10.89.3.2",
 				UserAgent: "curl/8.11.1", Host: c.Host, Service: c.Service}
 			if c.Code == string(proxy.CodeCredentials) { // only claimed: nothing proved who it was
-				event.Agent, event.Instance, event.Profile = "", "", ""
+				event.AgentID, event.Profile = "", ""
 			}
 			if c.Code != "" {
 				event.Reason = &proxy.Reason{Code: proxy.Code(c.Code), Text: orDefault(c.Text, c.Code)}
@@ -473,7 +473,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 				from, line = "user:"+user.ID, "check egzo message "+c.Code+" and handle the request for me."
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: from, To: "agent:" + c.Agent, Kind: "request", Subject: c.Subject, Text: c.Text})
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: c.Agent, AgentName: c.Agent, Actor: from, To: "agent:" + c.Agent, Kind: "request", Subject: c.Subject, Text: c.Text})
 			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 				if _, err := db.MessageOf(ctx, idOf(), c.Code); err == nil {
 					break
@@ -483,7 +483,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		case "message-event": // the events feed carries a message (c.Code, of c.Kind) from c.Actor to c.Role (an address) or to the user c.User, with
 			// c.Subject, c.Text, c.Re and c.Choices, or the resolution of one (c.State: its outcome)
 			if c.State != "" {
-				e.PushEvent(links.Event{Type: "resolved", ID: c.Code, Agent: c.Agent, Actor: c.Actor, Outcome: c.State})
+				e.PushEvent(links.Event{Type: "resolved", ID: c.Code, AgentID: c.Agent, AgentName: c.Agent, Actor: c.Actor, Outcome: c.State})
 				break
 			}
 			to := c.Role
@@ -495,7 +495,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 				to = "user:" + user.ID
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, Agent: c.Agent, Actor: c.Actor, To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: c.Agent, AgentName: c.Agent, Actor: c.Actor, To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
 				Text: c.Text, Re: c.Re, Choices: c.Choices})
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
 			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
@@ -514,7 +514,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 					reference = ref
 				}
 			}
-			job := links.Event{Type: "job." + state, ID: c.Job, Agent: c.Agent, Actor: "agent:" + c.Agent, Job: &hublink.JobEvent{
+			job := links.Event{Type: "job." + state, ID: c.Job, AgentID: c.Agent, AgentName: c.Agent, Actor: "agent:" + c.Agent, Job: &hublink.JobEvent{
 				Template: template, Image: image, Digest: digest, Reference: reference,
 				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
 				Runtime: c.Runtime, Resources: c.Resources, Command: c.Command, Files: c.Files, Bundle: c.Bundle, Secrets: c.Secrets, Services: c.Services,
@@ -640,7 +640,7 @@ func seedFiles(e *fake.Engine) error {
 	}
 	e.SetWorkspaces(
 		links.Workspace{Name: "docs", Kind: "directory", Worktrees: []links.Worktree{}},
-		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{Instance: "coder-0", State: "removed", Actor: "operator"}},
+		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "coder-0", State: "removed", Actor: "operator"}},
 			Remote: "https://github.com/egzo-ai/egzo.git", Branch: "main"},
 	)
 	return nil

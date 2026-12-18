@@ -97,7 +97,7 @@ def test_the_status_line_carries_the_exposures_and_where_through_the_link(linked
     def carried():
         lines = fake_hub.feed(shared_project.name, "status")
         agents = lines[-1]["Agents"] if lines else []
-        exposures = next((a["Exposed"] for a in agents if a["Agent"] == linked.name), None) or []
+        exposures = next((a["Exposed"] for a in agents if a["Name"] == linked.name), None) or []
         return [e for e in exposures if e["Port"] == 3101 and e["Where"] == "hub"]
 
     assert eventually(carried, seconds=10)
@@ -120,12 +120,12 @@ def test_a_local_exposure_is_not_served_as_a_preview(linked, fake_hub, shared_pr
     def carried():
         lines = fake_hub.feed(shared_project.name, "status")
         agents = lines[-1]["Agents"] if lines else []
-        return [e for a in agents if a["Agent"] == linked.name for e in a.get("Exposed") or [] if e["Port"] == 3102 and e["Where"] == "local"]
+        return [e for a in agents if a["Name"] == linked.name for e in a.get("Exposed") or [] if e["Port"] == 3102 and e["Where"] == "local"]
 
     assert eventually(carried, seconds=10)
     assert carried()[0]["Where"] == "local" and not carried()[0].get("ID")
     assert carried()[0]["Address"] == got["address"], "the hub shows it: a person of the project may not be able to ask the agent"
-    answer = fake_hub.verb(shared_project.name, "forward", Agent=linked.name, Port=3102, Seconds=1)
+    answer = fake_hub.verb(shared_project.name, "forward", Agent=linked.id, Port=3102, Seconds=1)
     assert "does not expose port 3102" in answer["error"], "the link forwards a port open for the hub and no other"
     assert got["where"] == "local"
     unexpose(linked, "dev")

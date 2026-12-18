@@ -243,7 +243,11 @@ func newProxyLogCommand(opts *options) *cobra.Command {
 			}
 			defer s.close()
 			if only != "" {
-				// An instance that was removed still has its history in the audit trail.
+				// The audit trail holds instance ids. A live agent is named by the user or typed as an id; a removed
+				// instance still has its history under the id.
+				if instance, ok := s.observed.Instance(only); ok {
+					only = instance.ID
+				}
 				cmd.SetOut(&agentLines{out: cmd.OutOrStdout(), agent: only})
 			}
 			return streamLogs(ctx, s, "proxy", follow, "all", cmd)

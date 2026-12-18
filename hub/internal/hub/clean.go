@@ -148,7 +148,7 @@ func cleanStatus(line links.StatusLine) links.StatusLine {
 		if len(agents) == maxAgents {
 			break
 		}
-		if corenames.Instance(a.Agent) {
+		if corenames.InstanceID(a.ID) && corenames.Instance(a.Name) {
 			a.Status, a.Activity, a.Exposed = word(a.Status, maxText), word(a.Activity, maxWord), cleanExposures(a.Exposed)
 			agents = append(agents, a)
 		}
@@ -172,8 +172,8 @@ const (
 func cleanEvent(e links.Event) links.Event {
 	out := links.Event{Seq: e.Seq, Time: e.Time, Type: word(e.Type, maxWord), Actor: word(e.Actor, maxActor), To: word(e.To, maxActor),
 		Kind: word(e.Kind, maxWord), ID: word(e.ID, maxMessageID), Re: word(e.Re, maxMessageID), Outcome: word(e.Outcome, maxWord)}
-	if corenames.Instance(e.Agent) {
-		out.Agent = e.Agent
+	if corenames.InstanceID(e.AgentID) {
+		out.AgentID, out.AgentName = e.AgentID, word(e.AgentName, maxActor)
 	}
 	if e.Type == "message" {
 		out.Subject = termsafe.Truncate(termsafe.Line(e.Subject), maxSubject)

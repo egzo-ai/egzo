@@ -26,7 +26,7 @@ import (
 // Version is the protocol's version. It covers only the frame of the handshake (Hello, Greeting, Proof and Verdict): what two releases need
 // to find out what each supports. A hub and a link of another version do not talk. Everything else is a feature (Features), and which
 // releases talk is which have a version of core in common (docs/reference/hub-link.md, "Versions and features").
-const Version = 1
+const Version = 2
 
 // Supported says whether this egzo talks to a peer of this protocol version. Both sides apply it: the hub to a link's Hello, the link to
 // the hub's Greeting.
@@ -291,14 +291,14 @@ type Request struct {
 	ReadOnly bool `json:",omitempty"`
 	// people: by user:<id>
 	People       map[string]Person `json:",omitempty"`
-	Agent        string            `json:",omitempty"`
+	AgentID      string            `json:",omitempty"` // the agent a verb is about, by instance id
 	Container    string            `json:",omitempty"` // logs
 	Tail         int               `json:",omitempty"` // logs
 	Limit        int               `json:",omitempty"` // events
 	Size         Size              `json:",omitempty"` // attach
 	Port         int               `json:",omitempty"` // forward
 	Workspace    string            `json:",omitempty"` // files
-	Instance     string            `json:",omitempty"` // files: the instance whose worktree, for a git workspace
+	InstanceID   string            `json:",omitempty"` // files: the instance whose worktree, by instance id, for a git workspace
 	Subject      string            `json:",omitempty"` // send: "" takes the start of the text's first line
 	Text         string            `json:",omitempty"` // send, resolve; undelivered: why
 	Key          string            `json:",omitempty"` // send, resolve: makes it idempotent, the platform's id of the message or the click

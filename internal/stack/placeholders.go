@@ -18,7 +18,7 @@ import (
 // stand-in, which the proxy derives from the secret key and the instance's id and swaps for the secret on this agent's
 // requests alone. The proxy must have bound the instance. A service with git_credential_helper also gives git's credential
 // helper for its hosts, which answers with the stand-in, so git over HTTPS sends it.
-func standInEnv(ctx context.Context, c *engine.Client, project string, profile *config.ResolvedProfile, name string) (map[string]string, error) {
+func standInEnv(ctx context.Context, c *engine.Client, project string, profile *config.ResolvedProfile, agentID, name string) (map[string]string, error) {
 	if profile == nil {
 		return nil, nil
 	}
@@ -31,7 +31,7 @@ func standInEnv(ctx context.Context, c *engine.Client, project string, profile *
 	if len(variables) == 0 {
 		return nil, nil
 	}
-	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/agents/"+name+"/stand-ins", nil)
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/agents/"+agentID+"/stand-ins", nil)
 	if err != nil {
 		return nil, fmt.Errorf("get the stand-ins of %s: %w", name, err)
 	}

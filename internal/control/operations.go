@@ -46,10 +46,11 @@ var operationDeadline = 10 * time.Minute
 var errNoLink = &apiError{http.StatusServiceUnavailable, "no link is running in this project: agents spawn agents only in a project linked to a hub"}
 
 // operationResult is what the agent is told at once: the operation is accepted, and egzo tells how it ended in a message.
+// AgentName is the name of the agent asked for or operated, for display; stored references are instance ids.
 type operationResult struct {
-	ID    string `json:"id"`
-	Agent string `json:"agent,omitempty"`
-	Note  string `json:"note"`
+	ID        string `json:"id"`
+	AgentName string `json:"agent_name,omitempty"`
+	Note      string `json:"note"`
 }
 
 // openOperation is an operation until it ends, or its deadline.
@@ -81,7 +82,7 @@ func (s *server) hasLink() bool {
 }
 
 // operate hands an operation to the link. Its end comes to the parent as a notice from egzo.
-func (s *server) operate(op hublink.Operation) (operationResult, error) {
+func (s *server) operate(op hublink.Operation, agentName string) (operationResult, error) {
 	op.ID = "o" + newMessageID()[1:]
 	s.ops.mu.Lock()
 	defer s.ops.mu.Unlock()
@@ -94,13 +95,14 @@ func (s *server) operate(op hublink.Operation) (operationResult, error) {
 		return operationResult{}, tooMany("operations")
 	}
 	s.ops.open[op.ID] = &openOperation{Operation: op, timer: time.AfterFunc(operationDeadline, func() {
-		s.endOperation(op.ID, "", fmt.Sprintf("the project's link did not say how it ended within %s", operationDeadline))
+		s.endOperation(op.ID, "", "", fmt.Sprintf("the project's link did not say how it ended within %s", operationDeadline))
 	})}
-	return operationResult{ID: op.ID, Agent: op.Agent, Note: "accepted: egzo sends you a message when it has ended. To wait for it, end your turn."}, nil
+	return operationResult{ID: op.ID, AgentName: agentName, Note: "accepted: egzo sends you a message when it has ended. To wait for it, end your turn."}, nil
 }
 
-// endOperation is how an operation ended, which egzo tells the parent. It reports false for one that is not open.
-func (s *server) endOperation(id, agent, failure string) bool {
+// endOperation is how an operation ended, which egzo tells the parent. agentID and agentName are the target agent when it is
+// known; it reports false for one that is not open.
+func (s *server) endOperation(id, agentID, agentName, failure string) bool {
 	s.ops.mu.Lock()
 	op, ok := s.ops.open[id]
 	delete(s.ops.open, id)
@@ -109,15 +111,18 @@ func (s *server) endOperation(id, agent, failure string) bool {
 		return false
 	}
 	op.timer.Stop()
-	if agent == "" {
-		agent = op.Agent
+	if agentName == "" && agentID != "" {
+		agentName = s.agentName(agentID)
 	}
-	what := agent
+	if agentName == "" {
+		agentName = op.Name
+	}
+	what := agentName
 	switch {
-	case op.Template != "" && agent == "":
+	case op.Template != "" && what == "":
 		what = "a " + op.Template
 	case op.Template != "":
-		what = agent + " (" + op.Template + ")"
+		what = what + " (" + op.Template + ")"
 	}
 	// The subject says the outcome in plain words: people read it in the hub's list of messages, not only the parent.
 	subject := doneWords[op.Verb] + " " + what
@@ -129,12 +134,12 @@ func (s *server) endOperation(id, agent, failure string) bool {
 		if op.Verb == verbSpawn {
 			text += " It has your task as a request from you."
 		}
-		_, _ = s.events.append(Event{Type: "agent." + op.Verb, Agent: agent, Actor: "agent:" + op.Parent, Text: op.Template}) // for the hub's audit log
+		_, _ = s.events.append(Event{Type: "agent." + op.Verb, AgentID: agentID, AgentName: agentName, Actor: "agent:" + op.ParentID, Text: op.Template}) // for the hub's audit log
 	}
 	if r := []rune(subject); len(r) > maxSubject {
 		subject = string(r[:maxSubject-1]) + "…"
 	}
-	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + op.Parent, Subject: subject, Text: text + " Resolve this once read.",
+	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + op.ParentID, Subject: subject, Text: text + " Resolve this once read.",
 		Key: "operation:" + op.ID, Notice: noticeOperation})
 	return true
 }
@@ -177,7 +182,7 @@ func (s *server) streamOperations(w http.ResponseWriter, r *http.Request) {
 				select {
 				case s.ops.queue <- op:
 				default:
-					s.endOperation(op.ID, "", "too many operations at once")
+					s.endOperation(op.ID, "", "", "too many operations at once")
 				}
 				return
 			}
@@ -188,14 +193,20 @@ func (s *server) streamOperations(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// operationDone is the link saying how an operation ended: {"agent", "error"}.
+// operationDone is the link saying how an operation ended: {"agent_id", "agent_name", "error"}.
 func (s *server) operationDone(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Agent, Error string }
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil || body.Agent != "" && !names.Instance(body.Agent) {
-		http.Error(w, `expected {"agent": name, "error": why it failed}`, http.StatusBadRequest)
+	var body struct {
+		AgentID   string `json:"agent_id"`
+		AgentName string `json:"agent_name"`
+		Error     string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil ||
+		body.AgentID != "" && !names.InstanceID(body.AgentID) ||
+		body.AgentName != "" && !names.Instance(body.AgentName) {
+		http.Error(w, `expected {"agent_id": instance id, "agent_name": name, "error": why it failed}`, http.StatusBadRequest)
 		return
 	}
-	if !s.endOperation(r.PathValue("id"), body.Agent, body.Error) {
+	if !s.endOperation(r.PathValue("id"), body.AgentID, body.AgentName, body.Error) {
 		http.Error(w, "no such operation", http.StatusNotFound)
 		return
 	}
@@ -321,28 +332,32 @@ func (s *server) spawnAgent(parent, template, name, subject, task string) (opera
 	if !validSubject(subject) || !validText(task) {
 		return operationResult{}, badRequest("%s; the task: %s", badSubject, textTooLong)
 	}
-	return s.operate(hublink.Operation{Verb: verbSpawn, Parent: parent, Agent: name, Template: template, Subject: subject, Task: task})
+	return s.operate(hublink.Operation{Verb: verbSpawn, ParentID: parent, Name: name, Template: template, Subject: subject, Task: task}, name)
 }
 
-// operateAgent is an agent starting, stopping or removing an agent it spawned.
+// operateAgent is an agent starting, stopping or removing an agent it spawned. agent is typed: a name or agent:<instance id>.
 func (s *server) operateAgent(parent, verb, agent string) (operationResult, error) {
-	if !s.spawnedBy(parent, agent) {
+	childID, err := s.resolveAgentTyped(agent)
+	if err != nil {
 		return operationResult{}, &apiError{http.StatusNotFound, fmt.Sprintf("no agent %q that you spawned", agent)}
 	}
-	return s.operate(hublink.Operation{Verb: verb, Parent: parent, Agent: agent})
+	if !s.spawnedBy(parent, childID) {
+		return operationResult{}, &apiError{http.StatusNotFound, fmt.Sprintf("no agent %q that you spawned", agent)}
+	}
+	return s.operate(hublink.Operation{Verb: verb, ParentID: parent, AgentID: childID}, s.agentName(childID))
 }
 
-func (s *server) spawnedBy(parent, agent string) bool {
-	if !names.Instance(agent) || !s.knownAgent(agent) {
+func (s *server) spawnedBy(parent, child string) bool {
+	if !names.InstanceID(parent) || !names.InstanceID(child) || !s.knownAgent(child) {
 		return false
 	}
-	child, _ := s.readIdentity(agent)
+	childID, _ := s.readIdentity(child)
 	me, _ := s.readIdentity(parent)
-	return owns(parent, me, child)
+	return owns(parent, me, childID)
 }
 
-// owns says whether the agent parent, of identity me, spawned the agent of identity child. A later agent of the parent's name owns
-// nothing when its principal differs: the link checks the same before it acts.
+// owns says whether the agent parent (instance id), of identity me, spawned the agent of identity child: the child's actor is
+// agent:<parent id> and its principal is the parent's. A name can come back; the id never does.
 func owns(parent string, me, child Identity) bool {
 	return child.Starter == "agent:"+parent && child.Principal == me.Principal
 }

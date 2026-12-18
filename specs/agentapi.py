@@ -30,7 +30,18 @@ class Agent:
 
     @property
     def address(self):
+        """The agent's address as a person or another agent types it: agent:<name>."""
         return f"agent:{self.name}"
+
+    @property
+    def id(self):
+        """The instance's durable id (ai.egzo.instance-id)."""
+        return self.container.labels[f"{LABEL_PREFIX}instance-id"]
+
+    @property
+    def id_address(self):
+        """The agent's stored reference: agent:<instance id>."""
+        return f"agent:{self.id}"
 
     @property
     def container(self):

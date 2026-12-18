@@ -146,7 +146,7 @@ func TestALocalPortIsListedWithItsAddress(t *testing.T) {
 func TestAPortOpenForTheLocalMachineIsNeverServed(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	local := links.Exposure{Port: 8080, Protocol: hublink.ProtocolHTTP, Where: hublink.WhereLocal, ID: "llllllllllllllll", Name: "dev"}
-	if got := exposedIn(links.StatusLine{Agents: []links.AgentStatus{{Agent: "coder-1", Exposed: []links.Exposure{local}}}}); len(got) != 0 {
+	if got := exposedIn(links.StatusLine{Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "coder-1", Exposed: []links.Exposure{local}}}}); len(got) != 0 {
 		t.Errorf("exposedIn kept %+v", got)
 	}
 	f.Expose("coder-1", local)
@@ -208,7 +208,7 @@ func TestAConnectionOutlivesTheDialAndEndsWithTheLink(t *testing.T) {
 func TestWhatALinkSaysOfItsPortsIsCleaned(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	long := strings.Repeat("x", maxWord+10)
-	line := links.StatusLine{Agents: []links.AgentStatus{{Agent: "coder-1", Exposed: []links.Exposure{
+	line := links.StatusLine{Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "coder-1", Exposed: []links.Exposure{
 		{Port: 0, Protocol: "http", Where: "hub", ID: previewID}, {Port: 70000, Protocol: "http", Where: "hub", ID: previewID}, {Port: 80, Protocol: "udp", Where: "hub", ID: previewID},
 		{Port: 80, Protocol: "http", Where: "hub", ID: "../../etc"}, {Port: 80, Protocol: "http", Where: "hub", ID: "UPPERCASEUPPERCA"}, {Port: 8080, Protocol: "http", Where: "hub", ID: "aaaaaaaaaaaaaaaa", Name: "\x1b[2J" + long},
 	}}}}

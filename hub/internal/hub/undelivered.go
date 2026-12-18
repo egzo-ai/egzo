@@ -25,7 +25,7 @@ func (h *Hub) notDelivered(project string, event links.Event) {
 	if !strings.HasPrefix(event.Actor, "agent:") || event.Kind == "update" {
 		return
 	}
-	h.record(context.Background(), store.AuditEntry{Actor: "hub", Action: "agent.undelivered", Project: project, Agent: event.Agent,
+	h.record(context.Background(), store.AuditEntry{Actor: "hub", Action: "agent.undelivered", Project: project, Agent: event.AgentName,
 		Detail: event.ID + ": " + UndeliveredNoAccess, Allowed: true})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), undeliveredLimit)
@@ -36,7 +36,7 @@ func (h *Hub) notDelivered(project string, event links.Event) {
 		}
 		reason := person + " may not hear from this project"
 		if err := h.call(ctx, project, func(ctx context.Context, eng links.Engine) error { return eng.Undelivered(ctx, event.ID, reason) }); err != nil {
-			h.log.Warn("tell an agent that its message was not delivered", "project", project, "agent", event.Agent, "message", event.ID, "err", err)
+			h.log.Warn("tell an agent that its message was not delivered", "project", project, "agent", event.AgentName, "message", event.ID, "err", err)
 		}
 	}()
 }

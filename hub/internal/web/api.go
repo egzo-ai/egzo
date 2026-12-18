@@ -674,7 +674,7 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request, user store.User
 	for i := len(view.Events) - 1; i >= 0; i-- { // newest first
 		e := view.Events[i]
 		row := networkEventJSON{Time: e.Time, Conn: e.Conn, Protocol: string(e.Protocol), Event: string(e.Kind), Decision: string(e.Decision),
-			Mode: string(e.Mode), Agent: e.Agent, Instance: e.Instance, Profile: e.Profile, Claimed: e.ClaimedAgent, Client: e.Client,
+			Mode: string(e.Mode), Agent: e.AgentID, Instance: e.AgentID, Profile: e.Profile, Claimed: e.ClaimedAgentID, Client: e.Client,
 			UserAgent: e.UserAgent, Host: e.Host, Service: e.Service, Server: e.Server, Method: e.Method,
 			Path: e.Path, RawPath: e.RawPath, Status: e.Status, Injected: e.Injected, Substituted: e.Substituted, Command: e.Command, BytesUp: e.BytesUp, BytesDown: e.BytesDown, DurationMs: e.DurationMs}
 		if e.Reason != nil {

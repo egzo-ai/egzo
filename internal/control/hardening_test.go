@@ -34,7 +34,7 @@ func TestAFloodOfStateReportsIsBoundedButTheActivityStaysCorrect(t *testing.T) {
 	if reports > 400 {
 		t.Errorf("%d state events were recorded from one burst", reports)
 	}
-	if got := r.srv.events.activity("coder"); got != activityIdle {
+	if got := r.srv.events.activity(testID("coder")); got != activityIdle {
 		t.Errorf("activity = %q: dropping hook events must not lose the state change", got)
 	}
 }
@@ -63,10 +63,10 @@ func TestUpdatesAreRateLimitedLikeMessages(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "work")
-	r.srv.fetch("coder", id)
+	r.srv.fetch(testID("coder"), id)
 	var last error
 	for i := 0; i < 100 && last == nil; i++ {
-		_, last = r.srv.update("coder", id, "still going")
+		_, last = r.srv.update(testID("coder"), id, "still going")
 	}
 	if statusOf(t, last) != http.StatusTooManyRequests {
 		t.Errorf("100 updates in a burst were all accepted: %v", last)
@@ -100,9 +100,9 @@ func TestTheEventLogIsCompactedWhenItGrowsTooBig(t *testing.T) {
 	r.project("coder")
 	id := r.request("coder", "keep me")
 	r.srv.events.maxLogBytes = 20 << 10
-	appendMany(t, r.srv.events, 400, Event{Type: "state", Agent: "coder", Text: "working", Data: json.RawMessage(`{"tool_name":"Bash"}`)})
-	appendMany(t, r.srv.events, 100, Event{Type: "status", Agent: "coder", Text: strings.Repeat("s", 100)})
-	last, _ := r.srv.events.append(Event{Type: "activity", Agent: "coder", Text: activityWorking})
+	appendMany(t, r.srv.events, 400, Event{Type: "state", AgentID: testID("coder"), AgentName: "coder", Text: "working", Data: json.RawMessage(`{"tool_name":"Bash"}`)})
+	appendMany(t, r.srv.events, 100, Event{Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: strings.Repeat("s", 100)})
+	last, _ := r.srv.events.append(Event{Type: "activity", AgentID: testID("coder"), AgentName: "coder", Text: activityWorking})
 	info, _ := os.Stat(filepath.Join(r.srv.dir, "events.jsonl"))
 	if info.Size() > 40<<10 {
 		t.Errorf("the log is %d bytes after compaction", info.Size())
@@ -110,10 +110,10 @@ func TestTheEventLogIsCompactedWhenItGrowsTooBig(t *testing.T) {
 	if m, ok := r.srv.events.message(id); !ok || m.Text != "keep me" {
 		t.Error("a message was lost in compaction")
 	}
-	if r.srv.events.activity("coder") != activityWorking {
+	if r.srv.events.activity(testID("coder")) != activityWorking {
 		t.Error("the activity was lost")
 	}
-	event, _ := r.srv.events.append(Event{Type: "status", Agent: "coder", Text: "after"})
+	event, _ := r.srv.events.append(Event{Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: "after"})
 	if event.Seq <= last.Seq {
 		t.Errorf("sequence went from %d to %d: it must only grow", last.Seq, event.Seq)
 	}
@@ -121,7 +121,7 @@ func TestTheEventLogIsCompactedWhenItGrowsTooBig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m, ok := reopened.events.message(id); !ok || m.Text != "keep me" || reopened.events.activity("coder") != activityWorking {
+	if m, ok := reopened.events.message(id); !ok || m.Text != "keep me" || reopened.events.activity(testID("coder")) != activityWorking {
 		t.Error("the compacted log does not rebuild the same state")
 	}
 	statuses := reopened.agentStatuses()
@@ -135,8 +135,8 @@ func TestCompactionKeepsAnInterruptThatIsStillPending(t *testing.T) {
 	r.project("coder")
 	r.srv.events.maxLogBytes = 10 << 10
 	r.asOperator("POST", "/v1/messages", `{"to":"agent:coder","text":"stop","interrupt":true}`).Body.Close()
-	appendMany(t, r.srv.events, 300, Event{Type: "state", Agent: "other", Text: "working"})
-	if !r.srv.events.interruptPending("coder") {
+	appendMany(t, r.srv.events, 300, Event{Type: "state", AgentID: testID("other"), AgentName: "other", Text: "working"})
+	if !r.srv.events.interruptPending(testID("coder")) {
 		t.Error("a pending interrupt was dropped by compaction")
 	}
 }
@@ -163,16 +163,16 @@ func TestCompactionDropsClosedMessagesOlderThanTheRetentionAndKeepsWhatIsOpen(t 
 	r := newRig(t)
 	r.project("coder")
 	done := r.request("coder", "done long ago")
-	r.srv.fetch("coder", done)
-	reply, err := r.srv.resolve("coder", done, "did it", "done") // to the operator: nobody fetches it, it is closed once sent
+	r.srv.fetch(testID("coder"), done)
+	reply, err := r.srv.resolve(testID("coder"), done, "did it", "done") // to the operator: nobody fetches it, it is closed once sent
 	if err != nil {
 		t.Fatal(err)
 	}
 	open := r.request("coder", "still open, long ago")
 	age(r.srv.events, messageRetention+time.Hour)
 	recent := r.request("coder", "done today")
-	r.srv.fetch("coder", recent)
-	if _, err := r.srv.resolve("coder", recent, "did it too", "done"); err != nil {
+	r.srv.fetch(testID("coder"), recent)
+	if _, err := r.srv.resolve(testID("coder"), recent, "did it too", "done"); err != nil {
 		t.Fatal(err)
 	}
 	compactNow(t, r.srv.events)
@@ -201,16 +201,16 @@ func TestAFloodOfClosedMessagesKeepsTheLogAndMemoryWithinTheirBudget(t *testing.
 	open := r.request("coder", "open all along")
 	text := strings.Repeat("x", 8<<10)
 	for i := 0; i < 200; i++ { // about 3.2 MB of requests and replies between two agents, all of them closed
-		id, err := r.srv.sendFromAgent("reviewer", "agent:coder", "A subject", text, "", nil)
+		id, err := r.srv.sendFromAgent(testID("reviewer"), "agent:coder", "A subject", text, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.srv.fetch("coder", id)
-		reply, err := r.srv.resolve("coder", id, text, "done")
+		r.srv.fetch(testID("coder"), id)
+		reply, err := r.srv.resolve(testID("coder"), id, text, "done")
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.srv.fetch("reviewer", reply)
+		r.srv.fetch(testID("reviewer"), reply)
 		r.srv.rateMu.Lock()
 		r.srv.sends = nil
 		r.srv.rateMu.Unlock()
@@ -266,7 +266,7 @@ func TestAStateReportIsReducedToWhatTheSidecarNeeds(t *testing.T) {
 	if !strings.Contains(joined, "Read") || !strings.Contains(joined, "permission") {
 		t.Errorf("the tool name and the reason are what the stream is for: %s", joined)
 	}
-	if got := r.srv.events.activity("coder"); got != activityBlocked {
+	if got := r.srv.events.activity(testID("coder")); got != activityBlocked {
 		t.Errorf("activity = %q: the full payload must still drive the state", got)
 	}
 }
@@ -292,7 +292,7 @@ func TestAStateReportLargerThanTheBodyLimitStillDrivesTheActivity(t *testing.T) 
 	if response.StatusCode != http.StatusNoContent {
 		t.Fatalf("status = %d", response.StatusCode)
 	}
-	if r.srv.events.activity("coder") != activityWorking {
+	if r.srv.events.activity(testID("coder")) != activityWorking {
 		t.Error("the report was lost because its payload was large")
 	}
 }
@@ -328,7 +328,7 @@ func TestToolCallsAreBoundToTheAgentThatMadeThemEvenWithOneSharedServer(t *testi
 	var got []string
 	for _, e := range r.srv.events.all() {
 		if e.Type == "status" {
-			got = append(got, e.Agent+":"+e.Text)
+			got = append(got, e.AgentName+":"+e.Text)
 		}
 	}
 	want := []string{"coder:I am coder", "reviewer:I am reviewer", "coder:I am coder"}
@@ -364,14 +364,14 @@ func TestAMalformedKeyFileIsAnErrorAndIsNeverReplaced(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "key"), []byte("short"), 0o600)
 	srv, _ := newServer(dir)
 	os.MkdirAll(filepath.Join(dir, "agents"), 0o755)
-	os.WriteFile(filepath.Join(dir, "agents", "coder"), []byte("nonce\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "agents", testID("coder")), []byte(`{"name":"coder","nonce":"nonce"}`), 0o644)
 	if _, err := srv.projectKey(); err == nil {
 		t.Fatal("a malformed key was replaced with a new one: every token would change silently")
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "key")); string(data) != "short" {
 		t.Error("the malformed key file was overwritten")
 	}
-	response := httpGetToken(srv, "coder")
+	response := httpGetToken(srv, testID("coder"))
 	if response != http.StatusInternalServerError {
 		t.Errorf("token endpoint status = %d", response)
 	}
@@ -473,8 +473,8 @@ func TestOldSnapshotsAreRetiredAndNoTemporaryFileIsLeft(t *testing.T) {
 func TestAFetchedMessageNeverGoesBackToAnnounced(t *testing.T) {
 	s, _ := openStore(t.TempDir())
 	s.append(Event{Type: "message", Actor: "operator", ID: "m1", Text: "x", Data: json.RawMessage(`{"to":"agent:coder","kind":"request"}`)})
-	s.append(Event{Type: "fetched", Agent: "coder", ID: "m1"})
-	s.append(Event{Type: "announced", Agent: "coder", ID: "m1", Data: json.RawMessage(`{"attempt":2,"deadline_ms":1}`)})
+	s.append(Event{Type: "fetched", AgentID: testID("coder"), AgentName: "coder", ID: "m1"})
+	s.append(Event{Type: "announced", AgentID: testID("coder"), AgentName: "coder", ID: "m1", Data: json.RawMessage(`{"attempt":2,"deadline_ms":1}`)})
 	if m, _ := s.message("m1"); m.State != stateFetched {
 		t.Errorf("state = %s: an announcement that lost the race with the fetch undid it", m.State)
 	}
@@ -488,11 +488,11 @@ func TestFetchingWhileAnnouncingNeverBreaksResolve(t *testing.T) {
 		id := r.request("coder", fmt.Sprintf("job %d", i))
 		var wg sync.WaitGroup
 		wg.Add(2)
-		go func() { defer wg.Done(); r.srv.claim("coder", time.Millisecond) }()
-		go func() { defer wg.Done(); r.srv.fetch("coder", id) }()
+		go func() { defer wg.Done(); r.claim(testID("coder"), time.Millisecond) }()
+		go func() { defer wg.Done(); r.srv.fetch(testID("coder"), id) }()
 		wg.Wait()
-		r.srv.fetch("coder", id)
-		if _, err := r.srv.resolve("coder", id, "done", "done"); err != nil {
+		r.srv.fetch(testID("coder"), id)
+		if _, err := r.srv.resolve(testID("coder"), id, "done", "done"); err != nil {
 			t.Fatalf("job %d: %v", i, err)
 		}
 		r.idle("coder")
@@ -511,11 +511,11 @@ func TestTheOpenLimitHoldsUnderConcurrentSenders(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r.srv.sendFromAgent(name, "agent:target", "A subject", "please", "", nil)
+			r.srv.sendFromAgent(name, "agent:"+testID("target"), "A subject", "please", "", nil)
 		}()
 	}
 	wg.Wait()
-	open := r.srv.events.selectMessages(func(m Message) bool { return m.To == "agent:target" && m.State != stateResolved })
+	open := r.srv.events.selectMessages(func(m Message) bool { return m.To == "agent:"+testID("target") && m.State != stateResolved })
 	if len(open) > maxOpenPerRecipient {
 		t.Errorf("%d requests are open for one agent, the limit is %d", len(open), maxOpenPerRecipient)
 	}
@@ -539,7 +539,7 @@ func TestPeopleAreProtectedFromAFloodToo(t *testing.T) {
 		t.Fatal("no message reached the operator")
 	}
 	r.srv.resolveForPerson("operator", answered[0].ID, "ok", "done", "")
-	if _, err := r.srv.sendFromAgent("b", "operator", "A subject", "again", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("b"), "operator", "A subject", "again", "", nil); err != nil {
 		t.Errorf("a slot freed by an answer was not reusable: %v", err)
 	}
 }
@@ -548,7 +548,7 @@ func TestChoicesAreValidated(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "ask me")
-	r.srv.fetch("coder", id)
+	r.srv.fetch(testID("coder"), id)
 	cases := map[string][]string{
 		"too many":      make([]string, maxChoices+1),
 		"too long":      {strings.Repeat("c", maxChoiceLength+1)},
@@ -561,11 +561,11 @@ func TestChoicesAreValidated(t *testing.T) {
 				choices[i] = "ok"
 			}
 		}
-		if _, err := r.srv.ask("coder", id, "which?", choices); statusOf(t, err) != http.StatusBadRequest {
+		if _, err := r.srv.ask(testID("coder"), id, "which?", choices); statusOf(t, err) != http.StatusBadRequest {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
-	if _, err := r.srv.ask("coder", id, "which?", []string{"yes", "no", "ask me later"}); err != nil {
+	if _, err := r.srv.ask(testID("coder"), id, "which?", []string{"yes", "no", "ask me later"}); err != nil {
 		t.Errorf("ordinary choices were refused: %v", err)
 	}
 }
@@ -575,7 +575,7 @@ func TestChoicesAreValidated(t *testing.T) {
 func TestSequenceNumbersSurviveACorruptLine(t *testing.T) {
 	dir := t.TempDir()
 	good := func(seq int, text string) string {
-		line, _ := json.Marshal(Event{Seq: seq, Type: "status", Agent: "coder", Text: text})
+		line, _ := json.Marshal(Event{Seq: seq, Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: text})
 		return string(line)
 	}
 	os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(good(1, "a")+"\n{corrupt\n"+good(3, "c")+"\n"), 0o644)
@@ -583,7 +583,7 @@ func TestSequenceNumbersSurviveACorruptLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	event, _ := s.append(Event{Type: "status", Agent: "coder", Text: "d"})
+	event, _ := s.append(Event{Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: "d"})
 	if event.Seq != 4 {
 		t.Errorf("seq = %d, want 4: numbers must keep growing past a skipped line", event.Seq)
 	}
@@ -601,13 +601,13 @@ func TestSequenceNumbersSurviveACorruptLine(t *testing.T) {
 
 func TestAHalfWrittenLastLineDoesNotCorruptTheNextEvent(t *testing.T) {
 	dir := t.TempDir()
-	line, _ := json.Marshal(Event{Seq: 1, Type: "status", Agent: "coder", Text: "a"})
+	line, _ := json.Marshal(Event{Seq: 1, Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: "a"})
 	os.WriteFile(filepath.Join(dir, "events.jsonl"), append(line, []byte("\n{\"seq\":2,\"type\":\"sta")...), 0o644)
 	s, err := openStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.append(Event{Type: "status", Agent: "coder", Text: "after the crash"})
+	s.append(Event{Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: "after the crash"})
 	again, _ := openStore(dir)
 	found := false
 	for _, e := range again.all() {
@@ -620,7 +620,7 @@ func TestAHalfWrittenLastLineDoesNotCorruptTheNextEvent(t *testing.T) {
 
 func TestAVeryLongLineDoesNotStopTheSidecarFromStarting(t *testing.T) {
 	dir := t.TempDir()
-	line, _ := json.Marshal(Event{Seq: 2, Type: "status", Agent: "coder", Text: "ok"})
+	line, _ := json.Marshal(Event{Seq: 2, Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: "ok"})
 	os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Repeat("x", 12<<20)+"\n"+string(line)+"\n"), 0o644)
 	s, err := openStore(dir)
 	if err != nil {
@@ -638,7 +638,7 @@ func TestTheHolderCanReleaseAnAgentThatIsStuckWorking(t *testing.T) {
 	r.report("coder", `{"state":"working"}`)
 	response := r.asAgent("coder", "POST", "/v1/activity", `{"state":"idle","if":"working"}`)
 	response.Body.Close()
-	if got := r.srv.events.activity("coder"); got != activityIdle {
+	if got := r.srv.events.activity(testID("coder")); got != activityIdle {
 		t.Errorf("activity = %q", got)
 	}
 }
@@ -648,7 +648,7 @@ func TestAConditionalIdleNeverOverridesABlockedAgent(t *testing.T) {
 	r.report("coder", `{"state":"blocked","message":"Claude needs your permission"}`)
 	response := r.asAgent("coder", "POST", "/v1/activity", `{"state":"idle","if":"working"}`)
 	response.Body.Close()
-	if got := r.srv.events.activity("coder"); got != activityBlocked {
+	if got := r.srv.events.activity(testID("coder")); got != activityBlocked {
 		t.Errorf("activity = %q: announcing into a permission dialog would answer it", got)
 	}
 }
@@ -660,19 +660,19 @@ func TestClaimAndFriendsStayFastWithALongHistory(t *testing.T) {
 	r.project("coder", "other")
 	r.srv.events.maxLogBytes = 1 << 40
 	for i := 0; i < 60000; i++ {
-		r.srv.events.memoryAppend(Event{Type: "state", Agent: "other", Text: "working"})
+		r.srv.events.memoryAppend(Event{Type: "state", AgentID: testID("other"), AgentName: "other", Text: "working"})
 	}
 	for i := 0; i < 6000; i++ {
 		id := fmt.Sprintf("m%032d", i)
-		r.srv.events.memoryAppend(Event{Type: "message", Actor: "operator", ID: id, Text: "x", Agent: "other", Data: json.RawMessage(`{"to":"agent:other","kind":"request"}`)})
-		r.srv.events.memoryAppend(Event{Type: "resolved", Actor: "agent:other", ID: id, Agent: "other", Data: json.RawMessage(`{"outcome":"done"}`)})
+		r.srv.events.memoryAppend(Event{Type: "message", Actor: "operator", ID: id, Text: "x", AgentID: testID("other"), AgentName: "other", Data: json.RawMessage(`{"to":"agent:other","kind":"request"}`)})
+		r.srv.events.memoryAppend(Event{Type: "resolved", Actor: "agent:other", ID: id, AgentID: testID("other"), AgentName: "other", Data: json.RawMessage(`{"outcome":"done"}`)})
 	}
 	r.idle("coder")
 	start := time.Now()
 	for i := 0; i < 300; i++ {
-		r.srv.claim("coder", time.Minute)
-		r.srv.listFor("coder")
-		r.srv.overlay("coder")
+		r.claim(testID("coder"), time.Minute)
+		r.srv.listFor(testID("coder"))
+		r.srv.overlay(testID("coder"))
 		r.srv.agentStatuses()
 	}
 	if elapsed := time.Since(start); elapsed > time.Second {
@@ -683,7 +683,7 @@ func TestClaimAndFriendsStayFastWithALongHistory(t *testing.T) {
 func TestStreamingFromASequenceDoesNotRescanTheWholeLog(t *testing.T) {
 	s, _ := openStore(t.TempDir())
 	for i := 0; i < 1000; i++ {
-		s.memoryAppend(Event{Type: "status", Agent: "a", Text: "x"})
+		s.memoryAppend(Event{Type: "status", AgentID: testID("a"), AgentName: "a", Text: "x"})
 	}
 	events, _ := s.since(990, "")
 	if len(events) != 10 || events[0].Seq != 991 {
@@ -699,11 +699,11 @@ func TestStartingNeverUndoesWhatTheHarnessAlreadyReported(t *testing.T) {
 	r := newRig(t)
 	r.idle("coder") // the harness's SessionStart arrived first
 	r.asAgent("coder", "POST", "/v1/activity", `{"state":"starting","if_unset":true}`).Body.Close()
-	if got := r.srv.events.activity("coder"); got != activityIdle {
+	if got := r.srv.events.activity(testID("coder")); got != activityIdle {
 		t.Errorf("activity = %q", got)
 	}
 	r.asAgent("reviewer", "POST", "/v1/activity", `{"state":"starting","if_unset":true}`).Body.Close()
-	if got := r.srv.events.activity("reviewer"); got != activityStarting {
+	if got := r.srv.events.activity(testID("reviewer")); got != activityStarting {
 		t.Errorf("a first report was ignored: %q", got)
 	}
 }
@@ -722,17 +722,17 @@ func TestTheLineEgzoTypedIsRecordedButWhatAPersonTypedIsNot(t *testing.T) {
 func TestCompactionKeepsOnlyTheNewestChangeOfEachExposedPort(t *testing.T) {
 	s := newRig(t).srv.events
 	for i := 0; i < 500; i++ {
-		appendMany(t, s, 1, Event{Type: "exposed", Agent: "coder", Text: "shop hub"})
-		appendMany(t, s, 1, Event{Type: "unexposed", Agent: "coder", Text: "shop"})
+		appendMany(t, s, 1, Event{Type: "exposed", AgentID: testID("coder"), AgentName: "coder", Text: "shop hub"})
+		appendMany(t, s, 1, Event{Type: "unexposed", AgentID: testID("coder"), AgentName: "coder", Text: "shop"})
 	}
-	appendMany(t, s, 1, Event{Type: "exposed", Agent: "coder", Text: "shop local"})
-	appendMany(t, s, 1, Event{Type: "exposed", Agent: "coder", Text: "api hub"})
-	appendMany(t, s, 1, Event{Type: "unexposed", Agent: "other", Text: "shop"})
+	appendMany(t, s, 1, Event{Type: "exposed", AgentID: testID("coder"), AgentName: "coder", Text: "shop local"})
+	appendMany(t, s, 1, Event{Type: "exposed", AgentID: testID("coder"), AgentName: "coder", Text: "api hub"})
+	appendMany(t, s, 1, Event{Type: "unexposed", AgentID: testID("other"), AgentName: "other", Text: "shop"})
 	compactNow(t, s)
 	var kept []string
 	for _, event := range s.events {
 		if event.Type == "exposed" || event.Type == "unexposed" {
-			kept = append(kept, event.Agent+" "+event.Type+" "+event.Text)
+			kept = append(kept, event.AgentName+" "+event.Type+" "+event.Text)
 		}
 	}
 	want := []string{"coder exposed shop local", "coder exposed api hub", "other unexposed shop"}

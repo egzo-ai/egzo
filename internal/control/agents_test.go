@@ -6,15 +6,24 @@ package control
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
+
+func sortedTestIDs(names ...string) []string {
+	ids := make([]string, len(names))
+	for i, name := range names {
+		ids[i] = testID(name)
+	}
+	slices.Sort(ids)
+	return ids
+}
 
 func TestAnAgentIsKnownOnlyOnceRegisteredAndRegisteringTwiceIsFine(t *testing.T) {
 	r := newRig(t)
-	if r.srv.knownAgent("issue-1") {
+	if r.srv.knownAgent(testID("issue-1")) {
 		t.Fatal("an agent nobody registered is known")
 	}
 	if response := r.asOperator("POST", "/v1/messages", `{"to":"agent:issue-1","text":"x"}`); response.StatusCode != http.StatusNotFound {
@@ -25,7 +34,7 @@ func TestAnAgentIsKnownOnlyOnceRegisteredAndRegisteringTwiceIsFine(t *testing.T)
 			t.Fatalf("register #%d: status %d", i+1, response.StatusCode)
 		}
 	}
-	if !r.srv.knownAgent("issue-1") {
+	if !r.srv.knownAgent(testID("issue-1")) {
 		t.Error("a registered agent is unknown")
 	}
 	r.request("issue-1", "go")
@@ -40,7 +49,7 @@ func TestOnlyPlainNamesCanBeRegisteredOrUnregistered(t *testing.T) {
 			}
 		}
 	}
-	if got := r.srv.projectAgents(); strings.Join(got, ",") != "coder,reviewer" {
+	if got := r.srv.projectAgents(); !slices.Equal(got, sortedTestIDs("coder", "reviewer")) {
 		t.Errorf("agents = %v", got)
 	}
 }
@@ -65,16 +74,16 @@ func TestUnregisteringClosesWhatWasAskedOfTheAgentAndForgetsItsStatus(t *testing
 	r := newRig(t)
 	id := r.request("coder", "do the thing")
 	other := r.request("coder", "and this")
-	if _, err := r.srv.fetch("coder", other); err != nil {
+	if _, err := r.srv.fetch(testID("coder"), other); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.srv.reportStatus("coder", "busy"); err != nil {
+	if err := r.srv.reportStatus(testID("coder"), "busy"); err != nil {
 		t.Fatal(err)
 	}
 	if response := r.asOperator("DELETE", "/v1/agents/coder", ""); response.StatusCode != http.StatusNoContent {
 		t.Fatalf("unregister: status %d", response.StatusCode)
 	}
-	if r.srv.knownAgent("coder") {
+	if r.srv.knownAgent(testID("coder")) {
 		t.Error("the agent is still known")
 	}
 	for _, mid := range []string{id, other} {
@@ -95,7 +104,7 @@ func TestUnregisteringClosesWhatWasAskedOfTheAgentAndForgetsItsStatus(t *testing
 	// A new agent with the same name starts clean.
 	r.register("coder")
 	for _, status := range r.srv.agentStatuses() {
-		if status.Agent == "coder" && (status.Status != "" || status.Open != 0) {
+		if status.Name == "coder" && (status.Status != "" || status.Open != 0) {
 			t.Errorf("a new agent inherited %+v", status)
 		}
 	}
@@ -107,7 +116,7 @@ func TestUnregisteringClosesWhatWasAskedOfTheAgentAndForgetsItsStatus(t *testing
 
 func TestTheForgottenStatusStaysForgottenAfterARestart(t *testing.T) {
 	r := newRig(t)
-	if err := r.srv.reportStatus("coder", "busy"); err != nil {
+	if err := r.srv.reportStatus(testID("coder"), "busy"); err != nil {
 		t.Fatal(err)
 	}
 	r.asOperator("DELETE", "/v1/agents/coder", "").Body.Close()
@@ -117,7 +126,7 @@ func TestTheForgottenStatusStaysForgottenAfterARestart(t *testing.T) {
 	}
 	reopened.mu.Lock()
 	defer reopened.mu.Unlock()
-	if status, ok := reopened.events.statuses()["coder"]; ok {
+	if status, ok := reopened.events.statuses()[testID("coder")]; ok {
 		t.Errorf("the status came back: %+v", status)
 	}
 }
@@ -153,38 +162,38 @@ func TestWhatAnAgentAskedAndWhatWasOnItsWayToItDiesWithIt(t *testing.T) {
 	r := newRig(t)
 	// coder is asked something, fetches it, and asks the operator a question of its own
 	id := r.request("coder", "do the thing")
-	if _, err := r.srv.fetch("coder", id); err != nil {
+	if _, err := r.srv.fetch(testID("coder"), id); err != nil {
 		t.Fatal(err)
 	}
-	question, err := r.srv.ask("coder", id, "which one?", nil)
+	question, err := r.srv.ask(testID("coder"), id, "which one?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// reviewer replies to coder: a resolution that coder has not read
-	reviewerRequest, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "look at this", "", nil)
+	reviewerRequest, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "look at this", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.srv.fetch("reviewer", reviewerRequest); err != nil {
+	if _, err := r.srv.fetch(testID("reviewer"), reviewerRequest); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.srv.resolve("reviewer", reviewerRequest, "looked", "done"); err != nil {
+	if _, err := r.srv.resolve(testID("reviewer"), reviewerRequest, "looked", "done"); err != nil {
 		t.Fatal(err)
 	}
-	if _, waiting := r.srv.overlay("coder"); !waiting {
+	if _, waiting := r.srv.overlay(testID("coder")); !waiting {
 		t.Fatal("setup: the question is not waiting")
 	}
 
 	r.asOperator("DELETE", "/v1/agents/coder", "").Body.Close()
 	r.register("coder")
 
-	if _, waiting := r.srv.overlay("coder"); waiting {
+	if _, waiting := r.srv.overlay(testID("coder")); waiting {
 		t.Error("a new coder is still waiting for an answer to the old coder's question")
 	}
 	if m, _ := r.srv.events.message(question); m.State != stateResolved {
 		t.Errorf("the old question is still open: %+v", m)
 	}
-	if listed := r.srv.listFor("coder"); len(listed) != 0 {
+	if listed := r.srv.listFor(testID("coder")); len(listed) != 0 {
 		t.Errorf("a new coder inherited %d items: %+v", len(listed), listed)
 	}
 }
@@ -204,7 +213,7 @@ func TestAnAgentThatIsNotRegisteredCannotReportEvenWithAValidToken(t *testing.T)
 		t.Errorf("a removed agent still reports: status %d", response.StatusCode)
 	}
 	for _, status := range r.srv.agentStatuses() {
-		if status.Agent == "ghost" {
+		if status.Name == "ghost" {
 			t.Errorf("a removed agent is listed: %+v", status)
 		}
 	}
@@ -217,11 +226,11 @@ func TestASendAndAnUnregisterAtTheSameTimeLeaveNothingOpenForTheRemovedAgent(t *
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			r.asOperator("POST", "/v1/messages", `{"to":"agent:racer","text":"x"}`).Body.Close()
+			r.asOperator("POST", "/v1/messages", `{"to":"agent:`+testID("racer")+`","text":"x"}`).Body.Close()
 		}()
 		r.asOperator("DELETE", "/v1/agents/racer", "").Body.Close()
 		<-done
-		for _, m := range r.srv.events.messagesOf("agent:racer", func(m Message) bool { return m.To == "agent:racer" && m.State != stateResolved }) {
+		for _, m := range r.srv.events.messagesOf("agent:"+testID("racer"), func(m Message) bool { return m.To == "agent:"+testID("racer") && m.State != stateResolved }) {
 			t.Fatalf("round %d: a message stays open for the removed agent: %+v", i, m)
 		}
 	}
@@ -229,10 +238,10 @@ func TestASendAndAnUnregisterAtTheSameTimeLeaveNothingOpenForTheRemovedAgent(t *
 
 func TestACompactedLogReplaysARetirementBetweenTwoStatuses(t *testing.T) {
 	r := newRig(t)
-	r.srv.reportStatus("coder", "before")
+	r.srv.reportStatus(testID("coder"), "before")
 	r.asOperator("DELETE", "/v1/agents/coder", "").Body.Close()
 	r.register("coder")
-	r.srv.reportStatus("coder", "after")
+	r.srv.reportStatus(testID("coder"), "after")
 	r.srv.events.mu.Lock()
 	err := r.srv.events.compact()
 	r.srv.events.mu.Unlock()
@@ -243,7 +252,7 @@ func TestACompactedLogReplaysARetirementBetweenTwoStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := reopened.events.statuses()["coder"]; status.Status != "after" {
+	if status := reopened.events.statuses()[testID("coder")]; status.Status != "after" {
 		t.Errorf("after compaction and a restart the status is %+v, want the new coder's", status)
 	}
 }
@@ -262,7 +271,7 @@ func TestATokenDoesNotOutliveTheInstanceItWasIssuedFor(t *testing.T) {
 		t.Fatal("a new instance of the name got the old token: whatever leaked from the old one opens the new one")
 	}
 	request, _ := http.NewRequest("POST", r.agent.URL+"/v1/status", strings.NewReader(`{"text":"x"}`))
-	request.SetBasicAuth("issue-1", old)
+	request.SetBasicAuth(testID("issue-1"), old)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +282,7 @@ func TestATokenDoesNotOutliveTheInstanceItWasIssuedFor(t *testing.T) {
 	}
 	// the token survives a restart of the sidecar, because the nonce is on the volume
 	again, _ := newServer(r.srv.dir)
-	if token, _ := again.agentToken("issue-1"); token != r.token("issue-1") {
+	if token, _ := again.agentToken(testID("issue-1")); token != r.token("issue-1") {
 		t.Error("the token changed with a restart of the sidecar")
 	}
 }
@@ -301,28 +310,29 @@ func TestRetiringWhileMessagesAreFetchedClaimedAndSentLeavesNothingOpenOrNegativ
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				r.srv.fetch("racer", id)
+				r.srv.fetch(testID("racer"), id)
 			}()
 		}
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			r.srv.claim("racer", time.Millisecond)
+			response := r.asAgent("racer", "POST", "/v1/claim", `{"ack_timeout_ms":1}`)
+			response.Body.Close()
 		}()
 		go func() {
 			defer wg.Done()
-			r.asOperator("POST", "/v1/messages", `{"to":"agent:racer","text":"late"}`).Body.Close()
+			r.asOperator("POST", "/v1/messages", `{"to":"agent:`+testID("racer")+`","text":"late"}`).Body.Close()
 		}()
 		r.asOperator("DELETE", "/v1/agents/racer", "").Body.Close()
 		wg.Wait()
-		for _, m := range r.srv.events.messagesOf("agent:racer", func(m Message) bool { return m.To == "agent:racer" && !terminal(&m) }) {
+		for _, m := range r.srv.events.messagesOf("agent:"+testID("racer"), func(m Message) bool { return m.To == "agent:"+testID("racer") && !terminal(&m) }) {
 			// a message that was sent after the agent went away is refused, so none is left open
 			if m.Kind == kindRequest {
 				t.Fatalf("round %d: a request is still open for the removed agent: %+v", round, m)
 			}
 		}
 		r.srv.events.mu.Lock()
-		negative := r.srv.events.open["racer"] < 0 || r.srv.events.waiting["racer"] < 0
+		negative := r.srv.events.open[testID("racer")] < 0 || r.srv.events.waiting[testID("racer")] < 0
 		r.srv.events.mu.Unlock()
 		if negative {
 			t.Fatalf("round %d: an owed counter went negative", round)
@@ -339,10 +349,10 @@ func TestAgentsShowEachAgentsTemplateAndHarnessOnceCoreGaveThemAndForgetThemOnRe
 	}
 	var seen []AgentStatus
 	decode(t, r.asAgent("coder", "GET", "/v1/agents", ""), &seen)
-	if len(seen) != 1 || seen[0].Agent != "reviewer" || seen[0].Template != "review" || seen[0].Harness != "codex" {
+	if len(seen) != 1 || seen[0].Name != "reviewer" || seen[0].Template != "review" || seen[0].Harness != "codex" {
 		t.Errorf("coder sees %+v", seen)
 	}
-	if _, ok := r.srv.readIdentity("ghost"); ok {
+	if _, ok := r.srv.readIdentity(testID("ghost")); ok {
 		t.Error("an unknown agent's identity was stored")
 	}
 	r.asOperator("DELETE", "/v1/agents/reviewer", "").Body.Close()
@@ -350,7 +360,7 @@ func TestAgentsShowEachAgentsTemplateAndHarnessOnceCoreGaveThemAndForgetThemOnRe
 	var after []AgentStatus
 	decode(t, r.asOperator("GET", "/v1/agents", ""), &after)
 	for _, a := range after {
-		if a.Agent == "reviewer" && (a.Template != "" || a.Harness != "") {
+		if a.Name == "reviewer" && (a.Template != "" || a.Harness != "") {
 			t.Errorf("a new agent of a removed one's name inherits its identity: %+v", a)
 		}
 	}

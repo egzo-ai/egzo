@@ -48,7 +48,7 @@ def test_an_agent_sends_to_another_agent_and_the_resolution_comes_back_to_it(tea
 
     reviewer.resolve(sent, "looks good")
     reply = next(e for e in team.events_of(sent, "message") if e["data"]["kind"] == "resolution")
-    assert reply["data"]["to"] == coder.address and reply["actor"] == reviewer.address
+    assert reply["data"]["to"] == coder.id_address and reply["actor"] == reviewer.id_address
     got = coder.get(reply["id"])
     assert got["kind"] == "resolution" and got["text"] == "looks good" and got["outcome"] == "done"
 
@@ -62,7 +62,7 @@ def test_a_message_to_an_unknown_agent_to_oneself_or_with_a_bad_address_is_refus
     code, text = a.send("user:ghost", "x")
     assert "user:ghost" in json.dumps(text) and "operator" in json.dumps(text), text
     assert a.send(b.address, "  ")[0] == 400
-    assert not [e for e in team.events() if e["type"] == "message" and e["actor"] == a.address]
+    assert not [e for e in team.events() if e["type"] == "message" and e["actor"] == a.id_address]
 
 
 def test_a_reply_chain_is_threaded_and_a_thread_has_a_depth_limit(pair, team):
@@ -152,7 +152,7 @@ def test_an_agent_closes_what_it_asked_that_no_longer_needs_an_answer(pair, team
     code, body = a.resolve(asked, "Joe answered in the chat")
     assert code == 204, body
     assert team.messages("--all")[asked]["STATE"] == "resolved"
-    assert [e["actor"] for e in team.events_of(asked, "resolved")] == [a.address], "resolved by its sender"
+    assert [e["actor"] for e in team.events_of(asked, "resolved")] == [a.id_address], "resolved by its sender"
     told = [e for e in team.events_of(asked, "message") if e["data"]["kind"] == "resolution"]
     assert [(e["data"]["to"], e["text"]) for e in told] == [("operator", "Joe answered in the chat")], "the person reads why it is closed"
     assert asked not in {item["id"] for item in a.call("GET", "/v1/messages?sent=1")[1]}, "the sender waits for nothing"
@@ -171,7 +171,7 @@ def test_agents_lists_the_others_with_their_activity_and_open_counts_and_status_
     b.get(message_id)
     code, listed = a.call("GET", "/v1/agents")
     assert code == 200
-    others = {item["agent"]: item for item in listed}
+    others = {item["name"]: item for item in listed}
     assert a.name not in others, "the others, not itself"
     assert others[b.name]["open"] == 1 and "activity" in others[b.name]
 
@@ -230,13 +230,13 @@ def test_agents_names_each_others_template_and_harness_and_nothing_else_of_it(pa
     a, b = pair
     code, listed = a.call("GET", "/v1/agents")
     assert code == 200
-    other = {item["agent"]: item for item in listed}[b.name]
+    other = {item["name"]: item for item in listed}[b.name]
     assert (other["template"], other["harness"]) == ("worker", "custom")
     for kept in ("workspaces", "egress", "prompt", "env", "image"):
         assert kept not in other, f"agents shows a peer's {kept}"
     team.project.ok("project up")
     code, listed = a.call("GET", "/v1/agents")
-    assert {item["agent"]: item for item in listed}[b.name]["template"] == "worker", "up gives control the templates again"
+    assert {item["name"]: item for item in listed}[b.name]["template"] == "worker", "up gives control the templates again"
     assert a.exec("echo $EGZO_TEMPLATE").stdout.strip() == "worker", "an agent knows its own template"
 
 
@@ -310,7 +310,7 @@ def test_the_mcp_endpoint_offers_exactly_the_tools_and_acts_as_the_calling_agent
     assert coder.tool("message", to="agent:ghost", subject="x", text="x").get("isError")
     assert not coder.tool("message", to=reviewer.address, subject="From the tool", text="from the tool").get("isError")
     message = next(e for e in team.events() if e["type"] == "message" and e["text"] == "from the tool")
-    assert message["actor"] == coder.address and message["data"]["to"] == reviewer.address
+    assert message["actor"] == coder.id_address and message["data"]["to"] == reviewer.id_address
 
 
 def test_the_event_log_survives_restarting_the_control_sidecar(team):

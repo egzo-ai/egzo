@@ -269,7 +269,7 @@ func newSSHRig(t *testing.T, mutate func(*SSHServer), tune ...func(*Server)) *ss
 		mutate(&remote)
 	}
 	server.SetPolicy(&Policy{Hash: "h", Profiles: map[string]Profile{"ops": {SSH: []SSHServer{remote}}, "empty": {}}})
-	if err := server.BindAgent("a1", Binding{Instance: testInstance, Token: "t", Profile: "ops", SSHKey: string(ssh.MarshalAuthorizedKey(identity.PublicKey()))}); err != nil {
+	if err := server.BindAgent(testAgentID("a1"), Binding{Token: "t", Profile: "ops", SSHKey: string(ssh.MarshalAuthorizedKey(identity.PublicKey()))}); err != nil {
 		t.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -415,11 +415,11 @@ func TestSSHASignInSaysWhereFromAndWhatTheClientIsAndClaimsNoName(t *testing.T) 
 	r := newSSHRig(t, nil)
 	run(t, r.connect(), "echo")
 	connect := r.audit.events()[0]
-	if connect.Kind != KindConnect || connect.Decision != OutcomeAllow || connect.Agent != "a1" || connect.Server != "prod" {
+	if connect.Kind != KindConnect || connect.Decision != OutcomeAllow || connect.AgentID != testAgentID("a1") || connect.Server != "prod" {
 		t.Fatalf("connect = %+v", connect)
 	}
-	if connect.Client != "127.0.0.1" || connect.UserAgent != "SSH-2.0-Go" || connect.ClaimedAgent != "" {
-		t.Fatalf("client %q, user agent %q, claimed %q", connect.Client, connect.UserAgent, connect.ClaimedAgent)
+	if connect.Client != "127.0.0.1" || connect.UserAgent != "SSH-2.0-Go" || connect.ClaimedAgentID != "" {
+		t.Fatalf("client %q, user agent %q, claimed %q", connect.Client, connect.UserAgent, connect.ClaimedAgentID)
 	}
 }
 
@@ -431,7 +431,7 @@ func TestSSHARefusedSignInNamesTheServerAskedForButNoAgent(t *testing.T) {
 	events := r.events(2)
 	for i, server := range []string{"prod", ""} {
 		e := events[i]
-		if e.Decision != OutcomeDeny || e.Reason.Code != CodeIdentity || e.Agent != "" || e.Instance != "" || e.Server != server {
+		if e.Decision != OutcomeDeny || e.Reason.Code != CodeIdentity || e.AgentID != "" || e.Server != server {
 			t.Errorf("event %d = %+v", i, e)
 		}
 		if e.Client != "127.0.0.1" || e.UserAgent != "SSH-2.0-Go" {
@@ -477,7 +477,7 @@ func TestSSHRefusesAServerThatIsNotInTheProfile(t *testing.T) {
 func TestSSHRefusesAnAgentWhoseProfileHasNoServer(t *testing.T) {
 	r := newSSHRig(t, nil)
 	other, _ := newKey(t)
-	if err := r.server.BindAgent("a2", Binding{Instance: testInstance, Token: "t2", Profile: "empty", SSHKey: string(ssh.MarshalAuthorizedKey(other.PublicKey()))}); err != nil {
+	if err := r.server.BindAgent(testAgentID("a2"), Binding{Token: "t2", Profile: "empty", SSHKey: string(ssh.MarshalAuthorizedKey(other.PublicKey()))}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.dial("prod", other); err == nil {
@@ -487,7 +487,7 @@ func TestSSHRefusesAnAgentWhoseProfileHasNoServer(t *testing.T) {
 
 func TestSSHAnAgentWithoutAnIdentityHasNoAccess(t *testing.T) {
 	r := newSSHRig(t, nil)
-	if err := r.server.BindAgent("a3", Binding{Instance: testInstance, Token: "t3", Profile: "ops"}); err != nil {
+	if err := r.server.BindAgent(testAgentID("a3"), Binding{Token: "t3", Profile: "ops"}); err != nil {
 		t.Fatal(err)
 	}
 	empty, _ := newKey(t)
@@ -636,7 +636,7 @@ func TestSSHUnbindingTheAgentClosesItsConnections(t *testing.T) {
 	if err := session.Start("wait"); err != nil {
 		t.Fatal(err)
 	}
-	r.server.UnbindAgent("a1")
+	r.server.UnbindAgent(testAgentID("a1"))
 	done := make(chan error, 1)
 	go func() { done <- session.Wait() }()
 	select {
@@ -655,7 +655,7 @@ func TestSSHChangingTheIdentityClosesTheOldConnections(t *testing.T) {
 	session, _ := client.NewSession()
 	session.Start("wait")
 	next, _ := newKey(t)
-	if err := r.server.BindAgent("a1", Binding{Instance: testInstance, Token: "t", Profile: "ops", SSHKey: string(ssh.MarshalAuthorizedKey(next.PublicKey()))}); err != nil {
+	if err := r.server.BindAgent(testAgentID("a1"), Binding{Token: "t", Profile: "ops", SSHKey: string(ssh.MarshalAuthorizedKey(next.PublicKey()))}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -771,7 +771,7 @@ func TestSSHTheIdentityKeyIsEd25519Only(t *testing.T) {
 		if line == "" {
 			continue
 		}
-		if err := r.server.BindAgent("x", Binding{Instance: testInstance, Token: "t", Profile: "ops", SSHKey: line}); err == nil {
+		if err := r.server.BindAgent(testAgentID("x"), Binding{Token: "t", Profile: "ops", SSHKey: line}); err == nil {
 			t.Errorf("%q was accepted", line)
 		}
 	}
@@ -946,10 +946,10 @@ func TestSSHAJobSignsInToAServerOfItsProfilesProfileAndIsAuditedAsTheJob(t *test
 			exec = event
 		}
 	}
-	if connect == nil || connect.Job != testJob || connect.JobTemplate != testJobTemplate || connect.Profile != "ops" || connect.Agent != "" || connect.Instance != "" {
+	if connect == nil || connect.Job != testJob || connect.JobTemplate != testJobTemplate || connect.Profile != "ops" || connect.AgentID != "" {
 		t.Fatalf("the connect event = %+v, all events %+v", connect, events)
 	}
-	if exec == nil || exec.Job != testJob || exec.JobTemplate != testJobTemplate || exec.Agent != "" {
+	if exec == nil || exec.Job != testJob || exec.JobTemplate != testJobTemplate || exec.AgentID != "" {
 		t.Fatalf("the exec event = %+v", exec)
 	}
 	if len(r.fake.users) != 1 || r.fake.users[0] != "deploy" {

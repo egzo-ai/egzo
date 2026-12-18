@@ -111,7 +111,7 @@ def test_an_image_with_a_user_of_its_own_runs_as_the_user_egzo_picks_and_writes_
 
 def github_audit(project, agent):
     events = [json.loads(line) for line in project.ok("proxy log").stdout.splitlines() if line.startswith("{")]
-    return [e for e in events if e.get("host") == "github.com" and e.get("agent") == agent]
+    return [e for e in events if e.get("host") == "github.com" and e.get("agent_name") == agent]
 
 
 def test_up_clones_the_base_for_the_workspaces_an_agent_lists_without_a_checkout_and_leaves_it_alone_afterwards(sandbox, engine):
@@ -197,7 +197,7 @@ def test_the_fetch_goes_through_the_proxy_as_the_instance_and_no_credential_or_h
     p.spawn("coder", "issue-9")
     fetched = [e for e in github_audit(p, "issue-9") if e["event"] == "connect" and e["decision"] == "allow"]
     assert fetched, f"the fetch has the instance's identity; the proxy log:\n{p.ok('proxy log').stdout[-6000:]}"
-    assert {e["instance"] for e in fetched} == {engine.instance(p.name, "issue-9").labels[f"{LABEL_PREFIX}instance-id"]}
+    assert {e["agent_id"] for e in fetched} == {engine.instance(p.name, "issue-9").labels[f"{LABEL_PREFIX}instance-id"]}
     p.ok("agent spawn coder quiet --no-fetch", timeout=400)
     assert has_file(engine, p, "README", "quiet") and not github_audit(p, "quiet"), "--no-fetch does not touch the network"
 

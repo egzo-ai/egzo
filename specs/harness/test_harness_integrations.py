@@ -200,7 +200,7 @@ def session_dump(engine, project, name):
 
     log = "for f in $(ls -t $HOME/.local/share/opencode/log/*.log 2>/dev/null | head -2); do echo \"== $f\"; tail -60 \"$f\"; done"
     return "\n".join([
-        "events:", part(lambda: "\n".join(json.dumps(e) for e in events(project) if e.get("agent") == name)),
+        "events:", part(lambda: "\n".join(json.dumps(e) for e in events(project) if e.get("agent_name") == name)),
         "processes:", part(lambda: in_instance(engine, project, name, "ps -eo pid,ppid,args").stdout),
         "OpenCode's log:", part(lambda: in_instance(engine, project, name, log).stdout),
         "screen:", part(screen),
@@ -404,7 +404,7 @@ def test_the_state_command_reports_a_state_and_never_blocks_or_fails_the_harness
         input='{"tool_name":"Bash"}', text=True, capture_output=True, env={**os.environ, **engine.env},
     )
     assert ran.returncode == 0, ran.stderr
-    found = [e for e in events(p) if e["type"] == "state" and e["text"] == "working" and e.get("data", {}).get("reason") == "PreToolUse" and e["agent"] == name]
+    found = [e for e in events(p) if e["type"] == "state" and e["text"] == "working" and e.get("data", {}).get("reason") == "PreToolUse" and e.get("agent_name") == name]
     assert found
 
     start = time.time()
@@ -423,7 +423,7 @@ def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, eng
     sent = p.ok("message send", name, "hello from the operator, TOP-SECRET-PAYLOAD").stdout.split()[1]
 
     def mine(kind):
-        return [e for e in events(p) if e["type"] == kind and e.get("agent") == name]
+        return [e for e in events(p) if e["type"] == kind and e.get("agent_name") == name]
 
     wait_until(lambda: any(row["text"] == "idle" for row in mine("activity")), "the harness to report that its session started", 120,
                context=lambda: session_dump(engine, p, name))
@@ -480,17 +480,17 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     name = p.spawn(SCRIPTED[harness], f"{harness}-scripted", timeout=900)
 
     def mine(kind):
-        return [e for e in events(p) if e["type"] == kind and e.get("agent") == name]
+        return [e for e in events(p) if e["type"] == kind and e.get("agent_name") == name]
 
     def context():
         asked = model_requests(engine, p, name) or []
-        seen = "\n".join(f'{e["seq"]} {e["type"]} {e.get("text", "")}' for e in events(p) if e.get("agent") == name)
+        seen = "\n".join(f'{e["seq"]} {e["type"]} {e.get("text", "")}' for e in events(p) if e.get("agent_name") == name)
         rows = [json.dumps({k: v for k, v in r.items() if k != "described"}) for r in asked]
         return "the model was asked:\n" + "\n".join(rows) + f"\nthe agent's events:\n{seen}"
 
     def started_after(seq):
         # The harness reports its session started as a state, idle, which is recorded even when its activity was already idle (after a restart).
-        return any(e["type"] == "state" and e.get("agent") == name and e["text"] == "idle" and e["seq"] > seq for e in events(p))
+        return any(e["type"] == "state" and e.get("agent_name") == name and e["text"] == "idle" and e["seq"] > seq for e in events(p))
 
     # Wait for the TUI to have written its configuration and reported its session before editing it or restarting it: the harness's setup
     # and the spec's edit of OpenCode's config would otherwise race, and the edited config can be replaced by the setup's own.

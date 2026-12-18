@@ -327,7 +327,7 @@ func TestRecoverApprovingJobsReDrivesOrDeniesEachStuckRecord(t *testing.T) {
 
 func jobRunFixture(request string) hublink.JobRun {
 	return hublink.JobRun{
-		ID: jobTestID, Agent: "coder",
+		ID: jobTestID, AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder",
 		Files: map[string]string{"run.sh": "#!/bin/sh\ntrue\n"},
 		JobEvent: hublink.JobEvent{
 			Template: "prod-deploy", Image: "alpine:3", Digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",

@@ -91,7 +91,7 @@ func usedProfiles(project *config.Resolved) []string {
 func BindingFor(id, token, profile string) proxy.Binding {
 	// The ssh identity is derived from the token, so it needs nothing more; an instance without a token has none.
 	identity, _ := proxy.IdentityPublicKey(token)
-	return proxy.Binding{Instance: id, Token: token, Profile: profile, SSHKey: identity}
+	return proxy.Binding{Token: token, Profile: profile, SSHKey: identity}
 }
 
 // upstreamCAKey is where ResolveSecrets puts the upstream CA it reads with the secrets: not a secret, but read at the

@@ -133,7 +133,7 @@ func (m *feedManager) status(project string, line links.StatusLine) {
 	now := time.Now()
 	agents := make(map[string]links.AgentStatus, len(line.Agents))
 	for _, a := range line.Agents {
-		agents[a.Agent] = a
+		agents[a.ID] = a
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -239,7 +239,7 @@ func (h *Hub) overlay(reg store.Registration, p links.Project) (links.Project, F
 		case !a.Running():
 			agents[i].Activity, agents[i].Waiting, agents[i].Status, agents[i].Open = "stopped", false, "", 0
 		case f != nil && feed.State == FeedLive:
-			if s, ok := f.agents[a.Name]; ok {
+			if s, ok := f.agents[a.ID]; ok {
 				agents[i].Activity, agents[i].Status, agents[i].Open, agents[i].Waiting = s.Activity, s.Status, s.Open, s.Waiting
 			} else {
 				agents[i].Activity, agents[i].Status, agents[i].Open, agents[i].Waiting = "starting", "", 0, false

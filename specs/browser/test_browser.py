@@ -181,9 +181,10 @@ def test_the_browser_is_part_of_the_image_registered_with_the_harness_and_browse
     # everything the browser sent, Chromium's own background requests included, reached the proxy with the agent's credentials:
     # nothing from the agent's container was left at the challenge, and the proxy knows the browser by what it says it is
     addresses = {n["IPAddress"] for n in engine.instance(p.name, name).raw["NetworkSettings"]["Networks"].values()}
+    instance_id = engine.instance(p.name, name).labels["ai.egzo.instance-id"]
     from_agent = [e for e in proxy_events(p)[before:] if e.get("client") in addresses]
-    assert from_agent and not [e for e in from_agent if e.get("agent") != name], [e for e in from_agent if e.get("agent") != name][:3]
-    assert all("Chrome/" in e["user_agent"] and e["claimed_agent"] == name for e in audit(p, "example.com", name))
+    assert from_agent and not [e for e in from_agent if e.get("agent_id") != instance_id], [e for e in from_agent if e.get("agent_id") != instance_id][:3]
+    assert all("Chrome/" in e["user_agent"] and e["claimed_agent_id"] == instance_id for e in audit(p, "example.com", name))
     assert "Page Title: Example Domain" in allowed["text"] and "Page Title: dev" in local["text"] and "net::ERR_" in refused["text"]
     # Chromium sent Encrypted Client Hello and the proxy answered it: nothing was refused for that, nothing was logged per request, and what
     # never went through the proxy (localhost) is not in its log

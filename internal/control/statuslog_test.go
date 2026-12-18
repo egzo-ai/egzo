@@ -43,10 +43,17 @@ func (b *syncBuffer) lines() []statusLine {
 }
 
 func startStatusLog(t *testing.T, interval time.Duration) (*server, *syncBuffer) {
+	return startStatusLogWith(t, interval)
+}
+
+func startStatusLogWith(t *testing.T, interval time.Duration, agents ...string) (*server, *syncBuffer) {
 	t.Helper()
 	srv, err := newServer(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range agents {
+		register(t, srv, name)
 	}
 	out := &syncBuffer{}
 	l := newStatusLog(srv, out, "demo", interval)
@@ -83,14 +90,14 @@ func TestTheStatusLogStartsWithAStartLineThatNamesTheProjectAndTheInterval(t *te
 }
 
 func TestAnAgentStateChangeIsALineAndABurstIsOneLine(t *testing.T) {
-	srv, out := startStatusLog(t, time.Hour)
+	srv, out := startStatusLogWith(t, time.Hour, "coder")
 	waitForLines(t, out, 1)
-	if err := srv.setActivity("coder", "working"); err != nil {
+	if err := srv.setActivity(testID("coder"), "working"); err != nil {
 		t.Fatal(err)
 	}
-	srv.reportStatus("coder", "one")
-	srv.reportStatus("coder", "two")
-	srv.reportStatus("coder", "three")
+	srv.reportStatus(testID("coder"), "one")
+	srv.reportStatus(testID("coder"), "two")
+	srv.reportStatus(testID("coder"), "three")
 	waitForLines(t, out, 2)
 	time.Sleep(150 * time.Millisecond) // anything else a burst would have written by now
 	lines := out.lines()
@@ -101,7 +108,7 @@ func TestAnAgentStateChangeIsALineAndABurstIsOneLine(t *testing.T) {
 	if change.Reason != "change" || len(change.Agents) != 1 {
 		t.Fatalf("change = %+v", change)
 	}
-	if a := change.Agents[0]; a.Agent != "coder" || a.Activity != "working" || a.Status != "three" {
+	if a := change.Agents[0]; a.Name != "coder" || a.Activity != "working" || a.Status != "three" {
 		t.Errorf("agent = %+v: the line carries the state after the burst", a)
 	}
 }
@@ -109,11 +116,11 @@ func TestAnAgentStateChangeIsALineAndABurstIsOneLine(t *testing.T) {
 func TestAnEventThatChangesNothingAReaderCanSeeIsNotALine(t *testing.T) {
 	srv, out := startStatusLog(t, time.Hour)
 	waitForLines(t, out, 1)
-	srv.setActivity("coder", "idle")
+	srv.setActivity(testID("coder"), "idle")
 	waitForLines(t, out, 2)
 	// a hook that says "idle" again, and a status line repeated, move `updated` and nothing else
-	srv.setActivity("coder", "idle")
-	srv.events.append(Event{Type: "state", Agent: "coder", Actor: "agent:coder", Text: "working"})
+	srv.setActivity(testID("coder"), "idle")
+	srv.events.append(Event{Type: "state", AgentID: testID("coder"), AgentName: "coder", Actor: "agent:coder", Text: "working"})
 	time.Sleep(200 * time.Millisecond)
 	if lines := out.lines(); len(lines) != 2 {
 		t.Errorf("lines = %d, want 2: %+v", len(lines), lines)
@@ -123,7 +130,7 @@ func TestAnEventThatChangesNothingAReaderCanSeeIsNotALine(t *testing.T) {
 func TestTheHeartbeatRepeatsTheStateWhenNothingChanged(t *testing.T) {
 	srv, out := startStatusLog(t, 60*time.Millisecond)
 	waitForLines(t, out, 1)
-	srv.setActivity("coder", "idle")
+	srv.setActivity(testID("coder"), "idle")
 	lines := waitForLines(t, out, 4)
 	var beats int
 	for _, l := range lines {
@@ -143,14 +150,14 @@ func TestRegisteringAnAgentIsALineBeforeItHasSaidAnything(t *testing.T) {
 	srv, out := startStatusLog(t, time.Hour)
 	waitForLines(t, out, 1)
 	rec := newRecorder()
-	req := mustRequest("PUT", "/agents/coder-1", nil)
-	req.SetPathValue("name", "coder-1")
+	req := mustRequest("PUT", "/agents/"+testID("coder-1"), strings.NewReader(`{"name":"coder-1"}`))
+	req.SetPathValue("id", testID("coder-1"))
 	srv.registerAgent(rec, req)
 	if rec.Code != 204 {
 		t.Fatalf("register = %d", rec.Code)
 	}
 	lines := waitForLines(t, out, 2)
-	if got := lines[1]; got.Reason != "change" || len(got.Agents) != 1 || got.Agents[0].Agent != "coder-1" {
+	if got := lines[1]; got.Reason != "change" || len(got.Agents) != 1 || got.Agents[0].Name != "coder-1" {
 		t.Errorf("line = %+v", got)
 	}
 }

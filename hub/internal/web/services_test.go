@@ -16,7 +16,7 @@ func TestTheServicesOfAProjectSayTheirCredentialByNameAndWhetherItWorks(t *testi
 	a.ID = "01JBX7Q0000000000000000000"
 	r.fakes["web"].SetAgent(a)
 	r.fakes["web"].AddAudit(links.AuditEvent{Time: time.Now().UTC(), Conn: "00000000000000c1", Protocol: proxy.HTTPS, Kind: proxy.KindRequest,
-		Decision: proxy.OutcomeAllow, Agent: "coder-1", Instance: a.ID, Host: "api.github.com", Method: "GET", Path: "/user", Status: 401, Injected: "github"})
+		Decision: proxy.OutcomeAllow, AgentID: a.ID, Host: "api.github.com", Method: "GET", Path: "/user", Status: 401, Injected: "github"})
 	b := r.browser()
 	b.signIn("admin")
 	var page json_

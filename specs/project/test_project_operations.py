@@ -202,12 +202,14 @@ def test_rotate_ca_issues_a_new_ca_restarts_the_agents_and_the_proxy_still_serve
 def test_proxy_log_can_be_filtered_by_agent_and_proxy_rules_show_what_each_agent_may_reach_without_any_secret(sandbox, engine):
     p = sandbox
     coder, reviewer = p.spawn("coder"), p.spawn("reviewer")
+    coder_id = engine.instance(p.name, coder).labels[f"{LABEL_PREFIX}instance-id"]
+    reviewer_id = engine.instance(p.name, reviewer).labels[f"{LABEL_PREFIX}instance-id"]
     for name in (coder, reviewer):
         p.sh(f"exec {name} -- curl -sS -m 10 -o /dev/null", f"https://{name}.example.org/")
     both = [json.loads(line) for line in p.ok("proxy log").stdout.splitlines() if line.startswith("{")]
-    assert {e["agent"] for e in both} >= {coder, reviewer}
+    assert {e["agent_id"] for e in both} >= {coder_id, reviewer_id}
     only = [json.loads(line) for line in p.ok("proxy log --agent", coder).stdout.splitlines() if line.startswith("{")]
-    assert only and {e["agent"] for e in only} == {coder}
+    assert only and {e["agent_id"] for e in only} == {coder_id}
 
     rules = p.ok("proxy rules")
     assert "docs.example.org" in rules.stdout and "api.test" in rules.stdout

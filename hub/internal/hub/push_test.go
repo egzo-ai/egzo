@@ -240,7 +240,7 @@ func vapidSubject(header string) string {
 }
 
 func messageEvent(agent, from, to, kind, id string) links.Event {
-	return links.Event{Type: "message", ID: id, Agent: agent, Actor: from, To: to, Kind: kind, Subject: "Subject of " + id, Text: "Body of " + id}
+	return links.Event{Type: "message", ID: id, AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: agent, Actor: from, To: to, Kind: kind, Subject: "Subject of " + id, Text: "Body of " + id}
 }
 
 func assertNoticePayload(t *testing.T, payload []byte, forbidden ...string) {
@@ -305,7 +305,7 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 
 	// An update or resolution does not push; a question does.
 	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "update", "m2"))
-	web.PushEvent(links.Event{Type: "resolved", ID: "m1", Agent: "coder-1", Actor: "agent:coder-1", Outcome: "done"})
+	web.PushEvent(links.Event{Type: "resolved", ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", Outcome: "done"})
 	web.PushEvent(messageEvent("coder-1", "agent:coder-1", "user:"+alice.ID, "question", "m3"))
 	sink.waitCount(t, "alice", 2)
 

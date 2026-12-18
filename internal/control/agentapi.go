@@ -56,10 +56,10 @@ func (a *agentAPI) handler() http.Handler {
 	return mux
 }
 
-// identify checks HTTP basic credentials, the agent name and its token, and returns the agent.
+// identify checks HTTP basic credentials, the agent instance id and its token, and returns the agent id.
 func (a *agentAPI) identify(r *http.Request) (string, bool) {
 	agent, token, ok := r.BasicAuth()
-	if !ok || !names.Instance(agent) {
+	if !ok || !names.InstanceID(agent) {
 		return "", false
 	}
 	// A removed agent that is still running, and a name nobody spawned, are not agents of the project.
@@ -156,10 +156,10 @@ func (a *agentAPI) status(w http.ResponseWriter, r *http.Request, agent string) 
 
 func (a *agentAPI) list(w http.ResponseWriter, r *http.Request, agent string) {
 	if r.URL.Query().Get("sent") != "" {
-		reply(w, http.StatusOK, a.server.sentBy(agent))
+		reply(w, http.StatusOK, a.server.viewSent(a.server.sentBy(agent)))
 		return
 	}
-	reply(w, http.StatusOK, a.server.listFor(agent))
+	reply(w, http.StatusOK, a.server.viewMessages(a.server.listFor(agent)))
 }
 
 func (a *agentAPI) send(w http.ResponseWriter, r *http.Request, agent string) {
@@ -187,7 +187,7 @@ func (a *agentAPI) get(w http.ResponseWriter, r *http.Request, agent string) {
 		fail(w, err)
 		return
 	}
-	reply(w, http.StatusOK, message)
+	reply(w, http.StatusOK, a.server.viewMessage(message))
 }
 
 func (a *agentAPI) resolve(w http.ResponseWriter, r *http.Request, agent string) {
@@ -325,7 +325,7 @@ func (a *agentAPI) state(w http.ResponseWriter, r *http.Request, agent string) {
 		return
 	}
 	if a.server.takeBudget(agent, "state", time.Now()) {
-		event := Event{Type: "state", Agent: agent, Actor: "agent:" + agent, Text: body.State, Data: summarizeState(payload)}
+		event := Event{Type: "state", AgentID: agent, AgentName: a.server.agentName(agent), Actor: "agent:" + agent, Text: body.State, Data: summarizeState(payload)}
 		if _, err := a.server.events.append(event); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -379,7 +379,7 @@ func (s *server) reportStatus(agent, text string) error {
 	if !s.takeBudget(agent, "status", time.Now()) {
 		return tooMany("status lines")
 	}
-	_, err := s.events.append(Event{Type: "status", Agent: agent, Actor: "agent:" + agent, Text: text})
+	_, err := s.events.append(Event{Type: "status", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, Text: text})
 	return err
 }
 
@@ -387,7 +387,7 @@ func (s *server) reportStatus(agent, text string) error {
 func (s *server) othersOf(agent string) []AgentStatus {
 	out := []AgentStatus{}
 	for _, status := range s.agentStatuses() {
-		if status.Agent != agent {
+		if status.ID != agent {
 			out = append(out, status)
 		}
 	}
@@ -398,21 +398,28 @@ func (s *server) othersOf(agent string) []AgentStatus {
 func (s *server) agentStatuses() []AgentStatus {
 	latest := s.events.statuses()
 	template := s.previewTemplate()
-	for _, name := range s.projectAgents() {
-		if _, ok := latest[name]; !ok {
-			latest[name] = AgentStatus{Agent: name}
+	ids := s.projectAgents()
+	for _, id := range ids {
+		if _, ok := latest[id]; !ok {
+			latest[id] = AgentStatus{ID: id}
 		}
 	}
 	out := make([]AgentStatus, 0, len(latest))
-	for name, status := range latest {
-		status.Agent = name
-		status.Open, status.Waiting = s.overlay(name)
-		if id, ok := s.readIdentity(name); ok {
-			status.Template, status.Harness = id.Template, id.Harness
+	for id, status := range latest {
+		status.ID = id
+		if name, ok := s.readAgentRegistration(id); ok {
+			status.Name = name.Name
 		}
-		status.Exposed = s.exposedBy(name, template)
+		if status.Name == "" {
+			status.Name = id
+		}
+		status.Open, status.Waiting = s.overlay(id)
+		if ident, ok := s.readIdentity(id); ok {
+			status.Template, status.Harness = ident.Template, ident.Harness
+		}
+		status.Exposed = s.exposedBy(id, template)
 		out = append(out, status)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Agent < out[j].Agent })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }

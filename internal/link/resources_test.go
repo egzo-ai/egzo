@@ -34,7 +34,7 @@ func TestTheRuntimeIsTheContainersOrTheEnginesDefault(t *testing.T) {
 
 func TestAContainersRuntimeAndLimitsAreInspectedOnceAndItsUsageAtEachReading(t *testing.T) {
 	var inspects, infos, stats atomic.Int32
-	agent := map[string]string{engine.LabelProject: "web", engine.LabelKind: kindAgent, engine.LabelInstance: "coder-1"}
+	agent := map[string]string{engine.LabelProject: "web", engine.LabelKind: kindAgent, engine.LabelInstance: "coder-1", engine.LabelInstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS"}
 	d := newHostileEngine(t).
 		on("containers/json", containers(agent)).
 		on("/info", func(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +52,7 @@ func TestAContainersRuntimeAndLimitsAreInspectedOnceAndItsUsageAtEachReading(t *
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(w, `{"Id":"%064d","State":{"Running":true},"HostConfig":{"Runtime":"kata","Memory":2147483648,"NanoCpus":2000000000}}`, 0)
 		}).dial()
-	want := hublink.Resources{Agent: "coder-1", Runtime: "docker/kata", Memory: 2 << 30, CPUs: 2}
+	want := hublink.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Runtime: "docker/kata", Memory: 2 << 30, CPUs: 2}
 	for range 3 {
 		list, err := d.Resources(context.Background(), "web")
 		if err != nil {
@@ -83,7 +83,7 @@ func TestAContainersRuntimeAndLimitsAreInspectedOnceAndItsUsageAtEachReading(t *
 
 func TestARuntimeFromAFailedInfoIsAskedAgainAtTheNextReading(t *testing.T) {
 	var infos atomic.Int32
-	agent := map[string]string{engine.LabelProject: "web", engine.LabelKind: kindAgent, engine.LabelInstance: "coder-1"}
+	agent := map[string]string{engine.LabelProject: "web", engine.LabelKind: kindAgent, engine.LabelInstance: "coder-1", engine.LabelInstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS"}
 	d := newHostileEngine(t).
 		on("containers/json", containers(agent)).
 		on("/info", func(w http.ResponseWriter, r *http.Request) {

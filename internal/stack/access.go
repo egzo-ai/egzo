@@ -26,7 +26,7 @@ func pushAccess(ctx context.Context, c *engine.Client, project string, instances
 	body := map[string]access.Access{}
 	for _, instance := range instances {
 		if template, ok := p.Templates[instance.Template]; ok && instance.State != "missing" {
-			body[instance.Name] = AccessOf(template)
+			body[instance.ID] = AccessOf(template)
 		}
 	}
 	if len(body) == 0 {
@@ -43,13 +43,13 @@ func pushAccess(ctx context.Context, c *engine.Client, project string, instances
 }
 
 // ControlPushAccess gives the control sidecar what one new instance of the template may reach.
-func ControlPushAccess(ctx context.Context, c *engine.Client, project, name string, template Template) error {
-	data, err := json.Marshal(map[string]access.Access{name: AccessOf(template)})
+func ControlPushAccess(ctx context.Context, c *engine.Client, project, id string, template Template) error {
+	data, err := json.Marshal(map[string]access.Access{id: AccessOf(template)})
 	if err != nil {
 		return err
 	}
 	if _, err := ControlRequest(ctx, c, project, "PUT", "/v1/access", data); err != nil {
-		return fmt.Errorf("tell control what %s may reach: %w", name, err)
+		return fmt.Errorf("tell control what %s may reach: %w", id, err)
 	}
 	return nil
 }
@@ -69,7 +69,7 @@ func pushIdentities(ctx context.Context, c *engine.Client, project string, insta
 	body := map[string]identity{}
 	for _, instance := range instances {
 		if template, ok := p.Templates[instance.Template]; ok && instance.State != "missing" {
-			body[instance.Name] = identity{Template: instance.Template, Harness: template.Agent.Harness, Starter: starterOf(instance.Actor),
+			body[instance.ID] = identity{Template: instance.Template, Harness: template.Agent.Harness, Starter: starterOf(instance.Actor),
 				Principal: instance.Principal}
 		}
 	}
@@ -80,8 +80,8 @@ func pushIdentities(ctx context.Context, c *engine.Client, project string, insta
 }
 
 // ControlPushIdentity gives the control sidecar the template and harness of one new instance, who started it and whom it works for.
-func ControlPushIdentity(ctx context.Context, c *engine.Client, project, name, templateName string, template Template, from InstanceIdentity) error {
-	return putIdentities(ctx, c, project, map[string]identity{name: {Template: templateName, Harness: template.Agent.Harness,
+func ControlPushIdentity(ctx context.Context, c *engine.Client, project, id, templateName string, template Template, from InstanceIdentity) error {
+	return putIdentities(ctx, c, project, map[string]identity{id: {Template: templateName, Harness: template.Agent.Harness,
 		Starter: starterOf(from.Actor), StarterName: from.StarterName, Principal: from.Principal}})
 }
 

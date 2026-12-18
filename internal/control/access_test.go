@@ -26,12 +26,12 @@ func (r *rig) putAccess(byAgent map[string]access.Access) {
 }
 
 func (r *rig) fromEgzo(agent string) []Message {
-	return r.srv.events.messagesOf("agent:"+agent, func(m Message) bool { return m.From == egzoSender })
+	return r.srv.events.messagesOf("agent:"+testID(agent), func(m Message) bool { return m.From == egzoSender })
 }
 
 // everFromEgzo is every notice egzo sent the agent, the closed ones too.
 func (r *rig) everFromEgzo(agent string) []Message {
-	return r.srv.events.selectMessages(func(m Message) bool { return m.To == "agent:"+agent && m.From == egzoSender })
+	return r.srv.events.selectMessages(func(m Message) bool { return m.To == "agent:"+testID(agent) && m.From == egzoSender })
 }
 
 func team(allow ...string) access.Access {
@@ -70,7 +70,7 @@ func TestAnAgentReadsItsOwnAccessAndIsToldOnlyWhenItChanges(t *testing.T) {
 	}
 
 	r.idle("coder")
-	if line := r.claim("coder", time.Minute).Line; !strings.Contains(line, "your network access changed") || !strings.Contains(line, told[0].ID) {
+	if line := r.claim(testID("coder"), time.Minute).Line; !strings.Contains(line, "your network access changed") || !strings.Contains(line, told[0].ID) {
 		t.Errorf("the typed line: %q", line)
 	}
 }

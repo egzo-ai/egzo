@@ -140,13 +140,13 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 	web.SetAgent(agent("oc-2", rbac.Actor(alice.ID)))
 	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	for i, e := range []links.Event{
-		{Type: "message", ID: "m1", Agent: "oc-1", Actor: "user:" + alice.ID, To: "agent:oc-1", Kind: "request", Subject: "Login page", Text: "Fix the login page"},
-		{Type: "message", ID: "m2", Agent: "oc-1", Actor: "agent:oc-1", To: "user:" + alice.ID, Kind: "update", Subject: "Re: Login page", Text: "Done", Re: "m1"},
-		{Type: "message", ID: "m3", Agent: "oc-2", Actor: "user:" + alice.ID, To: "agent:oc-2", Kind: "request", Subject: "Other", Text: "Not this agent's"},
-		{Type: "message", ID: "m4", Agent: "oc-1", Actor: "agent:oc-2", To: "agent:oc-1", Kind: "question", Re: "m1", Subject: "Which page?", Text: "Which **page**?"},
-		{Type: "message", ID: "m5", Agent: "oc-2", Actor: "agent:oc-1", To: "agent:oc-2", Kind: "resolution", Re: "m4", Subject: "Re: Which page?", Text: "The login one", Outcome: "done"},
-		{Type: "resolved", ID: "m4", Agent: "oc-1", Actor: "agent:oc-1", Outcome: "done"},
-		{Type: "message", ID: "m6", Agent: "oc-1", Actor: "operator", To: "agent:oc-1", Kind: "request", Subject: "From the CLI", Text: "check the logs"},
+		{Type: "message", ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "user:" + alice.ID, To: "agent:oc-1", Kind: "request", Subject: "Login page", Text: "Fix the login page"},
+		{Type: "message", ID: "m2", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-1", To: "user:" + alice.ID, Kind: "update", Subject: "Re: Login page", Text: "Done", Re: "m1"},
+		{Type: "message", ID: "m3", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-2", Actor: "user:" + alice.ID, To: "agent:oc-2", Kind: "request", Subject: "Other", Text: "Not this agent's"},
+		{Type: "message", ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-2", To: "agent:oc-1", Kind: "question", Re: "m1", Subject: "Which page?", Text: "Which **page**?"},
+		{Type: "message", ID: "m5", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-2", Actor: "agent:oc-1", To: "agent:oc-2", Kind: "resolution", Re: "m4", Subject: "Re: Which page?", Text: "The login one", Outcome: "done"},
+		{Type: "resolved", ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-1", Outcome: "done"},
+		{Type: "message", ID: "m6", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "operator", To: "agent:oc-1", Kind: "request", Subject: "From the CLI", Text: "check the logs"},
 	} {
 		e.Seq, e.Time = i+1, at.Add(time.Duration(i)*time.Minute)
 		if err := r.hub.handleEvent(ctx, id, e); err != nil {
@@ -154,7 +154,7 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 		}
 	}
 	// read again after a restart: nothing changes
-	if err := r.hub.handleEvent(ctx, id, links.Event{Seq: 4, Type: "message", ID: "m4", Agent: "oc-1", Actor: "agent:oc-2", To: "agent:oc-1", Kind: "question", Text: "changed"}); err != nil {
+	if err := r.hub.handleEvent(ctx, id, links.Event{Seq: 4, Type: "message", ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "oc-1", Actor: "agent:oc-2", To: "agent:oc-1", Kind: "question", Text: "changed"}); err != nil {
 		t.Fatal(err)
 	}
 

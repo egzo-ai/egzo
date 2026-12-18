@@ -72,7 +72,7 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 			t.Errorf("jobRunUser(%q) = %q, want %q", published, got, want)
 		}
 	}
-	run := JobRun{Project: "p", User: "0:0", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Agent: "coder-1",
+	run := JobRun{Project: "p", User: "0:0", Token: "t", JobRun: hublink.JobRun{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", AgentName: "coder-1",
 		JobEvent: hublink.JobEvent{Template: "deploy", Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64),
 			Command: []string{"./run.sh"}}}}
 	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
@@ -254,7 +254,7 @@ func TestRetryUntilRetriesAndReturnsTheLastFailure(t *testing.T) {
 }
 
 func TestAJobGetsASSHHomeAndServerListOnlyWhenItsProfileNamesSSHServers(t *testing.T) {
-	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Agent: "coder-1",
+	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", AgentName: "coder-1",
 		JobEvent: hublink.JobEvent{Template: "deploy", Request: strings.Repeat("a", 64), Image: "alpine@sha256:" + strings.Repeat("b", 64),
 			Command: []string{"./run.sh"}}}}
 	spec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})

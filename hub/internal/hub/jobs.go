@@ -75,7 +75,7 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	if state == hublink.JobDenied {
 		reason = ""
 	}
-	job := store.Job{ID: event.ID, Project: project, Agent: event.Agent, Template: j.Template, Image: j.Image, Digest: j.Digest,
+	job := store.Job{ID: event.ID, Project: project, Agent: event.AgentName, Template: j.Template, Image: j.Image, Digest: j.Digest,
 		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Resources: j.Resources,
 		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: reason, DeniedReason: deniedReason,
 		Description: description, Exit: j.Exit, OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled,
@@ -116,7 +116,7 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		if description != "" {
 			detail += ": " + description
 		}
-		h.record(ctx, store.AuditEntry{Actor: event.Actor, Action: "job.request", Project: project, Agent: event.Agent, Detail: detail, Allowed: true})
+		h.record(ctx, store.AuditEntry{Actor: event.Actor, Action: "job.request", Project: project, Agent: event.AgentName, Detail: detail, Allowed: true})
 		h.notifyProjectApprovers(ctx, project)
 	}
 	return nil

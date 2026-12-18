@@ -143,14 +143,14 @@ func (s *Server) SetPolicy(policy *Policy) error {
 	return nil
 }
 
-// BindAgent lets an agent use a profile of the loaded policy, under a token. The policy comes first:
-// a binding to a profile nobody loaded would silently deny everything.
-func (s *Server) BindAgent(name string, binding Binding) error {
+// BindAgent lets an agent use a profile of the loaded policy, under a token. id is the agent's instance id, its proxy
+// credential user name. The policy comes first: a binding to a profile nobody loaded would silently deny everything.
+func (s *Server) BindAgent(id string, binding Binding) error {
 	if binding.Token == "" {
 		return errors.New("a binding needs a token")
 	}
-	if !names.InstanceID(binding.Instance) {
-		return errors.New("a binding needs the instance's id (an instance spawned before ids existed: `egzo agent rm` it and spawn again)")
+	if !names.InstanceID(id) {
+		return errors.New("a binding needs the agent's instance id")
 	}
 	policy := s.policy.Load()
 	if policy == nil {
@@ -168,15 +168,15 @@ func (s *Server) BindAgent(name string, binding Binding) error {
 	defer s.agentsMu.Unlock()
 	var previous string
 	if current := s.agents.Load(); current != nil {
-		previous = (*current)[name].SSHKey
+		previous = (*current)[id].SSHKey
 	}
 	if previous != "" && previous != binding.SSHKey {
-		defer s.closeSSH(name)
+		defer s.closeSSH(id)
 	}
-	next := map[string]Binding{name: binding}
+	next := map[string]Binding{id: binding}
 	if current := s.agents.Load(); current != nil {
 		for key, value := range *current {
-			if key != name {
+			if key != id {
 				next[key] = value
 			}
 		}
@@ -195,18 +195,18 @@ func checkIdentityKey(line string) error {
 }
 
 // UnbindAgent removes an agent's credentials: it cannot reach anything through the proxy again. Unknown
-// names are fine.
-func (s *Server) UnbindAgent(name string) {
+// ids are fine.
+func (s *Server) UnbindAgent(id string) {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
-	defer s.closeSSH(name)
+	defer s.closeSSH(id)
 	current := s.agents.Load()
 	if current == nil {
 		return
 	}
 	next := make(map[string]Binding, len(*current))
 	for key, value := range *current {
-		if key != name {
+		if key != id {
 			next[key] = value
 		}
 	}
@@ -225,7 +225,8 @@ func (s *Server) BoundAgents() []string {
 	return names
 }
 
-// authenticate finds the profile an agent's proxy credentials give it, and the binding that names it.
+// authenticate finds the profile an agent's proxy credentials give it, and the binding that names it. agent is the credential's
+// user name: the agent's instance id.
 func (s *Server) authenticate(policy *Policy, agent, token string) (*Profile, Binding) {
 	current := s.agents.Load()
 	if current == nil {
@@ -286,7 +287,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	agent, token, hasCredentials := proxyCredentials(r)
 	if hasCredentials {
-		c.claims(agent)
+		if s.isJob(agent) {
+			c.claimsJob(agent)
+		} else {
+			c.claimsAgent(agent)
+		}
 	}
 	policy := s.policy.Load()
 	if policy == nil {
@@ -317,12 +322,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
-	instance := binding.Instance
+	instance := agent
 	if job != nil {
 		c.fromJob(job.ID, job.Template, job.Profile)
 		instance = job.ID
 	} else {
-		c.from(agent, binding.Instance, binding.Profile)
+		c.from(agent, binding.Profile)
 	}
 
 	if !isHost {
@@ -389,7 +394,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.tunnel(client, c)
 }
 
-// proxyCredentials reads the agent name and token from Proxy-Authorization.
+// proxyCredentials reads the agent instance id (or job id) and token from Proxy-Authorization.
 func proxyCredentials(r *http.Request) (agent, token string, ok bool) {
 	header := r.Header.Get("Proxy-Authorization")
 	scheme, encoded, found := strings.Cut(header, " ")

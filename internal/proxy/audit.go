@@ -31,21 +31,20 @@ type Event struct {
 	Decision Outcome  `json:"decision,omitempty"` // none on a close
 	Mode     Mode     `json:"mode,omitempty"`     // on an allowed https connect
 
-	// Who, once the proxy credentials (or, for ssh, the key's signature) are checked: the agent's name, its instance's id and the
-	// profile that decided. Never set otherwise. A job has no agent: Job is its id and JobTemplate the job template that gave it
-	// its profile and allowlists.
-	Agent       string `json:"agent,omitempty"`
-	Instance    string `json:"instance,omitempty"`
+	// Who, once the proxy credentials (or, for ssh, the key's signature) are checked: the agent's instance id and the profile that
+	// decided. Never set otherwise. A job has no agent: Job is its id and JobTemplate the job template that gave it its profile and
+	// allowlists.
+	AgentID     string `json:"agent_id,omitempty"`
 	Profile     string `json:"profile,omitempty"`
 	Job         string `json:"job,omitempty"`
 	JobTemplate string `json:"job_template,omitempty"`
 	// Secrets are the references of the secrets a job fetched: names, never values.
 	Secrets []string `json:"secrets,omitempty"`
-	// ClaimedAgent is the name the client sent in its proxy credentials, right or wrong (https only: an ssh client sends no name).
-	ClaimedAgent string `json:"claimed_agent,omitempty"`
-	// ClaimedJob is the job id the client sent in its proxy credentials, right or wrong: the one name a denied job credential still
+	// ClaimedAgentID is the agent instance id the client sent in its proxy credentials, right or wrong (https only: an ssh client
+	// sends no name). ClaimedJob is the job id sent on a job's fetch, right or wrong: the one reference a denied job credential still
 	// leaves in the trail, since job means proved.
-	ClaimedJob string `json:"claimed_job,omitempty"`
+	ClaimedAgentID string `json:"claimed_agent_id,omitempty"`
+	ClaimedJob     string `json:"claimed_job,omitempty"`
 	// Client is the address the connection came from, and UserAgent what the client says it is: the User-Agent of a CONNECT, an
 	// ssh client's identification string. What the proxy saw, never proof of who.
 	Client    string `json:"client,omitempty"`
@@ -235,12 +234,11 @@ func (e Event) Check() error {
 		{"event", string(e.Kind), names.Identifier(string(e.Kind))},
 		{"decision", string(e.Decision), optional(string(e.Decision), names.Identifier)},
 		{"mode", string(e.Mode), optional(string(e.Mode), names.Identifier)},
-		{"agent", e.Agent, optional(e.Agent, names.Instance)},
-		{"instance", e.Instance, optional(e.Instance, names.InstanceID)},
+		{"agent_id", e.AgentID, optional(e.AgentID, names.InstanceID)},
 		{"job", e.Job, optional(e.Job, names.InstanceID)},
 		{"job_template", e.JobTemplate, optional(e.JobTemplate, names.Identifier)},
 		{"profile", e.Profile, clipped(e.Profile)},
-		{"claimed_agent", e.ClaimedAgent, optional(e.ClaimedAgent, names.Instance)},
+		{"claimed_agent_id", e.ClaimedAgentID, optional(e.ClaimedAgentID, names.InstanceID)},
 		{"claimed_job", e.ClaimedJob, optional(e.ClaimedJob, names.InstanceID)},
 		{"client", e.Client, optional(e.Client, func(a string) bool { return net.ParseIP(a) != nil })},
 		{"user_agent", e.UserAgent, clipped(e.UserAgent)},
@@ -277,7 +275,7 @@ func (a *Audit) Log(event Event) {
 		return
 	}
 	event.Time = time.Now().UTC()
-	event.Agent, event.ClaimedAgent, event.Host, event.Path = clip(event.Agent), clip(event.ClaimedAgent), clip(event.Host), clip(event.Path)
+	event.AgentID, event.ClaimedAgentID, event.Host, event.Path = clip(event.AgentID), clip(event.ClaimedAgentID), clip(event.Host), clip(event.Path)
 	event.RawPath = clip(event.RawPath)
 	event.UserAgent = clip(event.UserAgent)
 	event.Server, event.Command = clip(event.Server), clip(event.Command)
@@ -304,7 +302,6 @@ type conn struct {
 	claimed    string
 	claimedJob string
 	agent      string
-	instance   string
 	profile    string
 	job        string
 	jobTmpl    string
@@ -330,15 +327,17 @@ func clientAddress(remote string) string {
 	return ""
 }
 
-// claims records the name the client sent in its credentials, when it is a name egzo knows: an agent's name or a job's id.
-// Anything else may be a token typed in the wrong place, and is not logged. A job id is a ULID, and it lives in claimed_job:
-// claimed_agent stays the form only an agent has.
-func (c *conn) claims(name string) {
-	switch {
-	case names.Instance(name):
-		c.claimed = name
-	case names.InstanceID(name):
-		c.claimedJob = name
+// claimsAgent records the agent id the client sent in its proxy credentials, right or wrong. Anything else is not logged.
+func (c *conn) claimsAgent(id string) {
+	if names.InstanceID(id) {
+		c.claimed = id
+	}
+}
+
+// claimsJob records the job id a job fetch sent in its proxy credentials, right or wrong.
+func (c *conn) claimsJob(id string) {
+	if names.InstanceID(id) {
+		c.claimedJob = id
 	}
 }
 
@@ -349,9 +348,9 @@ func newConnID() string {
 	return hex.EncodeToString(raw[:])
 }
 
-// from says who the connection is from.
-func (c *conn) from(agent, instance, profile string) {
-	c.agent, c.instance, c.profile = agent, instance, profile
+// from says who the connection is from: an agent's instance id and the profile that decided.
+func (c *conn) from(agentID, profile string) {
+	c.agent, c.profile = agentID, profile
 }
 
 // fromJob says which job a connection is from: a job has no agent name, its id and job template are who it is.
@@ -362,9 +361,9 @@ func (c *conn) fromJob(job, template, profile string) {
 // log writes e as an event of this connection.
 func (c *conn) log(e Event) {
 	e.Conn, e.Protocol = c.id, c.protocol
-	e.Client, e.UserAgent, e.ClaimedAgent = c.client, c.userAgent, c.claimed
+	e.Client, e.UserAgent, e.ClaimedAgentID = c.client, c.userAgent, c.claimed
 	e.ClaimedJob = c.claimedJob
-	e.Agent, e.Instance, e.Profile = c.agent, c.instance, c.profile
+	e.AgentID, e.Profile = c.agent, c.profile
 	if e.Job == "" {
 		e.Job, e.JobTemplate = c.job, c.jobTmpl
 	}

@@ -288,13 +288,14 @@ func TestAnUnknownAgentAndAWrongTokenAreRefusedTheSameWay(t *testing.T) {
 	r.setPolicy("coder", "tok", []string{"example.com"})
 	policy := r.proxy.policy.Load()
 	for _, c := range []struct{ agent, token string }{
-		{"coder", "wrong"}, {"coder", ""}, {"coder", "tokk"}, {"ghost", "tok"}, {"ghost", ""}, {"", ""},
+		{testAgentID("coder"), "wrong"}, {testAgentID("coder"), ""}, {testAgentID("coder"), "tokk"},
+		{testAgentID("ghost"), "tok"}, {testAgentID("ghost"), ""}, {"", ""},
 	} {
 		if first(r.proxy.authenticate(policy, c.agent, c.token)) != nil {
 			t.Errorf("%q with %q was let in", c.agent, c.token)
 		}
 	}
-	if first(r.proxy.authenticate(policy, "coder", "tok")) == nil {
+	if first(r.proxy.authenticate(policy, testAgentID("coder"), "tok")) == nil {
 		t.Error("the right credentials were refused")
 	}
 }

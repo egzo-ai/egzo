@@ -35,6 +35,10 @@ def linked(shared_project, engine, egzo, fake_hub):
     return shared_project
 
 
+def instance_id(engine, project, name):
+    return Agent(engine, project, name).id
+
+
 def link_of(engine, project):
     found = [c for c in engine.containers(project.name) if c.name == f"{project.name}-link-1"]
     return found[0] if found else None
@@ -180,13 +184,14 @@ def test_the_hub_asks_and_the_link_does_every_verb(linked, fake_hub, engine):
     answer = hub.verb(p, "spawn", Template="web", Name="fromhub", Actor="user:7")
     assert answer["result"] == "fromhub" and answer["steps"], "progress comes as `egzo spawn` prints it"
     assert any(r["name"] == "fromhub" and r["actor"] == "user:7" for r in json.loads(linked.ok("ps --json").stdout))
+    fromhub = Agent(engine, linked, "fromhub")
 
     project = hub.must(p, "project")
     assert project["Name"] == p and [a["Name"] for a in project["Agents"]] == ["fromhub"]
 
-    hub.must(p, "stop", Agent="fromhub")
+    hub.must(p, "stop", Agent=fromhub.id)
     assert [a["State"] for a in hub.must(p, "project")["Agents"]] != ["running"]
-    hub.must(p, "start", Agent="fromhub")
+    hub.must(p, "start", Agent=fromhub.id)
     assert [a["State"] for a in hub.must(p, "project")["Agents"]] == ["running"]
 
     assert "web" in hub.must(p, "spec")
@@ -204,8 +209,8 @@ def test_the_link_says_what_the_control_sidecar_and_the_agents_images_say_of_the
     assert all(not a.get("ImageRelease") for a in project["Agents"]), "the specs' agent image says no release"
 
 
-def test_a_terminal_goes_through_the_link_both_ways(linked, fake_hub):
-    output = fake_hub.must(linked.name, "attach", Agent="fromhub", Input="through the link\n", Seconds=3)
+def test_a_terminal_goes_through_the_link_both_ways(linked, fake_hub, engine):
+    output = fake_hub.must(linked.name, "attach", Agent=instance_id(engine, linked, "fromhub"), Input="through the link\n", Seconds=3)
     assert "through the link" in output
 
 
@@ -213,9 +218,10 @@ def test_the_feeds_are_pushed(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
     assert eventually(lambda: hub.feed(p, "project")), "the project, at once"
     before = len(hub.feed(p, "project"))
-    hub.must(p, "stop", Agent="fromhub")
+    fromhub = Agent(engine, linked, "fromhub")
+    hub.must(p, "stop", Agent=fromhub.id)
     assert eventually(lambda: len(hub.feed(p, "project")) > before), "and each time it changes"
-    hub.must(p, "start", Agent="fromhub")
+    hub.must(p, "start", Agent=fromhub.id)
     assert eventually(lambda: hub.feed(p, "status"))
 
     container = engine.instance(p, "fromhub").name
@@ -227,27 +233,28 @@ def message_events(hub, project):
     return [e for e in hub.feed(project, "events") if e["Type"] == "message"]
 
 
-def test_the_hub_sends_a_message_for_one_of_its_users_and_sending_it_again_sends_nothing(linked, fake_hub):
+def test_the_hub_sends_a_message_for_one_of_its_users_and_sending_it_again_sends_nothing(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
-    first = hub.must(p, "send", Agent="fromhub", Actor="user:7", Text="hello from a chat", Key="chat-1")
+    fromhub = instance_id(engine, linked, "fromhub")
+    first = hub.must(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="hello from a chat", Key="chat-1")
     assert ID.match(first["ID"])
-    again = hub.must(p, "send", Agent="fromhub", Actor="user:7", Text="hello from a chat", Key="chat-1")
+    again = hub.must(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="hello from a chat", Key="chat-1")
     assert again["ID"] == first["ID"], "the key is the platform's message id: a retry is the same message"
-    reused = hub.verb(p, "send", Agent="fromhub", Actor="user:7", Text="something else", Key="chat-1")["error"]
+    reused = hub.verb(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="something else", Key="chat-1")["error"]
     assert "chat-1" in reused, "the same key with another text is a bridge's mistake: refused, never taken for the first message"
     listed = [r for r in table(linked.ok("message ls").stdout) if r["ID"] == first["ID"]]
     assert [(r["FROM"], r["TO"], r["KIND"]) for r in listed] == [("user:7", "agent:fromhub", "request")]
 
-    assert "user:" in hub.verb(p, "send", Agent="fromhub", Actor="operator", Text="x", Key="chat-2")["error"], "the hub speaks for its users only"
-    assert "user:" in hub.verb(p, "send", Agent="fromhub", Actor="agent:fromhub", Text="x", Key="chat-3")["error"]
+    assert "user:" in hub.verb(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="operator", Text="x", Key="chat-2")["error"], "the hub speaks for its users only"
+    assert "user:" in hub.verb(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="agent:fromhub", Text="x", Key="chat-3")["error"]
     assert "nobody" in hub.verb(p, "send", Agent="nobody", Actor="user:7", Text="x", Key="chat-4")["error"]
-    assert hub.verb(p, "send", Agent="fromhub", Actor="user:7", Text="x")["error"], "a send without a key could be sent twice"
+    assert hub.verb(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="x")["error"], "a send without a key could be sent twice"
 
 
 def test_the_events_feed_carries_what_an_agent_says_to_a_user_and_the_user_answers_through_the_link(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
     agent = Agent(engine, linked, "fromhub")
-    sent = hub.must(p, "send", Agent="fromhub", Actor="user:7", Text="deploy it?", Key="chat-10")["ID"]
+    sent = hub.must(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="deploy it?", Key="chat-10")["ID"]
     assert eventually(lambda: [e for e in message_events(hub, p) if e["ID"] == sent]), "what the user said is in the feed too"
     assert agent.get(sent)["text"] == "deploy it?"
 
@@ -256,14 +263,15 @@ def test_the_events_feed_carries_what_an_agent_says_to_a_user_and_the_user_answe
     question = eventually(lambda: [e for e in message_events(hub, p) if e["Kind"] == "question" and e["Re"] == sent])
     assert question, "the question reaches the hub"
     q = question[0]
-    assert (q["Agent"], q["Actor"], q["To"], q["Text"], q["Choices"]) == ("fromhub", "agent:fromhub", "user:7", "to staging or production?", ["staging", "production"])
+    assert (q["AgentID"], q["AgentName"], q["Actor"], q["To"], q["Text"], q["Choices"]) == (
+        agent.id, "fromhub", agent.id_address, "user:7", "to staging or production?", ["staging", "production"])
 
     assert hub.verb(p, "resolve", Message=q["ID"], Actor="user:8", Text="production")["error"], "only the user it is addressed to answers it"
     assert hub.verb(p, "resolve", Message=q["ID"], Actor="operator", Text="production")["error"], "and never as the operator"
     first = hub.must(p, "resolve", Message=q["ID"], Actor="user:7", Text="staging", Key="click-1")
     assert ID.match(first["ID"]) and not first["Already"]
     answer = eventually(lambda: [e for e in message_events(hub, p) if e["Kind"] == "resolution" and e["Re"] == q["ID"]])
-    assert answer and (answer[0]["ID"], answer[0]["Actor"], answer[0]["To"], answer[0]["Text"]) == (first["ID"], "user:7", "agent:fromhub", "staging")
+    assert answer and (answer[0]["ID"], answer[0]["Actor"], answer[0]["To"], answer[0]["Text"]) == (first["ID"], "user:7", agent.id_address, "staging")
 
     again = hub.must(p, "resolve", Message=q["ID"], Actor="user:7", Text="staging", Key="click-1")
     assert again == first, "the key is the platform's id for the click: a retry is the same answer, and it went through"
@@ -281,7 +289,7 @@ def test_the_events_feed_carries_what_an_agent_says_to_a_user_and_the_user_answe
 def from_egzo(project, agent):
     """The notices egzo sent an agent, oldest first: read from the project's events."""
     events = [json.loads(line) for line in project.run("events").stdout.splitlines() if line.startswith("{")]
-    return [e for e in events if e["type"] == "message" and e.get("actor") == "egzo" and e["data"]["to"] == f"agent:{agent}"]
+    return [e for e in events if e["type"] == "message" and e.get("actor") == "egzo" and e.get("agent_name") == agent]
 
 
 def closed_by_egzo(project):
@@ -292,7 +300,7 @@ def closed_by_egzo(project):
 def test_a_message_the_hub_could_not_deliver_is_told_to_the_agent_by_a_notice(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
     agent = Agent(engine, linked, "fromhub")
-    request = hub.must(p, "send", Agent="fromhub", Actor="user:7", Text="deploy it?", Key="chat-40")["ID"]
+    request = hub.must(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="deploy it?", Key="chat-40")["ID"]
     agent.get(request)
     before = len(from_egzo(linked, "fromhub"))
 
@@ -337,28 +345,28 @@ def test_the_events_feed_carries_every_message_with_its_subject_and_text_for_the
     asked what, and shows it in the agent's activity and its chat."""
     p, hub = linked.name, fake_hub
     hub.must(p, "spawn", Template="web", Name="peer", Actor="user:7")
-    agent = Agent(engine, linked, "fromhub")
+    agent, peer = Agent(engine, linked, "fromhub"), Agent(engine, linked, "peer")
     assert agent.send("agent:peer", "between agents, with the details", subject="A word between agents")[0] in (200, 201)
     assert agent.send("operator", "for the operator, with the details", subject="A word for the operator")[0] in (200, 201)
     from_operator = linked.ok("message send", "--subject", "From the operator", "fromhub", "the operator asks").stdout.split()[1]
-    marker = hub.must(p, "send", Agent="fromhub", Actor="user:7", Subject="From a person", Text="after them", Key="chat-20")["ID"]
+    marker = hub.must(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Subject="From a person", Text="after them", Key="chat-20")["ID"]
     assert eventually(lambda: [e for e in message_events(hub, p) if e["ID"] == marker])
     by_text = {e["Text"]: e for e in message_events(hub, p)}
     between, to_operator = by_text["between agents, with the details"], by_text["for the operator, with the details"]
-    assert (between["Actor"], between["To"], between["Subject"]) == ("agent:fromhub", "agent:peer", "A word between agents")
-    assert (to_operator["Actor"], to_operator["To"], to_operator["Subject"]) == ("agent:fromhub", "operator", "A word for the operator")
+    assert (between["Actor"], between["To"], between["Subject"]) == (agent.id_address, peer.id_address, "A word between agents")
+    assert (to_operator["Actor"], to_operator["To"], to_operator["Subject"]) == (agent.id_address, "operator", "A word for the operator")
     (operator,) = [e for e in message_events(hub, p) if e["ID"] == from_operator]
     assert (operator["Actor"], operator["Subject"], operator["Text"]) == ("operator", "From the operator", "the operator asks")
     assert by_text["after them"]["Subject"] == "From a person", "the hub names what a person sends from a chat, when the chat has a subject"
-    hub.must(p, "remove", Agent="peer")
+    hub.must(p, "remove", Agent=instance_id(engine, linked, "peer"))
 
 
-def test_the_events_feed_resumes_where_the_hub_is_after_the_connection_drops(linked, fake_hub):
+def test_the_events_feed_resumes_where_the_hub_is_after_the_connection_drops(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
     before = fake_hub.registration(p)["Connections"]
     hub.drop(p)
     assert eventually(lambda: fake_hub.registration(p)["Connections"] > before)
-    marker = eventually(lambda: hub.verb(p, "send", Agent="fromhub", Actor="user:7", Text="after the drop", Key="chat-30").get("result"))
+    marker = eventually(lambda: hub.verb(p, "send", Agent=instance_id(engine, linked, "fromhub"), Actor="user:7", Text="after the drop", Key="chat-30").get("result"))
     assert eventually(lambda: [e for e in message_events(hub, p) if e["ID"] == marker["ID"]])
     seqs = [e["Seq"] for e in hub.feed(p, "events")]
     assert seqs == sorted(set(seqs)), "nothing twice, nothing out of order"
@@ -407,7 +415,7 @@ def test_an_agent_knows_who_started_it_and_the_hub_tells_their_name_only(linked,
     hub.must(p, "people", People={"user:7": {"Name": "Joe Smith"}, "user:8": {"Name": "Ann"}})
     assert agent.send("user:8", "a word")[0] == 201
     assert agent.send("user:7", "a word")[0] == 201
-    hub.must(p, "remove", Agent="started")
+    hub.must(p, "remove", Agent=instance_id(engine, linked, "started"))
 
 
 def test_an_agent_started_at_the_cli_was_started_by_the_operator(linked, engine):
@@ -424,12 +432,13 @@ def test_a_task_is_typed_once_as_the_first_prompt_and_sends_no_message(linked, f
     env = env_of(engine, linked, "tasked")
     assert "EGZO_UNATTENDED" not in env and "list the open issues" not in json.dumps(env), "the task is typed, never in the settings"
     assert eventually(lambda: screen(linked, "tasked").count(b"got:list the open issues") == 1, seconds=60), screen(linked, "tasked")
-    assert not [e for e in message_events(hub, p) if e["Agent"] == "tasked" and e["Kind"] == "request"], "nothing goes to chat"
+    tasked = Agent(engine, linked, "tasked")
+    assert not [e for e in message_events(hub, p) if e["AgentID"] == tasked.id and e["Kind"] == "request"], "nothing goes to chat"
 
     linked.ok("stop tasked")
     linked.ok("start tasked")
     assert b"got:list the open issues" not in screen(linked, "tasked", 10), "typed once, not again after a restart"
-    hub.must(p, "remove", Agent="tasked")
+    hub.must(p, "remove", Agent=instance_id(engine, linked, "tasked"))
 
 
 def test_a_task_is_typed_first_even_when_a_person_attaches_at_once_and_types(linked, fake_hub, engine):
@@ -450,22 +459,23 @@ def test_a_task_is_typed_first_even_when_a_person_attaches_at_once_and_types(lin
     assert seen.count(b"got:list the open issues") == 1, seen
     mine = seen.find(b"got:my own prompt")
     assert mine == -1 or mine > seen.find(b"got:list the open issues"), "the task is the first prompt, before the person's"
-    hub.must(p, "remove", Agent="rushed")
+    hub.must(p, "remove", Agent=instance_id(engine, linked, "rushed"))
 
 
 def test_an_unattended_agent_gets_its_task_as_a_request_from_who_started_it_and_answers_them(linked, fake_hub, engine):
     p, hub = linked.name, fake_hub
     hub.must(p, "spawn", Template="typed", Name="alone", Actor="user:7", StarterName="Joe", Task="list the open issues", Unattended=True)
     assert env_of(engine, linked, "alone")["EGZO_UNATTENDED"] == "1", "its instructions say nobody reads its terminal"
-    task = eventually(lambda: [e for e in message_events(hub, p) if e["Agent"] == "alone" and e["Kind"] == "request"])
-    assert len(task) == 1 and (task[0]["Actor"], task[0]["To"], task[0]["Text"]) == ("user:7", "agent:alone", "list the open issues")
+    alone = Agent(engine, linked, "alone")
+    task = eventually(lambda: [e for e in message_events(hub, p) if e["AgentID"] == alone.id and e["Kind"] == "request"])
+    assert len(task) == 1 and (task[0]["Actor"], task[0]["To"], task[0]["Text"]) == ("user:7", alone.id_address, "list the open issues")
     answer = eventually(lambda: [e for e in message_events(hub, p) if e["Kind"] == "resolution" and e["Re"] == task[0]["ID"]], seconds=60)
     assert answer and answer[0]["To"] == "user:7", "the agent answers the person, who reads it on a chat platform"
     assert b"got:list the open issues" not in screen(linked, "alone"), "the task is never typed: the agent fetches it"
 
     assert hub.verb(p, "spawn", Template="typed", Name="no-task", Actor="user:7", Unattended=True)["error"], "unattended needs a task"
     assert "no-task" not in linked.instance_names(), "a refused spawn spawns nothing"
-    hub.must(p, "remove", Agent="alone")
+    hub.must(p, "remove", Agent=instance_id(engine, linked, "alone"))
 
 
 def test_the_hub_can_ask_nothing_else(linked, fake_hub):
@@ -628,7 +638,7 @@ def test_after_a_reboot_up_brings_the_project_back_with_the_same_key_and_nobody_
     assert fake_hub.codes() == codes, "nobody needed one"
 
     assert eventually(lambda: fake_hub.verb(p.name, "project").get("error") is None), "the verbs are back"
-    fake_hub.must(p.name, "start", Agent="worker")
+    fake_hub.must(p.name, "start", Agent=instance_id(engine, p, "worker"))
     container = engine.instance(p.name, "worker").name
     denied = lambda: engine.exec(container, "curl", "-s", "-m", "5", "-o", "/dev/null", "-w", "%{http_connect}", "https://denied.example.com").stdout
     assert eventually(lambda: denied() == "403"), f"the proxy has its policy again and refuses by it, not with a 503: {denied()}"
@@ -767,13 +777,13 @@ def test_a_hub_of_another_protocol_version_is_refused_by_the_link_even_one_that_
     live_project.write(document(engine, egzo, own_hub))
     live_project.ok("project up")
     register(live_project, own_hub)
-    own_hub.pretend(protocol=2, lenient=True)
+    own_hub.pretend(protocol=3, lenient=True)
     own_hub.drop(live_project.name)
     assert eventually(lambda: "incompatible" in row(live_project, "link")["status"])
     status = row(live_project, "link")["status"]
-    assert "the hub speaks protocol 2 and this link speaks 1: upgrade the project" in status and "egzo 0.0.0" not in status
+    assert "the hub speaks protocol 3 and this link speaks 2: upgrade the project" in status and "egzo 0.0.0" not in status
     registration = own_hub.registration(live_project.name)
-    assert registration["RefusedBy"] == "link" and "protocol 2" in registration["Refused"], "the link tells the hub why, after proving its key"
+    assert registration["RefusedBy"] == "link" and "protocol 3" in registration["Refused"], "the link tells the hub why, after proving its key"
     assert registration["Online"] is False, "a link that refused its hub does nothing it asks"
 
 

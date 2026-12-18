@@ -35,7 +35,7 @@ func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
 	} else {
 		job.Reason = reason
 	}
-	return links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Time: time.Now(), Job: job}
+	return links.Event{Type: kind, ID: id, AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: agent, Actor: actor, Time: time.Now(), Job: job}
 }
 
 func TestAPendingJobWaitsInTheInboxOfTheProjectsAdminsAndOwnersOnly(t *testing.T) {
@@ -357,19 +357,19 @@ func TestAJobRequestSurvivesTheHubAndKeepsTheApproval(t *testing.T) {
 	id := r.id("web")
 	_ = web
 	first := hublink.JobEvent{Template: "deploy", State: hublink.JobPending, Resources: config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}}
-	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.request", ID: "j1", Agent: "coder-1", Actor: "agent:coder-1", Time: time.Now(),
+	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.request", ID: "j1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", Time: time.Now(),
 		Job: &first}); err != nil {
 		t.Fatal(err)
 	}
 	approved := first
 	approved.State = hublink.JobApproved
-	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.approved", ID: "j1", Agent: "coder-1", Actor: "user:u1", Time: time.Now(),
+	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.approved", ID: "j1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "user:u1", Time: time.Now(),
 		Job: &approved}); err != nil {
 		t.Fatal(err)
 	}
 	running := first
 	running.State = hublink.JobRunning
-	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.running", ID: "j1", Agent: "coder-1", Actor: "egzo", Time: time.Now(),
+	if err := r.hub.handleEvent(ctx, id, links.Event{Type: "job.running", ID: "j1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "egzo", Time: time.Now(),
 		Job: &running}); err != nil {
 		t.Fatal(err)
 	}

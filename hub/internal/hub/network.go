@@ -176,8 +176,8 @@ func (m *feedManager) handleAudit(key string, e links.AuditEvent) {
 	}
 	denial := isDenial(e)
 	var actor string
-	if denial && e.Instance != "" {
-		actor = m.hub.actorOf(key, e.Instance) // before the lock: it takes the hub's
+	if denial && e.AgentID != "" {
+		actor = m.hub.actorOf(key, e.AgentID) // before the lock: it takes the hub's
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -200,14 +200,14 @@ func (m *feedManager) handleAudit(key string, e links.AuditEvent) {
 		if e.Reason != nil {
 			code, text = string(e.Reason.Code), e.Reason.Text
 		}
-		k := groupKey{e.Instance, e.ClaimedAgent, string(e.Protocol), e.Host, code}
+		k := groupKey{e.AgentID, e.ClaimedAgentID, string(e.Protocol), e.Host, code}
 		d := f.pending[k]
 		if d == nil {
-			d = &store.Denial{Project: key, Instance: e.Instance, ClaimedAgent: e.ClaimedAgent, Protocol: string(e.Protocol),
+			d = &store.Denial{Project: key, Instance: e.AgentID, ClaimedAgent: e.ClaimedAgentID, Protocol: string(e.Protocol),
 				Host: e.Host, Code: code, First: e.Time}
 			f.pending[k] = d
 		}
-		d.Event, d.Decision, d.Agent, d.Profile, d.Server, d.Text, d.Last = string(e.Kind), string(e.Decision), e.Agent, e.Profile, e.Server, text, e.Time
+		d.Event, d.Decision, d.Agent, d.Profile, d.Server, d.Text, d.Last = string(e.Kind), string(e.Decision), e.AgentID, e.Profile, e.Server, text, e.Time
 		d.Client, d.UserAgent = e.Client, e.UserAgent
 		if actor != "" {
 			d.Actor = actor
@@ -216,10 +216,10 @@ func (m *feedManager) handleAudit(key string, e links.AuditEvent) {
 		f.opened(k, openGroup{event: e.Kind, last: e.Time})
 		return
 	}
-	if e.Decision != proxy.OutcomeAllow || e.Instance == "" {
+	if e.Decision != proxy.OutcomeAllow || e.AgentID == "" {
 		return
 	}
-	where := hostKey{e.Instance, string(e.Protocol), e.Host}
+	where := hostKey{e.AgentID, string(e.Protocol), e.Host}
 	for code, g := range f.open[where] {
 		if g.last.After(e.Time) {
 			continue
@@ -441,7 +441,7 @@ func (h *Hub) Network(ctx context.Context, user store.User, project, agent strin
 	}
 	m.mu.Unlock()
 	for _, e := range events {
-		if visible(e.Instance) {
+		if visible(e.AgentID) {
 			view.Events = append(view.Events, e)
 		}
 	}

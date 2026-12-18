@@ -166,7 +166,7 @@ def test_a_valid_request_waits_for_a_person_and_the_hub_hears_the_digest_and_has
     assert job["secrets"] == ["env/DEPLOY_KEY"] and job["services"] == ["db"]
     assert job["description"] == "deploy the release" and job.get("reason", "") == "", job
     assert job["bundle"] == deploy()["files"], "the request event carries the bundle the hub keeps"
-    assert event["Agent"] == "coder-1" and event["Actor"] == "agent:coder-1"
+    assert event["AgentID"] == coder.id and event["AgentName"] == "coder-1" and event["Actor"] == coder.id_address
 
     pending = status(coder, accepted["id"])
     assert pending["state"] == "pending" and pending["digest"] == job["digest"] and pending["files"] == ["deploy.sh"]
@@ -227,7 +227,7 @@ def test_a_denial_comes_back_to_the_agent_with_its_reason(project, coder, fake_h
     decide(fake_hub, project, "deny_job", accepted["id"], event["Job"]["request"], denied_reason="it deploys on a Sunday")
 
     told = eventually(lambda: [e for e in fake_hub.feed(project.name, "events")
-                               if e["Type"] == "message" and e["To"] == "agent:coder-1" and "Sunday" in (e.get("Text") or "")])
+                               if e["Type"] == "message" and e["To"] == coder.id_address and "Sunday" in (e.get("Text") or "")])
     assert told and "denied" in told[0]["Text"], told
     denied = status(coder, accepted["id"])
     assert denied["state"] == "denied" and denied["denied_reason"] == "it deploys on a Sunday"
@@ -531,7 +531,7 @@ ssh -o BatchMode=yes prod 'echo job-ssh-ok'
     assert "job-ssh-ok" in message["Text"], message["Text"]
     events = [json.loads(line) for line in project.ok("proxy log").stdout.splitlines() if line.startswith("{")]
     connects = [e for e in events if e["protocol"] == "ssh" and e["event"] == "connect" and e["decision"] == "allow" and e.get("job") == job]
-    assert connects and connects[0]["server"] == "prod" and connects[0]["job_template"] == "ssh" and "agent" not in connects[0], connects
+    assert connects and connects[0]["server"] == "prod" and connects[0]["job_template"] == "ssh" and "agent_id" not in connects[0], connects
     execs = [e for e in events if e["protocol"] == "ssh" and e["event"] == "exec" and e.get("job") == job]
     assert any("job-ssh-ok" in e.get("command", "") for e in execs), execs
 

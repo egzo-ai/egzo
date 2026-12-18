@@ -63,6 +63,8 @@ func workspaceIdentity(project, dir, workspace string, from *InstanceIdentity, i
 	if from != nil {
 		id.Service = from.Template
 		id.Instance, id.Actor, id.TemplateHash = instance, from.Actor, from.TemplateHash
+		// The worktree volume keeps the id of the instance that made it, so the hub can name it after its container is gone.
+		id.InstanceID = from.ID
 	}
 	return id
 }

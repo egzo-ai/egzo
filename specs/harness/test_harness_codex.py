@@ -154,7 +154,7 @@ def test_codex_reports_idle_once_ready_and_is_told_a_message_is_waiting(sandbox)
     name = p.spawn("codex", "codex-2", timeout=900)
 
     def mine(kind):
-        return [e for e in events(p) if e["type"] == kind and e.get("agent") == name]
+        return [e for e in events(p) if e["type"] == kind and e.get("agent_name") == name]
 
     wait_until(lambda: (rows := mine("activity")) and rows[-1]["text"] == "idle", "codex to be reported idle", 60)
     sent = p.ok("message send", name, "hello from the operator").stdout.split()[1]

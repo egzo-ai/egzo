@@ -207,7 +207,7 @@ func runAgent(args []string) error {
 	go ssh.Follow(sshFollowInterval, nil)
 
 	options := harness.Options{
-		Agent:            os.Getenv("EGZO_AGENT"),
+		Agent:            os.Getenv("EGZO_AGENT_NAME"),
 		Template:         os.Getenv("EGZO_TEMPLATE"),
 		Harness:          os.Getenv("EGZO_HARNESS"),
 		Home:             home,
@@ -245,7 +245,7 @@ func runAgent(args []string) error {
 		return err
 	}
 	options.WorkspaceInfo = workspaces
-	if err := makeClones(workspaces, os.Getenv("EGZO_AGENT")); err != nil {
+	if err := makeClones(workspaces, os.Getenv("EGZO_AGENT_NAME")); err != nil {
 		return err
 	}
 	if !hasIntegration {

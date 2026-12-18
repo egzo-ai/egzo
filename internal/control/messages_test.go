@@ -52,7 +52,7 @@ func TestARequestIsQueuedWithAnUnguessableIdAndItsKind(t *testing.T) {
 		t.Errorf("id = %q: want m and 32 hex characters", id)
 	}
 	m, _ := r.srv.events.message(id)
-	if m.From != "operator" || m.To != "agent:coder" || m.Kind != kindRequest || m.State != stateQueued || m.Text != "do it" {
+	if m.From != "operator" || m.To != "agent:"+testID("coder") || m.Kind != kindRequest || m.State != stateQueued || m.Text != "do it" {
 		t.Errorf("message = %+v", m)
 	}
 	if other := r.request("coder", "again"); other == id {
@@ -64,11 +64,11 @@ func TestFetchMarksFetchedOnceAndAnAgentSeesOnlyItsOwnMessages(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	id := r.request("coder", "private")
-	got, err := r.srv.fetch("coder", id)
+	got, err := r.srv.fetch(testID("coder"), id)
 	if err != nil || got.State != stateFetched || got.Text != "private" {
 		t.Fatalf("fetch = %+v, %v", got, err)
 	}
-	r.srv.fetch("coder", id)
+	r.srv.fetch(testID("coder"), id)
 	fetches := 0
 	for _, e := range r.srv.events.all() {
 		if e.Type == "fetched" {
@@ -78,8 +78,8 @@ func TestFetchMarksFetchedOnceAndAnAgentSeesOnlyItsOwnMessages(t *testing.T) {
 	if fetches != 1 {
 		t.Errorf("%d fetched events, want 1", fetches)
 	}
-	_, foreign := r.srv.fetch("reviewer", id)
-	_, unknown := r.srv.fetch("reviewer", "m"+strings.Repeat("0", 32))
+	_, foreign := r.srv.fetch(testID("reviewer"), id)
+	_, unknown := r.srv.fetch(testID("reviewer"), "m"+strings.Repeat("0", 32))
 	if foreign == nil || unknown == nil || foreign.Error() != unknown.Error() || statusOf(t, foreign) != http.StatusNotFound {
 		t.Errorf("a foreign message and an unknown one must look alike: %v / %v", foreign, unknown)
 	}
@@ -89,18 +89,18 @@ func TestResolveNeedsAFetchedRequestAValidOutcomeAndHappensOnce(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "do it")
-	_, err := r.srv.resolve("coder", id, "ok", "done")
+	_, err := r.srv.resolve(testID("coder"), id, "ok", "done")
 	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "fetch") {
 		t.Errorf("resolving before fetching: %v", err)
 	}
-	r.srv.fetch("coder", id)
-	if _, err := r.srv.resolve("coder", id, "ok", "perhaps"); statusOf(t, err) != http.StatusBadRequest {
+	r.srv.fetch(testID("coder"), id)
+	if _, err := r.srv.resolve(testID("coder"), id, "ok", "perhaps"); statusOf(t, err) != http.StatusBadRequest {
 		t.Errorf("a bad outcome: %v", err)
 	}
-	if _, err := r.srv.resolve("coder", id, "  ", "done"); statusOf(t, err) != http.StatusBadRequest {
+	if _, err := r.srv.resolve(testID("coder"), id, "  ", "done"); statusOf(t, err) != http.StatusBadRequest {
 		t.Errorf("empty text: %v", err)
 	}
-	resolution, err := r.srv.resolve("coder", id, "all green", "done")
+	resolution, err := r.srv.resolve(testID("coder"), id, "all green", "done")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +109,10 @@ func TestResolveNeedsAFetchedRequestAValidOutcomeAndHappensOnce(t *testing.T) {
 		t.Errorf("message = %+v", m)
 	}
 	reply, _ := r.srv.events.message(resolution)
-	if reply.Kind != kindResolution || reply.To != "operator" || reply.From != "agent:coder" || reply.Re != id || reply.Text != "all green" || reply.Outcome != "done" {
+	if reply.Kind != kindResolution || reply.To != "operator" || reply.From != "agent:"+testID("coder") || reply.Re != id || reply.Text != "all green" || reply.Outcome != "done" {
 		t.Errorf("resolution = %+v", reply)
 	}
-	if _, err := r.srv.resolve("coder", id, "again", "done"); statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "resolved") {
+	if _, err := r.srv.resolve(testID("coder"), id, "again", "done"); statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "resolved") {
 		t.Errorf("a second resolution: %v", err)
 	}
 }
@@ -120,11 +120,11 @@ func TestResolveNeedsAFetchedRequestAValidOutcomeAndHappensOnce(t *testing.T) {
 func TestOnlyRequestsAndQuestionsCanBeResolved(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review this", "", nil)
-	r.srv.fetch("reviewer", sent)
-	resolution, _ := r.srv.resolve("reviewer", sent, "fine", "done")
-	r.srv.fetch("coder", resolution)
-	if _, err := r.srv.resolve("coder", resolution, "thanks", "done"); statusOf(t, err) != http.StatusBadRequest {
+	sent, _ := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "review this", "", nil)
+	r.srv.fetch(testID("reviewer"), sent)
+	resolution, _ := r.srv.resolve(testID("reviewer"), sent, "fine", "done")
+	r.srv.fetch(testID("coder"), resolution)
+	if _, err := r.srv.resolve(testID("coder"), resolution, "thanks", "done"); statusOf(t, err) != http.StatusBadRequest {
 		t.Errorf("resolving a resolution: %v", err)
 	}
 }
@@ -133,11 +133,11 @@ func TestUpdateIsAPassiveMessageToTheRequester(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "long job")
-	if _, err := r.srv.update("coder", id, "early"); statusOf(t, err) != http.StatusConflict {
+	if _, err := r.srv.update(testID("coder"), id, "early"); statusOf(t, err) != http.StatusConflict {
 		t.Errorf("an update before fetching: %v", err)
 	}
-	r.srv.fetch("coder", id)
-	updateID, err := r.srv.update("coder", id, "halfway")
+	r.srv.fetch(testID("coder"), id)
+	updateID, err := r.srv.update(testID("coder"), id, "halfway")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,19 +154,19 @@ func TestAskQuestionsTheRequesterAndLeavesTheRequestOpen(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "deploy")
-	r.srv.fetch("coder", id)
-	questionID, err := r.srv.ask("coder", id, "to prod?", []string{"yes", "no"})
+	r.srv.fetch(testID("coder"), id)
+	questionID, err := r.srv.ask(testID("coder"), id, "to prod?", []string{"yes", "no"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	question, _ := r.srv.events.message(questionID)
-	if question.Kind != kindQuestion || question.To != "operator" || question.From != "agent:coder" || question.Re != id || len(question.Choices) != 2 {
+	if question.Kind != kindQuestion || question.To != "operator" || question.From != "agent:"+testID("coder") || question.Re != id || len(question.Choices) != 2 {
 		t.Errorf("question = %+v", question)
 	}
 	if m, _ := r.srv.events.message(id); m.State != stateFetched {
 		t.Errorf("asking closed the request: %s", m.State)
 	}
-	if open, waiting := r.srv.overlay("coder"); open != 1 || !waiting {
+	if open, waiting := r.srv.overlay(testID("coder")); open != 1 || !waiting {
 		t.Errorf("overlay = %d, %v", open, waiting)
 	}
 	answer, _, err := r.srv.resolveForPerson("operator", questionID, "yes", "done", "")
@@ -174,10 +174,10 @@ func TestAskQuestionsTheRequesterAndLeavesTheRequestOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply, _ := r.srv.events.message(answer)
-	if reply.To != "agent:coder" || reply.Re != questionID || reply.From != "operator" {
+	if reply.To != "agent:"+testID("coder") || reply.Re != questionID || reply.From != "operator" {
 		t.Errorf("answer = %+v", reply)
 	}
-	if open, waiting := r.srv.overlay("coder"); open != 1 || waiting {
+	if open, waiting := r.srv.overlay(testID("coder")); open != 1 || waiting {
 		t.Errorf("overlay after the answer = %d, %v", open, waiting)
 	}
 	if first, already, err := r.srv.resolveForPerson("operator", questionID, "again", "done", ""); err != nil || !already || first != answer {
@@ -203,24 +203,24 @@ func TestAPersonCanOnlyResolveWhatIsAddressedToAPerson(t *testing.T) {
 func TestMessagesBetweenAgentsNeedARealRecipientAndAnAddress(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "hello", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "hello", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	for to, want := range map[string]int{"agent:ghost": 404, "agent:coder": 400, "reviewer": 400, "": 400, "nobody": 400} {
-		if _, err := r.srv.sendFromAgent("coder", to, "A subject", "x", "", nil); statusOf(t, err) != want {
+		if _, err := r.srv.sendFromAgent(testID("coder"), to, "A subject", "x", "", nil); statusOf(t, err) != want {
 			t.Errorf("to %q: %v, want status %d", to, err, want)
 		}
 	}
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "report", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "operator", "A subject", "report", "", nil); err != nil {
 		t.Errorf("a message to the operator: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", "", nil); statusOf(t, err) != http.StatusNotFound || !strings.Contains(err.Error(), "user:alice") {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "user:alice", "A subject", "hello", "", nil); statusOf(t, err) != http.StatusNotFound || !strings.Contains(err.Error(), "user:alice") {
 		t.Errorf("a person the project does not know: %v", err)
 	}
 	if r.put("/v1/people", `{"user:alice":{"name":"Alice"}}`) != http.StatusNoContent {
 		t.Fatal("people")
 	}
-	if _, err := r.srv.sendFromAgent("coder", "user:alice", "A subject", "hello", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "user:alice", "A subject", "hello", "", nil); err != nil {
 		t.Errorf("a person the hub lists: %v", err)
 	}
 }
@@ -229,14 +229,14 @@ func TestAnAgentReachesWhoStartedItAndWhoWroteToItWithoutTheHubListingThem(t *te
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:8"}}`)
-	if _, err := r.srv.sendFromAgent("reviewer", "user:8", "A subject", "hello", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("reviewer"), "user:8", "A subject", "hello", "", nil); err != nil {
 		t.Errorf("the starter of an agent: %v", err)
 	}
 	asked := r.fromUser("from a person") // user:7
-	if _, err := r.srv.ask("coder", asked, "which one?", nil); err != nil {
+	if _, err := r.srv.ask(testID("coder"), asked, "which one?", nil); err != nil {
 		t.Errorf("a question back to the person who asked: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "user:9", "A subject", "hello", "", nil); statusOf(t, err) != http.StatusNotFound {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "user:9", "A subject", "hello", "", nil); statusOf(t, err) != http.StatusNotFound {
 		t.Errorf("anyone else: %v", err)
 	}
 }
@@ -245,28 +245,28 @@ func TestAThreadIsThreadedMustBelongToTheSenderAndHasADepthLimit(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	root := r.request("coder", "start")
-	child, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "child", root, nil)
+	child, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "child", root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m, _ := r.srv.events.message(child); m.Re != root || m.Hops != 1 {
 		t.Errorf("child = %+v", m)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "x", "m"+strings.Repeat("0", 32), nil); statusOf(t, err) != http.StatusNotFound {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "x", "m"+strings.Repeat("0", 32), nil); statusOf(t, err) != http.StatusNotFound {
 		t.Errorf("an unknown parent: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("reviewer", "agent:coder", "A subject", "x", root, nil); statusOf(t, err) != http.StatusNotFound {
+	if _, err := r.srv.sendFromAgent(testID("reviewer"), "agent:coder", "A subject", "x", root, nil); statusOf(t, err) != http.StatusNotFound {
 		t.Errorf("a thread the sender is not part of: %v", err)
 	}
 	current, sender, receiver := child, "reviewer", "coder"
 	for hop := 2; hop < maxThreadDepth; hop++ {
-		next, err := r.srv.sendFromAgent(sender, "agent:"+receiver, "A subject", "hop", current, nil)
+		next, err := r.srv.sendFromAgent(testID(sender), "agent:"+receiver, "A subject", "hop", current, nil)
 		if err != nil {
 			t.Fatalf("hop %d: %v", hop, err)
 		}
 		current, sender, receiver = next, receiver, sender
 	}
-	_, err = r.srv.sendFromAgent(sender, "agent:"+receiver, "A subject", "one too many", current, nil)
+	_, err = r.srv.sendFromAgent(testID(sender), "agent:"+receiver, "A subject", "one too many", current, nil)
 	if statusOf(t, err) != http.StatusBadRequest || !strings.Contains(err.Error(), "deep") {
 		t.Errorf("past the depth limit: %v", err)
 	}
@@ -281,13 +281,13 @@ func TestARecipientHasAtMostTwentyOpenRequests(t *testing.T) {
 			t.Fatalf("request %d: %v", n, err)
 		}
 	}
-	_, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "one too many", "", nil)
+	_, err := r.srv.sendFromAgent(testID("e"), "agent:reviewer", "A subject", "one too many", "", nil)
 	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "20 open requests") || !strings.Contains(err.Error(), "recipient") {
 		t.Errorf("err = %v", err)
 	}
-	r.srv.fetch("reviewer", r.firstOpen("agent:reviewer"))
-	r.srv.resolve("reviewer", r.firstOpen("agent:reviewer"), "done", "done")
-	if _, err := r.srv.sendFromAgent("e", "agent:reviewer", "A subject", "room again", "", nil); err != nil {
+	r.srv.fetch(testID("reviewer"), r.firstOpen("agent:"+testID("reviewer")))
+	r.srv.resolve(testID("reviewer"), r.firstOpen("agent:"+testID("reviewer")), "done", "done")
+	if _, err := r.srv.sendFromAgent(testID("e"), "agent:reviewer", "A subject", "room again", "", nil); err != nil {
 		t.Errorf("a slot freed by a resolution was not reusable: %v", err)
 	}
 }
@@ -296,26 +296,26 @@ func TestOneSenderHoldsAtMostFiveOfAnAgentsOpenRequests(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer", "other")
 	for n := 0; n < maxOpenPerSender; n++ {
-		if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "request", "", nil); err != nil {
+		if _, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "request", "", nil); err != nil {
 			t.Fatalf("request %d: %v", n, err)
 		}
 	}
-	_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "one too many", "", nil)
+	_, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "one too many", "", nil)
 	if statusOf(t, err) != http.StatusConflict || !strings.Contains(err.Error(), "5 open requests from you") || !strings.Contains(err.Error(), "sender") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("other", "agent:reviewer", "A subject", "mine", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("other"), "agent:reviewer", "A subject", "mine", "", nil); err != nil {
 		t.Errorf("another agent was refused: %v", err)
 	}
-	if _, _, err := r.srv.send(sendRequest{From: "operator", To: "agent:reviewer", Subject: "A subject", Text: "a person's", Kind: kindRequest}); err != nil {
+	if _, _, err := r.srv.send(sendRequest{From: "operator", To: "agent:" + testID("reviewer"), Subject: "A subject", Text: "a person's", Kind: kindRequest}); err != nil {
 		t.Errorf("a person was refused: %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "agent:other", "A subject", "to someone else", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "agent:other", "A subject", "to someone else", "", nil); err != nil {
 		t.Errorf("the limit is per recipient, the sender may still ask another agent: %v", err)
 	}
-	r.srv.fetch("reviewer", r.firstOpen("agent:reviewer"))
-	r.srv.resolve("reviewer", r.firstOpen("agent:reviewer"), "done", "done")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "room again", "", nil); err != nil {
+	r.srv.fetch(testID("reviewer"), r.firstOpen("agent:"+testID("reviewer")))
+	r.srv.resolve(testID("reviewer"), r.firstOpen("agent:"+testID("reviewer")), "done", "done")
+	if _, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "room again", "", nil); err != nil {
 		t.Errorf("a slot freed by a resolution was not reusable: %v", err)
 	}
 }
@@ -331,26 +331,26 @@ func TestAnAgentMayNotSendMoreThanThirtyMessagesAMinuteButAPersonMay(t *testing.
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	for n := 0; n < maxSendsPerMinute; n++ {
-		_, err := r.srv.sendFromAgent("coder", "agent:reviewer", "A note", "note", "", nil)
+		_, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A note", "note", "", nil)
 		if n < maxOpenPerSender && err != nil || n >= maxOpenPerSender && statusOf(t, err) != http.StatusConflict {
 			t.Fatalf("message %d: %v", n, err) // past the sender's share the recipient is full, and each retry still counts
 		}
 	}
-	_, err := r.srv.sendFromAgent("coder", "operator", "A subject", "one too many", "", nil)
+	_, err := r.srv.sendFromAgent(testID("coder"), "operator", "A subject", "one too many", "", nil)
 	if statusOf(t, err) != http.StatusTooManyRequests || !strings.Contains(err.Error(), "minute") {
 		t.Errorf("err = %v", err)
 	}
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "later", "", nil); err == nil {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "operator", "A subject", "later", "", nil); err == nil {
 		t.Error("the limit lifted without time passing")
 	}
 	// the window slides
 	r.srv.rateMu.Lock()
 	old := time.Now().Add(-2 * time.Minute)
-	for i := range r.srv.sends["agent:coder"] {
-		r.srv.sends["agent:coder"][i] = old
+	for i := range r.srv.sends["agent:"+testID("coder")] {
+		r.srv.sends["agent:"+testID("coder")][i] = old
 	}
 	r.srv.rateMu.Unlock()
-	if _, err := r.srv.sendFromAgent("coder", "operator", "A subject", "a minute later", "", nil); err != nil {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "operator", "A subject", "a minute later", "", nil); err != nil {
 		t.Errorf("after the window: %v", err)
 	}
 	for n := 0; n < 3*maxSendsPerMinute; n++ {
@@ -365,13 +365,13 @@ func TestListMessagesShowsOnlyAnAgentsOpenAnnouncedOrFetchedItems(t *testing.T) 
 	r.project("coder", "reviewer")
 	queued := r.request("coder", "not announced yet")
 	fetched := r.request("coder", "fetched")
-	r.srv.fetch("coder", fetched)
+	r.srv.fetch(testID("coder"), fetched)
 	resolved := r.request("coder", "done already")
-	r.srv.fetch("coder", resolved)
-	r.srv.resolve("coder", resolved, "ok", "done")
+	r.srv.fetch(testID("coder"), resolved)
+	r.srv.resolve(testID("coder"), resolved, "ok", "done")
 	r.request("reviewer", "someone else's")
 	var ids []string
-	for _, m := range r.srv.listFor("coder") {
+	for _, m := range r.srv.listFor(testID("coder")) {
 		ids = append(ids, m.ID)
 	}
 	if len(ids) != 1 || ids[0] != fetched {
@@ -382,20 +382,20 @@ func TestListMessagesShowsOnlyAnAgentsOpenAnnouncedOrFetchedItems(t *testing.T) 
 func TestOverlayCountsFetchedRequestsAndWaitingQuestions(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
-	if open, waiting := r.srv.overlay("coder"); open != 0 || waiting {
+	if open, waiting := r.srv.overlay(testID("coder")); open != 0 || waiting {
 		t.Errorf("overlay = %d, %v", open, waiting)
 	}
 	a, b := r.request("coder", "a"), r.request("coder", "b")
-	r.srv.fetch("coder", a)
-	if open, _ := r.srv.overlay("coder"); open != 1 {
+	r.srv.fetch(testID("coder"), a)
+	if open, _ := r.srv.overlay(testID("coder")); open != 1 {
 		t.Errorf("open = %d, want 1 (b is not fetched)", open)
 	}
-	r.srv.fetch("coder", b)
-	if open, _ := r.srv.overlay("coder"); open != 2 {
+	r.srv.fetch(testID("coder"), b)
+	if open, _ := r.srv.overlay(testID("coder")); open != 2 {
 		t.Errorf("open = %d, want 2", open)
 	}
-	r.srv.resolve("coder", a, "ok", "done")
-	if open, _ := r.srv.overlay("coder"); open != 1 {
+	r.srv.resolve(testID("coder"), a, "ok", "done")
+	if open, _ := r.srv.overlay(testID("coder")); open != 1 {
 		t.Errorf("open = %d, want 1", open)
 	}
 }
@@ -404,9 +404,9 @@ func TestAgentsListsTheOthersWithTheirOverlay(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	id := r.request("reviewer", "look")
-	r.srv.fetch("reviewer", id)
-	others := r.srv.othersOf("coder")
-	if len(others) != 1 || others[0].Agent != "reviewer" || others[0].Open != 1 {
+	r.srv.fetch(testID("reviewer"), id)
+	others := r.srv.othersOf(testID("coder"))
+	if len(others) != 1 || others[0].Name != "reviewer" || others[0].Open != 1 {
 		t.Errorf("others = %+v", others)
 	}
 	all := r.srv.agentStatuses()
@@ -420,8 +420,8 @@ func TestOperatorMessagesCanBeListedFilteredAndFetchedByID(t *testing.T) {
 	r.project("coder", "reviewer")
 	id := r.request("coder", "for the coder")
 	r.request("reviewer", "for the reviewer")
-	r.srv.fetch("coder", id)
-	r.srv.resolve("coder", id, "done", "done")
+	r.srv.fetch(testID("coder"), id)
+	r.srv.resolve(testID("coder"), id, "done", "done")
 
 	list := func(query string) []Message {
 		response := r.asOperator("GET", "/v1/messages?"+query, "")
@@ -435,7 +435,7 @@ func TestOperatorMessagesCanBeListedFilteredAndFetchedByID(t *testing.T) {
 	if all := list("all=1"); len(all) != 3 { // two requests and one resolution
 		t.Errorf("all = %+v", all)
 	}
-	if coder := list("all=1&agent=coder"); len(coder) != 2 {
+	if coder := list("all=1&agent=" + testID("coder")); len(coder) != 2 {
 		t.Errorf("coder = %+v", coder)
 	}
 	if kinds := list("all=1&kind=resolution"); len(kinds) != 1 || kinds[0].To != "operator" {
@@ -480,7 +480,7 @@ func TestTheMessageViewSurvivesARestartOfTheSidecar(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "remember")
-	r.srv.fetch("coder", id)
+	r.srv.fetch(testID("coder"), id)
 	reopened, err := newServer(r.srv.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -494,14 +494,14 @@ func TestTheMessageViewSurvivesARestartOfTheSidecar(t *testing.T) {
 func TestResolutionsGoToWhoeverSentTheRequestAndCanBeFetchedByThem(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	sent, _ := r.srv.sendFromAgent("coder", "agent:reviewer", "A subject", "review", "", nil)
-	r.srv.fetch("reviewer", sent)
-	resolution, _ := r.srv.resolve("reviewer", sent, "lgtm", "done")
-	got, err := r.srv.fetch("coder", resolution)
+	sent, _ := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "review", "", nil)
+	r.srv.fetch(testID("reviewer"), sent)
+	resolution, _ := r.srv.resolve(testID("reviewer"), sent, "lgtm", "done")
+	got, err := r.srv.fetch(testID("coder"), resolution)
 	if err != nil || got.Kind != kindResolution || got.Text != "lgtm" || got.Outcome != "done" {
 		t.Fatalf("fetch = %+v, %v", got, err)
 	}
-	if _, err := r.srv.fetch("reviewer", resolution); err == nil {
+	if _, err := r.srv.fetch(testID("reviewer"), resolution); err == nil {
 		t.Error("the resolver fetched the reply meant for the sender")
 	}
 }
@@ -510,12 +510,12 @@ func TestEventsOfAConversationAreFiledUnderTheAgentInvolved(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "go")
-	r.srv.fetch("coder", id)
-	r.srv.update("coder", id, "going")
-	r.srv.resolve("coder", id, "gone", "done")
+	r.srv.fetch(testID("coder"), id)
+	r.srv.update(testID("coder"), id, "going")
+	r.srv.resolve(testID("coder"), id, "gone", "done")
 	byType := map[string]string{}
 	for _, e := range r.srv.events.all() {
-		byType[e.Type] = e.Agent
+		byType[e.Type] = e.AgentName
 	}
 	for _, kind := range []string{"message", "fetched", "resolved"} {
 		if byType[kind] != "coder" {
@@ -557,7 +557,7 @@ func TestASenderSeesWhereWhatItSentStandsAndItsLatestUpdateUntilItReadsTheReply(
 	}
 	reply := got[0].Reply.ID
 	listed := false
-	for _, m := range r.srv.listFor("lead") {
+	for _, m := range r.srv.listFor(testID("lead")) {
 		listed = listed || m.ID == reply
 	}
 	if !listed {
@@ -572,14 +572,14 @@ func TestASenderSeesWhereWhatItSentStandsAndItsLatestUpdateUntilItReadsTheReply(
 func TestARequestToARemovedAgentShowsItsFailedReplyToTheSender(t *testing.T) {
 	r := newRig(t)
 	r.project("lead", "helper")
-	id, err := r.srv.sendFromAgent("lead", "agent:helper", "A subject", "count", "", nil)
+	id, err := r.srv.sendFromAgent(testID("lead"), "agent:helper", "A subject", "count", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.srv.retire("helper"); err != nil {
+	if err := r.srv.retire(testID("helper"), "helper"); err != nil {
 		t.Fatal(err)
 	}
-	got := r.srv.sentBy("lead")
+	got := r.srv.sentBy(testID("lead"))
 	if len(got) != 1 || got[0].ID != id || got[0].Reply == nil || got[0].Reply.Outcome != "failed" {
 		t.Errorf("the sender sees its request failed, and the reply that says why: %+v", got)
 	}
@@ -597,7 +597,7 @@ func TestAnAnswerToAQuestionSaysSoAndNamesTheRequest(t *testing.T) {
 	r.asAgent("lead", "GET", "/v1/messages/"+question.ID, "").Body.Close()
 	r.asAgent("lead", "POST", "/v1/messages/"+question.ID+"/resolve", `{"text":"the first","outcome":"done"}`).Body.Close()
 	r.idle("helper")
-	claimed := r.claim("helper", time.Minute)
+	claimed := r.claim(testID("helper"), time.Minute)
 	want := "answers your question on request " + request.ID + ": fetch it."
 	if !strings.Contains(claimed.Line, want) || strings.Contains(claimed.Line, "reply to your earlier request") {
 		t.Errorf("announced %q, want it to contain %q", claimed.Line, want)
@@ -631,7 +631,7 @@ func TestAKeyMakesASendIdempotentPerSenderAndSurvivesARestart(t *testing.T) {
 	}
 	for _, body := range []string{
 		`{"to":"agent:coder","from":"user:7","text":"another text","key":"discord-1"}`,
-		`{"to":"agent:helper","from":"user:7","text":"hi","key":"discord-1"}`,
+		`{"to":"agent:reviewer","from":"user:7","text":"hi","key":"discord-1"}`,
 	} {
 		if code, _ := send(body); code != http.StatusConflict {
 			t.Errorf("the key again with another message: %d, want 409 (%s)", code, body)
@@ -664,8 +664,8 @@ func TestAUserResolvesOnlyWhatIsAddressedToThemAndTheOperatorAnything(t *testing
 	response := r.asOperator("POST", "/v1/messages", `{"to":"agent:coder","from":"user:7","text":"deploy"}`)
 	var sent struct{ ID string }
 	decode(t, response, &sent)
-	r.srv.fetch("coder", sent.ID)
-	question, err := r.srv.ask("coder", sent.ID, "where?", nil)
+	r.srv.fetch(testID("coder"), sent.ID)
+	question, err := r.srv.ask(testID("coder"), sent.ID, "where?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +675,7 @@ func TestAUserResolvesOnlyWhatIsAddressedToThemAndTheOperatorAnything(t *testing
 	if _, _, err := r.srv.resolveForPerson("user:7", question, "staging", "done", ""); err != nil {
 		t.Errorf("the user it asked: %v", err)
 	}
-	other, _ := r.srv.ask("coder", sent.ID, "and then?", nil)
+	other, _ := r.srv.ask(testID("coder"), sent.ID, "and then?", nil)
 	if _, _, err := r.srv.resolveForPerson("operator", other, "nothing", "done", ""); err != nil {
 		t.Errorf("the operator answers for anyone: %v", err)
 	}
@@ -687,8 +687,8 @@ func TestAKeyedAnswerIsResolvedOnceAndASecondAnswerSaysItWasAnsweredAlready(t *t
 	response := r.asOperator("POST", "/v1/messages", `{"to":"agent:coder","from":"user:7","text":"deploy","key":"discord-1"}`)
 	var sent struct{ ID string }
 	decode(t, response, &sent)
-	r.srv.fetch("coder", sent.ID)
-	question, err := r.srv.ask("coder", sent.ID, "where?", []string{"staging", "production"})
+	r.srv.fetch(testID("coder"), sent.ID)
+	question, err := r.srv.ask(testID("coder"), sent.ID, "where?", []string{"staging", "production"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -751,8 +751,8 @@ func TestAMessageSomeoneElseResolvedIsAConflictForTheNextPerson(t *testing.T) {
 	response := r.asOperator("POST", "/v1/messages", `{"to":"agent:coder","from":"user:7","text":"deploy"}`)
 	var sent struct{ ID string }
 	decode(t, response, &sent)
-	r.srv.fetch("coder", sent.ID)
-	question, _ := r.srv.ask("coder", sent.ID, "where?", nil)
+	r.srv.fetch(testID("coder"), sent.ID)
+	question, _ := r.srv.ask(testID("coder"), sent.ID, "where?", nil)
 	if _, _, err := r.srv.resolveForPerson("operator", question, "staging", "done", ""); err != nil {
 		t.Fatal(err)
 	}

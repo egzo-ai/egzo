@@ -96,10 +96,11 @@ agents:
 
 func TestAgentLinesKeepsOnlyOneAgentsAuditLinesAcrossWrites(t *testing.T) {
 	var out bytes.Buffer
-	filter := &agentLines{out: &out, agent: "coder"}
-	filter.Write([]byte(`{"agent":"coder","host":"a"}` + "\n" + `{"agent":"reviewer","host":"b"}` + "\n" + `{"agent":"cod`))
-	filter.Write([]byte(`er","host":"c"}` + "\nnot json\n"))
-	if got := out.String(); got != `{"agent":"coder","host":"a"}`+"\n"+`{"agent":"coder","host":"c"}`+"\n" {
+	const id, other = "01JAB3C4D5E6F7G8H9JKMNPQRS", "01JAB3C4D5E6F7G8H9JKMNPQRT"
+	filter := &agentLines{out: &out, agent: id}
+	filter.Write([]byte(`{"agent_id":"` + id + `","host":"a"}` + "\n" + `{"agent_id":"` + other + `","host":"b"}` + "\n" + `{"agent_id":"` + id[:22]))
+	filter.Write([]byte(id[22:] + `","host":"c"}` + "\nnot json\n"))
+	if got := out.String(); got != `{"agent_id":"`+id+`","host":"a"}`+"\n"+`{"agent_id":"`+id+`","host":"c"}`+"\n" {
 		t.Errorf("got %q", got)
 	}
 }

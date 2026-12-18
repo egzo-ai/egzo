@@ -540,19 +540,22 @@ $ egzo project check --resolved            # every profile fully resolved
 Each event is one step of one connection:
 
 ```json
-{"time":"…","conn":"5f0c3a9e1b2d4c6f","protocol":"https","event":"connect","decision":"deny","agent":"coder-1",
- "instance":"01JBX…","profile":"default","host":"registry.npmjs.org",
+{"time":"…","conn":"5f0c3a9e1b2d4c6f","protocol":"https","event":"connect","decision":"deny","agent_id":"01JBX…",
+ "profile":"default","host":"registry.npmjs.org",
  "reason":{"code":"not-in-profile","text":"not allowed by the agent's egress profile"}}
 ```
 
 - `conn` is the connection: its `connect`, its requests and its `close` share it.
-- `agent` is the instance's name, `instance` its id (never reused when a name is), `profile` the profile that decided. They
-  are set only once the proxy has checked the credentials (for ssh, the key's signature): `agent` always means proved.
+- `agent_id` is the agent's instance id (never reused when a name is; names may come back and are not stored here),
+  `profile` the profile that decided. They are set only once the proxy has checked the credentials (for ssh, the key's
+  signature): `agent_id` always means proved. People read names by resolving the id through the live agents; `egzo proxy log`
+  shows the ids.
 - A job has no agent: `job` is the job's id, and `job_template` the job template that gave it its profile and allowlists
-  ([jobs](project-file.md#jobs)). Its events carry them where an agent's carry `agent` and `instance`.
-- `claimed_agent` is the name the client sent in its proxy credentials, right or wrong: on wrong credentials it is the only
-  name (https only; an ssh client sends none). `claimed_job` is the job id it sent, when that is the name it used: a denied
-  job credential is still audited with its id, where `job` means one the proxy proved.
+  ([jobs](project-file.md#jobs)). Its events carry them where an agent's carry `agent_id`.
+- `claimed_agent_id` is the agent instance id the client sent in its proxy credentials, right or wrong: on wrong
+  credentials it is the only agent reference (https only; an ssh client sends none). `claimed_job` is the job id the
+  client sent on a job's fetch, right or wrong: a denied job credential is still audited with its id, where `job` means
+  one the proxy proved.
 - `secrets` are the references of the secrets a job fetched (`event: fetch`): names, never values.
 - `client` is the address the connection came from, and `user_agent` what the client says it is (the `User-Agent` of the
   CONNECT, or an ssh client's version, such as `SSH-2.0-OpenSSH_9.6p1`). Both are what the proxy saw, never proof of who.
@@ -589,7 +592,7 @@ then the proxy answers 503. `egzo project rotate-ca` issues a new project CA and
 |---|---|---|
 | `no-policy` | deny | the proxy was restarted and has no policy: `egzo restart proxy` or `egzo project up` |
 | `no-credentials` | challenge | no proxy credentials yet |
-| `credentials` | deny | wrong proxy credentials: the name is in `claimed_agent`, never in `agent` |
+| `credentials` | deny | wrong proxy credentials: the instance id sent is in `claimed_agent_id`, never in `agent_id` |
 | `host` | deny | the CONNECT target is not a host name or address; it is said in the text, and the event has no `host` |
 | `port` | deny | only port 443 is allowed |
 | `not-in-profile` | deny | the host is not in the agent's profile |

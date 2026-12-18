@@ -41,7 +41,10 @@ and [messaging](messaging.md).
 - **Optional Kata** for some templates (`runtime: kata`): each agent is a VM with a kernel of its own, behind the hypervisor
   ([Kata](kata.md)).
 - **Per-agent identity.** Each instance has its own token, used for the proxy and the control sidecar. A token only
-  lets an agent act as itself, and the proxy applies that agent's profile, not another's.
+  lets an agent act as itself, and the proxy applies that agent's profile, not another's. The identity is the instance's
+  durable id (`ai.egzo.instance-id`), never its name: a later instance of the same name has another id, inherits none of
+  the earlier one's work and owns none of its children. Credentials, messages, jobs, audit events and spawn ownership all
+  carry the id; names are labels for display and typing only.
 - **Nothing from your host is mounted.** Workspaces are engine volumes, so no directory of yours is exposed to an agent;
   files go in and out only through the engine (`docker cp`, [workspaces](workspaces.md)), and the hub only reads them.
 

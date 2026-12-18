@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from agentapi import ID
+from agentapi import Agent, ID
 from support import table
 
 
@@ -66,7 +66,7 @@ def test_resolving_closes_a_fetched_request_sends_the_result_back_and_refuses_wh
     assert unfetched not in team.messages(), "no longer open"
     assert team.messages("--all")[unfetched]["STATE"] == "resolved"
     reply = next(e for e in team.events_of(unfetched, "message") if e["data"]["kind"] == "resolution")
-    assert reply["actor"] == "agent:coder" and reply["data"]["to"] == "operator" and reply["text"] == "all green"
+    assert reply["actor"] == coder.id_address and reply["data"]["to"] == "operator" and reply["text"] == "all green"
     assert next(e for e in team.events_of(unfetched, "resolved"))["data"]["outcome"] == "done"
 
     for outcome in ("declined", "failed"):
@@ -103,7 +103,7 @@ def test_an_agent_asks_a_question_the_operator_answers_and_the_answer_goes_back(
 
     p.ok("message reply", question_id, "yes after the tests")
     answer = next(e for e in team.events_of(question_id, "message") if e["data"]["kind"] == "resolution")
-    assert answer["data"]["to"] == asker.address and answer["actor"] == "operator" and answer["text"] == "yes after the tests"
+    assert answer["data"]["to"] == asker.id_address and answer["actor"] == "operator" and answer["text"] == "yes after the tests"
     assert next(r for r in table(p.ok("ps").stdout) if r["NAME"] == asker.name)["WAITING"] == ""
     assert p.sh("message reply", question_id, "again").returncode != 0, "an answer is final"
 
@@ -122,6 +122,35 @@ def test_an_agent_asks_a_question_the_operator_answers_and_the_answer_goes_back(
     assert (row["FROM"], row["TO"], row["STATE"]) == (other.address, "operator", "queued")
     p.ok("message reply", sent, "thanks")
     assert sent not in team.messages()
+
+
+def test_message_addresses_are_instance_ids_names_resolve_to_the_live_agent_and_a_removed_id_is_refused(pair, team):
+    a, b = pair
+    code, body = a.send(b.address, "typed as a name")
+    assert code in (200, 201), body
+    sent = body["id"]
+    event = next(e for e in team.events_of(sent, "message") if e["type"] == "message")
+    assert (event["actor"], event["agent_id"], event["agent_name"], event["data"]["to"]) == \
+        (a.id_address, b.id, b.name, b.id_address), "stored and sent as instance-id addresses, named for display"
+
+    code, body = a.send(b.id_address, "typed as an id")
+    assert code in (200, 201), body
+    assert next(e for e in team.events_of(body["id"], "message") if e["type"] == "message")["data"]["to"] == b.id_address
+
+    # What an agent reads shows names: the agent of this instance is named, its address typed as a name.
+    got = b.get(sent)
+    assert (got["from"], got["to"]) == (a.address, b.address)
+
+    # The live agent of a name gets a message typed to that name; the removed instance's id fails clearly.
+    name, old_id = b.name, b.id
+    team.project.ok("agent rm --force", name)
+    code, body = a.send(f"agent:{old_id}", "to the removed one")
+    assert code == 404 and "that agent was removed" in json.dumps(body), (code, body)
+    later = team.spawn(name=name)
+    code, body = a.send(f"agent:{name}", "to the new instance of the name")
+    assert code in (200, 201), body
+    event = next(e for e in team.events_of(body["id"], "message") if e["type"] == "message")
+    assert event["data"]["to"] == later.id_address and later.id != old_id
 
 
 def test_messages_reach_instances_that_exist_and_only_those(team):

@@ -53,7 +53,7 @@ func TestTheHTTPVerbsWalkARequestFromQueuedToResolved(t *testing.T) {
 	}
 	var others []AgentStatus
 	decode(t, r.asAgent("coder", "GET", "/v1/agents", ""), &others)
-	if len(others) != 1 || others[0].Agent != "reviewer" {
+	if len(others) != 1 || others[0].Name != "reviewer" {
 		t.Errorf("agents = %+v", others)
 	}
 	sent := r.asAgent("coder", "POST", "/v1/messages", `{"subject":"A subject","to":"agent:reviewer","text":"take a look"}`)
@@ -114,7 +114,7 @@ func TestTheOperatorVerbs(t *testing.T) {
 	}
 
 	// an agent asks the operator, the operator answers
-	r.srv.sendFromAgent("coder", "operator", "A subject", "which one?", "", nil)
+	r.srv.sendFromAgent(testID("coder"), "operator", "A subject", "which one?", "", nil)
 	var rows []Message
 	decode(t, r.asOperator("GET", "/v1/messages?kind=request", ""), &rows)
 	if len(rows) != 1 {
@@ -144,10 +144,10 @@ func TestTheOperatorVerbs(t *testing.T) {
 		t.Errorf("an agent address as the actor of a person: %d", response.StatusCode)
 	}
 
-	if response := r.asOperator("PUT", "/v1/agents/zzz", ""); response.StatusCode != http.StatusNoContent || !r.srv.knownAgent("zzz") {
+	if response := r.asOperator("PUT", "/v1/agents/zzz", ""); response.StatusCode != http.StatusNoContent || !r.srv.knownAgent(testID("zzz")) {
 		t.Errorf("register: %d", response.StatusCode)
 	}
-	if r.srv.knownAgent("never") || r.srv.knownAgent("../key") || r.srv.knownAgent("") {
+	if r.srv.knownAgent(testID("never")) || r.srv.knownAgent("../key") || r.srv.knownAgent("") {
 		t.Error("knownAgent accepts what was never registered")
 	}
 }
@@ -177,7 +177,7 @@ func TestTheEventStreamHonoursAfterAndAgent(t *testing.T) {
 	r.asAgent("reviewer", "POST", "/v1/status", `{"text":"two"}`).Body.Close()
 	r.asAgent("coder", "POST", "/v1/status", `{"text":"three"}`).Body.Close()
 	var texts []string
-	for _, line := range strings.Split(strings.TrimSpace(body(t, r.asOperator("GET", "/v1/events?agent=coder&after=1", ""))), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(body(t, r.asOperator("GET", "/v1/events?agent="+testID("coder")+"&after=1", ""))), "\n") {
 		var e Event
 		json.Unmarshal([]byte(line), &e)
 		texts = append(texts, e.Text)

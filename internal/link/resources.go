@@ -56,7 +56,7 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 	listed := map[string]bool{}
 	for i, a := range agents {
 		id, err := engine.IdentityOf(a.Labels)
-		if err != nil || id.Project != project || id.Instance == "" {
+		if err != nil || id.Project != project || id.Instance == "" || id.InstanceID == "" {
 			continue
 		}
 		listed[a.ID] = true
@@ -65,7 +65,7 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			read[i] = d.resourcesOf(ctx, a.ID, id.Instance, a.State == container.StateRunning, engineName, defaultRuntime)
+			read[i] = d.resourcesOf(ctx, a.ID, id.InstanceID, id.Instance, a.State == container.StateRunning, engineName, defaultRuntime)
 		}()
 	}
 	wg.Wait()
@@ -78,7 +78,7 @@ func (d *Engine) Resources(ctx context.Context, project string) ([]hublink.Resou
 			list = append(list, *r)
 		}
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Agent < list[j].Agent })
+	sort.Slice(list, func(i, j int) bool { return list[i].AgentID < list[j].AgentID })
 	return list, nil
 }
 
@@ -113,12 +113,12 @@ func (d *Engine) limitsOf(ctx context.Context, id, engineName string, defaultRun
 }
 
 // resourcesOf reads one agent: nil when it is gone.
-func (d *Engine) resourcesOf(ctx context.Context, id, agent string, running bool, engineName string, defaultRuntime func() string) *hublink.Resources {
+func (d *Engine) resourcesOf(ctx context.Context, id, agentID, agentName string, running bool, engineName string, defaultRuntime func() string) *hublink.Resources {
 	l, ok := d.limitsOf(ctx, id, engineName, defaultRuntime)
 	if !ok {
 		return nil
 	}
-	r := &hublink.Resources{Agent: agent, Runtime: l.runtime, Memory: l.memory, CPUs: l.cpus}
+	r := &hublink.Resources{AgentID: agentID, AgentName: agentName, Runtime: l.runtime, Memory: l.memory, CPUs: l.cpus}
 	if !running {
 		return r
 	}

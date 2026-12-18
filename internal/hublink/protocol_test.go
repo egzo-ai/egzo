@@ -544,7 +544,7 @@ func TestWorkspacesAndFilesAskForWhatTheyName(t *testing.T) {
 		if q.Verb != VerbWorkspaces {
 			t.Errorf("request %+v", q)
 		}
-		_ = lines.Write(Reply{Done: true, Result: []byte(`[{"Name":"shop","Kind":"git","Worktrees":[{"Instance":"coder-1","State":"removed"}]}]`)})
+		_ = lines.Write(Reply{Done: true, Result: []byte(`[{"Name":"shop","Kind":"git","Worktrees":[{"InstanceID":"01JAB3C4D5E6F7G8H9JKMNPQRS","Name":"coder-1","State":"removed"}]}]`)})
 	})
 	list, err := peer.Workspaces(context.Background())
 	if err != nil || len(list) != 1 || list[0].Worktrees[0].State != WorktreeRemoved {
@@ -552,7 +552,7 @@ func TestWorkspacesAndFilesAskForWhatTheyName(t *testing.T) {
 	}
 
 	answering(t, link, func(q Request, lines *Lines, stream *yamux.Stream) {
-		if q.Verb != VerbFiles || q.Workspace != "shop" || q.Instance != "coder-1" {
+		if q.Verb != VerbFiles || q.Workspace != "shop" || q.InstanceID != "01JAB3C4D5E6F7G8H9JKMNPQRS" {
 			t.Errorf("request %+v", q)
 		}
 		_ = lines.Write(Reply{Done: true})
@@ -560,7 +560,7 @@ func TestWorkspacesAndFilesAskForWhatTheyName(t *testing.T) {
 		_, _ = stream.Write(append([]byte("got "), asked...))
 		stream.Close()
 	})
-	conn, err := peer.DialFiles(context.Background(), "shop", "coder-1")
+	conn, err := peer.DialFiles(context.Background(), "shop", "01JAB3C4D5E6F7G8H9JKMNPQRS")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +779,7 @@ func TestTheEventsFeedStartsWhereTheHubSaysAndCarriesEvents(t *testing.T) {
 	if err := lines.Read(&start); err != nil || start.After != 41 {
 		t.Fatalf("start = %+v, %v", start, err)
 	}
-	sent := Event{Seq: 42, Type: "message", Agent: "coder", Actor: "agent:coder", ID: "m1", To: "user:7", Kind: "question", Text: "where?", Choices: []string{"a", "b"}}
+	sent := Event{Seq: 42, Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder", Actor: "agent:01JAB3C4D5E6F7G8H9JKMNPQRS", ID: "m1", To: "user:7", Kind: "question", Text: "where?", Choices: []string{"a", "b"}}
 	if err := lines.Write(sent); err != nil {
 		t.Fatal(err)
 	}

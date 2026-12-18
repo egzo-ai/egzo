@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 type rig struct {
@@ -42,18 +44,19 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-// register makes an agent known to the sidecar, as spawning an instance does.
+// register makes an agent known to the sidecar by the instance id of the test name, as spawning an instance does.
 func (r *rig) register(name string) {
 	r.t.Helper()
+	body := `{"name":"` + name + `"}`
 	response := httptest.NewRecorder()
-	r.srv.handler().ServeHTTP(response, httptest.NewRequest("PUT", "/v1/agents/"+name, nil))
+	r.srv.handler().ServeHTTP(response, httptest.NewRequest("PUT", "/v1/agents/"+testID(name), strings.NewReader(body)))
 	if response.Code != http.StatusNoContent {
-		r.t.Fatalf("register %s: status %d", name, response.Code)
+		r.t.Fatalf("register %s: status %d: %s", name, response.Code, response.Body.String())
 	}
 }
 
 func (r *rig) token(agent string) string {
-	token, err := r.srv.agentToken(agent)
+	token, err := r.srv.agentToken(testID(agent))
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -63,7 +66,7 @@ func (r *rig) token(agent string) string {
 func (r *rig) asAgent(agent, method, path, body string) *http.Response {
 	r.t.Helper()
 	request, _ := http.NewRequest(method, r.agent.URL+path, strings.NewReader(body))
-	request.SetBasicAuth(agent, r.token(agent))
+	request.SetBasicAuth(testID(agent), r.token(agent))
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		r.t.Fatal(err)
@@ -73,12 +76,55 @@ func (r *rig) asAgent(agent, method, path, body string) *http.Response {
 
 func (r *rig) asOperator(method, path, body string) *http.Response {
 	r.t.Helper()
+	path, body = r.rewriteAgentTestRequest(method, path, body)
 	request, _ := http.NewRequest(method, r.operator.URL+path, strings.NewReader(body))
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	return response
+}
+
+// rewriteAgentTestRequest maps the test's agent names to their instance ids in an operator API path or body, as the CLI now
+// speaks ids to the sidecar; names stay the display values in bodies.
+func (r *rig) rewriteAgentTestRequest(method, path, body string) (string, string) {
+	parts := strings.Split(path, "/")
+	orig := ""
+	for i, part := range parts {
+		if (i > 0 && (parts[i-1] == "agents" || parts[i-1] == "tokens")) && names.Instance(part) {
+			orig = part
+			parts[i] = testID(part)
+		}
+	}
+	path = strings.Join(parts, "/")
+	if orig != "" && method == "PUT" && len(parts) == 4 && parts[2] == "agents" && body == "" {
+		body = `{"name":"` + orig + `"}`
+		return path, body
+	}
+	if body != "" && (path == "/v1/identities" || path == "/v1/access") {
+		var m map[string]json.RawMessage
+		if json.Unmarshal([]byte(body), &m) == nil {
+			out := map[string]json.RawMessage{}
+			for k, v := range m {
+				if names.Instance(k) {
+					out[testID(k)] = v
+				} else {
+					out[k] = v
+				}
+			}
+			if data, err := json.Marshal(out); err == nil {
+				body = string(data)
+			}
+		}
+	}
+	if body != "" && strings.Contains(body, `"agent:`) {
+		for _, part := range parts {
+			if names.Instance(part) {
+				body = strings.ReplaceAll(body, `"agent:`+part+`"`, `"agent:`+testID(part)+`"`)
+			}
+		}
+	}
+	return path, body
 }
 
 func decode(t *testing.T, response *http.Response, into any) {
@@ -99,7 +145,7 @@ func TestTokensAreStablePerAgentAndDifferBetweenAgents(t *testing.T) {
 		t.Error("two agents share a token")
 	}
 	again, _ := newServer(r.srv.dir) // a restarted sidecar on the same volume
-	if token, _ := again.agentToken("coder"); token != r.token("coder") {
+	if token, _ := again.agentToken(testID("coder")); token != r.token("coder") {
 		t.Error("tokens did not survive a restart of the sidecar")
 	}
 }
@@ -121,16 +167,16 @@ func TestAgentsAuthenticateWithTheirOwnToken(t *testing.T) {
 	if got := post("", ""); got != http.StatusUnauthorized {
 		t.Errorf("no credentials: %d", got)
 	}
-	if got := post("coder", "wrong"); got != http.StatusUnauthorized {
+	if got := post(testID("coder"), "wrong"); got != http.StatusUnauthorized {
 		t.Errorf("wrong token: %d", got)
 	}
-	if got := post("coder", r.token("reviewer")); got != http.StatusUnauthorized {
+	if got := post(testID("coder"), r.token("reviewer")); got != http.StatusUnauthorized {
 		t.Errorf("another agent's token: %d", got)
 	}
 	if got := post("../etc", "x"); got != http.StatusUnauthorized {
-		t.Errorf("unsafe agent name: %d", got)
+		t.Errorf("unsafe agent id: %d", got)
 	}
-	if got := post("coder", r.token("coder")); got != http.StatusNoContent {
+	if got := post(testID("coder"), r.token("coder")); got != http.StatusNoContent {
 		t.Errorf("valid credentials: %d", got)
 	}
 }
@@ -153,7 +199,7 @@ func TestStatusBecomesAnAttributedEvent(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %+v", events)
 	}
-	if e := events[0]; e.Type != "status" || e.Agent != "coder" || e.Actor != "agent:coder" || e.Text != "refactoring" || e.Seq != 1 || e.Time.IsZero() {
+	if e := events[0]; e.Type != "status" || e.AgentID != testID("coder") || e.AgentName != "coder" || e.Actor != "agent:"+testID("coder") || e.Text != "refactoring" || e.Seq != 1 || e.Time.IsZero() {
 		t.Errorf("event = %+v", e)
 	}
 }
@@ -196,7 +242,7 @@ func TestTheEventLogSurvivesARestart(t *testing.T) {
 	if events := reopened.events.all(); len(events) != 1 || events[0].Text != "before" {
 		t.Fatalf("events after restart = %+v", events)
 	}
-	event, _ := reopened.events.append(Event{Type: "status", Agent: "coder", Text: "after"})
+	event, _ := reopened.events.append(Event{Type: "status", AgentID: testID("coder"), AgentName: "coder", Text: "after"})
 	if event.Seq != 2 {
 		t.Errorf("sequence restarted at %d", event.Seq)
 	}
@@ -253,7 +299,7 @@ func TestEventsCanBeFilteredByAgentAndSequence(t *testing.T) {
 		}
 		return texts
 	}
-	if got := strings.Join(read("agent=coder"), ""); got != "ac" {
+	if got := strings.Join(read("agent="+testID("coder")), ""); got != "ac" {
 		t.Errorf("agent filter = %q", got)
 	}
 	if got := strings.Join(read("after=2"), ""); got != "c" {
@@ -275,7 +321,7 @@ func (r *rig) mcpSession(agent, token string) (*mcp.ClientSession, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "spec-client", Version: "1"}, nil)
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:   r.agent.URL + "/mcp",
-		HTTPClient: &http.Client{Transport: basicAuth{agent, token}},
+		HTTPClient: &http.Client{Transport: basicAuth{testID(agent), token}},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

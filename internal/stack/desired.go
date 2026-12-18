@@ -472,7 +472,8 @@ func relayContainer(
 	encoded, _ := json.Marshal(ports)
 	env := []string{
 		"EGZO_PROJECT=" + project.Name,
-		"EGZO_AGENT=" + name,
+		"EGZO_AGENT=" + identity.InstanceID,
+		"EGZO_AGENT_NAME=" + name,
 		"EGZO_CONTROL_URL=http://control:7777",
 		"EGZO_TOKEN=" + in.Tokens[name],
 		"EGZO_RELAY_TARGET=" + InstanceContainer(project.Name, name),
@@ -582,9 +583,10 @@ func agentContainer(
 
 	// Agents reach the world only through the proxy and trust only the project CA on top of the
 	// usual roots. The token identifies the agent to the proxy; it is not a provider secret.
-	env := proxyEnv(project.Name, name, token)
+	env := proxyEnv(project.Name, identity.InstanceID, token)
 	env["EGZO_PROJECT"] = project.Name
-	env["EGZO_AGENT"] = name
+	env["EGZO_AGENT"] = identity.InstanceID
+	env["EGZO_AGENT_NAME"] = name
 	env["EGZO_CONTROL_URL"] = "http://control:7777"
 	env["EGZO_TOKEN"] = token
 	env["EGZO_HARNESS"] = agent.Harness

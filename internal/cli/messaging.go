@@ -72,13 +72,14 @@ type queued struct {
 
 // queueMessage sends a request from the operator to an instance.
 func queueMessage(ctx context.Context, s *session, agent, subject, text string, interrupt bool) (queued, error) {
-	if instance, isInstance := s.observed.Instance(agent); !isInstance || instance.State == "missing" {
+	instance, isInstance := s.observed.Instance(agent)
+	if !isInstance || instance.State == "missing" {
 		if _, isTemplate := s.Resolved.Agents[agent]; isTemplate {
 			return queued{}, fmt.Errorf("%s is a template; spawn it first: egzo agent spawn %s", agent, agent)
 		}
 		return queued{}, fmt.Errorf("no instance %q in this project (instances: %s)", agent, strings.Join(s.observed.InstanceNames(), ", "))
 	}
-	body, _ := json.Marshal(map[string]any{"to": "agent:" + agent, "from": operatorActor, "subject": subject, "text": text, "interrupt": interrupt})
+	body, _ := json.Marshal(map[string]any{"to": "agent:" + instance.ID, "from": operatorActor, "subject": subject, "text": text, "interrupt": interrupt})
 	reply, err := stack.ControlRequest(ctx, s.engine, s.Resolved.Name, "POST", "/v1/messages", body)
 	if err != nil {
 		return queued{}, err
@@ -132,7 +133,11 @@ func waitForResolution(ctx context.Context, cmd *cobra.Command, s *session, agen
 			stopStream()
 		}
 	}}
-	query := url.Values{"agent": {agent}, "follow": {"1"}, "after": {fmt.Sprint(seq - 1)}}
+	agentID := agent
+	if instance, ok := s.observed.Instance(agent); ok {
+		agentID = instance.ID
+	}
+	query := url.Values{"agent": {agentID}, "follow": {"1"}, "after": {fmt.Sprint(seq - 1)}}
 	err := stack.ControlStream(streamCtx, s.engine, s.Resolved.Name, "GET", "/v1/events?"+query.Encode(), watcher, cmd.ErrOrStderr())
 	switch outcome {
 	case "done":
@@ -188,7 +193,11 @@ func newEventsCommand(opts *options) *cobra.Command {
 			defer s.close()
 			query := url.Values{}
 			if agent != "" {
-				query.Set("agent", agent)
+				agentID := agent
+				if instance, ok := s.observed.Instance(agent); ok {
+					agentID = instance.ID
+				}
+				query.Set("agent", agentID)
 			}
 			if after > 0 {
 				query.Set("after", fmt.Sprint(after))
@@ -237,6 +246,22 @@ func fetchMessages(cmd *cobra.Command, opts *options, query url.Values) ([]messa
 	var rows []messageRow
 	if err := json.Unmarshal(reply, &rows); err != nil {
 		return nil, err
+	}
+	// The operator API keeps instance-id addresses; people read names here.
+	names := map[string]string{}
+	for _, instance := range s.observed.Instances() {
+		names[instance.ID] = instance.Name
+	}
+	show := func(address string) string {
+		if id, ok := strings.CutPrefix(address, "agent:"); ok {
+			if name := names[id]; name != "" {
+				return "agent:" + name
+			}
+		}
+		return address
+	}
+	for i := range rows {
+		rows[i].From, rows[i].To = show(rows[i].From), show(rows[i].To)
 	}
 	return rows, nil
 }

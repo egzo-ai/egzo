@@ -64,14 +64,14 @@ def from_egzo(agent):
     return [
         {"id": e["id"], "text": e["text"], "kind": e["data"]["kind"]}
         for e in events
-        if e["type"] == "message" and e.get("actor") == "egzo" and e["data"]["to"] == agent.address
+        if e["type"] == "message" and e.get("actor") == "egzo" and e["data"]["to"] == agent.id_address
     ]
 
 
 def closed_by_egzo(agent):
     """The messages egzo itself closed for the agent (id to outcome): the notices a later change replaced."""
     events = [json.loads(line) for line in agent.project.run("events").stdout.splitlines() if line.startswith("{")]
-    return {e["id"]: e["data"]["outcome"] for e in events if e["type"] == "resolved" and e.get("actor") == "egzo" and e.get("agent") == agent.name}
+    return {e["id"]: e["data"]["outcome"] for e in events if e["type"] == "resolved" and e.get("actor") == "egzo" and e.get("agent_id") == agent.id}
 
 
 def test_an_agent_sees_its_profile_its_services_and_how_to_use_them_and_never_a_secret(sandbox, engine):

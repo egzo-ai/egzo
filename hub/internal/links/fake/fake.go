@@ -354,7 +354,7 @@ func (e *Engine) SendMessage(ctx context.Context, agent, actor, subject, text, k
 	e.record("send %s %s %s", agent, actor, key)
 	lost := e.lost()
 	e.mu.Unlock()
-	e.PushEvent(links.Event{Type: "message", Agent: agent, Actor: actor, ID: id, To: "agent:" + agent, Kind: "request", Text: text})
+	e.PushEvent(links.Event{Type: "message", AgentID: e.agentIDOf(agent), AgentName: agent, Actor: actor, ID: id, To: "agent:" + e.agentIDOf(agent), Kind: "request", Text: text})
 	if lost != nil {
 		return links.Sent{}, lost
 	}
@@ -621,6 +621,15 @@ func (e *Engine) Agents() []links.Agent {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]links.Agent(nil), e.project.Agents...)
+}
+
+func (e *Engine) agentIDOf(name string) string {
+	for _, a := range e.project.Agents {
+		if a.Name == name {
+			return a.ID
+		}
+	}
+	return name
 }
 
 func (e *Engine) agent(name string) (*links.Agent, error) {
@@ -903,7 +912,7 @@ func (e *Engine) pushJobEvent(id, kind, actor, reason string, exit int, hasExit 
 	}
 	job, agent := f.job, f.agent
 	e.mu.Unlock()
-	e.PushEvent(links.Event{Type: kind, ID: id, Agent: agent, Actor: actor, Text: job.Template, Job: &job})
+	e.PushEvent(links.Event{Type: kind, ID: id, AgentID: e.agentIDOf(agent), AgentName: agent, Actor: actor, Text: job.Template, Job: &job})
 }
 
 // ApproveJob is one of the hub's users approving a job request.
@@ -1327,7 +1336,7 @@ func (e *Engine) Published(ctx context.Context) (links.Published, error) {
 func (e *Engine) statusLine(reason string) links.StatusLine {
 	line := links.StatusLine{Time: time.Now().UTC(), Reason: reason, Interval: e.feedEvery, Agents: []links.AgentStatus{}}
 	for _, a := range e.project.Agents {
-		line.Agents = append(line.Agents, links.AgentStatus{Agent: a.Name, Status: a.Status, Activity: a.Activity, Open: a.Open, Waiting: a.Waiting, Updated: line.Time, Exposed: e.exposed[a.Name]})
+		line.Agents = append(line.Agents, links.AgentStatus{ID: a.ID, Name: a.Name, Status: a.Status, Activity: a.Activity, Open: a.Open, Waiting: a.Waiting, Updated: line.Time, Exposed: e.exposed[a.Name]})
 	}
 	return line
 }
