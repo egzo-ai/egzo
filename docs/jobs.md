@@ -31,13 +31,27 @@ agents:
 
 - `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request; without that
   key, an agent cannot request a job.
-- `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
+- A job template's container is described with the same keys as an agent template's, checked by the same rules: `image:` or
+  `build:`, `runtime:`, `egress:` and `resources:` ([the container of a template](project-file.md#the-container-of-a-template)).
+  The capability settings, `drop_capabilities`, `cap_add` and `security_opt`, are an agent's alone: a job template cannot
+  take them, and the file is refused if it names one.
+- `image:` or `build:` is required. `image:` is any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
   agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
   template that already names a digest is published as written, once the image is on the engine. An image that cannot be
   pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
   naming the job template. A locally built image is pinned to its local digest (on Podman, `localhost/…@sha256:…`) and
   must stay on the engine: it cannot be pulled back from a registry if it is removed or pruned. To move a job to a new image,
   pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
+- `build:` is an image `egzo project up` builds from a Dockerfile, exactly as for an agent template
+  ([let egzo build it](images.md#let-egzo-build-it)): the same keys and defaults, the same build through the engine's API, the same tag by
+  content (in a repository of its own, `localhost/egzo-build/<project>-job-<name>`), and the same removal of the project's older
+  builds. A job's build gets no harness image arguments: a job has no harness. `up` then pins the job template to the built
+  image's own digest, its image ID (`localhost/egzo-build/<project>-job-<name>@sha256:…`), since a local build has no repository
+  digest, and publishes the template with it. The approval binds that digest, and the link checks the image is on the engine
+  before a run. **A built job image must stay on the engine:** it is in no registry, so if it is removed or pruned the job
+  cannot run, and the link says to run `egzo project up` again, which builds it anew under a new digest that needs a new
+  approval. A changed build context gives a new tag and digest at the next `up`, and `up` removes the old image: a request
+  approved for the old digest then cannot run.
 - `timeout:` is a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - `egress:` is the profile the job's container reaches the network under; it is `default` when left out.
 - `resources:` takes `cpus`, `memory` and `pids` as an agent template does. A template without `pids:` gets the same default
@@ -46,8 +60,9 @@ agents:
   `disk:` is refused: a job has no volumes. `project check` applies the same runtime rules as for templates, and refuses a
   runtime on Podman.
 - `secrets:` and `services:` are the allowlists, each a map of name to the description an agent reads before writing a job.
-- The settings that give an agent extra privileges are refused: `drop_capabilities: false`, `cap_add`, `security_opt`,
-  `workspaces`, `ports` and a `browser`.
+- The settings that give an agent extra privileges are refused: `drop_capabilities`, `cap_add`, `security_opt`,
+  `workspaces`, `ports` and a `browser`. They are not part of the container settings agents and jobs share, so no job template
+  can carry them.
 
 This page is the request, the approval, what reaches the job, and what an approver should check.
 
@@ -230,7 +245,9 @@ refused.
 
 ## The job container
 
-A job's container is made by the same code and helpers as an agent's, with nothing extra:
+A job's container is made by the same code as an agent's: one builder makes the part every template's container has from its
+container settings (image, runtime, limits, network, user, CA and proxy settings), and each kind adds only its own. A job adds
+egzo's helper as its entrypoint, its bundle, the secrets' tmpfs, its own user and its stand-ins, and nothing extra:
 
 - It gets the project CA read-only, `/etc/hosts` naming `control` and `proxy`, its own network with the proxy and control
   attached, the tmpfs `/tmp` and `/var/tmp`, and a tmpfs `/run/egzo` for the secrets and, when the profile names ssh servers,
@@ -289,7 +306,8 @@ An approval is a decision that code written by an agent may run once with the ac
   job is needed for. The description is covered by the request hash and kept in the job's audit record.
 - **The image.** The view shows `repository@digest`: the digest was pinned when `egzo project up` last ran, the hash covers
   this digest, and the job runs exactly this digest. Check it is the repository and image you expect. A tag changed since
-  `up` does not change the pinned digest until `up` runs again.
+  `up` does not change the pinned digest until `up` runs again. An image under `localhost/egzo-build/` was built by `up` from
+  the job template's `build:` in the project's files: no registry holds it, so check the build context in the project.
 - **The secrets and services.** Check the agent asks only for what the job needs. Services give stand-ins the job cannot read;
   `secrets` give the job the real values as files, which it can print or send where its egress profile allows. Remember that
   the job's output comes back as is.
