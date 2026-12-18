@@ -51,8 +51,9 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-func buildAgent(args map[string]string) config.ResolvedAgent {
-	return config.ResolvedAgent{Harness: "claude-code", Build: &config.ResolvedBuild{Context: "agent", Dockerfile: "Dockerfile", Args: args}}
+func buildAgent(args map[string]string) templateImage {
+	return templateImage{subject: `agent "coder"`, key: "coder", name: "coder", harness: "claude-code",
+		ResolvedContainer: config.ResolvedContainer{Build: &config.ResolvedBuild{Context: "agent", Dockerfile: "Dockerfile", Args: args}}}
 }
 
 func TestTheContextLeavesOutWhatDockerignoreExcludesButNeverTheDockerfile(t *testing.T) {
@@ -91,8 +92,8 @@ func TestTheContextLeavesOutWhatDockerignoreExcludesButNeverTheDockerfile(t *tes
 func TestTheTagFollowsTheContentNotTheTimestamps(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n", "note.txt": "one"})
-	tag := func(agent config.ResolvedAgent) string {
-		plan, err := planBuild("shop", dir, "coder", agent, "")
+	tag := func(agent templateImage) string {
+		plan, err := planBuild("shop", dir, agent, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +115,7 @@ func TestTheTagFollowsTheContentNotTheTimestamps(t *testing.T) {
 		t.Error("an argument did not change the tag")
 	}
 	other := buildAgent(nil)
-	other.Harness = "opencode"
+	other.harness = "opencode"
 	if tag(other) == first {
 		t.Error("the harness image did not change the tag")
 	}
@@ -128,7 +129,7 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n"})
 	const prefix = "registry.example/team/egzo-harness-"
-	plan, err := planBuild("shop", dir, "coder", buildAgent(nil), prefix)
+	plan, err := planBuild("shop", dir, buildAgent(nil), prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +141,8 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 	}
 
 	custom := buildAgent(nil)
-	custom.Harness = "custom"
-	if plan, err := planBuild("shop", dir, "coder", custom, ""); err != nil {
+	custom.harness = "custom"
+	if plan, err := planBuild("shop", dir, custom, ""); err != nil {
 		t.Fatal(err)
 	} else if plan.harnessImage != "" || plan.harnessDockerImage != "" {
 		t.Errorf("a custom harness got stock images: %q, %q", plan.harnessImage, plan.harnessDockerImage)

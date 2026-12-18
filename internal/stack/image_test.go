@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -141,18 +143,22 @@ func inspectClient(t *testing.T, status int, body string) *engine.Client {
 }
 
 func TestDryRunPinsALocalImageWithoutPulling(t *testing.T) {
+	project := &config.Resolved{Jobs: map[string]config.ResolvedJob{"prod-deploy": {ResolvedContainer: config.ResolvedContainer{Image: "egzo-spec-agent:4"}}}}
+	published := Published{Jobs: maps.Clone(project.Jobs)}
+	dry := Options{DryRun: true}
 	c := inspectClient(t, http.StatusOK, `{"RepoTags":["localhost/egzo-spec-agent:4"],
 		"RepoDigests":["localhost/egzo-spec-agent@`+imageDigest+`"]}`)
 	var out bytes.Buffer
-	pinned, changed, err := pinJobImageDryRun(context.Background(), c, "prod-deploy", "egzo-spec-agent:4", &out)
-	if err != nil || changed || pinned != "localhost/egzo-spec-agent@"+imageDigest || out.Len() != 0 {
-		t.Errorf("dry run of a local image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
+	changed, err := prepareImages(context.Background(), c, project, "", published, dry, &out)
+	if err != nil || changed || project.Jobs["prod-deploy"].Image != "localhost/egzo-spec-agent@"+imageDigest || published.Jobs["prod-deploy"].Image != project.Jobs["prod-deploy"].Image || out.Len() != 0 {
+		t.Errorf("dry run of a local image = %q changed=%v err=%v out=%q", project.Jobs["prod-deploy"].Image, changed, err, out.String())
 	}
 
+	project = &config.Resolved{Jobs: map[string]config.ResolvedJob{"prod-deploy": {ResolvedContainer: config.ResolvedContainer{Image: "egzo-spec-agent:4"}}}}
 	missing := inspectClient(t, http.StatusNotFound, `{"message":"No such image"}`)
 	out.Reset()
-	pinned, changed, err = pinJobImageDryRun(context.Background(), missing, "prod-deploy", "egzo-spec-agent:4", &out)
-	if err != nil || !changed || pinned != "" || !strings.Contains(out.String(), "would pull image egzo-spec-agent:4 for job prod-deploy") {
-		t.Errorf("dry run of a missing image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
+	changed, err = prepareImages(context.Background(), missing, project, "", Published{Jobs: maps.Clone(project.Jobs)}, dry, &out)
+	if err != nil || !changed || project.Jobs["prod-deploy"].Image != "egzo-spec-agent:4" || !strings.Contains(out.String(), "would pull image egzo-spec-agent:4 for job prod-deploy") {
+		t.Errorf("dry run of a missing image = %q changed=%v err=%v out=%q", project.Jobs["prod-deploy"].Image, changed, err, out.String())
 	}
 }
