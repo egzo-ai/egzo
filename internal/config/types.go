@@ -32,6 +32,24 @@ type File struct {
 	Control Control        `yaml:"control"`
 }
 
+// Container is the container itself: the settings an agent template and a job template share, embedded in both so the file
+// reads the same for either. What each kind adds on top stays its own: an agent's harness, workspaces, ports and capabilities,
+// a job's secrets, services and timeout. The capabilities an agent may be given (drop_capabilities and its kin) are not here,
+// so a job cannot have them at all.
+type Container struct {
+	// Image is what the container runs, when it is not built: any image, with egzo adding what agents get (CA, proxy
+	// settings, /etc/hosts), and for a job pinned to its digest by `up`.
+	Image string `yaml:"image,omitempty"`
+	// Build is an image `up` builds instead, as in an agent template.
+	Build *Build `yaml:"build,omitempty"`
+	// Runtime is the OCI runtime the container runs under, in short and long forms; nil is the engine's default.
+	Runtime *Runtime `yaml:"runtime,omitempty"`
+	// Egress is the profile the container reaches the network under; default when left out.
+	Egress string `yaml:"egress,omitempty"`
+	// Resources are the container's limits: CPUs, memory and processes.
+	Resources Resources `yaml:"resources,omitempty"`
+}
+
 // Job is one kind of one-off privileged job (#362, #363): the secrets and services a request of it may name, what each is, and how
 // the container runs. Nothing here makes an agent privileged: a job runs only when a person approves the request, and one approval
 // covers one run.
@@ -41,16 +59,9 @@ type Job struct {
 	// declares, with a credential.
 	Secrets  map[string]string `yaml:"secrets,omitempty"`
 	Services map[string]string `yaml:"services,omitempty"`
-	// Image is what a job's container runs; any image, with egzo adding what agents get (CA, proxy settings, /etc/hosts).
-	Image string `yaml:"image,omitempty"`
 	// Timeout is how long a job may run; 10m when left out.
-	Timeout string `yaml:"timeout,omitempty"`
-	// Egress is the profile a job's container reaches the network under; default when left out, as for an agent.
-	Egress string `yaml:"egress,omitempty"`
-	// Runtime is the OCI runtime a job's container runs under, in a template's short and long forms; nil is the engine's default.
-	Runtime *Runtime `yaml:"runtime,omitempty"`
-	// Resources are the limits of the job's container, as in an agent template: CPUs, memory and processes.
-	Resources Resources `yaml:"resources,omitempty"`
+	Timeout   string `yaml:"timeout,omitempty"`
+	Container `yaml:",inline"`
 }
 
 // Hub is the hub a project links to: its address, or a mapping that also names the CA of its certificate.
@@ -260,16 +271,12 @@ const (
 func (g *Git) Clone() bool { return g != nil && g.Layout == LayoutClone }
 
 type Agent struct {
-	Harness     string            `yaml:"harness"`
-	Image       string            `yaml:"image,omitempty"`
-	Build       *Build            `yaml:"build,omitempty"`
-	Runtime     *Runtime          `yaml:"runtime,omitempty"`
+	Harness     string `yaml:"harness"`
+	Container   `yaml:",inline"`
 	Workspaces  []string          `yaml:"workspaces,omitempty"`
 	Workdir     string            `yaml:"workdir,omitempty"`
-	Egress      string            `yaml:"egress,omitempty"`
 	Model       string            `yaml:"model,omitempty"`
 	Prompt      string            `yaml:"prompt,omitempty"`
-	Resources   Resources         `yaml:"resources,omitempty"`
 	Permissions string            `yaml:"permissions,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Inject      *AgentInject      `yaml:"inject,omitempty"`

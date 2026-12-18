@@ -81,9 +81,26 @@ func join(path, key string) string {
 func keysOf(t reflect.Type) map[string]reflect.Type {
 	keys := map[string]reflect.Type{}
 	for i := 0; i < t.NumField(); i++ {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
+		field := t.Field(i)
+		name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if field.Anonymous && name == "" {
+			// An inlined embedded struct (the container core) holds its keys at this level: a key the outer
+			// struct declares itself shadows the core's, as the decoder sees it.
+			inner := field.Type
+			for inner.Kind() == reflect.Pointer {
+				inner = inner.Elem()
+			}
+			if inner.Kind() == reflect.Struct {
+				for key, value := range keysOf(inner) {
+					if _, shadowed := keys[key]; !shadowed {
+						keys[key] = value
+					}
+				}
+				continue
+			}
+		}
 		if name != "" && name != "-" {
-			keys[name] = t.Field(i).Type
+			keys[name] = field.Type
 		}
 	}
 	return keys
