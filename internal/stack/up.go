@@ -65,9 +65,10 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
+	// A runtime any template names is refused on Podman, whose Docker API ignores it (#353 lifts this once Podman honours it).
 	for _, template := range project.Containers() {
-		if err := refuseRuntime(c, template.Subject(), template.Runtime); err != nil {
-			return err
+		if template.Runtime != nil && c.IsPodman() {
+			return fmt.Errorf("%s names runtime %q, which egzo refuses on Podman: %s", template.Subject(), template.Runtime.Name, engine.PodmanIgnoresRuntime)
 		}
 	}
 	published, err := Publish(project, dir, opts.Image, opts.HarnessPrefix, AgentUser(c))
@@ -469,13 +470,4 @@ func markFresh(fresh map[string]bool, plan []Action) {
 			fresh[action.Name] = true
 		}
 	}
-}
-
-// refuseRuntime refuses a runtime a template or a job template names on Podman, whose Docker API ignores it (#353 lifts this once
-// Podman honours it). subject is what names it: `template "coder"` or `job "deploy"`.
-func refuseRuntime(c *engine.Client, subject string, runtime *config.Runtime) error {
-	if runtime == nil || !c.IsPodman() {
-		return nil
-	}
-	return fmt.Errorf("%s names runtime %q, which egzo refuses on Podman: %s", subject, runtime.Name, engine.PodmanIgnoresRuntime)
 }

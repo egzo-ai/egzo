@@ -169,10 +169,7 @@ func (r *Resolved) UnreachableRemotes() []string {
 			if !slices.ContainsFunc(agent.Workspaces, func(m Mount) bool { return m.Name == name }) {
 				continue
 			}
-			profileName := agent.Egress
-			if profileName == "" {
-				profileName = defaultProfile
-			}
+			profileName := agent.Egress // resolved: default when the file names none
 			profile := r.Egress[profileName]
 			if profile == nil || profile.reaches(host) {
 				continue
@@ -460,9 +457,35 @@ func resolveContainer(subject string, c Container, dir string, egress map[string
 	if !ok {
 		p.addf("%s: egress profile %q is not defined under egress:", subject, resolved.Egress)
 	}
-	checkResources(subject, c.Resources, p)
-	checkRuntime(subject, c.Runtime, p)
-	checkRuntimeResources(subject, c.Runtime, c.Resources, p)
+	r := c.Resources
+	if r.CPUs < 0 {
+		p.addf("%s: resources.cpus must not be negative", subject)
+	}
+	if r.Pids < 0 {
+		p.addf("%s: resources.pids must not be negative", subject)
+	}
+	if r.Memory != "" {
+		if bytes, err := units.RAMInBytes(r.Memory); err != nil || bytes <= 0 {
+			p.addf("%s: resources.memory %q is not a size like 512m or 4g", subject, r.Memory)
+		}
+	}
+	// The form of the runtime: whether the engine has it is the start's to find out.
+	if runtime := c.Runtime; runtime != nil {
+		if runtime.Name == "" || strings.ContainsAny(runtime.Name, " \t\n/") {
+			p.addf("%s: runtime needs the name of one of the engine's runtimes, as `docker info` lists them (like kata)", subject)
+		}
+		if runtime.Disk != "" {
+			if bytes, err := units.RAMInBytes(runtime.Disk); err != nil || bytes <= 0 {
+				p.addf("%s: runtime disk %q is not a size like 8GB", subject, runtime.Disk)
+			}
+		}
+		// The rule a named runtime has: Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0, #330). egzo cannot
+		// tell a runtime's kind before the start, so any template that names a runtime is asked for both.
+		if runtime.Name != "" && r.CPUs > 0 && r.Memory == "" {
+			p.addf("%s: resources.cpus needs resources.memory when a template names a runtime (%s): egzo cannot tell its kind, and "+
+				"Kata's VM does not start without both", subject, runtime.Name)
+		}
+	}
 	return resolved, profile
 }
 
@@ -581,45 +604,6 @@ func resolveInject(name string, agent Agent, p *problems) ResolvedInject {
 		p.addf("agent %q: inject.idle_signal %q is not state or quiescence", name, agent.Inject.IdleSignal)
 	}
 	return inject
-}
-
-func checkResources(subject string, r Resources, p *problems) {
-	if r.CPUs < 0 {
-		p.addf("%s: resources.cpus must not be negative", subject)
-	}
-	if r.Pids < 0 {
-		p.addf("%s: resources.pids must not be negative", subject)
-	}
-	if r.Memory != "" {
-		if bytes, err := units.RAMInBytes(r.Memory); err != nil || bytes <= 0 {
-			p.addf("%s: resources.memory %q is not a size like 512m or 4g", subject, r.Memory)
-		}
-	}
-}
-
-// checkRuntimeResources applies the rule a named runtime has: Kata's VM does not start with CPUs and no memory limit (Kata 4.4.0,
-// #330). egzo cannot tell a runtime's kind before the start, so any template that names a runtime is asked for both.
-func checkRuntimeResources(subject string, runtime *Runtime, r Resources, p *problems) {
-	if runtime != nil && runtime.Name != "" && r.CPUs > 0 && r.Memory == "" {
-		p.addf("%s: resources.cpus needs resources.memory when a template names a runtime (%s): egzo cannot tell its kind, and "+
-			"Kata's VM does not start without both", subject, runtime.Name)
-	}
-}
-
-// checkRuntime checks the form of a runtime a template or the jobs section names. Whether the engine has it is the start's to
-// find out. where is the subject of the message: `agent "coder"` or `jobs`.
-func checkRuntime(where string, r *Runtime, p *problems) {
-	if r == nil {
-		return
-	}
-	if r.Name == "" || strings.ContainsAny(r.Name, " \t\n/") {
-		p.addf("%s: runtime needs the name of one of the engine's runtimes, as `docker info` lists them (like kata)", where)
-	}
-	if r.Disk != "" {
-		if bytes, err := units.RAMInBytes(r.Disk); err != nil || bytes <= 0 {
-			p.addf("%s: runtime disk %q is not a size like 8GB", where, r.Disk)
-		}
-	}
 }
 
 // SecurityOpts are the values security_opt takes: what a Docker daemon needs in an agent's container (#321). Anything else is refused.
