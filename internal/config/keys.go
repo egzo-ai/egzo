@@ -77,13 +77,26 @@ func join(path, key string) string {
 	return path + "." + key
 }
 
-// keysOf maps each yaml key of a struct to the type of its value.
+// keysOf maps each yaml key of a struct to the type of its value, flattening embedded inline structs.
 func keysOf(t reflect.Type) map[string]reflect.Type {
 	keys := map[string]reflect.Type{}
 	for i := 0; i < t.NumField(); i++ {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
+		field := t.Field(i)
+		name, options, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if strings.Contains(options, "inline") {
+			inline := field.Type
+			for inline.Kind() == reflect.Pointer {
+				inline = inline.Elem()
+			}
+			if inline.Kind() == reflect.Struct {
+				for key, typ := range keysOf(inline) {
+					keys[key] = typ
+				}
+			}
+			continue
+		}
 		if name != "" && name != "-" {
-			keys[name] = t.Field(i).Type
+			keys[name] = field.Type
 		}
 	}
 	return keys
