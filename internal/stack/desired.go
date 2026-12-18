@@ -7,12 +7,14 @@
 package stack
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -557,32 +559,46 @@ func hasHome(agent config.ResolvedAgent) bool {
 
 func homeVolume(project, agent string) string { return project + "_" + agent + "-home" }
 
+// templateContainer is what the container of an agent or a job is made from, whatever the kind.
+type templateContainer struct {
+	Project string
+	// Name is the container's name, Principal who the proxy knows it as (the agent, or the job) and Token its credential.
+	Name, Principal, Token string
+	Subject                string // for messages: `agent "coder"`
+	Image, User, Network   string
+	ResolvedContainer      config.ResolvedContainer // the runtime and the limits; the image is Image's
+	Identity               engine.Identity
+}
+
+// baseContainer is the container every template starts from, agent or job: the same network namespace rules, init, runtime, limits
+// with /tmp sized from them, the project CA, and the proxy as the only way out, with the environment that says so. It sets no
+// capability: a container has none to keep, and only an agent's own template can change that, after this.
+func baseContainer(b templateContainer) (ContainerSpec, map[string]string, error) {
+	spec := ContainerSpec{
+		Name: b.Name, Image: b.Image, User: b.User, Network: b.Network, Init: true, Identity: b.Identity,
+		Mounts: []MountSpec{{Source: b.Project + "_ca", Target: caAgentDir, ReadOnly: true}},
+	}
+	if b.ResolvedContainer.Runtime != nil {
+		spec.Runtime = b.ResolvedContainer.Runtime.Name
+	}
+	// The token identifies the container to the proxy; it is not a provider secret.
+	return spec, proxyEnv(b.Project, b.Principal, b.Token), spec.applyResources(b.Subject, b.ResolvedContainer.Resources)
+}
+
 func agentContainer(
 	project *config.Resolved, dir, name string, agent config.ResolvedAgent, network string, in Inputs, identity engine.Identity,
 ) (ContainerSpec, error) {
 	token := in.Tokens[name]
-	spec := ContainerSpec{
-		Name:       InstanceContainer(project.Name, name),
-		Image:      agentImage(agent, in.HarnessPrefix),
-		User:       in.User,
-		Network:    network,
-		WorkingDir: agent.Workdir,
-		Harness:    agent.Harness,
-		Init:       true,
-		Identity:   identity,
-
-		PidsLimit:        defaultAgentPids,
-		KeepCapabilities: agent.KeepCapabilities,
-		CapAdd:           agent.CapAdd,
-		SecurityOpt:      agent.SecurityOpt,
+	core := agent.ResolvedContainer
+	core.Resources.Pids = cmp.Or(core.Resources.Pids, defaultAgentPids) // a job's default is resolved at its approval, not here
+	spec, env, err := baseContainer(templateContainer{Project: project.Name, Name: InstanceContainer(project.Name, name), Principal: name, Token: token,
+		Subject: fmt.Sprintf("agent %q", name), Image: agentImage(agent, in.HarnessPrefix), User: in.User, Network: network,
+		ResolvedContainer: core, Identity: identity})
+	if err != nil {
+		return spec, err
 	}
-	if agent.Runtime != nil {
-		spec.Runtime = agent.Runtime.Name
-	}
-
-	// Agents reach the world only through the proxy and trust only the project CA on top of the
-	// usual roots. The token identifies the agent to the proxy; it is not a provider secret.
-	env := proxyEnv(project.Name, name, token)
+	spec.WorkingDir, spec.Harness = agent.Workdir, agent.Harness
+	spec.KeepCapabilities, spec.CapAdd, spec.SecurityOpt = agent.KeepCapabilities, agent.CapAdd, agent.SecurityOpt
 	env["EGZO_PROJECT"] = project.Name
 	env["EGZO_AGENT"] = name
 	env["EGZO_CONTROL_URL"] = "http://control:7777"
@@ -627,7 +643,7 @@ func agentContainer(
 		env[harness.PortsEnv] = string(encoded)
 	}
 	if hasHome(agent) {
-		spec.Mounts = append(spec.Mounts, MountSpec{Source: homeVolume(project.Name, name), Target: homeDir})
+		spec.Mounts = slices.Insert(spec.Mounts, 0, MountSpec{Source: homeVolume(project.Name, name), Target: homeDir})
 		if in.User != "" {
 			spec.OwnedVolumes = append(spec.OwnedVolumes, homeVolume(project.Name, name))
 		}
@@ -637,7 +653,6 @@ func agentContainer(
 			env["HOME"] = homeDir
 		}
 	}
-	spec.Mounts = append(spec.Mounts, MountSpec{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true})
 
 	var workspaceNames []string
 	for _, mount := range agent.Workspaces {
@@ -668,13 +683,7 @@ func agentContainer(
 	if workdirInClone(project, agent, spec.WorkingDir) {
 		spec.WorkingDir = config.WorkspaceRoot
 	}
-	for _, key := range sortedKeys(env) {
-		spec.Env = append(spec.Env, key+"="+env[key])
-	}
-
-	if err := spec.applyResources(fmt.Sprintf("agent %q", name), agent.Resources); err != nil {
-		return spec, err
-	}
+	spec.Env = envList(env)
 
 	if len(workspaceNames) > 0 {
 		var paths []string
