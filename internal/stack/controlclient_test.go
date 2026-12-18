@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/client"
 
@@ -72,11 +73,12 @@ func TestControlAboutMapsA404ToNoAbout(t *testing.T) {
 
 // execEngine is just enough of the Docker API for one exec, recording what Exec was asked to run and attach.
 type execEngine struct {
-	mu     sync.Mutex
-	calls  []execCall
-	stdout []byte
-	stderr []byte
-	exit   int
+	mu          sync.Mutex
+	calls       []execCall
+	stdout      []byte
+	stderr      []byte
+	exit        int
+	attachStdin bool
 }
 
 type execCall struct {
@@ -110,6 +112,7 @@ func (f *execEngine) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.calls = append(f.calls, execCall{Cmd: body.Cmd, AttachStdin: body.AttachStdin})
+		f.attachStdin = body.AttachStdin
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -132,6 +135,15 @@ func (f *execEngine) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = rw.Write(execFrame(2, stderr))
 		}
 		_ = rw.Flush()
+		f.mu.Lock()
+		attachStdin := f.attachStdin
+		f.mu.Unlock()
+		if attachStdin {
+			// Drain what the client writes to the hijacked stream and wait for its half-close before closing: closing a socket
+			// with unread input makes the kernel send RST, which can race the client reading the frames and look like a reset.
+			_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+			_, _ = io.Copy(io.Discard, rw)
+		}
 		_ = conn.Close()
 	case path == "/exec/exec-1/json" && r.Method == http.MethodGet:
 		f.mu.Lock()
