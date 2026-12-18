@@ -163,15 +163,58 @@ func pinnedReference(inspected image.InspectResponse, ref string) (string, error
 	return imageAtRepository(repository, digest)
 }
 
-// pinJobImages makes sure every job template's image is on the engine (pulling it when it is missing, as agents do) and
-// publishes each job template pinned to its repository digest. A template that already names a digest is published as written,
+// ensureImages makes sure every template's image is on the engine, through the one path agents and jobs share, and
+// publishes each job template pinned to its repository digest: an agent's build is built, as is a job's, and a job's
+// image (built or named) is then pinned to its digest exactly as a pulled image was — the approval binds that digest and
+// the link checks it is on the engine before a run. A job template that already names a digest is published as written,
 // once the image is on the engine. The pinned image is written into both project and published, so the proxy's policy, the
-// snapshot and the published templates all carry it. In a dry run nothing is pulled: a missing image only reports that `up`
-// would pull it.
-func pinJobImages(ctx context.Context, c *engine.Client, project *config.Resolved, published Published, opts Options, out io.Writer) (bool, error) {
+// snapshot and the published templates all carry it, and a built job's build is spent (cleared): nothing rebuilds it
+// later, the digest is what runs. In a dry run nothing is pulled or built: a missing image only reports that `up` would
+// pull or build it. It returns whether anything changed, and removes the build tags earlier builds of the project left.
+func ensureImages(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, published Published, opts Options, out io.Writer) (bool, error) {
+	keep := map[string]bool{}
 	changed := false
+	for _, name := range sortedKeys(project.Agents) {
+		agent := project.Agents[name]
+		if agent.Build == nil {
+			continue
+		}
+		tag := published.Templates[name].Image
+		keep[tag] = true
+		built, err := ensureBuiltImage(ctx, c, tag, fmt.Sprintf("agent %q", name), func() (*buildPlan, error) {
+			return planBuild(project.Name, dir, fmt.Sprintf("agent %q", name), name, agent.Build, agent.Harness, opts.HarnessPrefix)
+		}, opts, out)
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || built
+	}
 	for _, name := range sortedKeys(project.Jobs) {
 		job := project.Jobs[name]
+		if job.Build != nil {
+			tag := job.Image // Publish set it to the tag the build is made under
+			keep[tag] = true
+			built, err := ensureBuiltImage(ctx, c, tag, fmt.Sprintf("job %q", name), func() (*buildPlan, error) {
+				return planBuild(project.Name, dir, fmt.Sprintf("job %q", name), "job-"+name, job.Build, "", opts.HarnessPrefix)
+			}, opts, out)
+			if err != nil {
+				return changed, err
+			}
+			changed = changed || built
+			if opts.DryRun {
+				continue
+			}
+			pinned, err := pinBuiltImage(ctx, c, tag)
+			if err != nil {
+				return changed, fmt.Errorf("job %q: %w", name, err)
+			}
+			job.Image, job.Build = pinned, nil
+			project.Jobs[name] = job
+			if published.Jobs != nil {
+				published.Jobs[name] = job
+			}
+			continue
+		}
 		if opts.DryRun {
 			pinned, wouldChange, err := pinJobImageDryRun(ctx, c, name, job.Image, out)
 			if err != nil {
@@ -205,7 +248,35 @@ func pinJobImages(ctx context.Context, c *engine.Client, project *config.Resolve
 			}
 		}
 	}
-	return changed, nil
+	if opts.DryRun {
+		return changed, nil
+	}
+	removed, err := removeBuilds(ctx, c, project.Name, keep, out)
+	return changed || removed, err
+}
+
+// pinBuiltImage returns the reference a job template built by `up` is pinned to, from the image on the engine under its
+// build tag: its repository at the digest the engine reports for it, as for a pulled image.
+func pinBuiltImage(ctx context.Context, c *engine.Client, ref string) (string, error) {
+	inspected, err := c.API.ImageInspect(ctx, ref)
+	if err != nil {
+		return "", fmt.Errorf("inspect image %q: %w", ref, err)
+	}
+	return pinnedBuiltReference(inspected, ref)
+}
+
+// pinnedBuiltReference pins a locally built image: by its repository digest when the engine reports one, else by the
+// image's own digest (its Id), which is how the engine knows a local build that no registry digest names. Such an image
+// must stay on the engine: it cannot be pulled back if it is removed or pruned.
+func pinnedBuiltReference(inspected image.InspectResponse, ref string) (string, error) {
+	if pinned, err := pinnedReference(inspected, ref); err == nil {
+		return pinned, nil
+	}
+	repository, err := imageRepository(inspected, ref)
+	if err != nil {
+		return "", err
+	}
+	return imageAtRepository(repository, inspected.ID)
 }
 
 // pinJobImage ensures ref is on the engine and returns the reference a job template is published with: ref as written when

@@ -41,15 +41,16 @@ const BuildRepository = "localhost/egzo-build/"
 // buildFormat is in every build hash: changing what the hash covers changes it.
 const buildFormat = "egzo build 2"
 
-// buildPlan is one agent's build: what the engine is sent, and the tag the content gives it.
+// buildPlan is one template's build: what the engine is sent, and the tag the content gives it.
 type buildPlan struct {
-	project, agent string
+	project, agent string // agent is the template's name, for the image's labels
+	subject        string // `agent "coder"` or `job "deploy"`, for errors
 	root           string // the context directory
 	dockerfile     string // relative to root, slash-separated
 	args           map[string]string
 	target         string
-	harnessImage   string // the stock image of the harness, given to the build as config.HarnessImageArg; empty for custom
-	// harnessDockerImage is the stock image of the harness with Docker inside, given as config.HarnessDockerImageArg; empty for custom
+	harnessImage   string // the stock image of the harness, given to the build as config.HarnessImageArg; empty for custom and for a job
+	// harnessDockerImage is the stock image of the harness with Docker inside, given as config.HarnessDockerImageArg; empty likewise
 	harnessDockerImage string
 	files              []contextFile
 	Tag                string
@@ -63,21 +64,23 @@ type contextFile struct {
 	link string
 }
 
-// planBuild reads an agent's build context and computes its tag. The tag covers everything the engine is sent and
-// every input of the build, so an unchanged context keeps its tag and a changed one gets another.
-func planBuild(project, dir, name string, agent config.ResolvedAgent, harnessPrefix string) (*buildPlan, error) {
-	b := agent.Build
+// planBuild reads one template's build context and computes its tag. The tag covers everything the engine is sent and
+// every input of the build, so an unchanged context keeps its tag and a changed one gets another. subject names the
+// template in errors (`agent "coder"`, `job "deploy"`); name is its name in the tag's repository (an agent's own, a job's
+// with a job- prefix, so the two never share a repository); harness is an agent's harness, empty for a job and for the
+// custom harness, which get no stock harness images as build arguments.
+func planBuild(project, dir, subject, name string, b *config.ResolvedBuild, harness, harnessPrefix string) (*buildPlan, error) {
 	plan := &buildPlan{
-		project: project, agent: name, root: config.BuildContext(dir, b.Context),
+		project: project, agent: name, subject: subject, root: config.BuildContext(dir, b.Context),
 		dockerfile: filepath.ToSlash(filepath.Clean(filepath.FromSlash(b.Dockerfile))), args: b.Args, target: b.Target,
 	}
-	if agent.Harness != "custom" {
-		plan.harnessImage = harnessImage(agent.Harness, harnessPrefix)
-		plan.harnessDockerImage = harnessImage(agent.Harness+"-docker", harnessPrefix)
+	if harness != "" && harness != "custom" {
+		plan.harnessImage = harnessImage(harness, harnessPrefix)
+		plan.harnessDockerImage = harnessImage(harness+"-docker", harnessPrefix)
 	}
 	files, err := readContext(plan.root, plan.dockerfile)
 	if err != nil {
-		return nil, fmt.Errorf("agent %q: build context %s: %w", name, b.Context, err)
+		return nil, fmt.Errorf("%s: build context %s: %w", subject, b.Context, err)
 	}
 	plan.files = files
 
@@ -96,7 +99,7 @@ func planBuild(project, dir, name string, agent config.ResolvedAgent, harnessPre
 		field(f.link)
 		if f.info.Mode().IsRegular() {
 			if err := hashFile(h, f); err != nil {
-				return nil, fmt.Errorf("agent %q: build context %s: %w", name, b.Context, err)
+				return nil, fmt.Errorf("%s: build context %s: %w", subject, b.Context, err)
 			}
 		}
 	}
@@ -228,7 +231,7 @@ var missingBase = regexp.MustCompile(`failed to resolve source metadata for (\S+
 // syntaxLine is a Dockerfile's parser directive, which Docker can only follow with a session.
 var syntaxLine = regexp.MustCompile(`(?im)^#\s*syntax\s*=`)
 
-// buildImage builds an agent's image on the engine and tags it. The harness image is pulled first, with the credentials
+// buildImage builds a template's image on the engine and tags it. The harness image is pulled first, with the credentials
 // spawn uses; any other image the build reports missing is pulled the same way and the build is tried again.
 func buildImage(ctx context.Context, c *engine.Client, plan *buildPlan, out io.Writer) error {
 	if plan.harnessImage != "" {
@@ -244,8 +247,8 @@ func buildImage(ctx context.Context, c *engine.Client, plan *buildPlan, out io.W
 			return err
 		}
 		if dockerfile, _ := os.ReadFile(filepath.Join(plan.root, filepath.FromSlash(plan.dockerfile))); syntaxLine.Match(dockerfile) {
-			return fmt.Errorf("agent %q: the `# syntax=` line of %s is not supported: egzo builds through the engine's API, where "+
-				"Docker cannot fetch a Dockerfile frontend. Remove the line: the built-in parser handles heredocs and RUN --mount", plan.agent, plan.dockerfile)
+			return fmt.Errorf("%s: the `# syntax=` line of %s is not supported: egzo builds through the engine's API, where "+
+				"Docker cannot fetch a Dockerfile frontend. Remove the line: the built-in parser handles heredocs and RUN --mount", plan.subject, plan.dockerfile)
 		}
 		if pulled[match[1]] {
 			return err
@@ -253,7 +256,7 @@ func buildImage(ctx context.Context, c *engine.Client, plan *buildPlan, out io.W
 		pulled[match[1]] = true
 		fmt.Fprintf(out, "  pull %s, which the build starts from, and build again\n", match[1])
 		if err := ensureImage(ctx, c, match[1]); err != nil {
-			return fmt.Errorf("agent %q: the build starts from %s: %w", plan.agent, match[1], err)
+			return fmt.Errorf("%s: the build starts from %s: %w", plan.subject, match[1], err)
 		}
 	}
 }
@@ -290,11 +293,11 @@ func runBuild(ctx context.Context, c *engine.Client, plan *buildPlan, out io.Wri
 		ForceRemove: true,
 	})
 	if err != nil {
-		return fmt.Errorf("agent %q: build: %w", plan.agent, err)
+		return fmt.Errorf("%s: build: %w", plan.subject, err)
 	}
 	defer func() { _ = response.Body.Close() }() // read only
 	if err := readBuild(response.Body, &indented{w: out}); err != nil {
-		return fmt.Errorf("agent %q: build: %w", plan.agent, err)
+		return fmt.Errorf("%s: build: %w", plan.subject, err)
 	}
 	return nil
 }
@@ -412,45 +415,32 @@ func (i *indented) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// buildImages builds the images of the agents with a build whose tag is not on the engine, then removes the images
-// earlier builds of the project left. It returns whether it built or removed anything.
-func buildImages(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, published Published, opts Options, out io.Writer) (bool, error) {
-	keep := map[string]bool{}
-	changed := false
-	for _, name := range sortedKeys(project.Agents) {
-		agent := project.Agents[name]
-		if agent.Build == nil {
-			continue
-		}
-		tag := published.Templates[name].Image
-		keep[tag] = true
-		if _, err := c.API.ImageInspect(ctx, tag); err == nil {
-			continue
-		} else if !cerrdefs.IsNotFound(err) {
-			return changed, err
-		}
-		changed = true
-		if opts.DryRun {
-			fmt.Fprintf(out, "would build image %s for agent %s\n", tag, name)
-			continue
-		}
-		plan, err := planBuild(project.Name, dir, name, agent, opts.HarnessPrefix)
-		if err != nil {
-			return changed, err
-		}
-		if plan.Tag != tag {
-			return changed, fmt.Errorf("agent %q: the build context changed while `up` ran: run it again", name)
-		}
-		fmt.Fprintf(out, "build image %s for agent %s\n", tag, name)
-		if err := buildImage(ctx, c, plan, out); err != nil {
-			return changed, err
-		}
+// ensureBuiltImage builds tag when it is not on the engine, for an agent's build and a job's alike: plan is made now and
+// must name the tag Publish computed, so a context changed while `up` ran is caught instead of building another image
+// than the templates say. subject names the template in messages (`agent "coder"`, `job "deploy"`). In a dry run it only
+// reports the build. It returns whether it built (or would build) anything.
+func ensureBuiltImage(ctx context.Context, c *engine.Client, tag, subject string, plan func() (*buildPlan, error), opts Options, out io.Writer) (bool, error) {
+	if _, err := c.API.ImageInspect(ctx, tag); err == nil {
+		return false, nil
+	} else if !cerrdefs.IsNotFound(err) {
+		return false, err
 	}
 	if opts.DryRun {
-		return changed, nil
+		fmt.Fprintf(out, "would build image %s for %s\n", tag, subject)
+		return true, nil
 	}
-	removed, err := removeBuilds(ctx, c, project.Name, keep, out)
-	return changed || removed, err
+	built, err := plan()
+	if err != nil {
+		return true, err
+	}
+	if built.Tag != tag {
+		return true, fmt.Errorf("%s: the build context changed while `up` ran: run it again", subject)
+	}
+	fmt.Fprintf(out, "build image %s for %s\n", tag, subject)
+	if err := buildImage(ctx, c, built, out); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 // removeBuilds removes the tags egzo gave the project's images, except those in keep. An image is removed by its tag,

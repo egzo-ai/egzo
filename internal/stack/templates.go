@@ -19,8 +19,10 @@ import (
 
 // publishedVersion is bumped when what Published holds changes in a way an older spawn cannot read. Version 2 adds the job
 // templates (`Jobs`) and the profiles only they use (`JobProfiles`): a version 1 payload cannot say whether it had no jobs or was
-// written before jobs existed, so nothing may fall back to the project file for them.
-const publishedVersion = 2
+// written before jobs existed, so nothing may fall back to the project file for them. Version 3 embeds the container core in
+// ResolvedAgent and ResolvedJob: their JSON field order (and, for a job, the field names' case) changed, so a version 2
+// payload's hashes are not this version's — run `up` again, which refuses nothing but the stale instances it reports.
+const publishedVersion = 3
 
 // Template is one agent of the file as a spawn instantiates it: everything that decides what the
 // instance is, resolved by `up`, so that a spawn needs neither the file nor any secret.
@@ -112,12 +114,25 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 			published.JobProfiles[job.Egress] = profile
 		}
 	}
+	for _, name := range sortedKeys(project.Jobs) {
+		job := project.Jobs[name]
+		if job.Build == nil {
+			continue
+		}
+		// The tag `up` builds, as for an agent below: ensureImages builds it, then pins the job to the built image's digest.
+		plan, err := planBuild(project.Name, dir, fmt.Sprintf("job %q", name), "job-"+name, job.Build, "", harnessPrefix)
+		if err != nil {
+			return Published{}, err
+		}
+		job.Image = plan.Tag
+		published.Jobs[name] = job // published.Jobs is project.Jobs' map: the project sees the tag too, until ensureImages pins it
+	}
 	for _, name := range sortedKeys(project.Agents) {
 		agent := project.Agents[name]
 		image := agentImage(agent, harnessPrefix)
 		if agent.Build != nil {
 			// the tag `up` builds: it covers the context, so a changed file changes the template
-			plan, err := planBuild(project.Name, dir, name, agent, harnessPrefix)
+			plan, err := planBuild(project.Name, dir, fmt.Sprintf("agent %q", name), name, agent.Build, agent.Harness, harnessPrefix)
 			if err != nil {
 				return Published{}, err
 			}
