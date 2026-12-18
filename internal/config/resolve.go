@@ -79,6 +79,29 @@ type ResolvedContainer struct {
 	Resources Resources `yaml:"resources,omitempty" json:"resources,omitempty"`
 }
 
+// TemplateContainer is one template's container, an agent's or a job's, and what names it.
+type TemplateContainer struct {
+	Kind string // agent or job
+	Name string
+	ResolvedContainer
+}
+
+// Subject names the template in a message: `agent "coder"` or `job "deploy"`.
+func (t TemplateContainer) Subject() string { return fmt.Sprintf("%s %q", t.Kind, t.Name) }
+
+// Containers is the container of every template of the project: the agents', then the jobs', each sorted by name. What applies to
+// any container (a runtime, an image) goes through it, so it reaches both kinds.
+func (r *Resolved) Containers() []TemplateContainer {
+	var out []TemplateContainer
+	for _, name := range slices.Sorted(maps.Keys(r.Agents)) {
+		out = append(out, TemplateContainer{"agent", name, r.Agents[name].ResolvedContainer})
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Jobs)) {
+		out = append(out, TemplateContainer{"job", name, r.Jobs[name].ResolvedContainer})
+	}
+	return out
+}
+
 // inOrder encodes v, a struct, as a mapping with its keys in order; a key order does not name comes after them. An agent and a
 // job embed their ResolvedContainer as a block, and the resolved output keeps the order it had before they did.
 func inOrder(v any, order ...string) (*yaml.Node, error) {
@@ -384,55 +407,63 @@ func resolvePorts(agent string, ports map[string]string, resolved *Resolved, p *
 // resolveJobs checks the jobs section (#363): one job template per name, each with the allowlists of secrets and services a
 // request of it may name, and how its container runs. It adds the secrets the allowlists declare to secrets, so that `project
 // check` reads their values and `up` has them ready for the jobs feature. A nil section is no jobs, and no agent may request one.
-func resolveJobs(file *File, egress map[string]*ResolvedProfile, secrets map[string]SecretRef, p *problems) map[string]ResolvedJob {
+func resolveJobs(file *File, dir string, egress map[string]*ResolvedProfile, secrets map[string]SecretRef, p *problems) map[string]ResolvedJob {
 	if len(file.Jobs) == 0 {
 		return nil
 	}
 	resolved := make(map[string]ResolvedJob, len(file.Jobs))
 	for _, name := range slices.Sorted(maps.Keys(file.Jobs)) {
-		resolved[name] = resolveJob(file, name, file.Jobs[name], egress, secrets, p)
+		resolved[name] = resolveJob(file, dir, name, file.Jobs[name], egress, secrets, p)
 	}
 	return resolved
 }
 
 // resolveJob checks one job template: what a request of it may name, and how its container runs.
-func resolveJob(file *File, name string, job Job, egress map[string]*ResolvedProfile, secrets map[string]SecretRef, p *problems) ResolvedJob {
-	resolved := ResolvedJob{Timeout: DefaultJobTimeout, Egress: defaultProfile}
+func resolveJob(file *File, dir, name string, job Job, egress map[string]*ResolvedProfile, secrets map[string]SecretRef, p *problems) ResolvedJob {
+	subject := fmt.Sprintf("job %q", name)
+	container, profile := resolveContainer(subject, job.Container, dir, egress, p)
+	resolved := ResolvedJob{ResolvedContainer: container, Timeout: DefaultJobTimeout}
 	if job.Image == "" {
-		p.addf("job %q: image is required: the image a job's container runs, like alpine:3", name)
-	} else if strings.ContainsAny(job.Image, " \t\n") {
-		p.addf("job %q: image %q is not an image name", name, job.Image)
+		p.addf("%s: image is required: the image a job's container runs, like alpine:3", subject)
 	}
-	resolved.Image = job.Image
 	if job.Timeout != "" {
 		if timeout, err := time.ParseDuration(job.Timeout); err != nil || timeout <= 0 {
-			p.addf("job %q: timeout %q is not a positive duration like 30s or 10m", name, job.Timeout)
+			p.addf("%s: timeout %q is not a positive duration like 30s or 10m", subject, job.Timeout)
 		} else {
 			resolved.Timeout = job.Timeout
 		}
 	}
-	if job.Egress != "" {
-		resolved.Egress = job.Egress
-	}
-	profile, ok := egress[resolved.Egress]
-	if !ok {
-		p.addf("job %q: egress profile %q is not defined under egress:", name, resolved.Egress)
-	}
-	checkRuntime(fmt.Sprintf("job %q", name), job.Runtime, p)
 	if job.Runtime != nil && job.Runtime.Disk != "" {
-		p.addf("job %q: runtime disk %q has no effect: a job has no volumes, only its bundle mounted read-only", name, job.Runtime.Disk)
+		p.addf("%s: runtime disk %q has no effect: a job has no volumes, only its bundle mounted read-only", subject, job.Runtime.Disk)
 	}
-	resolved.Runtime = job.Runtime
-	checkResources(fmt.Sprintf("job %q", name), job.Resources, p)
-	checkRuntimeResources(fmt.Sprintf("job %q", name), job.Runtime, job.Resources, p)
-	resolved.Resources = job.Resources
 	resolved.Secrets = resolveJobSecrets(name, job.Secrets, file, secrets, p)
 	// A service the job's own profile does not declare with a credential would give it nothing: the proxy makes the job's
-	// stand-ins from that profile (#365). The egress error above already covers a profile that is not there.
+	// stand-ins from that profile (#365). resolveContainer already reported a profile that is not there.
 	if profile != nil {
 		resolved.Services = resolveJobServices(name, resolved.Egress, job.Services, profile, p)
 	}
 	return resolved
+}
+
+// resolveContainer checks what an agent template and a job template both say of their container, and applies its defaults: the
+// build's, and the default egress profile. subject is `agent "coder"` or `job "deploy"`. It returns the container's egress
+// profile too, nil when it is not defined.
+func resolveContainer(subject string, c Container, dir string, egress map[string]*ResolvedProfile, p *problems) (ResolvedContainer, *ResolvedProfile) {
+	resolved := ResolvedContainer{Image: c.Image, Build: resolveBuild(subject, c, dir, p), Runtime: c.Runtime, Egress: c.Egress, Resources: c.Resources}
+	if strings.ContainsAny(c.Image, " \t\n") {
+		p.addf("%s: image %q is not an image name", subject, c.Image)
+	}
+	if resolved.Egress == "" {
+		resolved.Egress = defaultProfile
+	}
+	profile, ok := egress[resolved.Egress]
+	if !ok {
+		p.addf("%s: egress profile %q is not defined under egress:", subject, resolved.Egress)
+	}
+	checkResources(subject, c.Resources, p)
+	checkRuntime(subject, c.Runtime, p)
+	checkRuntimeResources(subject, c.Runtime, c.Resources, p)
+	return resolved, profile
 }
 
 // resolveJobSecrets checks the secrets a job may request. Each is named by its full reference, <vault>/<name>, like every other
@@ -645,7 +676,7 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 	resolved.Hub, warnings = resolveHub(file.Hub, dir, p)
 	resolved.LocalPorts = resolveLocalPorts(file.LocalPorts, p)
 	resolved.FeaturesOff = resolveFeaturesOff(file.Features.Off, p)
-	resolved.Jobs = resolveJobs(file, egress, secrets, p)
+	resolved.Jobs = resolveJobs(file, dir, egress, secrets, p)
 	if file.Proxy.Image != "" || file.Proxy.Upstream != nil {
 		resolved.Proxy = &ResolvedProxy{Image: file.Proxy.Image, Upstream: resolveUpstream(file.Proxy.Upstream, dir, p)}
 	}
@@ -699,7 +730,7 @@ func resolveAgent(
 	if agent.Harness == "custom" && agent.Image == "" && agent.Build == nil {
 		p.addf("agent %q: the custom harness needs an image or a build", name)
 	}
-	build := resolveBuild(name, agent, dir, p)
+	container, profile := resolveContainer(fmt.Sprintf("agent %q", name), agent.Container, dir, resolved.Egress, p)
 	if agent.Permissions != "" && agent.Permissions != "bypass" && agent.Permissions != "default" {
 		p.addf("agent %q: unknown permissions %q (use bypass or default)", name, agent.Permissions)
 	}
@@ -716,14 +747,8 @@ func resolveAgent(
 		}
 	}
 
-	profileName := agent.Egress
-	if profileName == "" {
-		profileName = defaultProfile
-	}
-	profile, ok := resolved.Egress[profileName]
-	if !ok {
-		p.addf("agent %q: egress profile %q is not defined under egress:", name, profileName)
-	} else if hosts, known := harnesses[agent.Harness]; known {
+	profileName := container.Egress
+	if hosts, known := harnesses[agent.Harness]; known && profile != nil {
 		for _, host := range hosts {
 			if !profile.reaches(host) {
 				warnings = append(warnings, fmt.Sprintf(
@@ -749,9 +774,6 @@ func resolveAgent(
 	}
 
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
-	checkResources(fmt.Sprintf("agent %q", name), agent.Resources, p)
-	checkRuntime(fmt.Sprintf("agent %q", name), agent.Runtime, p)
-	checkRuntimeResources(fmt.Sprintf("agent %q", name), agent.Runtime, agent.Resources, p)
 	capAdd := checkSecurity(name, agent.CapAdd, agent.SecurityOpt, p)
 	if len(capAdd) > 0 && (agent.DropCapabilities == nil || *agent.DropCapabilities) {
 		p.addf("agent %q: cap_add needs drop_capabilities: false: by default the agent is not root and no-new-privileges keeps it from "+
@@ -763,25 +785,21 @@ func resolveAgent(
 		permissions = "bypass"
 	}
 	return ResolvedAgent{
-		Harness:          agent.Harness,
-		Image:            agent.Image,
-		Build:            build,
-		Runtime:          agent.Runtime,
-		Workdir:          workdir,
-		Egress:           profileName,
-		Workspaces:       mounts,
-		Model:            agent.Model,
-		Prompt:           agent.Prompt,
-		Resources:        agent.Resources,
-		Permissions:      permissions,
-		Env:              agent.Env,
-		Inject:           resolveInject(name, agent, p),
-		Ports:            resolvePorts(name, agent.Ports, resolved, p),
-		KeepCapabilities: agent.DropCapabilities != nil && !*agent.DropCapabilities,
-		CapAdd:           capAdd,
-		SecurityOpt:      agent.SecurityOpt,
-		Spawns:           checkSpawns(file, name, agent.Spawns, p),
-		Jobs:             checkAgentJobs(file, name, agent.Jobs, p),
+		Harness:           agent.Harness,
+		ResolvedContainer: container,
+		Workdir:           workdir,
+		Workspaces:        mounts,
+		Model:             agent.Model,
+		Prompt:            agent.Prompt,
+		Permissions:       permissions,
+		Env:               agent.Env,
+		Inject:            resolveInject(name, agent, p),
+		Ports:             resolvePorts(name, agent.Ports, resolved, p),
+		KeepCapabilities:  agent.DropCapabilities != nil && !*agent.DropCapabilities,
+		CapAdd:            capAdd,
+		SecurityOpt:       agent.SecurityOpt,
+		Spawns:            checkSpawns(file, name, agent.Spawns, p),
+		Jobs:              checkAgentJobs(file, name, agent.Jobs, p),
 	}, warnings
 }
 
@@ -819,41 +837,41 @@ func checkAgentJobs(file *File, name string, jobs []string, p *problems) []strin
 	return jobs
 }
 
-// resolveBuild applies the defaults of an agent's build and checks that its context and Dockerfile exist, the
+// resolveBuild applies the defaults of a template's build and checks that its context and Dockerfile exist, the
 // Dockerfile inside the context, where the engine reads it.
-func resolveBuild(name string, agent Agent, dir string, p *problems) *ResolvedBuild {
-	if agent.Build == nil {
+func resolveBuild(subject string, c Container, dir string, p *problems) *ResolvedBuild {
+	if c.Build == nil {
 		return nil
 	}
-	if agent.Image != "" {
-		p.addf("agent %q: build and image exclude each other: build makes the image", name)
+	if c.Image != "" {
+		p.addf("%s: build and image exclude each other: build makes the image", subject)
 	}
-	build := &ResolvedBuild{Context: agent.Build.Context, Dockerfile: agent.Build.Dockerfile, Args: agent.Build.Args, Target: agent.Build.Target}
+	build := &ResolvedBuild{Context: c.Build.Context, Dockerfile: c.Build.Dockerfile, Args: c.Build.Args, Target: c.Build.Target}
 	if build.Context == "" {
 		build.Context = "."
 	}
 	if build.Dockerfile == "" {
 		build.Dockerfile = "Dockerfile"
 	}
-	// egzo sets both harness images as build arguments: a Dockerfile may not set them itself.
+	// egzo sets both harness images as build arguments of an agent's build: no build may set them itself.
 	for _, set := range []struct{ arg, what string }{
 		{HarnessImageArg, "the stock image of the harness"},
 		{HarnessDockerImageArg, "the stock image of the harness with Docker inside"},
 	} {
 		if _, given := build.Args[set.arg]; given {
-			p.addf("agent %q: build argument %s is set by egzo (%s)", name, set.arg, set.what)
+			p.addf("%s: build argument %s is set by egzo (%s)", subject, set.arg, set.what)
 		}
 	}
 	context := BuildContext(dir, build.Context)
 	if info, err := os.Stat(context); err != nil || !info.IsDir() {
-		p.addf("agent %q: build context %q is not an existing directory (%s)", name, build.Context, context)
+		p.addf("%s: build context %q is not an existing directory (%s)", subject, build.Context, context)
 		return build
 	}
 	dockerfile := filepath.Clean(filepath.FromSlash(build.Dockerfile))
 	if filepath.IsAbs(dockerfile) || dockerfile == ".." || strings.HasPrefix(dockerfile, ".."+string(filepath.Separator)) {
-		p.addf("agent %q: build dockerfile %q is outside the build context %q: the engine reads it from the context", name, build.Dockerfile, build.Context)
+		p.addf("%s: build dockerfile %q is outside the build context %q: the engine reads it from the context", subject, build.Dockerfile, build.Context)
 	} else if info, err := os.Stat(filepath.Join(context, dockerfile)); err != nil || !info.Mode().IsRegular() {
-		p.addf("agent %q: build dockerfile %q is not an existing file in the build context (%s)", name, build.Dockerfile, filepath.Join(context, dockerfile))
+		p.addf("%s: build dockerfile %q is not an existing file in the build context (%s)", subject, build.Dockerfile, filepath.Join(context, dockerfile))
 	}
 	return build
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -66,13 +65,8 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
-		if err := refuseRuntime(c, fmt.Sprintf("template %q", name), project.Agents[name].Runtime); err != nil {
-			return err
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
-		if err := refuseRuntime(c, fmt.Sprintf("job %q", name), project.Jobs[name].Runtime); err != nil {
+	for _, template := range project.Containers() {
+		if err := refuseRuntime(c, template.Subject(), template.Runtime); err != nil {
 			return err
 		}
 	}

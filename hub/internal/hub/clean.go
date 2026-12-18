@@ -282,9 +282,5 @@ func cleanJobResources(r config.Resources) config.Resources {
 // effectiveJobResources is what the approval view shows: the stored limits cleaned, with the default process limit control
 // resolves into every approved job when its template set none. A sparse event never makes the API say "no pids limit".
 func effectiveJobResources(r config.Resources) config.Resources {
-	r = cleanJobResources(r)
-	if r.Pids <= 0 {
-		r.Pids = config.DefaultPids
-	}
-	return r
+	return cleanJobResources(r).Effective()
 }

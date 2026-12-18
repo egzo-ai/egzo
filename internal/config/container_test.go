@@ -179,3 +179,51 @@ func TestTemplatesPublishedBeforeTheCoreStillLoad(t *testing.T) {
 		t.Errorf("agent = %+v", agent)
 	}
 }
+
+// One function checks the core for both kinds: each problem reads the same, with the template it is about.
+func TestTheCoreIsCheckedTheSameForAgentsAndJobs(t *testing.T) {
+	for _, c := range []struct{ setting, problem string }{
+		{"egress: nope", `egress profile "nope" is not defined under egress:`},
+		{"resources: { cpus: -1 }", "resources.cpus must not be negative"},
+		{"resources: { pids: -1 }", "resources.pids must not be negative"},
+		{"resources: { memory: lots }", `resources.memory "lots" is not a size`},
+		{"runtime: { name: '' }", "runtime needs the name of one of the engine's runtimes"},
+		{"runtime: kata\n    resources: { cpus: 1 }", "resources.cpus needs resources.memory when a template names a runtime"},
+		{"build: ./nowhere", `build context "./nowhere" is not an existing directory`},
+	} {
+		for _, kind := range []struct{ file, subject string }{
+			{"agents:\n  a:\n    harness: custom\n    ", `agent "a": `},
+			{"agents:\n  a: { harness: custom, image: alpine, jobs: [j] }\njobs:\n  j:\n    ", `job "j": `},
+		} {
+			image := "image: alpine:3\n    "
+			if strings.HasPrefix(c.setting, "build:") {
+				image = "" // build and image exclude each other
+			}
+			wantProblems(t, t.TempDir(), kind.file+image+c.setting+"\n", kind.subject+c.problem)
+		}
+	}
+	wantProblems(t, t.TempDir(), "agents:\n  a: { harness: custom, image: 'al pine' }\n", `agent "a": image "al pine" is not an image name`)
+	wantProblems(t, t.TempDir(), "jobs:\n  j: { image: 'al pine' }\n", `job "j": image "al pine" is not an image name`)
+}
+
+// Both kinds default to the default egress profile, and the default pids is one method both kinds' containers go through.
+func TestTheCoresDefaults(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), "agents:\n  a: { harness: custom, image: alpine, jobs: [j] }\njobs:\n  j: { image: alpine:3 }\n")
+	for _, template := range resolved.Containers() {
+		if template.Egress != defaultProfile {
+			t.Errorf("%s: egress = %q, want %q", template.Subject(), template.Egress, defaultProfile)
+		}
+		if template.Resources != (Resources{}) {
+			t.Errorf("%s: resources = %+v: the resolved template keeps what the file says", template.Subject(), template.Resources)
+		}
+	}
+	if got := (Resources{Memory: "1g"}).Effective(); got != (Resources{Memory: "1g", Pids: DefaultPids}) {
+		t.Errorf("Effective() = %+v", got)
+	}
+	if got := (Resources{Pids: 7}).Effective(); got.Pids != 7 {
+		t.Errorf("Effective() = %+v, want the file's pids", got)
+	}
+	if got := resolved.Containers(); len(got) != 2 || got[0].Subject() != `agent "a"` || got[1].Subject() != `job "j"` {
+		t.Errorf("Containers() = %+v", got)
+	}
+}
