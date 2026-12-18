@@ -203,7 +203,6 @@ const (
 	controlPids       = 512
 	proxyMemory       = 1 << 30
 	proxyPids         = 2048
-	defaultAgentPids  = config.DefaultPids
 	sidecarTmpfsState = "rw,nosuid,size=1m,mode=1777"
 	sidecarTmpfsRun   = "rw,noexec,nosuid,size=64k,mode=1777"
 )
@@ -511,8 +510,9 @@ type relayPort struct {
 // default is noexec, and gVisor and Kata applied it). Its size is agentTmpfsSize.
 const agentTmpfs = "rw,exec,nosuid,nodev,mode=1777"
 
-// applyResources sets a container's limits from r: CPU, memory with swap counted once, pids, and /tmp and /var/tmp sized from
-// the memory limit. subject names the agent or job in an error.
+// applyResources sets a container's limits from r: CPU, memory with swap counted once, pids (the default process limit
+// when r sets none, for an agent and a job alike), and /tmp and /var/tmp sized from the memory limit. subject names the
+// agent or job in an error.
 func (s *ContainerSpec) applyResources(subject string, r config.Resources) error {
 	if r.CPUs > 0 {
 		s.NanoCPUs = int64(r.CPUs * 1e9)
@@ -529,6 +529,8 @@ func (s *ContainerSpec) applyResources(subject string, r config.Resources) error
 	}
 	if r.Pids > 0 {
 		s.PidsLimit = r.Pids
+	} else {
+		s.PidsLimit = config.DefaultPids
 	}
 	tmpfs := agentTmpfsSize(s.Memory)
 	s.Tmpfs = map[string]string{"/tmp": tmpfs, "/var/tmp": tmpfs}
@@ -557,28 +559,38 @@ func hasHome(agent config.ResolvedAgent) bool {
 
 func homeVolume(project, agent string) string { return project + "_" + agent + "-home" }
 
+// baseContainer is the ContainerSpec an agent's container and a job's container both start from: the same network, init,
+// runtime and resource limits (with the tmpfs they size), and the project CA mounted read-only. Each kind adds only its
+// own parts on top (agentContainer, jobContainer), so a container feature reaches jobs without being re-added there.
+func baseContainer(project, name, image, user, network string, core config.ResolvedContainer, subject string, identity engine.Identity) (ContainerSpec, error) {
+	spec := ContainerSpec{
+		Name: name, Image: image, User: user, Network: network, Init: true, Identity: identity,
+		Mounts: []MountSpec{{Source: project + "_ca", Target: caAgentDir, ReadOnly: true}},
+	}
+	if core.Runtime != nil {
+		spec.Runtime = core.Runtime.Name
+	}
+	if err := spec.applyResources(subject, core.Resources); err != nil {
+		return spec, err
+	}
+	return spec, nil
+}
+
 func agentContainer(
 	project *config.Resolved, dir, name string, agent config.ResolvedAgent, network string, in Inputs, identity engine.Identity,
 ) (ContainerSpec, error) {
 	token := in.Tokens[name]
-	spec := ContainerSpec{
-		Name:       InstanceContainer(project.Name, name),
-		Image:      agentImage(agent, in.HarnessPrefix),
-		User:       in.User,
-		Network:    network,
-		WorkingDir: agent.Workdir,
-		Harness:    agent.Harness,
-		Init:       true,
-		Identity:   identity,
-
-		PidsLimit:        defaultAgentPids,
-		KeepCapabilities: agent.KeepCapabilities,
-		CapAdd:           agent.CapAdd,
-		SecurityOpt:      agent.SecurityOpt,
+	spec, err := baseContainer(project.Name, InstanceContainer(project.Name, name), agentImage(agent, in.HarnessPrefix), in.User, network,
+		agent.ResolvedContainer, fmt.Sprintf("agent %q", name), identity)
+	if err != nil {
+		return spec, err
 	}
-	if agent.Runtime != nil {
-		spec.Runtime = agent.Runtime.Name
-	}
+	spec.Harness = agent.Harness
+	spec.WorkingDir = agent.Workdir
+	// The capability settings are an agent's alone: a job's spec never carries them, so it always drops every capability.
+	spec.KeepCapabilities = agent.KeepCapabilities
+	spec.CapAdd = agent.CapAdd
+	spec.SecurityOpt = agent.SecurityOpt
 
 	// Agents reach the world only through the proxy and trust only the project CA on top of the
 	// usual roots. The token identifies the agent to the proxy; it is not a provider secret.
@@ -637,8 +649,6 @@ func agentContainer(
 			env["HOME"] = homeDir
 		}
 	}
-	spec.Mounts = append(spec.Mounts, MountSpec{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true})
-
 	var workspaceNames []string
 	for _, mount := range agent.Workspaces {
 		declared, ok := project.Workspaces[mount.Name]
@@ -670,10 +680,6 @@ func agentContainer(
 	}
 	for _, key := range sortedKeys(env) {
 		spec.Env = append(spec.Env, key+"="+env[key])
-	}
-
-	if err := spec.applyResources(fmt.Sprintf("agent %q", name), agent.Resources); err != nil {
-		return spec, err
 	}
 
 	if len(workspaceNames) > 0 {

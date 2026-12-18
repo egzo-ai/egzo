@@ -214,8 +214,8 @@ func TestDesireAgentContainer(t *testing.T) {
 	}
 
 	wantMounts := []MountSpec{
-		{Source: "proj_coder-home", Target: "/home/agent"},
 		{Source: "proj_ca", Target: "/etc/egzo/ca", ReadOnly: true},
+		{Source: "proj_coder-home", Target: "/home/agent"},
 		{Source: "proj_ws.shared", Target: config.WorkspaceRoot + "/shared"},
 	}
 	if !slices.Equal(coder.Mounts, wantMounts) {
