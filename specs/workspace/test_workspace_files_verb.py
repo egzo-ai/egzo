@@ -18,6 +18,7 @@ from hubkit import eventually
 from support import custom, spec
 
 TIMEOUT = 30
+GONE_ID = "01JAB3C4D5E6F7G8H9JKMNPQRS"
 REPO = "https://code.test/team/repo.git"  # .test is reserved: it names nothing, and egress does not allow it anyway
 
 
@@ -35,7 +36,7 @@ def linked(shared_project, engine, fake_hub):
         " && ln -s /etc/passwd /w/out && ln -s .. /w/notes/up && mkfifo /w/pipe && chmod -R a+rX /w"))
     assert made.returncode == 0, made.stderr
     labels = [f"{LABEL_PREFIX}project={p.name}", f"{LABEL_PREFIX}kind=workspace", f"{LABEL_PREFIX}service=coder",
-              f"{LABEL_PREFIX}workspace=repo", f"{LABEL_PREFIX}instance=gone", f"{LABEL_PREFIX}actor=user:7"]
+              f"{LABEL_PREFIX}workspace=repo", f"{LABEL_PREFIX}instance=gone", f"{LABEL_PREFIX}instance-id={GONE_ID}", f"{LABEL_PREFIX}actor=user:7"]
     worktree = p.worktree_volume("repo", "gone")  # what `agent rm` leaves of an instance's worktree
     assert engine.run("volume", "create", *[a for label in labels for a in ("--label", label)], worktree).returncode == 0
     assert engine.in_volumes({worktree: "/w"}, "printf 'not committed\\n' > /w/wip.txt && chmod a+r /w/wip.txt").returncode == 0
@@ -63,18 +64,19 @@ def test_workspaces_lists_directories_and_git_workspaces_with_the_worktrees_thei
     listed = {w["Name"]: w for w in fake_hub.must(linked.name, "workspaces")}
     assert listed["docs"]["Kind"] == "directory" and listed["docs"]["Worktrees"] == []
     assert listed["repo"]["Kind"] == "git"
-    assert listed["repo"]["Worktrees"] == [{"Instance": "gone", "State": "removed", "Actor": "user:7"}]
+    assert listed["repo"]["Worktrees"] == [{"InstanceID": GONE_ID, "Name": "gone", "State": "removed", "Actor": "user:7"}]
     assert (listed["repo"].get("Remote"), listed["repo"].get("Branch")) == (REPO, "master"), "where a git workspace clones from"
     assert "Remote" not in listed["docs"] and "Branch" not in listed["docs"]
 
 
-def test_the_clone_of_an_instance_is_listed_as_its_agents_own_and_egzo_does_not_read_it(linked, fake_hub):
+def test_the_clone_of_an_instance_is_listed_as_its_agents_own_and_egzo_does_not_read_it(linked, fake_hub, engine):
     name = linked.spawn("solo")  # its clone is unreachable, which does not matter: the agent exists and has a home
+    solo_id = next(c for c in engine.containers(linked.name) if c.labels.get(f"{LABEL_PREFIX}instance") == name).labels[f"{LABEL_PREFIX}instance-id"]
     listed = {w["Name"]: w for w in fake_hub.must(linked.name, "workspaces")}
     assert listed["own"]["Kind"] == "git"
-    rows = [row for row in listed["own"]["Worktrees"] if row["Instance"] == name]
+    rows = [row for row in listed["own"]["Worktrees"] if row["Name"] == name and row["InstanceID"] == solo_id]
     assert rows and rows[0]["Clone"] is True, listed["own"]["Worktrees"]
-    answer = files(fake_hub, linked, "/wip.txt", workspace="own", instance=name)
+    answer = files(fake_hub, linked, "/wip.txt", workspace="own", instance=solo_id)
     assert isinstance(answer, str) and "not readable by egzo" in answer, answer
 
 
@@ -124,6 +126,6 @@ def test_the_helper_mounts_the_volume_read_only_with_no_network_no_capability_an
 def test_a_base_clone_does_not_open_and_a_removed_agents_worktree_does(linked, fake_hub):
     refused = files(fake_hub, linked, "/", workspace="repo")
     assert isinstance(refused, str) and "no volume" in refused
-    status, _, body = files(fake_hub, linked, "/wip.txt", workspace="repo", instance="gone")
+    status, _, body = files(fake_hub, linked, "/wip.txt", workspace="repo", instance=GONE_ID)
     assert (status, body) == (200, "not committed\n")
     assert isinstance(files(fake_hub, linked, "/", workspace="../x"), str)

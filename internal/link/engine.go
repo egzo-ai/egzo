@@ -319,23 +319,19 @@ func (d *Engine) Published(ctx context.Context, project string) (Published, erro
 	return out, nil
 }
 
-// instance finds an agent's container.
-func (d *Engine) instance(ctx context.Context, project, agent string) (stack.Observed, *stack.Resource, error) {
+// instance finds an agent's container by its instance id.
+func (d *Engine) instance(ctx context.Context, project, id string) (stack.Observed, *stack.Resource, error) {
 	observed, err := stack.Observe(ctx, d.client, project)
 	if err != nil {
 		return observed, nil, err
 	}
-	instance, ok := observed.Instance(agent)
-	if !ok {
-		return observed, nil, fmt.Errorf("no agent %q in project %q", agent, project)
-	}
 	for i := range observed.Resources {
 		r := &observed.Resources[i]
-		if r.Type == "container" && r.Kind == kindAgent && r.Instance == instance.Name {
+		if r.Type == "container" && r.Kind == kindAgent && r.InstanceID == id {
 			return observed, r, nil
 		}
 	}
-	return observed, nil, fmt.Errorf("agent %q has no container: it needs to be removed and spawned again", agent)
+	return observed, nil, fmt.Errorf("no agent %s in project %q", id, project)
 }
 
 // Spawn is a spawn the hub asks for, as the operator or one of its users: an agent's spawn comes from the control sidecar (Operate).
@@ -348,25 +344,26 @@ func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnReque
 }
 
 func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (string, error) {
+	spawned, err := d.spawnResult(ctx, project, request, progress)
+	return spawned.Name, err
+}
+
+func (d *Engine) spawnResult(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (stack.Spawned, error) {
 	published, err := stack.ReadPublished(ctx, d.client, project)
 	if err != nil {
-		return "", err
+		return stack.Spawned{}, err
 	}
 	progress("take the project's lock")
 	release, err := stack.LockWait(ctx, d.client, project, published.Image, 30*time.Second)
 	if err != nil {
-		return "", err
+		return stack.Spawned{}, err
 	}
 	defer func() {
 		if releaseErr := release(); releaseErr != nil {
 			fmt.Fprintf(os.Stderr, "warning: the project lock was not released: %v\n", releaseErr)
 		}
 	}()
-	spawned, err := stack.Spawn(ctx, d.client, project, "", request, &steps{progress: progress})
-	if err != nil {
-		return "", err
-	}
-	return spawned.Name, nil
+	return stack.Spawn(ctx, d.client, project, "", request, &steps{progress: progress})
 }
 
 func (d *Engine) Start(ctx context.Context, project, agent string) error {
@@ -388,7 +385,7 @@ func (d *Engine) Start(ctx context.Context, project, agent string) error {
 			return err
 		}
 		env := stack.PrepEnv{Image: published.Image, User: published.User}
-		if err := stack.RegisterDisks(ctx, d.client, env, observed, project, published.Dir, []string{agent}, io.Discard); err != nil {
+		if err := stack.RegisterDisks(ctx, d.client, env, observed, project, published.Dir, []string{target.Instance}, io.Discard); err != nil {
 			return err
 		}
 	}
@@ -419,12 +416,12 @@ func (d *Engine) Remove(ctx context.Context, project, agent string, progress fun
 			fmt.Fprintf(os.Stderr, "warning: the project lock was not released: %v\n", releaseErr)
 		}
 	}()
-	observed, _, err := d.instance(ctx, project, agent)
+	observed, target, err := d.instance(ctx, project, agent)
 	if err != nil {
 		return err
 	}
 	env := stack.PrepEnv{Image: published.Image, User: published.User}
-	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{agent}, true, false, &steps{progress: progress})
+	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{target.Instance}, true, false, &steps{progress: progress})
 	return err
 }
 
@@ -463,7 +460,7 @@ func (d *Engine) runningInstance(ctx context.Context, project, agent string) (*s
 		return nil, err
 	}
 	if target.State != "running" {
-		return nil, fmt.Errorf("agent %q is %s", agent, target.State)
+		return nil, fmt.Errorf("agent %s is %s", agent, target.State)
 	}
 	return target, nil
 }
@@ -475,7 +472,7 @@ func (d *Engine) AHPAvailable(ctx context.Context, project, agent string) error 
 		return err
 	}
 	if !target.AHP {
-		return fmt.Errorf("agent %q was not spawned in AHP mode", agent)
+		return fmt.Errorf("agent %s was not spawned in AHP mode", agent)
 	}
 	return nil
 }
@@ -487,7 +484,7 @@ func (d *Engine) AHP(ctx context.Context, project, agent string, in io.Reader, o
 		return err
 	}
 	if !target.AHP {
-		return fmt.Errorf("agent %q was not spawned in AHP mode", agent)
+		return fmt.Errorf("agent %s was not spawned in AHP mode", agent)
 	}
 	code, err := d.client.ExecStream(ctx, target.ID, []string{"egzo", "agent", "ahp"}, engine.Stream{In: in, Out: out, Err: said}, nil)
 	if err == nil && code != 0 {
@@ -542,12 +539,12 @@ func (d *Engine) Attach(ctx context.Context, project, agent string, term Termina
 func (d *Engine) Forward(ctx context.Context, project, agent string, port int, closeOnEOF bool, in io.Reader, out, said io.Writer) error {
 	list, err := d.client.API.ContainerList(ctx, container.ListOptions{Filters: filters.NewArgs(
 		filters.Arg("label", engine.LabelProject+"="+project), filters.Arg("label", engine.LabelKind+"="+kindAgent),
-		filters.Arg("label", engine.LabelInstance+"="+agent), filters.Arg("status", "running"))})
+		filters.Arg("label", engine.LabelInstanceID+"="+agent), filters.Arg("status", "running"))})
 	if err != nil {
 		return err
 	}
 	if len(list) == 0 {
-		return fmt.Errorf("agent %q is not running", agent)
+		return fmt.Errorf("agent %s is not running", agent)
 	}
 	code, err := d.client.ExecStream(ctx, list[0].ID, portforward.AnnouncedCommand(port, closeOnEOF), engine.Stream{In: in, Out: out, Err: said}, nil)
 	if err == nil && code != 0 {
@@ -598,14 +595,15 @@ func ParseEvents(data []byte, limit int) []Event {
 // worth showing (ok false). messageTexts keeps what a message says, its subject, text and choices: what the hub records and relays.
 func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) {
 	var raw struct {
-		Seq   int             `json:"seq"`
-		Time  time.Time       `json:"time"`
-		Type  string          `json:"type"`
-		Agent string          `json:"agent"`
-		Actor string          `json:"actor"`
-		ID    string          `json:"id"`
-		Text  string          `json:"text"`
-		Data  json.RawMessage `json:"data"`
+		Seq       int             `json:"seq"`
+		Time      time.Time       `json:"time"`
+		Type      string          `json:"type"`
+		AgentID   string          `json:"agent_id"`
+		AgentName string          `json:"agent_name"`
+		Actor     string          `json:"actor"`
+		ID        string          `json:"id"`
+		Text      string          `json:"text"`
+		Data      json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(line, &raw); err != nil {
 		var bare struct {
@@ -628,7 +626,7 @@ func parseEvent(line []byte, messageTexts bool) (event Event, seq int, ok bool) 
 	if len(raw.Data) > 0 {
 		_ = json.Unmarshal(raw.Data, &data)
 	}
-	event = Event{Seq: raw.Seq, Time: raw.Time, Type: raw.Type, Agent: raw.Agent, Actor: raw.Actor, ID: raw.ID, Outcome: data.Outcome}
+	event = Event{Seq: raw.Seq, Time: raw.Time, Type: raw.Type, AgentID: raw.AgentID, AgentName: raw.AgentName, Actor: raw.Actor, ID: raw.ID, Outcome: data.Outcome}
 	if raw.Type == "message" {
 		event.To, event.Kind, event.Re = data.To, data.Kind, data.Re
 	}
@@ -782,7 +780,7 @@ func (d *Engine) Logs(ctx context.Context, project, name string, tail int) (stri
 		if r.Type != "container" {
 			continue
 		}
-		if r.Instance == name || r.Kind == name && r.Instance == "" {
+		if r.InstanceID == name || r.Kind == name && r.Instance == "" {
 			target = r
 			break
 		}
@@ -851,13 +849,15 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 	if err != nil {
 		return nil, err
 	}
-	states := map[string]string{}
+	states, ids := map[string]string{}, map[string]string{}
 	for _, a := range agents {
 		state := hublink.WorktreeStopped
 		if a.State == "running" {
 			state = hublink.WorktreeRunning
 		}
-		states[a.Labels[engine.LabelInstance]] = state
+		name := a.Labels[engine.LabelInstance]
+		states[name] = state
+		ids[name] = a.Labels[engine.LabelInstanceID]
 	}
 	byName := map[string]*hublink.Workspace{}
 	for _, v := range volumes.Volumes {
@@ -877,7 +877,11 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 			if !ok {
 				state = hublink.WorktreeRemoved
 			}
-			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: id.Instance, State: state, Actor: id.Actor})
+			instanceID := ids[id.Instance]
+			if instanceID == "" {
+				instanceID = id.InstanceID
+			}
+			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{InstanceID: instanceID, Name: id.Instance, State: state, Actor: id.Actor})
 		case v.Name == stack.BaseVolume(project, id.Workspace):
 			ws.Kind = hublink.WorkspaceGit
 		}
@@ -887,9 +891,10 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 	// workspaces they have, and the layout says which of those are clones.
 	for _, a := range agents {
 		instance := a.Labels[engine.LabelInstance]
+		instanceID := a.Labels[engine.LabelInstanceID]
 		for _, name := range strings.Split(a.Labels[engine.LabelAgentWorkspaces], ",") {
 			git, ok := remotes[name]
-			if instance == "" || name == "" || !ok || !git.Clone() {
+			if instance == "" || instanceID == "" || name == "" || !ok || !git.Clone() {
 				continue
 			}
 			ws := byName[name]
@@ -898,15 +903,20 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 				byName[name] = ws
 			}
 			ws.Kind = hublink.WorkspaceGit
-			if slices.ContainsFunc(ws.Worktrees, func(t hublink.Worktree) bool { return t.Instance == instance }) {
+			if slices.ContainsFunc(ws.Worktrees, func(t hublink.Worktree) bool { return t.InstanceID == instanceID }) {
 				continue
 			}
-			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{Instance: instance, State: states[instance], Actor: a.Labels[engine.LabelActor], Clone: true})
+			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{InstanceID: instanceID, Name: instance, State: states[instance], Actor: a.Labels[engine.LabelActor], Clone: true})
 		}
 	}
 	list := make([]hublink.Workspace, 0, len(byName))
 	for _, ws := range byName {
-		sort.Slice(ws.Worktrees, func(i, j int) bool { return ws.Worktrees[i].Instance < ws.Worktrees[j].Instance })
+		sort.Slice(ws.Worktrees, func(i, j int) bool {
+			if ws.Worktrees[i].Name != ws.Worktrees[j].Name {
+				return ws.Worktrees[i].Name < ws.Worktrees[j].Name
+			}
+			return ws.Worktrees[i].InstanceID < ws.Worktrees[j].InstanceID
+		})
 		if git, ok := remotes[ws.Name]; ok && ws.Kind == hublink.WorkspaceGit {
 			ws.Remote, ws.Branch = git.URL, git.Branch
 		}
@@ -948,11 +958,33 @@ func remotesOf(published stack.Published) map[string]config.Git {
 
 // Files carries one connection to the file server of a workspace volume: a directory's, or the worktree of instance. It makes the volume's
 // file helper when it has none, and runs `egzo files connect` in it.
-func (d *Engine) Files(ctx context.Context, project, workspace, instance string, in io.Reader, out, said io.Writer) error {
-	if !names.Identifier(workspace) || instance != "" && !names.Instance(instance) {
+func (d *Engine) Files(ctx context.Context, project, workspace, instanceID string, in io.Reader, out, said io.Writer) error {
+	if !names.Identifier(workspace) || instanceID != "" && !names.InstanceID(instanceID) {
 		return fmt.Errorf("no workspace %q", workspace)
 	}
-	if instance != "" {
+	instance := ""
+	if instanceID != "" {
+		observed, err := stack.Observe(ctx, d.client, project)
+		if err != nil {
+			return err
+		}
+		for _, r := range observed.Resources {
+			if r.InstanceID == instanceID && r.Kind == "workspace" && r.Workspace == workspace && r.Instance != "" {
+				instance = r.Instance
+				break
+			}
+		}
+		if instance == "" {
+			for _, r := range observed.Resources {
+				if r.InstanceID == instanceID && r.Kind == kindAgent && r.Instance != "" {
+					instance = r.Instance
+					break
+				}
+			}
+		}
+		if instance == "" {
+			return fmt.Errorf("no instance %s in workspace %s", instanceID, workspace)
+		}
 		if git, ok := d.remotes(ctx, project)[workspace]; ok && git.Clone() {
 			return fmt.Errorf("the clone of %s in workspace %s: %s", instance, workspace, stack.NotReadable)
 		}

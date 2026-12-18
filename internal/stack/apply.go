@@ -445,8 +445,8 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 	for _, r := range observed.Resources {
 		if r.Type == "container" && r.Kind == kindControl && r.State == "running" {
 			project := strings.TrimSuffix(r.Name, "-control-1")
-			for _, name := range observed.InstanceNames() {
-				_ = unregisterControl(ctx, c, project, name) // best effort: an agent that is gone
+			for _, instance := range observed.Instances() {
+				_ = unregisterControl(ctx, c, project, instance.ID) // best effort: an agent that is gone
 			}
 		}
 	}

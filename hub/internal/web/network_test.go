@@ -17,8 +17,8 @@ func TestTheNetworkOfAProjectHasItsDenialsGroupedAndItsLatestEventsAndTheAgentsC
 	r.fakes["web"].SetAgent(a)
 	start := time.Now().UTC()
 	event := func(n int, e links.AuditEvent) links.AuditEvent {
-		e.Time, e.Conn, e.Agent, e.Instance, e.Profile, e.Protocol = start.Add(time.Duration(n)*time.Millisecond), "00000000000000c1", "coder-1", a.ID, "default", proxy.HTTPS
-		e.ClaimedAgent, e.Client, e.UserAgent = "coder-1", "10.89.3.2", "curl/8.11.1"
+		e.Time, e.Conn, e.AgentID, e.Profile, e.Protocol = start.Add(time.Duration(n)*time.Millisecond), "00000000000000c1", a.ID, "default", proxy.HTTPS
+		e.ClaimedAgentID, e.Client, e.UserAgent = a.ID, "10.89.3.2", "curl/8.11.1"
 		return e
 	}
 	r.fakes["web"].AddAudit(

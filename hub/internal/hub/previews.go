@@ -35,7 +35,7 @@ func exposedIn(line links.StatusLine) map[string]exposedPort {
 			if e.Where != hublink.WhereHub {
 				continue // a port open for the local machine is never served as a preview
 			}
-			exposed[e.ID] = exposedPort{agent: a.Agent, Exposure: e}
+			exposed[e.ID] = exposedPort{agent: a.ID, Exposure: e}
 		}
 	}
 	return exposed

@@ -89,7 +89,7 @@ func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	root.Handle("/v1/", http.StripPrefix("/v1", mux))
 	mux.HandleFunc("GET /about", s.about)
-	mux.HandleFunc("GET /tokens/{agent}", s.token)
+	mux.HandleFunc("GET /tokens/{id}", s.token)
 	mux.HandleFunc("PUT /specs/current", s.putCurrentSpec)
 	mux.HandleFunc("GET /specs/current", s.getCurrentSpec)
 	mux.HandleFunc("PUT /specs/{hash}", s.putSpec)
@@ -102,13 +102,13 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /messages/{id}/resolve", s.resolveForOperator)
 	mux.HandleFunc("POST /messages/{id}/undelivered", s.reportUndelivered)
 	mux.HandleFunc("GET /agents", s.agents)
-	mux.HandleFunc("PUT /agents/{name}", s.registerAgent)
-	mux.HandleFunc("DELETE /agents/{name}", s.unregisterAgent)
-	mux.HandleFunc("PUT /agents/{name}/ports", s.putPorts)
+	mux.HandleFunc("PUT /agents/{id}", s.registerAgent)
+	mux.HandleFunc("DELETE /agents/{id}", s.unregisterAgent)
+	mux.HandleFunc("PUT /agents/{id}/ports", s.putPorts)
 	mux.HandleFunc("PUT /access", s.putAccess)
 	mux.HandleFunc("PUT /identities", s.putIdentities)
 	mux.HandleFunc("PUT /people", s.putPeople)
-	mux.HandleFunc("PUT /agents/{name}/task", s.putTask)
+	mux.HandleFunc("PUT /agents/{id}/task", s.putTask)
 	mux.HandleFunc("GET /operations", s.streamOperations)
 	mux.HandleFunc("POST /operations/{id}/done", s.operationDone)
 	mux.HandleFunc("GET /jobs/approving", s.listApprovingJobs)
@@ -212,13 +212,13 @@ func (s *server) agentToken(agent string) (string, error) {
 }
 
 func (s *server) token(w http.ResponseWriter, r *http.Request) {
-	agent := r.PathValue("agent")
-	if !names.Instance(agent) {
-		http.Error(w, "invalid agent name", http.StatusBadRequest)
+	agent := r.PathValue("id")
+	if !names.InstanceID(agent) {
+		http.Error(w, "invalid agent id", http.StatusBadRequest)
 		return
 	}
 	if !s.knownAgent(agent) {
-		http.Error(w, fmt.Sprintf("no agent %q in this project", agent), http.StatusNotFound)
+		http.Error(w, fmt.Sprintf("no agent %s in this project", agent), http.StatusNotFound)
 		return
 	}
 	token, err := s.agentToken(agent)
@@ -457,18 +457,23 @@ func (s *server) enqueue(w http.ResponseWriter, r *http.Request) {
 		Key       string `json:"key"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
-		http.Error(w, "expected {\"to\": \"agent:name\", \"text\": message}", http.StatusBadRequest)
+		http.Error(w, "expected {\"to\": \"agent:<name or id>\", \"text\": message}", http.StatusBadRequest)
 		return
 	}
 	if body.From == "" {
 		body.From = "operator"
 	}
+	to, err := s.resolveSendAddress(body.To)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	// an agent sends only the task of an agent it spawned, which the link's spawn gives for it (keyed spawn:<instance id>)
-	if !names.Actor(body.From, "user", "agent") || !isHuman(body.From) && !(strings.HasPrefix(body.Key, "spawn:") && s.spawnedBy(agentOf(body.From), agentOf(body.To))) {
+	if !names.Actor(body.From, "user", "agent") || !isHuman(body.From) && !(strings.HasPrefix(body.Key, "spawn:") && s.spawnedBy(agentOf(body.From), agentOf(to))) {
 		http.Error(w, "from must be operator or user:<id>, or the agent that spawned the recipient", http.StatusBadRequest)
 		return
 	}
-	message, event, err := s.send(sendRequest{From: body.From, To: body.To, Subject: body.Subject, Text: body.Text, Interrupt: body.Interrupt, Key: body.Key})
+	message, event, err := s.send(sendRequest{From: body.From, To: to, Subject: body.Subject, Text: body.Text, Interrupt: body.Interrupt, Key: body.Key})
 	if err != nil {
 		fail(w, err)
 		return
@@ -544,37 +549,101 @@ func (s *server) agents(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(s.agentStatuses()) // the client went away: nothing to tell it
 }
 
-// agentFile is the registration of one agent: a file of its own, so adding and removing agents never
-// reads, rewrites or races over a list.
-func (s *server) agentFile(name string) (string, bool) {
-	if !names.Instance(name) {
-		return "", false
-	}
-	return filepath.Join(s.dir, "agents", name), true
+// agentRegistration is what the control sidecar keeps of a live agent by its instance id: the name to show and resolve
+// typed names against, and the nonce its token is derived with.
+type agentRegistration struct {
+	Name  string `json:"name"`
+	Nonce string `json:"nonce"`
 }
 
-// registerAgent makes an agent known: messages can be sent to it. Registering twice is fine.
-func (s *server) registerAgent(w http.ResponseWriter, r *http.Request) {
-	path, ok := s.agentFile(r.PathValue("name"))
+// agentFile is the registration of one agent: a file of its own, keyed by instance id, so adding and removing agents never
+// reads, rewrites or races over a list.
+func (s *server) agentFile(id string) (string, bool) {
+	if !names.InstanceID(id) {
+		return "", false
+	}
+	return filepath.Join(s.dir, "agents", id), true
+}
+
+func (s *server) readAgentRegistration(id string) (agentRegistration, bool) {
+	path, ok := s.agentFile(id)
 	if !ok {
-		http.Error(w, "invalid agent name", http.StatusBadRequest)
+		return agentRegistration{}, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return agentRegistration{}, false
+	}
+	var reg agentRegistration
+	if json.Unmarshal(data, &reg) != nil || reg.Name == "" || reg.Nonce == "" {
+		return agentRegistration{}, false
+	}
+	return reg, true
+}
+
+// agentName is the name of the live agent of id, empty when it is not registered.
+func (s *server) agentName(id string) string {
+	reg, _ := s.readAgentRegistration(id)
+	return reg.Name
+}
+
+// agentIDByName finds the live agent of name. Names are unique among the live instances of a project.
+func (s *server) agentIDByName(name string) (string, bool) {
+	for _, id := range s.projectAgents() {
+		if reg, ok := s.readAgentRegistration(id); ok && reg.Name == name {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+// registerAgent makes an agent known by its instance id: messages can be sent to it and its name resolves while it lives.
+// Registering twice keeps the nonce: the agent is the same agent.
+func (s *server) registerAgent(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	path, ok := s.agentFile(id)
+	if !ok {
+		http.Error(w, "invalid agent id", http.StatusBadRequest)
 		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "expected a JSON body {\"name\": the agent's name}", http.StatusBadRequest)
+		return
+	}
+	if body.Name != "" && !names.Instance(body.Name) {
+		http.Error(w, fmt.Sprintf("%q is not an agent name", body.Name), http.StatusBadRequest)
+		return
+	}
+	existing, existed := s.readAgentRegistration(id)
+	if !existed && body.Name == "" {
+		http.Error(w, "a new agent needs a name", http.StatusBadRequest)
+		return
+	}
+	reg := existing
+	if body.Name != "" {
+		reg.Name = body.Name
+	}
+	if existed && reg.Name != existing.Name {
+		http.Error(w, "an agent's name cannot change", http.StatusBadRequest)
+		return
+	}
+	if !existed {
+		nonce := make([]byte, 16)
+		if _, err := rand.Read(nonce); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		reg = agentRegistration{Name: body.Name, Nonce: hex.EncodeToString(nonce)}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// Registering again keeps what the registration holds: the agent is the same agent.
-	if data, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(data))) > 0 {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	nonce := make([]byte, 16)
-	if _, err := rand.Read(nonce); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := os.WriteFile(path, []byte(hex.EncodeToString(nonce)+"\n"), 0o644); err != nil {
+	data, _ := json.Marshal(reg)
+	if err := writeAtomic(path, data); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -582,44 +651,45 @@ func (s *server) registerAgent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// unregisterAgent forgets an agent: nothing more can be sent to it, what was still asked of it is
-// closed as failed (the sender is told), and its status disappears. Unknown names are fine.
+// unregisterAgent forgets an agent: nothing more can be sent to it, what was still asked of it is closed as failed (the
+// sender is told), and its status disappears. Unknown ids are fine.
 func (s *server) unregisterAgent(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	path, ok := s.agentFile(name)
+	id := r.PathValue("id")
+	path, ok := s.agentFile(id)
 	if !ok {
-		http.Error(w, "invalid agent name", http.StatusBadRequest)
+		http.Error(w, "invalid agent id", http.StatusBadRequest)
 		return
 	}
+	name := s.agentName(id)
 	// A send that already found the agent registered finishes before the agent is retired.
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
-	registered := s.knownAgent(name)
+	registered := s.knownAgent(id)
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.forgetExposures(name); err != nil {
+	if err := s.forgetExposures(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.forgetAccess(name); err != nil {
+	if err := s.forgetAccess(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.forgetIdentity(name); err != nil {
+	if err := s.forgetIdentity(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.forgetTask(name); err != nil {
+	if err := s.forgetTask(id); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	if !registered {
-		w.WriteHeader(http.StatusNoContent) // nothing to retire: a spawn clears the name this way before it registers
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if err := s.retire(name); err != nil {
+	if err := s.retire(id, name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -627,7 +697,7 @@ func (s *server) unregisterAgent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// projectAgents lists the registered agents.
+// projectAgents lists the registered agents' instance ids, sorted.
 func (s *server) projectAgents() []string {
 	entries, err := os.ReadDir(filepath.Join(s.dir, "agents"))
 	if err != nil {
@@ -635,7 +705,7 @@ func (s *server) projectAgents() []string {
 	}
 	agents := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() && names.Instance(entry.Name()) {
+		if !entry.IsDir() && names.InstanceID(entry.Name()) {
 			agents = append(agents, entry.Name())
 		}
 	}
@@ -643,14 +713,62 @@ func (s *server) projectAgents() []string {
 	return agents
 }
 
-// knownAgent reports whether name is a registered agent of the project.
-func (s *server) knownAgent(name string) bool {
-	path, ok := s.agentFile(name)
+// knownAgent reports whether id is a registered agent of the project.
+func (s *server) knownAgent(id string) bool {
+	path, ok := s.agentFile(id)
 	if !ok {
 		return false
 	}
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// resolveAgentTyped turns an agent argument a person or an agent typed, a name or agent:<id> or a bare id, into the live
+// agent's instance id. A valid instance id that is not a live agent is "that agent was removed".
+func (s *server) resolveAgentTyped(raw string) (string, error) {
+	value := raw
+	if prefix, after, found := strings.Cut(raw, ":"); found {
+		if prefix != "agent" {
+			return "", badRequest("%q is not an agent: use an agent's name or agent:<instance id>", raw)
+		}
+		value = after
+	}
+	if names.InstanceID(value) {
+		if s.knownAgent(value) {
+			return value, nil
+		}
+		return "", &apiError{http.StatusNotFound, fmt.Sprintf("agent %s: that agent was removed", value)}
+	}
+	if !names.Instance(value) {
+		return "", badRequest("%q is not an agent's name or instance id", raw)
+	}
+	id, ok := s.agentIDByName(value)
+	if !ok {
+		return "", &apiError{http.StatusNotFound, fmt.Sprintf("no agent %q in this project", value)}
+	}
+	return id, nil
+}
+
+// resolveSendAddress turns a message address a sender typed into the stored form: agent:<instance id>, user:<id>, operator.
+// An agent name becomes the live agent's id at that moment; a removed id fails clearly.
+func (s *server) resolveSendAddress(raw string) (string, error) {
+	if raw == "operator" {
+		return raw, nil
+	}
+	if strings.HasPrefix(raw, "user:") && names.Actor(raw, "user") {
+		return raw, nil
+	}
+	if strings.HasPrefix(raw, "agent:") {
+		id, err := s.resolveAgentTyped(raw)
+		if err != nil {
+			if failure, ok := err.(*apiError); ok {
+				return "", failure
+			}
+			return "", badRequest("%s", err.Error())
+		}
+		return "agent:" + id, nil
+	}
+	return "", badRequest("%q is not an address: use operator, user:<id> or agent:<name or instance id>", raw)
 }
 
 // maxTemplates bounds the published templates.

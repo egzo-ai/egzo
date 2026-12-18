@@ -91,7 +91,8 @@ func (s *server) openNotices(agent string) []Message {
 func (s *server) supersede(notices []Message, text string) error {
 	outcome, _ := json.Marshal(map[string]string{"outcome": outcomeSuperseded})
 	for _, m := range notices {
-		if _, err := s.events.append(Event{Type: "resolved", Agent: involved(m.From, m.To), Actor: egzoSender, ID: m.ID, Text: text, Data: outcome}); err != nil {
+		about := involved(m.From, m.To)
+		if _, err := s.events.append(Event{Type: "resolved", AgentID: about, AgentName: s.agentName(about), Actor: egzoSender, ID: m.ID, Text: text, Data: outcome}); err != nil {
 			return err
 		}
 	}
@@ -108,7 +109,7 @@ const outcomeSuperseded = "superseded"
 func (s *server) putAccess(w http.ResponseWriter, r *http.Request) {
 	var body map[string]access.Access
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxTemplates)).Decode(&body); err != nil {
-		http.Error(w, "expected a JSON object of agent names to their access", http.StatusBadRequest)
+		http.Error(w, "expected a JSON object of agent instance ids to their access", http.StatusBadRequest)
 		return
 	}
 	s.access.mu.Lock()

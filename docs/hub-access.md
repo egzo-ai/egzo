@@ -130,7 +130,9 @@ A role is held on one project. Roles live in the hub's database; the project fil
 | owner | an admin who also grants and removes roles, invites, and can unlink the project; approves, denies and kills jobs too |
 
 An agent an agent spawned ([agents that spawn agents](messaging.md#agents-that-spawn-agents)) is its principal's: the person who started
-the first agent of the tree, even once its parent is removed. The audit log records what agents did to agents, by `agent:<name>`.
+the first agent of the tree, even once its parent is removed. Ownership follows the parent's instance id
+(`agent:<parent instance id>`), never its name; a later agent of the name owns none of its children. The audit log records what agents
+did to agents by the instance id, showing the name for people.
 
 - **An owner's destroy is an unlink, and nothing more.** The project's Members tab has it. The hub forgets the project, with its roles, its tasks and its
   network history, and the link hears it is not registered. The project keeps running on its machine until somebody runs `egzo project down`

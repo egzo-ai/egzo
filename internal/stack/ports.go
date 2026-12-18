@@ -22,7 +22,7 @@ type controlPort struct {
 
 // putControlPorts tells the control sidecar which ports an instance declares, with the local address of each. Every agent with ports is told,
 // relay or not: control enforces this list, and an agent with no list has no ports.
-func putControlPorts(ctx context.Context, c *engine.Client, project, name string, ports map[string]config.ResolvedPort, local map[string]string) error {
+func putControlPorts(ctx context.Context, c *engine.Client, project, id string, ports map[string]config.ResolvedPort, local map[string]string) error {
 	if len(ports) == 0 {
 		return nil
 	}
@@ -34,8 +34,8 @@ func putControlPorts(ctx context.Context, c *engine.Client, project, name string
 	if err != nil {
 		return err
 	}
-	if _, err := ControlRequest(ctx, c, project, "PUT", "/v1/agents/"+name+"/ports", data); err != nil {
-		return fmt.Errorf("tell control the ports of %s: %w", name, err)
+	if _, err := ControlRequest(ctx, c, project, "PUT", "/v1/agents/"+id+"/ports", data); err != nil {
+		return fmt.Errorf("tell control the ports of %s: %w", id, err)
 	}
 	return nil
 }

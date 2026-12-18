@@ -47,7 +47,7 @@ func connectRequest(t *testing.T, r *rig, host, port string) (*http.Response, ne
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	auth := base64.StdEncoding.EncodeToString([]byte("coder:tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("coder") + ":tok"))
 	io.WriteString(conn, "CONNECT "+host+":"+port+" HTTP/1.1\r\nHost: "+host+":"+port+"\r\nProxy-Authorization: Basic "+auth+"\r\n\r\n")
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
@@ -142,15 +142,15 @@ func TestTheLimitOfOneAgentDoesNotStopAnother(t *testing.T) {
 	r := newRig(t, nil)
 	r.proxy.MaxPerAgent = 1
 	r.proxy.SetPolicy(&Policy{Hash: "h", Profiles: map[string]Profile{"p": {Allow: []string{"example.com"}}}})
-	r.proxy.BindAgent("coder", Binding{Instance: testInstance, Token: "tok", Profile: "p"})
-	r.proxy.BindAgent("reviewer", Binding{Instance: testInstance, Token: "tok2", Profile: "p"})
+	r.proxy.BindAgent(testAgentID("coder"), Binding{Token: "tok", Profile: "p"})
+	r.proxy.BindAgent(testAgentID("reviewer"), Binding{Token: "tok2", Profile: "p"})
 	connectRequest(t, r, "example.com", "443")
 	conn, err := net.Dial("tcp", strings.TrimPrefix(r.front.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	auth := base64.StdEncoding.EncodeToString([]byte("reviewer:tok2"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("reviewer") + ":tok2"))
 	io.WriteString(conn, "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic "+auth+"\r\n\r\n")
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil || response.StatusCode != http.StatusOK {
@@ -245,7 +245,7 @@ func TestAClientHelloSentRightBehindCONNECTIsNotLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	auth := base64.StdEncoding.EncodeToString([]byte("coder:tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("coder") + ":tok"))
 	piped := &pipelinedConn{Conn: conn, prefix: []byte("CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic " + auth + "\r\n\r\n")}
 	client := tls.Client(piped, &tls.Config{ServerName: "example.com", RootCAs: certPool(r.ca)})
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
@@ -262,7 +262,7 @@ func TestATunnelledClientHelloSentRightBehindCONNECTIsNotLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	auth := base64.StdEncoding.EncodeToString([]byte("coder:tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("coder") + ":tok"))
 	piped := &pipelinedConn{Conn: conn, prefix: []byte("CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic " + auth + "\r\n\r\n")}
 	client := tls.Client(piped, &tls.Config{ServerName: "example.com", RootCAs: certPool(r.ca), InsecureSkipVerify: true})
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
@@ -448,7 +448,7 @@ func TestAnECHClientHelloSentRightBehindCONNECTIsTerminated(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	auth := base64.StdEncoding.EncodeToString([]byte("coder:tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("coder") + ":tok"))
 	conn.Write(append([]byte("CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\nProxy-Authorization: Basic "+auth+"\r\n\r\n"), echHello("example.com", true)...))
 	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	reader := bufio.NewReader(conn)
@@ -520,7 +520,7 @@ func terminated(t *testing.T, r *rig, host string) (client net.Conn, done chan s
 	go func() {
 		defer close(done)
 		c := newConn(r.proxy.audit, HTTPS, "10.0.0.2:40000")
-		c.from("coder", testInstance, "coder")
+		c.from(testInstance, "coder")
 		c.host = host
 		r.proxy.terminate(server, c, Decision{}, true)
 	}()
@@ -682,7 +682,7 @@ func TestParseServerNameHandlesFragmentsAndLongNamesWithoutPanicking(t *testing.
 func TestAuditFieldsFromTheAgentAreTruncated(t *testing.T) {
 	var out syncBuffer
 	audit := NewAudit(&out)
-	audit.Log(Event{Agent: strings.Repeat("a", 5000), Host: strings.Repeat("h", 5000), Kind: KindConnect, Decision: OutcomeDeny, Reason: because(CodeNotInProfile, strings.Repeat("r", 5000))})
+	audit.Log(Event{AgentID: strings.Repeat("a", 5000), Host: strings.Repeat("h", 5000), Kind: KindConnect, Decision: OutcomeDeny, Reason: because(CodeNotInProfile, strings.Repeat("r", 5000))})
 	line := out.String()
 	if len(line) > 1500 {
 		t.Fatalf("the audit line is %d bytes", len(line))
@@ -691,8 +691,8 @@ func TestAuditFieldsFromTheAgentAreTruncated(t *testing.T) {
 	if err := json.Unmarshal([]byte(line), &event); err != nil {
 		t.Fatal(err)
 	}
-	if len(event.Agent) > 300 || !strings.HasSuffix(event.Agent, "…") {
-		t.Errorf("agent = %d bytes %q", len(event.Agent), event.Agent[len(event.Agent)-5:])
+	if len(event.AgentID) > 300 || !strings.HasSuffix(event.AgentID, "…") {
+		t.Errorf("agent = %d bytes %q", len(event.AgentID), event.AgentID[len(event.AgentID)-5:])
 	}
 }
 
@@ -725,7 +725,7 @@ func TestATunnelIsAuditedWhenItClosesWithTheBytesAndDuration(t *testing.T) {
 	if closed.BytesUp == 0 || closed.BytesDown == 0 {
 		t.Errorf("close event = %+v, want byte counts", closed)
 	}
-	if closed.Host != "example.com" || closed.Agent != "coder" {
+	if closed.Host != "example.com" || closed.AgentID != testInstance {
 		t.Errorf("close event = %+v", closed)
 	}
 }
@@ -883,10 +883,11 @@ func TestThePolicyEndpointRejectsBadAndOversizedBodies(t *testing.T) {
 	}
 }
 
-func TestTheOperatorBindsAndUnbindsAgentsByName(t *testing.T) {
+func TestTheOperatorBindsAndUnbindsAgentsById(t *testing.T) {
 	handler, server, _ := operatorFor(t, Config{CADir: t.TempDir(), PubDir: t.TempDir(), SystemBundle: "/nonexistent"})
-	bind := `{"instance":"01JBX7Q0000000000000000000","token":"t","profile":"p"}`
-	if response := call(handler, "PUT", "/agents/coder", bind); response.Code != http.StatusConflict {
+	const agentID = "01JBX7Q0000000000000000000"
+	bind := `{"token":"t","profile":"p"}`
+	if response := call(handler, "PUT", "/agents/"+agentID, bind); response.Code != http.StatusConflict {
 		t.Errorf("binding before a policy was loaded: status = %d", response.Code)
 	}
 	if response := call(handler, "PUT", "/policy", keyed(`{"hash":"h","profiles":{"p":{"allow":["example.com"]}}}`)); response.Code != http.StatusNoContent {
@@ -894,11 +895,11 @@ func TestTheOperatorBindsAndUnbindsAgentsByName(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ path, body string }{
 		"a name with a slash": {"/agents/a%2Fb", bind},
-		"an upper case name":  {"/agents/Coder", bind},
-		"no token":            {"/agents/coder", `{"profile":"p"}`},
-		"not json":            {"/agents/coder", `{`},
-		"an unknown profile":  {"/agents/coder", `{"instance":"01JBX7Q0000000000000000000","token":"t","profile":"nope"}`},
-		"an oversized body":   {"/agents/coder", `{"instance":"01JBX7Q0000000000000000000","token":"` + strings.Repeat("a", 70<<10) + `","profile":"p"}`},
+		"an upper case name":  {"/agents/" + strings.ToLower(agentID), bind},
+		"no token":            {"/agents/" + agentID, `{"profile":"p"}`},
+		"not json":            {"/agents/" + agentID, `{`},
+		"an unknown profile":  {"/agents/" + agentID, `{"token":"t","profile":"nope"}`},
+		"an oversized body":   {"/agents/" + agentID, `{"token":"` + strings.Repeat("a", 70<<10) + `","profile":"p"}`},
 	} {
 		if response := call(handler, "PUT", c.path, c.body); response.Code < 400 {
 			t.Errorf("%s: status = %d", name, response.Code)
@@ -907,12 +908,12 @@ func TestTheOperatorBindsAndUnbindsAgentsByName(t *testing.T) {
 	if len(server.BoundAgents()) != 0 {
 		t.Fatalf("a rejected binding was kept: %v", server.BoundAgents())
 	}
-	if response := call(handler, "PUT", "/agents/coder", bind); response.Code != http.StatusNoContent {
+	if response := call(handler, "PUT", "/agents/"+agentID, bind); response.Code != http.StatusNoContent {
 		t.Fatalf("bind: status = %d", response.Code)
 	}
 	var listed []string
 	json.Unmarshal(call(handler, "GET", "/agents", "").Body.Bytes(), &listed)
-	if len(listed) != 1 || listed[0] != "coder" {
+	if len(listed) != 1 || listed[0] != agentID {
 		t.Errorf("listed = %v", listed)
 	}
 	// Loading the policy again keeps the binding.
@@ -920,10 +921,10 @@ func TestTheOperatorBindsAndUnbindsAgentsByName(t *testing.T) {
 	if len(server.BoundAgents()) != 1 {
 		t.Errorf("a new policy dropped the bindings: %v", server.BoundAgents())
 	}
-	if response := call(handler, "DELETE", "/agents/coder", ""); response.Code != http.StatusNoContent {
+	if response := call(handler, "DELETE", "/agents/"+agentID, ""); response.Code != http.StatusNoContent {
 		t.Errorf("unbind: status = %d", response.Code)
 	}
-	if response := call(handler, "DELETE", "/agents/coder", ""); response.Code != http.StatusNoContent {
+	if response := call(handler, "DELETE", "/agents/"+agentID, ""); response.Code != http.StatusNoContent {
 		t.Errorf("unbinding twice: status = %d", response.Code)
 	}
 	if len(server.BoundAgents()) != 0 {

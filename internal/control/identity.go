@@ -20,8 +20,8 @@ import (
 type Identity struct {
 	Template string `json:"template"`
 	Harness  string `json:"harness"`
-	// Starter is who started the agent (operator, user:<id> or agent:<name>), and StarterName a hub user's name, as spawn gave it.
-	// `up` gives no name, and the one spawn gave is kept.
+	// Starter is who started the agent (operator, user:<id> or agent:<instance id>), and StarterName their display name, as
+	// spawn gave it. `up` gives no name, and the one spawn gave is kept.
 	Starter     string `json:"starter,omitempty"`
 	StarterName string `json:"starter_name,omitempty"`
 	// Principal is who the agent works for in the end (operator or user:<id>): its starter's, for an agent's child. It is the hub's
@@ -62,7 +62,7 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, agent := range sortedNames(body) {
-		if _, ok := s.agentFile(agent); !ok || !s.knownAgent(agent) {
+		if !names.InstanceID(agent) || !s.knownAgent(agent) {
 			continue
 		}
 		id := body[agent]
@@ -72,7 +72,7 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 		if id.Starter != "" && !names.Actor(id.Starter, "user", "agent") ||
 			id.Principal != "" && !names.Actor(id.Principal, "user") ||
 			!validPersonName(id.StarterName) {
-			http.Error(w, "a starter is operator, user:<id> or agent:<name>, a principal operator or user:<id>, and a name one short line", http.StatusBadRequest)
+			http.Error(w, "a starter is operator, user:<id> or agent:<instance id>; a principal operator or user:<id>; a name one short line", http.StatusBadRequest)
 			return
 		}
 		data, err := json.Marshal(id)

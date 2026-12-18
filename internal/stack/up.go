@@ -248,9 +248,10 @@ func bindMissing(ctx context.Context, c *engine.Client, project string, instance
 	if result.ExitCode == 0 {
 		_ = json.Unmarshal(result.Stdout, &bound)
 	}
+	// Registered agents are the ones with an id: bind every instance, comparing the proxy's bound ids.
 	var missing []Instance
 	for _, instance := range instances {
-		if instance.State != "missing" && !slices.Contains(bound, instance.Name) {
+		if instance.State != "missing" && !slices.Contains(bound, instance.ID) {
 			missing = append(missing, instance)
 		}
 	}
@@ -261,49 +262,49 @@ func bindMissing(ctx context.Context, c *engine.Client, project string, instance
 // It binds every instance it can and reports each one it could not.
 func BindInstances(ctx context.Context, c *engine.Client, project string, instances []Instance, p Published) error {
 	var bindable []Instance
-	var names []string
+	var ids []string
 	for _, instance := range instances {
 		// a stale instance whose template is gone stays denied; what is left of a removed one has no
 		// registration and needs nothing
 		if _, ok := p.Templates[instance.Template]; ok && instance.State != "missing" {
 			bindable = append(bindable, instance)
-			names = append(names, instance.Name)
+			ids = append(ids, instance.ID)
 		}
 	}
 	if len(bindable) == 0 {
 		return nil
 	}
-	tokens, err := fetchTokens(ctx, c, project+"-control-1", names)
+	tokens, err := fetchTokens(ctx, c, project+"-control-1", ids)
 	if err != nil {
 		return err
 	}
 	var failures []error
 	for _, instance := range bindable {
-		if err := bindProxy(ctx, c, project, instance.Name, instance.ID, tokens[instance.Name], p.Templates[instance.Template].Agent.Egress); err != nil {
+		if err := bindProxy(ctx, c, project, instance.ID, tokens[instance.ID], p.Templates[instance.Template].Agent.Egress); err != nil {
 			failures = append(failures, err)
 		}
 	}
 	return errors.Join(failures...)
 }
 
-// fetchTokens asks the control sidecar for the token of each agent, all at once.
-func fetchTokens(ctx context.Context, c *engine.Client, controlName string, names []string) (map[string]string, error) {
-	values := make([]string, len(names))
-	errs := make([]error, len(names))
+// fetchTokens asks the control sidecar for the token of each agent, all at once, by instance id.
+func fetchTokens(ctx context.Context, c *engine.Client, controlName string, ids []string) (map[string]string, error) {
+	values := make([]string, len(ids))
+	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 8)
-	for i, name := range names {
+	for i, id := range ids {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			result, err := SidecarRequest(ctx, c, controlName, "control", "GET", "/v1/tokens/"+name, nil)
+			result, err := SidecarRequest(ctx, c, controlName, "control", "GET", "/v1/tokens/"+id, nil)
 			switch {
 			case err != nil:
-				errs[i] = fmt.Errorf("token for agent %q: %w", name, err)
+				errs[i] = fmt.Errorf("token for agent %q: %w", id, err)
 			case result.ExitCode != 0:
-				errs[i] = fmt.Errorf("token for agent %q: %s", name, strings.TrimSpace(string(result.Stderr)))
+				errs[i] = fmt.Errorf("token for agent %q: %s", id, strings.TrimSpace(string(result.Stderr)))
 			default:
 				values[i] = strings.TrimSpace(string(result.Stdout))
 			}
@@ -311,31 +312,31 @@ func fetchTokens(ctx context.Context, c *engine.Client, controlName string, name
 	}
 	wg.Wait()
 	tokens := map[string]string{}
-	for i, name := range names {
+	for i, id := range ids {
 		if errs[i] != nil {
 			return nil, errs[i]
 		}
-		tokens[name] = values[i]
+		tokens[id] = values[i]
 	}
 	return tokens, nil
 }
 
-// bindProxy lets an instance through the proxy under a profile: its id, its token and the profile's name, never
-// a secret.
-func bindProxy(ctx context.Context, c *engine.Client, project, name, id, token, profile string) error {
+// bindProxy lets an instance through the proxy under a profile: its id, its token and the profile's name, never a secret. The
+// binding is keyed by the id, which is also the proxy credential's user name.
+func bindProxy(ctx context.Context, c *engine.Client, project, id, token, profile string) error {
 	body, _ := json.Marshal(BindingFor(id, token, profile))
-	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "PUT", "/agents/"+name, body)
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "PUT", "/agents/"+id, body)
 	if err != nil {
-		return fmt.Errorf("bind %s in the proxy: %w", name, err)
+		return fmt.Errorf("bind %s in the proxy: %w", id, err)
 	}
 	if result.ExitCode != 0 {
-		return fmt.Errorf("bind %s in the proxy: %s", name, strings.TrimSpace(string(result.Stderr)))
+		return fmt.Errorf("bind %s in the proxy: %s", id, strings.TrimSpace(string(result.Stderr)))
 	}
 	return nil
 }
 
-func unbindProxy(ctx context.Context, c *engine.Client, project, name string) error {
-	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "DELETE", "/agents/"+name, nil)
+func unbindProxy(ctx context.Context, c *engine.Client, project, id string) error {
+	result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "DELETE", "/agents/"+id, nil)
 	if err != nil {
 		return err
 	}
@@ -345,13 +346,15 @@ func unbindProxy(ctx context.Context, c *engine.Client, project, name string) er
 	return nil
 }
 
-func registerControl(ctx context.Context, c *engine.Client, project, name string) error {
-	_, err := ControlRequest(ctx, c, project, "PUT", "/v1/agents/"+name, nil)
+// registerControl makes an agent known to the control sidecar by its instance id, with the name to show for it.
+func registerControl(ctx context.Context, c *engine.Client, project, id, name string) error {
+	body, _ := json.Marshal(map[string]string{"name": name})
+	_, err := ControlRequest(ctx, c, project, "PUT", "/v1/agents/"+id, body)
 	return err
 }
 
-func unregisterControl(ctx context.Context, c *engine.Client, project, name string) error {
-	_, err := ControlRequest(ctx, c, project, "DELETE", "/v1/agents/"+name, nil)
+func unregisterControl(ctx context.Context, c *engine.Client, project, id string) error {
+	_, err := ControlRequest(ctx, c, project, "DELETE", "/v1/agents/"+id, nil)
 	return err
 }
 

@@ -141,7 +141,7 @@ link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned 
 
 The hub relays what its users say to agents, from the inbox and the chat. It never speaks as the operator.
 
-- **`send`** is a message from a hub user to an agent: `Agent`, `Actor` (`user:<id>`, nothing else), `Text`, an optional `Subject` (none takes the start of the text's first line), `Interrupt`, and a `Key`,
+- **`send`** is a message from a hub user to an agent: `Agent` (the agent's instance id), `Actor` (`user:<id>`, nothing else), `Text`, an optional `Subject` (none takes the start of the text's first line), `Interrupt`, and a `Key`,
   the client's id for the message. The key is required: the same key from the same user is the same message, so a retry after a
   dropped connection sends nothing twice. The same key with another text or agent is an error. It answers the message's id. While the project is offline there is no link to ask, and nothing
   queues: the hub drops the message.
@@ -166,14 +166,19 @@ The hub relays what its users say to agents, from the inbox and the chat. It nev
   events to come, and the first is a `start` event whose `Seq` says where that is, which the hub keeps like any other, so a feed opened
   again before anything else came misses nothing either. A hub that cannot tell where it is ends the feed rather than guess. An event of a
   log that began again (the control volume made anew) has a smaller number than the hub's: the link sends the whole new log.
-- **What the feed carries.** Every event worth showing (no `state`). A message says who it went from and to, its kind, what it is
-  about (`Re`), and its `Subject`, text and choices, **whoever sent it**: what agents say to each other and to the operator goes to the
-  hub too, which keeps every message of the project as its record of who asked what ([the hub](../hub.md#the-record-of-messages)).
-  The `events` verb, which the web UI's timelines ask, carries no message text at all. What an agent did to an agent it spawned is an
-  event `agent.spawn` (its `Text` the template), `agent.start`, `agent.stop` or `agent.rm`, with the `Agent` it is about and the `Actor`
-  `agent:<parent>`: the hub keeps it in its audit log.
-- **Agents in the `project` feed** carry `Actor`, who spawned each, and `Principal`, who it works for in the end (`ai.egzo.principal`): for
-  an agent an agent spawned, its parent's principal. Permissions go by the principal.
+- **What the feed carries.** Every event worth showing (no `state`). A message says who it went from and to (`Actor`, `To`),
+  its kind, what it is about (`Re`), and its `Subject`, text and choices, **whoever sent it**: what agents say to each other and
+  to the operator goes to the hub too, which keeps every message of the project as its record of who asked what
+  ([the hub](../hub.md#the-record-of-messages)). `AgentID` and `AgentName` name the agent involved (the id is the reference;
+  the name is for display only), and every agent address (`Actor`, `To`) is `agent:<instance id>`, `user:<id>`, `operator`
+  or `egzo`. The `events` verb, which the web UI's timelines ask, carries no message text at all. What an agent did to an
+  agent it spawned is an event `agent.spawn` (its `Text` the template), `agent.start`, `agent.stop` or `agent.rm`, with the
+  `AgentID` it is about, its `AgentName` for display, and the `Actor` `agent:<parent instance id>`: the hub keeps it in its
+  audit log.
+- **Agents in the `project` feed** carry `ID` (the instance id), `Name` for display, `Actor`, who spawned each (`agent:<parent
+  instance id>` for an agent's child), and `Principal`, who it works for in the end (`ai.egzo.principal`): for an agent an agent
+  spawned, its parent's principal. Permissions go by the principal. Every operation, message, job event and denial in the
+  protocol carries the agent's instance id; names travel beside them for display only.
 
 ## Jobs
 
@@ -189,8 +194,8 @@ link carries the decision:
 - **`kill_job`** carries `Job`, `Request` and `Actor`: a person stopping a job that is running (#366). Control checks that the
   request is the one they approved and that the job is running; the link kills the container, and the agent gets a message saying so.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
-  (core). Each carries a `Job`: the job template, the image pinned to its digest at `project up` (`reference`, the repository at the
-  digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
+  (core). Each carries the requesting agent's `AgentID` and `AgentName` and a `Job`: the job template, the image pinned to its
+  digest at `project up` (`reference`, the repository at the digest), the request hash, the timeout, the resource limits and the runtime, the main command, the bundle's file names, the
   secret references and service names, `description` (the agent's description of what the job does and why, on every event),
   `denied_reason` (the approver's or egzo's reason on `job.denied`), and `reason` (the non-denial end reason: why a killed run
   stopped or why a done job did not run). `job.request` carries `bundle` (`Files` contents), and the hub verifies it against
@@ -216,7 +221,8 @@ tell the sign-ins' states. Names and states only: nothing of a token or a secret
 
 ## Resources
 
-**`resources`** says, for each of the project's agents, `Agent`, `Runtime` as `engine/runtime` (`docker/runc`, `docker/kata`: the
+**`resources`** says, for each of the project's agents, `AgentID` (the instance id) and `AgentName` (for display), `Runtime` as
+`engine/runtime` (`docker/runc`, `docker/kata`: the
 container's `HostConfig.Runtime`, or the engine's `DefaultRuntime` when it names none), and the limits from the container: `Memory` in bytes
 and `CPUs`, absent when there is none. Podman's Docker API says `HostConfig.Runtime: "oci"` for a container under its default, which the
 link takes as `DefaultRuntime`; it says the engine alone when neither names one. A container's runtime and limits never change: the link
@@ -378,9 +384,11 @@ Each side's release is for people, and nothing is decided by it:
 
 - **A hub refuses a link with no `core` in common**, and says which side to upgrade: "the hub has core_v2 and the link core, and they have no
   core in common: upgrade the project (a newer egzo, then `egzo project up`)"; the side whose newest core is the older is the one to upgrade.
-- **Both sides refuse a peer of another protocol version** (`hublink.Supported`): "this hub speaks protocol 2 and the link speaks 1: upgrade the
-  project …". A link refuses a hub of another version even if the hub would take it: "the hub speaks protocol 2 and this link speaks 1: upgrade
-  the project …", and says so in its proof (`Proof.Refused`). A link that hears an approving verdict with no `core` in common refuses too.
+- **Both sides refuse a peer of another protocol version** (`hublink.Supported`): "this hub speaks protocol 3 and the link speaks 2: upgrade the
+  project …". A link refuses a hub of another version even if the hub would take it: "the hub speaks protocol 3 and this link speaks 2: upgrade
+  the project …", and says so in its proof (`Proof.Refused`). Protocol version 2 is the breaking change in which every agent reference
+  (project records, operations, messages, jobs, denials, audit) is the instance id, with the name beside it only for display; a link or
+  hub of version 1 is refused. A link that hears an approving verdict with no `core` in common refuses too.
 - **The handshake keeps its shape** from one protocol version to the next (Hello, Greeting, Proof): it is how two versions find out that they differ.
   A hub that refuses a link still sends its challenge, and a link that refuses, or is refused, proves its key without a code. The hub then knows
   which project it is: it lists it as **incompatible**, with the reason and the release it said it runs, until one of its connections is held. A

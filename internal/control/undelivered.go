@@ -70,7 +70,7 @@ func (s *server) undelivered(id, reason string) error {
 	}
 	if closing {
 		outcome, _ := json.Marshal(map[string]string{"outcome": "failed"})
-		if _, err := s.events.append(Event{Type: "resolved", Agent: agent, Actor: egzoSender, ID: m.ID, Text: "not delivered: " + reason, Data: outcome}); err != nil {
+		if _, err := s.events.append(Event{Type: "resolved", AgentID: agent, AgentName: s.agentName(agent), Actor: egzoSender, ID: m.ID, Text: "not delivered: " + reason, Data: outcome}); err != nil {
 			return err
 		}
 	}

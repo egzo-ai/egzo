@@ -99,10 +99,12 @@ def test_an_instance_is_a_running_container_with_its_own_network_and_its_own_ide
         sidecar = next(r for r in engine.containers(p.name) if r.labels.get(f"{LABEL_PREFIX}service") == service)
         assert {f"{p.name}_issue-1", f"{p.name}_coder-1"} <= set(sidecar.raw["NetworkSettings"]["Networks"]), service
 
+    instance_id = container.labels[f"{LABEL_PREFIX}instance-id"]
     env = sandbox.env("issue-1")
-    assert env["EGZO_AGENT"] == "issue-1" and env["HTTPS_PROXY"].startswith("http://issue-1:")
+    assert env["EGZO_AGENT"] == instance_id and env["EGZO_AGENT_NAME"] == "issue-1" and env["HTTPS_PROXY"].startswith(f"http://{instance_id}:")
     assert re.fullmatch(r"[0-9a-f]{64}", env["EGZO_TOKEN"]) and env["EGZO_TOKEN"] != sandbox.env("coder-1")["EGZO_TOKEN"]
-    other = Agent(engine, p, "issue-1").exec('curl -sS -m 10 -o /dev/null -w "%{http_code}" -u "coder-1:$EGZO_TOKEN" "$EGZO_CONTROL_URL/v1/messages"')
+    other_id = engine.instance(p.name, "coder-1").labels[f"{LABEL_PREFIX}instance-id"]
+    other = Agent(engine, p, "issue-1").exec(f'curl -sS -m 10 -o /dev/null -w "%{{http_code}}" -u "{other_id}:$EGZO_TOKEN" "$EGZO_CONTROL_URL/v1/messages"')
     assert other.stdout == "401", "one instance's token must not work as another's"
 
 

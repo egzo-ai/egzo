@@ -27,10 +27,13 @@ def linked(shared_project, engine, fake_hub):
 
 
 @pytest.fixture(scope="module")
-def agents(linked, fake_hub):
-    running, stopped = linked.spawn("limited"), linked.spawn("plain")
-    linked.ok("agent stop", stopped, timeout=120)
-    return running, stopped, {r["Agent"]: r for r in fake_hub.must(linked.name, "resources")}
+def agents(linked, fake_hub, engine):
+    from agentapi import Agent
+    running_name, stopped_name = linked.spawn("limited"), linked.spawn("plain")
+    running, stopped = Agent(engine, linked, running_name).id, Agent(engine, linked, stopped_name).id
+    linked.ok("agent stop", stopped_name, timeout=120)
+    said = {r["AgentID"]: r for r in fake_hub.must(linked.name, "resources")}
+    return running, stopped, said
 
 
 def runtime(engine):

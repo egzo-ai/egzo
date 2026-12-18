@@ -125,7 +125,7 @@ func TestAPortConnectionOutlivesItsDialAndHalfCloses(t *testing.T) {
 	}
 	defer conn.Close()
 	cancel()
-	if request := <-got; request.Verb != VerbForward || request.Agent != "coder-1" || request.Port != 3000 {
+	if request := <-got; request.Verb != VerbForward || request.AgentID != "coder-1" || request.Port != 3000 {
 		t.Errorf("%+v", request)
 	}
 	if _, err := io.WriteString(conn, "hello"); err != nil {

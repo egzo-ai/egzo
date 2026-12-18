@@ -61,19 +61,19 @@ func TestWhatAnswersARequestIsReItsSubjectOnce(t *testing.T) {
 func TestEveryMessageHasASubjectAndWhatAnswersCarriesTheRequests(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
-	if _, err := r.srv.sendFromAgent("coder", "agent:reviewer", "", "review", "", nil); statusOf(t, err) != 400 {
+	if _, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "", "review", "", nil); statusOf(t, err) != 400 {
 		t.Errorf("an agent's request without a subject: %v", err)
 	}
-	id, err := r.srv.sendFromAgent("coder", "agent:reviewer", "Review the parser", "review", "", nil)
+	id, err := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "Review the parser", "review", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.srv.fetch("reviewer", id); err != nil {
+	if _, err := r.srv.fetch(testID("reviewer"), id); err != nil {
 		t.Fatal(err)
 	}
-	update, _ := r.srv.update("reviewer", id, "reading")
-	question, _ := r.srv.ask("reviewer", id, "which file?", nil)
-	result, err := r.srv.resolve("reviewer", id, "fine", "done")
+	update, _ := r.srv.update(testID("reviewer"), id, "reading")
+	question, _ := r.srv.ask(testID("reviewer"), id, "which file?", nil)
+	result, err := r.srv.resolve(testID("reviewer"), id, "fine", "done")
 	if err != nil {
 		t.Fatal(err)
 	}

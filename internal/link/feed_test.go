@@ -14,7 +14,7 @@ import (
 
 func TestAStatusLineOfTheControlSidecarIsRead(t *testing.T) {
 	line := `{"type":"status","v":1,"time":"2026-10-15T06:17:37.092Z","project":"p","reason":"change","interval":30,` +
-		`"agents":[{"agent":"coder-1","status":"refactoring","activity":"working","open":2,"waiting":true,"updated":"2026-10-15T06:17:36Z"}]}`
+		`"agents":[{"id":"01JAB3C4D5E6F7G8H9JKMNPQRS","name":"coder-1","status":"refactoring","activity":"working","open":2,"waiting":true,"updated":"2026-10-15T06:17:36Z"}]}`
 	got, ok, err := parseStatusLine([]byte(line))
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
@@ -22,7 +22,7 @@ func TestAStatusLineOfTheControlSidecarIsRead(t *testing.T) {
 	if got.Reason != "change" || got.Interval != 30*time.Second || got.Time.IsZero() || len(got.Agents) != 1 {
 		t.Fatalf("line = %+v", got)
 	}
-	if a := got.Agents[0]; a.Agent != "coder-1" || a.Status != "refactoring" || a.Activity != "working" || a.Open != 2 || !a.Waiting || a.Updated.IsZero() {
+	if a := got.Agents[0]; a.ID != "01JAB3C4D5E6F7G8H9JKMNPQRS" || a.Name != "coder-1" || a.Status != "refactoring" || a.Activity != "working" || a.Open != 2 || !a.Waiting || a.Updated.IsZero() {
 		t.Errorf("agent = %+v", a)
 	}
 }
@@ -72,7 +72,7 @@ func TestOnlyContainersThatAreNotRunningAreStoppedInAListing(t *testing.T) {
 }
 
 func TestAStatusLineCarriesTheExposures(t *testing.T) {
-	line, ok, err := parseStatusLine([]byte(`{"type":"status","v":1,"agents":[{"agent":"web","exposed":[{"port":3000,"name":"shop","protocol":"http","where":"hub","id":"abc","address":"https://abc.example.net/"}]}]}`))
+	line, ok, err := parseStatusLine([]byte(`{"type":"status","v":1,"agents":[{"id":"01JAB3C4D5E6F7G8H9JKMNPQRS","name":"web","exposed":[{"port":3000,"name":"shop","protocol":"http","where":"hub","id":"abc","address":"https://abc.example.net/"}]}]}`))
 	if err != nil || !ok || len(line.Agents) != 1 {
 		t.Fatalf("%+v %v %v", line, ok, err)
 	}
@@ -96,7 +96,7 @@ func TestATemplateTheSidecarWouldRefuseIsNoTemplate(t *testing.T) {
 
 func TestOnlyAPortOpenForTheHubIsRememberedForForwarding(t *testing.T) {
 	l := New(Options{Project: "web", Hub: "https://hub", Dir: t.TempDir()})
-	line, ok, err := parseStatusLine([]byte(`{"type":"status","v":1,"agents":[{"agent":"coder-1","exposed":[` +
+	line, ok, err := parseStatusLine([]byte(`{"type":"status","v":1,"agents":[{"id":"coder-1","name":"coder-1","exposed":[` +
 		`{"port":3000,"name":"app","protocol":"http","where":"hub","id":"abc"},` +
 		`{"port":5432,"name":"db","protocol":"tcp","where":"local","address":"box.lan:20002"},` +
 		`{"port":8080,"name":"dev","protocol":"http","where":"local","address":"http://box.lan:20003/"}]}]}`))
@@ -116,7 +116,7 @@ func TestOnlyAPortOpenForTheHubIsRememberedForForwarding(t *testing.T) {
 
 func TestTheEventsFeedKeepsWhatEveryMessageSaysAndTheWebUIsEventsNothing(t *testing.T) {
 	line := func(actor, to string) []byte {
-		return []byte(fmt.Sprintf(`{"seq":9,"type":"message","agent":"coder","actor":%q,"id":"m1","text":"the text","data":{"to":%q,"kind":"question","subject":"Re: a subject","re":"m0","choices":["a"]}}`, actor, to))
+		return []byte(fmt.Sprintf(`{"seq":9,"type":"message","agent_id":"coder","agent_name":"coder","actor":%q,"id":"m1","text":"the text","data":{"to":%q,"kind":"question","subject":"Re: a subject","re":"m0","choices":["a"]}}`, actor, to))
 	}
 	for _, c := range []struct {
 		actor, to string
@@ -137,16 +137,16 @@ func TestTheEventsFeedKeepsWhatEveryMessageSaysAndTheWebUIsEventsNothing(t *test
 			t.Errorf("%s -> %s (feed %v): %+v", c.actor, c.to, c.feed, event)
 		}
 	}
-	if _, seq, ok := parseEvent([]byte(`{"seq":10,"type":"state","agent":"coder","text":"screen"}`), true); ok || seq != 10 {
+	if _, seq, ok := parseEvent([]byte(`{"seq":10,"type":"state","agent_id":"coder","agent_name":"coder","text":"screen"}`), true); ok || seq != 10 {
 		t.Errorf("a state event is not worth sending, but its seq is read: %v %d", ok, seq)
 	}
-	if event, _, _ := parseEvent([]byte(`{"seq":11,"type":"resolved","agent":"coder","actor":"user:7","id":"m1","text":"the answer","data":{"outcome":"done"}}`), true); event.Text != "" || event.Outcome != "done" {
+	if event, _, _ := parseEvent([]byte(`{"seq":11,"type":"resolved","agent_id":"coder","agent_name":"coder","actor":"user:7","id":"m1","text":"the answer","data":{"outcome":"done"}}`), true); event.Text != "" || event.Outcome != "done" {
 		t.Errorf("a resolved event says the outcome and leaves the text to its resolution message: %+v", event)
 	}
 }
 
 func TestAJobEventCarriesItsResourceLimits(t *testing.T) {
-	line := []byte(`{"seq":9,"type":"job.request","agent":"coder-1","actor":"agent:coder-1","id":"j1","text":"prod-deploy ./run.sh",` +
+	line := []byte(`{"seq":9,"type":"job.request","agent_id":"coder-1","agent_name":"coder-1","actor":"agent:coder-1","id":"j1","text":"prod-deploy ./run.sh",` +
 		` "data":{"template":"prod-deploy","image":"alpine:3","resources":{"cpus":1.5,"memory":"512m","pids":64}}}`)
 	event, seq, ok := parseEvent(line, true)
 	if !ok || seq != 9 || event.Job == nil {

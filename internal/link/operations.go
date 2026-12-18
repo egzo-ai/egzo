@@ -31,12 +31,12 @@ func (l *Link) followOperations(ctx context.Context) {
 					spawning.Lock()
 					defer spawning.Unlock()
 				}
-				agent, err := engine.Operate(ctx, project, op)
+				agentID, agentName, err := engine.Operate(ctx, project, op)
 				failure := ""
 				if err != nil {
 					failure = err.Error()
 				}
-				if err := engine.OperationDone(ctx, project, op.ID, agent, failure); err != nil && ctx.Err() == nil {
+				if err := engine.OperationDone(ctx, project, op.ID, agentID, agentName, failure); err != nil && ctx.Err() == nil {
 					fmt.Fprintf(os.Stderr, "say how operation %s ended: %v\n", op.ID, err)
 				}
 			}()
@@ -58,37 +58,47 @@ func (d *Engine) FollowOperations(ctx context.Context, project string, on func(O
 	})
 }
 
-// Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent> and the parent's principal, and what it
-// starts, stops or removes must have both, so a later agent of the parent's name owns nothing.
-func (d *Engine) Operate(ctx context.Context, project string, op Operation) (string, error) {
-	_, parent, err := d.instance(ctx, project, op.Parent)
-	if err != nil || parent.Principal == "" {
-		return "", fmt.Errorf("agent %q has no container that says who it works for", op.Parent)
+// Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent instance id> and the parent's
+// principal, and what it starts, stops or removes must have both, so a later agent of the parent's name owns nothing. It returns the
+// target agent's instance id and name.
+func (d *Engine) Operate(ctx context.Context, project string, op Operation) (agentID, agentName string, err error) {
+	_, parent, err := d.instance(ctx, project, op.ParentID)
+	if err != nil || parent.Principal == "" || parent.InstanceID == "" {
+		return "", "", fmt.Errorf("agent %s has no container that says who it works for", op.ParentID)
 	}
-	actor := "agent:" + op.Parent
+	actor := "agent:" + parent.InstanceID
 	if op.Verb == "spawn" {
-		return d.spawn(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Agent, Actor: actor, Principal: parent.Principal,
-			Subject: op.Subject, Task: op.Task, Unattended: true}, func(string) {})
+		spawned, err := d.spawnResult(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Name, Actor: actor, Principal: parent.Principal,
+			StarterName: parent.Instance, Subject: op.Subject, Task: op.Task, Unattended: true}, func(string) {})
+		if err != nil {
+			return "", "", err
+		}
+		return spawned.ID, spawned.Name, nil
 	}
-	if _, child, err := d.instance(ctx, project, op.Agent); err != nil || child.Actor != actor || child.Principal != parent.Principal {
-		return "", fmt.Errorf("no agent %q that you spawned", op.Agent)
+	_, child, err := d.instance(ctx, project, op.AgentID)
+	if err != nil || child.Actor != actor || child.Principal != parent.Principal {
+		shown := op.AgentID
+		if child != nil && child.Instance != "" {
+			shown = child.Instance
+		}
+		return "", "", fmt.Errorf("no agent %q that you spawned", shown)
 	}
 	switch op.Verb {
 	case "start":
-		err = d.Start(ctx, project, op.Agent)
+		err = d.Start(ctx, project, op.AgentID)
 	case "stop":
-		err = d.Stop(ctx, project, op.Agent)
+		err = d.Stop(ctx, project, op.AgentID)
 	case "rm":
-		err = d.Remove(ctx, project, op.Agent, func(string) {})
+		err = d.Remove(ctx, project, op.AgentID, func(string) {})
 	default:
 		err = fmt.Errorf("no operation %q", op.Verb)
 	}
-	return op.Agent, err
+	return child.InstanceID, child.Instance, err
 }
 
 // OperationDone tells the control sidecar how an operation ended.
-func (d *Engine) OperationDone(ctx context.Context, project, id, agent, failure string) error {
-	body, _ := json.Marshal(map[string]string{"agent": agent, "error": failure})
+func (d *Engine) OperationDone(ctx context.Context, project, id, agentID, agentName, failure string) error {
+	body, _ := json.Marshal(map[string]string{"agent_id": agentID, "agent_name": agentName, "error": failure})
 	_, err := stack.ControlRequest(context.WithoutCancel(ctx), d.client, project, "POST", "/v1/operations/"+url.PathEscape(id)+"/done", body)
 	return err
 }

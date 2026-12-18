@@ -49,7 +49,7 @@ func (s *Server) StandInsOf(agent string) (standIns map[string]string, ok bool) 
 	standIns = map[string]string{}
 	for _, service := range policy.Profiles[binding.Profile].Services {
 		if service.swaps() {
-			standIns[service.Name] = StandIn(keys, binding.Instance, service.Name)
+			standIns[service.Name] = StandIn(keys, agent, service.Name)
 		}
 	}
 	return standIns, true

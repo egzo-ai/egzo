@@ -50,6 +50,10 @@ def ahp(shared_project, engine, egzo, fake_hub):
     return p
 
 
+def agent_id(engine, project, name):
+    return engine.instance(project.name, name).labels["ai.egzo.instance-id"]
+
+
 def in_instance(engine, project, name, command):
     return engine.exec(engine.instance(project.name, name).name, "sh", "-c", command)
 
@@ -138,7 +142,7 @@ def test_the_hub_reaches_the_chat_of_the_main_session_and_nothing_else(ahp, engi
     eventually(typed_turn_in_chat, seconds=120)
 
     def ask(*lines, read_only=False, seconds=6):
-        answer = fake_hub.verb(ahp.name, "ahp", Agent=name, Input="\n".join(json.dumps(l) for l in lines), Seconds=seconds + len(lines), ReadOnly=read_only)
+        answer = fake_hub.verb(ahp.name, "ahp", Agent=agent_id(engine, ahp, name), Input="\n".join(json.dumps(l) for l in lines), Seconds=seconds + len(lines), ReadOnly=read_only)
         assert not answer.get("error"), answer["error"]
         return messages(answer["result"])
 
@@ -168,16 +172,16 @@ def test_the_hub_reaches_the_chat_of_the_main_session_and_nothing_else(ahp, engi
     assert (answer_to(watching, 6) or {}).get("error"), "and cannot act in it"
 
 
-def test_the_verb_is_refused_for_an_agent_not_in_ahp_mode(ahp, fake_hub):
+def test_the_verb_is_refused_for_an_agent_not_in_ahp_mode(ahp, fake_hub, engine):
     if "oc-plain" not in ahp.instance_names():
         ahp.spawn("oc", "oc-plain", timeout=900)
-    answer = fake_hub.verb(ahp.name, "ahp", Agent="oc-plain", Input=json.dumps(INIT), Seconds=3)
+    answer = fake_hub.verb(ahp.name, "ahp", Agent=agent_id(engine, ahp, "oc-plain"), Input=json.dumps(INIT), Seconds=3)
     assert "not spawned in AHP mode" in (answer.get("error") or ""), answer
 
 
-def ask_hub(ahp, fake_hub, name, *lines, read_only=False, seconds=6):
+def ask_hub(ahp, fake_hub, engine, name, *lines, read_only=False, seconds=6):
     """What the hub gets back, through the link's verb ahp, for lines of JSON sent a second apart."""
-    answer = fake_hub.verb(ahp.name, "ahp", Agent=name, Input="\n".join(json.dumps(l) for l in lines), Seconds=seconds + len(lines), ReadOnly=read_only)
+    answer = fake_hub.verb(ahp.name, "ahp", Agent=agent_id(engine, ahp, name), Input="\n".join(json.dumps(l) for l in lines), Seconds=seconds + len(lines), ReadOnly=read_only)
     assert not answer.get("error"), answer["error"]
     return messages(answer["result"])
 
@@ -215,7 +219,7 @@ def test_an_agent_spawned_in_ahp_mode_without_a_task_takes_its_first_prompt_from
     chat = f"ahp-chat:/{main}"
     eventually(lambda: f"ahp-session:/{main}" in sessions_in(engine, ahp, name), seconds=60)
 
-    got = ask_hub(ahp, fake_hub, name, INIT,
+    got = ask_hub(ahp, fake_hub, engine, name, INIT,
                   {"jsonrpc": "2.0", "id": 2, "method": "subscribe", "params": {"channel": chat}},
                   {"jsonrpc": "2.0", "method": "dispatchAction", "params": {"channel": chat, "clientSeq": 1, "action": {
                       "type": "chat/turnStarted", "turnId": "hub-first", "message": {"text": "say hello", "origin": {"kind": "user"}}}}},
@@ -253,7 +257,7 @@ def test_an_agent_spawned_in_ahp_mode_with_a_task_starts_on_it_in_its_main_sessi
 
     def turns():
         # what the hub's chat page does when it opens: list the sessions, then subscribe to the main chat
-        got = ask_hub(ahp, fake_hub, name, INIT, {"jsonrpc": "2.0", "id": 2, "method": "listSessions", "params": {}},
+        got = ask_hub(ahp, fake_hub, engine, name, INIT, {"jsonrpc": "2.0", "id": 2, "method": "listSessions", "params": {}},
                       {"jsonrpc": "2.0", "id": 3, "method": "subscribe", "params": {"channel": chat}}, seconds=2)
         state = (((answer_to(got, 3) or {}).get("result") or {}).get("snapshot") or {}).get("state") or {}
         texts = [t["message"]["text"] for t in state.get("turns", [])]
@@ -270,8 +274,8 @@ def test_an_agent_spawned_in_ahp_mode_with_a_task_starts_on_it_in_its_main_sessi
 # ─── Claude Code ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def chat_state(ahp, fake_hub, name, chat):
-    got = ask_hub(ahp, fake_hub, name, INIT, {"jsonrpc": "2.0", "id": 2, "method": "subscribe", "params": {"channel": chat}}, seconds=2)
+def chat_state(ahp, fake_hub, engine, name, chat):
+    got = ask_hub(ahp, fake_hub, engine, name, INIT, {"jsonrpc": "2.0", "id": 2, "method": "subscribe", "params": {"channel": chat}}, seconds=2)
     return (((answer_to(got, 2) or {}).get("result") or {}).get("snapshot") or {}).get("state")
 
 
@@ -312,7 +316,7 @@ def test_the_hub_reaches_claude_codes_chat_and_what_it_sends_is_typed_into_the_t
     eventually(lambda: f"ahp-session:/{main}" in sessions_in(engine, ahp, name), seconds=60)
 
     # the hub's first prompt starts a turn, with the hub's id, and is typed into the TUI
-    got = ask_hub(ahp, fake_hub, name, INIT,
+    got = ask_hub(ahp, fake_hub, engine, name, INIT,
                   {"jsonrpc": "2.0", "id": 2, "method": "subscribe", "params": {"channel": chat}},
                   {"jsonrpc": "2.0", "method": "dispatchAction", "params": {"channel": chat, "clientSeq": 1, "action": {
                       "type": "chat/turnStarted", "turnId": "hub-cc", "message": {"text": "say hello from the hub", "origin": {"kind": "user"}}}}},
@@ -329,7 +333,7 @@ def test_the_hub_reaches_claude_codes_chat_and_what_it_sends_is_typed_into_the_t
     eventually(lambda: "say hello from the hub" in in_instance(engine, ahp, name, f"cat {transcript} 2>/dev/null").stdout, seconds=60)
 
     def hub_turn():
-        state = chat_state(ahp, fake_hub, name, chat) or {}
+        state = chat_state(ahp, fake_hub, engine, name, chat) or {}
         turns = state.get("turns", []) + ([state["activeTurn"]] if state.get("activeTurn") else [])
         return [t for t in turns if t["id"] == "hub-cc"] or None
 
@@ -337,11 +341,11 @@ def test_the_hub_reaches_claude_codes_chat_and_what_it_sends_is_typed_into_the_t
     assert turn and turn[0]["message"]["text"] == "say hello from the hub", turn
 
     # a message is announced by egzo typing its line into the terminal: that line is a turn of the same chat
-    eventually(lambda: (chat_state(ahp, fake_hub, name, chat) or {}).get("activeTurn") is None, seconds=180)
+    eventually(lambda: (chat_state(ahp, fake_hub, engine, name, chat) or {}).get("activeTurn") is None, seconds=180)
     ahp.ok("message send", name, "and one from the terminal")
 
     def typed_turn():
-        state = chat_state(ahp, fake_hub, name, chat) or {}
+        state = chat_state(ahp, fake_hub, engine, name, chat) or {}
         turns = state.get("turns", []) + ([state["activeTurn"]] if state.get("activeTurn") else [])
         return [t for t in turns if t["message"]["text"].startswith("check egzo message m")] or None
 
@@ -355,14 +359,14 @@ def test_a_claude_code_agent_in_ahp_mode_keeps_its_main_session_and_its_chat_acr
         ahp.ok("message send", name, "say hello")
     main = eventually(lambda: in_instance(engine, ahp, name, "cat $HOME/.egzo/main-session 2>/dev/null").stdout.strip(), seconds=120)
     chat = f"ahp-chat:/{main}"
-    before = eventually(lambda: (lambda s: s["turns"] if s and s.get("turns") else None)(chat_state(ahp, fake_hub, name, chat)), seconds=240)
+    before = eventually(lambda: (lambda s: s["turns"] if s and s.get("turns") else None)(chat_state(ahp, fake_hub, engine, name, chat)), seconds=240)
 
     ahp.ok("agent stop", name, timeout=300)
     ahp.ok("agent start", name, timeout=300)
     assert in_instance(engine, ahp, name, "cat $HOME/.egzo/main-session").stdout.strip() == main
     # the transcript has no end for a turn the model never answered: it is the chat's active turn until the restarted TUI's mod says it is
     # over, which in a VM (Kata) can be after the adapter first answers
-    after = eventually(lambda: (lambda s: s["turns"] if s and len(s.get("turns") or []) >= len(before) else None)(chat_state(ahp, fake_hub, name, chat)),
+    after = eventually(lambda: (lambda s: s["turns"] if s and len(s.get("turns") or []) >= len(before) else None)(chat_state(ahp, fake_hub, engine, name, chat)),
                        seconds=120)
     assert [t["message"]["text"] for t in after[:len(before)]] == [t["message"]["text"] for t in before], \
         "the adapter reads the main session's transcript again: the chat has its turns"

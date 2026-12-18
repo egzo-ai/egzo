@@ -83,11 +83,11 @@ class View:
         wait_for(lambda: self.activity(name) == expected, f"{name} to be {expected} (it is {self.activity(name)})", timeout)
 
     def of_type(self, kind, name):
-        return [e for e in self.events() if e["type"] == kind and e.get("agent") == name]
+        return [e for e in self.events() if e["type"] == kind and e.get("agent_name") == name]
 
     def prompts(self, name):
         """The prompts the harness reports having received (the typed lines) for an instance, in order."""
-        return [e["data"]["prompt"] for e in self.events() if e["type"] == "state" and e.get("data", {}).get("prompt") and e["agent"] == name]
+        return [e["data"]["prompt"] for e in self.events() if e["type"] == "state" and e.get("data", {}).get("prompt") and e.get("agent_name") == name]
 
     def messages(self, *args):
         return {row["ID"]: row for row in table(self.project.ok("message ls", *args).stdout)}
@@ -134,7 +134,7 @@ def test_the_activity_of_an_agent_follows_its_harness_and_the_engine_and_a_messa
     name = view.spawn()
     assert "ACTIVITY" in p.ok("ps").stdout.splitlines()[0]
     view.wait_activity(name, "idle")  # once its harness says the session started
-    assert [e["text"] for e in view.events() if e["type"] == "activity" and e["agent"] == name][-1] == "idle"
+    assert [e["text"] for e in view.events() if e["type"] == "activity" and e.get("agent_name") == name][-1] == "idle"
 
     p.ok("stop", name)
     assert view.activity(name) == "stopped"
@@ -245,7 +245,7 @@ def test_a_request_from_another_agent_is_announced_in_other_words_and_its_reply_
     assert "handle the request for me" not in line, "a peer is not the user"
     wait_for(lambda: any(REPLY.match(p) for p in view.prompts(coder)), "the reply to be announced to the coder", timeout=60)
     resolution = next(e for e in view.events() if e["type"] == "message" and e["data"]["kind"] == "resolution" and e["data"]["re"] == sent)
-    assert resolution["data"]["to"] == f"agent:{coder}"
+    assert resolution["data"]["to"] == view.api(coder).id_address
     assert [REPLY.match(p).group(1) for p in view.prompts(coder) if REPLY.match(p)] == [resolution["id"]]
 
 
@@ -273,7 +273,7 @@ def test_messages_that_pile_up_while_the_agent_works_are_announced_together_afte
     combined = re.match(rf"^check egzo messages ({ID}), ({ID}), ({ID}) and handle each one\.$", prompts[1])
     assert combined and list(combined.groups()) == later, prompts[1]
 
-    all_events = [e for e in view.events() if e.get("agent") == name]  # nothing was announced while it worked
+    all_events = [e for e in view.events() if e.get("agent_name") == name]  # nothing was announced while it worked
     started = next(e for e in all_events if e["type"] == "state" and e["text"] == "working")
     first_stop = next(e for e in all_events if e["type"] == "state" and e["text"] == "idle" and e["seq"] > started["seq"])
     second = [e for e in all_events if e["type"] == "announced"][-1]

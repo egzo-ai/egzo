@@ -49,8 +49,9 @@ type jobInput struct {
 // jobRecord is one request, as control keeps it and as jobs.json holds it. The job's wire fields (the job.* event) are embedded
 // so there is one definition of them; Files is the bundle's contents (shadowing the event's file names), kept until the job ends.
 type jobRecord struct {
-	ID    string `json:"id"`
-	Agent string `json:"agent"`
+	ID        string `json:"id"`
+	AgentID   string `json:"agent_id"`
+	AgentName string `json:"agent_name,omitempty"`
 	hublink.JobEvent
 	// Files is the bundle, kept until the job ends: #366 reads it at run time, and a finished job's bundle is dropped.
 	Files map[string]string `json:"files,omitempty"`
@@ -80,6 +81,7 @@ type jobSummary struct {
 // feedOf is a record as an event carries it: the event's fields, with the bundle's file names.
 func feedOf(record *jobRecord) hublink.JobEvent {
 	feed := record.JobEvent
+	feed.AgentID, feed.AgentName = record.AgentID, record.AgentName
 	feed.Files = fileNamesOf(record)
 	return feed
 }
@@ -243,7 +245,7 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	}
 	s.jobs.mu.Lock()
 	for _, record := range s.jobs.records {
-		if record.Agent == agent && (record.State == hublink.JobPending || record.State == hublink.JobApproving) {
+		if record.AgentID == agent && (record.State == hublink.JobPending || record.State == hublink.JobApproving) {
 			s.jobs.mu.Unlock()
 			return jobResult{}, &apiError{http.StatusConflict, fmt.Sprintf("you already have a pending job request (%s, %s): wait for it to be "+
 				"approved, denied or cancelled, or cancel it with cancel_job", record.ID, record.Template)}
@@ -260,7 +262,7 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if template.Runtime != nil {
 		runtime = template.Runtime.Name
 	}
-	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
+	record := &jobRecord{ID: id, AgentID: agent, AgentName: s.agentName(agent), Files: files, FileNames: fileNames, Created: now, Updated: now}
 	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
 		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
 		Runtime: runtime, State: hublink.JobPending, Description: description}
@@ -316,7 +318,7 @@ func (s *server) listJobs(agent string) []jobSummary {
 	out := []jobSummary{}
 	for i := len(s.jobs.order) - 1; i >= 0; i-- {
 		record := s.jobs.records[s.jobs.order[i]]
-		if record == nil || record.Agent != agent {
+		if record == nil || record.AgentID != agent {
 			continue
 		}
 		out = append(out, jobSummary{ID: record.ID, Created: record.Created, Updated: record.Updated, JobEvent: feedOf(record)})
@@ -329,7 +331,7 @@ func (s *server) cancelJob(agent, id string) (jobResult, error) {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
 	record := s.jobs.records[id]
-	if record == nil || record.Agent != agent {
+	if record == nil || record.AgentID != agent {
 		return jobResult{}, &apiError{http.StatusNotFound, fmt.Sprintf("no job %q of yours", id)}
 	}
 	if record.State != hublink.JobPending {
@@ -541,6 +543,6 @@ func (s *server) transitionLocked(r *jobRecord, state, actor, reason string, edi
 		text = termsafe.ClipRunes(reason, maxSubject)
 	}
 	data, _ := json.Marshal(feed)
-	_, _ = s.events.append(Event{Type: eventType, Agent: r.Agent, Actor: actor, ID: r.ID, Text: text, Data: data})
+	_, _ = s.events.append(Event{Type: eventType, AgentID: r.AgentID, AgentName: r.AgentName, Actor: actor, ID: r.ID, Text: text, Data: data})
 	return *r, nil
 }

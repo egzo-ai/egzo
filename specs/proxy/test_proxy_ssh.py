@@ -64,6 +64,7 @@ class Ssh:
         self.since = len(self.events())
         self.name = sandbox.spawn(template)
         self.container = f"{sandbox.name}-{self.name}"
+        self.id = self.engine.instance(self.sandbox.name, self.name).labels[f"{LABEL_PREFIX}instance-id"]
         # `egzo agent run` writes the identity as it starts.
         ready = self.inside(f"for i in $(seq 100); do [ -s {HOME}/.ssh/egzo_ed25519 ] && exit 0; sleep 0.1; done; exit 1")
         assert ready.returncode == 0, "the agent has no ssh identity"
@@ -85,7 +86,7 @@ class Ssh:
 
     def audit(self, event=None):
         events = self.events()
-        return [e for e in events if e.get("agent") == self.name and e["protocol"] == "ssh" and (event is None or e["event"] == event)]
+        return [e for e in events if e.get("agent_id") == self.id and e["protocol"] == "ssh" and (event is None or e["event"] == event)]
 
     def addresses(self):
         raw = json.loads(self.engine.run("inspect", self.container).stdout)[0]
@@ -93,7 +94,7 @@ class Ssh:
 
     def unattributed(self):
         """The ssh events from this agent's container that no identity was proved for."""
-        return [e for e in self.events()[self.since:] if e["protocol"] == "ssh" and "agent" not in e and e.get("client") in self.addresses()]
+        return [e for e in self.events()[self.since:] if e["protocol"] == "ssh" and "agent_id" not in e and e.get("client") in self.addresses()]
 
     def failed(self, code):
         """The texts of the upstream failures of the code."""
@@ -138,10 +139,10 @@ def test_the_proxy_records_the_sessions_and_the_commands_the_agent_ran(ssh_of):
     assert a.logins() == before + 1, "the server saw the proxy sign in, with the key of the profile"
     events = a.audit()
     opened = [e for e in events if e["event"] == "connect" and e["decision"] == "allow" and e["server"] == "prod"]
-    assert opened and opened[-1]["profile"] == "ops" and opened[-1]["instance"]
+    assert opened and opened[-1]["profile"] == "ops" and opened[-1]["agent_id"] == a.id
     # where it came from and what the client said it is; an ssh client sends no name, so nothing is claimed
     assert opened[-1]["client"] in a.addresses() and opened[-1]["user_agent"].startswith("SSH-2.0-OpenSSH")
-    assert "claimed_agent" not in opened[-1]
+    assert "claimed_agent_id" not in opened[-1]
     conn = opened[-1]["conn"]
     assert [e for e in events if e["conn"] == conn and e["event"] == "exec" and e["command"] == "echo audited-command" and e["decision"] == "allow"]
     (closed,) = [e for e in events if e["conn"] == conn and e["event"] == "close"]
@@ -158,7 +159,7 @@ def test_a_server_of_another_profile_is_out_of_reach_and_nothing_reaches_the_ser
     # refused without a name, but with the server it asked for, where it came from and what the client said it is
     (signin,) = a.unattributed()
     assert signin["event"] == "connect" and signin["decision"] == "deny" and signin["reason"]["code"] == "identity"
-    assert signin["server"] == "prod" and signin["user_agent"].startswith("SSH-2.0-OpenSSH") and "instance" not in signin
+    assert signin["server"] == "prod" and signin["user_agent"].startswith("SSH-2.0-OpenSSH") and "agent_id" not in signin
 
 
 def test_a_client_that_leaves_before_signing_in_is_an_aborted_connection_not_a_refused_identity(ssh_of):

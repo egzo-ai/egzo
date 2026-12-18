@@ -17,7 +17,7 @@ from conftest import LABEL_PREFIX
 from support import custom, spec
 
 ACTIVITIES = {"starting", "idle", "working", "blocked"}
-STATUS_FIELDS = {"agent", "status", "activity", "open", "waiting", "updated"}
+STATUS_FIELDS = {"id", "name", "status", "activity", "open", "waiting", "updated"}
 
 
 @pytest.fixture(scope="module")
@@ -97,8 +97,8 @@ def test_control_writes_the_status_of_the_agents_as_json_lines_on_standard_outpu
     assert coder.call("POST", "/v1/status", {"text": "refactoring the parser"})[0] == 204
 
     def latest():
-        lines = [l for l in status_lines(engine, sandbox) if any(s["agent"] == "coder-1" for s in l["agents"])]
-        return next(s for s in lines[-1]["agents"] if s["agent"] == "coder-1") if lines else None
+        lines = [l for l in status_lines(engine, sandbox) if any(s["name"] == "coder-1" for s in l["agents"])]
+        return next(s for s in lines[-1]["agents"] if s["name"] == "coder-1") if lines else None
 
     status = eventually(lambda: (s := latest()) and s["activity"] == "working" and s["status"] == "refactoring the parser" and s,
                         message="the change never reached the log")
@@ -108,7 +108,7 @@ def test_control_writes_the_status_of_the_agents_as_json_lines_on_standard_outpu
     interval = first[0]["interval"]
     heartbeats = eventually(lambda: [l for l in status_lines(engine, sandbox) if l["reason"] == "heartbeat"], timeout=interval + 20,
                             message=f"no heartbeat within {interval} seconds")
-    assert any(s["agent"] == "coder-1" for s in heartbeats[0]["agents"]), "a heartbeat carries the whole state"
+    assert any(s["name"] == "coder-1" for s in heartbeats[0]["agents"]), "a heartbeat carries the whole state"
 
 
 def test_everything_else_control_says_is_json_on_standard_error(sandbox, engine):

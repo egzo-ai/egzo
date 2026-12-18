@@ -30,7 +30,7 @@ func exposing(t *testing.T) *server {
 func register(t *testing.T, s *server, agent string) {
 	t.Helper()
 	w := newRecorder()
-	s.handler().ServeHTTP(w, mustRequest("PUT", "/v1/agents/"+agent, nil))
+	s.handler().ServeHTTP(w, mustRequest("PUT", "/v1/agents/"+testID(agent), bytes.NewReader([]byte(`{"name":"`+agent+`"}`))))
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -45,7 +45,7 @@ func declare(t *testing.T, s *server, agent string) {
 	}
 	body, _ := json.Marshal(declared)
 	w := newRecorder()
-	s.handler().ServeHTTP(w, mustRequest("PUT", "/v1/agents/"+agent+"/ports", bytes.NewReader(body)))
+	s.handler().ServeHTTP(w, mustRequest("PUT", "/v1/agents/"+testID(agent)+"/ports", bytes.NewReader(body)))
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -75,25 +75,25 @@ func refusedWith(t *testing.T, err error, words ...string) {
 func TestAPreviewGetsItsIDBackAndARegistrationHasItsOwn(t *testing.T) {
 	s := exposing(t)
 	hubTemplate(t, s, "https://%s-p1.example.net/")
-	first, err := s.expose("web", "app", WhereHub)
+	first, err := s.expose(testID("web"), "app", WhereHub)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !regexp.MustCompile(`^[a-z2-7]{16}$`).MatchString(first.ID) || first.Address != "https://"+first.ID+"-p1.example.net/" {
 		t.Fatalf("%+v", first)
 	}
-	if err := s.unexpose("web", "app"); err != nil {
+	if err := s.unexpose(testID("web"), "app"); err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.expose("web", "app", WhereHub)
+	again, err := s.expose(testID("web"), "app", WhereHub)
 	if err != nil || again.ID != first.ID {
 		t.Errorf("%+v, %v", again, err)
 	}
 	gone := newRecorder()
-	s.handler().ServeHTTP(gone, mustRequest("DELETE", "/v1/agents/web", nil))
+	s.handler().ServeHTTP(gone, mustRequest("DELETE", "/v1/agents/"+testID("web"), nil))
 	register(t, s, "web")
 	declare(t, s, "web")
-	next, err := s.expose("web", "app", WhereHub)
+	next, err := s.expose(testID("web"), "app", WhereHub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,68 +106,68 @@ func TestALocalPortAnswersTheAddressTheStackGaveAndNeedsNoHub(t *testing.T) {
 	s := exposing(t)
 	s.localMax = 3
 	for name, want := range map[string]string{"app": "http://box.lan:20001/", "db": "box.lan:20002", "voice": "box.lan:20003"} {
-		got, err := s.expose("web", name, WhereLocal)
+		got, err := s.expose(testID("web"), name, WhereLocal)
 		if err != nil || got.Address != want || got.Where != WhereLocal || got.ID != "" {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
-	if got, _ := s.expose("web", "voice", WhereLocal); got.Protocol != ProtocolUDP || got.Port != 5432 {
+	if got, _ := s.expose(testID("web"), "voice", WhereLocal); got.Protocol != ProtocolUDP || got.Port != 5432 {
 		t.Errorf("%+v", got)
 	}
 }
 
 func TestExposeIsRefusedWhenItCouldNotWork(t *testing.T) {
 	s := exposing(t)
-	_, err := s.expose("web", "nope", WhereLocal)
+	_, err := s.expose(testID("web"), "nope", WhereLocal)
 	refusedWith(t, err, "app", "db", "voice")
-	_, err = s.expose("web", "app", "")
+	_, err = s.expose(testID("web"), "app", "")
 	refusedWith(t, err, "where")
-	_, err = s.expose("web", "app", "everywhere")
+	_, err = s.expose(testID("web"), "app", "everywhere")
 	refusedWith(t, err, "where")
-	_, err = s.expose("web", "app", WhereHub)
+	_, err = s.expose(testID("web"), "app", WhereHub)
 	refusedWith(t, err, "no hub")
 	hubTemplate(t, s, "https://%s.example.net/")
-	_, err = s.expose("web", "db", WhereHub)
+	_, err = s.expose(testID("web"), "db", WhereHub)
 	refusedWith(t, err, "only http", "local")
-	_, err = s.expose("web", "voice", WhereHub)
+	_, err = s.expose(testID("web"), "voice", WhereHub)
 	refusedWith(t, err, "only http")
 	register(t, s, "bare") // a registered agent that declared nothing
-	_, err = s.expose("bare", "app", WhereLocal)
+	_, err = s.expose(testID("bare"), "app", WhereLocal)
 	refusedWith(t, err, "declares no ports")
 	s.localMax = 0
-	_, err = s.expose("web", "app", WhereLocal)
+	_, err = s.expose(testID("web"), "app", WhereLocal)
 	refusedWith(t, err, "local ports are off")
 }
 
 func TestAPortIsOpenForOneAudienceAtATime(t *testing.T) {
 	s := exposing(t)
 	hubTemplate(t, s, "https://%s.example.net/")
-	first, err := s.expose("web", "app", WhereHub)
+	first, err := s.expose(testID("web"), "app", WhereHub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.expose("web", "app", WhereLocal)
+	_, err = s.expose(testID("web"), "app", WhereLocal)
 	refusedWith(t, err, "open for hub", "unexpose")
-	if again, err := s.expose("web", "app", WhereHub); err != nil || again != first {
+	if again, err := s.expose(testID("web"), "app", WhereHub); err != nil || again != first {
 		t.Errorf("the same call again: %+v, %v", again, err)
 	}
-	if err := s.unexpose("web", "app"); err != nil {
+	if err := s.unexpose(testID("web"), "app"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.expose("web", "app", WhereLocal); err != nil || got.Where != WhereLocal {
+	if got, err := s.expose(testID("web"), "app", WhereLocal); err != nil || got.Where != WhereLocal {
 		t.Errorf("%+v, %v", got, err)
 	}
-	_, err = s.expose("web", "app", WhereHub)
+	_, err = s.expose(testID("web"), "app", WhereHub)
 	refusedWith(t, err, "open for local")
 }
 
 func TestExposingTheSameThingAgainWritesNothing(t *testing.T) {
 	s := exposing(t)
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
 	wake := s.events.waker()
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -182,33 +182,33 @@ func TestLocalPortsOpenInTheWholeProjectAreBounded(t *testing.T) {
 	register(t, s, "other")
 	declare(t, s, "other")
 	hubTemplate(t, s, "https://%s.example.net/")
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.expose("other", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("other"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.expose("web", "voice", WhereLocal)
+	_, err := s.expose(testID("web"), "voice", WhereLocal)
 	refusedWith(t, err, "unexpose one first")
-	_, err = s.expose("other", "app", WhereLocal)
+	_, err = s.expose(testID("other"), "app", WhereLocal)
 	refusedWith(t, err, "unexpose one first")
-	if _, err := s.expose("web", "app", WhereHub); err != nil {
+	if _, err := s.expose(testID("web"), "app", WhereHub); err != nil {
 		t.Errorf("a preview counts for nothing: %v", err)
 	}
-	if err := s.unexpose("other", "db"); err != nil {
+	if err := s.unexpose(testID("other"), "db"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.expose("web", "voice", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "voice", WhereLocal); err != nil {
 		t.Errorf("room after an unexpose: %v", err)
 	}
 	s.localMax = 1 // lowered below what is open: nothing closes, nothing more opens
-	if len(s.exposedBy("web", "")) != 3 {
-		t.Errorf("%+v", s.exposedBy("web", ""))
+	if len(s.exposedBy(testID("web"), "")) != 3 {
+		t.Errorf("%+v", s.exposedBy(testID("web"), ""))
 	}
-	if err := s.unexpose("web", "voice"); err != nil {
+	if err := s.unexpose(testID("web"), "voice"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.expose("web", "voice", WhereLocal)
+	_, err = s.expose(testID("web"), "voice", WhereLocal)
 	refusedWith(t, err, "unexpose one first")
 }
 
@@ -224,29 +224,29 @@ func TestUnexposeAnswersTheNoteOverMCPAndHTTP(t *testing.T) {
 
 func TestUnexposingWhatIsNotOpenIsWhatWasAsked(t *testing.T) {
 	s := exposing(t)
-	if err := s.unexpose("web", "app"); err != nil {
+	if err := s.unexpose(testID("web"), "app"); err != nil {
 		t.Error(err)
 	}
-	if err := s.unexpose("web", "nothing-like-it"); err != nil {
+	if err := s.unexpose(testID("web"), "nothing-like-it"); err != nil {
 		t.Error(err)
 	}
 }
 
 func TestAnAgentThatIsNotRegisteredLosesItsExposuresAndPortsToo(t *testing.T) {
 	s := exposing(t)
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
 	// a spawn clears a name this way before it registers: nothing is retired, and nothing may be left for the new instance
 	gone := newRecorder()
-	s.handler().ServeHTTP(gone, mustRequest("DELETE", "/v1/agents/web", nil))
+	s.handler().ServeHTTP(gone, mustRequest("DELETE", "/v1/agents/"+testID("web"), nil))
 	if gone.Code != http.StatusNoContent {
 		t.Fatalf("%d %s", gone.Code, gone.Body)
 	}
-	if list, err := s.readOpened("web"); err != nil || len(list) != 0 {
+	if list, err := s.readOpened(testID("web")); err != nil || len(list) != 0 {
 		t.Errorf("left behind: %+v, %v", list, err)
 	}
-	if ports, err := s.readPorts("web"); err != nil || len(ports) != 0 {
+	if ports, err := s.readPorts(testID("web")); err != nil || len(ports) != 0 {
 		t.Errorf("ports left behind: %+v, %v", ports, err)
 	}
 }
@@ -255,7 +255,7 @@ func TestPortsAreOnlyTakenForARegisteredAgentAndAreChecked(t *testing.T) {
 	s := exposing(t)
 	put := func(agent, body string) int {
 		w := newRecorder()
-		s.handler().ServeHTTP(w, mustRequest("PUT", "/v1/agents/"+agent+"/ports", strings.NewReader(body)))
+		s.handler().ServeHTTP(w, mustRequest("PUT", "/v1/agents/"+testID(agent)+"/ports", strings.NewReader(body)))
 		return w.Code
 	}
 	if put("ghost", `{}`) != http.StatusNotFound {
@@ -274,7 +274,7 @@ func TestPortsAreOnlyTakenForARegisteredAgentAndAreChecked(t *testing.T) {
 	if len(many) != maxExposures+1 || put("web", string(data)) != http.StatusBadRequest {
 		t.Errorf("%d ports accepted", len(many))
 	}
-	if ports, _ := s.readPorts("web"); len(ports) != 3 {
+	if ports, _ := s.readPorts(testID("web")); len(ports) != 3 {
 		t.Errorf("a refused list replaced the kept one: %+v", ports)
 	}
 }
@@ -282,17 +282,17 @@ func TestPortsAreOnlyTakenForARegisteredAgentAndAreChecked(t *testing.T) {
 func TestABootEndsWhatWasExposedAndThePreviewGetsItsIDBack(t *testing.T) {
 	s := exposing(t)
 	hubTemplate(t, s, "https://%s.example.net/")
-	first, err := s.expose("web", "app", WhereHub)
+	first, err := s.expose(testID("web"), "app", WhereHub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.boot("web"); err != nil {
+	if err := s.boot(testID("web")); err != nil {
 		t.Fatal(err)
 	}
-	if list := s.exposedBy("web", ""); len(list) != 0 {
+	if list := s.exposedBy(testID("web"), ""); len(list) != 0 {
 		t.Errorf("left: %+v", list)
 	}
-	again, err := s.expose("web", "app", WhereHub)
+	again, err := s.expose(testID("web"), "app", WhereHub)
 	if err != nil || again.ID != first.ID {
 		t.Errorf("%+v, %v", again, err)
 	}
@@ -301,7 +301,7 @@ func TestABootEndsWhatWasExposedAndThePreviewGetsItsIDBack(t *testing.T) {
 func TestABootWithNothingExposedSaysNothing(t *testing.T) {
 	s := exposing(t)
 	wake := s.events.waker()
-	if err := s.boot("web"); err != nil {
+	if err := s.boot(testID("web")); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -313,45 +313,45 @@ func TestABootWithNothingExposedSaysNothing(t *testing.T) {
 
 func TestABootClearsAListThatCannotBeRead(t *testing.T) {
 	s := exposing(t)
-	if err := os.MkdirAll(filepath.Dir(s.exposuresFile("web")), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.exposuresFile(testID("web"))), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.exposuresFile("web"), []byte("["), 0o644); err != nil {
+	if err := os.WriteFile(s.exposuresFile(testID("web")), []byte("["), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.boot("web"); err != nil {
+	if err := s.boot(testID("web")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Error(err)
 	}
 }
 
 func TestAListThatCannotBeReadIsNotReplaced(t *testing.T) {
 	s := exposing(t)
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
 	damaged := []byte(`[{"name":"db"`)
-	if err := os.WriteFile(s.exposuresFile("web"), damaged, 0o644); err != nil {
+	if err := os.WriteFile(s.exposuresFile(testID("web")), damaged, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.expose("web", "app", WhereLocal); err == nil {
+	if _, err := s.expose(testID("web"), "app", WhereLocal); err == nil {
 		t.Error("expose answered as if nothing was exposed")
 	}
-	if err := s.unexpose("web", "db"); err == nil {
+	if err := s.unexpose(testID("web"), "db"); err == nil {
 		t.Error("unexpose answered as if nothing was exposed")
 	}
-	if got, err := os.ReadFile(s.exposuresFile("web")); err != nil || !bytes.Equal(got, damaged) {
+	if got, err := os.ReadFile(s.exposuresFile(testID("web"))); err != nil || !bytes.Equal(got, damaged) {
 		t.Errorf("the list was replaced: %q, %v", got, err)
 	}
-	if list := s.exposedBy("web", ""); len(list) != 0 {
+	if list := s.exposedBy(testID("web"), ""); len(list) != 0 {
 		t.Errorf("%+v", list)
 	}
 }
 
 func TestAnExposureInTheStatusListIsSeenAsAChange(t *testing.T) {
-	before, after := []AgentStatus{{Agent: "web"}}, []AgentStatus{{Agent: "web", Exposed: []Exposure{{Name: "db"}}}}
+	before, after := []AgentStatus{{ID: testID("web"), Name: "web"}}, []AgentStatus{{ID: testID("web"), Name: "web", Exposed: []Exposure{{Name: "db"}}}}
 	if sameState(before, after) {
 		t.Error("the status log would not say so")
 	}
@@ -359,10 +359,10 @@ func TestAnExposureInTheStatusListIsSeenAsAChange(t *testing.T) {
 
 func TestTheExposedListOfTheAgentIsWhatTheRelayGates(t *testing.T) {
 	s := exposing(t)
-	if _, err := s.expose("web", "db", WhereLocal); err != nil {
+	if _, err := s.expose(testID("web"), "db", WhereLocal); err != nil {
 		t.Fatal(err)
 	}
-	list := s.exposedBy("web", "")
+	list := s.exposedBy(testID("web"), "")
 	if len(list) != 1 || list[0].Name != "db" || list[0].Where != WhereLocal || list[0].Address != "box.lan:20002" {
 		t.Errorf("%+v", list)
 	}
@@ -392,14 +392,14 @@ func TestATemplateThatIsNoAddressIsRefusedAndEmptyClears(t *testing.T) {
 func TestAPreviewOpenWhenTheHubGoesIsRefusedAgainUntilThereIsOne(t *testing.T) {
 	s := exposing(t)
 	hubTemplate(t, s, "https://%s.example.net/")
-	if _, err := s.expose("web", "app", WhereHub); err != nil {
+	if _, err := s.expose(testID("web"), "app", WhereHub); err != nil {
 		t.Fatal(err)
 	}
 	hubTemplate(t, s, "")
-	_, err := s.expose("web", "app", WhereHub)
+	_, err := s.expose(testID("web"), "app", WhereHub)
 	refusedWith(t, err, "no hub")
 	hubTemplate(t, s, "https://%s.other.net/")
-	if got, err := s.expose("web", "app", WhereHub); err != nil || !strings.Contains(got.Address, "other.net") {
+	if got, err := s.expose(testID("web"), "app", WhereHub); err != nil || !strings.Contains(got.Address, "other.net") {
 		t.Errorf("%+v, %v", got, err)
 	}
 }

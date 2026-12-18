@@ -164,8 +164,8 @@ func (h *Hub) graphHosts(ctx context.Context, project string, names map[string]s
 	m.mu.Lock()
 	if f := m.audits[project]; f != nil {
 		for _, e := range f.events {
-			if _, ok := names[e.Instance]; ok && e.Host != "" && e.Kind == proxy.KindConnect && e.Decision == proxy.OutcomeAllow {
-				at(e.Instance, e.Host).Conns++
+			if _, ok := names[e.AgentID]; ok && e.Host != "" && e.Kind == proxy.KindConnect && e.Decision == proxy.OutcomeAllow {
+				at(e.AgentID, e.Host).Conns++
 			}
 		}
 	}

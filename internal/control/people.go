@@ -102,18 +102,21 @@ type Creator struct {
 }
 
 // startedBy is who started an agent; nil when it is not known (an agent registered before egzo said).
-func (s *server) startedBy(agent string) *Creator {
-	identity, ok := s.readIdentity(agent)
+func (s *server) startedBy(id string) *Creator {
+	identity, ok := s.readIdentity(id)
 	if !ok || identity.Starter == "" {
 		return nil
 	}
 	return &Creator{ID: identity.Starter, Name: nameOfStarter(identity, s.readPeople())}
 }
 
-// nameOfStarter is the name a starter is known by: a parent agent's name, or a hub user's, else the name spawn gave.
+// nameOfStarter is the name a starter is known by: a parent agent's or a hub user's name, else the name spawn gave.
 func nameOfStarter(identity Identity, people map[string]Person) string {
-	if name, ok := strings.CutPrefix(identity.Starter, "agent:"); ok {
-		return name
+	if id, ok := strings.CutPrefix(identity.Starter, "agent:"); ok {
+		if identity.StarterName != "" {
+			return identity.StarterName
+		}
+		return id
 	}
 	if p, ok := people[identity.Starter]; ok && p.Name != "" {
 		return p.Name

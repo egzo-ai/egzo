@@ -51,8 +51,8 @@ def test_each_instance_gets_the_profile_of_its_template_and_every_decision_is_in
     events = probe.audit(agent=allow)
     allowed = next(e for e in events if e["host"] == "example.com" and e["event"] == "connect")
     assert allowed["decision"] == "allow" and allowed["mode"] == "tunnel" and allowed["protocol"] == "https"
-    assert allowed["agent"] == allow and allowed["profile"] == "allow"
-    assert allowed["instance"] == probe.container(allow).labels["ai.egzo.instance-id"], "the name for people, the id for history"
+    assert allowed["agent_id"] == probe.container(allow).labels["ai.egzo.instance-id"] and allowed["profile"] == "allow"
+    assert "instance" not in allowed and "agent" not in allowed, "the instance id is the reference"
     denied = next(e for e in events if e["host"] == "example.org")
     assert denied["event"] == "connect" and denied["decision"] == "deny" and denied["profile"] == "allow"
     assert denied["reason"]["code"] == "not-in-profile" and denied["reason"]["text"], "a code for tools, a text for people"

@@ -53,20 +53,24 @@ const Operator = "operator"
 // actorID is what follows the kind of an actor: a user's id (an email address is one) or an agent's name.
 var actorID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$`)
 
-// Actor reports whether s names who did something: "operator", or one of kinds and an id ("user:<id>"). A place that takes
-// actors names the kinds it takes.
+// Actor reports whether s names who did something: "operator", "user:<id>", or "agent:<instance id>". A place that takes actors
+// names the kinds it takes. An agent is its instance id: a name can come back, an id never does.
 func Actor(s string, kinds ...string) bool {
 	if s == Operator {
 		return true
 	}
 	kind, id, found := strings.Cut(s, ":")
-	if !found || !actorID.MatchString(id) {
+	if !found {
 		return false
 	}
 	for _, k := range kinds {
-		if kind == k {
-			return true
+		if kind != k {
+			continue
 		}
+		if k == "agent" {
+			return InstanceID(id)
+		}
+		return actorID.MatchString(id)
 	}
 	return false
 }

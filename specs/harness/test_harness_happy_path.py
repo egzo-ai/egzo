@@ -94,7 +94,7 @@ def wait_until(check, what, timeout, context=None):
 
 def idle(p, name):
     rows = [json.loads(line) for line in p.ok("events").stdout.splitlines() if line.startswith("{")]
-    rows = [e for e in rows if e["type"] == "activity" and e.get("agent") == name]
+    rows = [e for e in rows if e["type"] == "activity" and e.get("agent_name") == name]
     return rows and rows[-1]["text"] == "idle"
 
 

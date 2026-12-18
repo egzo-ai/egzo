@@ -40,7 +40,7 @@ func TestTheHubSaysTheNamesOfThePeopleWhoStartedAgents(t *testing.T) {
 	if code := r.put("/v1/people", `{"user:7":{"name":"Joe Smith"}}`); code != http.StatusNoContent {
 		t.Fatalf("people: %d", code)
 	}
-	if you := r.startedBy("coder"); you.StartedBy == nil || *you.StartedBy != (Creator{ID: "user:7", Name: "Joe Smith"}) {
+	if you := r.startedBy(testID("coder")); you.StartedBy == nil || *you.StartedBy != (Creator{ID: "user:7", Name: "Joe Smith"}) {
 		t.Errorf("after the hub says = %+v", you.StartedBy)
 	}
 	for _, bad := range []string{`{"operator":{"name":"x"}}`, `{"agent:coder":{}}`, `{"user:7":{"name":"two\nlines"}}`, `[]`} {
@@ -52,7 +52,7 @@ func TestTheHubSaysTheNamesOfThePeopleWhoStartedAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.startedBy("coder"); got == nil || got.Name != "Joe Smith" {
+	if got := reopened.startedBy(testID("coder")); got == nil || got.Name != "Joe Smith" {
 		t.Errorf("after a restart = %+v", got)
 	}
 }
@@ -61,14 +61,14 @@ func TestUpKeepsTheStartersNameSpawnGave(t *testing.T) {
 	r := newRig(t)
 	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:7","starter_name":"Joe"}}`)
 	r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"user:7"}}`)
-	if got := r.srv.startedBy("coder"); got == nil || got.Name != "Joe" {
+	if got := r.srv.startedBy(testID("coder")); got == nil || got.Name != "Joe" {
 		t.Errorf("after up = %+v", got)
 	}
 	if code := r.put("/v1/identities", `{"coder":{"template":"t","harness":"h","starter":"nobody"}}`); code != http.StatusBadRequest {
 		t.Errorf("a starter that is not one: %d", code)
 	}
 	r.put("/v1/identities", `{"reviewer":{"template":"t","harness":"h","starter":"operator"}}`)
-	if got := r.startedBy("reviewer"); got.StartedBy == nil || *got.StartedBy != (Creator{ID: "operator"}) || got.Template != "t" {
+	if got := r.startedBy(testID("reviewer")); got.StartedBy == nil || *got.StartedBy != (Creator{ID: "operator"}) || got.Template != "t" {
 		t.Errorf("an agent the operator started = %+v", got)
 	}
 }
@@ -85,20 +85,20 @@ func TestATaskIsTypedOnceAtTheFirstIdleBeforeAnyAnnouncement(t *testing.T) {
 		t.Errorf("an empty task: %d", code)
 	}
 	r.request("coder", "a request")
-	if got, _ := r.srv.claim("coder", 0); got.Line != "" {
+	if got, _ := r.srv.claim(testID("coder"), 0); got.Line != "" {
 		t.Errorf("typed %q before the agent was idle", got.Line)
 	}
-	if !r.srv.hasTask("coder") || r.srv.hasTask("reviewer") {
+	if !r.srv.hasTask(testID("coder")) || r.srv.hasTask(testID("reviewer")) {
 		t.Error("the holder is not told rightly whether a task waits")
 	}
-	r.srv.setActivity("coder", activityIdle)
-	if got, _ := r.srv.claim("coder", 0); got.Line != "list the open issues" || len(got.IDs) != 0 {
+	r.srv.setActivity(testID("coder"), activityIdle)
+	if got, _ := r.srv.claim(testID("coder"), 0); got.Line != "list the open issues" || len(got.IDs) != 0 {
 		t.Errorf("the first claim = %+v, want the task", got)
 	}
-	if r.srv.hasTask("coder") {
+	if r.srv.hasTask(testID("coder")) {
 		t.Error("a task once typed still waits")
 	}
-	if got, _ := r.srv.claim("coder", 0); got.Line == "list the open issues" || len(got.IDs) != 1 {
+	if got, _ := r.srv.claim(testID("coder"), 0); got.Line == "list the open issues" || len(got.IDs) != 1 {
 		t.Errorf("the second claim = %+v, want the request announced", got)
 	}
 	for _, e := range r.srv.events.all() {

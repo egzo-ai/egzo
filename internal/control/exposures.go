@@ -130,7 +130,7 @@ func (s *server) readPorts(agent string) (map[string]Port, error) {
 // putPorts is the stack telling control which ports a new instance declares, and the address of each one for the local machine. The list
 // comes from the instance's template and is bounded, so a damaged one cannot make the status lines large.
 func (s *server) putPorts(w http.ResponseWriter, r *http.Request) {
-	agent := r.PathValue("name")
+	agent := r.PathValue("id")
 	if _, ok := s.agentFile(agent); !ok {
 		http.Error(w, "invalid agent name", http.StatusBadRequest)
 		return
@@ -355,7 +355,7 @@ func (s *server) unexpose(agent, name string) error {
 // tellExposure records a change that is already made. An event that cannot be written does not undo it, so it is no failure of the call:
 // a call that failed would be tried again, find nothing to do, and still record nothing. The status log hears of it all the same.
 func (s *server) tellExposure(agent, kind, text string) {
-	if _, err := s.events.append(Event{Type: kind, Agent: agent, Actor: "agent:" + agent, Text: text}); err != nil {
+	if _, err := s.events.append(Event{Type: kind, AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, Text: text}); err != nil {
 		logger.Error("cannot record a change of exposures", "agent", agent, "event", kind, "err", err)
 		s.registryChanged()
 	}

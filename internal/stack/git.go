@@ -239,9 +239,9 @@ func leftOverNames(ctx context.Context, c *engine.Client, env PrepEnv, observed 
 }
 
 // proxyEnv is how an agent, or a prep container acting for it, reaches the world: only through the
-// project's proxy, as that agent, trusting the project CA.
-func proxyEnv(project, agent, token string) map[string]string {
-	proxyURL := fmt.Sprintf("http://%s:%s@proxy:%s", agent, token, proxyPort)
+// project's proxy, as that agent's instance id, trusting the project CA.
+func proxyEnv(project, agentID, token string) map[string]string {
+	proxyURL := fmt.Sprintf("http://%s:%s@proxy:%s", agentID, token, proxyPort)
 	bundle, certificate := caAgentDir+"/ca-bundle.crt", caAgentDir+"/ca.crt"
 	return map[string]string{
 		"HTTPS_PROXY": proxyURL, "https_proxy": proxyURL, "HTTP_PROXY": proxyURL, "http_proxy": proxyURL,
@@ -319,8 +319,8 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 			cmd = append(cmd, "--reuse")
 		}
 		cmd = append(cmd, target)
-		stdout, err := runGit(ctx, c, project, dir, env, project.Agents[worktree.Instance].Egress, worktree.Instance, tokens[worktree.Instance],
-			InstanceNetwork(project.Name, worktree.Instance), cmd, mounts)
+		stdout, err := runGit(ctx, c, project, dir, env, project.Agents[worktree.Instance].Egress, from.ID, worktree.Instance,
+			tokens[worktree.Instance], InstanceNetwork(project.Name, worktree.Instance), cmd, mounts)
 		if err != nil {
 			if madeBase {
 				_ = c.API.VolumeRemove(context.WithoutCancel(ctx), worktree.Base, true) // best effort cleanup
@@ -341,17 +341,19 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 	return nil
 }
 
-// runGit runs one prep run in a prep container on a network the proxy serves, as agent, which the proxy has bound to profile. The run
-// gets agent's stand-ins and git's credential helper, as the agent does, so the proxy swaps in the token for it alone.
-func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, profile, agent, token, network string, cmd []string, mounts []MountSpec) (string, error) {
-	vars, err := standInEnv(ctx, c, project.Name, project.Egress[profile], agent)
+// runGit runs one prep run in a prep container on a network the proxy serves, as the agent of instance id and name, which the proxy
+// has bound to profile. The run gets the agent's stand-ins and git's credential helper, as the agent does, so the proxy swaps in the
+// token for it alone.
+func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, profile, agentID, agentName, token, network string,
+	cmd []string, mounts []MountSpec) (string, error) {
+	vars, err := standInEnv(ctx, c, project.Name, project.Egress[profile], agentID, agentName)
 	if err != nil {
 		return "", err
 	}
 	if vars == nil {
 		vars = map[string]string{}
 	}
-	maps.Copy(vars, proxyEnv(project.Name, agent, token))
+	maps.Copy(vars, proxyEnv(project.Name, agentID, token))
 	vars["HOME"] = "/tmp"
 	all := append([]MountSpec{{Source: project.Name + "_ca", Target: caAgentDir, ReadOnly: true}}, mounts...)
 	return RunPrep(ctx, c, PrepSpec{
@@ -429,8 +431,8 @@ func checkRemote(ctx context.Context, c *engine.Client, project *config.Resolved
 	}
 	profile := project.Agents[agent].Egress
 	cmd := []string{"/egzo", "prep", "git", "remote", "--url", ws.Git.URL}
-	err := withPrepIdentity(ctx, c, project, dir, profile, func(network, token string) error {
-		_, err := runGit(ctx, c, project, dir, env, profile, prepIdentity, token, network, cmd, nil)
+	err := withPrepIdentity(ctx, c, project, dir, profile, func(network, id, token string) error {
+		_, err := runGit(ctx, c, project, dir, env, profile, id, prepIdentity, token, network, cmd, nil)
 		return err
 	})
 	if err != nil {
@@ -459,8 +461,8 @@ func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, 
 		cmd = append(cmd, "--branch", ws.Git.Branch)
 	}
 	cmd = append(cmd, containerBase(name))
-	err = withPrepIdentity(ctx, c, project, dir, profile, func(network, token string) error {
-		_, err := runGit(ctx, c, project, dir, env, profile, prepIdentity, token, network, cmd,
+	err = withPrepIdentity(ctx, c, project, dir, profile, func(network, id, token string) error {
+		_, err := runGit(ctx, c, project, dir, env, profile, id, prepIdentity, token, network, cmd,
 			[]MountSpec{{Source: volume, Target: containerBase(name)}})
 		return err
 	})
@@ -475,9 +477,10 @@ func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, 
 
 // withPrepIdentity gives fn a network the proxy serves and a token that is bound to profile, then takes both
 // away again. It is how a prep run that belongs to no instance reaches the world: through the proxy, like an agent.
-func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Resolved, dir, profile string, fn func(network, token string) error) (err error) {
+func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Resolved, dir, profile string, fn func(network, id, token string) error) (err error) {
 	net := InstanceNetwork(project.Name, prepIdentity)
 	control := project.Name + "-control-1"
+	prepID := NewInstanceID()
 	_ = removeSidecarNetwork(ctx, c, project.Name, net) // a network left by a run that was killed
 	identity := engine.Identity{Project: project.Name, Service: "prep", Kind: "prep", ProjectDir: dir}
 	removeNetwork, err := sidecarNetwork(ctx, c, project.Name, net, identity)
@@ -487,23 +490,22 @@ func withPrepIdentity(ctx context.Context, c *engine.Client, project *config.Res
 	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer func() {
 		defer stop()
-		_ = unbindProxy(cleanup, c, project.Name, prepIdentity)       // best effort cleanup
-		_ = unregisterControl(cleanup, c, project.Name, prepIdentity) // best effort cleanup
-		_ = removeNetwork(cleanup)                                    // best effort cleanup
+		_ = unbindProxy(cleanup, c, project.Name, prepID)       // best effort cleanup
+		_ = unregisterControl(cleanup, c, project.Name, prepID) // best effort cleanup
+		_ = removeNetwork(cleanup)                              // best effort cleanup
 	}()
-	_ = unregisterControl(ctx, c, project.Name, prepIdentity) // what an earlier one left, if anything
-	if err := registerControl(ctx, c, project.Name, prepIdentity); err != nil {
+	if err := registerControl(ctx, c, project.Name, prepID, prepIdentity); err != nil {
 		return fmt.Errorf("register %s with the control sidecar: %w", prepIdentity, err)
 	}
-	tokens, err := fetchTokens(ctx, c, control, []string{prepIdentity})
+	tokens, err := fetchTokens(ctx, c, control, []string{prepID})
 	if err != nil {
 		return err
 	}
 	// Each prep run is an identity of its own in the audit trail, as an instance is.
-	if err := bindProxy(ctx, c, project.Name, prepIdentity, NewInstanceID(), tokens[prepIdentity], profile); err != nil {
+	if err := bindProxy(ctx, c, project.Name, prepID, tokens[prepID], profile); err != nil {
 		return err
 	}
-	return fn(net, tokens[prepIdentity])
+	return fn(net, prepID, tokens[prepID])
 }
 
 // baseWorkspaces lists the git workspaces that have a base clone, from the volumes observed.

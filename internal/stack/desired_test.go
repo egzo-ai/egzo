@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -17,6 +18,16 @@ import (
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/harness"
 )
+
+func instanceIDForTest(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	out := make([]byte, 26)
+	for i := range out {
+		out[i] = alphabet[int(sum[i])%len(alphabet)]
+	}
+	return string(out)
+}
 
 func desireProject() *config.Resolved {
 	return &config.Resolved{
@@ -52,7 +63,7 @@ func desireErr(project *config.Resolved, dir string, inputs Inputs) (Desired, er
 		return desired, err
 	}
 	for _, name := range sortedKeys(project.Agents) {
-		instance, err := DesireInstance(project, dir, inputs, name, InstanceIdentity{Template: name, Actor: "operator", TemplateHash: "th"})
+		instance, err := DesireInstance(project, dir, inputs, name, InstanceIdentity{ID: instanceIDForTest(name), Template: name, Actor: "operator", TemplateHash: "th"})
 		if err != nil {
 			return desired, err
 		}
@@ -203,8 +214,8 @@ func TestDesireAgentContainer(t *testing.T) {
 		t.Errorf("env is not sorted, so the config hash would be unstable: %v", coder.Env)
 	}
 	for _, want := range []string{
-		"EGZO_AGENT=coder", "EGZO_PROJECT=proj", "EGZO_TOKEN=tok-coder", "LOG=debug",
-		"HTTPS_PROXY=http://coder:tok-coder@proxy:3128",
+		"EGZO_AGENT=" + instanceIDForTest("coder"), "EGZO_AGENT_NAME=coder", "EGZO_PROJECT=proj", "EGZO_TOKEN=tok-coder", "LOG=debug",
+		"HTTPS_PROXY=http://" + instanceIDForTest("coder") + ":tok-coder@proxy:3128",
 		"SSL_CERT_FILE=/etc/egzo/ca/ca-bundle.crt", "NODE_EXTRA_CA_CERTS=/etc/egzo/ca/ca.crt",
 		"EGZO_CONTROL_URL=http://control:7777",
 	} {

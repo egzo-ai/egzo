@@ -101,7 +101,7 @@ func newRig(t *testing.T, upstreamHandler http.HandlerFunc) *rig {
 // setPolicy loads a profile of the agent's own name and binds the agent to it.
 func (r *rig) setPolicy(agent, token string, allow []string, services ...Service) {
 	r.proxy.SetPolicy(&Policy{Hash: "h", Project: testProject, SecretKey: testSecretKey, Profiles: map[string]Profile{agent: {Allow: allow, Services: services}}})
-	if err := r.proxy.BindAgent(agent, Binding{Instance: testInstance, Token: token, Profile: agent}); err != nil {
+	if err := r.proxy.BindAgent(testAgentID(agent), Binding{Token: token, Profile: agent}); err != nil {
 		panic(err)
 	}
 }
@@ -109,7 +109,7 @@ func (r *rig) setPolicy(agent, token string, allow []string, services ...Service
 // client returns an HTTP client that goes through the proxy as the given agent and trusts trust.
 func (r *rig) client(agent, token string, trust *x509.Certificate) *http.Client {
 	proxyURL, _ := url.Parse(r.front.URL)
-	proxyURL.User = url.UserPassword(agent, token)
+	proxyURL.User = url.UserPassword(testAgentID(agent), token)
 	roots := x509.NewCertPool()
 	roots.AddCert(trust)
 	return &http.Client{Transport: &http.Transport{
@@ -182,13 +182,13 @@ func TestOnlyARequestWithTheAgentsStandInGetsTheCredential(t *testing.T) {
 	client := r.client("coder", "tok", r.ca.Cert)
 
 	mine := agentStandIn(testInstance, "anthropic")
-	if !strings.HasPrefix(mine, "egzo-ph-") || mine == agentStandIn(testInstance, "other") || mine == agentStandIn("01JBX7Q0000000000000000001", "anthropic") {
+	if !strings.HasPrefix(mine, "egzo-ph-") || mine == agentStandIn(testInstance, "other") || mine == agentStandIn(testAgentID("other"), "anthropic") {
 		t.Fatalf("stand-ins = %q: one per instance and service", mine)
 	}
 	if got := r.sendKey(client, mine); got != "REAL-SECRET" {
 		t.Errorf("with the stand-in, upstream saw x-api-key = %q, want the real secret", got)
 	}
-	for _, sent := range []string{"", "something-else", agentStandIn(testInstance, "other"), agentStandIn("01JBX7Q0000000000000000001", "anthropic")} {
+	for _, sent := range []string{"", "something-else", agentStandIn(testInstance, "other"), agentStandIn(testAgentID("other"), "anthropic")} {
 		if got := r.sendKey(client, sent); got != sent {
 			t.Errorf("sent %q, upstream saw %q: a request without the agent's stand-in goes as it was sent", sent, got)
 		}
@@ -204,21 +204,21 @@ func TestOnlyARequestWithTheAgentsStandInGetsTheCredential(t *testing.T) {
 func TestAnAgentsStandInGetsNothingFromAnotherAgent(t *testing.T) {
 	r := newRig(t, nil)
 	r.setPolicy("coder", "tok", nil, anthropic)
-	if err := r.proxy.BindAgent("other", Binding{Instance: "01JBX7Q0000000000000000001", Token: "tok2", Profile: "coder"}); err != nil {
+	if err := r.proxy.BindAgent(testAgentID("other"), Binding{Token: "tok2", Profile: "coder"}); err != nil {
 		t.Fatal(err)
 	}
 	coders := agentStandIn(testInstance, "anthropic")
 	if got := r.sendKey(r.client("other", "tok2", r.ca.Cert), coders); got != coders {
 		t.Errorf("another agent sent coder's stand-in, upstream saw %q", got)
 	}
-	if got := r.sendKey(r.client("other", "tok2", r.ca.Cert), agentStandIn("01JBX7Q0000000000000000001", "anthropic")); got != "REAL-SECRET" {
+	if got := r.sendKey(r.client("other", "tok2", r.ca.Cert), agentStandIn(testAgentID("other"), "anthropic")); got != "REAL-SECRET" {
 		t.Errorf("its own stand-in: upstream saw %q", got)
 	}
-	standIns, ok := r.proxy.StandInsOf("coder")
+	standIns, ok := r.proxy.StandInsOf(testAgentID("coder"))
 	if !ok || !maps.Equal(standIns, map[string]string{"anthropic": coders}) {
 		t.Errorf("StandInsOf(coder) = %v %v", standIns, ok)
 	}
-	if _, ok := r.proxy.StandInsOf("nobody"); ok {
+	if _, ok := r.proxy.StandInsOf(testAgentID("nobody")); ok {
 		t.Error("an agent that is not bound has no stand-ins")
 	}
 }
@@ -226,7 +226,7 @@ func TestAnAgentsStandInGetsNothingFromAnotherAgent(t *testing.T) {
 func TestWithoutTheSecretKeyNothingIsSwapped(t *testing.T) {
 	r := newRig(t, nil)
 	r.proxy.SetPolicy(&Policy{Hash: "h", Profiles: map[string]Profile{"coder": {Services: []Service{anthropic}}}})
-	if err := r.proxy.BindAgent("coder", Binding{Instance: testInstance, Token: "tok", Profile: "coder"}); err != nil {
+	if err := r.proxy.BindAgent(testAgentID("coder"), Binding{Token: "tok", Profile: "coder"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, sent := range []string{"", agentStandIn(testInstance, "anthropic")} {
@@ -234,7 +234,7 @@ func TestWithoutTheSecretKeyNothingIsSwapped(t *testing.T) {
 			t.Errorf("sent %q, upstream saw %q", sent, got)
 		}
 	}
-	if _, ok := r.proxy.StandInsOf("coder"); ok {
+	if _, ok := r.proxy.StandInsOf(testAgentID("coder")); ok {
 		t.Error("no stand-in without the secret key")
 	}
 }
@@ -252,7 +252,7 @@ func TestTheEventsOfAConnectionShareItsIdAndATerminatedConnectionIsClosedLikeATu
 	byConn := map[string][]string{}
 	var order []string
 	for _, event := range r.events("example.com") {
-		if event.Protocol != HTTPS || event.Agent != "coder" || event.Instance != testInstance || event.Profile != "coder" {
+		if event.Protocol != HTTPS || event.AgentID != testInstance || event.Profile != "coder" {
 			t.Errorf("event = %+v", event)
 		}
 		if _, seen := byConn[event.Conn]; !seen {
@@ -524,11 +524,11 @@ func TestEveryEventOfAnAgentCarriesTheIdOfItsInstanceAndABindingNeedsOne(t *test
 	r := newRig(t, nil)
 	r.setPolicy("coder", "tok", []string{"example.com"})
 	r.client("coder", "tok", r.ca.Cert).Get("https://evil.example/")
-	if !strings.Contains(r.audit.String(), `"agent":"coder","instance":"`+testInstance+`"`) {
+	if !strings.Contains(r.audit.String(), `"agent_id":"`+testInstance+`"`) {
 		t.Errorf("audit:\n%s", r.audit.String())
 	}
 	for _, id := range []string{"", "issue-1", "01jbx7q0000000000000000000", "01JBX7Q000000000000000000I"} {
-		if err := r.proxy.BindAgent("reviewer", Binding{Instance: id, Token: "t2", Profile: "coder"}); err == nil {
+		if err := r.proxy.BindAgent(id, Binding{Token: "t2", Profile: "coder"}); err == nil {
 			t.Errorf("a binding with the instance id %q was accepted", id)
 		}
 	}
@@ -562,12 +562,12 @@ func TestRequiresValidProxyCredentials(t *testing.T) {
 		}
 		return response.StatusCode
 	}
-	for name, authorization := range map[string]string{"none": "", "wrong token": "coder:nope", "unknown agent": "ghost:tok"} {
+	for name, authorization := range map[string]string{"none": "", "wrong token": testAgentID("coder") + ":nope", "unknown agent": testAgentID("ghost") + ":tok"} {
 		if got := connect(authorization); got != http.StatusProxyAuthRequired {
 			t.Errorf("%s: status = %d, want 407", name, got)
 		}
 	}
-	if got := connect("coder:tok"); got != http.StatusOK {
+	if got := connect(testAgentID("coder") + ":tok"); got != http.StatusOK {
 		t.Errorf("valid credentials: status = %d, want 200", got)
 	}
 }
@@ -595,11 +595,11 @@ func TestNoCredentialsIsAChallengeAndWrongCredentialsAreADenial(t *testing.T) {
 	if response.StatusCode != http.StatusProxyAuthRequired || response.Header.Get("Proxy-Authenticate") == "" {
 		t.Fatalf("no credentials: %d, challenge %q", response.StatusCode, response.Header.Get("Proxy-Authenticate"))
 	}
-	if events := r.events("example.com"); len(events) != 1 || events[0].Decision != OutcomeChallenge || events[0].Agent != "" || events[0].Reason.Code != CodeNoCredentials {
+	if events := r.events("example.com"); len(events) != 1 || events[0].Decision != OutcomeChallenge || events[0].AgentID != "" || events[0].Reason.Code != CodeNoCredentials {
 		t.Fatalf("events after a bare CONNECT = %+v", events)
 	}
 
-	headers := []string{basic("coder:nope"), basic("ghost:tok"), "Proxy-Authorization: Bearer abc\r\n", "Proxy-Authorization: Basic !!!\r\n", "Proxy-Authorization: \r\n"}
+	headers := []string{basic(testAgentID("coder") + ":nope"), basic(testAgentID("ghost") + ":tok"), "Proxy-Authorization: Bearer abc\r\n", "Proxy-Authorization: Basic !!!\r\n", "Proxy-Authorization: \r\n"}
 	for _, header := range headers {
 		if got := connect(header).StatusCode; got != http.StatusProxyAuthRequired {
 			t.Errorf("%q: status = %d", header, got)
@@ -610,14 +610,14 @@ func TestNoCredentialsIsAChallengeAndWrongCredentialsAreADenial(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 	for _, event := range events {
-		if event.Decision != OutcomeDeny || event.Reason.Code != CodeCredentials || event.Instance != "" || event.Profile != "" {
+		if event.Decision != OutcomeDeny || event.Reason.Code != CodeCredentials || event.Profile != "" {
 			t.Errorf("event = %+v", event)
 		}
 	}
 	// the name is only claimed: it is never the agent
-	for i, want := range []string{"coder", "ghost", "", "", ""} {
-		if events[i].Agent != "" || events[i].ClaimedAgent != want {
-			t.Errorf("event %d: agent %q, claimed %q; want claimed %q", i, events[i].Agent, events[i].ClaimedAgent, want)
+	for i, want := range []string{testAgentID("coder"), testAgentID("ghost"), "", "", ""} {
+		if events[i].AgentID != "" || events[i].ClaimedAgentID != want {
+			t.Errorf("event %d: agent %q, claimed %q; want claimed %q", i, events[i].AgentID, events[i].ClaimedAgentID, want)
 		}
 	}
 	for _, event := range r.events("example.com") {
@@ -636,7 +636,7 @@ func TestAnAuthenticatedConnectionSaysWhoByTheCredentialsWhatWasClaimedWhereFrom
 	}
 	defer conn.Close()
 	io.WriteString(conn, "CONNECT 10.0.0.1:443 HTTP/1.1\r\nHost: 10.0.0.1:443\r\nUser-Agent: curl/8.11.1\r\n"+
-		"Proxy-Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("coder:tok"))+"\r\n\r\n")
+		"Proxy-Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte(testAgentID("coder")+":tok"))+"\r\n\r\n")
 	if _, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func TestAnAuthenticatedConnectionSaysWhoByTheCredentialsWhatWasClaimedWhereFrom
 		t.Fatalf("events = %+v", events)
 	}
 	e := events[0]
-	if e.Agent != "coder" || e.ClaimedAgent != "coder" || e.Instance != testInstance || e.Client != "127.0.0.1" || e.UserAgent != "curl/8.11.1" {
+	if e.AgentID != testInstance || e.ClaimedAgentID != testInstance || e.Client != "127.0.0.1" || e.UserAgent != "curl/8.11.1" {
 		t.Errorf("event = %+v", e)
 	}
 }
@@ -655,7 +655,7 @@ func TestOnlyPort443IsReachable(t *testing.T) {
 	r.setPolicy("coder", "tok", []string{"*"})
 	conn, _ := net.Dial("tcp", strings.TrimPrefix(r.front.URL, "http://"))
 	defer conn.Close()
-	auth := base64.StdEncoding.EncodeToString([]byte("coder:tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("coder") + ":tok"))
 	io.WriteString(conn, "CONNECT example.com:22 HTTP/1.1\r\nHost: example.com:22\r\nProxy-Authorization: Basic "+auth+"\r\n\r\n")
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
@@ -685,7 +685,7 @@ func (r *rig) tunnelTo(host string) net.Conn {
 		r.t.Fatal(err)
 	}
 	r.t.Cleanup(func() { conn.Close() })
-	auth := base64.StdEncoding.EncodeToString([]byte("coder:tok"))
+	auth := base64.StdEncoding.EncodeToString([]byte(testAgentID("coder") + ":tok"))
 	io.WriteString(conn, "CONNECT "+host+":443 HTTP/1.1\r\nHost: "+host+":443\r\nProxy-Authorization: Basic "+auth+"\r\n\r\n")
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil || response.StatusCode != http.StatusOK {
@@ -799,7 +799,7 @@ func TestParseServerNameHandlesOddHellos(t *testing.T) {
 }
 
 // testInstance is the id of every instance a test binds.
-const testInstance = "01JBX7Q0000000000000000000"
+var testInstance = testAgentID("coder")
 
 // first is the first of two results.
 func first[T, U any](value T, _ U) T { return value }

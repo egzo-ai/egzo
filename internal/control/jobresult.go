@@ -19,7 +19,7 @@ func (s *server) jobDenied(record *jobRecord) {
 	}
 	subject := "Job denied: " + record.Template
 	text := fmt.Sprintf("Your %s job %s was denied: %s. Nothing ran. run_job starts a new request.", record.Template, record.ID, reason)
-	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: termsafe.ClipRunes(subject, maxSubject), Text: termsafe.ClipRunes(text, maxTextSize),
+	_, _, _ = s.send(sendRequest{From: egzoSender, To: "agent:" + record.AgentID, Subject: termsafe.ClipRunes(subject, maxSubject), Text: termsafe.ClipRunes(text, maxTextSize),
 		Key: "job:" + record.ID, Notice: noticeJob})
 }
 
@@ -120,7 +120,7 @@ func (s *server) jobResult(record *jobRecord, end hublink.JobEnd) {
 		subject = "Job failed: " + record.Template
 	}
 	final := termsafe.ClipBytes(text.String(), maxTextSize)
-	if _, _, err := s.send(sendRequest{From: egzoSender, To: "agent:" + record.Agent, Subject: termsafe.ClipRunes(subject, maxSubject), Text: final,
+	if _, _, err := s.send(sendRequest{From: egzoSender, To: "agent:" + record.AgentID, Subject: termsafe.ClipRunes(subject, maxSubject), Text: final,
 		Key: "job:" + record.ID, Notice: noticeJob}); err != nil {
 		logger.Error("tell the agent how its job ended", "job", record.ID, "err", err)
 	}

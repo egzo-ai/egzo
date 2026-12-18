@@ -454,7 +454,7 @@ func (p *Peer) People(ctx context.Context, people map[string]Person) error {
 // same key is the same message.
 func (p *Peer) SendMessage(ctx context.Context, agent, actor, subject, text, key string, interrupt bool) (Sent, error) {
 	var sent Sent
-	return sent, p.ask(ctx, Request{Verb: VerbSend, Agent: agent, Actor: actor, Subject: subject, Text: text, Key: key, Interrupt: interrupt}, nil, &sent)
+	return sent, p.ask(ctx, Request{Verb: VerbSend, AgentID: agent, Actor: actor, Subject: subject, Text: text, Key: key, Interrupt: interrupt}, nil, &sent)
 }
 
 // Resolve answers a question, or closes a request, addressed to one of the hub's users. outcome "" is done. key, the platform's id of the
@@ -471,23 +471,23 @@ func (p *Peer) Undelivered(ctx context.Context, message, reason string) error {
 
 // Start starts an instance.
 func (p *Peer) Start(ctx context.Context, agent string) error {
-	return p.ask(ctx, Request{Verb: VerbStart, Agent: agent}, nil, nil)
+	return p.ask(ctx, Request{Verb: VerbStart, AgentID: agent}, nil, nil)
 }
 
 // Stop stops an instance.
 func (p *Peer) Stop(ctx context.Context, agent string) error {
-	return p.ask(ctx, Request{Verb: VerbStop, Agent: agent}, nil, nil)
+	return p.ask(ctx, Request{Verb: VerbStop, AgentID: agent}, nil, nil)
 }
 
 // Remove removes an instance and what it owns.
 func (p *Peer) Remove(ctx context.Context, agent string, progress func(string)) error {
-	return p.ask(ctx, Request{Verb: VerbRemove, Agent: agent}, progress, nil)
+	return p.ask(ctx, Request{Verb: VerbRemove, AgentID: agent}, progress, nil)
 }
 
 // Events returns the latest events of the project's control sidecar, oldest first.
 func (p *Peer) Events(ctx context.Context, agent string, limit int) ([]Event, error) {
 	var events []Event
-	return events, p.ask(ctx, Request{Verb: VerbEvents, Agent: agent, Limit: limit}, nil, &events)
+	return events, p.ask(ctx, Request{Verb: VerbEvents, AgentID: agent, Limit: limit}, nil, &events)
 }
 
 // Logs returns the end of a container's log.
@@ -517,7 +517,7 @@ func (p *Peer) Resources(ctx context.Context) ([]Resources, error) {
 // DialPort connects to a port an agent exposed. As with a net.Dialer, ctx covers the dial and nothing after it: the connection lasts until it
 // is closed or the link goes.
 func (p *Peer) DialPort(ctx context.Context, agent string, port int) (net.Conn, error) {
-	return p.dial(ctx, Request{Verb: VerbForward, Agent: agent, Port: port})
+	return p.dial(ctx, Request{Verb: VerbForward, AgentID: agent, Port: port})
 }
 
 // Workspaces lists the project's workspace volumes.
@@ -530,13 +530,13 @@ func (p *Peer) Workspaces(ctx context.Context) ([]Workspace, error) {
 // DialFiles connects to the file server of a workspace: a directory, or with instance the worktree of that instance. It speaks HTTP, GET
 // only. ctx covers the dial, as for DialPort.
 func (p *Peer) DialFiles(ctx context.Context, workspace, instance string) (net.Conn, error) {
-	return p.dial(ctx, Request{Verb: VerbFiles, Workspace: workspace, Instance: instance})
+	return p.dial(ctx, Request{Verb: VerbFiles, Workspace: workspace, InstanceID: instance})
 }
 
 // DialAHP connects to the chat of an agent spawned in AHP mode: lines of JSON both ways (see VerbAHP). readOnly keeps the client from acting
 // in the chat. ctx covers the dial, as for DialPort.
 func (p *Peer) DialAHP(ctx context.Context, agent string, readOnly bool) (net.Conn, error) {
-	return p.dial(ctx, Request{Verb: VerbAHP, Agent: agent, ReadOnly: readOnly})
+	return p.dial(ctx, Request{Verb: VerbAHP, AgentID: agent, ReadOnly: readOnly})
 }
 
 // dial asks a verb that becomes a byte stream once its Done comes without an error.
@@ -627,7 +627,7 @@ func (c *portConn) Close() error {
 
 // Attach connects a terminal to an agent's session until it ends or ctx is cancelled.
 func (p *Peer) Attach(ctx context.Context, agent string, term Terminal) error {
-	stream, lines, end, err := p.call(ctx, Request{Verb: VerbAttach, Agent: agent, Size: term.Size}, nil, nil)
+	stream, lines, end, err := p.call(ctx, Request{Verb: VerbAttach, AgentID: agent, Size: term.Size}, nil, nil)
 	if err != nil {
 		return err
 	}

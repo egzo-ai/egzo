@@ -7,6 +7,24 @@ ever gets a short fixed line that announces a message; the agent fetches the tex
 contains can be typed into the terminal, so a message cannot pretend to be you. The one exception is not a message: the
 [task](#who-started-an-agent) the person who spawned an agent gave it, typed once as its first prompt.
 
+## Names and ids
+
+Every agent reference egzo stores, sends or compares is the instance's durable id, the ULID in `ai.egzo.instance-id`,
+written `agent:<instance id>` in an address. A name is a label for people to read and type. A name can be given to another
+instance later; an id never is.
+
+- The CLI and the MCP tools take a name (`egzo agent rm coder-1`, `message(to: "agent:coder-1")`) or the id
+  (`agent:<instance id>`). The CLI or the control sidecar resolves a live name to that agent's instance id at that
+  moment. A name that no live instance has is refused; an id of a removed agent fails with "that agent was removed".
+  A later instance of the same name is another agent with another id and inherits nothing.
+- Messages store `from` and `to` as `agent:<instance id>`, `user:<id>`, `operator` or `egzo`. When an agent reads a
+  message, `from` and `to` show the live agent's name, and `from_id` and `to_id` carry the instance ids for replies;
+  `egzo message ls` shows names too. Control events, the hub's link and the audit trail carry `agent_id` (or
+  `AgentID`) and the name beside it for display only, never a name as the reference.
+- The container's `ai.egzo.actor` is `agent:<parent instance id>` for an agent's child, `user:<id>` for a hub user's
+  agent or `operator` for the CLI; `EGZO_AGENT`, the proxy credential's user name and `HTTPS_PROXY` hold the instance id,
+  and `EGZO_AGENT_NAME` holds the name for the harness prompt. `egzo ps` shows the actor address.
+
 ## Sending a task
 
 ```console
@@ -61,8 +79,10 @@ change closes the one it has not resolved and says everything that changed since
 ## Who started an agent
 
 Every agent is told who started it, the person to turn to: `operator` for an agent spawned with the CLI, a hub user (`user:<id>`, by
-name) for one spawned in the hub, or the agent that spawned it (`agent:<name>`, see below). `agents` shows it under `you.started_by`,
-and who started each other agent under that agent's `started_by`, with the name the hub gives.
+name) for one spawned in the hub, or the agent that spawned it (`agent:<parent instance id>`, see below). `agents` shows it under
+`you.started_by`, and who started each other agent under that agent's `started_by`, as `{id, name}`: the creating
+user's or spawning agent's id, and the name for display. Each agent in `agents` also carries its own `id` (instance id)
+and `name`.
 
 A hub user is always reachable: what an agent sends them waits in their [inbox](hub.md#the-inbox), and a
 [notification](hub.md#notifications), when they turned them on, only tells them. An agent is never told ahead of time whether a person can
@@ -93,8 +113,8 @@ An attended agent is told nothing about being attended: it is the normal case. E
 prompt and its first prompt, attended or not, with a task or not, is written out in the spec `specs/project/test_project_start.py`,
 and what each harness adds around it in `specs/harness/prompts` ([pinned harness prompts](../specs/README.md#pinned-harness-prompts)).
 
-So agents can hand work to each other (`message` to `agent:reviewer-1`, end the turn until the reply is announced, then resolve
-their own request). An agent is told not to sleep or loop inside its turn to wait: an agent that never ends its turn is never idle,
+So agents can hand work to each other (`message` to `agent:reviewer-1`, a typed name the control sidecar resolves to
+the live instance id, end the turn until the reply is announced, then resolve their own request). An agent is told not to sleep or loop inside its turn to wait: an agent that never ends its turn is never idle,
 so nothing is announced to it; `list_messages` still shows it the reply if it checks. Agents never share a network: messages, a shared directory workspace and the commits of a git workspace (in worktree mode; in
 [clone mode](workspaces.md#clone-mode) nothing, unless agents push to the remote) are the only paths between them. Each agent is told its own [workspaces](workspaces.md#what-an-agent-is-told) and how to hand over code;
 `agents` gives the other agents' names, templates, harnesses, activity, who started each and whom each works for, and every template
@@ -106,11 +126,14 @@ others (for example "to reach service X, ask agent Y") belongs in its prompt.
 An agent whose template has [`spawns:`](project-file.md#spawns) gets four more tools: `spawn_agent(template, name, subject, task)`
 (`template` a listed name or `self`; `name` optional), and `stop_agent`, `start_agent`, `remove_agent` for the agents it spawned, and no
 other. `agents` is the one list: it shows every template with `can_spawn` (what its agents may themselves spawn), the caller's own
-`can_spawn`, and marks each agent it spawned with `spawned_by_you`. A harness without MCP spawns with `POST /v1/agents`. The new agent's `actor` is `agent:<parent>` (`egzo ps`,
-`ACTOR`), its `ai.egzo.principal` its parent's (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the
-first agent owns the whole tree), it has its own template's access, it gets the task as a request from its parent, unattended, and it
-stays when its parent is removed. Ownership goes by name and principal: a later agent of the parent's name with the same principal (in a
-project run from the CLI, every agent's is `operator`) owns the children the earlier one left.
+`can_spawn`, and marks each agent it spawned with `spawned_by_you`. A harness without MCP spawns with `POST /v1/agents`.
+The new agent's `actor` is `agent:<parent instance id>` (`egzo ps`, `ACTOR`), its `ai.egzo.principal` its parent's
+(`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the first agent owns the whole
+tree), it has its own template's access, it gets the task as a request from its parent's address, unattended, and it
+stays when its parent is removed. Ownership is by instance id and principal: a child belongs to the parent whose
+instance id is in `child.actor == "agent:" + parent.instanceID` and whose principal is the child's. A later agent of the
+parent's name is another instance id and owns none of the children the earlier one left. There is no separate parent
+label: the actor is the parent's id.
 
 The control sidecar checks the policy and ownership and hands the request to the project's link, which does it and tells the hub through
 the events feed (`agent.spawn`, `agent.start`, `agent.stop`, `agent.rm`), for its audit log: it works only in a project linked to a hub.
@@ -163,6 +186,7 @@ agent as a reply, announced in its terminal like any message. An answer is final
   person can answer), `stopped`.
 - `OPEN`: requests the agent has fetched and not resolved.
 - `WAITING`: it has asked a question nobody answered.
+- `ACTOR`: who started the agent: `operator`, `user:<id>`, or `agent:<parent instance id>` for an agent's child.
 
 Hooks (Claude Code) or a plugin (OpenCode) provide the activity ([harnesses](harnesses.md)). For a `custom` image, quiet output means idle.
 

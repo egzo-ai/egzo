@@ -214,8 +214,8 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 	})
 	mux.HandleFunc("PUT /agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		if !names.Instance(name) {
-			http.Error(w, "invalid agent name", http.StatusBadRequest)
+		if !names.InstanceID(name) {
+			http.Error(w, "invalid agent id", http.StatusBadRequest)
 			return
 		}
 		var binding Binding
@@ -231,8 +231,8 @@ func operatorHandler(server *Server, store *Store, cfg Config) http.Handler {
 	})
 	mux.HandleFunc("DELETE /agents/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		if !names.Instance(name) {
-			http.Error(w, "invalid agent name", http.StatusBadRequest)
+		if !names.InstanceID(name) {
+			http.Error(w, "invalid agent id", http.StatusBadRequest)
 			return
 		}
 		server.UnbindAgent(name)

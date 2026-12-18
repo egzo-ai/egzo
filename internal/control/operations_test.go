@@ -92,20 +92,20 @@ func (r *rig) notice(agent, want string) {
 func TestAnAgentOfTheSameNameWithAnotherPrincipalOwnsNothing(t *testing.T) {
 	r := spawning(t)
 	body := `{"coder":{"template":"coder","starter":"user:7","principal":"user:7"},` +
-		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+		`"reviewer":{"template":"reviewer","starter":"agent:` + testID("coder") + `","principal":"user:7"}}`
 	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
 		t.Fatal(code)
 	}
-	if !r.srv.spawnedBy("coder", "reviewer") {
+	if !r.srv.spawnedBy(testID("coder"), testID("reviewer")) {
 		t.Error("an agent does not own the child of its own name and principal")
 	}
 	// The earlier coder is gone and a new one of its name works for another person: it inherits nothing.
 	body = `{"coder":{"template":"coder","starter":"user:8","principal":"user:8"},` +
-		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+		`"reviewer":{"template":"reviewer","starter":"agent:` + testID("coder") + `","principal":"user:7"}}`
 	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
 		t.Fatal(code)
 	}
-	if r.srv.spawnedBy("coder", "reviewer") {
+	if r.srv.spawnedBy(testID("coder"), testID("reviewer")) {
 		t.Error("a later agent of the same name with another principal owns the child")
 	}
 }
@@ -140,7 +140,7 @@ func TestOnlyATemplateWithSpawnsGetsTheToolsAndARefusalNeverReachesTheLink(t *te
 	if got, failure := r.spawn("coder", "self"); failure != "" || !strings.HasPrefix(got["note"].(string), "accepted") {
 		t.Fatalf("spawn self = %v %q", got, failure)
 	}
-	if op := <-seen; op.Template != "coder" || op.Parent != "coder" || op.Task != "fix issue 412" || op.Subject != "Fix 412" {
+	if op := <-seen; op.Template != "coder" || op.ParentID != testID("coder") || op.Task != "fix issue 412" || op.Subject != "Fix 412" {
 		t.Errorf("the link was handed %+v: the refused one first, or self not the parent's template", op)
 	}
 }

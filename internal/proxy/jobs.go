@@ -271,6 +271,18 @@ func (s *Server) BoundJobs() []string {
 
 // jobFor finds the job a proxy credential names: the same path as authenticate, for the other map. It returns a copy, so a caller
 // reads the binding without the lock; the one fetch of the secrets takes the lock itself.
+// isJob says whether id names a job the proxy holds or has ended and still remembers: a job's credential is a ULID like an
+// agent's instance id, so a denial names it as claimed_job only when the id is one the proxy has known as a job.
+func (s *Server) isJob(id string) bool {
+	s.jobsMu.RLock()
+	defer s.jobsMu.RUnlock()
+	if _, ok := s.jobs[id]; ok {
+		return true
+	}
+	_, ok := s.jobTombs[id]
+	return ok
+}
+
 func (s *Server) jobFor(policy *Policy, id, token string) (*Profile, *JobBinding) {
 	s.jobsMu.RLock()
 	var job JobBinding
@@ -309,7 +321,7 @@ func (s *Server) serveJobSecrets(w http.ResponseWriter, r *http.Request) {
 	c.userAgent = r.Header.Get("User-Agent")
 	id, token, hasCredentials := proxyCredentials(r)
 	if hasCredentials {
-		c.claims(id)
+		c.claimsJob(id)
 	}
 	policy := s.policy.Load()
 	if policy == nil {

@@ -738,7 +738,7 @@ func TestWhatALinkSaysOfItselfIsBounded(t *testing.T) {
 	if len(view.Project.Services) != 1 || len(view.Project.Ignored[0]) > maxText {
 		t.Errorf("project = %+v", view.Project)
 	}
-	line := links.StatusLine{Time: time.Now(), Agents: []links.AgentStatus{{Agent: "fine", Status: huge, Activity: "working"}, {Agent: "no/such name"}}}
+	line := links.StatusLine{Time: time.Now(), Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "fine", Status: huge, Activity: "working"}, {ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "no/such name"}}}
 	f.PushStatus(line)
 	if view, _ = r.hub.Project(ctx, op, id); len(view.Agents[0].Status) > maxText {
 		t.Errorf("a status of %d bytes was kept", len(view.Agents[0].Status))

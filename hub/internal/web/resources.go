@@ -32,7 +32,7 @@ func (s *Server) resources(w http.ResponseWriter, r *http.Request, user store.Us
 	}
 	out := make([]resourcesJSON, 0, len(list))
 	for _, a := range list {
-		row := resourcesJSON{Agent: termsafe.Truncate(termsafe.Line(a.Agent), 200), Runtime: termsafe.Truncate(termsafe.Line(a.Runtime), 100),
+		row := resourcesJSON{Agent: termsafe.Truncate(termsafe.Line(a.AgentID), 200), Runtime: termsafe.Truncate(termsafe.Line(a.Runtime), 100),
 			Memory: max(a.Memory, 0), CPUs: max(a.CPUs, 0)}
 		if a.Usage != nil {
 			row.Usage = &usageJSON{Memory: max(a.Usage.Memory, 0)}

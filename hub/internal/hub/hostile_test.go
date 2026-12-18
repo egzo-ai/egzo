@@ -47,8 +47,8 @@ func TestEventsTheProxyNeverWritesAreNotKeptAndTheNetworkViewStaysSmall(t *testi
 // The budget of a feed is in bytes, and has to leave room for what is real: the proxy's log read back in one go when a link connects. This is
 // a backlog of lines near their longest; a quiet link has a second's worth to spend at once, so it goes through in about a second.
 func TestABacklogOfTheProxysLogFitsTheBudget(t *testing.T) {
-	event := links.AuditEvent{Time: time.Now(), Conn: "c-0123456789abcdef", Kind: proxy.KindConnect, Decision: proxy.OutcomeError, Agent: "coder-1",
-		Instance: "01JABCDEFGHJKMNPQRSTVWXYZ0", Profile: "default", UserAgent: strings.Repeat("u", 256), Host: strings.Repeat("h", 253),
+	event := links.AuditEvent{Time: time.Now(), Conn: "c-0123456789abcdef", Kind: proxy.KindConnect, Decision: proxy.OutcomeError,
+		AgentID: "01JABCDEFGHJKMNPQRSTVWXYZ0", Profile: "default", UserAgent: strings.Repeat("u", 256), Host: strings.Repeat("h", 253),
 		Path: strings.Repeat("p", 1024), Reason: &proxy.Reason{Code: proxy.CodeNotInProfile, Text: strings.Repeat("r", 512)}}
 	line, err := json.Marshal(event)
 	if err != nil {

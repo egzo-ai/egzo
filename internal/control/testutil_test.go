@@ -9,7 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 func sha256Hex(data []byte) string {
@@ -30,4 +33,14 @@ func (s *store) memoryAppend(event Event) {
 	event.Seq = s.lastSeq + 1
 	event.Time = time.Now().UTC()
 	s.add(event)
+}
+
+// testID is the instance id a test agent named name has: a deterministic ULID-shaped string, or name itself when it already
+// has the form of an instance id.
+func testID(name string) string {
+	if names.InstanceID(name) {
+		return name
+	}
+	sum := sha256.Sum256([]byte(name))
+	return strings.ToUpper(hex.EncodeToString(sum[:]))[:26]
 }

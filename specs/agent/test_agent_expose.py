@@ -82,7 +82,7 @@ def status_lines(engine, project):
 
 def latest_exposed(engine, project, name):
     agents = status_lines(engine, project)[-1]["agents"]
-    return next(a for a in agents if a["agent"] == name).get("exposed") or []
+    return next(a for a in agents if a["name"] == name).get("exposed") or []
 
 
 NOTE = "Active connections may remain active - close your server to end them."

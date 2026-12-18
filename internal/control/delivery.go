@@ -29,7 +29,7 @@ func (s *server) setActivity(agent, state string) error {
 	if s.events.activity(agent) == state {
 		return nil
 	}
-	_, err := s.events.append(Event{Type: "activity", Agent: agent, Actor: "agent:" + agent, Text: state})
+	_, err := s.events.append(Event{Type: "activity", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, Text: state})
 	return err
 }
 
@@ -129,7 +129,7 @@ func (s *server) claim(agent string, ackTimeout time.Duration) (claimResult, err
 	defer s.deliveryMu.Unlock()
 	result := claimResult{IDs: []string{}}
 	if s.events.interruptPending(agent) {
-		if _, err := s.events.append(Event{Type: "interrupted", Agent: agent, Actor: "agent:" + agent}); err != nil {
+		if _, err := s.events.append(Event{Type: "interrupted", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent}); err != nil {
 			return result, err
 		}
 		result.Interrupt = true
@@ -170,7 +170,7 @@ func (s *server) claim(agent string, ackTimeout time.Duration) (claimResult, err
 	deadline := now.Add(ackTimeout).UnixMilli()
 	for _, m := range due {
 		data, _ := json.Marshal(map[string]int64{"attempt": int64(m.Attempts + 1), "deadline_ms": deadline})
-		if _, err := s.events.append(Event{Type: "announced", Agent: agent, Actor: "agent:" + agent, ID: m.ID, Data: data}); err != nil {
+		if _, err := s.events.append(Event{Type: "announced", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, ID: m.ID, Data: data}); err != nil {
 			return result, err
 		}
 		result.IDs = append(result.IDs, m.ID)
@@ -186,8 +186,10 @@ func (s *server) expire(now time.Time) {
 	defer s.deliveryMu.Unlock()
 	for _, m := range s.events.announcedMessages() {
 		if now.After(m.Deadline) && m.Attempts >= maxAnnouncements {
-			if _, err := s.events.append(Event{Type: "unconfirmed", Agent: agentOf(m.To), Actor: m.To, ID: m.ID}); err != nil {
-				logger.Error("recording an unconfirmed message", "message", m.ID, "err", err)
+			if id := agentOf(m.To); id != "" {
+				if _, err := s.events.append(Event{Type: "unconfirmed", AgentID: id, AgentName: s.agentName(id), Actor: m.To, ID: m.ID}); err != nil {
+					logger.Error("recording an unconfirmed message", "message", m.ID, "err", err)
+				}
 			}
 		}
 	}

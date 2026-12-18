@@ -390,8 +390,10 @@ func (w *agentLines) Write(p []byte) (int, error) {
 			break
 		}
 		line := w.buffer[:end]
-		var event struct{ Agent string }
-		if json.Unmarshal(line, &event) == nil && event.Agent == w.agent {
+		var event struct {
+			AgentID string `json:"agent_id"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.AgentID == w.agent {
 			if _, err := w.out.Write(append(append([]byte{}, line...), '\n')); err != nil {
 				return 0, err
 			}

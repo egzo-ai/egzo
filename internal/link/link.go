@@ -778,13 +778,13 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 	case hublink.VerbPeople:
 		err = engine.People(ctx, project, request.People)
 	case hublink.VerbStart:
-		err = engine.Start(ctx, project, request.Agent)
+		err = engine.Start(ctx, project, request.AgentID)
 	case hublink.VerbStop:
-		err = engine.Stop(ctx, project, request.Agent)
+		err = engine.Stop(ctx, project, request.AgentID)
 	case hublink.VerbRemove:
-		err = engine.Remove(ctx, project, request.Agent, progress)
+		err = engine.Remove(ctx, project, request.AgentID, progress)
 	case hublink.VerbEvents:
-		result, err = engine.Events(ctx, project, request.Agent, request.Limit)
+		result, err = engine.Events(ctx, project, request.AgentID, request.Limit)
 	case hublink.VerbLogs:
 		result, err = engine.Logs(ctx, project, request.Container, request.Tail)
 	case hublink.VerbSpec:
@@ -792,17 +792,17 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 	case hublink.VerbServices:
 		result, err = engine.Services(ctx, project)
 	case hublink.VerbForward:
-		protocol, ok := l.exposure(request.Agent, request.Port)
+		protocol, ok := l.exposure(request.AgentID, request.Port)
 		if !ok {
-			err = fmt.Errorf("agent %q does not expose port %d", request.Agent, request.Port)
+			err = fmt.Errorf("agent %q does not expose port %d", request.AgentID, request.Port)
 			break
 		}
 		l.relay(lines, func(in io.Reader, out, said io.Writer) error {
-			return l.options.Engine.Forward(ctx, l.options.Project, request.Agent, request.Port, protocol == hublink.ProtocolHTTP, in, out, said)
+			return l.options.Engine.Forward(ctx, l.options.Project, request.AgentID, request.Port, protocol == hublink.ProtocolHTTP, in, out, said)
 		}, stream, portforward.Connected)
 		return
 	case hublink.VerbSend:
-		result, err = engine.Send(ctx, project, request.Agent, request.Actor, request.Subject, request.Text, request.Key, request.Interrupt)
+		result, err = engine.Send(ctx, project, request.AgentID, request.Actor, request.Subject, request.Text, request.Key, request.Interrupt)
 	case hublink.VerbResolve:
 		result, err = engine.Resolve(ctx, project, request.Message, request.Actor, request.Text, request.Outcome, request.Key)
 	case hublink.VerbUndelivered:
@@ -822,17 +822,17 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		err = l.KillJob(ctx, project, request.Job, request.Request, request.Actor)
 	case hublink.VerbFiles:
 		l.relay(lines, func(in io.Reader, out, said io.Writer) error {
-			return l.options.Engine.Files(ctx, l.options.Project, request.Workspace, request.Instance, in, out, said)
+			return l.options.Engine.Files(ctx, l.options.Project, request.Workspace, request.InstanceID, in, out, said)
 		}, stream, files.Connected)
 		return
 	case hublink.VerbAHP:
-		if err = engine.AHPAvailable(ctx, project, request.Agent); err == nil {
+		if err = engine.AHPAvailable(ctx, project, request.AgentID); err == nil {
 			_ = lines.Write(hublink.Reply{Done: true})
 			l.ahpChat(ctx, stream, lines, request)
 			return
 		}
 	case hublink.VerbAttach:
-		if err = engine.Attachable(ctx, project, request.Agent); err == nil {
+		if err = engine.Attachable(ctx, project, request.AgentID); err == nil {
 			_ = lines.Write(hublink.Reply{Done: true})
 			l.attach(ctx, stream, lines, request)
 			return
@@ -873,10 +873,10 @@ func (l *Link) noteExposures(line StatusLine) {
 			if e.Where != hublink.WhereHub {
 				continue // a port open for the local machine is no preview, and the hub never forwards to it
 			}
-			if exposed[a.Agent] == nil {
-				exposed[a.Agent] = map[int]string{}
+			if exposed[a.ID] == nil {
+				exposed[a.ID] = map[int]string{}
 			}
-			exposed[a.Agent][e.Port] = e.Protocol
+			exposed[a.ID][e.Port] = e.Protocol
 		}
 	}
 	l.mu.Lock()
@@ -969,8 +969,8 @@ func (l *Link) attach(ctx context.Context, stream net.Conn, lines *hublink.Lines
 		writer.CloseWithError(err)
 		cancel() // the hub's side is gone: the terminal goes with it
 	}()
-	if err := l.options.Engine.Attach(ctx, l.options.Project, request.Agent, Terminal{In: input, Out: stream, Size: request.Size, Resize: resize}); err != nil && ctx.Err() == nil {
-		fmt.Fprintf(os.Stderr, "attach %s: %s\n", request.Agent, strings.TrimSpace(err.Error()))
+	if err := l.options.Engine.Attach(ctx, l.options.Project, request.AgentID, Terminal{In: input, Out: stream, Size: request.Size, Resize: resize}); err != nil && ctx.Err() == nil {
+		fmt.Fprintf(os.Stderr, "attach %s: %s\n", request.AgentID, strings.TrimSpace(err.Error()))
 	}
 }
 
@@ -980,7 +980,7 @@ func (l *Link) ahpChat(ctx context.Context, stream net.Conn, lines *hublink.Line
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	filter := &ahp.Filter{ReadOnly: request.ReadOnly, Log: func(line string) {
-		fmt.Fprintf(os.Stderr, "ahp %s: %s\n", request.Agent, termsafe.Line(line))
+		fmt.Fprintf(os.Stderr, "ahp %s: %s\n", request.AgentID, termsafe.Line(line))
 	}}
 	var mu sync.Mutex // the hub's stream takes lines from both ways
 	send := func(line []byte) error {
@@ -1015,8 +1015,8 @@ func (l *Link) ahpChat(ctx context.Context, stream net.Conn, lines *hublink.Line
 		return nil
 	}}
 	var said bytes.Buffer
-	if err := l.options.Engine.AHP(ctx, l.options.Project, request.Agent, input, out, &limitedWriter{w: &said, room: 1024}); err != nil && ctx.Err() == nil {
-		fmt.Fprintf(os.Stderr, "ahp %s: %s %s\n", request.Agent, strings.TrimSpace(err.Error()), termsafe.Line(strings.TrimSpace(said.String())))
+	if err := l.options.Engine.AHP(ctx, l.options.Project, request.AgentID, input, out, &limitedWriter{w: &said, room: 1024}); err != nil && ctx.Err() == nil {
+		fmt.Fprintf(os.Stderr, "ahp %s: %s %s\n", request.AgentID, strings.TrimSpace(err.Error()), termsafe.Line(strings.TrimSpace(said.String())))
 	}
 }
 

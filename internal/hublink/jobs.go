@@ -59,6 +59,8 @@ const (
 // JobEvent is a job request as a job.* event carries it to the hub (#367): the names and the hash a person decides on, never the
 // bundle's contents or a secret value.
 type JobEvent struct {
+	AgentID   string           `json:"agent_id,omitempty"`   // the agent that requested the job: its instance id
+	AgentName string           `json:"agent_name,omitempty"` // the agent's name when it requested, for display only
 	Template  string           `json:"template,omitempty"`
 	Image     string           `json:"image,omitempty"`
 	Digest    string           `json:"digest,omitempty"`
@@ -98,8 +100,9 @@ type JobEvent struct {
 // JobRun is an approved job as control hands it to the link (#366): what the approval covers, and the bundle it read before the
 // job ended. Files is the bundle's contents; JobEvent.Files holds its paths, as in every job event.
 type JobRun struct {
-	ID    string `json:"id"`
-	Agent string `json:"agent"`
+	ID        string `json:"id"`
+	AgentID   string `json:"agent_id"`
+	AgentName string `json:"agent_name,omitempty"`
 	JobEvent
 	Files map[string]string `json:"files"`
 }

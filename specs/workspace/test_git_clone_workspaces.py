@@ -89,12 +89,12 @@ def base_git(engine, project, *args):
 
 def activities(project, name):
     rows = [json.loads(line) for line in project.ok("events").stdout.splitlines() if line.startswith("{")]
-    return [e["text"] for e in rows if e["type"] == "activity" and e.get("agent") == name]
+    return [e["text"] for e in rows if e["type"] == "activity" and e.get("agent_name") == name]
 
 
 def github_audit(project, agent):
     events = [json.loads(line) for line in project.ok("proxy log").stdout.splitlines() if line.startswith("{")]
-    return [e for e in events if e.get("host") == "github.com" and e.get("agent") == agent]
+    return [e for e in events if e.get("host") == "github.com" and e.get("agent_name") == agent]
 
 
 def test_a_clone_is_a_directory_of_the_instances_home_and_nothing_is_mounted_for_it(sandbox, engine):

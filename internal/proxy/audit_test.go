@@ -36,12 +36,12 @@ func TestEveryEventTheProxyWritesPassesCheck(t *testing.T) {
 		}
 	}
 	junk := strings.Repeat("x", 64) + ".example.com"
-	send("example.org:443", "coder:tok")
-	send(junk+":443", "coder:tok")
+	send("example.org:443", testAgentID("coder")+":tok")
+	send(junk+":443", testAgentID("coder")+":tok")
 	send(junk+":443", "")
-	send("example.com:22", "coder:tok")
+	send("example.com:22", testAgentID("coder")+":tok")
 	send("example.com:443", "Not An Agent "+strings.Repeat("é", 300)+":tok")
-	send("example.com:443", "coder:nope")
+	send("example.com:443", testAgentID("coder")+":nope")
 
 	lines := strings.Split(strings.TrimSpace(r.audit.String()), "\n")
 	if len(lines) < 6 {
@@ -66,29 +66,28 @@ func TestEveryEventTheProxyWritesPassesCheck(t *testing.T) {
 }
 
 func TestCheckRefusesWhatTheProxyNeverWrites(t *testing.T) {
-	good := Event{Time: time.Now(), Conn: "0123456789abcdef", Protocol: HTTPS, Kind: KindConnect, Decision: OutcomeDeny, Agent: "coder-1",
-		Instance: "01JAB3C4D5E6F7G8H9JKMNPQRS", Profile: "default", ClaimedAgent: "coder-1", Client: "10.89.3.2", UserAgent: "curl/8.11.1",
-		Host: "example.com", Reason: because(CodeNotInProfile, "not in the profile")}
+	good := Event{Time: time.Now(), Conn: "0123456789abcdef", Protocol: HTTPS, Kind: KindConnect, Decision: OutcomeDeny,
+		AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Profile: "default", ClaimedAgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Client: "10.89.3.2",
+		UserAgent: "curl/8.11.1", Host: "example.com", Reason: because(CodeNotInProfile, "not in the profile")}
 	if err := good.Check(); err != nil {
 		t.Fatal(err)
 	}
 	for field, bad := range map[string]func(*Event){
-		"conn":          func(e *Event) { e.Conn = "x" },
-		"time":          func(e *Event) { e.Time = time.Time{} },
-		"agent":         func(e *Event) { e.Agent = "<img src=x>" },
-		"instance":      func(e *Event) { e.Instance = "nope" },
-		"claimed_agent": func(e *Event) { e.ClaimedAgent = "a token:typed here" },
-		"client":        func(e *Event) { e.Client = "proxy:3128" },
-		"user_agent":    func(e *Event) { e.UserAgent = strings.Repeat("u", MaxField+4) },
-		"host":          func(e *Event) { e.Host = strings.Repeat("x", 300) },
-		"server":        func(e *Event) { e.Server = "root" },
-		"path":          func(e *Event) { e.Path = strings.Repeat("/", MaxField+4) },
-		"raw_path":      func(e *Event) { e.RawPath = strings.Repeat("/", MaxField+4) },
-		"service":       func(e *Event) { e.Service = strings.Repeat("s", MaxField+4) },
-		"injected":      func(e *Event) { e.Injected = "\xff" },
-		"substituted":   func(e *Event) { e.Substituted = make([]string, maxSubstituted+1) },
-		"reason":        func(e *Event) { e.Reason = because("Not A Code", "") },
-		"counts":        func(e *Event) { e.BytesUp = -1 },
+		"conn":             func(e *Event) { e.Conn = "x" },
+		"time":             func(e *Event) { e.Time = time.Time{} },
+		"agent_id":         func(e *Event) { e.AgentID = "<img src=x>" },
+		"claimed_agent_id": func(e *Event) { e.ClaimedAgentID = "a token:typed here" },
+		"client":           func(e *Event) { e.Client = "proxy:3128" },
+		"user_agent":       func(e *Event) { e.UserAgent = strings.Repeat("u", MaxField+4) },
+		"host":             func(e *Event) { e.Host = strings.Repeat("x", 300) },
+		"server":           func(e *Event) { e.Server = "root" },
+		"path":             func(e *Event) { e.Path = strings.Repeat("/", MaxField+4) },
+		"raw_path":         func(e *Event) { e.RawPath = strings.Repeat("/", MaxField+4) },
+		"service":          func(e *Event) { e.Service = strings.Repeat("s", MaxField+4) },
+		"injected":         func(e *Event) { e.Injected = "\xff" },
+		"substituted":      func(e *Event) { e.Substituted = make([]string, maxSubstituted+1) },
+		"reason":           func(e *Event) { e.Reason = because("Not A Code", "") },
+		"counts":           func(e *Event) { e.BytesUp = -1 },
 	} {
 		e := good
 		bad(&e)

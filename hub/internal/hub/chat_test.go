@@ -140,11 +140,11 @@ func TestWhatAgentsAndUsersSayToEachOtherIsKeptAndTheFeedResumesWhereTheHubIs(t 
 	bob := r.login("bob")
 	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
 	carol := r.login("carol") // no role on the project
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?\nstaging or prod", ID: "m1", Choices: []string{"staging", "prod"}})
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "agent:reviewer-1", Kind: "request", ID: "m2"})
-	web.PushEvent(links.Event{Type: "status", Agent: "coder-1", Text: "thinking"})
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + carol.ID, Kind: "request", Text: "hello stranger", ID: "m4"})
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "user:" + bob.ID, To: "agent:coder-1", Kind: "resolution", Text: "staging", Re: "m1", ID: "m3"})
+	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?\nstaging or prod", ID: "m1", Choices: []string{"staging", "prod"}})
+	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "agent:reviewer-1", Kind: "request", ID: "m2"})
+	web.PushEvent(links.Event{Type: "status", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Text: "thinking"})
+	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + carol.ID, Kind: "request", Text: "hello stranger", ID: "m4"})
+	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "user:" + bob.ID, To: "agent:coder-1", Kind: "resolution", Text: "staging", Re: "m1", ID: "m3"})
 
 	eventually(t, "carol's agent told", func() bool {
 		return slices.Contains(web.Calls(), "undelivered m4 carol may not hear from this project")
@@ -182,7 +182,7 @@ func TestAnEventThatWasNotKeptIsAnErrorAndTheCursorStays(t *testing.T) {
 	}
 	gone, cancel := context.WithCancel(ctx)
 	cancel() // the write fails
-	event := links.Event{Seq: 8, Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + alice.ID, Kind: "request", Text: "hi", ID: "m1"}
+	event := links.Event{Seq: 8, Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: "user:" + alice.ID, Kind: "request", Text: "hi", ID: "m1"}
 	if err := r.hub.handleEvent(gone, id, event); err == nil {
 		t.Error("a write that failed was not an error")
 	}
@@ -196,9 +196,9 @@ func TestWhatAnAgentDidToAnAgentItSpawnedIsAudited(t *testing.T) {
 	r.link("web", "coder")
 	id := r.id("web")
 	for seq, event := range []links.Event{
-		{Type: "agent.spawn", Agent: "coder-2", Actor: "agent:coder-1", Text: "coder"},
-		{Type: "agent.stop", Agent: "coder-2", Actor: "agent:coder-1"},
-		{Type: "agent.spawn", Agent: "x", Actor: "user:someone"}, // only an agent's: the hub audits its users itself
+		{Type: "agent.spawn", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-1", Text: "coder"},
+		{Type: "agent.stop", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Actor: "agent:coder-1"},
+		{Type: "agent.spawn", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "x", Actor: "user:someone"}, // only an agent's: the hub audits its users itself
 	} {
 		event.Seq = seq + 1
 		if err := r.hub.handleEvent(ctx, id, event); err != nil {

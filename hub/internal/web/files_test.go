@@ -41,8 +41,8 @@ func filesRig(t *testing.T) (*rig, *browser, *headersSeen) {
 	}
 	f.SetWorkspaces(
 		links.Workspace{Name: "docs", Kind: "directory", Worktrees: []links.Worktree{}},
-		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{Instance: "gone", State: "removed", Actor: rbac.Actor(r.userID("admin"))},
-			{Instance: "solo", State: "running", Actor: rbac.Actor(r.userID("admin")), Clone: true}},
+		links.Workspace{Name: "repo", Kind: "git", Worktrees: []links.Worktree{{InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "gone", State: "removed", Actor: rbac.Actor(r.userID("admin"))},
+			{InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "solo", State: "running", Actor: rbac.Actor(r.userID("admin")), Clone: true}},
 			Remote: "https://github.com/egzo-ai/egzo.git", Branch: "main"},
 	)
 	b := r.browser()

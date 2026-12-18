@@ -25,11 +25,11 @@ func TestTheGraphCountsMessagesByPairAndKindAndWeighsTheRecentMore(t *testing.T)
 	web.SetAgent(child)
 	now := time.Now().UTC()
 	for i, e := range []links.Event{
-		{ID: "m1", Agent: "po-1", Actor: rbac.Actor(alice.ID), To: "agent:po-1", Kind: "request", Text: "secret plan", Time: now.Add(-graphHalfLife)},
-		{ID: "m2", Agent: "po-1", Actor: rbac.Actor(alice.ID), To: "agent:po-1", Kind: "request", Text: "more", Time: now},
-		{ID: "m3", Agent: "coder-1", Actor: "agent:po-1", To: "agent:coder-1", Kind: "request", Text: "code it", Time: now},
-		{ID: "m4", Agent: "po-1", Actor: "agent:coder-1", To: "agent:po-1", Kind: "resolution", Text: "done", Time: now},
-		{ID: "m5", Agent: "po-1", Actor: "egzo", To: "agent:po-1", Kind: "update", Text: "a notice", Time: now},
+		{ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: rbac.Actor(alice.ID), To: "agent:po-1", Kind: "request", Text: "secret plan", Time: now.Add(-graphHalfLife)},
+		{ID: "m2", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: rbac.Actor(alice.ID), To: "agent:po-1", Kind: "request", Text: "more", Time: now},
+		{ID: "m3", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:po-1", To: "agent:coder-1", Kind: "request", Text: "code it", Time: now},
+		{ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: "agent:coder-1", To: "agent:po-1", Kind: "resolution", Text: "done", Time: now},
+		{ID: "m5", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: "egzo", To: "agent:po-1", Kind: "update", Text: "a notice", Time: now},
 	} {
 		e.Type, e.Seq = "message", i+1
 		if err := r.hub.handleEvent(ctx, id, e); err != nil {
@@ -71,7 +71,7 @@ func TestTheGraphShowsWhatTheChatAndTheNetworkTabShowAndNoMore(t *testing.T) {
 	a1.ID, b1.ID = "01JAAAAAAAAAAAAAAAAAAAAAAA", "01JBBBBBBBBBBBBBBBBBBBBBBB"
 	web.SetAgent(a1)
 	web.SetAgent(b1)
-	if err := r.hub.handleEvent(ctx, id, links.Event{Seq: 1, Type: "message", ID: "m1", Agent: "b-1", Actor: "agent:a-1", To: "agent:b-1", Kind: "question",
+	if err := r.hub.handleEvent(ctx, id, links.Event{Seq: 1, Type: "message", ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "b-1", Actor: "agent:a-1", To: "agent:b-1", Kind: "question",
 		Text: "secret", Time: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -135,11 +135,11 @@ func TestTheGraphSaysEachAgentsStatusLineAndWhatItWaitsOnTheUserFor(t *testing.T
 	web.SetAgent(agent("coder-1", rbac.Actor(alice.ID)))
 	toAlice, toBob := rbac.Actor(alice.ID), rbac.Actor(bob.ID)
 	for i, e := range []links.Event{
-		{ID: "m1", Agent: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "question", Text: "which branch?"},
-		{ID: "m2", Agent: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "request", Text: "may I push?"},
-		{ID: "m3", Agent: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "update", Text: "on it"},
-		{ID: "m4", Agent: "po-1", Actor: "agent:po-1", To: toBob, Kind: "question", Text: "and you?"},
-		{ID: "m5", Agent: "coder-1", Actor: "agent:coder-1", To: toAlice, Kind: "request", Text: "may I deploy?"},
+		{ID: "m1", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "question", Text: "which branch?"},
+		{ID: "m2", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "request", Text: "may I push?"},
+		{ID: "m3", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: "agent:po-1", To: toAlice, Kind: "update", Text: "on it"},
+		{ID: "m4", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "po-1", Actor: "agent:po-1", To: toBob, Kind: "question", Text: "and you?"},
+		{ID: "m5", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: toAlice, Kind: "request", Text: "may I deploy?"},
 	} {
 		e.Type, e.Seq, e.Time = "message", i+1, time.Now()
 		if err := r.hub.handleEvent(ctx, id, e); err != nil {

@@ -102,7 +102,11 @@ type Message struct {
 	ID   string `json:"id"`
 	From string `json:"from"`
 	To   string `json:"to"`
-	Kind string `json:"kind"`
+	// FromID and ToID are filled when an agent reads a message: the stored agent address's instance id, while From and To show
+	// the live agent's name for display.
+	FromID string `json:"from_id,omitempty"`
+	ToID   string `json:"to_id,omitempty"`
+	Kind   string `json:"kind"`
 	// Subject is one short line a person reads without opening the message: the sender's, the start of its text's first line when it
 	// gave none, or "Re: " and the subject of the request it answers.
 	Subject string `json:"subject"`
@@ -196,23 +200,23 @@ func (s *store) index(event Event) {
 			s.byAddress[event.Actor] = append(s.byAddress[event.Actor], event.ID)
 		}
 	case "status":
-		entry := s.latest[event.Agent]
-		entry.Agent, entry.Status, entry.Updated = event.Agent, event.Text, event.Time
-		s.latest[event.Agent] = entry
+		entry := s.latest[event.AgentID]
+		entry.ID, entry.Name, entry.Status, entry.Updated = event.AgentID, event.AgentName, event.Text, event.Time
+		s.latest[event.AgentID] = entry
 	case "activity":
-		entry := s.latest[event.Agent]
-		entry.Agent, entry.Activity = event.Agent, event.Text
+		entry := s.latest[event.AgentID]
+		entry.ID, entry.Name, entry.Activity = event.AgentID, event.AgentName, event.Text
 		if entry.Updated.Before(event.Time) {
 			entry.Updated = event.Time
 		}
-		s.latest[event.Agent] = entry
+		s.latest[event.AgentID] = entry
 	case "retired":
-		delete(s.latest, event.Agent)
-		delete(s.pending, event.Agent)
+		delete(s.latest, event.AgentID)
+		delete(s.pending, event.AgentID)
 	case "interrupt":
-		s.pending[event.Agent] = true
+		s.pending[event.AgentID] = true
 	case "interrupted":
-		delete(s.pending, event.Agent)
+		delete(s.pending, event.AgentID)
 	case "announced":
 		// An announcement that lost the race with the fetch must not undo it.
 		if m := s.messages[event.ID]; m != nil && m.State != stateResolved && m.State != stateFetched {
@@ -342,8 +346,8 @@ func conflict(format string, a ...any) *apiError {
 	return &apiError{http.StatusConflict, fmt.Sprintf(format, a...)}
 }
 
-// parseAddress accepts operator, user:<id> and agent:<name>, and egzo (egzoSender), which only sends.
-func parseAddress(address string) (kind, name string, ok bool) {
+// parseAddress accepts operator, user:<id>, agent:<instance id>, and egzo (egzoSender), which only sends.
+func parseAddress(address string) (kind, id string, ok bool) {
 	switch {
 	case address == "operator":
 		return "operator", "", true
@@ -351,7 +355,7 @@ func parseAddress(address string) (kind, name string, ok bool) {
 		return egzoSender, "", true
 	case strings.HasPrefix(address, "user:") && names.Actor(address, "user"):
 		return "user", strings.TrimPrefix(address, "user:"), true
-	case strings.HasPrefix(address, "agent:") && names.Instance(strings.TrimPrefix(address, "agent:")):
+	case strings.HasPrefix(address, "agent:") && names.InstanceID(strings.TrimPrefix(address, "agent:")):
 		return "agent", strings.TrimPrefix(address, "agent:"), true
 	}
 	return "", "", false
@@ -363,10 +367,50 @@ func isHuman(address string) bool {
 }
 
 func agentOf(address string) string {
-	if kind, name, ok := parseAddress(address); ok && kind == "agent" {
-		return name
+	if kind, id, ok := parseAddress(address); ok && kind == "agent" {
+		return id
 	}
 	return ""
+}
+
+// displayAddress turns a stored agent address into the live agent's name for display; any other address stays as it is.
+func (s *server) displayAddress(address string) string {
+	if id := agentOf(address); id != "" {
+		if name := s.agentName(id); name != "" {
+			return "agent:" + name
+		}
+	}
+	return address
+}
+
+// viewMessages is messages as an agent reads them: stored instance-id addresses shown by name, ids kept for replies.
+func (s *server) viewMessages(list []Message) []Message {
+	out := make([]Message, len(list))
+	for i, m := range list {
+		out[i] = s.viewMessage(m)
+	}
+	return out
+}
+
+// viewSent is Sent as an agent reads it: its messages shown by name, ids kept for replies.
+func (s *server) viewSent(list []Sent) []Sent {
+	out := make([]Sent, len(list))
+	for i, sent := range list {
+		out[i] = sent
+		out[i].Message = s.viewMessage(sent.Message)
+	}
+	return out
+}
+
+// viewMessage is a message as an agent reads it: From and To show names, and FromID/ToID keep the instance ids for replies.
+func (s *server) viewMessage(m Message) Message {
+	if id := agentOf(m.From); id != "" {
+		m.FromID, m.From = id, s.displayAddress(m.From)
+	}
+	if id := agentOf(m.To); id != "" {
+		m.ToID, m.To = id, s.displayAddress(m.To)
+	}
+	return m
 }
 
 func newMessageID() string {
@@ -446,7 +490,7 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 	}
 	kind, name, ok := parseAddress(req.To)
 	if !ok || kind == egzoSender {
-		return Message{}, Event{}, badRequest("%q is not an address: use operator, user:<id> or agent:<name>", req.To)
+		return Message{}, Event{}, badRequest("%q is not an address: use operator, user:<id> or agent:<name or instance id>", req.To)
 	}
 	if kind == "user" && !s.knownPerson(req.To, req.Re) {
 		return Message{}, Event{}, &apiError{http.StatusNotFound, fmt.Sprintf("%s is not a person of this project: send to operator, "+
@@ -454,7 +498,7 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 	}
 	if kind == "agent" {
 		if !s.knownAgent(name) {
-			return Message{}, Event{}, &apiError{http.StatusNotFound, fmt.Sprintf("no agent %q in this project", name)}
+			return Message{}, Event{}, &apiError{http.StatusNotFound, fmt.Sprintf("agent %s: that agent was removed", name)}
 		}
 		if req.To == req.From {
 			return Message{}, Event{}, badRequest("an agent cannot send a message to itself")
@@ -561,12 +605,13 @@ func (s *server) write(req sendRequest, hops int) (Message, Event, error) {
 	}
 	data, _ := json.Marshal(messageData{To: req.To, Kind: kind, Subject: subject, Re: req.Re, Hops: hops, Choices: req.Choices, Key: req.Key, Notice: req.Notice})
 	id := newMessageID()
-	event, err := s.events.append(Event{Type: "message", Agent: involved(req.From, req.To), Actor: req.From, ID: id, Text: req.Text, Data: data})
+	about := involved(req.From, req.To)
+	event, err := s.events.append(Event{Type: "message", AgentID: about, AgentName: s.agentName(about), Actor: req.From, ID: id, Text: req.Text, Data: data})
 	if err != nil {
 		return Message{}, Event{}, err
 	}
-	if req.Interrupt && agentOf(req.To) != "" {
-		if _, err := s.events.append(Event{Type: "interrupt", Agent: agentOf(req.To), Actor: req.From}); err != nil {
+	if target := agentOf(req.To); req.Interrupt && target != "" {
+		if _, err := s.events.append(Event{Type: "interrupt", AgentID: target, AgentName: s.agentName(target), Actor: req.From}); err != nil {
 			return Message{}, Event{}, err
 		}
 	}
@@ -596,7 +641,7 @@ func (s *server) fetch(agent, id string) (Message, error) {
 		return Message{}, err
 	}
 	if m.State == stateQueued || m.State == stateAnnounced || m.State == stateUnconfirmed {
-		if _, err := s.events.append(Event{Type: "fetched", Agent: agent, Actor: "agent:" + agent, ID: id}); err != nil {
+		if _, err := s.events.append(Event{Type: "fetched", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, ID: id}); err != nil {
 			return Message{}, err
 		}
 		m, _ = s.events.message(id)
@@ -638,11 +683,13 @@ func (s *server) resolveMessageTo(to, actor string, m Message, text, outcome, ke
 	}
 	data, _ := json.Marshal(messageData{To: to, Kind: kindResolution, Subject: reSubject(m.Subject), Re: m.ID, Hops: m.Hops, Outcome: outcome, Key: key})
 	id := newMessageID()
-	if _, err := s.events.append(Event{Type: "message", Agent: involved(actor, to), Actor: actor, ID: id, Text: text, Data: data}); err != nil {
+	about := involved(actor, to)
+	if _, err := s.events.append(Event{Type: "message", AgentID: about, AgentName: s.agentName(about), Actor: actor, ID: id, Text: text, Data: data}); err != nil {
 		return "", err
 	}
 	resolved, _ := json.Marshal(map[string]string{"outcome": outcome, "resolution": id})
-	_, err := s.events.append(Event{Type: "resolved", Agent: involved(m.From, m.To), Actor: actor, ID: m.ID, Text: text, Data: resolved})
+	resolvedAbout := involved(m.From, m.To)
+	_, err := s.events.append(Event{Type: "resolved", AgentID: resolvedAbout, AgentName: s.agentName(resolvedAbout), Actor: actor, ID: m.ID, Text: text, Data: resolved})
 	return id, err
 }
 
@@ -690,7 +737,7 @@ func (s *server) resolveForPerson(actor, id, text, outcome, key string) (resolut
 		return "", false, errNoSuchMessage
 	}
 	if !isHuman(m.To) || (strings.HasPrefix(actor, "user:") && m.To != actor) {
-		return "", false, badRequest("message %s is addressed to %s: only it can resolve it", id, m.To)
+		return "", false, badRequest("message %s is addressed to %s: only it can resolve it", id, s.displayAddress(m.To))
 	}
 	if m.Kind != kindRequest && m.Kind != kindQuestion {
 		return "", false, badRequest("only a request or a question can be answered; this is a %s", m.Kind)
@@ -741,11 +788,16 @@ func (s *server) ask(agent, id, text string, choices []string) (string, error) {
 }
 
 // sendFromAgent is the message tool: a new request from an agent, which names it, with the answers it offers a person.
+// to is what the agent typed: an agent's name (agent:<name>) or a live instance id; it is stored as agent:<instance id>.
 func (s *server) sendFromAgent(agent, to, subject, text, re string, choices []string) (string, error) {
 	if !validSubject(subject) {
 		return "", badRequest("%s", badSubject)
 	}
-	message, _, err := s.send(sendRequest{From: "agent:" + agent, To: to, Subject: subject, Text: text, Re: re, Choices: choices})
+	resolved, err := s.resolveSendAddress(to)
+	if err != nil {
+		return "", err
+	}
+	message, _, err := s.send(sendRequest{From: "agent:" + agent, To: resolved, Subject: subject, Text: text, Re: re, Choices: choices})
 	return message.ID, err
 }
 
@@ -852,29 +904,38 @@ func (s *server) overlay(agent string) (open int, waiting bool) {
 // another agent) is told instead of waiting for an agent that is gone. What the agent asked itself is
 // closed without a word to it, so nobody is waiting for an answer to it, and the replies and updates that
 // were still on their way to it are dropped. Its status is forgotten.
-func (s *server) retire(agent string) error {
+func (s *server) retire(agent, name string) error {
 	address := "agent:" + agent
 	s.deliveryMu.Lock()
 	defer s.deliveryMu.Unlock()
 	for _, m := range s.events.messagesOf(address, func(m Message) bool { return !terminal(&m) }) {
 		switch {
 		case m.To == address && (m.Kind == kindRequest || m.Kind == kindQuestion):
-			if _, err := s.resolveMessage("operator", m, "agent "+agent+" was removed before it could answer", "failed", ""); err != nil {
+			shown := name
+			if shown == "" {
+				shown = agent
+			}
+			if _, err := s.resolveMessage("operator", m, "agent "+shown+" was removed before it could answer", "failed", ""); err != nil {
 				return err
 			}
 		case m.To == address:
 			// a resolution or an update nobody will read
-			if _, err := s.events.append(Event{Type: "fetched", Agent: agent, Actor: address, ID: m.ID}); err != nil {
+			if _, err := s.events.append(Event{Type: "fetched", AgentID: agent, AgentName: name, Actor: address, ID: m.ID}); err != nil {
 				return err
 			}
 		case m.From == address && (m.Kind == kindRequest || m.Kind == kindQuestion):
 			resolved, _ := json.Marshal(map[string]string{"outcome": "failed"})
-			if _, err := s.events.append(Event{Type: "resolved", Agent: involved(m.From, m.To), Actor: "operator", ID: m.ID, Text: "the agent that asked was removed", Data: resolved}); err != nil {
+			about := involved(m.From, m.To)
+			aboutName := s.agentName(about)
+			if about == agent {
+				aboutName = name
+			}
+			if _, err := s.events.append(Event{Type: "resolved", AgentID: about, AgentName: aboutName, Actor: "operator", ID: m.ID, Text: "the agent that asked was removed", Data: resolved}); err != nil {
 				return err
 			}
 		}
 	}
-	_, err := s.events.append(Event{Type: "retired", Agent: agent, Actor: "operator"})
+	_, err := s.events.append(Event{Type: "retired", AgentID: agent, AgentName: name, Actor: "operator"})
 	return err
 }
 

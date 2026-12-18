@@ -90,8 +90,10 @@ type Agent struct {
 	Activity string
 	Status   string
 	Open     int
-	Waiting  bool   // it asked a question nobody answered
-	Actor    string // the `actor` label: who spawned it, agent:<name> for an agent's child
+	Waiting  bool
+	// Actor is the `actor` label: who spawned it, an address: agent:<instance id>, user:<id> or operator. The actor of an agent's
+	// child is its parent's instance id.
+	Actor string
 	// Principal is who it works for in the end (the label ai.egzo.principal): its actor, or for an agent's child its parent's principal.
 	Principal string `json:",omitempty"`
 	Stale     bool
@@ -116,7 +118,17 @@ func (a Agent) Owner() string {
 // Operation is what an agent asks of the agents of its project (#302), as the control sidecar hands it to the link on GET /v1/operations:
 // spawn one (Agent is the name asked for, empty for the template's next; Subject and Task its task), or start, stop or rm one it spawned.
 type Operation struct {
-	ID, Verb, Parent, Agent, Template, Subject, Task string `json:",omitempty"`
+	ID   string `json:",omitempty"`
+	Verb string `json:",omitempty"`
+	// ParentID is the instance id of the agent that asked.
+	ParentID string `json:",omitempty"`
+	// AgentID is the target agent's instance id for start, stop and rm.
+	AgentID string `json:",omitempty"`
+	// Name is the new agent's name for spawn: a typed name, not a stored reference; empty lets the project choose.
+	Name     string `json:",omitempty"`
+	Template string `json:",omitempty"`
+	Subject  string `json:",omitempty"`
+	Task     string `json:",omitempty"`
 }
 
 // Running reports whether the agent's container is running.
@@ -140,7 +152,8 @@ type StatusLine struct {
 
 // AgentStatus is what the control sidecar knows of one agent.
 type AgentStatus struct {
-	Agent    string
+	ID       string // the instance id: the reference everything keys on
+	Name     string // the instance's name, for display only
 	Status   string
 	Activity string // preparing, starting, idle, working or blocked
 	Open     int
@@ -179,12 +192,13 @@ type Exposure struct {
 // (Type "message") says who it went from (Actor) and to, its kind and what it is about; in the events feed it also has its Subject,
 // Text and Choices, whoever sent it: the hub keeps every message of the project as its record of who asked what.
 type Event struct {
-	Seq   int
-	Time  time.Time
-	Type  string
-	Agent string
-	Actor string
-	Text  string
+	Seq       int
+	Time      time.Time
+	Type      string
+	AgentID   string
+	AgentName string `json:",omitempty"` // the agent's name when the event happened, for display only
+	Actor     string // an address: agent:<instance id>, user:<id>, operator, egzo
+	Text      string
 	// A message's, and the message an event is about (fetched, resolved).
 	ID      string   `json:",omitempty"`
 	To      string   `json:",omitempty"`
@@ -225,7 +239,8 @@ type Workspace struct {
 
 // Resources is what an agent may use, and while it runs what it uses, as the verb resources says it.
 type Resources struct {
-	Agent string
+	AgentID   string
+	AgentName string `json:",omitempty"`
 	// Runtime is the engine and the OCI runtime the container runs under, docker/runc or docker/kata: the container's, or the engine's
 	// default when it names none. Podman's Docker API says "oci" for every container: there it is the runtime the agent's template names
 	// in the spec snapshot (the default when none), and the engine alone when the snapshot cannot be read.
@@ -244,9 +259,10 @@ type Usage struct {
 
 // Worktree is the worktree of one instance in a git workspace, or in clone mode its clone.
 type Worktree struct {
-	Instance string
-	State    string // running, stopped or removed
-	Actor    string // who spawned the instance, from the volume's labels
+	InstanceID string
+	Name       string `json:",omitempty"` // the instance's name, for display only
+	State      string // running, stopped or removed
+	Actor      string // who spawned the instance, from the volume's labels
 	// Clone says it is the instance's own clone, in a workspace in clone mode: it belongs to its agent, and egzo does not read it.
 	Clone bool `json:",omitempty"`
 }

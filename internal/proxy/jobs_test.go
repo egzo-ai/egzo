@@ -220,7 +220,7 @@ func TestAJobFetchesItsApprovedSecretsOnceAndEveryAttemptIsAudited(t *testing.T)
 		t.Fatalf("fetches in the audit = %d, want the fetch and the refusal", len(fetches))
 	}
 	allowed, denied := fetches[0], fetches[1]
-	if allowed.Decision != OutcomeAllow || allowed.Job != testJob || allowed.JobTemplate != testJobTemplate || allowed.Agent != "" {
+	if allowed.Decision != OutcomeAllow || allowed.Job != testJob || allowed.JobTemplate != testJobTemplate || allowed.AgentID != "" {
 		t.Errorf("the fetch event = %+v", allowed)
 	}
 	if allowed.Protocol != HTTP {
@@ -308,7 +308,7 @@ func TestAJobRunsUnderItsTemplatesProfileAndIsAuditedAsTheJob(t *testing.T) {
 		}
 	}
 	if len(connects) != 1 || connects[0].Decision != OutcomeAllow || connects[0].Profile != "jobnet" ||
-		connects[0].JobTemplate != testJobTemplate || connects[0].Agent != "" {
+		connects[0].JobTemplate != testJobTemplate || connects[0].AgentID != "" {
 		t.Fatalf("the job's connect events = %+v", connects)
 	}
 	if !strings.Contains(r.audit.String(), `"mode":"inject"`) {
@@ -446,7 +446,7 @@ func TestARevokedJobsCredentialIsAuditedWithItsId(t *testing.T) {
 		t.Fatalf("denials = %+v, want the revoked fetch and connect and the unknown id", denied)
 	}
 	for _, event := range denied[:2] {
-		if event.ClaimedJob != testJob || event.Job != "" || event.Agent != "" || event.Instance != "" {
+		if event.ClaimedJob != testJob || event.Job != "" || event.AgentID != "" {
 			t.Errorf("the denial of a revoked credential = %+v: it names the claimed job id, and no proved one", event)
 		}
 	}

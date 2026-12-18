@@ -4,10 +4,32 @@
 package proxy
 
 import (
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
+	"strings"
 	"testing"
 	"time"
 )
+
+// testAgentID is the instance id of a test agent named name: a deterministic ULID-shaped string, or name itself when it
+// already has the form of an instance id.
+func testAgentID(name string) string {
+	if len(name) == 26 {
+		all := true
+		for _, c := range name {
+			if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z') || strings.ContainsRune("ILOU", c) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return name
+		}
+	}
+	sum := sha256.Sum256([]byte(name))
+	return strings.ToUpper(hex.EncodeToString(sum[:]))[:26]
+}
 
 func waitFor(t *testing.T, condition func() bool) {
 	t.Helper()

@@ -149,7 +149,7 @@ func jobRunOf(record *jobRecord) hublink.JobRun {
 	for path, content := range record.Files {
 		files[path] = content
 	}
-	return hublink.JobRun{ID: record.ID, Agent: record.Agent, JobEvent: feedOf(record), Files: files}
+	return hublink.JobRun{ID: record.ID, AgentID: record.AgentID, AgentName: record.AgentName, JobEvent: feedOf(record), Files: files}
 }
 
 // jobRunRecord is the approved job the link runs: its bundle and what the approval covers. Only an approved (or a running) job is

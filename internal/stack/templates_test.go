@@ -299,7 +299,7 @@ func TestAnInstanceIsDesiredFromItsTemplateAndCarriesItsOrigin(t *testing.T) {
 	if spec.Network != "proj_issue-1" || spec.User != "1000:1000" || !spec.Init || spec.ReadonlyRootfs {
 		t.Errorf("spec = %+v", spec)
 	}
-	for _, want := range []string{"EGZO_AGENT=issue-1", "EGZO_TOKEN=tok", "HTTPS_PROXY=http://issue-1:tok@proxy:3128"} {
+	for _, want := range []string{"EGZO_AGENT=01JBX7Q0000000000000000000", "EGZO_AGENT_NAME=issue-1", "EGZO_TOKEN=tok", "HTTPS_PROXY=http://01JBX7Q0000000000000000000:tok@proxy:3128"} {
 		if !slices.Contains(spec.Env, want) {
 			t.Errorf("env lacks %s: %v", want, spec.Env)
 		}

@@ -114,7 +114,7 @@ def test_an_approved_job_fetches_its_secrets_once_and_the_audit_names_them(sandb
     assert JOB_SECRET not in sandbox.ok("proxy log").stdout, "the audit trail holds no secret value"
 
     [allowed] = audit(sandbox, event="fetch", decision="allow", job=JOB)
-    assert allowed["job_template"] == "prod-deploy" and allowed["secrets"] == ["env/DEPLOY_KEY"] and "agent" not in allowed
+    assert allowed["job_template"] == "prod-deploy" and allowed["secrets"] == ["env/DEPLOY_KEY"] and "agent_id" not in allowed
     [denied] = audit(sandbox, event="fetch", decision="deny", job=JOB)
     assert denied["reason"]["code"] == "job-secrets" and not denied.get("secrets")
 
@@ -160,7 +160,7 @@ def test_a_job_runs_under_its_templates_profile_and_gets_stand_ins_for_its_appro
     [request] = [event for event in audit(sandbox, event="request", job=EGRESS_JOB, host="example.com") if event.get("substituted")]
     assert request["substituted"] == ["echo"] and request["profile"] == "jobnet"
     [denied] = audit(sandbox, event="connect", decision="deny", job=EGRESS_JOB, host="example.net")
-    assert denied["reason"]["code"] == "not-in-profile" and "agent" not in denied
+    assert denied["reason"]["code"] == "not-in-profile" and "agent_id" not in denied
 
 
 def test_revoking_a_job_ends_its_credential(sandbox, engine, coder):

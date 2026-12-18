@@ -106,11 +106,11 @@ func (s *Server) sshIdleTimeout() time.Duration {
 	return s.SSHIdleTimeout
 }
 
-// sshWho is who an ssh connection is from, once its identity key is proved: an agent (agent and instance) or a job
+// sshWho is who an ssh connection is from, once its identity key is proved: an agent (its instance id) or a job
 // (job id and job template), and the profile that decides its servers.
 type sshWho struct {
-	agent, instance, profile string
-	job, jobTemplate         string
+	agent, profile   string
+	job, jobTemplate string
 }
 
 func (w sshWho) isJob() bool { return w.job != "" }
@@ -158,7 +158,7 @@ func (s *Server) sshIdentity(key ssh.PublicKey) (who sshWho, ok bool) {
 				continue
 			}
 			if subtle.ConstantTimeCompare(known.Marshal(), wire) == 1 {
-				who, ok = sshWho{agent: name, instance: candidate.Instance, profile: candidate.Profile}, true
+				who, ok = sshWho{agent: name, profile: candidate.Profile}, true
 			}
 		}
 	}
@@ -242,7 +242,7 @@ func (s *Server) sshServerConfig() (*ssh.ServerConfig, error) {
 			if who.isJob() {
 				extensions["job"], extensions["job_template"] = who.job, who.jobTemplate
 			} else {
-				extensions["agent"], extensions["instance"] = who.agent, who.instance
+				extensions["agent"] = who.agent
 			}
 			return &ssh.Permissions{Extensions: extensions}, nil
 		},
@@ -289,13 +289,13 @@ func (s *Server) serveSSHConn(raw net.Conn) {
 	}
 	_ = raw.SetDeadline(time.Time{}) // fails only once closed, which the next read or write reports
 	extensions := sc.Permissions.Extensions
-	who := sshWho{agent: extensions["agent"], instance: extensions["instance"], profile: extensions["profile"],
+	who := sshWho{agent: extensions["agent"], profile: extensions["profile"],
 		job: extensions["job"], jobTemplate: extensions["job_template"]}
 	name := extensions["server"]
 	if who.isJob() {
 		c.fromJob(who.job, who.jobTemplate, who.profile)
 	} else {
-		c.from(who.agent, who.instance, who.profile)
+		c.from(who.agent, who.profile)
 	}
 	c.server = name
 	server, ok := s.sshServerOf(who, name)

@@ -54,7 +54,7 @@ def spawn(caller, template, name, task="list the open issues and tell me"):
 def outcome(hub, project, caller, says):
     """The text of egzo's message telling the caller how an operation ended, once it says `says`."""
     told = eventually(lambda: [e["Text"] for e in hub.feed(project.name, "events")
-                               if e["Type"] == "message" and e["Actor"] == "egzo" and e["To"] == caller.address and says in e["Text"]], seconds=90)
+                               if e["Type"] == "message" and e["Actor"] == "egzo" and e["To"] == caller.id_address and says in e["Text"]], seconds=90)
     return told[0]
 
 
@@ -69,33 +69,35 @@ def hub_agent(hub, project, name):
 def test_an_agent_spawns_a_template_its_own_lists_and_the_child_gets_the_task_from_it_and_answers_it(tree, fake_hub, engine):
     lead = Agent(engine, tree, "boss")
     spawned, error = spawn(lead, "worker", "w1")
-    assert error is None and spawned["agent"] == "w1" and spawned["note"].startswith("accepted"), (spawned, error)
+    assert error is None and spawned["agent_name"] == "w1" and spawned["note"].startswith("accepted"), (spawned, error)
     outcome(fake_hub, tree, lead, "Spawned w1 (worker)")
 
+    child_agent = Agent(engine, tree, "w1")
+    actor = f"agent:{lead.id}"
     child = labels(engine, tree, "w1")
-    assert (child[f"{LABEL_PREFIX}actor"], child[f"{LABEL_PREFIX}principal"]) == ("agent:boss", "user:7"), \
+    assert (child[f"{LABEL_PREFIX}actor"], child[f"{LABEL_PREFIX}principal"]) == (actor, "user:7"), \
         "the child is the parent's, and works for whom the parent works for"
     assert labels(engine, tree, "boss")[f"{LABEL_PREFIX}principal"] == "user:7", "an agent a person started works for them"
     row = next(r for r in json.loads(tree.ok("ps --json").stdout) if r["name"] == "w1")
-    assert row["actor"] == "agent:boss", "ps shows the parent"
+    assert row["actor"] == actor, "ps shows the parent's instance id"
 
     messages = lambda: [e for e in fake_hub.feed(tree.name, "events") if e["Type"] == "message"]
-    sent = eventually(lambda: [m for m in messages() if m["To"] == "agent:w1" and m["Kind"] == "request"])
-    assert (sent[0]["Actor"], sent[0]["Subject"], sent[0]["Text"]) == ("agent:boss", "Open issues", "list the open issues and tell me")
+    sent = eventually(lambda: [m for m in messages() if m["To"] == child_agent.id_address and m["Kind"] == "request"])
+    assert (sent[0]["Actor"], sent[0]["Subject"], sent[0]["Text"]) == (actor, "Open issues", "list the open issues and tell me")
     task = sent[0]["ID"]
     answered = eventually(lambda: [m for m in messages() if m["Kind"] == "resolution" and m["Re"] == task], seconds=90)
-    assert answered[0]["To"] == "agent:boss", "the child answers its parent"
+    assert answered[0]["To"] == lead.id_address, "the child answers its parent's instance id"
 
     on_hub = eventually(lambda: hub_agent(fake_hub, tree, "w1"))
-    assert (on_hub["Actor"], on_hub["Principal"]) == ("agent:boss", "user:7"), "the hub sees whose it is"
-    audit = eventually(lambda: [e for e in fake_hub.feed(tree.name, "events") if e["Type"] == "agent.spawn" and e["Agent"] == "w1"])
-    assert (audit[0]["Actor"], audit[0]["Text"]) == ("agent:boss", "worker"), "the hub hears of the spawn, to record it"
+    assert (on_hub["Actor"], on_hub["Principal"]) == (actor, "user:7"), "the hub sees whose it is"
+    audit = eventually(lambda: [e for e in fake_hub.feed(tree.name, "events") if e["Type"] == "agent.spawn" and e["AgentID"] == child_agent.id])
+    assert (audit[0]["Actor"], audit[0]["Text"]) == (actor, "worker"), "the hub hears of the spawn, to record it"
 
 
 def test_agents_lists_the_templates_what_each_may_spawn_and_who_each_agent_works_for(tree, fake_hub, engine):
     lead = Agent(engine, tree, "boss")
     spawned, error = spawn(lead, "worker", "w-info")
-    assert error is None and spawned["agent"] == "w-info", (spawned, error)
+    assert error is None and spawned["agent_name"] == "w-info", (spawned, error)
     outcome(fake_hub, tree, lead, "Spawned w-info")
 
     listed, error = tool(lead, "agents")
@@ -109,8 +111,9 @@ def test_agents_lists_the_templates_what_each_may_spawn_and_who_each_agent_works
     assert templates["lead"]["can_spawn"] == ["lead", "worker"]
     assert templates["worker"]["can_spawn"] == []
 
-    child = next(a for a in listed["agents"] if a["agent"] == "w-info")
-    assert child["started_by"] == {"id": "agent:boss", "name": "boss"}
+    child_agent = Agent(engine, tree, "w-info")
+    child = next(a for a in listed["agents"] if a["id"] == child_agent.id)
+    assert child["started_by"] == {"id": f"agent:{lead.id}", "name": "boss"}
     assert child["principal"] == "user:7"
     assert child["spawned_by_you"] is True
     tree.ok("agent rm --force w-info")
@@ -121,7 +124,7 @@ def test_a_template_spawns_only_what_it_lists_and_self_is_another_of_its_own(tre
     _, refused = spawn(lead, "nothing-like-it", "x1")
     assert "may spawn only lead, worker" in refused, refused
     spawned, error = spawn(lead, "self", "lead-clone")
-    assert error is None and spawned["agent"] == "lead-clone", error
+    assert error is None and spawned["agent_name"] == "lead-clone", error
     outcome(fake_hub, tree, lead, "Spawned lead-clone")
     assert labels(engine, tree, "lead-clone")[f"{LABEL_PREFIX}service"] == "lead", "self is a new instance of the parent's template"
 
@@ -136,9 +139,9 @@ def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(t
     spawn(lead, "worker", "w2")
     outcome(fake_hub, tree, lead, "Spawned w2")
     listed, _ = tool(lead, "agents")
-    assert {"w2", "lead-clone"} <= {a["agent"] for a in listed["agents"] if a["spawned_by_you"]}
+    assert {"w2", "lead-clone"} <= {a["name"] for a in listed["agents"] if a["spawned_by_you"]}
     mine, _ = tool(clone, "agents")
-    assert not any(a["spawned_by_you"] for a in mine["agents"] if a["agent"] == "w2"), "another parent's agent is not mine"
+    assert not any(a["spawned_by_you"] for a in mine["agents"] if a["name"] == "w2"), "another parent's agent is not mine"
 
     for verb in ("stop_agent", "start_agent", "remove_agent"):
         _, refused = tool(clone, verb, agent="w2")
@@ -151,17 +154,18 @@ def test_a_parent_lists_stops_starts_and_removes_its_own_agents_and_only_those(t
     assert tool(lead, "start_agent", agent="w2")[1] is None
     outcome(fake_hub, tree, lead, "Started w2")
     assert engine.instance(tree.name, "w2").raw["State"]["Running"]
+    w2_id = Agent(engine, tree, "w2").id
     assert tool(lead, "remove_agent", agent="w2")[1] is None
     outcome(fake_hub, tree, lead, "Removed w2")
     assert "w2" not in tree.instance_names()
-    assert eventually(lambda: {"agent.stop", "agent.start", "agent.rm"} <= {e["Type"] for e in fake_hub.feed(tree.name, "events") if e["Agent"] == "w2"})
+    assert eventually(lambda: {"agent.stop", "agent.start", "agent.rm"} <= {e["Type"] for e in fake_hub.feed(tree.name, "events") if e["AgentID"] == w2_id})
 
 
 def test_the_children_stay_when_their_parent_is_removed_and_still_work_for_its_principal(tree, fake_hub, engine):
     clone = Agent(engine, tree, "lead-clone")
     spawn(clone, "worker", "w3")
     outcome(fake_hub, tree, clone, "Spawned w3")
-    fake_hub.must(tree.name, "remove", Agent="lead-clone")
+    fake_hub.must(tree.name, "remove", Agent=clone.id)
     assert "w3" in tree.instance_names()
     assert labels(engine, tree, "w3")[f"{LABEL_PREFIX}principal"] == "user:7", "the principal holds without the parent"
     tree.ok("agent rm --force w3")
@@ -185,3 +189,45 @@ def test_after_the_link_restarts_a_spawn_is_carried_out_and_told(tree, fake_hub,
 def test_the_hub_cannot_spawn_as_an_agent(tree, fake_hub):
     assert "not as" in fake_hub.verb(tree.name, "spawn", Template="worker", Name="forged", Actor="agent:boss")["error"]
     assert "forged" not in tree.instance_names()
+
+
+def test_a_child_belongs_to_its_parents_instance_id_not_a_later_agent_of_the_same_name(tree, fake_hub, engine):
+    fake_hub.must(tree.name, "spawn", Template="lead", Name="owner-505", Actor="user:7")
+    parent = Agent(engine, tree, "owner-505")
+    parent_id = labels(engine, tree, "owner-505")[f"{LABEL_PREFIX}instance-id"]
+    spawned, error = spawn(parent, "worker", "kid-505")
+    assert error is None and spawned["agent_name"] == "kid-505" and spawned["note"].startswith("accepted"), (spawned, error)
+    outcome(fake_hub, tree, parent, "Spawned kid-505")
+
+    child = labels(engine, tree, "kid-505")
+    child_id = child[f"{LABEL_PREFIX}instance-id"]
+    assert child[f"{LABEL_PREFIX}actor"] == f"agent:{parent_id}", "the child's actor is its parent's instance id"
+    assert f"{LABEL_PREFIX}parent" not in child, "the actor is the parent reference; there is no separate parent label"
+    on_hub = hub_agent(fake_hub, tree, "kid-505")
+    assert (on_hub["ID"], on_hub["Name"], on_hub["Actor"]) == (child_id, "kid-505", f"agent:{parent_id}"), \
+        "the hub sees the child's own id and its parent's instance id"
+
+    events = fake_hub.feed(tree.name, "events")
+    sent = next(e for e in events if e["Type"] == "message" and e["To"] == f"agent:{child_id}" and e["Kind"] == "request")
+    assert (sent["Actor"], sent["To"], sent["AgentID"], sent["AgentName"]) == (f"agent:{parent_id}", f"agent:{child_id}", child_id, "kid-505"), \
+        "the task is stored and sent from the parent's id to the child's id"
+
+    tree.ok("agent rm --force owner-505")
+    fake_hub.must(tree.name, "spawn", Template="lead", Name="owner-505", Actor="user:7")
+    later_id = labels(engine, tree, "owner-505")[f"{LABEL_PREFIX}instance-id"]
+    assert later_id != parent_id, "a new instance of the name has an id of its own"
+    later = Agent(engine, tree, "owner-505")
+    for verb in ("stop_agent", "start_agent", "remove_agent"):
+        _, refused = tool(later, verb, agent="kid-505")
+        assert "that you spawned" in refused, (verb, refused)
+    assert engine.instance(tree.name, "kid-505").raw["State"]["Running"], "the later agent of the name left the child alone"
+    listed, error = tool(later, "agents")
+    assert error is None and not any(a["name"] == "kid-505" and a["spawned_by_you"] for a in listed["agents"]), \
+        "the later agent of the name does not own the child"
+
+    assert labels(engine, tree, "kid-505")[f"{LABEL_PREFIX}actor"] == f"agent:{parent_id}"
+    on_hub = hub_agent(fake_hub, tree, "kid-505")
+    assert (on_hub["ID"], on_hub["Actor"]) == (child_id, f"agent:{parent_id}"), \
+        "the child's parent stays the removed instance, not the later agent of its name"
+    tree.ok("agent rm --force kid-505")
+    tree.ok("agent rm --force owner-505")

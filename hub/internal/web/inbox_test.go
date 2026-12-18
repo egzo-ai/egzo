@@ -16,7 +16,7 @@ func TestTheInboxListsWhatAgentsAskAndAnswersWithAChoice(t *testing.T) {
 	b.signIn("admin")
 	me := "user:" + r.userID("admin")
 	web.SetAgent(agent("coder-1", me))
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: me, Kind: "request", Subject: "Which branch",
+	web.PushEvent(links.Event{Type: "message", AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Actor: "agent:coder-1", To: me, Kind: "request", Subject: "Which branch",
 		Text: "push to which branch?", Choices: []string{"main", "dev"}, ID: "m1"})
 	r.waitFor("the session to count it", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(1) })
 

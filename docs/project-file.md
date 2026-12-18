@@ -284,8 +284,10 @@ container restarts. A build that needs more temporary space than that can point 
 
 `spawns:` lists the templates whose agents an agent of this template may start with `spawn_agent`
 ([messaging](messaging.md#agents-that-spawn-agents)): names under `agents:`, or `self` for another instance of its own template. A template
-without `spawns:` cannot spawn. The new agent gets its own template's access, never its parent's. A change of `spawns:` makes no agent
-stale. It needs a project linked to a [hub](hub.md). There is no limit yet on the number of agents.
+without `spawns:` cannot spawn. The new agent gets its own template's access, never its parent's. Its actor is
+`agent:<parent instance id>`, and only that parent instance (with the same principal) owns it; a later agent of the parent's name
+does not. A change of `spawns:` makes no agent stale. It needs a project linked to a [hub](hub.md). There is no limit yet on the
+number of agents.
 
 A template's `jobs:` lists the job templates its agents may request, with the same rules ([jobs](#jobs)).
 

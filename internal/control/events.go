@@ -20,14 +20,15 @@ import (
 // Event is one entry of the typed event stream. Every client, whether the CLI, the hub or a chat
 // integration, reads the same stream, and every entry says who acted.
 type Event struct {
-	Seq   int             `json:"seq"`
-	Time  time.Time       `json:"time"`
-	Type  string          `json:"type"` // status, message, announced, fetched, resolved, unconfirmed, interrupt, interrupted, activity, state
-	Agent string          `json:"agent,omitempty"`
-	Actor string          `json:"actor,omitempty"` // agent:<name> or user:<id>; operator for the CLI
-	ID    string          `json:"id,omitempty"`    // message id
-	Text  string          `json:"text,omitempty"`
-	Data  json.RawMessage `json:"data,omitempty"`
+	Seq       int             `json:"seq"`
+	Time      time.Time       `json:"time"`
+	Type      string          `json:"type"` // status, message, announced, fetched, resolved, unconfirmed, interrupt, interrupted, activity, state
+	AgentID   string          `json:"agent_id,omitempty"`
+	AgentName string          `json:"agent_name,omitempty"` // the agent's name when the event happened, for display only
+	Actor     string          `json:"actor,omitempty"`      // an address: agent:<instance id>, user:<id>, operator, egzo
+	ID        string          `json:"id,omitempty"`         // message id
+	Text      string          `json:"text,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
 }
 
 // store is an append-only log on the control volume, with the live view derived from it: the messages
@@ -187,14 +188,14 @@ func (s *store) compact() error {
 	// an agent may expose and close a port in a loop: only the newest change of each port says anything (its name is the first word)
 	portOf := func(event Event) string {
 		name, _, _ := strings.Cut(event.Text, " ")
-		return event.Agent + "\x00port\x00" + name
+		return event.AgentID + "\x00port\x00" + name
 	}
 	for i, event := range s.events {
 		switch event.Type {
 		case "status", "activity":
-			lastOf[event.Agent+"\x00"+event.Type] = i
+			lastOf[event.AgentID+"\x00"+event.Type] = i
 		case "interrupt", "interrupted":
-			lastOf[event.Agent+"\x00interrupt"] = i
+			lastOf[event.AgentID+"\x00interrupt"] = i
 		case "exposed", "unexposed":
 			lastOf[portOf(event)] = i
 		}
@@ -204,9 +205,9 @@ func (s *store) compact() error {
 		case "state":
 			return true
 		case "status", "activity":
-			return lastOf[event.Agent+"\x00"+event.Type] != i
+			return lastOf[event.AgentID+"\x00"+event.Type] != i
 		case "interrupt", "interrupted":
-			return lastOf[event.Agent+"\x00interrupt"] != i
+			return lastOf[event.AgentID+"\x00interrupt"] != i
 		case "exposed", "unexposed":
 			return lastOf[portOf(event)] != i
 		}
@@ -319,7 +320,7 @@ func (s *store) since(seq int, agent string) ([]Event, <-chan struct{}) {
 	start := sort.Search(len(s.events), func(i int) bool { return s.events[i].Seq > seq })
 	var out []Event
 	for _, event := range s.events[start:] {
-		if agent == "" || event.Agent == agent {
+		if agent == "" || event.AgentID == agent {
 			out = append(out, event)
 		}
 	}
@@ -365,7 +366,8 @@ func (s *store) interruptPending(agent string) bool {
 // AgentStatus is what the control sidecar knows of an agent: the status line it set, its activity, and what
 // it owes (open requests, an unanswered question).
 type AgentStatus struct {
-	Agent    string     `json:"agent"`
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
 	Template string     `json:"template,omitempty"`
 	Harness  string     `json:"harness,omitempty"`
 	Status   string     `json:"status"`

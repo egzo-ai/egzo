@@ -54,8 +54,9 @@ def test_agents_are_pointed_at_the_proxy_trust_its_ca_and_cannot_use_it_without_
     assert proxy.labels[f"{LABEL_PREFIX}kind"] == "proxy"
     assert f"{p.name}_egress" in {r.name for r in engine.resources(p.name) if r.kind == "network"}
 
+    instance_id = probe.container(name).labels[f"{LABEL_PREFIX}instance-id"]
     env = probe.env(name)
-    assert env["HTTPS_PROXY"].startswith(f"http://{name}:") and env["HTTPS_PROXY"].endswith("@proxy:3128")
+    assert env["HTTPS_PROXY"].startswith(f"http://{instance_id}:") and env["HTTPS_PROXY"].endswith("@proxy:3128")
     assert env["SSL_CERT_FILE"] == "/etc/egzo/ca/ca-bundle.crt" and env["NODE_EXTRA_CA_CERTS"] == "/etc/egzo/ca/ca.crt"
     assert "control" in env["NO_PROXY"]
 
@@ -75,19 +76,19 @@ def test_agents_are_pointed_at_the_proxy_trust_its_ca_and_cannot_use_it_without_
     # Every event says where the connection came from and what the client said it is, never who it is unless the credentials prove it
     addresses = {n["IPAddress"] for n in probe.container(name).raw["NetworkSettings"]["Networks"].values()}
     (challenge,) = probe.audit(host="example.com")
-    assert challenge["decision"] == "challenge" and challenge["reason"]["code"] == "no-credentials" and "agent" not in challenge
-    assert challenge["client"] in addresses and challenge["user_agent"].startswith("curl/") and "claimed_agent" not in challenge
-    wrong = probe.curl(name, "--proxy", "http://" + name + ":wrong@proxy:3128", "-o", "/dev/null", "https://example.com/")
+    assert challenge["decision"] == "challenge" and challenge["reason"]["code"] == "no-credentials" and "agent_id" not in challenge
+    assert challenge["client"] in addresses and challenge["user_agent"].startswith("curl/") and "claimed_agent_id" not in challenge
+    wrong = probe.curl(name, "--proxy", "http://" + instance_id + ":wrong@proxy:3128", "-o", "/dev/null", "https://example.com/")
     assert "407" in wrong.stderr
     denied = [e for e in probe.audit(host="example.com") if e["decision"] == "deny"]
-    assert [(e.get("agent"), e.get("claimed_agent"), e["reason"]["code"]) for e in denied] == [(None, name, "credentials")]
+    assert [(e.get("agent_id"), e.get("claimed_agent_id"), e["reason"]["code"]) for e in denied] == [(None, instance_id, "credentials")]
     assert "instance" not in denied[0] and "profile" not in denied[0], "credentials that do not match prove nothing about who sent them"
     assert denied[0]["client"] in addresses
 
     # with its own credentials, every event of the connection says who, by the credentials, and what was claimed is the same name
     probe.status(name, "unknown.egzo-spec.invalid")  # allowed by the profile, and never resolves: the internet is not needed
     events = probe.audit(agent=name, host="unknown.egzo-spec.invalid")
-    assert events and all(e["agent"] == e["claimed_agent"] == name and e["client"] in addresses for e in events)
+    assert events and all(e["agent_id"] == e["claimed_agent_id"] == instance_id and e["client"] in addresses for e in events)
     assert all(e["user_agent"].startswith("curl/") for e in events)
 
     huge = "h" * 4000  # the audit log cannot be filled by one long value

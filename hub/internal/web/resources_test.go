@@ -14,9 +14,9 @@ func TestTheResourcesOfAProjectsAgentsSayTheirRuntimeLimitsAndUsage(t *testing.T
 	f := r.link("web", "coder")
 	cpus := 0.4
 	f.SetResources(
-		links.Resources{Agent: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
-		links.Resources{Agent: "coder-2", Runtime: "docker/kata\x1b[31m"},
-		links.Resources{Agent: "coder-3", Runtime: "podman", Memory: -1, Usage: &links.Usage{Memory: 1 << 20}},
+		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
+		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-2", Runtime: "docker/kata\x1b[31m"},
+		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-3", Runtime: "podman", Memory: -1, Usage: &links.Usage{Memory: 1 << 20}},
 	)
 	b := r.browser()
 	b.signIn("admin")

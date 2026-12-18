@@ -326,14 +326,26 @@ func reportedStatuses(ctx context.Context, s *session) map[string]stack.Report {
 		return reported
 	}
 	var statuses []struct {
-		Agent, Status, Activity string
-		Open                    int
-		Waiting                 bool
-		Exposed                 []stack.Exposure
+		ID, Name, Status, Activity string
+		Open                       int
+		Waiting                    bool
+		Exposed                    []stack.Exposure
 	}
 	if json.Unmarshal(reply, &statuses) == nil {
+		// The sidecar speaks of instances by id; ps rows are keyed by the name the instance has now.
+		byID := map[string]string{}
+		for _, instance := range s.observed.Instances() {
+			byID[instance.ID] = instance.Name
+		}
 		for _, status := range statuses {
-			reported[status.Agent] = stack.Report{Status: status.Status, Activity: status.Activity, Open: status.Open, Waiting: status.Waiting, Exposed: status.Exposed}
+			name := byID[status.ID]
+			if name == "" {
+				name = status.Name
+			}
+			if name == "" {
+				name = status.ID
+			}
+			reported[name] = stack.Report{Status: status.Status, Activity: status.Activity, Open: status.Open, Waiting: status.Waiting, Exposed: status.Exposed}
 		}
 	}
 	return reported

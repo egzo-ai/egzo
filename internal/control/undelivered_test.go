@@ -21,11 +21,11 @@ func (r *rig) undelivered(id, reason string) int {
 // fromUser is a request a hub user sent coder, fetched.
 func (r *rig) fromUser(text string) string {
 	r.t.Helper()
-	m, _, err := r.srv.send(sendRequest{From: "user:7", To: "agent:coder", Text: text})
+	m, _, err := r.srv.send(sendRequest{From: "user:7", To: "agent:" + testID("coder"), Text: text})
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err := r.srv.fetch("coder", m.ID); err != nil {
+	if _, err := r.srv.fetch(testID("coder"), m.ID); err != nil {
 		r.t.Fatal(err)
 	}
 	return m.ID
@@ -34,7 +34,7 @@ func (r *rig) fromUser(text string) string {
 func TestAQuestionThatDidNotReachAPersonIsClosedAndTheAgentToldOnce(t *testing.T) {
 	r := newRig(t)
 	request := r.fromUser("deploy it?")
-	question, err := r.srv.ask("coder", request, "to staging or production?", nil)
+	question, err := r.srv.ask(testID("coder"), request, "to staging or production?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,14 +72,14 @@ func TestAQuestionThatDidNotReachAPersonIsClosedAndTheAgentToldOnce(t *testing.T
 func TestAResultThatDidNotReachAPersonStaysAndAnUpdateIsNotTold(t *testing.T) {
 	r := newRig(t)
 	request := r.fromUser("deploy it?")
-	update, err := r.srv.update("coder", request, "building")
+	update, err := r.srv.update(testID("coder"), request, "building")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if code := r.undelivered(update, "gone"); code != http.StatusNoContent || len(r.everFromEgzo("coder")) != 0 {
 		t.Errorf("an update: %d, notices %+v", code, r.everFromEgzo("coder"))
 	}
-	result, err := r.srv.resolve("coder", request, "deployed", "done")
+	result, err := r.srv.resolve(testID("coder"), request, "deployed", "done")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +98,11 @@ func TestAResultThatDidNotReachAPersonStaysAndAnUpdateIsNotTold(t *testing.T) {
 func TestOnlyAnAgentsMessageToAUserWithAReasonCanBeUndelivered(t *testing.T) {
 	r := newRig(t)
 	request := r.fromUser("deploy it?")
-	toOperator, _, err := r.srv.send(sendRequest{From: "agent:coder", To: "operator", Text: "hi"})
+	toOperator, _, err := r.srv.send(sendRequest{From: "agent:" + testID("coder"), To: "operator", Text: "hi"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	question, _ := r.srv.ask("coder", request, "sure?", nil)
+	question, _ := r.srv.ask(testID("coder"), request, "sure?", nil)
 	for _, c := range []struct {
 		id, reason string
 		want       int
@@ -119,6 +119,6 @@ func TestOnlyAnAgentsMessageToAUserWithAReasonCanBeUndelivered(t *testing.T) {
 }
 
 func waitingOn(r *rig, agent string) bool {
-	_, waiting := r.srv.events.owed(agent)
+	_, waiting := r.srv.events.owed(testID(agent))
 	return waiting
 }

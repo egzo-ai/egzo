@@ -31,9 +31,10 @@ def host(shared_project, engine, egzo, fake_hub):
 
 
 @pytest.fixture
-def forward(host, fake_hub, shared_project):
+def forward(host, fake_hub, shared_project, engine):
     def ask(port, target="host", **fields):
-        return fake_hub.verb(shared_project.name, "forward", Agent=target, Port=port, **{"Seconds": 5, **fields})
+        target_id = Agent(engine, shared_project, target).id
+        return fake_hub.verb(shared_project.name, "forward", Agent=target_id, Port=port, **{"Seconds": 5, **fields})
 
     return ask
 

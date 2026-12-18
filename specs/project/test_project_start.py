@@ -67,7 +67,7 @@ You are the agent alone, an instance of the template starter, running on the har
 You were started by Joe (user:7): message "user:7" when you need a person. You have been started with the unattended flag, which means your creator has no intention to actively watch this terminal. Report with `egzo messages` / `egzo status`.
 """
 UNATTENDED_TASK_FIRST_PROMPT = "check egzo message <id> and handle the request for me."
-UNATTENDED_TASK_REQUEST = '{"from":"user:7","id":"<id>","kind":"request","state":"fetched","subject":"list the open issues","text":"list the open issues","time":"<time>","to":"agent:alone"}'
+UNATTENDED_TASK_REQUEST = '{"from":"user:7","id":"<id>","kind":"request","state":"fetched","subject":"list the open issues","text":"list the open issues","time":"<time>","to":"agent:alone","to_id":"<to-id>"}'
 
 # Spawned at the CLI: the operator started it, and nothing is typed.
 OPERATOR = PLATFORM + """
@@ -140,8 +140,9 @@ def test_unattended_with_a_task(started, fake_hub, engine):
     assert request, typed
     assert typed[0].replace(request.group(0), "<id>") == UNATTENDED_TASK_FIRST_PROMPT
 
-    got = Agent(engine, started, "alone").tool("get_message", id=request.group(0))
-    text = got["content"][0]["text"].replace(request.group(0), "<id>")
+    alone = Agent(engine, started, "alone")
+    got = alone.tool("get_message", id=request.group(0))
+    text = got["content"][0]["text"].replace(request.group(0), "<id>").replace(alone.id, "<to-id>")
     assert re.sub(r'"time":"[^"]*"', '"time":"<time>"', text) == UNATTENDED_TASK_REQUEST
 
 

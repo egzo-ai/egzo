@@ -21,7 +21,7 @@ func (s *server) taskFile(agent string) string { return filepath.Join(s.dir, "ta
 
 // putTask keeps the task of an agent spawn just registered.
 func (s *server) putTask(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	name := r.PathValue("id")
 	if _, ok := s.agentFile(name); !ok || !s.knownAgent(name) {
 		http.Error(w, "no such agent", http.StatusNotFound)
 		return

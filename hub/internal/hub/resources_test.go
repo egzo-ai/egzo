@@ -12,7 +12,7 @@ func TestWhoeverSeesTheAgentsSeesTheirResources(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	id := r.id("web")
-	web.SetResources(links.Resources{Agent: "coder-1", Runtime: "docker/runc", Memory: 1 << 30})
+	web.SetResources(links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Runtime: "docker/runc", Memory: 1 << 30})
 	alice, dave := r.login("alice"), r.login("dave")
 	r.store.SetRole(ctx, id, alice.ID, rbac.User)
 	r.store.SetRole(ctx, id, dave.ID, rbac.Viewer)

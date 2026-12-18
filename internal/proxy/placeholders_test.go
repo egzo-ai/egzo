@@ -366,7 +366,7 @@ func TestAnotherProfileIsUntouched(t *testing.T) {
 		"coder":    {Services: []Service{ph("secret")}},
 		"reviewer": {Services: []Service{{Name: "docs", Hosts: []string{"example.com"}, Inspect: true}}},
 	}})
-	if err := r.proxy.BindAgent("reviewer", Binding{Instance: testInstance, Token: "rtok", Profile: "reviewer"}); err != nil {
+	if err := r.proxy.BindAgent(testAgentID("reviewer"), Binding{Token: "rtok", Profile: "reviewer"}); err != nil {
 		t.Fatal(err)
 	}
 	request, _ := http.NewRequest("POST", "https://example.com/", strings.NewReader(phA))
@@ -451,7 +451,7 @@ func assertDeny(t *testing.T, r *rig, text string) {
 	for _, line := range strings.Split(strings.TrimSpace(r.audit.String()), "\n") {
 		var event Event
 		if json.Unmarshal([]byte(line), &event) == nil && event.Decision == OutcomeDeny && event.Host == "example.com" &&
-			event.Agent == "coder" && event.Reason.Code == CodePlaceholder && strings.Contains(event.Reason.Text, text) {
+			event.AgentID == testAgentID("coder") && event.Reason.Code == CodePlaceholder && strings.Contains(event.Reason.Text, text) {
 			return
 		}
 	}

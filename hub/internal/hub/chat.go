@@ -149,7 +149,7 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 	// what an agent did to the project's agents, through the link: the hub records it, it did not approve it (the template's spawns: did)
 	audited := agentOperation[event.Type] && strings.HasPrefix(event.Actor, "agent:")
 	if audited {
-		if err := h.store.Audit(ctx, store.AuditEntry{Actor: event.Actor, Action: event.Type, Project: project, Agent: event.Agent, Detail: event.Text,
+		if err := h.store.Audit(ctx, store.AuditEntry{Actor: event.Actor, Action: event.Type, Project: project, Agent: event.AgentName, Detail: event.Text,
 			Allowed: true}); err != nil {
 			return err
 		}
@@ -224,7 +224,7 @@ var agentOperation = map[string]bool{"agent.spawn": true, "agent.start": true, "
 
 // toUser reports whether an event is an agent's message to a hub user.
 func toUser(event links.Event) bool {
-	return event.Type == "message" && event.Agent != "" && strings.HasPrefix(event.To, "user:")
+	return event.Type == "message" && event.AgentID != "" && strings.HasPrefix(event.To, "user:")
 }
 
 // eventsAfter is where a project's events feed resumes: -1 when the hub never read it. An error ends the feed, which the link opens again.

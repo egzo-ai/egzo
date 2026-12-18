@@ -26,13 +26,13 @@ type SpawnRequest struct {
 	Template string
 	// Name is the instance's name; empty gives `<template>-<n>`.
 	Name string
-	// Actor is who asks: "operator" for the CLI, "user:<id>" for a hub user, "agent:<name>" for an agent of the project (through the
-	// link). The agent is told it started it.
+	// Actor is who asks: "operator" for the CLI, "user:<id>" for a hub user, "agent:<instance id>" for an agent of the project
+	// (through the link). The agent is told it started it.
 	Actor string
-	// Principal is who the instance works for in the end (the label ai.egzo.principal): for an agent:<name> actor, its parent's principal,
+	// Principal is who the instance works for in the end (the label ai.egzo.principal): for an agent:<instance id> actor, its parent's principal,
 	// which it needs; otherwise empty, which is the actor.
 	Principal string
-	// StarterName is what the agent calls its starter besides its id: a hub user's name. Empty for the operator.
+	// StarterName is what the agent calls its starter besides its id: a hub user's or a parent agent's name. Empty for the operator.
 	StarterName string
 	// Task is what the agent starts on. Typed as its first prompt, as if the starter had typed it; with Unattended, sent as a request from
 	// the starter instead, and the agent is told nobody reads its terminal. Unattended needs a task.
@@ -143,7 +143,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		actor = "operator"
 	}
 	if !names.Actor(actor, "user", "agent") {
-		return Spawned{}, fmt.Errorf("invalid actor %q: use operator, user:<id> or agent:<name>", actor)
+		return Spawned{}, fmt.Errorf("invalid actor %q: use operator, user:<id> or agent:<instance id>", actor)
 	}
 	principal, err := principalOf(req, actor)
 	if err != nil {
@@ -199,7 +199,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		container: func(tokens map[string]string) (ContainerSpec, error) {
 			inputs := published.inputs(instances, tokens, nil)
 			inputs.SignIns = map[string]map[string]string{name: signInEnv(ctx, c, project, view, name)}
-			standIns, err := standInEnv(ctx, c, project, template.Profile, name) // the proxy has bound the instance by now
+			standIns, err := standInEnv(ctx, c, project, template.Profile, identity.ID, name) // the proxy has bound the instance by now
 			if err != nil {
 				return ContainerSpec{}, err
 			}
@@ -305,26 +305,26 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		undo.add(func(ctx context.Context) { _ = c.API.NetworkDisconnect(ctx, network.Name, attachment.Container, true) })
 	}
 
-	// Registering makes the agent known and gives it a token of its own. Whatever an earlier agent of the
-	// name left in the control sidecar (it may have been stopped when that agent went away) goes first.
-	_ = unregisterControl(ctx, c, p.project, p.name) // there may be nothing to remove
-	if err := registerControl(ctx, c, p.project, p.name); err != nil {
+	// Registering makes the agent known and gives it a token of its own. Everything the sidecars keep of an agent is keyed by
+	// its instance id, never by the name, which can come back.
+	if err := registerControl(ctx, c, p.project, p.identity.ID, p.name); err != nil {
 		return fmt.Errorf("register %s with the control sidecar: %w", p.name, err)
 	}
-	undo.add(func(ctx context.Context) { _ = unregisterControl(ctx, c, p.project, p.name) })
-	tokens, err := fetchTokens(ctx, c, p.project+"-control-1", []string{p.name})
+	undo.add(func(ctx context.Context) { _ = unregisterControl(ctx, c, p.project, p.identity.ID) })
+	byID, err := fetchTokens(ctx, c, p.project+"-control-1", []string{p.identity.ID})
 	if err != nil {
 		return err
 	}
-	if err := bindProxy(ctx, c, p.project, p.name, p.identity.ID, tokens[p.name], p.template.Agent.Egress); err != nil {
+	tokens := map[string]string{p.name: byID[p.identity.ID]}
+	if err := bindProxy(ctx, c, p.project, p.identity.ID, byID[p.identity.ID], p.template.Agent.Egress); err != nil {
 		return err
 	}
-	undo.add(func(ctx context.Context) { _ = unbindProxy(ctx, c, p.project, p.name) })
+	undo.add(func(ctx context.Context) { _ = unbindProxy(ctx, c, p.project, p.identity.ID) })
 	// What the agent may reach, for its `access`: a new agent is told nothing more, it asks.
-	if err := ControlPushAccess(ctx, c, p.project, p.name, p.template); err != nil {
+	if err := ControlPushAccess(ctx, c, p.project, p.identity.ID, p.template); err != nil {
 		return err
 	}
-	if err := ControlPushIdentity(ctx, c, p.project, p.name, p.templateName, p.template, p.identity); err != nil {
+	if err := ControlPushIdentity(ctx, c, p.project, p.identity.ID, p.templateName, p.template, p.identity); err != nil {
 		return err
 	}
 	// The task waits in control before the agent starts: it is the first thing the agent gets once it takes input.
@@ -340,7 +340,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		}
 		p.localAddresses = addresses
 	}
-	if err := putControlPorts(ctx, c, p.project, p.name, p.view.Agents[p.name].Ports, p.localAddresses); err != nil {
+	if err := putControlPorts(ctx, c, p.project, p.identity.ID, p.view.Agents[p.name].Ports, p.localAddresses); err != nil {
 		return err
 	}
 
@@ -443,6 +443,7 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 	}()
 	control, proxy := observed.find("container", project+"-control-1"), observed.find("container", project+"-proxy-1")
 	for _, name := range names {
+		instance, _ := observed.Instance(name)
 		var container, relay, network *Resource
 		var volumes []*Resource
 		for i := range observed.Resources {
@@ -473,12 +474,12 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 			}
 		}
 		if proxy != nil && proxy.State == "running" {
-			if err := unbindProxy(ctx, c, project, name); err != nil {
+			if err := unbindProxy(ctx, c, project, instance.ID); err != nil {
 				return removed, fmt.Errorf("unbind %s in the proxy: %w", name, err)
 			}
 		}
 		if control != nil && control.State == "running" {
-			if err := unregisterControl(ctx, c, project, name); err != nil {
+			if err := unregisterControl(ctx, c, project, instance.ID); err != nil {
 				return removed, fmt.Errorf("unregister %s: %w", name, err)
 			}
 		}
@@ -541,8 +542,8 @@ func checkStart(req SpawnRequest, actor string) error {
 	if len(req.StarterName) > maxStarterName || termsafe.Line(req.StarterName) != req.StarterName || strings.ContainsAny(req.StarterName, "\n\r") {
 		return fmt.Errorf("a starter's name is one line of at most %d characters", maxStarterName)
 	}
-	if req.StarterName != "" && !strings.HasPrefix(actor, "user:") {
-		return fmt.Errorf("only a user:<id> starter has a name")
+	if req.StarterName != "" && !strings.HasPrefix(actor, "user:") && !strings.HasPrefix(actor, "agent:") {
+		return fmt.Errorf("only a user:<id> or agent:<instance id> starter has a name")
 	}
 	if req.Unattended && req.Task == "" {
 		return fmt.Errorf("an unattended agent needs a task: nobody types into its terminal")
@@ -563,14 +564,14 @@ func controlTask(ctx context.Context, c *engine.Client, project, name string, id
 		return nil
 	}
 	if identity.Unattended {
-		body, _ := json.Marshal(map[string]string{"from": identity.Actor, "to": "agent:" + name, "subject": subject, "text": task, "key": "spawn:" + identity.ID})
+		body, _ := json.Marshal(map[string]string{"from": identity.Actor, "to": "agent:" + identity.ID, "subject": subject, "text": task, "key": "spawn:" + identity.ID})
 		if _, err := ControlRequest(ctx, c, project, "POST", "/v1/messages", body); err != nil {
 			return fmt.Errorf("give %s its task: %w", name, err)
 		}
 		return nil
 	}
 	body, _ := json.Marshal(map[string]string{"text": task})
-	if _, err := ControlRequest(ctx, c, project, "PUT", "/v1/agents/"+name+"/task", body); err != nil {
+	if _, err := ControlRequest(ctx, c, project, "PUT", "/v1/agents/"+identity.ID+"/task", body); err != nil {
 		return fmt.Errorf("give %s its task: %w", name, err)
 	}
 	return nil

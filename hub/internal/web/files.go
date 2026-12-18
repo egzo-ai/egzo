@@ -72,7 +72,7 @@ func (s *Server) workspaces(w http.ResponseWriter, r *http.Request, user store.U
 			row.Remote, row.Branch = shownRemote(ws.Remote), termsafe.Truncate(termsafe.Line(ws.Branch), 200)
 		}
 		for _, t := range ws.Worktrees {
-			row.Worktrees = append(row.Worktrees, worktreeJSON{Instance: t.Instance, State: t.State, Creator: n.ref(t.Actor), Clone: t.Clone})
+			row.Worktrees = append(row.Worktrees, worktreeJSON{Instance: t.InstanceID, State: t.State, Creator: n.ref(t.Actor), Clone: t.Clone})
 		}
 		out = append(out, row)
 	}

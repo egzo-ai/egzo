@@ -46,7 +46,7 @@ func callerOf(req *mcp.CallToolRequest) (string, error) {
 		return "", errors.New("unauthorized")
 	}
 	user, _, ok := (&http.Request{Header: req.Extra.Header}).BasicAuth()
-	if !ok || !names.Instance(user) {
+	if !ok || !names.InstanceID(user) {
 		return "", errors.New("unauthorized")
 	}
 	return user, nil
@@ -74,7 +74,7 @@ type askArgs struct {
 }
 
 type messageArgs struct {
-	To      string   `json:"to" jsonschema:"operator, user:<id> or agent:<name>"`
+	To      string   `json:"to" jsonschema:"operator, user:<id>, or agent:<name> (an agent's name, or agent:<instance id>)"`
 	Subject string   `json:"subject" jsonschema:"what it is about, in a few words on one line (at most 120 characters): what people read in a list"`
 	Text    string   `json:"text" jsonschema:"what you need, with everything the recipient needs to know"`
 	Re      string   `json:"re,omitempty" jsonschema:"optional: the id of the request this one is part of"`
@@ -154,7 +154,8 @@ type JobTemplate struct {
 
 // Self is what an agent is told of itself in `agents`.
 type Self struct {
-	Agent     string   `json:"agent"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
 	Template  string   `json:"template,omitempty"`
 	Harness   string   `json:"harness,omitempty"`
 	StartedBy *Creator `json:"started_by,omitempty"`
@@ -209,7 +210,7 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 		if err != nil {
 			return nil, listResult{}, err
 		}
-		return nil, listResult{Messages: a.server.listFor(agent), Sent: a.server.sentBy(agent)}, nil
+		return nil, listResult{Messages: a.server.viewMessages(a.server.listFor(agent)), Sent: a.server.viewSent(a.server.sentBy(agent))}, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -222,7 +223,10 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 			return nil, Message{}, err
 		}
 		message, err := a.server.fetch(agent, in.ID)
-		return nil, message, err
+		if err != nil {
+			return nil, Message{}, err
+		}
+		return nil, a.server.viewMessage(message), nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -318,8 +322,8 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 		templates, people := templateInfos(published), a.server.readPeople()
 		me, _ := a.server.readIdentity(agent)
 		runnable := canRunJobsOf(templates, me.Template)
-		self := Self{Agent: agent, StartedBy: a.server.startedBy(agent), Template: me.Template, Harness: me.Harness, Principal: me.Principal,
-			CanSpawn: canSpawn(templates, me.Template), CanRunJobs: runnable}
+		self := Self{ID: agent, Name: a.server.agentName(agent), StartedBy: a.server.startedBy(agent), Template: me.Template, Harness: me.Harness,
+			Principal: me.Principal, CanSpawn: canSpawn(templates, me.Template), CanRunJobs: runnable}
 		available := map[string]JobTemplate{}
 		if len(runnable) > 0 {
 			for _, name := range runnable {
@@ -334,7 +338,7 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 		agents := make([]AgentView, 0, len(others))
 		for _, status := range others {
 			view := AgentView{AgentStatus: status}
-			if id, ok := a.server.readIdentity(status.Agent); ok {
+			if id, ok := a.server.readIdentity(status.ID); ok {
 				view.Principal, view.SpawnedByYou = id.Principal, owns(agent, me, id)
 				if id.Starter != "" {
 					view.StartedBy = &Creator{ID: id.Starter, Name: nameOfStarter(id, people)}
