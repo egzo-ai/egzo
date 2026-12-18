@@ -13,7 +13,7 @@ The file's `jobs:` section declares what a request may ask for ([project file](p
 ```yaml
 jobs:
   prod-deploy:
-    image: alpine:3
+    image: alpine:3            # or build: ./job (built by `egzo project up`, then pinned to its digest)
     timeout: 10m
     egress: prod
     runtime: kata
@@ -31,13 +31,16 @@ agents:
 
 - `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request; without that
   key, an agent cannot request a job.
-- `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
-  agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
-  template that already names a digest is published as written, once the image is on the engine. An image that cannot be
-  pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
-  naming the job template. A locally built image is pinned to its local digest (on Podman, `localhost/…@sha256:…`) and
+- `image:` or `build:` is required, not both: the job's container runs any image, or an image `egzo project up` builds from
+  a Dockerfile through the same build path as an agent template ([overriding base images](images.md)). With `build:`, the
+  build arguments egzo reserves for a harness image are free (a job has no harness). `egzo project up` makes sure the image
+  is on the engine (building it for `build:`, or pulling it if missing for `image:`, as it does for agent images), pins it to
+  its repository digest (`repository@sha256:…`) and publishes the template with that digest. A template that already names
+  a digest is published as written, once the image is on the engine. An image that cannot be pulled or built, or that the
+  engine has no repository digest for (an image loaded from an archive, for example), fails `up` naming the job template. A
+  locally built image (`build:`, or a local `image:`) is pinned to its local digest (on Podman, `localhost/…@sha256:…`) and
   must stay on the engine: it cannot be pulled back from a registry if it is removed or pruned. To move a job to a new image,
-  pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
+  pull the new tag or change its build and re-run `egzo project up`. `project check` does not build or pull anything.
 - `timeout:` is a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - `egress:` is the profile the job's container reaches the network under; it is `default` when left out.
 - `resources:` takes `cpus`, `memory` and `pids` as an agent template does. A template without `pids:` gets the same default
@@ -47,7 +50,8 @@ agents:
   runtime on Podman.
 - `secrets:` and `services:` are the allowlists, each a map of name to the description an agent reads before writing a job.
 - The settings that give an agent extra privileges are refused: `drop_capabilities: false`, `cap_add`, `security_opt`,
-  `workspaces`, `ports` and a `browser`.
+  `workspaces`, `ports` and a `browser`. Capability settings are agent-only: a job template has no `drop_capabilities`,
+  `cap_add` or `security_opt` key at all and always runs with every capability dropped and `no-new-privileges`.
 
 This page is the request, the approval, what reaches the job, and what an approver should check.
 
@@ -252,9 +256,10 @@ A job's container is made by the same code and helpers as an agent's, with nothi
   sooner from the hub.
 
 The settings that give an agent extra privileges are refused under a job template: `drop_capabilities: false`, `cap_add`,
-`security_opt`, `workspaces`, `ports` and a `browser`. A job always drops every capability, mounts only its bundle read-only,
-serves no port and runs no browser, so approving a job cannot also mean Docker inside it, a workspace, a published port or a
-browser.
+`security_opt`, `workspaces`, `ports` and a `browser`. Capability settings (`drop_capabilities`, `cap_add`, `security_opt`)
+are agent-only and not part of the shared container settings: a job template cannot name them, and a job always drops every
+capability and sets `no-new-privileges`. A job mounts only its bundle read-only, serves no port and runs no browser, so
+approving a job cannot also mean Docker inside it, a workspace, a published port or a browser.
 
 Every end cleans up: the proxy credential is revoked, the container and its network are removed, the bundle is dropped from
 the control sidecar's records (the file names stay; the hub keeps its verified copy for the audit record), the hub gets the end

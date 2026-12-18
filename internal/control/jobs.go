@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -178,15 +177,6 @@ func (s *server) jobsOfAgent(agent string) []string {
 	return canRunJobs(published.Templates, id.Template)
 }
 
-// effectiveJobResources resolves the job template's limits into what the approval covers and the container will apply: a
-// template without pids gets the same default an agent gets (config.DefaultPids). Nothing outside this value is ever applied.
-func effectiveJobResources(r config.Resources) config.Resources {
-	if r.Pids == 0 {
-		r.Pids = config.DefaultPids
-	}
-	return r
-}
-
 // runJob is the run_job tool: the deterministic check of #364, and a request held for a person's approval.
 func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeatureJobs) {
@@ -262,7 +252,7 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	}
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
 	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
-		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
+		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: template.Resources.Effective(),
 		Runtime: runtime, State: hublink.JobPending, Description: description}
 	record.Request = jobHash(record)
 	s.jobs.records[id] = record

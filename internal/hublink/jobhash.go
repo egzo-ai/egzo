@@ -43,9 +43,10 @@ func JobHash(in JobHashInput) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// JobEventHash recomputes the hash of a job event's request with files as its bundle and its description. The hub uses it to
-// verify a job.request event's bundle against the request hash before storing it.
-func JobEventHash(e JobEvent, files map[string]string) string {
+// RequestHash is the hash of the request this event describes, with files as its bundle and its description. The hub uses
+// it to verify a job.request event's bundle against the request hash before storing it, and control and the link hash a
+// request the same way through the same fields.
+func (e JobEvent) RequestHash(files map[string]string) string {
 	return JobHash(JobHashInput{Template: e.Template, Image: e.Reference, Egress: e.Egress, Timeout: e.Timeout, Resources: e.Resources,
 		Runtime: e.Runtime, Command: e.Command, Files: files, Secrets: e.Secrets, Services: e.Services, Description: e.Description})
 }

@@ -106,8 +106,21 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		return Published{}, err
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
-		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
-	for _, job := range project.Jobs {
+		JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
+	if len(project.Jobs) > 0 {
+		published.Jobs = make(map[string]config.ResolvedJob, len(project.Jobs))
+	}
+	for _, name := range sortedKeys(project.Jobs) {
+		job := project.Jobs[name]
+		if job.Build != nil {
+			// the tag `up` builds: it covers the context, so a changed file changes the template
+			plan, err := planBuild(project.Name, dir, "job", name, job.Build, "", harnessPrefix)
+			if err != nil {
+				return Published{}, err
+			}
+			job.Image = plan.Tag
+		}
+		published.Jobs[name] = job
 		if profile := project.Egress[job.Egress]; profile != nil {
 			published.JobProfiles[job.Egress] = profile
 		}
@@ -117,7 +130,7 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		image := agentImage(agent, harnessPrefix)
 		if agent.Build != nil {
 			// the tag `up` builds: it covers the context, so a changed file changes the template
-			plan, err := planBuild(project.Name, dir, name, agent, harnessPrefix)
+			plan, err := planBuild(project.Name, dir, "agent", name, agent.Build, agent.Harness, harnessPrefix)
 			if err != nil {
 				return Published{}, err
 			}

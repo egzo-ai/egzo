@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -389,10 +390,10 @@ func TestAJobEventsResourceLimitsAreCleaned(t *testing.T) {
 	if kept.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("kept resources = %+v", kept.Resources)
 	}
-	if got := effectiveJobResources(config.Resources{Memory: "512m"}); got.Pids != config.DefaultPids || got.Memory != "512m" {
+	if got := cleanJobResources(config.Resources{Memory: "512m"}).Effective(); got.Pids != config.DefaultPids || got.Memory != "512m" {
 		t.Errorf("sparse effective resources = %+v, want the default pids", got)
 	}
-	if got := effectiveJobResources(config.Resources{Pids: 64}); got.Pids != 64 {
+	if got := cleanJobResources(config.Resources{Pids: 64}).Effective(); got.Pids != 64 {
 		t.Errorf("explicit effective pids = %d, want 64", got.Pids)
 	}
 	files := make([]string, hublink.MaxJobFiles+5)
@@ -409,7 +410,7 @@ func jobRequestWith(id, agent string, bundle map[string]string, description stri
 	event := jobEvent("job.request", id, agent, "agent:"+agent, hublink.JobPending, "")
 	event.Job.Description = description
 	event.Job.Bundle = bundle
-	event.Job.Request = hublink.JobEventHash(*event.Job, bundle)
+	event.Job.Request = event.Job.RequestHash(bundle)
 	return event
 }
 
@@ -631,5 +632,30 @@ func TestJobEventsFromALinkWithoutJobsAreIgnored(t *testing.T) {
 	}
 	if job, err := r.store.JobByID(ctx, id, "old-1"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a job event from a link without jobs was kept: %+v (%v)", job, err)
+	}
+}
+
+// Every field of the shared container core that reaches a job's container must be in the approval view, so a person approves
+// exactly what runs. A new core field fails here until JobView carries it and jobViewOf fills it from the job.
+func TestTheHubJobViewShowsEveryContainerCoreField(t *testing.T) {
+	covered := map[string]string{
+		"Image": "Image", "Build": "Image", "Runtime": "Runtime", "Egress": "Egress", "Resources": "Resources",
+	}
+	viewFields := map[string]bool{}
+	viewType := reflect.TypeOf(JobView{})
+	for i := 0; i < viewType.NumField(); i++ {
+		viewFields[viewType.Field(i).Name] = true
+	}
+	coreType := reflect.TypeOf(config.ResolvedContainer{})
+	for i := 0; i < coreType.NumField(); i++ {
+		field := coreType.Field(i).Name
+		target, ok := covered[field]
+		if !ok {
+			t.Errorf("ResolvedContainer field %s is not in the hub's job view", field)
+			continue
+		}
+		if !viewFields[target] {
+			t.Errorf("ResolvedContainer field %s is covered by %s, which JobView does not have", field, target)
+		}
 	}
 }

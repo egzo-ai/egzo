@@ -9,12 +9,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -144,15 +147,44 @@ func TestDryRunPinsALocalImageWithoutPulling(t *testing.T) {
 	c := inspectClient(t, http.StatusOK, `{"RepoTags":["localhost/egzo-spec-agent:4"],
 		"RepoDigests":["localhost/egzo-spec-agent@`+imageDigest+`"]}`)
 	var out bytes.Buffer
-	pinned, changed, err := pinJobImageDryRun(context.Background(), c, "prod-deploy", "egzo-spec-agent:4", &out)
+	pinned, changed, err := pinJobImage(context.Background(), c, "prod-deploy", "egzo-spec-agent:4", true, &out)
 	if err != nil || changed || pinned != "localhost/egzo-spec-agent@"+imageDigest || out.Len() != 0 {
 		t.Errorf("dry run of a local image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
 	}
 
 	missing := inspectClient(t, http.StatusNotFound, `{"message":"No such image"}`)
 	out.Reset()
-	pinned, changed, err = pinJobImageDryRun(context.Background(), missing, "prod-deploy", "egzo-spec-agent:4", &out)
+	pinned, changed, err = pinJobImage(context.Background(), missing, "prod-deploy", "egzo-spec-agent:4", true, &out)
 	if err != nil || !changed || pinned != "" || !strings.Contains(out.String(), "would pull image egzo-spec-agent:4 for job prod-deploy") {
 		t.Errorf("dry run of a missing image = %q changed=%v err=%v out=%q", pinned, changed, err, out.String())
+	}
+}
+
+func TestDryRunReportsAJobImageItWouldBuildAndDoesNotPullIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "ctx"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ctx", "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	project := &config.Resolved{Name: "proj", Agents: map[string]config.ResolvedAgent{}, Jobs: map[string]config.ResolvedJob{"deploy": {
+		ResolvedContainer: config.ResolvedContainer{Build: &config.ResolvedBuild{Context: "ctx", Dockerfile: "Dockerfile"}, Egress: "default"},
+		Timeout:           "10m",
+	}}}
+	published, err := Publish(project, dir, "egzo:1", "", "1000:1000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	// Every inspect answers 404: the tag is not on the engine, so the dry run only reports that it would build it.
+	c := inspectClient(t, http.StatusNotFound, `{"message":"No such image"}`)
+	changed, err := upImages(context.Background(), c, project, dir, published, Options{DryRun: true}, &out)
+	if err != nil || !changed {
+		t.Fatalf("upImages = %v, %v", changed, err)
+	}
+	want := "would build image " + published.Jobs["deploy"].Image + " for job deploy"
+	if !strings.Contains(out.String(), want) || strings.Contains(out.String(), "pull image") {
+		t.Errorf("dry run output = %q, want %q and no pull", out.String(), want)
 	}
 }
