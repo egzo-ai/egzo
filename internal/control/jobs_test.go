@@ -272,7 +272,7 @@ func TestAValidRequestIsHeldAndItsHashCoversTheWholeRequest(t *testing.T) {
 	r.srv.jobs.mu.Lock()
 	record := *r.srv.jobs.records[id]
 	r.srv.jobs.mu.Unlock()
-	if jobHash(&record) != record.Request {
+	if hublink.JobEventHash(record.JobEvent, record.Files) != record.Request {
 		t.Error("the hash does not recompute from what the hub was given")
 	}
 	// The hash binds the decision: another request with the same id is refused.
@@ -306,7 +306,7 @@ func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 	base := &jobRecord{Files: map[string]string{"deploy.sh": "one"}, JobEvent: hublink.JobEvent{Template: "prod-deploy",
 		Reference: "docker.io/library/alpine@" + testDigest, Egress: "prod", Command: []string{"./deploy.sh"},
 		Secrets: []string{"env/DEPLOY_KEY"}, Services: []string{"db"}}}
-	hash := jobHash(base)
+	hash := hublink.JobEventHash(base.JobEvent, base.Files)
 	changes := []func(*jobRecord){
 		func(j *jobRecord) { j.Timeout = "2m" },
 		func(j *jobRecord) { j.Runtime = "kata" },
@@ -327,7 +327,7 @@ func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 		copy := *base
 		copy.Files = map[string]string{"deploy.sh": "one"}
 		change(&copy)
-		if jobHash(&copy) == hash {
+		if hublink.JobEventHash(copy.JobEvent, copy.Files) == hash {
 			t.Errorf("change %d does not change the hash", i)
 		}
 	}
@@ -335,7 +335,7 @@ func TestTheHashChangesWhenAnyPartOfTheRequestDoes(t *testing.T) {
 	reordered := *base
 	reordered.Secrets = []string{"env/B", "env/A"}
 	base.Secrets = []string{"env/A", "env/B"}
-	if jobHash(&reordered) != jobHash(base) {
+	if hublink.JobEventHash(reordered.JobEvent, reordered.Files) != hublink.JobEventHash(base.JobEvent, base.Files) {
 		t.Error("the hash depends on the order the secrets were named")
 	}
 }

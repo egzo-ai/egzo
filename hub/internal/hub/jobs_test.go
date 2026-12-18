@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -631,5 +632,25 @@ func TestJobEventsFromALinkWithoutJobsAreIgnored(t *testing.T) {
 	}
 	if job, err := r.store.JobByID(ctx, id, "old-1"); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a job event from a link without jobs was kept: %+v (%v)", job, err)
+	}
+}
+
+// The approval view shows everything a job's container gets: it embeds hublink.JobContainer whole, so a field added there is shown
+// to the person who approves, with the event's own JSON key.
+func TestTheJobViewShowsEverythingTheJobsContainerGets(t *testing.T) {
+	field, ok := reflect.TypeOf(JobView{}).FieldByName("JobContainer")
+	if !ok || !field.Anonymous || field.Type != reflect.TypeOf(hublink.JobContainer{}) {
+		t.Fatalf("JobView does not embed hublink.JobContainer: %+v", field)
+	}
+	container := hublink.JobContainer{Image: "r@sha256:x", Digest: "sha256:x", Reference: "r@sha256:x", Egress: "prod", Runtime: "kata",
+		Resources: config.Resources{CPUs: 1, Memory: "1g", Pids: 9}}
+	data, err := json.Marshal(JobView{JobContainer: container})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"image":"r@sha256:x"`, `"digest":"sha256:x"`, `"reference":`, `"egress":"prod"`, `"runtime":"kata"`, `"resources":{"cpus":1,"memory":"1g","pids":9}`} {
+		if !strings.Contains(string(data), key) {
+			t.Errorf("the view's JSON %s lacks %s", data, key)
+		}
 	}
 }

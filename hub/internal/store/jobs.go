@@ -8,24 +8,22 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // Job is one job request of a project, as the hub heard of it from the events feed and as people decided it (#367, #463). It
 // holds names, the command, the request hash, the description, any denial or end reason, the bundle for the audit record, and the
 // clipped output of the run.
 type Job struct {
-	ID            string
-	Project       string
-	Agent         string
-	Template      string
-	Image         string
-	Digest        string
-	Reference     string // the repository at the digest: repo@sha256:...
+	ID       string
+	Project  string
+	Agent    string
+	Template string
+	// JobContainer is what the job's container gets: the image at its digest, the egress profile, the runtime and the effective
+	// approved limits (pids always resolved), all part of the approval.
+	hublink.JobContainer
 	Request       string // the sha256 the approval covers
-	Egress        string
 	Timeout       string
-	Runtime       string
-	Resources     config.Resources // the effective approved limits (pids always resolved): part of the approval
 	Command       []string
 	Files         []string          // the bundle's paths
 	Bundle        map[string]string // the bundle's contents, verified against Request before stored

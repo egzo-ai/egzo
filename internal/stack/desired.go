@@ -515,7 +515,7 @@ const agentTmpfs = "rw,exec,nosuid,nodev,mode=1777"
 // token. agentContainer and jobContainer add only their own parts on top of it, so what the core gains reaches both kinds. The
 // limits are applied as core says them, with no default of its own: CPU, memory with swap counted once, pids, and /tmp and
 // /var/tmp sized from the memory limit. An agent passes Resources.Effective; a job's approved record has the defaults resolved
-// already (hublink.JobEventOf), so it gets exactly what the person approved. subject names the template in an error.
+// already (hublink.JobContainerOf), so it gets exactly what the person approved. subject names the template in an error.
 func templateContainer(subject string, core config.ResolvedContainer, name, instance, token, user, network string, identity engine.Identity) (ContainerSpec, map[string]string, error) {
 	s := ContainerSpec{Name: name, Image: core.Image, User: user, Network: network, Init: true, Identity: identity,
 		Mounts: []MountSpec{{Source: identity.Project + "_ca", Target: caAgentDir, ReadOnly: true}}}

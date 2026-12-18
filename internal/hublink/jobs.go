@@ -61,17 +61,12 @@ const (
 // JobEvent is a job request as a job.* event carries it to the hub (#367): the names and the hash a person decides on, never the
 // bundle's contents or a secret value.
 type JobEvent struct {
-	Template  string           `json:"template,omitempty"`
-	Image     string           `json:"image,omitempty"`
-	Digest    string           `json:"digest,omitempty"`
-	Reference string           `json:"reference,omitempty"`
-	Request   string           `json:"request,omitempty"`
-	Egress    string           `json:"egress,omitempty"`
-	Timeout   string           `json:"timeout,omitempty"`
-	Resources config.Resources `json:"resources,omitempty"`
-	Runtime   string           `json:"runtime,omitempty"`
-	Command   []string         `json:"command,omitempty"`
-	Files     []string         `json:"files,omitempty"`
+	Template     string   `json:"template,omitempty"`
+	JobContainer          // what the job's container gets of its template's core
+	Request      string   `json:"request,omitempty"`
+	Timeout      string   `json:"timeout,omitempty"`
+	Command      []string `json:"command,omitempty"`
+	Files        []string `json:"files,omitempty"`
 	// Bundle is the request's files and their contents, carried by job.request (#463). Later events leave it empty.
 	Bundle   map[string]string `json:"bundle,omitempty"`
 	Secrets  []string          `json:"secrets,omitempty"`
@@ -97,25 +92,36 @@ type JobEvent struct {
 	OutputHash    string `json:"output_hash,omitempty"`
 }
 
-// JobEventOf is the part of a job request its template's container decides (config.ResolvedContainer, as `up` published it with
-// its image pinned): the image at its digest, the egress profile, the runtime, and the limits with their defaults resolved
-// (Resources.Effective), so the approval covers what the container applies. Container gives it back: what the approved job's
-// container is made from. A field of the core that neither carries would reach no job, and none can reach one unapproved: the job
-// hash tests check every field of the core.
-func JobEventOf(c config.ResolvedContainer) JobEvent {
-	_, digest, _ := strings.Cut(c.Image, "@")
-	e := JobEvent{Image: c.Image, Digest: digest, Reference: c.Image, Egress: c.Egress, Resources: c.Resources.Effective()}
-	if c.Runtime != nil {
-		e.Runtime = c.Runtime.Name
-	}
-	return e
+// JobContainer is what a job's container gets of its template's core (config.ResolvedContainer, as `up` published it with its image
+// pinned), as a request carries it to the person who approves it and to the link that runs it: the image at its digest, the egress
+// profile, the runtime, and the limits with their defaults resolved (Resources.Effective), so the approval covers what the
+// container applies. JobEvent embeds it, and so do the hub's record and view of a job, so a field added here reaches all of them.
+// A field of the core that it does not carry reaches no job, and none reaches one unapproved: jobhash_test.go checks every field
+// of the core against the hash and the container.
+type JobContainer struct {
+	Image     string           `json:"image,omitempty"`
+	Digest    string           `json:"digest,omitempty"`
+	Reference string           `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
+	Egress    string           `json:"egress,omitempty"`
+	Resources config.Resources `json:"resources,omitempty"`
+	Runtime   string           `json:"runtime,omitempty"`
 }
 
-// Container is the container an approved job runs, as its request carries it (see JobEventOf).
-func (e JobEvent) Container() config.ResolvedContainer {
-	c := config.ResolvedContainer{Image: e.Reference, Egress: e.Egress, Resources: e.Resources}
-	if e.Runtime != "" {
-		c.Runtime = &config.Runtime{Name: e.Runtime}
+// JobContainerOf is what a request of a job template carries of the template's core.
+func JobContainerOf(c config.ResolvedContainer) JobContainer {
+	_, digest, _ := strings.Cut(c.Image, "@")
+	j := JobContainer{Image: c.Image, Digest: digest, Reference: c.Image, Egress: c.Egress, Resources: c.Resources.Effective()}
+	if c.Runtime != nil {
+		j.Runtime = c.Runtime.Name
+	}
+	return j
+}
+
+// Container is the container an approved job runs: its template's core as the request carries it (see JobContainerOf).
+func (j JobContainer) Container() config.ResolvedContainer {
+	c := config.ResolvedContainer{Image: j.Reference, Egress: j.Egress, Resources: j.Resources}
+	if j.Runtime != "" {
+		c.Runtime = &config.Runtime{Name: j.Runtime}
 	}
 	return c
 }

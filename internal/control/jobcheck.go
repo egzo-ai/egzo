@@ -124,6 +124,3 @@ func checkJobDescription(description string) (string, error) {
 	}
 	return description, nil
 }
-
-// jobHash is the hash of a record's request, through the one shared implementation hublink.JobHash.
-func jobHash(record *jobRecord) string { return hublink.JobEventHash(record.JobEvent, record.Files) }

@@ -79,7 +79,7 @@ func leaf(v reflect.Value, path string, make bool) (reflect.Value, bool) {
 
 // Every field of the core a job's container gets is in the request hash and reaches the container from the approved request:
 // set any one of them, and the hash moves and the container has it. A field added to config.ResolvedContainer fails here until
-// JobEventOf, the hash and Container carry it, so nothing reaches a job that a person did not approve.
+// JobContainerOf, the hash and Container carry it, so nothing reaches a job that a person did not approve.
 func TestEveryFieldOfTheCoreIsInTheJobHashAndReachesTheContainer(t *testing.T) {
 	// The fields that never reach a job's container, each refused before a request is made (with the test that checks it).
 	refused := map[string]string{
@@ -87,7 +87,7 @@ func TestEveryFieldOfTheCoreIsInTheJobHashAndReachesTheContainer(t *testing.T) {
 		"Runtime.Disk": "a job template with a runtime disk is refused when the file is read (config: TestAJobTemplateRefusesWhatCannotWork)",
 	}
 	base := config.ResolvedContainer{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("a", 64), Egress: "default"}
-	baseHash := JobEventHash(JobEventOf(base), nil)
+	baseHash := JobEventHash(JobEvent{JobContainer: JobContainerOf(base)}, nil)
 	leaves := coreLeaves(reflect.TypeOf(base), "")
 	for path := range refused {
 		if !slices.ContainsFunc(leaves, func(l string) bool { return l == path || strings.HasPrefix(l, path+".") }) {
@@ -113,7 +113,7 @@ func TestEveryFieldOfTheCoreIsInTheJobHashAndReachesTheContainer(t *testing.T) {
 			default:
 				t.Fatalf("a %s field: teach this test to change it", field.Kind())
 			}
-			event := JobEventOf(changed)
+			event := JobEvent{JobContainer: JobContainerOf(changed)}
 			if JobEventHash(event, nil) == baseHash {
 				t.Errorf("changing %s leaves the job request hash as it was: it would reach the container unapproved", path)
 			}

@@ -109,7 +109,7 @@ func RunJob(ctx context.Context, c *engine.Client, run JobRun, out io.Writer) (J
 	// and the kill is checked again before the command starts.
 	setup, stopSetup := context.WithTimeout(ctx, 5*time.Minute)
 	defer stopSetup()
-	if err := EnsureImage(setup, c, run.Image); err != nil {
+	if err := ensureImage(setup, c, run.Image); err != nil {
 		return JobOutcome{}, err
 	}
 	identity := engine.Identity{Project: run.Project, Service: run.Template, Kind: kindJob, ProjectDir: run.Dir, InstanceID: run.ID}

@@ -199,10 +199,10 @@ func TestAJobsBuildIsPublishedAndPinnedLikeAPulledImage(t *testing.T) {
 
 	// The link checks the built image is still on the engine before a run, and says what to do when it is not.
 	missing := inspectClient(t, http.StatusNotFound, `{"message":"No such image"}`)
-	if err := EnsureImage(context.Background(), missing, want); err == nil || !strings.Contains(err.Error(), "run `egzo project up` again") {
-		t.Errorf("EnsureImage of a built image that is gone = %v", err)
+	if err := ensureImage(context.Background(), missing, want); err == nil || !strings.Contains(err.Error(), "run `egzo project up` again") {
+		t.Errorf("ensureImage of a built image that is gone = %v", err)
 	}
-	event := hublink.JobEventOf(config.ResolvedContainer{Image: want, Egress: "default"})
+	event := hublink.JobEvent{JobContainer: hublink.JobContainerOf(config.ResolvedContainer{Image: want, Egress: "default"})}
 	event.Command = []string{"./run.sh"}
 	spec, err := jobContainer(JobRun{Project: "shop", User: "1000:1000", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", JobEvent: event}},
 		"shop_job_x", engine.Identity{Project: "shop", Kind: kindJob})

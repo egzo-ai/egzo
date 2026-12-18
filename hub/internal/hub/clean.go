@@ -221,9 +221,10 @@ func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
 	if j.State == hublink.JobDenied {
 		reason = ""
 	}
-	out := hublink.JobEvent{Template: word(j.Template, maxJobField), Image: word(j.Image, maxJobField), Digest: word(j.Digest, maxJobField),
-		Reference: word(j.Reference, maxJobField), Request: word(j.Request, maxJobField), Egress: word(j.Egress, maxJobField), Timeout: word(j.Timeout, maxJobField),
-		Runtime: word(j.Runtime, maxJobField), Resources: cleanJobResources(j.Resources), Reason: reason, State: word(j.State, maxWord),
+	container := hublink.JobContainer{Image: word(j.Image, maxJobField), Digest: word(j.Digest, maxJobField), Reference: word(j.Reference, maxJobField),
+		Egress: word(j.Egress, maxJobField), Runtime: word(j.Runtime, maxJobField), Resources: cleanJobResources(j.Resources)}
+	out := hublink.JobEvent{Template: word(j.Template, maxJobField), JobContainer: container, Request: word(j.Request, maxJobField),
+		Timeout: word(j.Timeout, maxJobField), Reason: reason, State: word(j.State, maxWord),
 		Description:  termsafe.Truncate(termsafe.Block(j.Description), hublink.MaxJobReason),
 		DeniedReason: deniedReason,
 		KilledBy:     word(j.KilledBy, maxJobField), OutputHash: word(j.OutputHash, maxJobField), Exit: j.Exit, OutputClipped: j.OutputClipped,

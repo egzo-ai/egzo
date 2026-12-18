@@ -75,9 +75,8 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 	if state == hublink.JobDenied {
 		reason = ""
 	}
-	job := store.Job{ID: event.ID, Project: project, Agent: event.Agent, Template: j.Template, Image: j.Image, Digest: j.Digest,
-		Reference: j.Reference, Request: j.Request, Egress: j.Egress, Timeout: j.Timeout, Runtime: j.Runtime, Resources: j.Resources,
-		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: reason, DeniedReason: deniedReason,
+	job := store.Job{ID: event.ID, Project: project, Agent: event.Agent, Template: j.Template, JobContainer: j.JobContainer,
+		Request: j.Request, Timeout: j.Timeout, Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: reason, DeniedReason: deniedReason,
 		Description: description, Exit: j.Exit, OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled,
 		Created: at, Updated: at}
 	// A job.request carries the bundle: keep it only after it verifies against the request hash it is covered by.
@@ -139,26 +138,23 @@ func verifiedJobOutput(j hublink.JobEvent) (string, bool) {
 // jobView is a job as the inbox, the list and the approval view show it. Project and ProjectName are set in the inbox (which
 // spans projects); Activity and Status are the requesting agent's now.
 type JobView struct {
-	ID           string           `json:"id"`
-	Project      string           `json:"project,omitempty"`
-	ProjectName  string           `json:"projectName,omitempty"`
-	Agent        string           `json:"agent"`
-	Template     string           `json:"template"`
-	Image        string           `json:"image"`
-	Digest       string           `json:"digest,omitempty"`
-	Reference    string           `json:"reference,omitempty"` // the repository at the digest: repo@sha256:...
-	Request      string           `json:"request,omitempty"`
-	Egress       string           `json:"egress"`
-	Timeout      string           `json:"timeout,omitempty"`
-	Runtime      string           `json:"runtime,omitempty"`
-	Resources    config.Resources `json:"resources,omitempty"`
-	Command      []string         `json:"command"`
-	Files        []string         `json:"files"`
-	Secrets      []string         `json:"secrets,omitempty"`
-	Services     []string         `json:"services,omitempty"`
-	State        string           `json:"state"`
-	Reason       string           `json:"reason,omitempty"` // non-denial end reason: a killed run's timeout/killer, or why a done job did not run
-	DeniedReason string           `json:"deniedReason,omitempty"`
+	ID          string `json:"id"`
+	Project     string `json:"project,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
+	Agent       string `json:"agent"`
+	Template    string `json:"template"`
+	// JobContainer is everything the job's container gets, as the person approves it: the image at its digest, the egress
+	// profile, the runtime and the limits.
+	hublink.JobContainer
+	Request      string   `json:"request,omitempty"`
+	Timeout      string   `json:"timeout,omitempty"`
+	Command      []string `json:"command"`
+	Files        []string `json:"files"`
+	Secrets      []string `json:"secrets,omitempty"`
+	Services     []string `json:"services,omitempty"`
+	State        string   `json:"state"`
+	Reason       string   `json:"reason,omitempty"` // non-denial end reason: a killed run's timeout/killer, or why a done job did not run
+	DeniedReason string   `json:"deniedReason,omitempty"`
 	// Description is the agent's description of what the job does and why.
 	Description  string     `json:"description,omitempty"`
 	Actor        string     `json:"actor,omitempty"`
@@ -212,12 +208,12 @@ type SSHServerView struct {
 func (h *Hub) jobViewOf(ctx context.Context, shown links.Project, job store.Job, role rbac.Role) JobView {
 	actorName, _ := h.addressName(ctx, job.Actor)
 	killedByName, _ := h.addressName(ctx, job.KilledBy)
-	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, Image: job.Image, Digest: job.Digest, Reference: job.Reference,
-		Request: job.Request, Egress: job.Egress, Timeout: job.Timeout, Runtime: job.Runtime, Resources: effectiveJobResources(job.Resources),
+	v := JobView{ID: job.ID, Agent: job.Agent, Template: job.Template, JobContainer: job.JobContainer, Request: job.Request, Timeout: job.Timeout,
 		Command: job.Command, Files: job.Files, Secrets: job.Secrets, Services: job.Services, State: job.State, Reason: job.Reason,
 		DeniedReason: job.DeniedReason, Description: job.Description, Actor: job.Actor, ActorName: actorName, OutputHash: job.OutputHash,
 		Created: job.Created, Updated: job.Updated,
 		KilledBy: job.KilledBy, KilledByName: killedByName}
+	v.Resources = effectiveJobResources(job.Resources)
 	if v.Command == nil {
 		v.Command = []string{}
 	}

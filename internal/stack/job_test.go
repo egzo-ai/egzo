@@ -302,7 +302,7 @@ func TestAgentsAndJobsShareTheContainerBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	event := hublink.JobEventOf(core)
+	event := hublink.JobEvent{JobContainer: hublink.JobContainerOf(core)}
 	event.Template, event.Request, event.Command = "deploy", strings.Repeat("a", 64), []string{"./run.sh"}
 	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", JobEvent: event}}
 	jobSpec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})

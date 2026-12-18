@@ -247,11 +247,9 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	}
 	sort.Strings(fileNames)
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
-	// what the template's container decides, every field of its core, then what the request says
-	record.JobEvent = hublink.JobEventOf(template.ResolvedContainer)
-	record.Template, record.Command, record.Secrets, record.Services = in.Template, in.Command, secrets, services
-	record.Timeout, record.State, record.Description = template.Timeout, hublink.JobPending, description
-	record.Request = jobHash(record)
+	record.JobEvent = hublink.JobEvent{Template: in.Template, JobContainer: hublink.JobContainerOf(template.ResolvedContainer), Command: in.Command,
+		Secrets: secrets, Services: services, Timeout: template.Timeout, State: hublink.JobPending, Description: description}
+	record.Request = hublink.JobEventHash(record.JobEvent, record.Files) // the one hash control, the link and the hub compute
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
 	s.trimJobs()

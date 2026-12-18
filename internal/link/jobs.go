@@ -546,7 +546,8 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		fail("the approved request hash is not available from the approval or the proxy")
 		return
 	}
-	if jobRunHash(run) != approved {
+	// the canonical hash of exactly what the link is about to run: it must be the one the approval carries
+	if hublink.JobEventHash(run.JobEvent, run.Files) != approved {
 		fail("the request to run does not match the approved hash")
 		return
 	}
@@ -629,10 +630,6 @@ func (l *Link) startJob(ctx context.Context, project, job string) {
 		l.warnJob(job, "report", err)
 	}
 }
-
-// jobRunHash recomputes the canonical request hash from exactly what the link is about to run: the approved request's fields
-// and bundle, with sorted secrets and services. It must equal the hash the approval carries.
-func jobRunHash(run hublink.JobRun) string { return hublink.JobEventHash(run.JobEvent, run.Files) }
 
 // jobPublished reads the templates `up` published; a test may stand in for it.
 func (d *Engine) jobPublished(ctx context.Context, project string) (stack.Published, error) {
