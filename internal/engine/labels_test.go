@@ -73,6 +73,8 @@ func TestLabelKeysAreStable(t *testing.T) {
 		LabelInstance:        "ai.egzo.instance",
 		LabelActor:           "ai.egzo.actor",
 		LabelTemplateHash:    "ai.egzo.template-hash",
+		LabelInstanceID:      "ai.egzo.instance-id",
+		LabelParent:          "ai.egzo.parent",
 	} {
 		if constant != want {
 			t.Errorf("label key = %q, want %q", constant, want)

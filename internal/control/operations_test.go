@@ -89,24 +89,34 @@ func (r *rig) notice(agent, want string) {
 	r.t.Fatalf("no notice says %q: %+v", want, r.fromEgzo(agent))
 }
 
-func TestAnAgentOfTheSameNameWithAnotherPrincipalOwnsNothing(t *testing.T) {
+func TestAnAgentOwnsOnlyTheChildrenOfItsOwnInstanceID(t *testing.T) {
 	r := spawning(t)
-	body := `{"coder":{"template":"coder","starter":"user:7","principal":"user:7"},` +
-		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+	const coderA, coderB, reviewerID = "01JAB3C4D5E6F7G8H9JKMNPQRS", "01JAB3C4D5E6F7G8H9JKMNPQRT", "01JAB3C4D5E6F7G8H9JKMNPQRV"
+	body := `{"coder":{"id":"` + coderA + `","template":"coder","starter":"user:7","principal":"user:7"},` +
+		`"reviewer":{"id":"` + reviewerID + `","parent_id":"` + coderA + `","template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
 	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
 		t.Fatal(code)
 	}
 	if !r.srv.spawnedBy("coder", "reviewer") {
-		t.Error("an agent does not own the child of its own name and principal")
+		t.Error("an agent does not own the child of its own instance id")
 	}
-	// The earlier coder is gone and a new one of its name works for another person: it inherits nothing.
-	body = `{"coder":{"template":"coder","starter":"user:8","principal":"user:8"},` +
-		`"reviewer":{"template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+	// The earlier coder is gone and a later agent of its name and principal has an instance id of its own: it inherits nothing.
+	body = `{"coder":{"id":"` + coderB + `","template":"coder","starter":"user:7","principal":"user:7"},` +
+		`"reviewer":{"id":"` + reviewerID + `","parent_id":"` + coderA + `","template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
 	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
 		t.Fatal(code)
 	}
 	if r.srv.spawnedBy("coder", "reviewer") {
-		t.Error("a later agent of the same name with another principal owns the child")
+		t.Error("a later agent of the same name and principal owns the child of the earlier instance")
+	}
+	// A child from before egzo recorded its parent's instance id has no parent id: no agent owns it.
+	body = `{"coder":{"id":"` + coderA + `","template":"coder","starter":"user:7","principal":"user:7"},` +
+		`"reviewer":{"id":"` + reviewerID + `","template":"reviewer","starter":"agent:coder","principal":"user:7"}}`
+	if code := r.put("/v1/identities", body); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if r.srv.spawnedBy("coder", "reviewer") {
+		t.Error("a child with no parent instance id is owned by an agent")
 	}
 }
 

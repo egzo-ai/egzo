@@ -15,6 +15,7 @@ import (
 type Instance struct {
 	Name     string
 	ID       string // see NewInstanceID
+	ParentID string // the instance id of the agent that spawned it, when an agent did
 	Template string // the key of the template, from the service label
 	Actor    string
 	// Principal is who the instance works for in the end (the ai.egzo.principal label): its actor's, or its parent's for an agent's child.
@@ -32,7 +33,7 @@ func (o Observed) Instances() []Instance {
 	for _, r := range o.Resources {
 		if r.Type == "container" && r.Kind == kindAgent && r.Instance != "" {
 			instances = append(instances, Instance{
-				Name: r.Instance, ID: r.InstanceID, Template: r.Service, Actor: r.Actor, Principal: r.Principal, Container: r.Name,
+				Name: r.Instance, ID: r.InstanceID, ParentID: r.ParentID, Template: r.Service, Actor: r.Actor, Principal: r.Principal, Container: r.Name,
 				State: r.State, Created: r.Created, TemplateHash: r.TemplateHash,
 			})
 		}
@@ -47,7 +48,7 @@ func (o Observed) Instances() []Instance {
 	for _, r := range o.Resources {
 		if r.Kind == kindAgent && r.Instance != "" && r.Type == "network" && !seen[r.Instance] {
 			seen[r.Instance] = true
-			instances = append(instances, Instance{Name: r.Instance, ID: r.InstanceID, Template: r.Service, Actor: r.Actor, State: "missing", TemplateHash: r.TemplateHash})
+			instances = append(instances, Instance{Name: r.Instance, ID: r.InstanceID, ParentID: r.ParentID, Template: r.Service, Actor: r.Actor, State: "missing", TemplateHash: r.TemplateHash})
 		}
 	}
 	sort.Slice(instances, func(i, j int) bool { return instances[i].Name < instances[j].Name })

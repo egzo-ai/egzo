@@ -26,6 +26,9 @@ const (
 	// LabelInstanceID is the id spawn made for the instance, never reused: a name can come back, an id does not. It is on the
 	// instance's container and network only; a volume can outlive the instance and be taken up by the next of the name.
 	LabelInstanceID = LabelPrefix + "instance-id"
+	// LabelParent is on the container and network of an instance an agent spawned: the instance id of the agent that spawned it
+	// (its actor is agent:<name>). The name can come back; the id tells the parent from a later agent of the name.
+	LabelParent = LabelPrefix + "parent"
 
 	// Labels of a workspace volume (LabelKind is "workspace"): the workspace's name, on the volumes of its base clone
 	// and its worktrees too. A worktree volume also carries the instance labels above.
@@ -72,6 +75,8 @@ type Identity struct {
 	TemplateHash string
 	// InstanceID is set on the container and the network of an instance.
 	InstanceID string
+	// ParentID is the instance id of the agent that spawned the instance, on its container and network when an agent did.
+	ParentID string
 	// Workspace names the workspace a volume belongs to.
 	Workspace string
 	// CreatedBy is the egzo that made the resource ("egzo/<version>"), as IdentityOf reads it; Labels always writes this one.
@@ -98,6 +103,9 @@ func (i Identity) Labels() map[string]string {
 	}
 	if i.InstanceID != "" {
 		labels[LabelInstanceID] = i.InstanceID
+	}
+	if i.ParentID != "" {
+		labels[LabelParent] = i.ParentID
 	}
 	if i.Workspace != "" {
 		labels[LabelWorkspace] = i.Workspace

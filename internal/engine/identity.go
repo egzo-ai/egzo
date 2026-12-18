@@ -34,7 +34,7 @@ func IdentityOf(labels map[string]string) (Identity, error) {
 	id := Identity{
 		Project: labels[LabelProject], Service: labels[LabelService], Kind: labels[LabelKind], ProjectDir: labels[LabelProjectDir],
 		ConfigHash: labels[LabelConfigHash], Instance: labels[LabelInstance], Actor: labels[LabelActor], TemplateHash: labels[LabelTemplateHash],
-		InstanceID: labels[LabelInstanceID], Workspace: labels[LabelWorkspace], CreatedBy: labels[LabelCreatedBy],
+		InstanceID: labels[LabelInstanceID], ParentID: labels[LabelParent], Workspace: labels[LabelWorkspace], CreatedBy: labels[LabelCreatedBy],
 	}
 	optional := func(value string, valid func(string) bool) bool { return value == "" || valid(value) }
 	for _, check := range []struct {
@@ -50,6 +50,7 @@ func IdentityOf(labels map[string]string) (Identity, error) {
 		{LabelActor, optional(id.Actor, func(s string) bool { return names.Actor(s, "user", "agent") })},
 		{LabelTemplateHash, optional(id.TemplateHash, names.Hash)},
 		{LabelInstanceID, optional(id.InstanceID, names.InstanceID)},
+		{LabelParent, optional(id.ParentID, names.InstanceID)},
 		{LabelWorkspace, optional(id.Workspace, names.Identifier)},
 		{LabelCreatedBy, optional(id.CreatedBy, createdBy.MatchString)},
 	} {

@@ -128,7 +128,7 @@ func (d *Engine) Projects(ctx context.Context) ([]Project, error) {
 		switch id.Kind {
 		case kindAgent:
 			p.Agents = append(p.Agents, Agent{
-				Name: id.Instance, ID: id.InstanceID, Template: id.Service, State: item.State,
+				Name: id.Instance, ID: id.InstanceID, ParentID: id.ParentID, Template: id.Service, State: item.State,
 				Actor: id.Actor, Created: time.Unix(item.Created, 0), Activity: activityOf(item.State),
 				TemplateHash: id.TemplateHash, AHP: item.Labels[engine.LabelAgentAHP] == "1",
 			})
@@ -264,7 +264,7 @@ func (d *Engine) imageReleases(ctx context.Context, observed stack.Observed) map
 func projectOf(name string, observed stack.Observed) (Project, error) {
 	project := Project{Name: name, Ignored: observed.Ignored}
 	rows := stack.Rows(observed, nil, nil)
-	hashes, ids, ahps, principals := map[string]string{}, map[string]string{}, map[string]bool{}, map[string]string{}
+	hashes, ids, parents, ahps, principals := map[string]string{}, map[string]string{}, map[string]string{}, map[string]bool{}, map[string]string{}
 	for _, r := range observed.Resources {
 		if r.Type != "container" {
 			continue
@@ -277,6 +277,7 @@ func projectOf(name string, observed stack.Observed) (Project, error) {
 			hashes[r.Instance] = r.TemplateHash
 			ahps[r.Instance] = r.AHP
 			principals[r.Instance] = r.Principal
+			parents[r.Instance] = r.ParentID
 		case kindControl, kindProxy:
 			ids[r.Kind] = r.ID
 		}
@@ -288,7 +289,7 @@ func projectOf(name string, observed stack.Observed) (Project, error) {
 		switch row.Kind {
 		case kindAgent:
 			project.Agents = append(project.Agents, Agent{
-				Name: row.Name, ID: row.ID, Template: row.Service, State: row.State, Health: row.Health, Activity: activityOf(row.State),
+				Name: row.Name, ID: row.ID, ParentID: parents[row.Name], Template: row.Service, State: row.State, Health: row.Health, Activity: activityOf(row.State),
 				Actor: row.Actor, Principal: principals[row.Name], Created: row.Created, TemplateHash: hashes[row.Name], AHP: ahps[row.Name],
 			})
 		case kindControl, kindProxy:

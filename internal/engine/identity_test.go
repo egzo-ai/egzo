@@ -14,7 +14,8 @@ import (
 
 func instanceIdentity() Identity {
 	return Identity{Project: "web", Service: "coder", Kind: "agent", ProjectDir: "/home/ann/web", ConfigHash: strings.Repeat("a", 64),
-		Instance: "coder-1", Actor: "user:u_abc123", TemplateHash: strings.Repeat("b", 64), InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Workspace: "src"}
+		Instance: "coder-1", Actor: "user:u_abc123", TemplateHash: strings.Repeat("b", 64), InstanceID: "01JAB3C4D5E6F7G8H9JKMNPQRS",
+		ParentID: "01JAB3C4D5E6F7G8H9JKMNPQRT", Workspace: "src"}
 }
 
 func TestWhatEgzoLabelsIsReadBack(t *testing.T) {
@@ -30,7 +31,7 @@ func TestWhatEgzoLabelsIsReadBack(t *testing.T) {
 func TestALabelEgzoNeverWritesMakesTheResourceNotEgzos(t *testing.T) {
 	for key, value := range map[string]string{
 		LabelProject: "../../etc", LabelKind: "", LabelService: "<img src=x>", LabelProjectDir: "/a\nb", LabelConfigHash: "zz",
-		LabelInstance: "Not Egzo's", LabelActor: "root", LabelTemplateHash: strings.Repeat("a", 65), LabelInstanceID: "nope", LabelWorkspace: "a/b", LabelCreatedBy: "someone else",
+		LabelInstance: "Not Egzo's", LabelActor: "root", LabelTemplateHash: strings.Repeat("a", 65), LabelInstanceID: "nope", LabelParent: "nope", LabelWorkspace: "a/b", LabelCreatedBy: "someone else",
 	} {
 		labels := instanceIdentity().Labels()
 		labels[key] = value

@@ -185,3 +185,39 @@ def test_after_the_link_restarts_a_spawn_is_carried_out_and_told(tree, fake_hub,
 def test_the_hub_cannot_spawn_as_an_agent(tree, fake_hub):
     assert "not as" in fake_hub.verb(tree.name, "spawn", Template="worker", Name="forged", Actor="agent:boss")["error"]
     assert "forged" not in tree.instance_names()
+
+
+def test_a_child_belongs_to_its_parents_instance_id_not_a_later_agent_of_the_same_name(tree, fake_hub, engine):
+    fake_hub.must(tree.name, "spawn", Template="lead", Name="owner-502", Actor="user:7")
+    parent = Agent(engine, tree, "owner-502")
+    parent_id = labels(engine, tree, "owner-502")[f"{LABEL_PREFIX}instance-id"]
+    spawned, error = spawn(parent, "worker", "kid-502")
+    assert error is None and spawned["agent"] == "kid-502", (spawned, error)
+    outcome(fake_hub, tree, parent, "Spawned kid-502")
+
+    child = labels(engine, tree, "kid-502")
+    assert child[f"{LABEL_PREFIX}actor"] == "agent:owner-502"
+    assert child[f"{LABEL_PREFIX}parent"] == parent_id, "the child records its parent's instance id"
+    on_hub = hub_agent(fake_hub, tree, "kid-502")
+    assert (on_hub["Actor"], on_hub["ParentID"]) == ("agent:owner-502", parent_id), "the hub is told the parent's id with its name"
+
+    tree.ok("agent rm --force owner-502")
+    fake_hub.must(tree.name, "spawn", Template="lead", Name="owner-502", Actor="user:7")
+    later_id = labels(engine, tree, "owner-502")[f"{LABEL_PREFIX}instance-id"]
+    assert later_id != parent_id, "a new instance of the name has an id of its own"
+    later = Agent(engine, tree, "owner-502")
+    for verb in ("stop_agent", "start_agent", "remove_agent"):
+        _, refused = tool(later, verb, agent="kid-502")
+        assert "that you spawned" in refused, (verb, refused)
+    assert engine.instance(tree.name, "kid-502").raw["State"]["Running"], "the later agent of the name left the child alone"
+    listed, error = tool(later, "agents")
+    assert error is None and not any(a["agent"] == "kid-502" and a["spawned_by_you"] for a in listed["agents"]), \
+        "the later agent of the name does not own the child"
+
+    child = labels(engine, tree, "kid-502")
+    assert child[f"{LABEL_PREFIX}parent"] == parent_id and child[f"{LABEL_PREFIX}parent"] != later_id
+    on_hub = hub_agent(fake_hub, tree, "kid-502")
+    assert (on_hub["Actor"], on_hub["ParentID"]) == ("agent:owner-502", parent_id), \
+        "the child's parent stays the removed instance, not the later agent of its name"
+    tree.ok("agent rm --force kid-502")
+    tree.ok("agent rm --force owner-502")

@@ -722,7 +722,7 @@ func TestWhatALinkSaysOfItselfIsBounded(t *testing.T) {
 	huge := strings.Repeat("x", 64<<10)
 	update := links.ProjectUpdate{Project: links.Project{Name: "somebody-elses-project", Up: true,
 		Services: []links.Service{{Name: "control", State: "running"}, {Name: "bitcoin", State: "running"}},
-		Agents:   []links.Agent{{Name: "../../etc", State: "running"}, {Name: "fine", State: "running\x1b[31m", Status: huge}},
+		Agents:   []links.Agent{{Name: "../../etc", State: "running"}, {Name: "fine", ParentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", State: "running\x1b[31m", Status: huge}},
 		Ignored:  []string{huge}}}
 	f.PushProject(update)
 	view, err := r.hub.Project(ctx, op, id)
@@ -732,7 +732,7 @@ func TestWhatALinkSaysOfItselfIsBounded(t *testing.T) {
 	if view.Project.Name != "web" {
 		t.Errorf("a link renamed its project to %q", view.Project.Name)
 	}
-	if len(view.Agents) != 1 || view.Agents[0].Name != "fine" || strings.Contains(view.Agents[0].State, "\x1b") {
+	if len(view.Agents) != 1 || view.Agents[0].ParentID != "01JAB3C4D5E6F7G8H9JKMNPQRS" || view.Agents[0].Name != "fine" || strings.Contains(view.Agents[0].State, "\x1b") {
 		t.Errorf("agents = %+v", view.Agents)
 	}
 	if len(view.Project.Services) != 1 || len(view.Project.Ignored[0]) > maxText {

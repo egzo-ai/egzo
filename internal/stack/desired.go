@@ -372,7 +372,10 @@ func InstanceNetwork(project, instance string) string { return project + "_" + i
 // InstanceIdentity says where an instance came from.
 type InstanceIdentity struct {
 	// ID is the instance's own id (see NewInstanceID).
-	ID           string
+	ID string
+	// ParentID is the instance id of the agent that spawned this one (see SpawnRequest.ParentID): on a child of an agent's, empty
+	// otherwise and on children spawned before egzo recorded it.
+	ParentID     string
 	Template     string
 	Actor        string
 	Principal    string // see SpawnRequest.Principal: on the container only
@@ -398,6 +401,9 @@ func DesireInstance(view *config.Resolved, dir string, in Inputs, name string, f
 	own := func(kind string) engine.Identity {
 		id := identity(kind)
 		id.InstanceID = from.ID
+		if kind == kindAgent {
+			id.ParentID = from.ParentID
+		}
 		return id
 	}
 	agent, ok := view.Agents[name]

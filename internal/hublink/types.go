@@ -80,8 +80,11 @@ type Service struct {
 
 // Agent is one instance.
 type Agent struct {
-	Name     string // the instance, what every command takes
-	ID       string // the instance's id: a name can come back, an id does not
+	Name string // the instance, what every command takes
+	ID   string // the instance's id: a name can come back, an id does not
+	// ParentID is the instance id of the agent that spawned it, when Actor is agent:<name>: with Actor's name it tells the parent
+	// instance from a later agent of the same name. Empty for any other starter, and for a child spawned before egzo recorded it.
+	ParentID string `json:",omitempty"`
 	Template string
 	State    string // running, exited, created...
 	Health   string

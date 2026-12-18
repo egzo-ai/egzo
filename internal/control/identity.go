@@ -18,6 +18,11 @@ import (
 // Nothing else of the template (workspaces, egress, prompt, env) is shown to anyone: what agents need to know of each
 // other is for the project owner's prompts.
 type Identity struct {
+	// ID is the agent's own instance id (the label ai.egzo.instance-id): a name can come back, an id does not.
+	ID string `json:"id,omitempty"`
+	// ParentID is the instance id of the agent that started this one when Starter is agent:<name> (the label ai.egzo.parent).
+	// Empty for any other starter, and for a child spawned before egzo recorded a parent id: such a child is owned by no agent.
+	ParentID string `json:"parent_id,omitempty"`
 	Template string `json:"template"`
 	Harness  string `json:"harness"`
 	// Starter is who started the agent (operator, user:<id> or agent:<name>), and StarterName a hub user's name, as spawn gave it.
@@ -25,8 +30,7 @@ type Identity struct {
 	Starter     string `json:"starter,omitempty"`
 	StarterName string `json:"starter_name,omitempty"`
 	// Principal is who the agent works for in the end (operator or user:<id>): its starter's, for an agent's child. It is the hub's
-	// `ai.egzo.principal` label, so it holds when the parent is removed, and a later agent of the parent's name with another principal
-	// does not inherit the children.
+	// `ai.egzo.principal` label, so it holds when the parent is removed.
 	Principal string `json:"principal,omitempty"`
 }
 
@@ -69,10 +73,11 @@ func (s *server) putIdentities(w http.ResponseWriter, r *http.Request) {
 		if before, ok := s.readIdentity(agent); ok && id.StarterName == "" && id.Starter == before.Starter {
 			id.StarterName = before.StarterName
 		}
-		if id.Starter != "" && !names.Actor(id.Starter, "user", "agent") ||
+		if id.ID != "" && !names.InstanceID(id.ID) || id.ParentID != "" && !names.InstanceID(id.ParentID) ||
+			id.Starter != "" && !names.Actor(id.Starter, "user", "agent") ||
 			id.Principal != "" && !names.Actor(id.Principal, "user") ||
 			!validPersonName(id.StarterName) {
-			http.Error(w, "a starter is operator, user:<id> or agent:<name>, a principal operator or user:<id>, and a name one short line", http.StatusBadRequest)
+			http.Error(w, "an instance id is a ULID; a starter is operator, user:<id> or agent:<name>; a principal is operator or user:<id>; a name is one short line", http.StatusBadRequest)
 			return
 		}
 		data, err := json.Marshal(id)

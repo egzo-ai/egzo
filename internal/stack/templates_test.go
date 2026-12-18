@@ -272,6 +272,34 @@ func TestAViewRunsTheInstanceUnderItsOwnNameFromItsTemplate(t *testing.T) {
 	}
 }
 
+func TestAnAgentsChildCarriesItsOwnAndItsParentsInstanceIDsOnItsContainerAndNetwork(t *testing.T) {
+	const own, parent = "01JAB3C4D5E6F7G8H9JKMNPQRS", "01JAB3C4D5E6F7G8H9JKMNPQRT"
+	project, dir := templateProject(t)
+	published := publish(t, project, dir)
+	instances := map[string]string{"issue-1": "coder"}
+	view := published.View(instances)
+	in := published.inputs(instances, map[string]string{"issue-1": "tok"}, nil)
+	d, err := DesireInstance(view, dir, in, "issue-1", InstanceIdentity{ID: own, ParentID: parent, Template: "coder",
+		Actor: "agent:lead-1", Principal: "user:7", TemplateHash: published.Templates["coder"].Hash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	container := findContainer(t, d, "proj-issue-1").Identity.Labels()
+	if container[engine.LabelInstanceID] != own || container[engine.LabelParent] != parent {
+		t.Errorf("the container's ids = %q, %q; want %q, %q", container[engine.LabelInstanceID], container[engine.LabelParent], own, parent)
+	}
+	network := d.Networks[0].Identity.Labels()
+	if network[engine.LabelInstanceID] != own || network[engine.LabelParent] != parent {
+		t.Errorf("the network's ids = %q, %q; want %q, %q", network[engine.LabelInstanceID], network[engine.LabelParent], own, parent)
+	}
+	for _, volume := range d.Volumes {
+		labels := volume.Identity.Labels()
+		if _, ok := labels[engine.LabelParent]; ok {
+			t.Errorf("the volume %s has a parent id: %v", volume.Name, labels)
+		}
+	}
+}
+
 func TestAnInstanceIsDesiredFromItsTemplateAndCarriesItsOrigin(t *testing.T) {
 	project, dir := templateProject(t)
 	published := publish(t, project, dir)

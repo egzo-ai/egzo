@@ -58,19 +58,20 @@ func (d *Engine) FollowOperations(ctx context.Context, project string, on func(O
 	})
 }
 
-// Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent> and the parent's principal, and what it
-// starts, stops or removes must have both, so a later agent of the parent's name owns nothing.
+// Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent> and the parent's instance id
+// (`ai.egzo.parent`) and principal, and what it starts, stops or removes must have that parent id, so a later agent of the parent's
+// name owns nothing. A child with no parent id (one from before egzo recorded it) is owned by no agent.
 func (d *Engine) Operate(ctx context.Context, project string, op Operation) (string, error) {
 	_, parent, err := d.instance(ctx, project, op.Parent)
-	if err != nil || parent.Principal == "" {
+	if err != nil || parent.Principal == "" || parent.InstanceID == "" {
 		return "", fmt.Errorf("agent %q has no container that says who it works for", op.Parent)
 	}
 	actor := "agent:" + op.Parent
 	if op.Verb == "spawn" {
-		return d.spawn(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Agent, Actor: actor, Principal: parent.Principal,
-			Subject: op.Subject, Task: op.Task, Unattended: true}, func(string) {})
+		return d.spawn(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Agent, Actor: actor, ParentID: parent.InstanceID,
+			Principal: parent.Principal, Subject: op.Subject, Task: op.Task, Unattended: true}, func(string) {})
 	}
-	if _, child, err := d.instance(ctx, project, op.Agent); err != nil || child.Actor != actor || child.Principal != parent.Principal {
+	if _, child, err := d.instance(ctx, project, op.Agent); err != nil || child.ParentID != parent.InstanceID || child.Principal != parent.Principal {
 		return "", fmt.Errorf("no agent %q that you spawned", op.Agent)
 	}
 	switch op.Verb {

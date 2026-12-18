@@ -54,9 +54,12 @@ func ControlPushAccess(ctx context.Context, c *engine.Client, project, name stri
 	return nil
 }
 
-// identity is what other agents may know of an instance besides its name, its template and its harness, and what it knows of itself: who
-// started it and whom it works for. `up` does not know the starter's name: control keeps the one spawn gave.
+// identity is what other agents may know of an instance besides its name, its template and its harness, and what it knows of itself: its
+// own instance id, the instance id of the agent that spawned it, who started it and whom it works for. `up` does not know the
+// starter's name: control keeps the one spawn gave.
 type identity struct {
+	ID          string `json:"id,omitempty"`
+	ParentID    string `json:"parent_id,omitempty"`
 	Template    string `json:"template"`
 	Harness     string `json:"harness"`
 	Starter     string `json:"starter,omitempty"`
@@ -69,8 +72,8 @@ func pushIdentities(ctx context.Context, c *engine.Client, project string, insta
 	body := map[string]identity{}
 	for _, instance := range instances {
 		if template, ok := p.Templates[instance.Template]; ok && instance.State != "missing" {
-			body[instance.Name] = identity{Template: instance.Template, Harness: template.Agent.Harness, Starter: starterOf(instance.Actor),
-				Principal: instance.Principal}
+			body[instance.Name] = identity{ID: instance.ID, ParentID: instance.ParentID, Template: instance.Template, Harness: template.Agent.Harness,
+				Starter: starterOf(instance.Actor), Principal: instance.Principal}
 		}
 	}
 	if len(body) == 0 {
@@ -79,9 +82,10 @@ func pushIdentities(ctx context.Context, c *engine.Client, project string, insta
 	return putIdentities(ctx, c, project, body)
 }
 
-// ControlPushIdentity gives the control sidecar the template and harness of one new instance, who started it and whom it works for.
+// ControlPushIdentity gives the control sidecar the instance id, parent id, template and harness of one new instance, who started it and
+// whom it works for.
 func ControlPushIdentity(ctx context.Context, c *engine.Client, project, name, templateName string, template Template, from InstanceIdentity) error {
-	return putIdentities(ctx, c, project, map[string]identity{name: {Template: templateName, Harness: template.Agent.Harness,
+	return putIdentities(ctx, c, project, map[string]identity{name: {ID: from.ID, ParentID: from.ParentID, Template: templateName, Harness: template.Agent.Harness,
 		Starter: starterOf(from.Actor), StarterName: from.StarterName, Principal: from.Principal}})
 }
 

@@ -43,6 +43,7 @@ type Resource struct {
 	Actor        string
 	TemplateHash string
 	InstanceID   string    // on the container and the network of an instance
+	ParentID     string    // the instance id of the agent that spawned it, on the container and network of an agent's child
 	Created      time.Time // containers only
 	// AHP says an instance's container was spawned in AHP mode.
 	AHP bool
@@ -93,6 +94,7 @@ func resourceFrom(kind, id, name string, labels map[string]string) (Resource, er
 		Actor:        identity.Actor,
 		TemplateHash: identity.TemplateHash,
 		InstanceID:   identity.InstanceID,
+		ParentID:     identity.ParentID,
 		AHP:          labels[engine.LabelAgentAHP] == "1",
 		Principal:    principalLabel(labels),
 	}, nil

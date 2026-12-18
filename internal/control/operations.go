@@ -338,13 +338,14 @@ func (s *server) spawnedBy(parent, agent string) bool {
 	}
 	child, _ := s.readIdentity(agent)
 	me, _ := s.readIdentity(parent)
-	return owns(parent, me, child)
+	return owns(me, child)
 }
 
-// owns says whether the agent parent, of identity me, spawned the agent of identity child. A later agent of the parent's name owns
-// nothing when its principal differs: the link checks the same before it acts.
-func owns(parent string, me, child Identity) bool {
-	return child.Starter == "agent:"+parent && child.Principal == me.Principal
+// owns says whether the agent of identity me spawned the agent of identity child: the child's parent id is the instance's own id.
+// A child with no parent id (one from before egzo recorded it) is nobody's by these checks: an administrator can still manage it.
+// A name can come back, an id does not.
+func owns(me, child Identity) bool {
+	return me.ID != "" && child.ParentID == me.ID && child.Principal == me.Principal
 }
 
 // canRunJobsOf is what an agent of template may run, among the published templates.

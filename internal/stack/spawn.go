@@ -29,6 +29,9 @@ type SpawnRequest struct {
 	// Actor is who asks: "operator" for the CLI, "user:<id>" for a hub user, "agent:<name>" for an agent of the project (through the
 	// link). The agent is told it started it.
 	Actor string
+	// ParentID is the instance id of the agent that spawned the instance: required for an agent:<name> actor and absent for any
+	// other. It is the label ai.egzo.parent on the instance's container and network: a name can come back, an id does not.
+	ParentID string
 	// Principal is who the instance works for in the end (the label ai.egzo.principal): for an agent:<name> actor, its parent's principal,
 	// which it needs; otherwise empty, which is the actor.
 	Principal string
@@ -145,6 +148,9 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	if !names.Actor(actor, "user", "agent") {
 		return Spawned{}, fmt.Errorf("invalid actor %q: use operator, user:<id> or agent:<name>", actor)
 	}
+	if err := checkParent(actor, req.ParentID); err != nil {
+		return Spawned{}, err
+	}
 	principal, err := principalOf(req, actor)
 	if err != nil {
 		return Spawned{}, err
@@ -172,8 +178,8 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 
 	instances := map[string]string{name: req.Template}
 	view := published.View(instances)
-	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,
-		Unattended: req.Unattended, AHP: req.AHP}
+	identity := InstanceIdentity{ID: NewInstanceID(), ParentID: req.ParentID, Template: req.Template, Actor: actor, Principal: principal,
+		TemplateHash: template.Hash, StarterName: req.StarterName, Unattended: req.Unattended, AHP: req.AHP}
 	// The resources first: their specs do not depend on the token, which only exists once the instance is
 	// registered, and the registration must wait until the network has decided who wins a race.
 	desired, err := DesireInstance(view, dir, published.inputs(instances, map[string]string{}, nil), name, identity)
@@ -522,6 +528,22 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 		removed = append(removed, name)
 	}
 	return removed, nil
+}
+
+// checkParent refuses a child of an agent without its parent's instance id, and any other actor with one: an agent's child is
+// tied to the instance that spawned it, never to a name that can come back.
+func checkParent(actor, parentID string) error {
+	child := strings.HasPrefix(actor, "agent:")
+	if child && parentID == "" {
+		return fmt.Errorf("agent %q's child needs its parent's instance id", actor)
+	}
+	if !child && parentID != "" {
+		return fmt.Errorf("only an agent's child has a parent instance id")
+	}
+	if parentID != "" && !names.InstanceID(parentID) {
+		return fmt.Errorf("invalid parent instance id %q", parentID)
+	}
+	return nil
 }
 
 // principalOf is who an instance works for in the end: its parent's for an agent's child, which must say it, and its actor otherwise.

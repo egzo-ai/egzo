@@ -335,7 +335,7 @@ func (a *agentAPI) mcpServer(set toolset) *mcp.Server {
 		for _, status := range others {
 			view := AgentView{AgentStatus: status}
 			if id, ok := a.server.readIdentity(status.Agent); ok {
-				view.Principal, view.SpawnedByYou = id.Principal, owns(agent, me, id)
+				view.Principal, view.SpawnedByYou = id.Principal, owns(me, id)
 				if id.Starter != "" {
 					view.StartedBy = &Creator{ID: id.Starter, Name: nameOfStarter(id, people)}
 				}

@@ -173,8 +173,10 @@ The hub relays what its users say to agents, and what agents say to them, for th
   The `events` verb, which the web UI's timelines ask, carries no message text at all. What an agent did to an agent it spawned is an
   event `agent.spawn` (its `Text` the template), `agent.start`, `agent.stop` or `agent.rm`, with the `Agent` it is about and the `Actor`
   `agent:<parent>`: the hub keeps it in its audit log.
-- **Agents in the `project` feed** carry `Actor`, who spawned each, and `Principal`, who it works for in the end (`ai.egzo.principal`): for
-  an agent an agent spawned, its parent's principal. Permissions go by the principal.
+- **Agents in the `project` feed** carry `Actor`, who spawned each, `ParentID`, the instance id of the agent that spawned it when
+  `Actor` is `agent:<name>` (so a removed parent is not confused with a later agent of its name; absent for anything else), and
+  `Principal`, who it works for in the end (`ai.egzo.principal`): for an agent an agent spawned, its parent's principal.
+  Permissions go by the principal.
 
 ## Jobs
 

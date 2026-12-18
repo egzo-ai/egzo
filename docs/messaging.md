@@ -108,10 +108,12 @@ An agent whose template has [`spawns:`](project-file.md#spawns) gets four more t
 (`template` a listed name or `self`; `name` optional), and `stop_agent`, `start_agent`, `remove_agent` for the agents it spawned, and no
 other. `agents` is the one list: it shows every template with `can_spawn` (what its agents may themselves spawn), the caller's own
 `can_spawn`, and marks each agent it spawned with `spawned_by_you`. A harness without MCP spawns with `POST /v1/agents`. The new agent's `actor` is `agent:<parent>` (`egzo ps`,
-`ACTOR`), its `ai.egzo.principal` its parent's (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the
+`ACTOR`), its `ai.egzo.parent` is its parent's instance id (`ai.egzo.instance-id`, so a later agent of the parent's name is a different
+parent), its `ai.egzo.principal` its parent's (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the
 first agent owns the whole tree), it has its own template's access, it gets the task as a request from its parent, unattended, and it
-stays when its parent is removed. Ownership goes by name and principal: a later agent of the parent's name with the same principal (in a
-project run from the CLI, every agent's is `operator`) owns the children the earlier one left.
+stays when its parent is removed. Ownership goes by instance id, never by name: only the instance whose id is the child's
+`ai.egzo.parent` operates it. A child spawned before egzo recorded a parent instance id has none, and no agent owns it through its
+tools; an administrator can still manage it.
 
 The control sidecar checks the policy and ownership and hands the request to the project's link, which does it and tells the hub through
 the events feed (`agent.spawn`, `agent.start`, `agent.stop`, `agent.rm`), for its audit log: it works only in a project linked to a hub.

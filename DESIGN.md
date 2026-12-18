@@ -399,9 +399,12 @@ said in the message. Anything else per instance belongs in another template.
   `ai.egzo.actor=<who>` (`operator` from the CLI; `user:<id>` for a hub user; `agent:<name>` for an agent an agent spawned, #302) and
   `ai.egzo.principal` on the container (who it works for in the end, `operator` or `user:<id>`: its actor, or its parent's principal) and
   `ai.egzo.template-hash=<hash>` on the instance's container, network and home volume. `ai.egzo.instance-id=<ULID>` on its
-  container and network only: spawn makes it and it is never reused, so history (the proxy's audit trail, the hub) tells two
-  instances of one name apart. A volume can be taken up by the next instance of the name and does not carry it.
-  `ps --json`, `agent ls --json` and `agent spawn --json` show it as `id`.
+  container and network only: spawn makes it and it is never reused, so history (the proxy's audit trail, the hub, and who may
+  operate whose children) tells two instances of one name apart. `ai.egzo.parent=<ULID>` on the container and network of an agent's
+  child: its parent's instance id, so ownership and the hub's spawn relation never resolve `agent:<name>` to a later agent of the
+  name. A child from before `ai.egzo.parent` existed has none: no agent owns it through its tools, and an administrator can still
+  manage it. A volume can be taken up by the next instance of the name and does not carry an instance or parent id.
+  `ps --json`, `agent ls --json` and `agent spawn --json` show the instance id as `id`.
 - **Workspaces belong to the project; worktrees to the instance.** A worktree is a volume named after the
   instance; the base clone and every directory workspace are volumes shared by every instance that lists them.
 
@@ -1140,7 +1143,7 @@ The hub and its web UI are in `hub/`; how to run and use them is in [docs/hub.md
 
 - Resources: **projects and agents** only. Roles are granted per project. An agent has a creator field (the `actor` label that spawn already writes). Agents spawned
   from the CLI are the admins'. An agent another agent spawned is its principal's (the `ai.egzo.principal` label, copied down the tree): nothing walks the
-  parent chain, and it stays theirs after its parent is removed.
+  parent chain, and it stays theirs after its parent is removed. The spawner relation is by the parent's instance id (`ai.egzo.parent`), never a name that can come back.
 - Roles:
   - **viewer**: the web proxy only.
   - **user**: spawn, start, stop, attach and delete their own agents.

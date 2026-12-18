@@ -33,6 +33,26 @@ func TestASpawnsStarterTaskAndUnattendedGoTogether(t *testing.T) {
 	}
 }
 
+func TestAnAgentChildNeedsItsParentsInstanceIdAndOnlyItHasOne(t *testing.T) {
+	const parent = "01JAB3C4D5E6F7G8H9JKMNPQRS"
+	for _, c := range []struct {
+		actor, parent string
+		ok            bool
+	}{
+		{"operator", "", true},
+		{"user:u7", "", true},
+		{"agent:coder-1", parent, true},
+		{"agent:coder-1", "", false},     // its parent's id, never only its name
+		{"operator", parent, false},      // only an agent's child has one
+		{"user:u7", parent, false},       // only an agent's child has one
+		{"agent:coder-1", "nope", false}, // an instance id is a ULID
+	} {
+		if err := checkParent(c.actor, c.parent); (err == nil) != c.ok {
+			t.Errorf("%s with parent %q: %v, want ok %v", c.actor, c.parent, err, c.ok)
+		}
+	}
+}
+
 func TestAnAgentsEnvironmentSaysWhoStartedIt(t *testing.T) {
 	if got := starterEnv(InstanceIdentity{}); !slices.Equal(got, []string{"EGZO_STARTER=operator"}) {
 		t.Errorf("no actor = %v", got)
