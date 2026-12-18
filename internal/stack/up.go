@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -66,14 +65,10 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
-		if err := refuseRuntime(c, fmt.Sprintf("template %q", name), project.Agents[name].Runtime); err != nil {
-			return err
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
-		if err := refuseRuntime(c, fmt.Sprintf("job %q", name), project.Jobs[name].Runtime); err != nil {
-			return err
+	// A runtime any template names is refused on Podman, whose Docker API ignores it (#353 lifts this once Podman honours it).
+	for _, template := range project.Containers() {
+		if template.Runtime != nil && c.IsPodman() {
+			return fmt.Errorf("%s names runtime %q, which egzo refuses on Podman: %s", template.Subject(), template.Runtime.Name, engine.PodmanIgnoresRuntime)
 		}
 	}
 	published, err := Publish(project, dir, opts.Image, opts.HarnessPrefix, AgentUser(c))
@@ -102,11 +97,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 
 	// The images first: a build or a job image that cannot be pulled is where `up` is most likely to fail, and nothing is
 	// changed yet.
-	pinnedImages, err := pinJobImages(ctx, c, project, published, opts, out)
-	if err != nil {
-		return err
-	}
-	built, err := buildImages(ctx, c, project, dir, published, opts, out)
+	images, err := prepareImages(ctx, c, project, dir, published, opts, out)
 	if err != nil {
 		return err
 	}
@@ -193,7 +184,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 			return err
 		}
 	}
-	if len(plan) == 0 && !pinnedImages && !built && !pushed && !stored && !published2 {
+	if len(plan) == 0 && !images && !pushed && !stored && !published2 {
 		fmt.Fprintln(out, "nothing to do")
 	}
 	if !opts.DryRun {
@@ -479,13 +470,4 @@ func markFresh(fresh map[string]bool, plan []Action) {
 			fresh[action.Name] = true
 		}
 	}
-}
-
-// refuseRuntime refuses a runtime a template or a job template names on Podman, whose Docker API ignores it (#353 lifts this once
-// Podman honours it). subject is what names it: `template "coder"` or `job "deploy"`.
-func refuseRuntime(c *engine.Client, subject string, runtime *config.Runtime) error {
-	if runtime == nil || !c.IsPodman() {
-		return nil
-	}
-	return fmt.Errorf("%s names runtime %q, which egzo refuses on Podman: %s", subject, runtime.Name, engine.PodmanIgnoresRuntime)
 }

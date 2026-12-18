@@ -273,6 +273,19 @@ agents:
     jobs: [prod-deploy]           # the job templates its agents may request; see Jobs
 ```
 
+### The container of a template
+
+An agent template and a job template describe their container with the same keys, checked by the same rules, with the same
+defaults: `image:` or `build:` (they exclude each other), `runtime:` ([runtime](#runtime)), `egress:` (`default` when left out)
+and `resources:` (`cpus`, `memory`, `pids`; a template without `pids:` gets 4096). egzo makes both kinds of container from these
+with the same code, so a container setting added to one is added to the other. What is not in this list belongs to one kind alone:
+`harness`, `model`, `prompt`, `ports`, `spawns`, `jobs`, `inject`, `env`, `workspaces`, `workdir`, `permissions` and the
+[capability settings](#capabilities) to an agent template; `secrets`, `services` and `timeout` to a [job template](#jobs).
+
+**The capability settings are an agent's alone.** `drop_capabilities`, `cap_add` and `security_opt` are not container settings
+the two kinds share: a job template cannot take them, and the file is refused if it names one. A job always drops every
+capability and sets `no-new-privileges`.
+
 ### `/tmp` and `/var/tmp`
 
 Every agent has `/tmp` and `/var/tmp` in a tmpfs, whatever its runtime: memory, not disk, writable by everyone (`mode=1777`), and
@@ -300,8 +313,8 @@ its image such as `sudo` can make the agent, which starts as your uid, root in i
 Docker inside, that gives an agent Docker in its own sandbox ([images](images.md#docker-inside-an-agent)). Read
 [the security model](security.md) first: on a rootful engine without sysbox, root in the container is root on the host.
 
-`cap_add:` and `security_opt:` are Docker Compose's keys, for the agent's container only (egzo's own containers and helpers never get
-them). `cap_add:` lists capabilities added to the container (`SYS_ADMIN`, `sys_admin` or `CAP_SYS_ADMIN`), on top of the engine's default
+`cap_add:` and `security_opt:` are Docker Compose's keys, for the agent's container only (egzo's own containers and helpers, and
+a job's container, never get them). `cap_add:` lists capabilities added to the container (`SYS_ADMIN`, `sys_admin` or `CAP_SYS_ADMIN`), on top of the engine's default
 set. It needs `drop_capabilities: false` (egzo refuses it otherwise): by default the agent is not root and `no-new-privileges` keeps it
 from becoming root, so added capabilities would never reach it. Of Compose's `security_opt:` values, egzo takes only three, and refuses
 any other: `seccomp=unconfined` and `apparmor=unconfined` (no seccomp or AppArmor profile) and `systempaths=unconfined` (no masked or
@@ -422,7 +435,9 @@ agents:
 - **`egress:`** is the egress profile the job's container reaches the network under, and the profile whose services its
   `services:` must name. It is `default` when left out, as for an agent. Its `ssh:` servers are reachable from the job with
   `ssh <name>` when the image carries `openssh-client`; the key stays in the proxy ([jobs](jobs.md#ssh-to-servers)).
-- **`image:`** is the image a job's container runs, any image, and it is required. egzo adds what it gives an agent's container
+- **`image:`** or **`build:`** is required: the image a job's container runs. These and `egress:`, `resources:` and `runtime:`
+  are [the container settings every template has](#the-container-of-a-template), as for an agent template.
+- **`image:`** is any image. egzo adds what it gives an agent's container
   (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
   no egzo changes. `egzo project up` makes sure the image is on the engine (pulling it if missing) and pins the job template to
   its repository digest (`repository@sha256:…`): the approval covers that digest, and the job runs exactly it. An image that
@@ -431,6 +446,15 @@ agents:
   the engine: it cannot be pulled back from a registry if it is removed or pruned. A template that already names a digest is
   published as written, once the image is on the engine. To update a job's image, pull the new tag and re-run
   `egzo project up`. `egzo project check` does not pull anything.
+- **`build:`** makes `egzo project up` build the job's image from a Dockerfile, as for an agent template
+  ([let egzo build it](images.md#let-egzo-build-it)): the same keys (`context`, `dockerfile`, `args`, `target`, or a string for
+  the context), the same checks, the same tag by content, in a repository of its own
+  (`localhost/egzo-build/<project>-job-<name>`), and no harness image arguments, since a job has no harness. `up` pins the job
+  template to the built image's own digest, its image ID (`localhost/egzo-build/<project>-job-<name>@sha256:…`), exactly as it
+  pins a pulled image to its repository digest: the approval binds that digest, and the link checks the image is on the engine
+  before a run. **A locally built image must stay on the engine:** no registry holds it, so a job whose image was removed or
+  pruned cannot run until `egzo project up` builds it again, under a new digest that a new request must have approved. A changed
+  build context gets a new tag and digest at the next `up`, which removes the older build.
 - **`timeout:`** is how long a job may run, a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - **`resources:`** limits the job's container as an agent template's does: `cpus` (such as `1.5`), `memory` (a size such as
   `512m` or `4g`) and `pids` (a process limit). A job that leaves `pids:` out gets the same default process limit as an agent.
@@ -450,8 +474,9 @@ agents:
   code and the output (each stream cut to what a message carries), and the event carries the sha256 of all output streamed
   (the reply is truncated, but the hash covers everything).
 
-The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
-`cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,
+The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities`,
+`cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. The capability settings are an agent's alone: they are not
+among the container settings the two kinds share. A job always drops every capability and sets `no-new-privileges`,
 mounts only its bundle, read-only, serves no port and runs no browser: an approval for a job must not also mean Docker inside it,
 a workspace, a published port or a browser.
 
@@ -459,7 +484,8 @@ A template's `jobs:` works as `spawns:` does: it names job templates under `jobs
 of the file, or one named twice, is refused. A change of `jobs:` makes no agent stale, as for `spawns:`: the control sidecar
 reads it when an agent asks.
 
-`egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
+`egzo project check` refuses a job template without an `image:` or a `build:`, a build as for an agent template (one with an
+`image:` too, a context or Dockerfile that is not there), an unknown egress profile, a secret reference that does not
 resolve (an unknown vault, an invalid name) or is the project's `secret_key`, a service the job's egress profile does not declare
 with a credential, a service that is an OAuth sign-in (a job has no sign-in, so the proxy would have no token to put in its
 stand-in's place), an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under

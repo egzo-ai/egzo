@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -285,5 +286,46 @@ func TestAJobGetsASSHHomeAndServerListOnlyWhenItsProfileNamesSSHServers(t *testi
 	}
 	if !strings.Contains(spec.Tmpfs["/run/egzo"], "rw") {
 		t.Errorf("/run/egzo tmpfs = %q", spec.Tmpfs["/run/egzo"])
+	}
+}
+
+// An agent's container and a job's are made from the same core by one builder: the same image, runtime, limits, tmpfs, CA and
+// proxy settings come out of both, and only the job's own parts differ. A job never gets a capability setting.
+func TestAgentsAndJobsShareTheContainerBase(t *testing.T) {
+	core := config.ResolvedContainer{Image: "docker.io/library/alpine@sha256:" + strings.Repeat("c", 64), Egress: "prod",
+		Runtime: &config.Runtime{Name: "kata"}, Resources: config.Resources{CPUs: 2, Memory: "1g"}}
+	project := &config.Resolved{Name: "p", Workspaces: map[string]config.ResolvedWorkspace{}}
+	agent := config.ResolvedAgent{Harness: "custom", ResolvedContainer: core, Permissions: "bypass",
+		KeepCapabilities: true, CapAdd: []string{"SYS_ADMIN"}}
+	agentSpec, err := agentContainer(project, "/p", "coder", agent, "p_coder", Inputs{Tokens: map[string]string{"coder": "t"}, User: "1000:1000"},
+		engine.Identity{Project: "p", Kind: kindAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := hublink.JobEvent{JobContainer: hublink.JobContainerOf(core)}
+	event.Template, event.Request, event.Command = "deploy", strings.Repeat("a", 64), []string{"./run.sh"}
+	run := JobRun{Project: "p", User: "1000:1000", Token: "t", JobRun: hublink.JobRun{ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", JobEvent: event}}
+	jobSpec, err := jobContainer(run, "p_job_x", engine.Identity{Project: "p", Kind: kindJob})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range []ContainerSpec{agentSpec, jobSpec} {
+		if spec.Image != core.Image || spec.Runtime != "kata" || spec.NanoCPUs != 2e9 || spec.Memory != 1<<30 || spec.MemorySwap != 1<<30 ||
+			spec.PidsLimit != config.DefaultPids || spec.Tmpfs["/tmp"] != agentTmpfsSize(1<<30) || !spec.Init {
+			t.Errorf("%s: image %q runtime %q cpus %d memory %d/%d pids %d tmpfs %q", spec.Name, spec.Image, spec.Runtime, spec.NanoCPUs,
+				spec.Memory, spec.MemorySwap, spec.PidsLimit, spec.Tmpfs["/tmp"])
+		}
+		if !slices.Contains(spec.Mounts, MountSpec{Source: "p_ca", Target: caAgentDir, ReadOnly: true}) {
+			t.Errorf("%s: no CA mount in %+v", spec.Name, spec.Mounts)
+		}
+		if !slices.ContainsFunc(spec.Env, func(e string) bool { return strings.HasPrefix(e, "HTTPS_PROXY=http://") }) {
+			t.Errorf("%s: no proxy settings in %v", spec.Name, spec.Env)
+		}
+	}
+	if !agentSpec.KeepCapabilities || len(agentSpec.CapAdd) != 1 {
+		t.Errorf("the agent lost its capability settings: %+v", agentSpec)
+	}
+	if jobSpec.KeepCapabilities || len(jobSpec.CapAdd) != 0 || len(jobSpec.SecurityOpt) != 0 {
+		t.Errorf("a job got a capability setting: keep %v, cap_add %v, security_opt %v", jobSpec.KeepCapabilities, jobSpec.CapAdd, jobSpec.SecurityOpt)
 	}
 }

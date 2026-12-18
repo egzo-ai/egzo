@@ -41,15 +41,27 @@ type Job struct {
 	// declares, with a credential.
 	Secrets  map[string]string `yaml:"secrets,omitempty"`
 	Services map[string]string `yaml:"services,omitempty"`
-	// Image is what a job's container runs; any image, with egzo adding what agents get (CA, proxy settings, /etc/hosts).
-	Image string `yaml:"image,omitempty"`
+	// Container is what a job's container runs, as in an agent template: any image, or one `up` builds, with egzo adding what
+	// agents get (CA, proxy settings, /etc/hosts).
+	Container `yaml:",inline"`
 	// Timeout is how long a job may run; 10m when left out.
 	Timeout string `yaml:"timeout,omitempty"`
-	// Egress is the profile a job's container reaches the network under; default when left out, as for an agent.
-	Egress string `yaml:"egress,omitempty"`
-	// Runtime is the OCI runtime a job's container runs under, in a template's short and long forms; nil is the engine's default.
+}
+
+// Container is what an agent template and a job template both say of their container: its image or the build that makes it, the
+// OCI runtime, the egress profile and the limits. Agent and Job embed it, so a setting added here reaches both kinds. The
+// capability settings (drop_capabilities, cap_add, security_opt) are not here on purpose: they are an agent's alone, so that no
+// job can be given them. Keep marshalling methods off it: an embedded type's methods would take over the outer type's encoding.
+type Container struct {
+	// Image is the image the container runs; for an agent, its harness's stock image when left out.
+	Image string `yaml:"image,omitempty"`
+	// Build is an image `up` builds, in place of Image.
+	Build *Build `yaml:"build,omitempty"`
+	// Runtime is the OCI runtime the container runs under, in its short and long forms; nil is the engine's default.
 	Runtime *Runtime `yaml:"runtime,omitempty"`
-	// Resources are the limits of the job's container, as in an agent template: CPUs, memory and processes.
+	// Egress is the profile the container reaches the network under; default when left out.
+	Egress string `yaml:"egress,omitempty"`
+	// Resources are the limits of the container: CPUs, memory and processes.
 	Resources Resources `yaml:"resources,omitempty"`
 }
 
@@ -259,17 +271,14 @@ const (
 // Clone says whether each instance gets a full clone of its own rather than a worktree.
 func (g *Git) Clone() bool { return g != nil && g.Layout == LayoutClone }
 
+// Agent is one agent template: the container settings every template has (Container), and what only an agent has.
 type Agent struct {
-	Harness     string            `yaml:"harness"`
-	Image       string            `yaml:"image,omitempty"`
-	Build       *Build            `yaml:"build,omitempty"`
-	Runtime     *Runtime          `yaml:"runtime,omitempty"`
+	Harness     string `yaml:"harness"`
+	Container   `yaml:",inline"`
 	Workspaces  []string          `yaml:"workspaces,omitempty"`
 	Workdir     string            `yaml:"workdir,omitempty"`
-	Egress      string            `yaml:"egress,omitempty"`
 	Model       string            `yaml:"model,omitempty"`
 	Prompt      string            `yaml:"prompt,omitempty"`
-	Resources   Resources         `yaml:"resources,omitempty"`
 	Permissions string            `yaml:"permissions,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Inject      *AgentInject      `yaml:"inject,omitempty"`
@@ -289,7 +298,7 @@ type Agent struct {
 	Jobs []string `yaml:"jobs,omitempty"`
 }
 
-// Build is an image `up` builds from a Dockerfile, in Compose's terms. The context is relative to the project
+// Build is an image `up` builds from a Dockerfile, in Compose's terms, for an agent or a job. The context is relative to the project
 // file, the Dockerfile to the context.
 type Build struct {
 	Context    string            `yaml:"context,omitempty"`
@@ -346,8 +355,8 @@ type AgentInject struct {
 	Quiescence string `yaml:"quiescence,omitempty"`
 }
 
-// DefaultPids is the process limit an agent or job gets when its template sets no resources.pids. A job resolves it into the
-// approved request before hashing, so what the approver sees is what the container applies.
+// DefaultPids is the process limit an agent or job gets when its template sets no resources.pids (Resources.Effective). A job
+// resolves it into the approved request before hashing, so what the approver sees is what the container applies.
 const DefaultPids int64 = 4096
 
 type Resources struct {
@@ -355,4 +364,13 @@ type Resources struct {
 	Memory string  `yaml:"memory,omitempty" json:"memory,omitempty"`
 	// Pids caps the processes and threads of the container; DefaultPids applies when it is left out.
 	Pids int64 `yaml:"pids,omitempty" json:"pids,omitempty"`
+}
+
+// Effective is the limits a container gets: these, with DefaultPids when they set no pids. Every container of a template, agent or
+// job, and every view of a job's approval goes through it; the resolved template keeps what the file says.
+func (r Resources) Effective() Resources {
+	if r.Pids == 0 {
+		r.Pids = DefaultPids
+	}
+	return r
 }

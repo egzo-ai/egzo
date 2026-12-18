@@ -2,10 +2,12 @@ package store
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func TestJobsKeepWhatEventsCarryAndLetOnlyAPendingJobBeDecided(t *testing.T) {
@@ -145,5 +147,33 @@ func TestAReplayedSnapshotCannotMoveAJobBackwards(t *testing.T) {
 	job, _ = s.JobByID(ctx, web, "j2")
 	if job.State != "pending" || job.Request != "hash" || job.Digest != "sha256:abc" {
 		t.Fatalf("preparing a pending job = %+v", job)
+	}
+}
+
+// The hub keeps everything a job's container gets, as the person approved it: every field of hublink.JobContainer survives the
+// store. A field added to it fails here until the store keeps it.
+func TestAJobKeepsEveryFieldOfWhatItsContainerGets(t *testing.T) {
+	s := open(t)
+	web := registered(t, s, "web")
+	var container hublink.JobContainer
+	v := reflect.ValueOf(&container).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		switch field := v.Field(i); field.Kind() {
+		case reflect.String:
+			field.SetString(v.Type().Field(i).Name + "-value")
+		case reflect.Struct: // the limits
+			field.Set(reflect.ValueOf(config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}))
+		default:
+			t.Fatalf("%s is a %s: teach this test to fill it", v.Type().Field(i).Name, field.Kind())
+		}
+	}
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	if err := s.SaveJob(ctx, Job{ID: "j1", Project: web, Agent: "coder-1", Template: "deploy", JobContainer: container, State: "pending",
+		Created: at, Updated: at}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := s.JobByID(ctx, web, "j1")
+	if err != nil || job.JobContainer != container {
+		t.Errorf("stored %+v (%v), want %+v", job.JobContainer, err, container)
 	}
 }

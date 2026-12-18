@@ -73,14 +73,9 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 // usedProfiles lists, sorted, the egress profiles some agent or job template of the project runs under.
 func usedProfiles(project *config.Resolved) []string {
 	seen := map[string]bool{}
-	for _, agent := range project.Agents {
-		if project.Egress[agent.Egress] != nil {
-			seen[agent.Egress] = true
-		}
-	}
-	for _, job := range project.Jobs {
-		if project.Egress[job.Egress] != nil {
-			seen[job.Egress] = true
+	for _, template := range project.Containers() {
+		if project.Egress[template.Egress] != nil {
+			seen[template.Egress] = true
 		}
 	}
 	return sortedKeys(seen)
@@ -103,20 +98,10 @@ const upstreamCAKey = "proxy.upstream.ca"
 // without the credentials its profile promises, and a job must not be approvable when its secret is gone.
 func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, error) {
 	// Every profile an agent or a job template runs under: a profile only jobs use holds the credentials of their services too.
-	profiles := map[string]bool{}
-	for _, agent := range project.Agents {
-		profiles[agent.Egress] = true
-	}
-	for _, job := range project.Jobs {
-		profiles[job.Egress] = true
-	}
 	needed := map[string]bool{}
 	keys := map[string]bool{}
-	for name := range profiles {
+	for _, name := range usedProfiles(project) {
 		profile := project.Egress[name]
-		if profile == nil {
-			continue
-		}
 		for _, service := range profile.Services {
 			if service.Placeholder != "" && service.SecretRef() != "" {
 				needed[service.SecretRef()] = true

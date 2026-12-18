@@ -128,14 +128,9 @@ func kataMemoryLines(templates []kataTemplate, runtimes map[string]probed, shmSi
 // engine's host against one VM of each of their templates.
 func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Resolved, runtimeNames []engine.Runtime, report func(level, format string, a ...any)) {
 	named := map[string]bool{}
-	for _, agent := range project.Agents {
-		if agent.Runtime != nil && engine.HasRuntime(runtimeNames, agent.Runtime.Name) {
-			named[agent.Runtime.Name] = true
-		}
-	}
-	for _, job := range project.Jobs {
-		if job.Runtime != nil && engine.HasRuntime(runtimeNames, job.Runtime.Name) {
-			named[job.Runtime.Name] = true
+	for _, template := range project.Containers() {
+		if template.Runtime != nil && engine.HasRuntime(runtimeNames, template.Runtime.Name) {
+			named[template.Runtime.Name] = true
 		}
 	}
 	if len(named) == 0 {
@@ -162,27 +157,19 @@ func reportKataMemory(ctx context.Context, c *engine.Client, project *config.Res
 		}
 	}
 	var templates []kataTemplate
-	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
-		agent := project.Agents[name]
-		if agent.Runtime == nil {
+	for _, template := range project.Containers() {
+		if template.Runtime == nil {
 			continue
 		}
-		if _, ok := runtimes[agent.Runtime.Name]; !ok {
+		if _, ok := runtimes[template.Runtime.Name]; !ok {
 			continue
 		}
-		memory, _ := units.RAMInBytes(agent.Resources.Memory) // valid, or empty: the file was checked
-		templates = append(templates, kataTemplate{name: name, runtime: agent.Runtime.Name, memory: max(0, memory)})
-	}
-	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
-		job := project.Jobs[name]
-		if job.Runtime == nil {
-			continue
+		name := template.Name // an agent template by its name, as the agents' messages say it
+		if template.Kind == "job" {
+			name = template.Subject()
 		}
-		if _, ok := runtimes[job.Runtime.Name]; !ok {
-			continue
-		}
-		memory, _ := units.RAMInBytes(job.Resources.Memory) // valid, or empty: the file was checked
-		templates = append(templates, kataTemplate{name: fmt.Sprintf("job %q", name), runtime: job.Runtime.Name, memory: max(0, memory)})
+		memory, _ := units.RAMInBytes(template.Resources.Memory) // valid, or empty: the file was checked
+		templates = append(templates, kataTemplate{name: name, runtime: template.Runtime.Name, memory: max(0, memory)})
 	}
 	if len(templates) == 0 {
 		return

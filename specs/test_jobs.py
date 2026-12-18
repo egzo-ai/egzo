@@ -94,7 +94,7 @@ def test_a_job_runtime_is_a_name_or_a_mapping_like_a_templates(project):
 
 
 JOB_REFUSED = [
-    ("no image", {"image": None}, "image is required"),
+    ("no image", {"image": None}, "image or build is required"),
     ("an image with a space", {"image": "alpine 3"}, "not an image name"),
     ("a bad timeout", {"timeout": "soon"}, "timeout"),
     ("a negative timeout", {"timeout": "-1m"}, "timeout"),

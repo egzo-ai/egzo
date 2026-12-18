@@ -338,16 +338,20 @@ func ResolveImages(ctx context.Context, c *engine.Client, desired *Desired) {
 	}
 }
 
-// EnsureImage pulls image when it is not already present, with the credentials of the Docker configuration for its registry
-// when it has any. A job runs the digest its approval covers, so the link makes sure that exact image is on the engine first.
-func EnsureImage(ctx context.Context, c *engine.Client, ref string) error {
-	return ensureImage(ctx, c, ref)
+// engineImage is the reference the engine knows an image by. A job template whose image `up` built is pinned to the image's own
+// digest, its ID, since a local build has no repository digest: the engine finds it by that digest alone.
+func engineImage(ref string) string {
+	if repository, digest, found := strings.Cut(ref, "@"); found && strings.HasPrefix(repository, BuildRepository) {
+		return digest
+	}
+	return ref
 }
 
 // ensureImage pulls image when it is not already present, with the credentials of the Docker
-// configuration for its registry when it has any.
+// configuration for its registry when it has any. A job runs the digest its approval covers, so the link makes sure that exact
+// image is on the engine first.
 func ensureImage(ctx context.Context, c *engine.Client, ref string) error {
-	if _, err := c.API.ImageInspect(ctx, ref); err == nil {
+	if _, err := c.API.ImageInspect(ctx, engineImage(ref)); err == nil {
 		return nil
 	} else if !cerrdefs.IsNotFound(err) {
 		return err

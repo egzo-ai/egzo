@@ -136,14 +136,10 @@ func reportRuntimes(cmd *cobra.Command, project *config.Resolved, report func(le
 		runtime        *config.Runtime
 	}
 	var subjects []subject
-	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
-		if project.Agents[name].Runtime != nil {
-			subjects = append(subjects, subject{fmt.Sprintf("agent %q", name), "spawning it fails", project.Agents[name].Runtime})
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(project.Jobs)) {
-		if project.Jobs[name].Runtime != nil {
-			subjects = append(subjects, subject{fmt.Sprintf("job %q", name), "a job of it would fail to start", project.Jobs[name].Runtime})
+	for _, template := range project.Containers() {
+		if template.Runtime != nil {
+			failure := map[string]string{"agent": "spawning it fails", "job": "a job of it would fail to start"}[template.Kind]
+			subjects = append(subjects, subject{template.Subject(), failure, template.Runtime})
 		}
 	}
 	if len(subjects) == 0 {

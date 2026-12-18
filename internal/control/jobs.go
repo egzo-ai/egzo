@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -178,15 +177,6 @@ func (s *server) jobsOfAgent(agent string) []string {
 	return canRunJobs(published.Templates, id.Template)
 }
 
-// effectiveJobResources resolves the job template's limits into what the approval covers and the container will apply: a
-// template without pids gets the same default an agent gets (config.DefaultPids). Nothing outside this value is ever applied.
-func effectiveJobResources(r config.Resources) config.Resources {
-	if r.Pids == 0 {
-		r.Pids = config.DefaultPids
-	}
-	return r
-}
-
 // runJob is the run_job tool: the deterministic check of #364, and a request held for a person's approval.
 func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeatureJobs) {
@@ -214,9 +204,9 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 	if !ok {
 		return jobResult{}, &apiError{http.StatusForbidden, fmt.Sprintf("no job template %q is published: run `egzo project up`", in.Template)}
 	}
-	reference := strings.TrimSpace(template.Image)
-	repository, digest, found := strings.Cut(reference, "@")
-	if !found || repository == "" || !names.Digest(digest) {
+	template.Image = strings.TrimSpace(template.Image)
+	repository, digest, found := strings.Cut(template.Image, "@")
+	if !found || repository == "" || !names.Digest(digest) || template.Build != nil {
 		return jobResult{}, &apiError{http.StatusServiceUnavailable, fmt.Sprintf("job template %q has image %q, which is not pinned to a digest: run `egzo project up`", in.Template, template.Image)}
 	}
 	files, err := checkJobBundle(in.Files)
@@ -256,15 +246,10 @@ func (s *server) runJob(agent string, in jobInput) (jobResult, error) {
 		fileNames = append(fileNames, path)
 	}
 	sort.Strings(fileNames)
-	runtime := ""
-	if template.Runtime != nil {
-		runtime = template.Runtime.Name
-	}
 	record := &jobRecord{ID: id, Agent: agent, Files: files, FileNames: fileNames, Created: now, Updated: now}
-	record.JobEvent = hublink.JobEvent{Template: in.Template, Image: reference, Digest: digest, Reference: reference, Egress: template.Egress,
-		Command: in.Command, Secrets: secrets, Services: services, Timeout: template.Timeout, Resources: effectiveJobResources(template.Resources),
-		Runtime: runtime, State: hublink.JobPending, Description: description}
-	record.Request = jobHash(record)
+	record.JobEvent = hublink.JobEvent{Template: in.Template, JobContainer: hublink.JobContainerOf(template.ResolvedContainer), Command: in.Command,
+		Secrets: secrets, Services: services, Timeout: template.Timeout, State: hublink.JobPending, Description: description}
+	record.Request = hublink.JobEventHash(record.JobEvent, record.Files) // the one hash control, the link and the hub compute
 	s.jobs.records[id] = record
 	s.jobs.order = append(s.jobs.order, id)
 	s.trimJobs()

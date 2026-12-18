@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strings"
 
@@ -106,23 +107,24 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		return Published{}, err
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
-		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
-	for _, job := range project.Jobs {
-		if profile := project.Egress[job.Egress]; profile != nil {
-			published.JobProfiles[job.Egress] = profile
+		Jobs: maps.Clone(project.Jobs), JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
+	for _, container := range project.Containers() {
+		// the image as `up` publishes it: for a build, the tag `up` builds, which covers the context, so a changed file changes it
+		image, err := templateImage(project, dir, container, harnessPrefix)
+		if err != nil {
+			return Published{}, err
 		}
-	}
-	for _, name := range sortedKeys(project.Agents) {
-		agent := project.Agents[name]
-		image := agentImage(agent, harnessPrefix)
-		if agent.Build != nil {
-			// the tag `up` builds: it covers the context, so a changed file changes the template
-			plan, err := planBuild(project.Name, dir, name, agent, harnessPrefix)
-			if err != nil {
-				return Published{}, err
+		name := container.Name
+		if container.Kind == "job" {
+			job := published.Jobs[name]
+			job.Image = image // pinned to its digest once the image is ready (prepareImages)
+			published.Jobs[name] = job
+			if profile := project.Egress[job.Egress]; profile != nil {
+				published.JobProfiles[job.Egress] = profile
 			}
-			image = plan.Tag
+			continue
 		}
+		agent := project.Agents[name]
 		template := Template{
 			Agent:      agent,
 			Profile:    project.Egress[agent.Egress],
@@ -141,6 +143,31 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		published.Templates[name] = template
 	}
 	return published, nil
+}
+
+// templateImage is the image a template's container runs, as `up` publishes it: the tag of its build, its image, or for an agent
+// without either its harness's stock image.
+func templateImage(project *config.Resolved, dir string, template config.TemplateContainer, harnessPrefix string) (string, error) {
+	harness := harnessOf(project, template)
+	switch {
+	case template.Build != nil:
+		plan, err := planBuild(project.Name, dir, template, harness, harnessPrefix)
+		if err != nil {
+			return "", err
+		}
+		return plan.Tag, nil
+	case template.Kind == "agent":
+		return agentImage(project.Agents[template.Name], harnessPrefix), nil
+	}
+	return template.Image, nil
+}
+
+// harnessOf is the harness of an agent template; a job has none.
+func harnessOf(project *config.Resolved, template config.TemplateContainer) string {
+	if template.Kind == "agent" {
+		return project.Agents[template.Name].Harness
+	}
+	return ""
 }
 
 func templateHash(template Template) string {

@@ -51,6 +51,11 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
+// agentPlan plans an agent's build, as Publish and up do.
+func agentPlan(project, dir, name string, agent config.ResolvedAgent, prefix string) (*buildPlan, error) {
+	return planBuild(project, dir, config.TemplateContainer{Kind: "agent", Name: name, ResolvedContainer: agent.ResolvedContainer}, agent.Harness, prefix)
+}
+
 func buildAgent(args map[string]string) config.ResolvedAgent {
 	return config.ResolvedAgent{Harness: "claude-code", Build: &config.ResolvedBuild{Context: "agent", Dockerfile: "Dockerfile", Args: args}}
 }
@@ -92,7 +97,7 @@ func TestTheTagFollowsTheContentNotTheTimestamps(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n", "note.txt": "one"})
 	tag := func(agent config.ResolvedAgent) string {
-		plan, err := planBuild("shop", dir, "coder", agent, "")
+		plan, err := agentPlan("shop", dir, "coder", agent, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +133,7 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, filepath.Join(dir, "agent"), map[string]string{"Dockerfile": "FROM x\n"})
 	const prefix = "registry.example/team/egzo-harness-"
-	plan, err := planBuild("shop", dir, "coder", buildAgent(nil), prefix)
+	plan, err := agentPlan("shop", dir, "coder", buildAgent(nil), prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +146,7 @@ func TestThePlanNamesTheStockHarnessImagesBothWays(t *testing.T) {
 
 	custom := buildAgent(nil)
 	custom.Harness = "custom"
-	if plan, err := planBuild("shop", dir, "coder", custom, ""); err != nil {
+	if plan, err := agentPlan("shop", dir, "coder", custom, ""); err != nil {
 		t.Fatal(err)
 	} else if plan.harnessImage != "" || plan.harnessDockerImage != "" {
 		t.Errorf("a custom harness got stock images: %q, %q", plan.harnessImage, plan.harnessDockerImage)

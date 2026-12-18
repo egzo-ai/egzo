@@ -105,6 +105,11 @@ RUN apt-get update \
 
 The rules above for a derived image apply to a built one too.
 
+A [job template](jobs.md) takes `build:` the same way, through the same build: its image is tagged
+`localhost/egzo-build/<project>-job-<name>:<hash>` and gets no harness image arguments, since a job has no harness. `up` then
+pins the job template to the built image's ID, which the approval of a job binds; the image must stay on the engine until the
+job runs ([jobs](jobs.md#the-project-file)).
+
 To build on the variant with Docker inside, start from `EGZO_HARNESS_DOCKER_IMAGE` instead and give the template what the
 daemon needs ([Docker inside an agent](#docker-inside-an-agent)):
 
