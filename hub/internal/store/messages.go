@@ -13,7 +13,7 @@ import (
 type Message struct {
 	ID, Project   string
 	At            time.Time
-	From, To      string // agent:<name>, user:<id>, operator or egzo
+	From, To      string // agent:<id>, user:<id>, operator or egzo
 	Kind          string // request, question, resolution, update
 	Subject, Text string
 	Re            string

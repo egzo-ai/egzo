@@ -2,6 +2,7 @@
 import { ApiError, api, setUnauthorizedHandler } from "./api";
 import { clearDrafts } from "./drafts";
 import { currentPushSubscription, pushSupported } from "./pwa";
+import { agentView } from "./agentview.svelte";
 import { navigate, nav } from "./router.svelte";
 import type { Identity, ProjectBrief, ProjectList, User } from "./types";
 
@@ -62,6 +63,11 @@ export function errorText(e: unknown): string {
 
 /** The name of a project, for what holds only its id. */
 export const projectName = (id: string) => app.projects.find((p) => p.id === id)?.name ?? id;
+
+/** The name of an agent, for what holds only its id: the project's agents, or the page that shows it (a removed agent keeps its page). */
+export const agentName = (project: string, id: string) =>
+  app.projects.find((p) => p.id === project)?.agents.find((a) => a.id === id)?.name ??
+  (agentView.project === project && agentView.agent === id ? agentView.data?.agent.name : undefined) ?? id;
 
 function applyProjects(list: ProjectList): void {
   app.projects = list.projects;

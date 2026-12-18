@@ -126,7 +126,7 @@ func TestALineReplayedWhenTheStreamOpensIsAsOldAsItWas(t *testing.T) {
 	m := r.hub.feeds
 	f := &follower{since: time.Now(), agents: map[string]links.AgentStatus{}}
 	m.followers["p"] = f
-	old := links.StatusLine{Time: time.Now().Add(-time.Hour), Interval: 30 * time.Second, Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "coder-1", Activity: "idle"}}}
+	old := links.StatusLine{Time: time.Now().Add(-time.Hour), Interval: 30 * time.Second, Agents: []links.AgentStatus{{ID: fake.IDOf("coder-1"), Name: "coder-1", Activity: "idle"}}}
 	m.status("p", old)
 	if feed := m.state(f, time.Now(), links.Service{}); feed.State != FeedStale {
 		t.Errorf("a replayed hour-old line makes the sidecar look %q", feed.State)

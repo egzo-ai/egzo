@@ -20,7 +20,8 @@ type Task struct {
 	ID             string
 	Verb           string // spawn, start, stop or rm
 	Project        string
-	Agent          string
+	AgentID        string // '' until a spawn made the agent
+	Name           string // the agent's when the task started, a spawn's the name asked for: for people to read
 	Template       string // what a spawn makes the agent from
 	Actor          string // who asked (rbac.Actor)
 	State          string
@@ -37,14 +38,14 @@ func (t Task) Over() bool { return t.State != TaskRunning }
 // ErrNoTask is returned for a task that does not exist.
 var ErrNoTask = errors.New("no such task")
 
-const taskColumns = `id, verb, project, agent, template, actor, state, step, error, started_at, ended_at, dismissed`
+const taskColumns = `id, verb, project, agent_id, name, template, actor, state, step, error, started_at, ended_at, dismissed`
 
 func scanTask(row interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var started int64
 	var ended sql.NullInt64
 	var dismissed int
-	if err := row.Scan(&t.ID, &t.Verb, &t.Project, &t.Agent, &t.Template, &t.Actor, &t.State, &t.Step, &t.Err, &started, &ended, &dismissed); err != nil {
+	if err := row.Scan(&t.ID, &t.Verb, &t.Project, &t.AgentID, &t.Name, &t.Template, &t.Actor, &t.State, &t.Step, &t.Err, &started, &ended, &dismissed); err != nil {
 		return Task{}, err
 	}
 	t.Started, t.Dismissed = time.UnixMilli(started), dismissed == 1
@@ -82,9 +83,15 @@ func (s *Store) AddTask(ctx context.Context, t Task) (Task, error) {
 	if t.Started.IsZero() {
 		t.Started = time.Now()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)`,
-		t.ID, t.Verb, t.Project, t.Agent, t.Template, t.Actor, t.State, t.Step, t.Err, t.Started.UnixMilli())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tasks (`+taskColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0)`,
+		t.ID, t.Verb, t.Project, t.AgentID, t.Name, t.Template, t.Actor, t.State, t.Step, t.Err, t.Started.UnixMilli())
 	return t, err
+}
+
+// SetTaskAgent records the agent a spawn made.
+func (s *Store) SetTaskAgent(ctx context.Context, id, agentID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE tasks SET agent_id = ? WHERE id = ?`, agentID, id)
+	return err
 }
 
 // SetTaskStep records what a running task does now.
@@ -136,7 +143,7 @@ func (s *Store) OpenTasks(ctx context.Context) ([]Task, error) {
 // TasksOf lists the latest tasks of a project, or of one agent of it, newest first.
 func (s *Store) TasksOf(ctx context.Context, project, agent string, limit int) ([]Task, error) {
 	if agent != "" {
-		return queryTasks(ctx, s.db, `WHERE project = ? AND agent = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`, project, agent, limit)
+		return queryTasks(ctx, s.db, `WHERE project = ? AND agent_id = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`, project, agent, limit)
 	}
 	return queryTasks(ctx, s.db, `WHERE project = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`, project, limit)
 }

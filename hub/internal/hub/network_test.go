@@ -64,6 +64,9 @@ func (r *rig) agentNamed(project, name string) links.Agent {
 
 func (r *rig) networkOf(user store.User, agent string) NetworkView {
 	r.t.Helper()
+	if agent != "" {
+		agent = r.agentNamed("web", agent).ID
+	}
 	view, err := r.hub.Network(ctx, user, r.id("web"), agent)
 	if err != nil {
 		r.t.Fatal(err)
@@ -102,7 +105,7 @@ func TestDenialsAreGroupedByInstanceHostAndReasonAndAHostReachedSinceIsFixed(t *
 		t.Errorf("a client that left, or a challenge, is not a denial: %+v", view.Denials)
 	}
 	npm := groups(view)["registry.npmjs.org not-in-profile"]
-	if npm.Agent != "coder-1" || npm.Profile != "default" || npm.Actor != rbac.Actor(op.ID) || npm.Event != "connect" || !npm.Fixed.IsZero() {
+	if npm.AgentID != r.agentNamed("web", "coder-1").ID || npm.Profile != "default" || npm.Actor != rbac.Actor(op.ID) || npm.Event != "connect" || !npm.Fixed.IsZero() {
 		t.Errorf("group = %+v", npm)
 	}
 	if len(view.Events) != 6 || view.Feed.State != FeedLive {
@@ -144,7 +147,7 @@ func TestANameThatComesBackIsAnotherInstanceWithNoDenials(t *testing.T) {
 	r.fakes["web"].AddAudit(first.denied("evil.example", proxy.CodeNotInProfile))
 	eventually(t, "the denial", func() bool { return len(r.networkOf(op, "issue-9").Denials) == 1 })
 
-	if err := r.hub.Operate(ctx, op, "rm", r.id("web"), "issue-9"); err != nil {
+	if err := r.hub.Operate(ctx, op, "rm", r.id("web"), r.aid(r.id("web"), "issue-9")); err != nil {
 		t.Fatal(err)
 	}
 	r.hub.Spawn(ctx, op, r.id("web"), "coder", "issue-9")
@@ -155,7 +158,7 @@ func TestANameThatComesBackIsAnotherInstanceWithNoDenials(t *testing.T) {
 	if view := r.networkOf(op, "issue-9"); len(view.Denials) != 0 || len(view.Events) != 0 {
 		t.Errorf("the new issue-9 has the old one's history: %+v", view)
 	}
-	if view := r.networkOf(op, ""); len(view.Denials) != 1 || view.Denials[0].Instance != first.instance {
+	if view := r.networkOf(op, ""); len(view.Denials) != 1 || view.Denials[0].AgentID != first.instance {
 		t.Errorf("the project keeps the removed instance's denials: %+v", view.Denials)
 	}
 	if p, _ := r.hub.Project(ctx, op, r.id("web")); p.Agents[0].Denied != 0 {
@@ -197,7 +200,7 @@ func TestAUserSeesTheNetworkOfTheAgentsTheyMayOperateAndAnAdministratorAllOfIt(t
 	if p, _ := r.hub.Project(ctx, carol, r.id("web")); p.Denied != 1 || projectDenied(t, r, carol, "web") != 1 {
 		t.Errorf("the administrator counts %d, want 1: a connection the proxy could not tell the agent of is no agent's", p.Denied)
 	}
-	if _, err := r.hub.Network(ctx, carol, r.id("web"), "nobody"); err != ErrNotFound {
+	if _, err := r.hub.Network(ctx, carol, r.id("web"), r.aid(r.id("web"), "nobody")); err != ErrNotFound {
 		t.Errorf("an agent that does not exist: %v", err)
 	}
 	if _, err := r.hub.Network(ctx, r.login("dave"), r.id("web"), ""); err != ErrNotFound {

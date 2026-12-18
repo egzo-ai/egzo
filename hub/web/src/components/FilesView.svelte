@@ -1,7 +1,7 @@
 <script lang="ts">
   import Actor from "./Actor.svelte";
   import { api } from "../lib/api";
-  import { errorText } from "../lib/app.svelte";
+  import { agentName, errorText } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
   import { filesPlace, filesHref, humanSize } from "../lib/files";
   import { nav } from "../lib/router.svelte";
@@ -39,6 +39,8 @@
     const parts = place.dir.split("/").filter(Boolean);
     return parts.map((name, i) => ({ name, href: at(place.workspace, place.instance, parts.slice(0, i + 1).join("/") + "/") }));
   });
+  // a worktree is its agent's id; people read its name
+  const worktreeName = $derived(place.instance ? (workspaces?.flatMap((w) => w.worktrees).find((t) => t.instance === place.instance)?.name ?? agentName(project, place.instance)) : "");
   const parent = $derived(place.dir ? at(place.workspace, place.instance, place.dir.split("/").filter(Boolean).slice(0, -1).map((p) => p + "/").join("")) : at());
 </script>
 
@@ -69,12 +71,12 @@
               {/if}
             </tr>
             {#each ws.worktrees as wt (wt.instance)}
-              <tr data-worktree={wt.instance}>
+              <tr data-worktree={wt.name}>
                 {#if wt.clone}
-                  <td style="padding-left:var(--space-6)"><span class="name" title="A clone belongs to its agent and is not readable by egzo">{wt.instance}</span></td>
+                  <td style="padding-left:var(--space-6)"><span class="name" title="A clone belongs to its agent and is not readable by egzo">{wt.name}</span></td>
                   <td class="muted" data-clone>clone, its agent's own: not readable by egzo</td>
                 {:else}
-                  <td style="padding-left:var(--space-6)"><a class="name" href={at(ws.name, wt.instance)}>{wt.instance}</a></td>
+                  <td style="padding-left:var(--space-6)"><a class="name" href={at(ws.name, wt.instance)}>{wt.name}</a></td>
                   <td class="muted">worktree</td>
                 {/if}
                 <td><Pill kind={wt.state === "running" ? "running" : "stopped"} label={wt.state === "removed" ? "agent removed" : wt.state} /></td>
@@ -89,7 +91,7 @@
 {:else}
   <nav class="crumbs" aria-label="Folder">
     <a href={at()}>Workspaces</a> /
-    <a href={at(place.workspace, place.instance)}>{place.workspace}{#if place.instance} · {place.instance}{/if}</a>
+    <a href={at(place.workspace, place.instance)}>{place.workspace}{#if place.instance} · {worktreeName}{/if}</a>
     {#each crumbs as c (c.href)} / <a href={c.href}>{c.name}</a>{/each}
     {#if place.file} / <span>{place.file}</span>{/if}
   </nav>

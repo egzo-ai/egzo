@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
@@ -164,12 +165,12 @@ func TestOneTaskAtATimeOnAnAgentAndItIsPartOfTheAgentForEveryone(t *testing.T) {
 	r.store.SetRole(ctx, r.id("web"), carol.ID, rbac.Admin)
 	r.fakes["web"].Hold()
 
-	stop, err := r.hub.StartOperation(ctx, op, VerbStop, r.id("web"), "coder-1")
+	stop, err := r.hub.StartOperation(ctx, op, VerbStop, r.id("web"), r.aid(r.id("web"), "coder-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var busy BusyError
-	if _, err := r.hub.StartOperation(ctx, carol, VerbRm, r.id("web"), "coder-1"); !errors.As(err, &busy) || busy.Task.ID != stop.ID {
+	if _, err := r.hub.StartOperation(ctx, carol, VerbRm, r.id("web"), r.aid(r.id("web"), "coder-1")); !errors.As(err, &busy) || busy.Task.ID != stop.ID {
 		t.Errorf("a removal while it is being stopped: %v", err)
 	}
 	// the task is shown next to what the engine says, never instead of it
@@ -188,7 +189,7 @@ func TestOneTaskAtATimeOnAnAgentAndItIsPartOfTheAgentForEveryone(t *testing.T) {
 	if a.State != "exited" || a.Task != nil {
 		t.Errorf("the agent once stopped = %+v %+v", a.Agent, a.Task)
 	}
-	if err := r.hub.Operate(ctx, carol, VerbRm, r.id("web"), "coder-1"); err != nil {
+	if err := r.hub.Operate(ctx, carol, VerbRm, r.id("web"), r.aid(r.id("web"), "coder-1")); err != nil {
 		t.Errorf("a removal once the stop ended: %v", err)
 	}
 }
@@ -200,7 +201,7 @@ func TestTheSpawnsAndRemovalsOfAProjectRunOneAfterTheOtherInOrder(t *testing.T) 
 	op := r.operator()
 	r.fakes["web"].Hold()
 	first, _ := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "one"})
-	removal, _ := r.hub.StartOperation(ctx, op, VerbRm, r.id("web"), "old")
+	removal, _ := r.hub.StartOperation(ctx, op, VerbRm, r.id("web"), r.aid(r.id("web"), "old"))
 	second, _ := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "two"})
 	eventually(t, "the later ones to wait", func() bool {
 		a, _ := r.agentIn(op, r.id("web"), "two")
@@ -225,8 +226,8 @@ func TestATaskThatRanWhenTheHubStoppedIsInterruptedAndShownUntilDismissed(t *tes
 	r.link("web", "coder")
 	op := r.operator()
 	// what a hub that stopped left behind
-	running, _ := r.store.AddTask(ctx, store.Task{Verb: VerbSpawn, Project: r.id("web"), Agent: "half", Template: "coder", Actor: rbac.CLI})
-	failed, _ := r.store.AddTask(ctx, store.Task{Verb: VerbSpawn, Project: r.id("web"), Agent: "broken", Template: "coder", Actor: rbac.CLI})
+	running, _ := r.store.AddTask(ctx, store.Task{Verb: VerbSpawn, Project: r.id("web"), Name: "half", Template: "coder", Actor: rbac.CLI})
+	failed, _ := r.store.AddTask(ctx, store.Task{Verb: VerbSpawn, Project: r.id("web"), Name: "broken", Template: "coder", Actor: rbac.CLI})
 	r.store.EndTask(ctx, failed.ID, store.TaskFailed, "no room", time.Now())
 
 	if err := r.hub.RecoverTasks(ctx); err != nil {
@@ -254,14 +255,14 @@ func TestTheActivityListsTheTasksOfAProjectOrOfOneAgentNewestFirst(t *testing.T)
 	alice := r.login("alice")
 	r.hub.Spawn(ctx, op, r.id("web"), "coder", "a")
 	r.hub.Spawn(ctx, op, r.id("web"), "coder", "b")
-	r.hub.Operate(ctx, op, VerbStop, r.id("web"), "a")
+	r.hub.Operate(ctx, op, VerbStop, r.id("web"), r.aid(r.id("web"), "a"))
 	r.hub.Spawn(ctx, op, r.id("api"), "coder", "c")
 
 	tasks, err := r.hub.Tasks(ctx, op, r.id("web"), "", 10)
-	if err != nil || len(tasks) != 3 || tasks[0].Verb != VerbStop || tasks[2].Agent != "a" {
+	if err != nil || len(tasks) != 3 || tasks[0].Verb != VerbStop || tasks[2].Name != "a" {
 		t.Errorf("the project's activity = %+v %v", tasks, err)
 	}
-	if tasks, _ := r.hub.Tasks(ctx, op, r.id("web"), "a", 10); len(tasks) != 2 {
+	if tasks, _ := r.hub.Tasks(ctx, op, r.id("web"), r.aid(r.id("web"), "a"), 10); len(tasks) != 2 {
 		t.Errorf("one agent's = %+v", tasks)
 	}
 	if _, err := r.hub.Tasks(ctx, alice, r.id("web"), "", 10); !errors.Is(err, ErrNotFound) {
@@ -269,5 +270,58 @@ func TestTheActivityListsTheTasksOfAProjectOrOfOneAgentNewestFirst(t *testing.T)
 	}
 	if _, err := r.hub.TaskOf(ctx, op, r.id("api"), tasks[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a task read through another project: %v", err)
+	}
+}
+
+// An agent is its id: once removed it is still read, removed, with its history, and a new agent that takes its name is another agent,
+// with none of it.
+func TestARemovedAgentKeepsItsHistoryAndANewOneUnderItsNameStartsAfresh(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	op, id := r.operator(), r.id("web")
+	if err := r.hub.Spawn(ctx, op, id, "coder", "fix-bug"); err != nil {
+		t.Fatal(err)
+	}
+	first := r.aid(id, "fix-bug")
+	if tasks, _ := r.hub.Tasks(ctx, op, id, first, 10); len(tasks) != 1 || tasks[0].AgentID != first || tasks[0].Name != "fix-bug" {
+		t.Fatalf("the spawn knows the agent it made: %+v", tasks)
+	}
+	web.PushEvent(links.Event{Type: "message", ID: "m1", AgentID: first, AgentName: "fix-bug", Actor: "agent:" + first, To: rbac.Actor(op.ID), Kind: "update", Text: "on it"})
+	eventually(t, "the message to be kept", func() bool {
+		list, _ := r.hub.AgentMessages(ctx, op, id, first, time.Time{}, 10)
+		return len(list) == 1
+	})
+	if err := r.hub.Operate(ctx, op, VerbRm, id, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.Spawn(ctx, op, id, "coder", "fix-bug"); err != nil {
+		t.Fatal(err)
+	}
+	second := r.aid(id, "fix-bug")
+	if second == first || second == "" {
+		t.Fatalf("the new fix-bug has the id %q, the old one %q", second, first)
+	}
+
+	_, gone, err := r.hub.Agent(ctx, op, id, first)
+	if err != nil || gone.Removed.IsZero() || gone.Name != "fix-bug" {
+		t.Errorf("the removed agent = %+v %v", gone, err)
+	}
+	if list, err := r.hub.AgentMessages(ctx, op, id, first, time.Time{}, 10); err != nil || len(list) != 1 || list[0].FromAgent != first {
+		t.Errorf("the removed agent's history = %+v %v", list, err)
+	}
+	if tasks, _ := r.hub.Tasks(ctx, op, id, first, 10); len(tasks) != 2 {
+		t.Errorf("the removed agent's tasks = %+v", tasks)
+	}
+	if list, _ := r.hub.AgentMessages(ctx, op, id, second, time.Time{}, 10); len(list) != 0 {
+		t.Errorf("the new agent has the old one's messages: %+v", list)
+	}
+	if tasks, _ := r.hub.Tasks(ctx, op, id, second, 10); len(tasks) != 1 {
+		t.Errorf("the new agent has the old one's tasks: %+v", tasks)
+	}
+	if _, now, err := r.hub.Agent(ctx, op, id, second); err != nil || !now.Removed.IsZero() || !now.Running() {
+		t.Errorf("the new agent = %+v %v", now, err)
+	}
+	if err := r.hub.Operate(ctx, op, VerbStop, id, first); !errors.Is(err, ErrNotFound) {
+		t.Errorf("stopping the removed agent: %v", err)
 	}
 }

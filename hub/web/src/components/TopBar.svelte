@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
+  import { agentName, app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
   import { agentStatus } from "../lib/agentstatus";
   import { agentView } from "../lib/agentview.svelte";
   import { href, nav } from "../lib/router.svelte";
@@ -19,7 +19,7 @@
     const r = nav.route;
     if (r.name !== "agent" || workspace.active !== null) return null;
     // the agent's page polls its own full record (including a spawn or failed task the projects list may not have yet); use it when it is this agent
-    const a = (agentView.project === r.project && agentView.agent === r.agent ? agentView.data?.agent : null) ?? app.projects.find((p) => p.id === r.project)?.agents.find((a) => a.name === r.agent);
+    const a = (agentView.project === r.project && agentView.agent === r.agent ? agentView.data?.agent : null) ?? app.projects.find((p) => p.id === r.project)?.agents.find((a) => a.id === r.agent);
     return a ? agentStatus(a) : null;
   });
   // a phone's agent page: its tabs are a menu under its title, so the chat starts right under the bar
@@ -33,15 +33,15 @@
     if (r.name !== "agent" || !workspace.phone || workspace.active !== null) return null;
     const role = (agentView.project === r.project ? agentView.data?.project.role : null) ?? app.projects.find((p) => p.id === r.project)?.role;
     if (role === "overseer") return null;
-    const rich = !!agentRec?.richUI;
+    const rich = !!agentRec?.richUI && !agentRec.removedAt;
     const shown = r.tab === "overview" ? (rich ? "chat" : "activity") : r.tab;
     const list: { key: string; label: string; icon: string; href: string; count?: number }[] = [
       { key: "chat", label: "Chat", icon: "ask", href: href.agent(r.project, r.agent, "chat") },
       { key: "activity", label: "Activity", icon: "pulse", href: href.agent(r.project, r.agent, rich ? "activity" : "overview") },
       { key: "network", label: "Network", icon: "swap", href: href.agent(r.project, r.agent, "network"), count: agentRec?.denied || undefined },
-      { key: "logs", label: "Logs", icon: "logs", href: href.agent(r.project, r.agent, "logs") },
+      ...(agentRec?.removedAt ? [] : [{ key: "logs", label: "Logs", icon: "logs", href: href.agent(r.project, r.agent, "logs") }]),
     ];
-    return { agent: r.agent, shown, current: list.find((t) => t.key === shown), list };
+    return { agent: agentName(r.project, r.agent), shown, current: list.find((t) => t.key === shown), list };
   });
   let tabsOpen = $state(false);
   $effect(() => { nav.route; tabsOpen = false; });
@@ -53,7 +53,7 @@
       case "home": return "Projects";
       case "settings": return "Settings";
       case "project": return projectName(r.project);
-      case "agent": return `${projectName(r.project)} / ${r.agent}`;
+      case "agent": return `${projectName(r.project)} / ${agentName(r.project, r.agent)}`;
       case "job": return `${projectName(r.project)} / job approval`;
       case "inbox": return "Inbox";
       default: return "egzo hub";
@@ -70,7 +70,7 @@
     {#if agentTabs}
       <span class="txt"><b>{agentTabs.agent}</b></span>
     {:else}
-    <span class="txt">{#if term}<b>{term.agent}</b> <span class="muted">{projectName(term.project)}</span>{:else}{title}{/if}</span>
+    <span class="txt">{#if term}<b>{agentName(term.project, term.agent)}</b> <span class="muted">{projectName(term.project)}</span>{:else}{title}{/if}</span>
     {/if}
   </span>
   {#if agentTabs?.current}

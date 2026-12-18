@@ -92,7 +92,7 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "conflict", "There is already an agent named "+errorAs[hub.ExistsError](err).Agent+". Pick another name.")
 	case errors.As(err, new(hub.BusyError)):
 		t := errorAs[hub.BusyError](err).Task
-		s.apiFail(w, http.StatusConflict, "busy", fmt.Sprintf("%s is being %s by %s. Wait for it to end.", t.Agent, beingDone[t.Verb], s.namer(r.Context()).actor(t.Actor)))
+		s.apiFail(w, http.StatusConflict, "busy", fmt.Sprintf("%s is being %s by %s. Wait for it to end.", t.Name, beingDone[t.Verb], s.namer(r.Context()).actor(t.Project, t.Actor)))
 	case errors.Is(err, hub.ErrNotDisabled):
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a disabled user's account can be removed. Disable the user first.")
 	case errors.Is(err, hub.ErrResolved), errors.Is(err, hub.ErrAnsweredAlready):
@@ -206,6 +206,7 @@ func (s *Server) identitiesOf(list []store.Identity) []identityJSON {
 }
 
 type agentJSON struct {
+	ID         string        `json:"id"` // what every reference and address of it is: a spawn that has not made it yet has none
 	Name       string        `json:"name"`
 	Template   string        `json:"template"`
 	State      string        `json:"state"`
@@ -217,7 +218,7 @@ type agentJSON struct {
 	Creator    actorJSON     `json:"creator"`
 	CreatedAt  time.Time     `json:"createdAt"`
 	CanOperate bool          `json:"canOperate"`
-	Holder     string        `json:"holder"`
+	Holder     *actorJSON    `json:"holder"` // who holds its terminal, null when nobody
 	Denied     int           `json:"denied"` // hosts the proxy refused it in the last hour, not reached since
 	Previews   []previewJSON `json:"previews"`
 	// RichUI says the agent was spawned with the Rich UI: its chat opens (richChat).
@@ -227,6 +228,8 @@ type agentJSON struct {
 	// Task is what the hub does on the agent, or the failure of what it did that nobody dismissed. An agent with a task and no state
 	// is one the project does not have: a spawn that runs or failed, or a removal that is ending.
 	Task *taskJSON `json:"task,omitempty"`
+	// RemovedAt is when the project removed it: an agent read by its id after it is gone, for its history.
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
 }
 
 // richUIJSON is what a template's Rich UI keeps of the agent.
@@ -284,8 +287,8 @@ type projectJSON struct {
 // it ran).
 type taskJSON struct {
 	ID        string     `json:"id"`
-	Verb      string     `json:"verb"` // spawn, start, stop or rm
-	Agent     string     `json:"agent"`
+	Verb      string     `json:"verb"`  // spawn, start, stop or rm
+	Agent     actorJSON  `json:"agent"` // a spawn that has not made it yet has its name and no id
 	Template  string     `json:"template,omitempty"`
 	Creator   actorJSON  `json:"creator"` // who asked
 	State     string     `json:"state"`
@@ -297,8 +300,12 @@ type taskJSON struct {
 	CanDismiss bool `json:"canDismiss"`
 }
 
-func taskOf(t hub.Task, n namer) taskJSON {
-	j := taskJSON{ID: t.ID, Verb: t.Verb, Agent: t.Agent, Template: t.Template, Creator: n.ref(t.Actor), State: t.State, Step: t.Step, Error: t.Err,
+func taskOf(t hub.Task, n *namer) taskJSON {
+	agent := actorJSON{Kind: "agent", Name: t.Name}
+	if t.AgentID != "" {
+		agent = n.agent(t.Project, t.AgentID)
+	}
+	j := taskJSON{ID: t.ID, Verb: t.Verb, Agent: agent, Template: t.Template, Creator: n.ref(t.Project, t.Actor), State: t.State, Step: t.Step, Error: t.Err,
 		StartedAt: t.Started}
 	if !t.Ended.IsZero() {
 		j.EndedAt = &t.Ended
@@ -306,10 +313,18 @@ func taskOf(t hub.Task, n namer) taskJSON {
 	return j
 }
 
-func (s *Server) agentOf(a hub.AgentView, n namer) agentJSON {
-	return agentJSON{Name: a.Name, Template: a.Template, State: a.State, Running: a.Running(), Activity: a.Activity, Status: a.Status,
-		Waiting: a.Waiting, Stale: a.Stale, Creator: n.ref(a.Actor), CreatedAt: a.Created, CanOperate: a.CanOperate, Holder: a.Holder,
+func (s *Server) agentOf(project string, a hub.AgentView, n *namer) agentJSON {
+	j := agentJSON{ID: a.ID, Name: a.Name, Template: a.Template, State: a.State, Running: a.Running(), Activity: a.Activity, Status: a.Status,
+		Waiting: a.Waiting, Stale: a.Stale, Creator: n.ref(project, a.Actor), CreatedAt: a.Created, CanOperate: a.CanOperate,
 		Denied: a.Denied, Previews: previewsOf(a.Previews), Task: taskViewOf(a.Task, n), RichUI: a.AHP, ImageRelease: a.ImageRelease}
+	if a.Holder != "" {
+		holder := n.ref(project, a.Holder)
+		j.Holder = &holder
+	}
+	if !a.Removed.IsZero() {
+		j.RemovedAt = &a.Removed
+	}
+	return j
 }
 
 // previewJSON is a port an agent has open. Where says what Address is: `hub`, a preview to open, or `local`, a port on the project's machine.
@@ -329,7 +344,7 @@ func previewsOf(list []hub.PreviewView) []previewJSON {
 	return out
 }
 
-func taskViewOf(t *hub.TaskView, n namer) *taskJSON {
+func taskViewOf(t *hub.TaskView, n *namer) *taskJSON {
 	if t == nil {
 		return nil
 	}
@@ -346,7 +361,7 @@ func offlineOf(at time.Time) *time.Time {
 	return &at
 }
 
-func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
+func (s *Server) projectOf(v hub.ProjectView, n *namer) projectJSON {
 	p := projectJSON{ID: v.ID, Name: v.Project.Name, Host: v.Host, Role: v.Role, Ownerless: v.Ownerless, Offline: offlineOf(v.Offline), Release: v.Release, Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff), Features: v.Features, Feed: feedOf(v.Feed), Up: v.Project.Up, Templates: v.Project.Templates, SpecHash: v.Project.Spec,
 		Services: []serviceJSON{}, Agents: []agentJSON{}, Denied: v.Denied, CanSpawn: v.CanSpawn, CanManage: v.CanManage, CanUnlink: v.CanUnlink, CanMembers: v.CanMembers, CanAudit: v.Role.AtLeast(rbac.Admin)}
 	if p.Templates == nil {
@@ -360,7 +375,7 @@ func (s *Server) projectOf(v hub.ProjectView, n namer) projectJSON {
 		p.Services = append(p.Services, serviceJSON{Name: svc.Name, State: svc.State, Health: svc.Health})
 	}
 	for _, a := range v.Agents {
-		p.Agents = append(p.Agents, s.agentOf(a, n))
+		p.Agents = append(p.Agents, s.agentOf(v.ID, a, n))
 	}
 	if p.CanAudit {
 		p.Ignored = v.Project.Ignored
@@ -462,6 +477,7 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 		return
 	}
 	type agent struct {
+		ID       string         `json:"id"`
 		Name     string         `json:"name"`
 		Template string         `json:"template"`
 		Running  bool           `json:"running"`
@@ -493,11 +509,13 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 			Refused: refusalOf(ref.Refused), Feed: feedOf(ref.Feed), Up: ref.Project.Up, Templates: append([]string{}, ref.Project.Templates...), Agents: []agent{}, Denied: ref.Denied}
 		tasks := map[string]*hub.TaskBrief{}
 		for _, t := range ref.Tasks {
-			tasks[t.Agent] = hub.TaskBriefOf(t)
+			if t.AgentID != "" {
+				tasks[t.AgentID] = hub.TaskBriefOf(t)
+			}
 		}
 		for _, a := range ref.Project.Agents {
-			p.Agents = append(p.Agents, agent{Name: a.Name, Template: a.Template, Running: a.Running(), Activity: a.Activity, Status: a.Status, Waiting: a.Waiting,
-				Task: tasks[a.Name]})
+			p.Agents = append(p.Agents, agent{ID: a.ID, Name: a.Name, Template: a.Template, Running: a.Running(), Activity: a.Activity, Status: a.Status, Waiting: a.Waiting,
+				Task: tasks[a.ID]})
 		}
 		out.Projects = append(out.Projects, p)
 	}
@@ -522,7 +540,7 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request, user store.User) 
 	n := s.namer(r.Context())
 	p := s.projectOf(view, n)
 	p.Agents = nil // the project carries the other agents; this answer is about one
-	writeJSON(w, http.StatusOK, map[string]any{"project": p, "agent": s.agentOf(agent, n)})
+	writeJSON(w, http.StatusOK, map[string]any{"project": p, "agent": s.agentOf(view.ID, agent, n)})
 }
 
 // spawn is answered at once: the task runs on in the hub, and the agent is in the project from now on (hub/internal/hub/tasks.go).
@@ -608,10 +626,9 @@ type networkEventJSON struct {
 	Event       string      `json:"event"`
 	Decision    string      `json:"decision,omitempty"`
 	Mode        string      `json:"mode,omitempty"`
-	Agent       string      `json:"agent,omitempty"`
-	Instance    string      `json:"instance,omitempty"`
+	Agent       *actorJSON  `json:"agent,omitempty"` // who, once the proxy checked the credentials
 	Profile     string      `json:"profile,omitempty"`
-	Claimed     string      `json:"claimedAgent,omitempty"`
+	Claimed     *actorJSON  `json:"claimedAgent,omitempty"` // the agent the client's credentials named, right or wrong
 	Client      string      `json:"client,omitempty"`
 	UserAgent   string      `json:"userAgent,omitempty"`
 	Host        string      `json:"host,omitempty"`
@@ -631,9 +648,8 @@ type networkEventJSON struct {
 }
 
 type denialJSON struct {
-	Instance  string     `json:"instance"`
-	Agent     string     `json:"agent"`
-	Claimed   string     `json:"claimedAgent,omitempty"`
+	Agent     *actorJSON `json:"agent"`                  // null when the proxy could not tell who it was
+	Claimed   *actorJSON `json:"claimedAgent,omitempty"` // the agent the client's proxy credentials named, proved or not
 	Client    string     `json:"client,omitempty"`
 	UserAgent string     `json:"userAgent,omitempty"`
 	Creator   actorJSON  `json:"creator"`
@@ -662,7 +678,7 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request, user store.User
 	n := s.namer(r.Context())
 	denials := make([]denialJSON, 0, len(view.Denials))
 	for _, d := range view.Denials {
-		row := denialJSON{Instance: d.Instance, Agent: d.Agent, Claimed: d.ClaimedAgent, Client: d.Client, UserAgent: d.UserAgent, Creator: n.ref(d.Actor), Protocol: d.Protocol, Host: d.Host, Server: d.Server,
+		row := denialJSON{Agent: n.agentRef(d.Project, d.AgentID), Claimed: n.agentRef(d.Project, d.ClaimedAgentID), Client: d.Client, UserAgent: d.UserAgent, Creator: n.ref(d.Project, d.Actor), Protocol: d.Protocol, Host: d.Host, Server: d.Server,
 			Code: d.Code, Event: d.Event, Decision: d.Decision, Profile: d.Profile, Text: d.Text, Count: d.Count, First: d.First, Last: d.Last}
 		if !d.Fixed.IsZero() {
 			fixed := d.Fixed
@@ -674,7 +690,7 @@ func (s *Server) network(w http.ResponseWriter, r *http.Request, user store.User
 	for i := len(view.Events) - 1; i >= 0; i-- { // newest first
 		e := view.Events[i]
 		row := networkEventJSON{Time: e.Time, Conn: e.Conn, Protocol: string(e.Protocol), Event: string(e.Kind), Decision: string(e.Decision),
-			Mode: string(e.Mode), Agent: e.AgentID, Instance: e.AgentID, Profile: e.Profile, Claimed: e.ClaimedAgentID, Client: e.Client,
+			Mode: string(e.Mode), Agent: n.agentRef(r.PathValue("project"), e.AgentID), Profile: e.Profile, Claimed: n.agentRef(r.PathValue("project"), e.ClaimedAgentID), Client: e.Client,
 			UserAgent: e.UserAgent, Host: e.Host, Service: e.Service, Server: e.Server, Method: e.Method,
 			Path: e.Path, RawPath: e.RawPath, Status: e.Status, Injected: e.Injected, Substituted: e.Substituted, Command: e.Command, BytesUp: e.BytesUp, BytesDown: e.BytesDown, DurationMs: e.DurationMs}
 		if e.Reason != nil {
@@ -782,20 +798,20 @@ func (s *Server) setRole(w http.ResponseWriter, r *http.Request, user store.User
 // auditJSON is one entry of the audit log. ID, Project and ProjectName are in the hub's log, which spans the projects; ProjectName is empty for a
 // project that is gone, whose name is in the entry that says so.
 type auditJSON struct {
-	ID          int64     `json:"id,omitempty"`
-	At          time.Time `json:"at"`
-	Actor       actorJSON `json:"actor"`
-	Action      string    `json:"action"`
-	Project     string    `json:"project,omitempty"`
-	ProjectName string    `json:"projectName,omitempty"`
-	Agent       string    `json:"agent"`
-	Detail      string    `json:"detail"`
-	Allowed     bool      `json:"allowed"`
-	Client      string    `json:"client,omitempty"`
+	ID          int64      `json:"id,omitempty"`
+	At          time.Time  `json:"at"`
+	Actor       actorJSON  `json:"actor"`
+	Action      string     `json:"action"`
+	Project     string     `json:"project,omitempty"`
+	ProjectName string     `json:"projectName,omitempty"`
+	Agent       *actorJSON `json:"agent"` // null when it is about no agent
+	Detail      string     `json:"detail"`
+	Allowed     bool       `json:"allowed"`
+	Client      string     `json:"client,omitempty"`
 }
 
-func auditOf(e store.AuditEntry, n namer) auditJSON {
-	return auditJSON{At: e.At, Actor: n.ref(e.Actor), Action: e.Action, Agent: e.Agent, Detail: e.Detail, Allowed: e.Allowed, Client: e.Client}
+func auditOf(e store.AuditEntry, n *namer) auditJSON {
+	return auditJSON{At: e.At, Actor: n.ref(e.Project, e.Actor), Action: e.Action, Agent: n.agentRef(e.Project, e.AgentID), Detail: e.Detail, Allowed: e.Allowed, Client: e.Client}
 }
 
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, user store.User) {
@@ -843,27 +859,35 @@ func (s *Server) hubAudit(w http.ResponseWriter, r *http.Request, user store.Use
 	writeJSON(w, http.StatusOK, map[string]any{"entries": rows})
 }
 
-// namer names the actor of an agent or an audit entry for people.
-type namer map[string]string
+// namer names who did something, for people: the users of the hub, and the agents of the projects, removed ones included, read from the
+// database once per answer.
+type namer struct {
+	ctx    context.Context
+	store  *store.Store
+	users  map[string]string                 // id -> username
+	agents map[string]map[string]store.Agent // project -> id -> agent, read when a project's is first needed
+}
 
-func (s *Server) namer(ctx context.Context) namer {
-	n := namer{}
-	users, _ := s.hub.Store().Users(ctx)
+func (s *Server) namer(ctx context.Context) *namer {
+	n := &namer{ctx: ctx, store: s.hub.Store(), users: map[string]string{}, agents: map[string]map[string]store.Agent{}}
+	users, _ := n.store.Users(ctx)
 	for _, u := range users {
-		n[u.ID] = u.Username
+		n.users[u.ID] = u.Username
 	}
 	return n
 }
 
 // actorJSON is who did something, as every page shows it, so that a person and an agent can never be taken for one another, whatever
-// their names: a user by id (the name is read now, so a rename follows), an agent of the project by name, the CLI, or the hub.
+// their names: a user by id, an agent by its id (the names are read now, so a rename follows), the CLI, or the hub.
 type actorJSON struct {
-	Kind string `json:"kind"`           // user, agent, cli, hub, or unknown: a user the hub no longer has
-	ID   string `json:"id,omitempty"`   // a user's id
-	Name string `json:"name,omitempty"` // a user's username, an agent's name
+	Kind    string `json:"kind"`              // user, agent, cli, hub, or unknown: a user the hub does not know
+	ID      string `json:"id,omitempty"`      // a user's id, an agent's id
+	Name    string `json:"name,omitempty"`    // a user's username, an agent's name
+	Removed bool   `json:"removed,omitempty"` // an agent the project no longer has: its page shows its history
 }
 
-func (n namer) ref(actor string) actorJSON {
+// ref is an actor (rbac.Actor, agent:<id>, operator or hub) of a project, for people.
+func (n *namer) ref(project, actor string) actorJSON {
 	switch {
 	case actor == "" || actor == rbac.CLI:
 		return actorJSON{Kind: "cli"}
@@ -871,18 +895,42 @@ func (n namer) ref(actor string) actorJSON {
 		return actorJSON{Kind: "hub"}
 	}
 	if id, ok := rbac.UserOf(actor); ok {
-		if name, ok := n[id]; ok {
+		if name, ok := n.users[id]; ok {
 			return actorJSON{Kind: "user", ID: id, Name: name}
 		}
 		return actorJSON{Kind: "unknown", ID: id}
 	}
-	if name, ok := strings.CutPrefix(actor, "agent:"); ok && name != "" {
-		return actorJSON{Kind: "agent", Name: name}
+	if id, ok := strings.CutPrefix(actor, "agent:"); ok && id != "" {
+		return n.agent(project, id)
 	}
 	return actorJSON{Kind: "unknown", Name: actor}
 }
 
-func (n namer) actor(actor string) string {
+// agent is an agent of a project, by its id, for people.
+func (n *namer) agent(project, id string) actorJSON {
+	agents, ok := n.agents[project]
+	if !ok {
+		agents, _ = n.store.AgentsOf(n.ctx, project)
+		n.agents[project] = agents
+	}
+	a, ok := agents[id]
+	if !ok { // never seen by the hub: an agent still, by the only name it has, and no page to link to
+		return actorJSON{Kind: "agent", Name: id, Removed: true}
+	}
+	return actorJSON{Kind: "agent", ID: id, Name: a.Name, Removed: a.Gone()}
+}
+
+// agentRef is an agent of a project by its id, for people; nil for none.
+func (n *namer) agentRef(project, id string) *actorJSON {
+	if id == "" {
+		return nil
+	}
+	a := n.agent(project, id)
+	return &a
+}
+
+// actor is an actor of a project in words, for an error.
+func (n *namer) actor(project, actor string) string {
 	switch {
 	case actor == "" || actor == rbac.CLI:
 		return "the CLI"
@@ -890,10 +938,13 @@ func (n namer) actor(actor string) string {
 		return "the hub"
 	}
 	if id, ok := rbac.UserOf(actor); ok {
-		if name, ok := n[id]; ok {
+		if name, ok := n.users[id]; ok {
 			return name
 		}
 		return "an unknown user"
+	}
+	if a := n.ref(project, actor); a.Kind == "agent" {
+		return a.Name
 	}
 	return actor
 }

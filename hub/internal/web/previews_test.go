@@ -275,7 +275,7 @@ func TestTheAuditLogHasOneEntryPerTicket(t *testing.T) {
 	for _, e := range entries {
 		if e.Action == "preview.open" && e.Allowed {
 			opened++
-			if e.Agent != "coder-1" || e.Detail != "port 3000" {
+			if e.AgentID != fake.IDOf("coder-1") || e.Detail != "port 3000" {
 				t.Errorf("%+v", e)
 			}
 		}

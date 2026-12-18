@@ -16,20 +16,20 @@ type InUseError struct{ Holder string }
 
 func (e *InUseError) Error() string { return fmt.Sprintf("the terminal is in use by %s", e.Holder) }
 
-func attachKey(project, agent string) string { return project + "/" + agent }
+func attachKey(project, agent string) string { return project + "/" + agent } // agent is its id
 
-// holder says who holds an agent's terminal, "" when nobody. Only the hub's own attaches count: a terminal opened with the CLI is not
+// holder says who holds an agent's terminal, as user:<id>, "" when nobody. Only the hub's own attaches count: a terminal opened with the CLI is not
 // seen (docs/README.md, "Known issues").
 func (h *Hub) holder(project, agent string) string {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if a := h.attached[attachKey(project, agent)]; a != nil {
-		return a.name
+		return rbac.Actor(a.subject.ID)
 	}
 	return ""
 }
 
-// Holder says who holds an agent's terminal, "" when nobody.
+// Holder says who holds an agent's terminal, as user:<id>, "" when nobody.
 func (h *Hub) Holder(ctx context.Context, user store.User, project, agent string) (string, error) {
 	if _, err := h.access(ctx, user, project); err != nil {
 		return "", err
@@ -41,8 +41,8 @@ func (h *Hub) Holder(ctx context.Context, user store.User, project, agent string
 type Attachment struct {
 	hub            *Hub
 	ctx            context.Context // the request's values, for the entry its end writes: the request itself may be gone by then
-	project, agent string
-	name           string
+	project, agent string          // the agent's id
+	name           string          // the person's, for the one who takes it over to read
 	subject        rbac.Subject
 	creator        string // the agent's: what the right to its terminal depends on
 	taken          chan struct{}
@@ -72,12 +72,13 @@ func (h *Hub) Attach(ctx context.Context, user store.User, project, agent string
 	if err != nil {
 		return nil, err
 	}
-	creator, err := h.creatorOf(ctx, project, agent)
+	live, err := h.liveAgent(ctx, project, agent)
 	if err != nil {
 		return nil, err
 	}
+	creator := live.Owner()
 	refused := func() error {
-		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.attach", Project: project, Agent: agent, Detail: fmt.Sprintf("refused: %s needs more than %s", rbac.Operate, role)})
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.attach", Project: project, AgentID: agent, Detail: fmt.Sprintf("refused: %s needs more than %s", rbac.Operate, role)})
 		return ErrForbidden
 	}
 	if !rbac.Can(user.Subject(), role, rbac.Operate, creator) {
@@ -109,7 +110,7 @@ func (h *Hub) Attach(ctx context.Context, user store.User, project, agent string
 	if previous != nil {
 		detail = "took over from " + previous.name
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.attach", Project: project, Agent: agent, Detail: detail, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.attach", Project: project, AgentID: agent, Detail: detail, Allowed: true})
 	return att, nil
 }
 
@@ -162,7 +163,7 @@ func (a *Attachment) Close() {
 		detail = "the role changed"
 	default:
 	}
-	a.hub.record(a.ctx, store.AuditEntry{Actor: rbac.Actor(a.subject.ID), Action: "agent.detach", Project: a.project, Agent: a.agent, Detail: detail, Allowed: true})
+	a.hub.record(a.ctx, store.AuditEntry{Actor: rbac.Actor(a.subject.ID), Action: "agent.detach", Project: a.project, AgentID: a.agent, Detail: detail, Allowed: true})
 }
 
 func (a *Attachment) release() {

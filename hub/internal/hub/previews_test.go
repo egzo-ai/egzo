@@ -58,7 +58,7 @@ func TestAPreviewIsFoundByItsProject(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	backend := r.hub.Previews()
 	target, err := backend.Find(ctx, id, previewID)
-	if err != nil || target != (preview.Target{Project: id, ID: previewID, Agent: "coder-1", Port: 3000}) {
+	if err != nil || target != (preview.Target{Project: id, ID: previewID, Agent: fake.IDOf("coder-1"), Port: 3000}) {
 		t.Fatalf("%+v %v", target, err)
 	}
 	if _, err := backend.Find(ctx, "p000000000000", previewID); !errors.Is(err, preview.ErrNotFound) {
@@ -130,7 +130,7 @@ func TestALocalPortIsListedWithItsAddress(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	f.Expose("coder-1", links.Exposure{Port: 5432, Name: "db", Protocol: hublink.ProtocolTCP, Where: hublink.WhereLocal, Address: "127.0.0.1:20417"})
 	find := func() *PreviewView {
-		for _, view := range r.hub.previewsOf(id, "coder-1") {
+		for _, view := range r.hub.previewsOf(id, fake.IDOf("coder-1")) {
 			if view.Where == hublink.WhereLocal {
 				return &view
 			}
@@ -146,7 +146,7 @@ func TestALocalPortIsListedWithItsAddress(t *testing.T) {
 func TestAPortOpenForTheLocalMachineIsNeverServed(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	local := links.Exposure{Port: 8080, Protocol: hublink.ProtocolHTTP, Where: hublink.WhereLocal, ID: "llllllllllllllll", Name: "dev"}
-	if got := exposedIn(links.StatusLine{Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "coder-1", Exposed: []links.Exposure{local}}}}); len(got) != 0 {
+	if got := exposedIn(links.StatusLine{Agents: []links.AgentStatus{{ID: fake.IDOf("coder-1"), Name: "coder-1", Exposed: []links.Exposure{local}}}}); len(got) != 0 {
 		t.Errorf("exposedIn kept %+v", got)
 	}
 	f.Expose("coder-1", local)
@@ -167,7 +167,7 @@ func TestAnOfflineProjectSaysSo(t *testing.T) {
 	if _, err := r.hub.Previews().Find(ctx, id, previewID); !errors.Is(err, preview.ErrOffline) {
 		t.Error(err)
 	}
-	if _, err := r.hub.Previews().Dial(ctx, preview.Target{Project: id, Agent: "coder-1", Port: 3000}); !errors.Is(err, preview.ErrOffline) {
+	if _, err := r.hub.Previews().Dial(ctx, preview.Target{Project: id, Agent: fake.IDOf("coder-1"), Port: 3000}); !errors.Is(err, preview.ErrOffline) {
 		t.Error(err)
 	}
 }
@@ -176,7 +176,7 @@ func TestAConnectionOutlivesTheDialAndEndsWithTheLink(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	f.Listen("coder-1", 3000, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello") }))
 	dialing, cancel := context.WithCancel(ctx)
-	conn, err := r.hub.Previews().Dial(dialing, preview.Target{Project: id, Agent: "coder-1", Port: 3000})
+	conn, err := r.hub.Previews().Dial(dialing, preview.Target{Project: id, Agent: fake.IDOf("coder-1"), Port: 3000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestAConnectionOutlivesTheDialAndEndsWithTheLink(t *testing.T) {
 func TestWhatALinkSaysOfItsPortsIsCleaned(t *testing.T) {
 	r, f, id := linkedPreview(t)
 	long := strings.Repeat("x", maxWord+10)
-	line := links.StatusLine{Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "coder-1", Exposed: []links.Exposure{
+	line := links.StatusLine{Agents: []links.AgentStatus{{ID: fake.IDOf("coder-1"), Name: "coder-1", Exposed: []links.Exposure{
 		{Port: 0, Protocol: "http", Where: "hub", ID: previewID}, {Port: 70000, Protocol: "http", Where: "hub", ID: previewID}, {Port: 80, Protocol: "udp", Where: "hub", ID: previewID},
 		{Port: 80, Protocol: "http", Where: "hub", ID: "../../etc"}, {Port: 80, Protocol: "http", Where: "hub", ID: "UPPERCASEUPPERCA"}, {Port: 8080, Protocol: "http", Where: "hub", ID: "aaaaaaaaaaaaaaaa", Name: "\x1b[2J" + long},
 	}}}}

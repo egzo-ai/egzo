@@ -39,6 +39,10 @@ class Hub:
         """The address of a project: it goes by the id the hub gave it."""
         return "/p/" + self.world("id", project=project, machine=machine)
 
+    def a(self, agent, project="web", machine="local"):
+        """The address of an agent the project has now: it goes by its id, which the project gave it."""
+        return self.p(project, machine) + "/a/" + self.world("agent-id", project=project, machine=machine, agent=agent)
+
 
 def start(scenario):
     if not SERVER.exists():

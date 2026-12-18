@@ -3,8 +3,10 @@
   import { stamp } from "../lib/format";
   import type { AuditEntry, HubAuditEntry } from "../lib/types";
 
-  /** `hub` is the log of the whole hub, which says what project an entry is about. */
-  let { entries, hub = false }: { entries: (AuditEntry | HubAuditEntry)[]; hub?: boolean } = $props();
+  /** `hub` is the log of the whole hub, which says what project an entry is about. `project`: the project the log is of, where its
+   *  agents link to their pages. */
+  let { entries, hub = false, project }: { entries: (AuditEntry | HubAuditEntry)[]; hub?: boolean; project?: string } = $props();
+  const projectIdOf = (e: AuditEntry | HubAuditEntry) => ("project" in e && e.project) || project;
   const projectOf = (e: AuditEntry | HubAuditEntry) => ("projectName" in e && e.projectName) || ("project" in e && e.project) || "";
 </script>
 
@@ -17,7 +19,7 @@
           <td>{stamp(e.at)}</td><td><Actor actor={e.actor} /></td><td>{e.client ?? ""}</td>
           <td>{e.action}{#if !e.allowed} <span class="pill" data-s="warn">refused</span>{/if}</td>
           {#if hub}<td>{projectOf(e)}</td>{/if}
-          <td>{e.agent}</td><td class="wrap">{e.detail}</td>
+          <td>{#if e.agent}<Actor actor={e.agent} project={projectIdOf(e)} />{/if}</td><td class="wrap">{e.detail}</td>
         </tr>
       {:else}
         <tr><td colspan={hub ? 7 : 6} class="muted">Nothing recorded yet.</td></tr>

@@ -61,7 +61,7 @@ func (h *Hub) FileViewed(ctx context.Context, user store.User, id, workspace, in
 	if instance != "" {
 		where += " (worktree of " + instance + ")"
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "files.view", Project: id, Agent: instance, Detail: where + ": " + path, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "files.view", Project: id, Detail: where + ": " + path, Allowed: true})
 }
 
 // FileDownloaded writes a download to the project's audit log: what was read, and by whom.
@@ -70,5 +70,5 @@ func (h *Hub) FileDownloaded(ctx context.Context, user store.User, id, workspace
 	if instance != "" {
 		where += " (worktree of " + instance + ")"
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "files.download", Project: id, Agent: instance, Detail: where + ": " + path, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "files.download", Project: id, Detail: where + ": " + path, Allowed: true})
 }

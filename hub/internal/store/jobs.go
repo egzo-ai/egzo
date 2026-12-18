@@ -16,7 +16,7 @@ import (
 type Job struct {
 	ID            string
 	Project       string
-	Agent         string
+	AgentID       string // the agent that asked
 	Template      string
 	Image         string
 	Digest        string
@@ -35,7 +35,7 @@ type Job struct {
 	Reason        string // non-denial end reason: why a killed run stopped, or why a done job did not run
 	DeniedReason  string // the approver's or egzo's reason when the request was denied
 	Description   string // the agent's description of what the job does and why
-	Actor         string // who approved, denied or cancelled it: user:<id>, egzo or agent:<name>
+	Actor         string // who approved, denied or cancelled it: user:<id>, egzo or agent:<id>
 	DecidedAt     time.Time
 	KilledBy      string // who or what stopped a killed run: timeout or user:<id>
 	KilledAt      time.Time
@@ -50,7 +50,7 @@ type Job struct {
 	Updated       time.Time
 }
 
-const jobColumns = `id, project, agent, template, image, digest, reference, request, egress, timeout, runtime, resources, command, files, bundle, secrets, services,
+const jobColumns = `id, project, agent_id, template, image, digest, reference, request, egress, timeout, runtime, resources, command, files, bundle, secrets, services,
 	state, reason, denied_reason, description, actor, decided_at, killed_by, killed_at, exit, has_exit, stdout, stderr, output, output_clipped,
 	output_hash, created_at, updated_at`
 
@@ -111,7 +111,7 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 	var decided, killedAt sql.NullInt64
 	var hasExit, outputClipped int
 	var created, updated int64
-	if err := row.Scan(&j.ID, &j.Project, &j.Agent, &j.Template, &j.Image, &j.Digest, &j.Reference, &j.Request, &j.Egress, &j.Timeout,
+	if err := row.Scan(&j.ID, &j.Project, &j.AgentID, &j.Template, &j.Image, &j.Digest, &j.Reference, &j.Request, &j.Egress, &j.Timeout,
 		&j.Runtime, &resources, &command, &files, &bundle, &secrets, &services, &j.State, &j.Reason, &j.DeniedReason, &j.Description, &j.Actor, &decided, &j.KilledBy, &killedAt, &j.Exit, &hasExit,
 		&j.Stdout, &j.Stderr, &j.Output, &outputClipped, &j.OutputHash, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -146,7 +146,7 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (`+jobColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (project, id) DO UPDATE SET
-			agent = excluded.agent, template = excluded.template, image = excluded.image, digest = excluded.digest,
+			agent_id = excluded.agent_id, template = excluded.template, image = excluded.image, digest = excluded.digest,
 			reference = excluded.reference, request = excluded.request, egress = excluded.egress, timeout = excluded.timeout, runtime = excluded.runtime,
 			resources = excluded.resources,
 			command = excluded.command, files = excluded.files,
@@ -170,7 +170,7 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 			updated_at = MAX(jobs.updated_at, excluded.updated_at)
 		WHERE `+jobStateRank("excluded.state")+` > `+jobStateRank("jobs.state")+`
 			OR (`+jobStateRank("excluded.state")+` = `+jobStateRank("jobs.state")+` AND excluded.updated_at >= jobs.updated_at)`,
-		j.ID, j.Project, j.Agent, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime, jsonResources(j.Resources),
+		j.ID, j.Project, j.AgentID, j.Template, j.Image, j.Digest, j.Reference, j.Request, j.Egress, j.Timeout, j.Runtime, jsonResources(j.Resources),
 		jsonList(j.Command), jsonList(j.Files), jsonBundle(j.Bundle), jsonList(j.Secrets), jsonList(j.Services), j.State, j.Reason, j.DeniedReason, j.Description, j.Actor,
 		nullTime(j.DecidedAt), j.KilledBy, nullTime(j.KilledAt), j.Exit, boolInt(j.HasExit), j.Stdout, j.Stderr, j.Output, boolInt(j.OutputClipped), j.OutputHash,
 		j.Created.UnixMilli(), j.Updated.UnixMilli())
@@ -220,7 +220,7 @@ func (s *Store) JobsOf(ctx context.Context, project string, limit int) ([]Job, e
 
 // JobsOfAgent lists the latest job requests of one agent of a project, newest first.
 func (s *Store) JobsOfAgent(ctx context.Context, project, agent string, limit int) ([]Job, error) {
-	return s.jobs(ctx, `WHERE project = ? AND agent = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, project, agent, limit)
+	return s.jobs(ctx, `WHERE project = ? AND agent_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, project, agent, limit)
 }
 
 // PendingJobsOf lists the jobs of a project waiting for a decision, newest request first.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
+  import { agentName, app, projectName, seesLinks, toggleTheme } from "../lib/app.svelte";
   import { agentStatus } from "../lib/agentstatus";
   import { href, nav } from "../lib/router.svelte";
   import { closeTerm, scopedTerms, showPage, showPageKeepNav, showTerm, workspace, type Term } from "../lib/workspace.svelte";
@@ -15,7 +15,7 @@
   const route = $derived(nav.route);
 
   function agentOf(t: Term) {
-    return app.projects.find((p) => p.id === t.project)?.agents.find((a) => a.name === t.agent);
+    return app.projects.find((p) => p.id === t.project)?.agents.find((a) => a.id === t.agent);
   }
 
   /** The state shown for a terminal: a connection that is gone because the agent stopped says so. */
@@ -53,7 +53,7 @@
     const a = agentOf(t);
     const s = shownState(t);
     const st = a ? agentStatus(a) : null;
-    return `${t.agent}, ${projectName(t.project)}, ${stateText[s]}${s === "connected" && st ? ", " + st.label : ""}${t.unread ? ", new output" : ""}`;
+    return `${agentName(t.project, t.agent)}, ${projectName(t.project)}, ${stateText[s]}${s === "connected" && st ? ", " + st.label : ""}${t.unread ? ", new output" : ""}`;
   }
 
   // the nav belongs to one project: its pages and its open terminals; other projects are one click away on the project list
@@ -116,10 +116,10 @@
           {#if tab === "agents" && p.agents.length}
             <!-- Every agent, whatever its template, one click from its chat: a box says what it is doing. -->
             <div class="nav-sub" role="group" aria-label="Agents of {p.name}">
-              {#each p.agents as a (a.name)}
+              {#each p.agents.filter((a) => a.id) as a (a.id)}
                 {@const st = agentStatus(a)}
-                <a class="nav-item agent-item" href={href.agent(p.id, a.name)} data-agent={a.name} data-testid="side-agent" onclick={showPage}
-                   aria-current={route.name === "agent" && route.project === p.id && route.agent === a.name ? "page" : undefined}
+                <a class="nav-item agent-item" href={href.agent(p.id, a.id)} data-agent={a.name} data-testid="side-agent" onclick={showPage}
+                   aria-current={route.name === "agent" && route.project === p.id && route.agent === a.id ? "page" : undefined}
                    title="{a.name} · {a.template} · {st.label}{a.status ? " · " + a.status : ""}">
                   <StatusDot kind={st.kind} />
                   <span class="nm">{a.name}</span>
@@ -175,7 +175,7 @@
           class="term-item"
           aria-selected={sel}
           aria-label={label(t)}
-          title="{projectName(t.project)}/{t.agent}"
+          title="{projectName(t.project)}/{agentName(t.project, t.agent)}"
           data-tab={t.id}
           data-unread={t.unread && !sel ? "" : undefined}
           data-visible={workspace.active !== null && workspace.panes.includes(t.id) && !sel ? "" : undefined}
@@ -191,12 +191,12 @@
             {:else if s === "stopped"}<StatusDot kind="stopped" />
             {:else}<StatusDot kind={ast?.kind ?? "running"} />{/if}
           </span>
-          <span class="nm">{t.agent}</span>
+          <span class="nm">{agentName(t.project, t.agent)}</span>
           <span class="end">
             {#if ast?.kind === "waiting" && s === "connected" && !sel}<span class="qcount" title="waiting for an answer">?</span>{/if}
             {#if t.unread && !sel && ast?.kind !== "waiting"}<span class="unread" title="new output"></span>{/if}
             <span class="n">{i + 1}</span>
-            <button class="x" aria-label="Close {t.agent}" onclick={(e) => { e.stopPropagation(); closeTerm(t.id); }}><Icon name="x" size="sm" /></button>
+            <button class="x" aria-label="Close {agentName(t.project, t.agent)}" onclick={(e) => { e.stopPropagation(); closeTerm(t.id); }}><Icon name="x" size="sm" /></button>
           </span>
           <span class="what" data-t={wt}>{w}</span>
         </div>

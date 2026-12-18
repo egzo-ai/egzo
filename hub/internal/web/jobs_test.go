@@ -24,7 +24,7 @@ func jobEvent(kind, id, agent, actor, state, reason string) links.Event {
 	} else {
 		job.Reason = reason
 	}
-	return links.Event{Type: kind, ID: id, AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: agent, Actor: actor, Job: job}
+	return links.Event{Type: kind, ID: id, AgentID: fake.IDOf(agent), AgentName: agent, Actor: actor, Job: job}
 }
 
 func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
@@ -37,7 +37,7 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	alice.signIn("alice")
 	r.store.SetRole(ctx, r.id("web"), r.userID("alice"), rbac.User)
 
-	ev := jobEvent("job.request", "j1", "coder-1", "agent:coder-1", "pending", "")
+	ev := jobEvent("job.request", "j1", "coder-1", "agent:"+fake.IDOf("coder-1"), "pending", "")
 	files := map[string]string{"deploy.sh": "#!/bin/sh\necho hi\n"}
 	ev.Job.Bundle = files
 	ev.Job.Request = hublink.JobEventHash(*ev.Job, files)
@@ -109,7 +109,7 @@ func TestTheJobsAPIApprovesDeniesAndKillsForAdminsAndOwnersOnly(t *testing.T) {
 	}
 
 	// Deny the next request with an optional reason.
-	ev2 := jobEvent("job.request", "j2", "coder-1", "agent:coder-1", "pending", "")
+	ev2 := jobEvent("job.request", "j2", "coder-1", "agent:"+fake.IDOf("coder-1"), "pending", "")
 	web.SetJob("coder-1", "j2", *ev2.Job)
 	web.PushEvent(ev2)
 	r.waitFor("the second job", func() bool {
@@ -153,7 +153,7 @@ func TestJobEventsOfALinkWithoutJobsAreNotListed(t *testing.T) {
 	f.SetAgent(agent("coder-1", "operator"))
 	b := r.browser()
 	b.signIn("admin")
-	f.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:coder-1", "pending", ""))
+	f.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:"+fake.IDOf("coder-1"), "pending", ""))
 	path := "/p/" + r.id("off") + "/jobs"
 	if code, out := b.get(path); code != http.StatusOK || len(list(out, "jobs")) != 0 {
 		t.Errorf("a job event from a link without jobs was listed: %d %v", code, out)

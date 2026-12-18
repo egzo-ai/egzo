@@ -332,7 +332,7 @@ func TestRevokingTakesAProjectOffTheHubAndEndsWhatRunsOverItsLink(t *testing.T) 
 	f := r.link("web", "coder")
 	f.SetAgent(agent("coder-1", "operator"))
 	op, id := r.operator(), r.id("web")
-	att, err := r.hub.Attach(ctx, op, id, "coder-1", false)
+	att, err := r.hub.Attach(ctx, op, id, r.aid(id, "coder-1"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,10 +414,10 @@ func TestAProjectOfflineIsShownOfflineSinceWithWhatWasLastKnownAndAsksNothing(t 
 	if err := r.hub.Spawn(ctx, op, id, "coder", "more"); !errors.As(err, &offline) || !offline.Since.Equal(view.Offline) {
 		t.Errorf("spawn offline: %v", err)
 	}
-	if _, err := r.hub.StartOperation(ctx, op, VerbStop, id, "coder-1"); !errors.As(err, &offline) {
+	if _, err := r.hub.StartOperation(ctx, op, VerbStop, id, r.aid(id, "coder-1")); !errors.As(err, &offline) {
 		t.Errorf("stop offline: %v", err)
 	}
-	if _, err := r.hub.Attach(ctx, op, id, "coder-1", false); !errors.As(err, &offline) {
+	if _, err := r.hub.Attach(ctx, op, id, r.aid(id, "coder-1"), false); !errors.As(err, &offline) {
 		t.Errorf("attach offline: %v", err)
 	}
 	if _, err := r.hub.Spec(ctx, op, id); !errors.As(err, &offline) {
@@ -473,7 +473,7 @@ func TestATerminalOverALinkThatDropsSaysSo(t *testing.T) {
 	f := r.link("web", "coder")
 	f.SetAgent(agent("coder-1", "operator"))
 	op, id := r.operator(), r.id("web")
-	att, err := r.hub.Attach(ctx, op, id, "coder-1", false)
+	att, err := r.hub.Attach(ctx, op, id, r.aid(id, "coder-1"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,18 +656,18 @@ func TestLogsOfAProjectThatIsOfflineSayOfflineAndARealDenialStaysADenial(t *test
 	}
 	f.SetAgent(agent("hers", rbac.Actor(alice.ID)))
 	f.SetAgent(agent("theirs", "operator"))
-	if _, err := r.hub.Logs(ctx, alice, id, "theirs", 10); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.Logs(ctx, alice, id, r.aid(id, "theirs"), 10); !errors.Is(err, ErrForbidden) {
 		t.Errorf("logs of someone else's agent: %v", err)
 	}
-	if _, err := r.hub.Logs(ctx, alice, id, "control", 10); !errors.Is(err, ErrForbidden) {
-		t.Errorf("logs of a sidecar: %v", err)
+	if _, err := r.hub.Logs(ctx, alice, id, "control", 10); !errors.Is(err, ErrNotFound) {
+		t.Errorf("logs of a sidecar, which is no agent: %v", err)
 	}
-	if _, err := r.hub.Logs(ctx, alice, id, "hers", 10); err != nil {
+	if _, err := r.hub.Logs(ctx, alice, id, r.aid(id, "hers"), 10); err != nil {
 		t.Errorf("logs of her own agent: %v", err)
 	}
 	f.Drop()
 	eventually(t, "the hub to notice", func() bool { return r.hub.connected(id) == nil })
-	if _, err := r.hub.Logs(ctx, alice, id, "hers", 10); !errors.As(err, new(OfflineError)) {
+	if _, err := r.hub.Logs(ctx, alice, id, r.aid(id, "hers"), 10); !errors.As(err, new(OfflineError)) {
 		t.Errorf("logs of her own agent, offline: %v", err)
 	}
 }
@@ -738,7 +738,7 @@ func TestWhatALinkSaysOfItselfIsBounded(t *testing.T) {
 	if len(view.Project.Services) != 1 || len(view.Project.Ignored[0]) > maxText {
 		t.Errorf("project = %+v", view.Project)
 	}
-	line := links.StatusLine{Time: time.Now(), Agents: []links.AgentStatus{{ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "fine", Status: huge, Activity: "working"}, {ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "no/such name"}}}
+	line := links.StatusLine{Time: time.Now(), Agents: []links.AgentStatus{{ID: fake.IDOf("fine"), Name: "fine", Status: huge, Activity: "working"}, {ID: "01JAB3C4D5E6F7G8H9JKMNPQRS", Name: "no/such name"}}}
 	f.PushStatus(line)
 	if view, _ = r.hub.Project(ctx, op, id); len(view.Agents[0].Status) > maxText {
 		t.Errorf("a status of %d bytes was kept", len(view.Agents[0].Status))

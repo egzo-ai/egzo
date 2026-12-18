@@ -1,8 +1,9 @@
-/** Who did something: a person by id (its name is read when the page asks, so a rename follows), an agent of the project by name, the CLI,
+/** Who did something: a person by id (its name is read when the page asks, so a rename follows), an agent of the project by id (with its
+ * name, and whether the project no longer has it: its page keeps its history; a spawn that has not made it yet has no id), the CLI,
  * the hub, or a user the hub no longer has. Shown by components/Actor.svelte everywhere, so a person and an agent are never taken for each other. */
 export type ActorRef =
   | { kind: "user"; id: string; name: string }
-  | { kind: "agent"; name: string }
+  | { kind: "agent"; id?: string; name: string; removed?: boolean }
   | { kind: "cli" }
   | { kind: "hub" }
   | { kind: "unknown"; id?: string; name?: string };
@@ -70,7 +71,9 @@ export interface InboxItem {
   id: string;
   project: string;
   projectName: string;
+  /** The agent's id, and its name. */
   agent: string;
+  agentName: string;
   activity?: string;
   status?: string;
   /** chat: the agent waits on the user in its chat (it is blocked) since time; job: a job request waits for an admin's or owner's
@@ -104,7 +107,9 @@ export interface JobView {
   id: string;
   project?: string;
   projectName?: string;
+  /** The id of the agent that asked, and its name. */
   agent: string;
+  agentName: string;
   template: string;
   image: string;
   digest?: string;
@@ -187,6 +192,7 @@ export interface TaskBrief {
 
 /** One agent, as the project list and the sidebar know it (from what its link pushed). */
 export interface AgentBrief {
+  id: string;
   name: string;
   template: string;
   running: boolean;
@@ -239,6 +245,8 @@ export interface ProjectList {
 }
 
 export interface Agent {
+  /** What every link and reference of it is; its name is for people, and another agent may have it after it is removed. */
+  id: string;
   name: string;
   template: string;
   state: string;
@@ -250,7 +258,10 @@ export interface Agent {
   creator: ActorRef;
   createdAt: string;
   canOperate: boolean;
-  holder: string;
+  /** Who holds its terminal, null when nobody. */
+  holder: ActorRef | null;
+  /** When the project removed it: its page shows its history. */
+  removedAt?: string;
   /** Hosts the proxy refused the agent in the last hour, and that it has not reached since. */
   denied: number;
   /** The ports it has open: a preview to open, or an address on the project's machine. */
@@ -279,7 +290,8 @@ export type TaskVerb = "spawn" | "start" | "stop" | "rm";
 export interface Task {
   id: string;
   verb: TaskVerb;
-  agent: string;
+  /** A spawn that has not made the agent yet has its name and no id. */
+  agent: ActorRef;
   template?: string;
   /** Who asked. */
   creator: ActorRef;
@@ -376,6 +388,7 @@ export interface TemplateServices {
 
 /** What an agent may use and, while it runs, uses, as the project's link reads it from the engine (docs/hub.md, "Resources"). */
 export interface AgentResources {
+  /** The agent's id. */
   agent: string;
   /** engine/runtime: docker/runc, docker/kata; podman alone when the engine names no runtime */
   runtime: string;
@@ -449,7 +462,8 @@ export interface AuditEntry {
   at: string;
   actor: ActorRef;
   action: string;
-  agent: string;
+  /** null when it is about no agent. */
+  agent: ActorRef | null;
   detail: string;
   allowed: boolean;
   client?: string;
@@ -477,11 +491,10 @@ export interface NetworkEvent {
   decision?: "allow" | "deny" | "error" | "challenge";
   mode?: "tunnel" | "inject" | "inspect" | "intercept";
   /** Who, once the proxy checked the credentials (for ssh, the key's signature); never set otherwise. */
-  agent?: string;
-  instance?: string;
+  agent?: ActorRef;
   profile?: string;
-  /** The name the client sent in its proxy credentials, right or wrong (https only). */
-  claimedAgent?: string;
+  /** The agent the client named in its proxy credentials, right or wrong (https only). */
+  claimedAgent?: ActorRef;
   /** The address the connection came from. */
   client?: string;
   /** What the client says it is: a hint, never proof. */
@@ -507,11 +520,10 @@ export interface NetworkEvent {
 
 /** What the proxy refused, or failed at, for one instance, one host and one reason, however many times. */
 export interface Denial {
-  instance: string;
-  /** Proved by the credentials; empty when the proxy could not tell. */
-  agent: string;
-  /** The name the client sent in its proxy credentials: part of the group. */
-  claimedAgent?: string;
+  /** Proved by the credentials; null when the proxy could not tell. */
+  agent: ActorRef | null;
+  /** The agent the client's proxy credentials named, proved or not: part of the group. */
+  claimedAgent?: ActorRef;
   /** The address of the latest one, and what its client said it was. */
   client?: string;
   userAgent?: string;
@@ -527,7 +539,7 @@ export interface Denial {
   count: number;
   first: string;
   last: string;
-  /** When the same instance reached the host afterwards; null while it has not. */
+  /** When the same agent reached the host afterwards; null while it has not. */
   fixed: string | null;
 }
 
@@ -549,13 +561,14 @@ export interface GraphTraffic {
   last: string;
 }
 
-/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id> or operator. An agent's status is its
+/** A project as the Graph tab draws it: counts, never what was said. People's ids are user:<id> or operator; agents' addresses are agent:<id>, and spawnedBy is an address too. An agent's status is its
  * status line; waitingOnYou counts its requests and questions to the signed-in user that are not resolved, and one more when it waits on
  * them in its chat (waitsInChat). */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
-  agents: { name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; task?: TaskBrief; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
+  agents: { id: string; name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; task?: TaskBrief; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
   messages: GraphTraffic[];
+  /** agent: the agent's id */
   hosts: { agent: string; host: string; conns: number; denied: number }[];
 }
 
@@ -647,7 +660,8 @@ export interface WorkspaceRow {
   name: string;
   kind: "directory" | "git";
   /** clone: the instance's own clone, in a workspace in clone mode, which egzo does not read: it does not open. */
-  worktrees: { instance: string; state: "running" | "stopped" | "removed"; creator: ActorRef; clone?: boolean }[];
+  /** instance: the agent's id, which a worktree's address takes; name: its name. */
+  worktrees: { instance: string; name: string; state: "running" | "stopped" | "removed"; creator: ActorRef; clone?: boolean }[];
   /** A git workspace's remote (https, no credential) and branch, as the project was last brought up; absent when the link cannot tell. */
   remote?: string;
   branch?: string;
@@ -677,12 +691,13 @@ export interface ChatMessage {
   id: string;
   /** Who sent it, in words: a person's name on the hub, an agent's, "operator" or "egzo". */
   from: string;
-  fromAgent?: boolean;
+  /** The id of the agent that sent it. */
+  fromAgent?: string;
   /** The sender's user id, when a person sent it. */
   fromUser?: string;
   /** Who it went to, in the same words. */
   to: string;
-  toAgent?: boolean;
+  toAgent?: string;
   toUser?: string;
   kind: "request" | "question" | "resolution" | "update" | string;
   /** One short line: what it is about. */

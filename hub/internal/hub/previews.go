@@ -208,7 +208,7 @@ func (h *Hub) OpenPreview(ctx context.Context, user store.User, sessionHash, pro
 	if err != nil {
 		return "", err
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "preview.open", Project: project, Agent: agent, Detail: fmt.Sprintf("port %d", port), Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "preview.open", Project: project, AgentID: agent, Detail: fmt.Sprintf("port %d", port), Allowed: true})
 	return ticket, nil
 }
 

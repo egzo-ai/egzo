@@ -1,15 +1,15 @@
 // The workspace: the open terminals and how they are shown. It lives above the router, so a terminal survives every navigation;
 // only closing one destroys it. The list of open terminals is kept in sessionStorage and reattached on a reload.
-import { projectName, toast } from "./app.svelte";
+import { agentName, projectName, toast } from "./app.svelte";
 import { PHONE_QUERY, WIDE_QUERY } from "./breakpoints";
 import type { TermState } from "./termsession";
 
 export type Layout = 1 | 2 | 4;
 
 export interface Term {
-  id: string; // "project/agent"
+  id: string; // "project/agent id"
   project: string; // its id
-  agent: string;
+  agent: string; // its id
   state: TermState;
   holder: string;
   message: string;
@@ -125,7 +125,7 @@ export function openTerm(project: string, agent: string): Term | undefined {
 
 /** Say which terminal openTerm closed to make room, if it closed one. */
 export function roomMade(closed: Term | undefined): void {
-  if (closed) toast(`Closed the terminal of ${closed.agent} (${projectName(closed.project)}), the least recently used: ${MAX_TERMS} stay open at most.`);
+  if (closed) toast(`Closed the terminal of ${agentName(closed.project, closed.agent)} (${projectName(closed.project)}), the least recently used: ${MAX_TERMS} stay open at most.`);
 }
 
 export function showTerm(id: string): void {

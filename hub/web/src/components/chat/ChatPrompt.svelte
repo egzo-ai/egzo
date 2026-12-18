@@ -39,7 +39,7 @@
 
 {#if ids && shown.length}
   {#each shown as m (m.id)}
-    <div class="prompt message" data-testid="prompt-message" data-pending={pending || undefined} data-from-agent={m.fromAgent || undefined}>
+    <div class="prompt message" data-testid="prompt-message" data-pending={pending || undefined} data-from-agent={!!m.fromAgent || undefined}>
       <div class="mhead">
         <span class="env" aria-hidden="true"><Icon name="mail" /></span>
         <span class="k">From:</span>

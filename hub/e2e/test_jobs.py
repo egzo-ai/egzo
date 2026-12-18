@@ -81,7 +81,7 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
     expect(page.get_by_test_id("job-hosts")).to_contain_text("api.github.com")
     expect(page.get_by_test_id("job-hosts")).to_contain_text("via github")
     # The agent, and its recent job requests.
-    expect(page.locator("a[href$='/a/coder-1/chat']").first).to_contain_text("coder-1")
+    expect(page.locator(f"a[href$='{single_hub.a('coder-1')}/chat']").first).to_contain_text("coder-1")
     expect(page.get_by_test_id("recent-jobs")).to_contain_text("prod-deploy")
     # The bundle opens on the main file, with syntax highlighting, and every file is readable.
     code = page.get_by_test_id("job-bundle-code")

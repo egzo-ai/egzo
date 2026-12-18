@@ -7,20 +7,19 @@
   import type { ActorRef } from "../lib/types";
   import Icon from "./Icon.svelte";
 
-  // project: an agent's name links to its page there
+  // project: an agent's name links to its page there, which a removed agent keeps with its history
   // you: say "you" for the signed-in person, where the line is about them (a terminal they hold)
   // operator: name the CLI's person, as a message's sender is; where it would own something (an agent, a task) it is nobody: a dash
   let { actor, project, you = false, operator = false }: { actor: ActorRef; project?: string; you?: boolean; operator?: boolean } = $props();
-  // an agent the project no longer has: its name, no link to a page that is gone
-  const removed = $derived(actor.kind === "agent" && !!project && !!app.projects.find((p) => p.id === project) &&
-    !app.projects.find((p) => p.id === project)!.agents.some((a) => a.name === actor.name));
+  // an agent the project no longer has, as the hub said: muted, its page still opens on its history
+  const removed = $derived(actor.kind === "agent" && !!actor.removed);
   const me = $derived(actor.kind === "user" && !!app.user && (actor.id ? actor.id === app.user.id : actor.name === app.user.username));
 </script>
 
 {#if actor.kind === "user"}
   <span class="actor" data-kind="user" data-actor={actor.id || undefined} title="person{me ? ' (you)' : ''}: {actor.name}"><Icon name="person" size="sm" /><span class="nm">{you && me ? "you" : actor.name}</span></span>
 {:else if actor.kind === "agent"}
-  <span class="actor" class:muted={removed} data-kind="agent" data-removed={removed || undefined} title="agent: {actor.name}{removed ? ' (removed)' : ''}"><Icon name="bot" size="sm" />{#if project && !removed}<a class="nm" href={href.agent(project, actor.name)}>{actor.name}</a>{:else}<span class="nm">{actor.name}</span>{/if}</span>
+  <span class="actor" class:muted={removed} data-kind="agent" data-actor={actor.id || undefined} data-removed={removed || undefined} title="agent: {actor.name}{removed ? ' (removed)' : ''}"><Icon name="bot" size="sm" />{#if project && actor.id}<a class="nm" href={href.agent(project, actor.id)}>{actor.name}</a>{:else}<span class="nm">{actor.name}</span>{/if}</span>
 {:else if actor.kind === "cli" && operator}
   <span class="actor" data-kind="cli" title="the operator, at the CLI"><Icon name="term" size="sm" /><span class="nm">operator</span></span>
 {:else if actor.kind === "cli"}

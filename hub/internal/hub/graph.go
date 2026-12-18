@@ -36,10 +36,11 @@ type GraphPerson struct {
 	Role rbac.Role `json:"role,omitempty"`
 }
 
-// GraphAgent is an agent, with who spawned it (user:<id>, operator or agent:<name>) and who it works for in the end. Status is its status
+// GraphAgent is an agent, by its id, with who spawned it (user:<id>, operator or agent:<id>) and who it works for in the end. Status is its status
 // line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved, and one more when it waits
 // on them in its chat (WaitsInChat: it works for them in the end, and it is blocked).
 type GraphAgent struct {
+	ID           string     `json:"id"`
 	Name         string     `json:"name"`
 	Template     string     `json:"template"`
 	State        string     `json:"state"`
@@ -54,7 +55,7 @@ type GraphAgent struct {
 	Task         *TaskBrief `json:"task,omitempty"`
 }
 
-// GraphHost is a host an agent reached: its connections in what the hub keeps of the proxy's log, and the refusals not fixed since.
+// GraphHost is a host an agent reached (Agent is its id): its connections in what the hub keeps of the proxy's log, and the refusals not fixed since.
 type GraphHost struct {
 	Agent  string `json:"agent"`
 	Host   string `json:"host"`
@@ -85,37 +86,39 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 			return Graph{}, err
 		}
 		for _, job := range jobs {
-			jobWaits[job.Agent]++
+			jobWaits[job.AgentID]++
 		}
 	}
 	g := Graph{People: []GraphPerson{}, Agents: []GraphAgent{}, Messages: []store.Traffic{}, Hosts: []GraphHost{}}
 	tasks := map[string]*TaskBrief{}
 	for _, t := range h.openTasks(project) {
-		tasks[t.Agent] = TaskBriefOf(t)
+		if t.AgentID != "" {
+			tasks[t.AgentID] = TaskBriefOf(t)
+		}
 	}
-	shown := map[string]bool{}     // agent:<name>
-	people := map[string]bool{}    // what is not an agent
-	network := map[string]string{} // instance id -> name, of the agents whose network the user sees
+	shown := map[string]bool{}   // agent:<id>
+	people := map[string]bool{}  // what is not an agent
+	network := map[string]bool{} // the ids of the agents whose network the user sees
 	for _, a := range p.Agents {
 		if !rbac.Can(user.Subject(), role, rbac.Inspect, a.Owner()) {
 			continue
 		}
-		shown["agent:"+a.Name] = true
+		shown["agent:"+a.ID] = true
 		chat := waitsInChat(a, user)
-		jobWait := jobWaits[a.Name]
-		waiting := open["agent:"+a.Name] + jobWait
+		jobWait := jobWaits[a.ID]
+		waiting := open["agent:"+a.ID] + jobWait
 		if chat {
 			waiting++
 		}
-		g.Agents = append(g.Agents, GraphAgent{Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
-			Waiting: a.Waiting, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal, Task: tasks[a.Name]})
+		g.Agents = append(g.Agents, GraphAgent{ID: a.ID, Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
+			Waiting: a.Waiting, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal, Task: tasks[a.ID]})
 		for _, who := range []string{a.Actor, a.Principal} {
 			if who != "" && !strings.HasPrefix(who, "agent:") {
 				people[who] = true
 			}
 		}
 		if seesNetworkOf(user, role, a) {
-			network[a.ID] = a.Name
+			network[a.ID] = true
 		}
 	}
 	traffic, err := h.store.TrafficOf(ctx, project, time.Now(), graphHalfLife)
@@ -137,7 +140,7 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 	}
 	members := rbac.Can(user.Subject(), role, rbac.SeeMembers, "")
 	for id := range people {
-		name, _ := h.addressName(ctx, id)
+		name := h.addressName(ctx, project, id)
 		person := GraphPerson{ID: id, Name: name}
 		if uid, isUser := rbac.UserOf(id); isUser && members {
 			person.Role, _ = h.store.Role(ctx, project, uid)
@@ -150,11 +153,11 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 }
 
 // graphHosts adds up, by agent and host, the connections the proxy allowed in what the hub keeps of its log, and the refusals not fixed.
-func (h *Hub) graphHosts(ctx context.Context, project string, names map[string]string) ([]GraphHost, error) {
+func (h *Hub) graphHosts(ctx context.Context, project string, agents map[string]bool) ([]GraphHost, error) {
 	type key struct{ agent, host string }
 	seen := map[key]*GraphHost{}
-	at := func(instance, host string) *GraphHost {
-		k := key{names[instance], host}
+	at := func(agent, host string) *GraphHost {
+		k := key{agent, host}
 		if seen[k] == nil {
 			seen[k] = &GraphHost{Agent: k.agent, Host: host}
 		}
@@ -164,7 +167,7 @@ func (h *Hub) graphHosts(ctx context.Context, project string, names map[string]s
 	m.mu.Lock()
 	if f := m.audits[project]; f != nil {
 		for _, e := range f.events {
-			if _, ok := names[e.AgentID]; ok && e.Host != "" && e.Kind == proxy.KindConnect && e.Decision == proxy.OutcomeAllow {
+			if agents[e.AgentID] && e.Host != "" && e.Kind == proxy.KindConnect && e.Decision == proxy.OutcomeAllow {
 				at(e.AgentID, e.Host).Conns++
 			}
 		}
@@ -175,8 +178,8 @@ func (h *Hub) graphHosts(ctx context.Context, project string, names map[string]s
 		return nil, err
 	}
 	for _, d := range denials {
-		if _, ok := names[d.Instance]; ok && d.Fixed.IsZero() {
-			at(d.Instance, d.Host).Denied += d.Count
+		if agents[d.AgentID] && d.Fixed.IsZero() {
+			at(d.AgentID, d.Host).Denied += d.Count
 		}
 	}
 	out := []GraphHost{}

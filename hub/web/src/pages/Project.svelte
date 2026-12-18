@@ -11,7 +11,7 @@
   import { poll, type Poll } from "../lib/live";
   import { suggestName } from "../lib/names";
   import { templateGroups, templatesKey } from "../lib/templategroups";
-  import { href, nav, navigate, type ProjectTab } from "../lib/router.svelte";
+  import { href, navigate, type ProjectTab } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
   import type { Agent, AgentResources, AuditEntry, Invite, Members, Project, Services, Task, Template } from "../lib/types";
   import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
@@ -170,8 +170,8 @@
     spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
   }
 
-  // The hub answers at once and runs the spawn as a task; the agent is in the project from then on. Its page shows the steps, and
-  // opens its terminal when it is ready, if the user is still there.
+  // The hub answers at once and runs the spawn as a task; the agent is in the project's list from then on, with the steps. It has no id,
+  // so no page, until the spawn made it: then its page opens, with its terminal, if the user is still on the list.
   async function spawn(e: Event) {
     e.preventDefault();
     spawnError = "";
@@ -183,9 +183,12 @@
       const task = await api.spawn(id, spawnForm.template, spawnForm.name.trim(), spawnForm.task.trim(), unattended, richUI);
       spawning = false;
       followTask(id, task, (ended) => {
-        if (ended.state === "done" && !unattended && !richUI && onScreen(id, ended.agent) && nav.route.name === "agent") openTerm(id, ended.agent);
+        const made = ended.agent.kind === "agent" ? ended.agent.id : undefined;
+        if (ended.state !== "done" || !made || !onScreen(id, made)) return;
+        navigate(href.agent(id, made));
+        if (!unattended && !richUI) openTerm(id, made);
       });
-      navigate(href.agent(id, task.agent));
+      if (tab !== "agents") navigate(href.project(id, "agents"));
     } catch (err) {
       spawnError = errorText(err);
     } finally {
@@ -233,7 +236,7 @@
   <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-by" /><col class="c-actions" /></colgroup>
 {/snippet}
 
-{#snippet namePills(a: Agent)}<a class="name" href={href.agent(id, a.name)}>{a.name}</a>{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.name, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}{/snippet}
+{#snippet namePills(a: Agent)}{#if a.id}<a class="name" href={href.agent(id, a.id)}>{a.name}</a>{:else}<span class="name">{a.name}</span>{/if}{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.id, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}{/snippet}
 
 {#snippet activity(a: Agent)}
   {@const st = agentStatus(a)}
@@ -248,29 +251,29 @@
 {/snippet}
 
 {#snippet actions(a: Agent)}
-  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
+  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
                     <span class="row-actions">
                       {#if a.task?.canDismiss}<button class="btn" data-size="sm" data-icon-only aria-label="Dismiss the failure on {a.name}" title="Dismiss" onclick={() => dismiss(a.task!)}><Icon name="x" size="sm" /></button>{/if}
                       {#if made && a.canOperate && !offline}
-                        <button class="btn" data-size="sm" aria-label="{open ? 'Open terminal of' : 'Attach'} {a.name}" disabled={!a.running || busy} onclick={() => attach(a.name)}><Icon name="attach" size="sm" />{open ? "Open terminal" : "Attach"}</button>
-                        {#if a.running}<button class="btn" data-size="sm" data-icon-only aria-label="Stop {a.name}" title="Stop" disabled={busy} onclick={() => act(a.name, "stop")}><Icon name="stop" size="sm" /></button>
-                        {:else}<button class="btn" data-size="sm" data-icon-only aria-label="Start {a.name}" title="Start" disabled={busy} onclick={() => act(a.name, "start")}><Icon name="play" size="sm" /></button>{/if}
-                        <button class="btn" data-variant="danger" data-size="sm" data-icon-only aria-label="Remove {a.name}" title="Remove" disabled={busy} onclick={() => act(a.name, "rm")}><Icon name="trash" size="sm" /></button>
+                        <button class="btn" data-size="sm" aria-label="{open ? 'Open terminal of' : 'Attach'} {a.name}" disabled={!a.running || busy} onclick={() => attach(a.id)}><Icon name="attach" size="sm" />{open ? "Open terminal" : "Attach"}</button>
+                        {#if a.running}<button class="btn" data-size="sm" data-icon-only aria-label="Stop {a.name}" title="Stop" disabled={busy} onclick={() => act(a.id, "stop")}><Icon name="stop" size="sm" /></button>
+                        {:else}<button class="btn" data-size="sm" data-icon-only aria-label="Start {a.name}" title="Start" disabled={busy} onclick={() => act(a.id, "start")}><Icon name="play" size="sm" /></button>{/if}
+                        <button class="btn" data-variant="danger" data-size="sm" data-icon-only aria-label="Remove {a.name}" title="Remove" disabled={busy} onclick={() => act(a.id, "rm")}><Icon name="trash" size="sm" /></button>
                       {/if}
                     </span>
 {/snippet}
 
 {#snippet row(a: Agent)}
-  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
+  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
                 <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
                   <td class="c-name">{@render namePills(a)}</td>
                   <td class="c-act">{@render activity(a)}</td>
                   <td class="wrap c-status" style="white-space:normal;min-width:18ch">{@render statusLine(a)}</td>
-                  {#if showResources}<ResourceCells r={made ? resources[a.name] : undefined} />{/if}
+                  {#if showResources}<ResourceCells r={made ? resources[a.id] : undefined} />{/if}
                   <td class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></td>
                   <td class="actions">{@render actions(a)}</td>
                 </tr>
@@ -278,13 +281,13 @@
 
 <!-- a phone: each agent is a card of three lines, not a row of a table too wide for the screen -->
 {#snippet card(a: Agent)}
-  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.name)}
+  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
                 <li class="agent-card" data-agent={a.name} aria-current={open ? "true" : undefined} aria-busy={busy}>
                   <div class="l1"><span class="nm">{@render namePills(a)}</span>{@render actions(a)}</div>
                   <div class="l2">{@render activity(a)}<span class="st">{@render statusLine(a)}</span><span class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></span></div>
-                  {#if showResources && made && resources[a.name]}<div class="l3"><ResourceCells r={resources[a.name]} tag="span" /></div>{/if}
+                  {#if showResources && made && resources[a.id]}<div class="l3"><ResourceCells r={resources[a.id]} tag="span" /></div>{/if}
                 </li>
 {/snippet}
 
@@ -372,17 +375,17 @@
               {/if}
               {#if g.agents.length}
                 {#if workspace.phone}
-                <ul class="agent-cards" data-testid="agents">{#each g.agents as a (a.name)}{@render card(a)}{/each}</ul>
+                <ul class="agent-cards" data-testid="agents">{#each g.agents as a (a.id || "spawn:" + a.name)}{@render card(a)}{/each}</ul>
                 {:else}
                 <div class="table-wrap">
                   <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
                     {@render agentCols()}
                     <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Owner</th><th><span class="sr-only">Actions</span></th></tr></thead>
-                    <tbody>{#each g.agents as a (a.name)}{@render row(a)}{/each}</tbody>
+                    <tbody>{#each g.agents as a (a.id || "spawn:" + a.name)}{@render row(a)}{/each}</tbody>
                   </table>
                 </div>
                 {/if}
-                {#each g.agents.filter((a) => a.previews?.length) as a (a.name)}
+                {#each g.agents.filter((a) => a.previews?.length) as a (a.id)}
                   <h3 class="h-section">Previews of {a.name}</h3>
                   <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />
                 {/each}
@@ -418,7 +421,7 @@
       {/if}
       {#if tab === "audit"}
         {#if !project.canAudit}<p class="muted">The audit log takes the admin role on the project.</p>
-        {:else if audit}<AuditTable entries={audit} />{:else}<p class="muted">Loading…</p>{/if}
+        {:else if audit}<AuditTable entries={audit} project={id} />{:else}<p class="muted">Loading…</p>{/if}
       {:else if tab === "spec"}
         {#if project.role === "overseer"}<p class="muted">The spec takes a role on the project.</p>
         {:else if spec === null}<p class="muted">Loading…</p>{:else}<p class="muted" style="margin:0">The project file as the project last applied it, with references to secrets, never their values.</p><SpecView text={spec} />{/if}

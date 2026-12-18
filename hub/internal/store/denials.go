@@ -7,18 +7,18 @@ import (
 	"time"
 )
 
-// Denial is a group of the refusals and failures a project's proxy recorded for one instance: one host, one protocol, one
+// Denial is a group of the refusals and failures a project's proxy recorded for one agent: one host, one protocol, one
 // reason code.
 type Denial struct {
 	Project         string
-	Instance        string // the instance's id; empty when the proxy could not tell who it was
-	ClaimedAgent    string // the name the client sent in its proxy credentials: part of the group, so wrong ones are told apart by name
+	AgentID         string // empty when the proxy could not tell who it was
+	ClaimedAgentID  string // the agent the client's proxy credentials named: part of the group, so wrong ones are told apart
 	Client          string // the address of the latest
 	UserAgent       string // what the latest client said it was
 	Protocol, Host  string
 	Code            string
 	Event, Decision string
-	Agent, Actor    string
+	Actor           string // who spawned the agent
 	Profile, Server string
 	Text            string
 	Count           int
@@ -42,15 +42,15 @@ func (s *Store) RecordDenials(ctx context.Context, seen []Denial) error {
 	projects := map[string]bool{}
 	for _, d := range seen {
 		_, err := tx.ExecContext(ctx, `INSERT INTO denials
-			(project, instance, claimed_agent, protocol, host, code, event, decision, agent, client, user_agent, actor, profile, server, text,
+			(project, agent_id, claimed_agent_id, protocol, host, code, event, decision, client, user_agent, actor, profile, server, text,
 				count, first_at, last_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (project, instance, claimed_agent, protocol, host, code) DO UPDATE SET
-				event = excluded.event, decision = excluded.decision, agent = excluded.agent, client = excluded.client, user_agent = excluded.user_agent,
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (project, agent_id, claimed_agent_id, protocol, host, code) DO UPDATE SET
+				event = excluded.event, decision = excluded.decision, client = excluded.client, user_agent = excluded.user_agent,
 				actor = CASE WHEN excluded.actor = '' THEN denials.actor ELSE excluded.actor END,
 				profile = excluded.profile, server = excluded.server, text = excluded.text, count = denials.count + excluded.count,
 				first_at = MIN(denials.first_at, excluded.first_at), last_at = MAX(denials.last_at, excluded.last_at), fixed_at = NULL`,
-			d.Project, d.Instance, d.ClaimedAgent, d.Protocol, d.Host, d.Code, d.Event, d.Decision, d.Agent, d.Client, d.UserAgent, d.Actor,
+			d.Project, d.AgentID, d.ClaimedAgentID, d.Protocol, d.Host, d.Code, d.Event, d.Decision, d.Client, d.UserAgent, d.Actor,
 			d.Profile, d.Server, d.Text, d.Count, d.First.UnixMilli(), d.Last.UnixMilli())
 		if err != nil {
 			return err
@@ -66,13 +66,13 @@ func (s *Store) RecordDenials(ctx context.Context, seen []Denial) error {
 	return tx.Commit()
 }
 
-// FixDenials marks the open groups of an instance's host and protocol for one of the steps as fixed: the instance got through at
+// FixDenials marks the open groups of an agent's host and protocol for one of the steps as fixed: the instance got through at
 // at, after them.
-func (s *Store) FixDenials(ctx context.Context, project, instance, protocol, host string, events []string, at time.Time) error {
+func (s *Store) FixDenials(ctx context.Context, project, agentID, protocol, host string, events []string, at time.Time) error {
 	for _, event := range events {
-		_, err := s.db.ExecContext(ctx, `UPDATE denials SET fixed_at = ? WHERE project = ? AND instance = ? AND protocol = ?
+		_, err := s.db.ExecContext(ctx, `UPDATE denials SET fixed_at = ? WHERE project = ? AND agent_id = ? AND protocol = ?
 			AND host = ? AND event = ? AND fixed_at IS NULL AND last_at <= ?`,
-			at.UnixMilli(), project, instance, protocol, host, event, at.UnixMilli())
+			at.UnixMilli(), project, agentID, protocol, host, event, at.UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (s *Store) FixDenials(ctx context.Context, project, instance, protocol, hos
 
 // Denials lists a project's groups, the most recently seen first.
 func (s *Store) Denials(ctx context.Context, project string) ([]Denial, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT project, instance, claimed_agent, protocol, host, code, event, decision, agent, client,
+	rows, err := s.db.QueryContext(ctx, `SELECT project, agent_id, claimed_agent_id, protocol, host, code, event, decision, client,
 		user_agent, actor, profile, server, text, count, first_at, last_at, fixed_at FROM denials WHERE project = ? ORDER BY last_at DESC, host`, project)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func (s *Store) Denials(ctx context.Context, project string) ([]Denial, error) {
 		var d Denial
 		var first, last int64
 		var fixed sql.NullInt64
-		if err := rows.Scan(&d.Project, &d.Instance, &d.ClaimedAgent, &d.Protocol, &d.Host, &d.Code, &d.Event, &d.Decision, &d.Agent,
+		if err := rows.Scan(&d.Project, &d.AgentID, &d.ClaimedAgentID, &d.Protocol, &d.Host, &d.Code, &d.Event, &d.Decision,
 			&d.Client, &d.UserAgent, &d.Actor, &d.Profile, &d.Server, &d.Text, &d.Count, &first, &last, &fixed); err != nil {
 			return nil, err
 		}

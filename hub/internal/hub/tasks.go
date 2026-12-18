@@ -79,7 +79,7 @@ type Spawning struct {
 type BusyError struct{ Task Task }
 
 func (e BusyError) Error() string {
-	return fmt.Sprintf("%s: the %s task of %s has not ended", e.Task.Agent, e.Task.Verb, e.Task.Actor)
+	return fmt.Sprintf("%s: the %s task of %s has not ended", e.Task.Name, e.Task.Verb, e.Task.Actor)
 }
 
 // ExistsError is returned for a spawn of a name an agent of the project has.
@@ -107,7 +107,15 @@ type TaskView struct {
 	CanDismiss bool
 }
 
+// agentKey is what one task at a time runs on: an agent by its id, or a spawn by the name it asks for ("spawn:" before it).
 type agentKey struct{ project, agent string }
+
+func keyOf(t Task) agentKey {
+	if t.AgentID == "" {
+		return agentKey{t.Project, "spawn:" + t.Name}
+	}
+	return agentKey{t.Project, t.AgentID}
+}
 
 type taskList struct {
 	mu   sync.Mutex
@@ -184,19 +192,20 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	} else if s.RichUI {
 		return Task{}, ErrNoRichUI
 	}
-	if t, ok := h.busyTask(project, name); ok {
+	if t, ok := h.busyTask(project, "spawn:"+name); ok {
 		return Task{}, BusyError{Task: t}
 	}
-	if _, err := h.authorize(ctx, user, project, name, rbac.Spawn, "", "agent.spawn"); err != nil {
+	if _, err := h.authorize(ctx, user, project, "", rbac.Spawn, "", "agent.spawn"); err != nil {
 		return Task{}, err
 	}
-	t := Task{Verb: VerbSpawn, Project: project, Agent: name, Template: template, Actor: rbac.Actor(user.ID)}
+	t := Task{Verb: VerbSpawn, Project: project, Name: name, Template: template, Actor: rbac.Actor(user.ID)}
 	// The task's text goes to the project only: the hub's task list keeps what was done, never what the agent was asked.
 	req := links.SpawnRequest{Template: template, Name: name, Actor: t.Actor, StarterName: displayName(user), Task: s.Task, Unattended: s.Unattended, AHP: s.RichUI}
 	// one at a time per project, in order: the engine's project lock would make them wait for each other anyway, and not in order
-	return h.startTask(ctx, t, true, func(ctx context.Context, e links.Engine, progress func(string)) error {
+	// the agent's id comes with the project the link pushes once it exists (spawned): a task asks the link nothing after its verb
+	return h.startTask(ctx, t, true, func(ctx context.Context, e links.Engine, progress func(string)) (string, error) {
 		_, err := e.Spawn(ctx, req, progress)
-		return err
+		return "", err
 	})
 }
 
@@ -213,7 +222,7 @@ func displayName(user store.User) string {
 	return name
 }
 
-// StartOperation checks that the user may start, stop or remove the agent, and starts a task that does it.
+// StartOperation checks that the user may start, stop or remove the agent, by its id, and starts a task that does it.
 func (h *Hub) StartOperation(ctx context.Context, user store.User, verb, project, agent string) (Task, error) {
 	if verb != VerbStart && verb != VerbStop && verb != VerbRm {
 		return Task{}, fmt.Errorf("unknown operation %q", verb)
@@ -224,31 +233,32 @@ func (h *Hub) StartOperation(ctx context.Context, user store.User, verb, project
 	if t, ok := h.busyTask(project, agent); ok {
 		return Task{}, BusyError{Task: t}
 	}
-	creator, err := h.creatorOf(ctx, project, agent)
+	live, err := h.liveAgent(ctx, project, agent)
 	if err != nil {
 		return Task{}, err
 	}
-	if _, err := h.authorize(ctx, user, project, agent, rbac.Operate, creator, "agent."+verb); err != nil {
+	if _, err := h.authorize(ctx, user, project, agent, rbac.Operate, live.Owner(), "agent."+verb); err != nil {
 		return Task{}, err
 	}
-	t := Task{Verb: verb, Project: project, Agent: agent, Actor: rbac.Actor(user.ID)}
+	t := Task{Verb: verb, Project: project, AgentID: agent, Name: live.Name, Template: live.Template, Actor: rbac.Actor(user.ID)}
 	// a removal takes the project's lock, as a spawn does
-	return h.startTask(ctx, t, verb == VerbRm, func(ctx context.Context, e links.Engine, progress func(string)) error {
+	return h.startTask(ctx, t, verb == VerbRm, func(ctx context.Context, e links.Engine, progress func(string)) (string, error) {
 		switch verb {
 		case VerbStart:
-			return e.Start(ctx, agent)
+			return agent, e.Start(ctx, agent)
 		case VerbStop:
-			return e.Stop(ctx, agent)
+			return agent, e.Stop(ctx, agent)
 		}
-		return e.Remove(ctx, agent, progress)
+		return agent, e.Remove(ctx, agent, progress)
 	})
 }
 
-type taskFunc func(ctx context.Context, e links.Engine, progress func(string)) error
+// taskFunc does a task, and returns the id of the agent it was done on: the one a spawn made.
+type taskFunc func(ctx context.Context, e links.Engine, progress func(string)) (string, error)
 
 // startTask records the task and runs it. A queued one waits for the queued task of the project before it.
 func (h *Hub) startTask(ctx context.Context, t Task, queued bool, do taskFunc) (Task, error) {
-	key, project := agentKey{t.Project, t.Agent}, t.Project
+	key, project := keyOf(t), t.Project
 	h.tasks.mu.Lock()
 	h.tasks.init()
 	if id, ok := h.tasks.busy[key]; ok { // asked for twice at once
@@ -263,7 +273,7 @@ func (h *Hub) startTask(ctx context.Context, t Task, queued bool, do taskFunc) (
 	}
 	// a failure shown on the agent gives way to what is done on it now; the activity keeps it
 	for id, old := range h.tasks.open {
-		if (agentKey{old.Project, old.Agent}) == key && old.Over() {
+		if keyOf(*old) == key && old.Over() {
 			delete(h.tasks.open, id)
 			if err := h.store.DismissTask(ctx, id); err != nil {
 				h.log.Warn("dismiss a task", "task", id, "err", err)
@@ -297,11 +307,47 @@ func (h *Hub) startTask(ctx context.Context, t Task, queued bool, do taskFunc) (
 		}
 		err := run.Err()
 		if err == nil {
-			err = h.call(run, t.Project, func(ctx context.Context, e links.Engine) error { return do(ctx, e, progress) })
+			err = h.call(run, t.Project, func(ctx context.Context, e links.Engine) error {
+				agent, err := do(ctx, e, progress)
+				if agent != "" && t.AgentID == "" {
+					h.setAgent(task, agent)
+				}
+				return err
+			})
 		}
-		h.endTask(task, done, err)
+		h.endTask(task, key, done, err)
 	}()
 	return t, nil
+}
+
+// spawned gives the spawns of a project that have not found their agent yet the one the project has now by the name they asked for.
+func (h *Hub) spawned(project string, p links.Project) {
+	ids := map[string]string{}
+	for _, a := range p.Agents {
+		ids[a.Name] = a.ID
+	}
+	h.tasks.mu.Lock()
+	var found []*Task
+	for _, t := range h.tasks.open {
+		if t.Project == project && t.Verb == VerbSpawn && t.AgentID == "" && ids[t.Name] != "" {
+			found = append(found, t)
+		}
+	}
+	h.tasks.mu.Unlock()
+	for _, t := range found {
+		h.setAgent(t, ids[t.Name])
+	}
+}
+
+// setAgent records the agent a spawn made. The task keeps the key it was busy under until it ends.
+func (h *Hub) setAgent(task *Task, agent string) {
+	h.tasks.mu.Lock()
+	task.AgentID = agent
+	id := task.ID
+	h.tasks.mu.Unlock()
+	if err := h.store.SetTaskAgent(context.Background(), id, agent); err != nil {
+		h.log.Warn("record the agent a spawn made", "task", id, "err", err)
+	}
 }
 
 func (h *Hub) setStep(task *Task, step string) {
@@ -314,7 +360,10 @@ func (h *Hub) setStep(task *Task, step string) {
 	}
 }
 
-func (h *Hub) endTask(task *Task, done chan struct{}, err error) {
+func (h *Hub) endTask(task *Task, key agentKey, done chan struct{}, err error) {
+	if p, ok := h.knownProject(task.Project); ok {
+		h.spawned(task.Project, p)
+	}
 	h.tasks.mu.Lock()
 	task.State, task.Ended = store.TaskDone, time.Now()
 	switch {
@@ -326,7 +375,7 @@ func (h *Hub) endTask(task *Task, done chan struct{}, err error) {
 	t := *task
 	h.tasks.mu.Unlock()
 	if err != nil {
-		h.log.Warn("task failed", "verb", t.Verb, "project", t.Project, "agent", t.Agent, "actor", t.Actor, "err", err)
+		h.log.Warn("task failed", "verb", t.Verb, "project", t.Project, "agent", t.AgentID, "name", t.Name, "actor", t.Actor, "err", err)
 	}
 	// The end is in the store before the task leaves the maps: waitTask reads the store as soon as it no longer finds the task's
 	// channel, and would otherwise find it still running, with no error.
@@ -334,7 +383,7 @@ func (h *Hub) endTask(task *Task, done chan struct{}, err error) {
 		h.log.Warn("record the end of a task", "task", t.ID, "err", err)
 	}
 	h.tasks.mu.Lock()
-	delete(h.tasks.busy, agentKey{t.Project, t.Agent})
+	delete(h.tasks.busy, key)
 	delete(h.tasks.done, t.ID)
 	if t.State == store.TaskDone {
 		delete(h.tasks.open, t.ID)
@@ -422,22 +471,23 @@ func (h *Hub) openTasks(project string) []Task {
 
 // withTasks puts on each agent what the hub does on it, or the failure nobody dismissed; the latest wins. An agent the project does
 // not have (yet, or any more) is shown while a task runs on it, and a spawn that failed is shown until it is dismissed: a spawn is one
-// agent from when it was asked for, and a removal does not leave a gap before it ends.
+// agent from when it was asked for, and a removal does not leave a gap before it ends. A spawn that has not made its agent yet has no id:
+// it is shown by the name it asked for.
 func (h *Hub) withTasks(user store.User, role rbac.Role, project string, agents []AgentView) []AgentView {
-	index := map[string]int{}
+	index := map[agentKey]int{}
 	for i, a := range agents {
-		index[a.Name] = i
+		index[agentKey{project, a.ID}] = i
 	}
 	for _, t := range h.openTasks(project) {
-		i, ok := index[t.Agent]
+		i, ok := index[keyOf(t)]
 		if !ok {
 			if t.Over() && t.Verb != VerbSpawn {
 				continue // it failed on an agent that is gone since: the activity has it
 			}
-			agents = append(agents, AgentView{Agent: links.Agent{Name: t.Agent, Template: t.Template, Actor: t.Actor},
+			agents = append(agents, AgentView{Agent: links.Agent{Name: t.Name, ID: t.AgentID, Template: t.Template, Actor: t.Actor},
 				CanOperate: rbac.Can(user.Subject(), role, rbac.Operate, t.Actor)})
 			i = len(agents) - 1
-			index[t.Agent] = i
+			index[keyOf(t)] = i
 		}
 		creator := agents[i].Owner()
 		agents[i].Task = &TaskView{Task: t, CanDismiss: t.Over() && rbac.Can(user.Subject(), role, rbac.Operate, creator)}
@@ -466,14 +516,10 @@ func (h *Hub) DismissTask(ctx context.Context, user store.User, project, id stri
 		return ErrTaskRunning
 	}
 	creator := t.Actor
-	if p, ok := h.knownProject(project); ok {
-		for _, a := range p.Agents {
-			if a.Name == t.Agent {
-				creator = a.Owner()
-			}
-		}
+	if owner, err := h.ownerOf(ctx, project, t.AgentID); err == nil {
+		creator = owner
 	}
-	if _, err := h.authorize(ctx, user, project, t.Agent, rbac.Operate, creator, "task.dismiss"); err != nil {
+	if _, err := h.authorize(ctx, user, project, t.AgentID, rbac.Operate, creator, "task.dismiss"); err != nil {
 		return err
 	}
 	if err := h.store.DismissTask(ctx, id); err != nil && !errors.Is(err, store.ErrNoTask) {
@@ -496,7 +542,7 @@ func (h *Hub) forgetTasks(project string) {
 	}
 }
 
-// Tasks lists the latest tasks of a project, or of one of its agents, newest first: the project's activity.
+// Tasks lists the latest tasks of a project, or of one of its agents by its id, newest first: the project's activity.
 func (h *Hub) Tasks(ctx context.Context, user store.User, project, agent string, limit int) ([]Task, error) {
 	if _, err := h.inspect(ctx, user, project); err != nil {
 		return nil, err

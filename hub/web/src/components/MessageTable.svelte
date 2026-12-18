@@ -7,12 +7,13 @@
   import type { ChatMessage } from "../lib/types";
   import Pill from "./Pill.svelte";
 
-  let { agent, messages }: { agent: string; messages: ChatMessage[] } = $props();
+  // agent: its id; project: where the agents it wrote with link to their pages
+  let { agent, messages, project }: { agent: string; messages: ChatMessage[]; project?: string } = $props();
 
   let opened = $state<Record<string, boolean>>({});
   const kinds: Record<string, string> = { request: "request", question: "question", resolution: "reply", update: "update" };
   // the message went out from the agent when the agent sent it
-  const out = (m: ChatMessage) => m.fromAgent && m.from === agent;
+  const out = (m: ChatMessage) => m.fromAgent === agent;
   const asks = (m: ChatMessage) => m.kind === "request" || m.kind === "question";
 </script>
 
@@ -25,7 +26,7 @@
           <td title={stamp(m.time)}>{ago(m.time)}</td>
           <td class="with">
             <span class="dir" title={out(m) ? "sent" : "received"} aria-label={out(m) ? "sent to" : "received from"}>{out(m) ? "→" : "←"}</span>
-            <Actor actor={out(m) ? addressOf(m.to, m.toAgent, m.toUser) : addressOf(m.from, m.fromAgent, m.fromUser)} operator />
+            <Actor actor={out(m) ? addressOf(m.to, m.toAgent, m.toUser) : addressOf(m.from, m.fromAgent, m.fromUser)} {project} operator />
           </td>
           <td>{kinds[m.kind] ?? m.kind}</td>
           <td class="wrap">

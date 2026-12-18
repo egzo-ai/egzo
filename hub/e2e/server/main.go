@@ -186,13 +186,14 @@ func (w *world) seed(machine string) error {
 		return err
 	}
 	now := time.Now()
-	e.SetAgent(links.Agent{Name: "coder-1", ID: newInstanceID(), Template: "coder", State: "running", Activity: "working", Actor: "operator",
+	coder, reviewer := newInstanceID(), newInstanceID()
+	e.SetAgent(links.Agent{Name: "coder-1", ID: coder, Template: "coder", State: "running", Activity: "working", Actor: "operator",
 		Status: "refactoring the parser on " + machine, Created: now})
-	e.SetAgent(links.Agent{Name: "reviewer-1", Template: "reviewer", State: "exited", Activity: "stopped", Actor: "operator", Created: now})
+	e.SetAgent(links.Agent{Name: "reviewer-1", ID: reviewer, Template: "reviewer", State: "exited", Activity: "stopped", Actor: "operator", Created: now})
 	cpus := 0.4
 	e.SetResources(
-		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRS", AgentName: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
-		links.Resources{AgentID: "01JAB3C4D5E6F7G8H9JKMNPQRT", AgentName: "reviewer-1", Runtime: "docker/kata", CPUs: 1},
+		links.Resources{AgentID: coder, AgentName: "coder-1", Runtime: "docker/runc", Memory: 4 << 30, CPUs: 2, Usage: &links.Usage{Memory: 312 << 20, CPUs: &cpus}},
+		links.Resources{AgentID: reviewer, AgentName: "reviewer-1", Runtime: "docker/kata", CPUs: 1},
 	)
 	if err := seedFiles(e); err != nil {
 		return err
@@ -303,6 +304,14 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		case "id":
 			_ = json.NewEncoder(rw).Encode(idOf()) // the client went away: nothing to tell it
 			return
+		case "agent-id": // the id of the agent the project has now under the name c.Agent: what its page's address takes
+			a, ok := agentOf(e, c.Agent)
+			if !ok {
+				http.Error(rw, "no agent "+c.Agent, http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(rw).Encode(a.ID) // the client went away: nothing to tell it
+			return
 		case "down":
 			e.Drop()
 		case "up":
@@ -369,7 +378,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			_ = json.NewEncoder(rw).Encode(map[string]string{"code": code}) // the client went away: nothing to tell it
 			return
 		case "set-agent":
-			actor := orDefault(c.Actor, "operator")
+			actor := addressOf(e, orDefault(c.Actor, "operator"))
 			principal := ""
 			if c.User != "" { // working for that user in the end: spawned by them, or by c.Actor, an agent working for them
 				user, err := db.UserByName(ctx, c.User)
@@ -378,7 +387,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 					return
 				}
 				principal = "user:" + user.ID
-				actor = orDefault(c.Actor, principal)
+				actor = orDefault(addressOf(e, c.Actor), principal)
 			}
 			container := "running"
 			if c.State == "stopped" {
@@ -390,6 +399,8 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			}
 			e.SetAgent(links.Agent{Name: c.Agent, ID: id, Template: orDefault(c.Template, "coder"), State: container, Activity: orDefault(c.State, "idle"),
 				Status: c.Text, Waiting: c.Waiting, Actor: actor, Principal: principal, Created: time.Now()})
+		case "rm-agent": // the agent is removed, as `egzo agent rm` would: the hub keeps its history
+			e.RemoveAgent(c.Agent)
 		case "audit":
 			a, ok := agentOf(e, c.Agent)
 			if !ok {
@@ -446,7 +457,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		case "rich-agent": // an agent spawned in AHP mode (a new one, or one the hub spawned), and its AHP server
 			a, ok := agentOf(e, c.Agent)
 			if !ok {
-				a = links.Agent{Name: c.Agent, ID: newInstanceID(), Template: "coder", State: "running", Activity: "idle", Actor: orDefault(c.Actor, "operator"), Created: time.Now()}
+				a = links.Agent{Name: c.Agent, ID: newInstanceID(), Template: "coder", State: "running", Activity: "idle", Actor: addressOf(e, orDefault(c.Actor, "operator")), Created: time.Now()}
 			}
 			a.AHP = true
 			e.SetAgent(a)
@@ -473,7 +484,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 				from, line = "user:"+user.ID, "check egzo message "+c.Code+" and handle the request for me."
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: c.Agent, AgentName: c.Agent, Actor: from, To: "agent:" + c.Agent, Kind: "request", Subject: c.Subject, Text: c.Text})
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: idFor(e, c.Agent), AgentName: c.Agent, Actor: addressOf(e, from), To: "agent:" + idFor(e, c.Agent), Kind: "request", Subject: c.Subject, Text: c.Text})
 			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 				if _, err := db.MessageOf(ctx, idOf(), c.Code); err == nil {
 					break
@@ -483,10 +494,10 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		case "message-event": // the events feed carries a message (c.Code, of c.Kind) from c.Actor to c.Role (an address) or to the user c.User, with
 			// c.Subject, c.Text, c.Re and c.Choices, or the resolution of one (c.State: its outcome)
 			if c.State != "" {
-				e.PushEvent(links.Event{Type: "resolved", ID: c.Code, AgentID: c.Agent, AgentName: c.Agent, Actor: c.Actor, Outcome: c.State})
+				e.PushEvent(links.Event{Type: "resolved", ID: c.Code, AgentID: idFor(e, c.Agent), AgentName: c.Agent, Actor: addressOf(e, c.Actor), Outcome: c.State})
 				break
 			}
-			to := c.Role
+			to := addressOf(e, c.Role)
 			if c.User != "" {
 				user, err := db.UserByName(ctx, c.User)
 				if err != nil {
@@ -495,7 +506,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 				to = "user:" + user.ID
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: c.Agent, AgentName: c.Agent, Actor: c.Actor, To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: idFor(e, c.Agent), AgentName: c.Agent, Actor: addressOf(e, c.Actor), To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
 				Text: c.Text, Re: c.Re, Choices: c.Choices})
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
 			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
@@ -514,7 +525,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 					reference = ref
 				}
 			}
-			job := links.Event{Type: "job." + state, ID: c.Job, AgentID: c.Agent, AgentName: c.Agent, Actor: "agent:" + c.Agent, Job: &hublink.JobEvent{
+			job := links.Event{Type: "job." + state, ID: c.Job, AgentID: idFor(e, c.Agent), AgentName: c.Agent, Actor: "agent:" + idFor(e, c.Agent), Job: &hublink.JobEvent{
 				Template: template, Image: image, Digest: digest, Reference: reference,
 				Request: orDefault(c.Request, "the-request-hash"), Egress: orDefault(c.Egress, "prod"), Timeout: orDefault(c.Timeout, "10m"),
 				Runtime: c.Runtime, Resources: c.Resources, Command: c.Command, Files: c.Files, Bundle: c.Bundle, Secrets: c.Secrets, Services: c.Services,
@@ -528,7 +539,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			}
 			if c.Op == "job-event" {
 				if c.Actor != "" {
-					job.Actor = c.Actor
+					job.Actor = addressOf(e, c.Actor)
 				} else if state == "approved" || state == "denied" {
 					job.Actor = "egzo"
 				} else {
@@ -572,6 +583,22 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 		rw.WriteHeader(http.StatusNoContent)
 	})
 	return mux
+}
+
+// idFor is the id of the agent the project has under name, or the one it had: what the link says it by. A test names agents.
+func idFor(e *fake.Engine, name string) string {
+	if a, ok := agentOf(e, name); ok {
+		return a.ID
+	}
+	return fake.IDOf(name)
+}
+
+// addressOf is an address as the link says it: agent:<name>, as a test writes it, is the agent's id.
+func addressOf(e *fake.Engine, address string) string {
+	if name, ok := strings.CutPrefix(address, "agent:"); ok {
+		return "agent:" + idFor(e, name)
+	}
+	return address
 }
 
 func agentOf(e *fake.Engine, name string) (links.Agent, bool) {
@@ -631,7 +658,7 @@ func seedFiles(e *fake.Engine) error {
 			return err
 		}
 	}
-	for _, served := range []struct{ workspace, instance, dir string }{{"docs", "", docs}, {"repo", "coder-0", worktree}} {
+	for _, served := range []struct{ workspace, instance, dir string }{{"docs", "", docs}, {"repo", "01JAB3C4D5E6F7G8H9JKMNPQRS", worktree}} { // coder-0, removed
 		root, err := os.Open(served.dir)
 		if err != nil {
 			return err

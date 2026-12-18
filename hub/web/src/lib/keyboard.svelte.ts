@@ -1,5 +1,5 @@
 // The keyboard of the whole app: the leader chord (inside a terminal and out), and single-key shortcuts on pages.
-import { app, seesLinks, toast } from "./app.svelte";
+import { agentName, app, seesLinks, toast } from "./app.svelte";
 import { Leader, type LeaderAction } from "./leader";
 import { href, nav, navigate } from "./router.svelte";
 import { sendTo } from "./registry";
@@ -28,7 +28,7 @@ function run(action: LeaderAction): void {
       const t = termById(workspace.active);
       if (t) {
         closeTerm(t.id);
-        toast(`Detached from ${t.agent}. The agent keeps running.`);
+        toast(`Detached from ${agentName(t.project, t.agent)}. The agent keeps running.`);
       }
       break;
     }

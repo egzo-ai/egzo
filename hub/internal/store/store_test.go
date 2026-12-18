@@ -447,8 +447,8 @@ func TestSessionsExpireAndStoreOnlyAHash(t *testing.T) {
 
 func TestTheAuditLogIsKeptPerProjectNewestFirst(t *testing.T) {
 	s := open(t)
-	s.Audit(ctx, AuditEntry{Actor: "user:u1", Action: "agent.stop", Project: "web", Agent: "coder-1", Allowed: true})
-	s.Audit(ctx, AuditEntry{Actor: "user:u2", Action: "agent.rm", Project: "web", Agent: "coder-1", Allowed: false, Detail: "not allowed"})
+	s.Audit(ctx, AuditEntry{Actor: "user:u1", Action: "agent.stop", Project: "web", AgentID: "01JBX7Q0000000000000000001", Allowed: true})
+	s.Audit(ctx, AuditEntry{Actor: "user:u2", Action: "agent.rm", Project: "web", AgentID: "01JBX7Q0000000000000000001", Allowed: false, Detail: "not allowed"})
 	s.Audit(ctx, AuditEntry{Actor: "user:u2", Action: "agent.rm", Project: "other"})
 	entries, err := s.AuditOf(ctx, "web", 10)
 	if err != nil || len(entries) != 2 {
@@ -459,24 +459,24 @@ func TestTheAuditLogIsKeptPerProjectNewestFirst(t *testing.T) {
 	}
 }
 
-func TestWrongCredentialsAreGroupedByTheNameClaimedAndKeepTheLatestClient(t *testing.T) {
+func TestWrongCredentialsAreGroupedByTheAgentClaimedAndKeepTheLatestClient(t *testing.T) {
 	s := open(t)
 	web := registered(t, s, "web")
 	at := time.Now().Truncate(time.Millisecond)
 	attempt := func(claimed, client string, n int) Denial {
-		return Denial{Project: web, ClaimedAgent: claimed, Client: client, UserAgent: "curl/8.11.1", Protocol: "https",
+		return Denial{Project: web, ClaimedAgentID: claimed, Client: client, UserAgent: "curl/8.11.1", Protocol: "https",
 			Host: "example.com", Code: "credentials", Event: "connect", Decision: "deny", Count: 1, First: at.Add(time.Duration(n) * time.Second),
 			Last: at.Add(time.Duration(n) * time.Second)}
 	}
-	if err := s.RecordDenials(ctx, []Denial{attempt("coder-1", "10.0.0.2", 0), attempt("coder-2", "10.0.0.3", 1)}); err != nil {
+	if err := s.RecordDenials(ctx, []Denial{attempt("01JBX7Q0000000000000000001", "10.0.0.2", 0), attempt("01JBX7Q0000000000000000002", "10.0.0.3", 1)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordDenials(ctx, []Denial{attempt("coder-1", "10.0.0.4", 2)}); err != nil {
+	if err := s.RecordDenials(ctx, []Denial{attempt("01JBX7Q0000000000000000001", "10.0.0.4", 2)}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Denials(ctx, web)
-	if len(got) != 2 || got[0].ClaimedAgent != "coder-1" || got[0].Count != 2 || got[0].Client != "10.0.0.4" || got[0].UserAgent != "curl/8.11.1" ||
-		got[1].ClaimedAgent != "coder-2" || got[1].Agent != "" {
+	if len(got) != 2 || got[0].ClaimedAgentID != "01JBX7Q0000000000000000001" || got[0].Count != 2 || got[0].Client != "10.0.0.4" || got[0].UserAgent != "curl/8.11.1" ||
+		got[1].ClaimedAgentID != "01JBX7Q0000000000000000002" || got[1].AgentID != "" {
 		t.Fatalf("groups = %+v", got)
 	}
 }
@@ -485,8 +485,8 @@ func TestDenialsGroupAndAreBoundedAndAFixHoldsUntilTheNextOne(t *testing.T) {
 	s := open(t)
 	web := registered(t, s, "web")
 	at := time.Now().Truncate(time.Millisecond)
-	group := Denial{Project: web, Instance: "01JBX7Q0000000000000000000", Protocol: "https", Host: "evil.example",
-		Code: "not-in-profile", Event: "connect", Decision: "deny", Agent: "coder-1", Actor: "user:alice", Profile: "default", Count: 2, First: at, Last: at}
+	group := Denial{Project: web, AgentID: "01JBX7Q0000000000000000000", Protocol: "https", Host: "evil.example",
+		Code: "not-in-profile", Event: "connect", Decision: "deny", Actor: "user:alice", Profile: "default", Count: 2, First: at, Last: at}
 	if err := s.RecordDenials(ctx, []Denial{group}); err != nil {
 		t.Fatal(err)
 	}
@@ -501,11 +501,11 @@ func TestDenialsGroupAndAreBoundedAndAFixHoldsUntilTheNextOne(t *testing.T) {
 	}
 
 	// a fix before the last denial does not count; one after it does, until the next denial
-	s.FixDenials(ctx, web, group.Instance, "https", "evil.example", []string{"connect"}, at.Add(500*time.Millisecond))
+	s.FixDenials(ctx, web, group.AgentID, "https", "evil.example", []string{"connect"}, at.Add(500*time.Millisecond))
 	if got, _ := s.Denials(ctx, web); !got[0].Fixed.IsZero() {
 		t.Error("fixed by an allow older than the last denial")
 	}
-	s.FixDenials(ctx, web, group.Instance, "https", "evil.example", []string{"connect"}, at.Add(2*time.Second))
+	s.FixDenials(ctx, web, group.AgentID, "https", "evil.example", []string{"connect"}, at.Add(2*time.Second))
 	if got, _ := s.Denials(ctx, web); !got[0].Fixed.Equal(at.Add(2 * time.Second)) {
 		t.Errorf("not fixed: %+v", got[0])
 	}
@@ -759,7 +759,7 @@ func TestForgettingAProjectTakesWhatIsKeyedByIt(t *testing.T) {
 	u := login(t, s, "a")
 	web := registered(t, s, "web")
 	s.SetRole(ctx, web, u.ID, rbac.User)
-	s.AddTask(ctx, Task{Verb: "spawn", Project: web, Agent: "x", Actor: "operator"})
+	s.AddTask(ctx, Task{Verb: "spawn", Project: web, Name: "x", Actor: "operator"})
 	s.Audit(ctx, AuditEntry{Actor: "operator", Action: "agent.stop", Project: web})
 	if err := s.ForgetProject(ctx, web, hublink.StateApproved); err != nil {
 		t.Fatal(err)

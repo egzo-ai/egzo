@@ -35,8 +35,8 @@
     poll(async () => {
       try {
         const g = await api.graph(project);
-        const nodes = new Set([...g.people.map((p) => p.id), ...g.agents.map((a) => "agent:" + a.name)]);
-        const fallback = new Map(g.agents.map((a) => ["agent:" + a.name, nodes.has(a.spawnedBy) ? a.spawnedBy : (a.principal ?? "")]));
+        const nodes = new Set([...g.people.map((p) => p.id), ...g.agents.map((a) => "agent:" + a.id)]);
+        const fallback = new Map(g.agents.map((a) => ["agent:" + a.id, nodes.has(a.spawnedBy) ? a.spawnedBy : (a.principal ?? "")]));
         const root = (g.people.find((p) => p.role === "owner") ?? g.people[0])?.id ?? ROOT;
         parents = pickParents([...fallback.keys()], nodes, fallback, delegations(g.messages), parents, root);
         graph = g;
@@ -50,7 +50,7 @@
   );
 
   const isAgent = (id: string) => id.startsWith("agent:");
-  const nameOf = (id: string) => (isAgent(id) ? id.slice(6) : (graph?.people.find((p) => p.id === id)?.name ?? id));
+  const nameOf = (id: string) => (isAgent(id) ? (graph?.agents.find((a) => a.id === id.slice(6))?.name ?? id.slice(6)) : (graph?.people.find((p) => p.id === id)?.name ?? id));
   const harness = (template: string) => templates?.find((t) => t.name === template)?.harness;
   const hostsOf = (agent: string) =>
     (graph?.hosts ?? []).filter((h) => h.agent === agent).sort((a, b) => b.conns + b.denied - a.conns - a.denied).slice(0, 3);
@@ -59,8 +59,8 @@
   const cards = $derived.by((): Card[] => {
     if (!graph) return [];
     const people = graph.people.map((p) => ({ id: p.id, label: p.name, sub: p.role || (p.id === "operator" ? "the CLI" : "person"), person: true, kind: "", chips: [] }));
-    const agents = graph.agents.map((a) => ({ id: "agent:" + a.name, label: a.name, sub: [a.template, harness(a.template)].filter(Boolean).join(" · "), person: false,
-      kind: agentStatus(a).kind, chips: showNet ? hostsOf(a.name) : [], agent: a }));
+    const agents = graph.agents.map((a) => ({ id: "agent:" + a.id, label: a.name, sub: [a.template, harness(a.template)].filter(Boolean).join(" · "), person: false,
+      kind: agentStatus(a).kind, chips: showNet ? hostsOf(a.id) : [], agent: a }));
     return [...people, ...agents];
   });
   // the app's face is monospace: a text longer than the card is cut
@@ -146,7 +146,7 @@
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); f(); }
   };
   // the envelope opens the agent's chat when it waits on you there, else your inbox on its messages
-  const inboxOf = (a: Graph["agents"][number]) => (a.waitsInChat ? href.agent(project, a.name) : href.inbox(false, { project, agent: a.name }));
+  const inboxOf = (a: Graph["agents"][number]) => (a.waitsInChat ? href.agent(project, a.id) : href.inbox(false, { project, agent: a.id }));
   const waits = (a: Graph["agents"][number]) => {
     const n = a.waitingOnYou ?? 0;
     const jobs = a.waitingOnJob ?? 0;
@@ -259,17 +259,17 @@
       <table class="table" data-testid="graph-agents">
         <thead><tr><th>Agent</th><th>Reports to</th><th>Spawned by</th><th>Activity</th><th>Status</th><th>Messages</th>{#if showNet}<th>Hosts</th>{/if}</tr></thead>
         <tbody>
-          {#each graph.agents as a (a.name)}
-            {@const id = "agent:" + a.name}
+          {#each graph.agents as a (a.id)}
+            {@const id = "agent:" + a.id}
             <tr>
-              <td><a href={href.agent(project, a.name)}>{a.name}</a> <span class="muted">{a.template}</span></td>
+              <td><a href={href.agent(project, a.id)}>{a.name}</a> <span class="muted">{a.template}</span></td>
               <td>{parents.has(id) ? nameOf(parents.get(id)!) : "—"}</td>
               <td>{nameOf(a.spawnedBy)}</td>
               <td><Pill kind={agentStatus(a).kind} label={agentStatus(a).label} />
                 {#if a.waitingOnYou}<a class="env" href={inboxOf(a)} aria-label={waits(a)} data-testid="waiting-on-you" data-kind={a.waitingOnJob ? "job" : "mail"}><Icon name={a.waitingOnJob ? "job" : "mail"} size="sm" /></a>{/if}</td>
               <td class="wrap">{a.status ?? ""}</td>
-              <td><a href={href.agent(project, a.name, "activity")}>{totals(id)}</a></td>
-              {#if showNet}<td class="wrap">{#each hostsOf(a.name) as h, i}{i ? ", " : ""}<span class:refused={h.denied > 0}>{h.host} ({h.denied ? `${h.denied} refused` : h.conns})</span>{:else}<span class="muted">—</span>{/each}</td>{/if}
+              <td><a href={href.agent(project, a.id, "activity")}>{totals(id)}</a></td>
+              {#if showNet}<td class="wrap">{#each hostsOf(a.id) as h, i}{i ? ", " : ""}<span class:refused={h.denied > 0}>{h.host} ({h.denied ? `${h.denied} refused` : h.conns})</span>{:else}<span class="muted">—</span>{/each}</td>{/if}
             </tr>
           {/each}
         </tbody>

@@ -1,18 +1,18 @@
 // Who did something, in words, where a component does not fit (a tooltip, a line of text). components/Actor.svelte shows it on a page.
 import type { ActorRef } from "./types";
 
-/** An actor from an agent's `actor` label as the hub keeps it (user:<id>, agent:<name>, operator), with the name the hub gave a user. */
-export function actorOf(raw: string | undefined, userName?: string): ActorRef {
+/** An actor from an address as the hub keeps it (user:<id>, agent:<id>, operator), with the name the hub gave it. */
+export function actorOf(raw: string | undefined, name?: string): ActorRef {
   if (!raw || raw === "operator") return { kind: "cli" };
   if (raw === "hub") return { kind: "hub" };
-  if (raw.startsWith("user:")) return userName ? { kind: "user", id: raw.slice(5), name: userName } : { kind: "unknown", id: raw.slice(5) };
-  if (raw.startsWith("agent:")) return { kind: "agent", name: raw.slice(6) };
+  if (raw.startsWith("user:")) return name ? { kind: "user", id: raw.slice(5), name } : { kind: "unknown", id: raw.slice(5) };
+  if (raw.startsWith("agent:")) return { kind: "agent", id: raw.slice(6), name: name || raw.slice(6) };
   return { kind: "unknown", name: raw };
 }
 
-/** A message's sender or recipient: the hub says an agent, a person by id, or the operator or egzo as they are. */
-export function addressOf(words: string, agent?: boolean, userId?: string): ActorRef {
-  if (agent) return { kind: "agent", name: words };
+/** A message's sender or recipient: the hub says an agent by id, a person by id, or the operator or egzo as they are. */
+export function addressOf(words: string, agentId?: string, userId?: string): ActorRef {
+  if (agentId) return { kind: "agent", id: agentId, name: words };
   if (userId) return { kind: "user", id: userId, name: words };
   if (words === "operator") return { kind: "cli" };
   if (words === "egzo") return { kind: "hub" };

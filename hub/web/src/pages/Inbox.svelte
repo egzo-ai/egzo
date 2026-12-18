@@ -4,7 +4,7 @@
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
   import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
-  import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
+  import { agentName, app, errorText, refreshSession, toast } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
   import { jobStateKind, jobStateLabel } from "../lib/jobs";
   import { agentStatus } from "../lib/agentstatus";
@@ -18,6 +18,7 @@
   let items = $state<InboxItem[] | null>(null);
   const params = $derived(new URLSearchParams(nav.path.split("?")[1] ?? ""));
   const project = $derived(params.get("project") ?? "");
+  // agent: an agent's id; its name is on its items
   const agent = $derived(project ? (params.get("agent") ?? "") : "");
   let expanded = $state<Record<string, boolean>>({});
   // the card whose free answer is open, and whether it declines
@@ -86,7 +87,7 @@
       {#each projects as [id, name] (id)}
         <button type="button" class="chip" aria-pressed={project === id && !agent} onclick={() => navigate(href.inbox(archived, { project: project === id && !agent ? "" : id }))}>{name}</button>
       {/each}
-      {#if agent}<button type="button" class="chip" aria-pressed="true" data-testid="inbox-agent" onclick={() => navigate(href.inbox(archived, { project }))}>{agent} <span aria-hidden="true">×</span><span class="sr-only">: show every agent</span></button>{/if}
+      {#if agent}<button type="button" class="chip" aria-pressed="true" data-testid="inbox-agent" onclick={() => navigate(href.inbox(archived, { project }))}>{(items ?? []).find((i) => i.agent === agent)?.agentName ?? agentName(project, agent)} <span aria-hidden="true">×</span><span class="sr-only">: show every agent</span></button>{/if}
     </div>
   {/if}
 
@@ -102,7 +103,7 @@
       {#each shown as i (i.id)}
         <article class="card" data-testid="inbox-item" data-message={i.id}>
           <header>
-            <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><b><Actor actor={{ kind: "agent", name: i.agent }} project={i.project} /></b>
+            <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><b><Actor actor={{ kind: "agent", id: i.agent, name: i.agentName }} project={i.project} /></b>
             {#if i.activity || i.kind === "chat"}{@const st = shownStatus(i)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
             {#if i.kind === "job" && i.job}<Pill kind={jobStateKind(i.job.state)} label={jobStateLabel(i.job.state)} />{/if}
