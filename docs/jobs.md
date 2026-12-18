@@ -31,13 +31,21 @@ agents:
 
 - `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request; without that
   key, an agent cannot request a job.
-- `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
+- `image:` or `build:` says what the job's container runs; one of them is required, and they exclude each other. `image:` is
+  any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
   agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
   template that already names a digest is published as written, once the image is on the engine. An image that cannot be
   pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
   naming the job template. A locally built image is pinned to its local digest (on Podman, `localhost/…@sha256:…`) and
   must stay on the engine: it cannot be pulled back from a registry if it is removed or pruned. To move a job to a new image,
   pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
+- `build:` builds the image with `egzo project up`, in the same short and long forms as an agent template, with the context
+  relative to the project file ([images](images.md#let-egzo-build-it)): `up` builds it as it builds an agent's, then pins
+  the job template to the built image's digest exactly as a pulled image above, so the approval binds that digest and the
+  link checks it is on the engine before a run. A job has no harness, so a build gets no harness images as build arguments.
+  The built image is known to the engine alone (a local tag and digest, no registry): **it must stay on the engine**, or the
+  job cannot run — removing or pruning it cannot be undone by pulling. Re-running `egzo project up` after changing the
+  context builds a new image and pins the template to its new digest.
 - `timeout:` is a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - `egress:` is the profile the job's container reaches the network under; it is `default` when left out.
 - `resources:` takes `cpus`, `memory` and `pids` as an agent template does. A template without `pids:` gets the same default
@@ -46,8 +54,9 @@ agents:
   `disk:` is refused: a job has no volumes. `project check` applies the same runtime rules as for templates, and refuses a
   runtime on Podman.
 - `secrets:` and `services:` are the allowlists, each a map of name to the description an agent reads before writing a job.
-- The settings that give an agent extra privileges are refused: `drop_capabilities: false`, `cap_add`, `security_opt`,
-  `workspaces`, `ports` and a `browser`.
+- The capability settings are agent-only: `drop_capabilities:`, `cap_add:` and `security_opt:` cannot appear on a job
+  template at all (nor can `workspaces:`, `ports:` or a `browser:`). A job always runs with every capability dropped and
+  `no-new-privileges` set, so an approval can never carry extra privileges with it.
 
 This page is the request, the approval, what reaches the job, and what an approver should check.
 
@@ -251,8 +260,9 @@ A job's container is made by the same code and helpers as an agent's, with nothi
 - The template's `timeout:` is enforced by the link; at its end the container is killed with `SIGKILL`. A person can kill it
   sooner from the hub.
 
-The settings that give an agent extra privileges are refused under a job template: `drop_capabilities: false`, `cap_add`,
-`security_opt`, `workspaces`, `ports` and a `browser`. A job always drops every capability, mounts only its bundle read-only,
+The capability settings are agent-only and are refused under a job template: `drop_capabilities:`, `cap_add:` and
+`security_opt:` (like `workspaces:`, `ports:` and a `browser:`) cannot appear there at all — the types a job template is
+built from have no such keys. A job always drops every capability, mounts only its bundle read-only,
 serves no port and runs no browser, so approving a job cannot also mean Docker inside it, a workspace, a published port or a
 browser.
 
@@ -289,7 +299,9 @@ An approval is a decision that code written by an agent may run once with the ac
   job is needed for. The description is covered by the request hash and kept in the job's audit record.
 - **The image.** The view shows `repository@digest`: the digest was pinned when `egzo project up` last ran, the hash covers
   this digest, and the job runs exactly this digest. Check it is the repository and image you expect. A tag changed since
-  `up` does not change the pinned digest until `up` runs again.
+  `up` does not change the pinned digest until `up` runs again. When the template names a `build:`, the digest is the image
+  `up` built on this engine from that context — it is not in any registry, and the same Dockerfile and context are what
+  `up` builds again if it is removed.
 - **The secrets and services.** Check the agent asks only for what the job needs. Services give stand-ins the job cannot read;
   `secrets` give the job the real values as files, which it can print or send where its egress profile allows. Remember that
   the job's output comes back as is.

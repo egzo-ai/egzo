@@ -422,7 +422,8 @@ agents:
 - **`egress:`** is the egress profile the job's container reaches the network under, and the profile whose services its
   `services:` must name. It is `default` when left out, as for an agent. Its `ssh:` servers are reachable from the job with
   `ssh <name>` when the image carries `openssh-client`; the key stays in the proxy ([jobs](jobs.md#ssh-to-servers)).
-- **`image:`** is the image a job's container runs, any image, and it is required. egzo adds what it gives an agent's container
+- **`image:`** is the image a job's container runs, any image; it is required unless the template names `build:` (they
+  exclude each other). egzo adds what it gives an agent's container
   (the project CA, the proxy settings, `/etc/hosts`, a temporary `/tmp` and `/var/tmp`, a fixed non-root user), so the image needs
   no egzo changes. `egzo project up` makes sure the image is on the engine (pulling it if missing) and pins the job template to
   its repository digest (`repository@sha256:…`): the approval covers that digest, and the job runs exactly it. An image that
@@ -431,6 +432,13 @@ agents:
   the engine: it cannot be pulled back from a registry if it is removed or pruned. A template that already names a digest is
   published as written, once the image is on the engine. To update a job's image, pull the new tag and re-run
   `egzo project up`. `egzo project check` does not pull anything.
+- **`build:`** builds the image with `egzo project up`, in [a template's short and long forms](#agents) (the string form is
+  the context; the context is relative to the project file), instead of naming an `image:`. `up` builds it as it builds an
+  agent's, then pins the job template to the built image's digest exactly as a pulled image: the approval binds that digest
+  and the link checks it is on the engine before a run. A job has no harness, so its build gets no harness images as build
+  arguments (and setting egzo's own is refused, as for an agent). A built image is known to the engine alone: **it must stay
+  on the engine**, and re-running `egzo project up` is how a changed context reaches a job — it builds a new image and pins
+  the new digest. A `build:` Dockerfile runs at `up`, outside the proxy, as an agent's does ([images](images.md#let-egzo-build-it)).
 - **`timeout:`** is how long a job may run, a positive duration such as `30s` or `10m`; it is `10m` when left out.
 - **`resources:`** limits the job's container as an agent template's does: `cpus` (such as `1.5`), `memory` (a size such as
   `512m` or `4g`) and `pids` (a process limit). A job that leaves `pids:` out gets the same default process limit as an agent.
@@ -450,8 +458,9 @@ agents:
   code and the output (each stream cut to what a message carries), and the event carries the sha256 of all output streamed
   (the reply is truncated, but the hash covers everything).
 
-The settings that give an agent extra privileges are not for a job template, and are refused there: `drop_capabilities: false`,
-`cap_add`, `security_opt`, `workspaces`, `ports`, and a `browser`. A job always drops every capability and sets `no-new-privileges`,
+The capability settings are agent-only and are not for a job template — refused there, not merely ignored:
+`drop_capabilities:`, `cap_add:` and `security_opt:` (like `workspaces:`, `ports:` and a `browser:`) cannot appear under
+`jobs:` at all. A job always drops every capability and sets `no-new-privileges`,
 mounts only its bundle, read-only, serves no port and runs no browser: an approval for a job must not also mean Docker inside it,
 a workspace, a published port or a browser.
 
@@ -459,7 +468,8 @@ A template's `jobs:` works as `spawns:` does: it names job templates under `jobs
 of the file, or one named twice, is refused. A change of `jobs:` makes no agent stale, as for `spawns:`: the control sidecar
 reads it when an agent asks.
 
-`egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
+`egzo project check` refuses a job template with neither an `image:` nor a `build:` (or both), a build whose context or
+Dockerfile is missing, an unknown egress profile, a secret reference that does not
 resolve (an unknown vault, an invalid name) or is the project's `secret_key`, a service the job's egress profile does not declare
 with a credential, a service that is an OAuth sign-in (a job has no sign-in, so the proxy would have no token to put in its
 stand-in's place), an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under

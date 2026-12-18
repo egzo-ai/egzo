@@ -139,8 +139,10 @@ func TestEachKindAcceptsOnlyItsOwnKeys(t *testing.T) {
 	if _, err := Parse([]byte(jobOnly)); err != nil {
 		t.Errorf("a job template refused its own keys: %v", err)
 	}
-	if _, err := Parse([]byte("agents:\n  coder:\n    harness: custom\n    image: alpine:3\n    timeout: 3m\n")); err == nil {
-		t.Error("an agent template accepted a job's timeout")
+	for _, key := range []string{"timeout: 3m", "secrets: { env/K: x }", "services: { db: y }"} {
+		if _, err := Parse([]byte("agents:\n  coder:\n    harness: custom\n    image: alpine:3\n    " + key + "\n")); err == nil {
+			t.Errorf("an agent template accepted a job-only key %q", key)
+		}
 	}
 }
 

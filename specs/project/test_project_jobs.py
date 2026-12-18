@@ -397,6 +397,41 @@ def test_a_job_image_only_in_the_registry_is_pinned_by_up_and_its_job_runs(engin
         registry.forget(remote)
 
 
+def test_a_job_built_by_up_is_pinned_to_its_digest_and_runs(engine, egzo, fake_hub, session_image, make_project, agent_image):
+    """`build:` on a job template: `up` builds the image as it builds an agent's, pins the job template to the built
+    image's digest, and the approved job runs exactly that image."""
+    p = fresh_project(make_project, engine, egzo)
+    try:
+        context = p.mkdir("jobctx")
+        (context / "Dockerfile").write_text(f"FROM {agent_image}\nRUN echo built-job > /marker\n")
+        worker = custom(session_image, env={"FAKE_TUI": "cat"}, jobs=["prod-deploy"])
+        p.write(spec(
+            hub={"url": fake_hub.url, "ca": str(fake_hub.ca)},
+            egress={"default": {}},
+            agents={"coder": worker},
+            jobs={"prod-deploy": {"build": "./jobctx", "egress": "default", "timeout": "1m"}},
+        ))
+        up = p.ok("project up", timeout=300)
+        assert "build image" in up.stdout and "prod-deploy" in up.stdout, up.stdout
+        p.ok("project register", input=fake_hub.code("alice") + "\n")
+        coder = Agent(engine, p, p.spawn("coder"))
+        listed, error = tool(coder, "agents")
+        assert error is None, error
+        pinned = listed["job_templates"]["prod-deploy"]["image"]
+        assert pinned.startswith("localhost/egzo-build/") and "@sha256:" in pinned, pinned
+        accepted, error = tool(coder, "run_job", template="prod-deploy",
+                               files={"run.sh": "#!/bin/sh\ncat /marker\n"}, command=["./run.sh"], description="run the built job")
+        assert error is None, error
+        [event] = requested(fake_hub, p, accepted["id"])
+        assert event["Job"]["reference"] == pinned and event["Job"]["digest"] == pinned.split("@", 1)[1], event["Job"]
+        decide(fake_hub, p, "approve_job", accepted["id"], event["Job"]["request"])
+        assert eventually(lambda: status(coder, accepted["id"])["state"] == "done", 60), status(coder, accepted["id"])
+        [message] = result_message(fake_hub, p, accepted["id"])
+        assert "built-job" in message["Text"], message["Text"]
+    finally:
+        cleanup(p, engine)
+
+
 def test_retagging_and_pulling_a_job_image_does_not_change_the_pinned_digest_until_up_runs_again(
     engine, egzo, fake_hub, session_image, make_project, registry
 ):
