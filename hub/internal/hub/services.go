@@ -157,39 +157,40 @@ func servicesView(said links.Services, uses map[string]store.ServiceUse) Service
 
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 
-// serviceState says how a service stands, and why, in words.
+// serviceState says how a service stands, and the few words the page shows under it: its state's pill and its Last answer column say
+// the rest, so a state that needs no more has none (CLAUDE.md, "UI text in the hub").
 func serviceState(s ServiceView, signInError string) (string, string) {
 	u := s.Use
 	rejected := u != nil && !u.LastRejected.IsZero() && u.LastRejected.After(u.LastOK)
 	rejection := ""
 	if rejected {
-		rejection = fmt.Sprintf("the service answered %d at %s, after the last success: the credential may be wrong, expired or lack a permission", u.RejectedStatus, stamp(u.LastRejected))
+		rejection = fmt.Sprintf("answered %d after the last success", u.RejectedStatus)
 	}
 	switch s.Kind {
 	case hublink.CredentialNone:
-		return ServiceNone, "no credential: the agents may reach its hosts, with nothing set on their requests"
+		return ServiceNone, ""
 	case hublink.CredentialOAuth:
 		switch {
 		case s.SignIn == nil:
-			text := "the proxy could not say how the sign-in stands"
+			text := "the proxy did not say"
 			if signInError != "" {
-				text += ": " + signInError
+				text = signInError
 			}
 			return ServiceUnknown, text
 		case s.SignIn.State == "ended":
-			text := "the sign-in ended: new agents will ask to sign in"
+			text := "new agents will ask to sign in"
 			if s.SignIn.Ended != "" {
-				text = "the sign-in ended (" + s.SignIn.Ended + "): new agents will ask to sign in"
+				text = s.SignIn.Ended + "; " + text
 			}
 			return ServiceEnded, text
 		case s.SignIn.State != "live":
-			return ServiceSignedOut, "nobody signed in: new agents will ask to sign in, and the first sign-in serves every agent"
+			return ServiceSignedOut, "new agents will ask to sign in"
 		case rejected:
 			return ServiceRejected, rejection
 		}
-		text := "signed in; the proxy renews the token"
+		text := "auto-renews"
 		if !s.SignIn.Expires.IsZero() {
-			text += ", which expires at " + stamp(s.SignIn.Expires)
+			text = "expires: " + stamp(s.SignIn.Expires) + ", auto-renews"
 		}
 		return ServiceLive, text
 	}
@@ -197,9 +198,9 @@ func serviceState(s ServiceView, signInError string) (string, string) {
 	case rejected:
 		return ServiceRejected, rejection
 	case u != nil && !u.LastOK.IsZero():
-		return ServiceOK, "last success at " + stamp(u.LastOK)
+		return ServiceOK, ""
 	case u != nil && !u.LastUsed.IsZero():
-		return ServiceUsed, "used at " + stamp(u.LastUsed) + ", with no success and no rejection yet"
+		return ServiceUsed, "no answer yet"
 	}
-	return ServiceUnused, "no request has carried its credential since the hub keeps count"
+	return ServiceUnused, "never used"
 }
