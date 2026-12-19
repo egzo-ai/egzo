@@ -17,7 +17,7 @@
 </script>
 
 {#if actor.kind === "user"}
-  <span class="actor" data-kind="user" data-actor={actor.id || undefined} title="person{me ? ' (you)' : ''}: {actor.name}"><Icon name="person" size="sm" /><span class="nm">{you && me ? "you" : actor.name}</span></span>
+  <span class="actor" data-kind="user" data-actor={actor.id || undefined} title="person{me ? ' (you)' : ''}: {actor.name}"><Icon name="person" size="sm" />{#if actor.id}<a class="nm" href={href.user(actor.id)}>{you && me ? "you" : actor.name}</a>{:else}<span class="nm">{you && me ? "you" : actor.name}</span>{/if}</span>
 {:else if actor.kind === "agent"}
   <span class="actor" class:muted={removed} data-kind="agent" data-actor={actor.id || undefined} data-removed={removed || undefined} title="agent: {actor.name}{removed ? ' (removed)' : ''}"><Icon name="bot" size="sm" />{#if project && actor.id}<a class="nm" href={href.agent(project, actor.id)}>{actor.name}</a>{:else}<span class="nm">{actor.name}</span>{/if}</span>
 {:else if actor.kind === "cli" && operator}

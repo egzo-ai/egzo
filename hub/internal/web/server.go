@@ -128,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	api("DELETE "+apiPrefix+"/links/{id}", s.operatorOnly(s.forgetLink))
 	api("GET "+apiPrefix+"/audit", s.operatorOnly(s.hubAudit))
 	api("GET "+apiPrefix+"/users", s.operatorOnly(s.listUsers))
+	api("GET "+apiPrefix+"/users/{id}", s.profile)
 	api("PUT "+apiPrefix+"/users/{id}", s.operatorOnly(s.updateUser))
 	api("DELETE "+apiPrefix+"/users/{id}/identities/{identity}", s.operatorOnly(s.removeIdentity))
 	api("GET "+apiPrefix+"/invites", s.operatorOnly(s.listInvites))

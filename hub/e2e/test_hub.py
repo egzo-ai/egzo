@@ -16,6 +16,14 @@ def section(page, name):
     return page.locator("nav.side").get_by_role("link", name=re.compile(rf"^{re.escape(name)}( (✕ )?\d+( denied)?)?$"))
 
 
+def manage(page, server, username):
+    """Opens a person's profile from the Users list, where an operator manages them; returns its Manage panel."""
+    page.goto(server.url + "/settings/users")
+    page.get_by_test_id("users").get_by_role("link", name=f"Manage {username}").click()
+    expect(page.get_by_test_id("profile")).to_be_visible()
+    return page.get_by_test_id("manage")
+
+
 def spawn(page, name, template=None, made=True):
     """Spawns from the project page: the dialog closes at once, and the project's list shows the agent being made. It has no page until
     it is made (an agent is its id, which the spawn gives it): then the page opens, and its terminal unless it has none to open."""
@@ -644,19 +652,19 @@ def test_an_operator_makes_another_person_an_operator_and_the_last_one_stays(hub
     page.get_by_role("tab", name="Users").click()
     users = page.get_by_test_id("users")
     expect(users.locator("tr[data-user]")).to_have_count(2)
-    root_row = users.locator("tr[data-user]").filter(has=page.locator("b", has_text=re.compile("^admin$")))
-    alice_row = users.locator("tr[data-user]").filter(has_text="alice@example.com")
     # the only operator cannot be removed
-    expect(root_row.get_by_role("button", name="Remove operator from admin")).to_be_disabled()
-    expect(alice_row.get_by_test_id("operator-badge")).to_have_count(0)
+    expect(manage(page, hub, "admin").get_by_role("button", name="Remove operator")).to_be_disabled()
 
-    alice_row.get_by_role("button", name="Make alice an operator").click()
+    panel = manage(page, hub, "alice")
+    head = page.get_by_test_id("profile")
+    expect(head.get_by_test_id("operator-badge")).to_have_count(0)
+    panel.get_by_role("button", name="Make operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
-    expect(alice_row.get_by_test_id("operator-badge")).to_have_count(0)
-    alice_row.get_by_role("button", name="Make alice an operator").click()
+    expect(head.get_by_test_id("operator-badge")).to_have_count(0)
+    panel.get_by_role("button", name="Make operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Make operator").click()
     expect(page.get_by_role("status")).to_contain_text("alice is an operator")
-    expect(alice_row.get_by_test_id("operator-badge")).to_be_visible()
+    expect(head.get_by_test_id("operator-badge")).to_be_visible()
 
     # alice now has the settings, and oversees every project
     alice.goto(hub.url + "/")
@@ -664,17 +672,17 @@ def test_an_operator_makes_another_person_an_operator_and_the_last_one_stays(hub
     expect(projects_table(alice).locator("[data-project]")).to_have_count(4)  # every project of both machines, none of them granted
     expect(projects_table(alice).locator("[data-project]").first).to_contain_text("operator")
 
-    # with two operators, admin may step down, and is then no operator
-    expect(root_row.get_by_role("button", name="Remove operator from admin")).to_be_enabled()
-    root_row.get_by_role("button", name="Remove operator from admin").click()
+    # with two operators, admin may step down, and is then no operator: their own profile has nothing to manage any more
+    panel = manage(page, hub, "admin")
+    expect(panel.get_by_role("button", name="Remove operator")).to_be_enabled()
+    panel.get_by_role("button", name="Remove operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Remove operator").click()
-    expect(page.get_by_role("heading", name="Forbidden")).to_be_visible()
+    expect(page.get_by_role("status")).to_contain_text("admin is no longer an operator")
+    expect(page.get_by_test_id("manage")).to_have_count(0)
     expect(page.get_by_role("link", name=re.compile("^Settings"))).to_have_count(0)
 
     # alice is the last one
-    alice.goto(hub.url + "/settings/users")
-    last = alice.get_by_test_id("users").locator("tr[data-user]").filter(has_text="alice@example.com")
-    expect(last.get_by_role("button", name="Remove operator from alice")).to_be_disabled()
+    expect(manage(alice, hub, "alice").get_by_role("button", name="Remove operator")).to_be_disabled()
 
 
 def test_the_users_list_shows_each_persons_roles_and_searches_by_name(hub, page, new_person):
@@ -712,6 +720,52 @@ def test_the_users_list_shows_each_persons_roles_and_searches_by_name(hub, page,
     expect(users).to_contain_text("Nobody matches")
     search.fill("")
     expect(users.locator("tr[data-user]")).to_have_count(3)
+
+
+def test_a_persons_name_opens_their_profile_which_shows_each_viewer_only_what_they_see_elsewhere(hub, page, new_person):
+    sign_in(page, hub, "admin")
+    bob = new_person("bob")
+    carol = new_person("carol")  # no role anywhere
+    new_person("alice")
+    hub.world("grant", project="web", user="alice", role="user")
+    hub.world("grant", project="web", user="bob", role="user")
+    hub.world("set-agent", project="web", agent="alice-1", template="coder", user="alice", state="working")
+
+    # a member: alice's name on her agent opens her profile, with her agent there and nothing a member does not see
+    bob.goto(hub.url + hub.p("web"))
+    bob.get_by_test_id("agents").locator("tr", has_text="alice-1").get_by_test_id("owner").get_by_role("link", name="alice").click()
+    profile = bob.get_by_test_id("profile")
+    expect(profile.get_by_role("heading", name="alice")).to_be_visible()
+    alice_url = bob.url
+    row = bob.get_by_test_id("profile-projects").locator("tr[data-project]")
+    expect(row).to_have_count(1)
+    expect(row.get_by_test_id("profile-agent")).to_contain_text("alice-1")
+    expect(row.get_by_test_id("profile-role")).to_have_text("-")  # only owners see who holds what
+    expect(profile.get_by_test_id("profile-email")).to_have_count(0)
+    for hidden in ("manage", "profile-account", "profile-activity"):
+        expect(bob.get_by_test_id(hidden)).to_have_count(0)
+
+    # the operator, who owns web: her role, her address, what she did, and the controls
+    page.goto(alice_url)
+    expect(page.get_by_test_id("profile-projects").locator("tr[data-project]").get_by_test_id("profile-role")).to_have_text("user")
+    expect(page.get_by_test_id("profile-email")).to_have_text("alice@example.com")
+    expect(page.get_by_test_id("profile-account")).to_be_visible()
+    expect(page.get_by_test_id("profile-activity")).to_be_visible()
+    expect(page.get_by_test_id("manage")).to_be_visible()
+
+    # somebody who shares no project with her: nothing, as for nobody at all
+    carol.goto(alice_url)
+    expect(carol.get_by_test_id("profile")).to_have_count(0)
+    expect(carol.get_by_text("you share no project with this person")).to_be_visible()
+
+    # your own name, on your account page, opens your profile, with a way back to the settings
+    bob.goto(hub.url + "/settings/account")
+    bob.get_by_test_id("account").get_by_role("link", name="bob").click()
+    expect(bob.get_by_test_id("profile").get_by_role("heading", level=1)).to_contain_text("(you)")
+    expect(bob.get_by_test_id("profile-account")).to_be_visible()
+    expect(bob.get_by_test_id("manage")).to_have_count(0)
+    bob.get_by_role("link", name="Your account settings").click()
+    expect(bob.get_by_test_id("account")).to_be_visible()
 
 
 def test_the_audit_log_shows_who_did_what_and_what_was_refused(hub, page, new_person):
@@ -839,12 +893,13 @@ def test_the_starter_account_links_single_sign_on_and_then_signs_in_with_it(hub,
 def test_a_disabled_person_is_signed_out_and_cannot_sign_in_again(hub, page, new_person):
     sign_in(page, hub, "admin")
     alice = new_person("alice")
-    page.goto(hub.url + "/settings/users")
-    row = page.get_by_test_id("users").locator("tr[data-user]").filter(has_text="alice@example.com")
-    row.get_by_role("button", name="Disable alice").click()
+    manage(page, hub, "alice").get_by_role("button", name="Disable").click()
     page.get_by_role("dialog").get_by_role("button", name="Disable").click()
     expect(page.get_by_role("status")).to_contain_text("alice is disabled")
+    expect(page.get_by_test_id("profile").get_by_test_id("disabled-badge")).to_be_visible()
     # disabled users are hidden behind a filter
+    page.goto(hub.url + "/settings/users")
+    row = page.get_by_test_id("users").locator("tr[data-user]").filter(has_text="alice@example.com")
     expect(row).to_have_count(0)
     page.get_by_label(re.compile("Show disabled users")).check()
     expect(row.get_by_test_id("disabled-badge")).to_be_visible()
@@ -1167,10 +1222,9 @@ def test_an_operator_quota_and_a_person_over_it(hub, page, new_person):
     alice = new_person("alice")
     alice.goto(hub.url + "/settings/links")
     expect(alice.get_by_role("heading", name="Forbidden")).to_be_visible()
-    page.goto(hub.url + "/settings/users")
-    box = page.get_by_label("Project quota of alice")
-    box.fill("1")
-    page.get_by_test_id("users").locator("tr[data-user]").filter(has_text="alice@example.com").get_by_role("button", name="Save").click()
+    panel = manage(page, hub, "alice")
+    panel.get_by_label("Project quota of alice").fill("1")
+    panel.get_by_role("button", name="Save").click()
     expect(page.get_by_role("status")).to_contain_text("alice may connect 1 project")
     alice.reload()
     expect(alice.get_by_role("button", name="Link a project")).to_be_enabled()
@@ -1179,8 +1233,7 @@ def test_an_operator_quota_and_a_person_over_it(hub, page, new_person):
 def test_an_operator_goes_further_only_with_a_role_they_give_themselves(hub, page, new_person):
     sign_in(page, hub, "admin")
     alice = new_person("alice")
-    page.goto(hub.url + "/settings/users")
-    page.get_by_role("button", name="Make alice an operator").click()
+    manage(page, hub, "alice").get_by_role("button", name="Make operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Make operator").click()
     expect(page.get_by_role("status")).to_contain_text("alice is an operator")
 
@@ -1222,8 +1275,7 @@ def test_a_project_left_without_an_owner_is_shown_to_the_operators(hub, page, ne
     alice = new_person("alice")
     hub.world("grant", project="web", user="alice", role="owner")
     hub.world("grant", project="web", user="admin", role="user")
-    page.goto(hub.url + "/settings/users")
-    page.get_by_role("button", name="Disable alice").click()
+    manage(page, hub, "alice").get_by_role("button", name="Disable").click()
     page.get_by_role("dialog").get_by_role("button", name="Disable").click()
     expect(page.get_by_role("status")).to_contain_text("alice is disabled")
     page.goto(hub.url + "/")

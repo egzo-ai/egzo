@@ -86,15 +86,16 @@ Whoever opens the link sees what it grants and who sent it, then, depending on h
   never trusted.
 - The provider's picture is shown as the avatar. It is fetched by the browser, never by the hub, so the hub's content security
   policy allows https images, and the picture's host sees who views the page.
-- **Disabling** (Settings, Users) signs a person out, closes their terminals and refuses their sign-in, by password and by SSO alike.
+- **Disabling** (on the person's profile, opened from Settings, Users) signs a person out, closes their terminals and refuses their sign-in, by password and by SSO alike.
   Their roles stay, unused, until they are enabled again; their agents keep running, and their projects stay linked. People are never deleted:
   the audit log and the agents' labels keep naming them. An operator cannot be disabled; remove operator first.
 - **Settings, Users** answers "what can this person see?": next to each person, the role they hold on each connected project, by project
   name (hover for the machine, which tells two projects of one name apart; the name opens the project's Members tab), and whether they are an
   operator, who oversees every project besides. A revoked project is not listed. Only operators see the list. The search box narrows it to
-  the people whose username or display name holds every word typed, in any case.
+  the people whose username or display name holds every word typed, in any case. **Manage** opens the person's profile, where an operator
+  manages them.
 - A person who signed in with SSO before linking it to `admin` is a second user: disable that user, use **Remove** on its account
-  under Settings, Users, then link again.
+  on that user's profile, then link again.
 
 ## Changing the identity provider
 
@@ -141,9 +142,28 @@ did to agents by the instance id, showing the name for people.
   can change other owners.
 - Agents spawned from the CLI have no person behind them on the hub: admins reach them.
 
+## Profiles
+
+Every person's name in the hub (who started an agent, who sent a message, who did something in an audit log, a member, a user) opens their
+**profile**, at `/u/{id}`. A profile shows nothing the person opening it does not see elsewhere:
+
+| What | Who sees it |
+|---|---|
+| The username, display name, avatar, and whether they are an operator or disabled | anyone who shares a project with them, the operators, the person |
+| The projects they are part of, among those you see, and the agents that work for them there (removed ones too) | the same |
+| Their role on each of those projects | that project's owners, the operators, the person: who holds what is the owners' to see, as on the Members tab |
+| Their email | the owners of a project they are on, the operators, the person |
+| What they did, from the audit log | per project, whoever reads that project's audit log (an admin or owner); everything, hub-wide entries included, for the operators and the person |
+| How they sign in, when they joined and last signed in, their notification devices and their projects against their quota | the operators, the person |
+| **Manage**: make or remove an operator, disable or enable, the project quota, free an account at the provider | the operators |
+
+"Shares a project" means a project the viewer sees on which the person holds a role (other than viewer) or has an agent that works for them.
+Anyone else, and an id that is no person, gets the same "not found": a profile does not say whether an account exists. Your own profile links
+to your account settings, where you change how you sign in and your notifications.
+
 ## Operators
 
-An operator is a flag on a user, not a role. `admin` is one. An operator makes or removes others under **Settings, Users**, or invites one; the last
+An operator is a flag on a user, not a role. `admin` is one. An operator makes or removes others on their profile (from **Settings, Users**), or invites one; the last
 operator cannot be removed.
 
 - **An operator oversees.** They see every project, its owners, its agents and their state, and the links. They manage the users, the invites and the
@@ -157,7 +177,7 @@ operator cannot be removed.
 
 ## Project quotas
 
-The quota on a user, under **Settings, Users** or in the invite that made them, says how many projects they may connect to the hub.
+The quota on a user, on their profile (from **Settings, Users**) or in the invite that made them, says how many projects they may connect to the hub.
 
 - **0, the default, cannot connect one.** An operator is not held to a quota.
 - It is checked when a person makes a link code, and again when the code is spent: two codes are not two projects. A code that finds the quota used up
