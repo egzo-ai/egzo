@@ -10,7 +10,7 @@ A project's **Agents** page is by template: each template the project publishes,
 agents made from it, or "none made from it yet". On a phone each agent is a card. **Template details** (the gear by its name, or the
 template in an agent's details) opens the template's page (`/p/{project}/t/{template}`): what it gives each agent, as cards (harness,
 model, image, and whether the harness's approval prompts are on: off with `permissions: bypass`, the default, since egzo's sandbox is the
-boundary; each workspace with its git repository, branch and layout; the egress profile and every host it allows; ports), its services as
+boundary; each workspace with its git repository, branch and whether its agents get git worktrees; the egress profile, every host it allows and the ports), its services as
 the Services page shows them, the agents made from it, and **Spawn** of that template. The image is the template's own, the custom project
 image `egzo project up` builds, or the harness's stock image (`ghcr.io/egzo-ai/egzo-harness-<harness>:<release>`). A user or password
 written in a repository's address is never shown. A

@@ -300,7 +300,7 @@
     title="{ts.model.join(', ')}: {ts.signIn === 'ended' ? 'the sign-in ended' : 'nobody signed in'}. The first agent to sign in signs in for every agent of the project.">new agents will ask to sign in</a>
 {/snippet}
 
-{#snippet agentList(g: TemplateGroup)}
+{#snippet agentList(g: TemplateGroup, none = "none made from it yet")}
   {#if g.agents.length}
     {#if workspace.phone}
     <ul class="agent-cards" data-testid="agents">{#each g.agents as a (a.id || "spawn:" + a.name)}{@render card(a)}{/each}</ul>
@@ -318,7 +318,7 @@
       <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />
     {/each}
   {:else}
-    <p class="muted tg-none">none made from it yet</p>
+    <p class="muted tg-none">{none}</p>
   {/if}
 {/snippet}
 
@@ -369,7 +369,7 @@
           {:else}<p class="muted" style="margin:0">What this template gave its agents is not known any more.</p>{/if}
           <section class="tgroup" aria-labelledby="t-agents">
             <h2 class="h-section" id="t-agents">Agents made from it</h2>
-            {@render agentList(page)}
+            {@render agentList(page, "none")}
           </section>
         </div>
       {:else}

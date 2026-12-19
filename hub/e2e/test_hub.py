@@ -1362,10 +1362,14 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(facts).to_contain_text("claude-sonnet-5-5")
     expect(facts).to_contain_text("5173/http")
     # a git workspace says its repository, never a password written in its address, and the stock image is named
-    expect(facts.locator("[data-workspace=repo]")).to_contain_text(re.compile(r"github\.com/acme/shop\s*branch main"))
+    expect(facts.locator("[data-workspace=repo]")).to_contain_text(re.compile(r"github\.com/acme/shop\s*branch: main\s*git worktrees: on"))
+    expect(facts.locator("[data-workspace=docs]")).to_contain_text("git worktrees: off")
     expect(facts).not_to_contain_text("s3cret")
     expect(page.get_by_test_id("template-image")).to_contain_text("egzo-harness-claude-code")
-    expect(page.get_by_test_id("template-prompts")).to_contain_text("off")
+    expect(page.get_by_test_id("template-prompts")).to_have_text("off")
+    expect(facts).to_contain_text(re.compile(r"ports\s*web 5173/http"))  # in the Network card
+    # a live sign-in says when its token expires, and that it renews
+    expect(page.get_by_test_id("template-services").locator("tr[data-service=claude]").get_by_test_id("state-text")).to_contain_text("auto-renews")
     expect(page.get_by_test_id("template-page").get_by_test_id("agents").locator("tr[data-agent=coder-1]")).to_be_visible()
     page.get_by_role("button", name="Spawn coder").click()
     expect(page.get_by_role("dialog").get_by_label("Template")).to_have_value("coder")
