@@ -119,7 +119,7 @@
     <div class="phead profile-head">
       <span class="profile-avatar"><Avatar user={u} me={profile.self} /></span>
       <div>
-        <h1 class="h-page">{u.username}{#if profile.self} <span class="muted">(you)</span>{/if}</h1>
+        <h1 class="h-page">{u.username}{#if profile.self}<span class="muted you">(you)</span>{/if}</h1>
         <div class="dim profile-sub">
           {#if u.name && u.name !== u.username}<span>{u.name}</span>{/if}
           {#if u.email}<span data-testid="profile-email" title={u.emailVerified ? "" : "The provider does not say this address is verified"}>{u.email}{u.emailVerified ? "" : " (unverified)"}</span>{/if}
@@ -130,45 +130,6 @@
     </div>
 
     <div style="display:grid;gap:var(--space-4)">
-      {#if manages && profile.account}
-        <section class="panel" aria-labelledby="manage" data-testid="manage">
-          <header><h2 class="h-section" id="manage">Manage</h2></header>
-          <div class="pad">
-            <dl class="facts">
-              <dt>Operator</dt>
-              <dd class="row">
-                <span>{u.isOperator ? "Yes: manages the hub and oversees every project" : "No"}</span>
-                {#if u.isOperator}
-                  <button class="btn" data-size="sm" data-variant="danger" disabled={busy || operators < 2} title={operators < 2 ? "The last operator cannot be removed" : ""} onclick={() => setOperator(false)}>Remove operator</button>
-                  {#if operators < 2}<span class="muted">This hub needs at least one operator: make someone else one first.</span>{/if}
-                {:else if !u.disabled}
-                  <button class="btn" data-size="sm" disabled={busy} onclick={() => setOperator(true)}>Make operator</button>
-                {/if}
-              </dd>
-              <dt>Sign-in</dt>
-              <dd class="row">
-                <span>{u.disabled ? "Disabled: they cannot sign in" : "Enabled"}</span>
-                {#if u.disabled}
-                  <button class="btn" data-size="sm" disabled={busy} onclick={() => setDisabled(false)}>Enable</button>
-                {:else if u.isOperator}
-                  <span class="muted">Remove the operator first to disable them.</span>
-                {:else}
-                  <button class="btn" data-size="sm" data-variant="danger" disabled={busy} onclick={() => setDisabled(true)}>Disable</button>
-                {/if}
-              </dd>
-              <dt><label for="quota">Project quota</label></dt>
-              <dd>
-                <form class="row" onsubmit={saveQuota}>
-                  <input id="quota" class="input" style="width:8ch" type="number" min="0" aria-label="Project quota of {u.username}" value={quota ?? u.projectQuota} oninput={(e) => (quota = e.currentTarget.valueAsNumber)} />
-                  {#if quota !== undefined && quota !== u.projectQuota}<button class="btn" data-size="sm" type="submit" disabled={busy}>Save</button>{/if}
-                  <span class="muted" data-testid="connected">{profile.account.projects} connected{u.isOperator ? "; an operator has no limit" : ""}</span>
-                </form>
-              </dd>
-            </dl>
-          </div>
-        </section>
-      {/if}
-
       {#if profile.account}
         <section class="panel" aria-labelledby="acct" data-testid="profile-account">
           <header><h2 class="h-section" id="acct">Account</h2></header>
@@ -189,6 +150,39 @@
                 {#if !profile.account.hasPassword && !profile.account.identities.length}<span class="muted">nothing: they cannot sign in</span>{/if}
               </dd>
               <dt>Notifications</dt><dd data-testid="push-status">{pushSummary(profile.account.pushDevices)}</dd>
+              {/if}
+              {#if manages}
+              <div class="group" data-testid="manage">
+              <dt>Operator</dt>
+              <dd class="row">
+                <span>{u.isOperator ? "Yes: manages the hub and oversees every project" : "No"}</span>
+                {#if u.isOperator}
+                  <button class="btn" data-size="sm" data-variant="danger" disabled={busy || operators < 2} title={operators < 2 ? "The last operator cannot be removed" : ""} onclick={() => setOperator(false)}>Remove operator</button>
+                  {#if operators < 2}<span class="muted">This hub needs at least one operator: make someone else one first.</span>{/if}
+                {:else if !u.disabled}
+                  <button class="btn" data-size="sm" disabled={busy} onclick={() => setOperator(true)}>Make operator</button>
+                {/if}
+              </dd>
+              <dt>Sign-in</dt>
+              <dd class="row">
+                <span>{u.disabled ? "Disabled: they cannot sign in" : "Enabled"}</span>
+                {#if u.disabled}
+                  <button class="btn" data-size="sm" disabled={busy} onclick={() => setDisabled(false)}>Enable</button>
+                {:else if u.isOperator}
+                  <span class="muted">(an operator cannot be disabled: remove the operator first)</span>
+                {:else}
+                  <button class="btn" data-size="sm" data-variant="danger" disabled={busy} onclick={() => setDisabled(true)}>Disable</button>
+                {/if}
+              </dd>
+              <dt><label for="quota">Project quota</label></dt>
+              <dd>
+                <form class="row" onsubmit={saveQuota}>
+                  <input id="quota" class="input" style="width:8ch" type="number" min="0" aria-label="Project quota of {u.username}" value={quota ?? u.projectQuota} oninput={(e) => (quota = e.currentTarget.valueAsNumber)} />
+                  {#if quota !== undefined && quota !== u.projectQuota}<button class="btn" data-size="sm" type="submit" disabled={busy}>Save</button>{/if}
+                  <span class="muted" data-testid="connected">{profile.account.projects} connected{u.isOperator ? "; an operator has no limit" : ""}</span>
+                </form>
+              </dd>
+              </div>
               {/if}
             </dl>
           </div>
@@ -237,5 +231,7 @@
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-3) var(--space-4); margin: 0; align-items: baseline; }
   .facts dt { color: var(--text-2); }
   .facts dd { margin: 0; }
+  .facts .group { display: contents; }
+  .you { margin-left: 1ch; font-weight: normal; }
   .row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0; }
 </style>
