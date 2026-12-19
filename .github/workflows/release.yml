@@ -198,8 +198,16 @@ jobs:
             echo "$repo@$digest <- ${sources[*]}"
             token=$(curl -fsS -u "$GITHUB_ACTOR:$GH_TOKEN" \
               "https://ghcr.io/token?service=ghcr.io&scope=repository:$name:pull,push" | jq -r .token)
-            curl -fsS -X PUT -H "Authorization: Bearer $token" -H "Content-Type: $(jq -r .mediaType index.json)" \
+            type=$(jq -r .mediaType index.json)
+            curl -fsS -X PUT -H "Authorization: Bearer $token" -H "Content-Type: $type" \
               --data-binary @index.json "https://ghcr.io/v2/$name/manifests/$digest"
+            # ghcr may not serve a manifest it has just accepted (#455): wait, for a bounded time, until it does
+            for try in $(seq 30); do
+              curl -fsS -o /dev/null -I -H "Authorization: Bearer $token" -H "Accept: $type" \
+                "https://ghcr.io/v2/$name/manifests/$digest" && break
+              [ "$try" -lt 30 ] || { echo "ghcr does not serve $repo@$digest after 60s" >&2; exit 1; }
+              sleep 2
+            done
             docker buildx imagetools inspect "$repo@$digest"
             cosign sign --yes "$repo@$digest"
             cosign verify "$repo@$digest" --certificate-identity "$IDENTITY" \
