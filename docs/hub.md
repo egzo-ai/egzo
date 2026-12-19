@@ -6,8 +6,10 @@ separate from the CLI: a container of its own (`ghcr.io/egzo-ai/egzo-hub`). It h
 its own file and [dials out to it](managing-projects.md#linking-to-a-hub), so an agent spawned in the hub shows up in `egzo ps`, and one
 spawned with the CLI shows up in the hub.
 
-A project's **Agents** page is by template: each template the project publishes, with its harness, model and egress profile (its image,
-workspaces and ports behind **Details**) and a button to spawn from it, then the agents made from it, or "none made from it yet". A
+A project's **Agents** page is by template: each template the project publishes, with its harness, model and egress profile, then the
+agents made from it, or "none made from it yet". On a phone each agent is a card. A template's name opens its own page
+(`/p/{project}/t/{template}`): what it gives each agent, as cards (harness, model and permissions; image; workspaces and where they are
+mounted; egress profile and every host it allows; services; ports), the agents made from it, and **Spawn** of that template. A
 template the project no longer publishes keeps a group, marked retired, while it has agents. Each agent says its
 [resources](#resources): its runtime, and its memory and CPU.
 
@@ -422,10 +424,10 @@ answered. Per service:
 
 `egzo project up` refuses a secret that is missing or empty, so a service never runs with an empty one.
 
-The **Agents** page shows the same on each template, in its Details: the services of its profile by name, each with its state's dot, and
+A template's page shows the same: the services of its profile by name, each with its state's dot, and
 the one its harness uses for the model marked **model**: the sign-in Claude Code or Codex signs in to, or the service that holds its key
-(the project decides which, with the rule spawn uses). When that sign-in is not live, the template's header says **new agents will ask to
-sign in** next to Spawn.
+(the project decides which, with the rule spawn uses). When that sign-in is not live, the template's header on the Agents page, and its page, say **new agents
+will ask to sign in**.
 
 How each credential went is kept in the hub's database, from the proxy's audit trail as the link pushes it (see [Network](#network)): a
 request the proxy swapped a sign-in's token in (`injected`), or a stand-in for a secret (`substituted`), with the status it got. The
