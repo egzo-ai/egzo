@@ -83,6 +83,8 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .pill[data-s="unreachable"]::before { content: "⌁"; font-size: 12px; }
 .pill[data-s="warn"]     { --c: var(--status-warn); --c-soft: var(--status-warn-soft); }
 .pill[data-s="warn"]::before { content: "!"; font-weight: 800; font-size: 11px; }
+.pill[data-s="gone"]     { --c: var(--text-3); --c-soft: transparent; border-style: dashed; }
+.pill[data-s="gone"]::before { content: "⊠"; font-size: 11px; }
 .pill[data-s="neutral"]  { --c: var(--text-2); --c-soft: var(--surface-2); }
 .pill[data-s="neutral"]::before { content: none; }
 .pill[data-s="neutral"] { padding-left: var(--space-2); }
@@ -101,6 +103,10 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .dot[data-s="unreachable"] { --c: var(--status-unreachable); background: var(--status-unreachable-soft); box-shadow: none; border: 1px dashed var(--c); }
 .dot[data-s="starting"] { --c: var(--status-starting); animation: pulse 1.4s var(--ease-out) infinite; }
 .dot[data-s="working"] { animation: pulse 1.4s var(--ease-out) infinite; }
+/* an agent whose status the page does not have: its box, empty */
+.dot[data-s="neutral"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+/* an agent the project no longer has: its box, crossed out */
+.dot[data-s="gone"] { --c: var(--text-3); background: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--c) calc(50% - 0.75px), var(--c) calc(50% + 0.75px), transparent calc(50% + 0.75px)); box-shadow: inset 0 0 0 1px var(--c); }
 @media (prefers-reduced-motion: reduce) { .pill::before, .dot { animation: none !important; } }
 
 /* ── Badges: neutral metadata ───────────────────────────────────────── */
@@ -252,6 +258,8 @@ img.avatar { object-fit: cover; padding: 0; }
 /* who did something: a person or a bot icon, then the name (components/Actor.svelte) */
 .actor { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; vertical-align: middle; }
 .actor .icon { flex: none; color: var(--text-3); }
+/* an agent's box takes the room of a person's icon, so names line up */
+.actor .dot { margin: 0 3px; }
 .actor .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .actor a.nm { color: inherit; text-decoration: none; }
 .actor a.nm:hover { text-decoration: underline; }

@@ -578,7 +578,7 @@ def test_a_user_who_may_not_operate_the_agent_has_no_terminal(hub, page, new_per
     bob = new_person("bob")
     hub.world("grant", project="web", user="bob", role="user")
     bob.goto(hub.url + hub.p("web"))
-    expect(bob.get_by_role("heading", name="Agents")).to_be_visible()
+    expect(bob.get_by_role("heading", name="Agent templates")).to_be_visible()
     expect(bob.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1")).to_have_count(0)
 
 
@@ -840,7 +840,7 @@ def test_the_pages_fit_a_phone(single_hub, browser):
     assert page.evaluate("document.documentElement.scrollWidth") <= 392, "the page scrolls sideways on a phone"
     # the project list has no left nav; a project's own nav opens from the menu button
     projects_table(page).get_by_role("link", name="web").first.click()
-    expect(page.get_by_role("heading", name="Agents")).to_be_visible()
+    expect(page.get_by_role("heading", name="Agent templates")).to_be_visible()
     page.get_by_role("button", name="Open menu").click()
     expect(section(page, "Files")).to_be_visible()
     page.get_by_role("button", name="Close menu").click()
@@ -1208,7 +1208,7 @@ def test_a_person_signed_in_accepts_an_invite(hub, page, new_person):
     link = page.get_by_test_id("invite-link").inner_text()
     alice.goto(link)
     alice.get_by_role("button", name="Accept").click()
-    expect(alice.get_by_role("heading", name="Agents")).to_be_visible()
+    expect(alice.get_by_role("heading", name="Agent templates")).to_be_visible()
     expect(alice.get_by_role("navigation", name="Breadcrumb")).to_contain_text("web")
 
 
@@ -1400,7 +1400,7 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     # no Templates entry, and its old address shows the Agents page
     expect(section(page, "Templates")).to_have_count(0)
     page.goto(single_hub.url + single_hub.p("web") + "/templates")
-    expect(page.get_by_role("heading", name="Agents")).to_be_visible()
+    expect(page.get_by_role("heading", name="Agent templates")).to_be_visible()
     expect(page).to_have_url(re.compile(r"/p/[^/]+$"))
 
 
@@ -1421,6 +1421,9 @@ def test_an_agents_owner_is_a_person_or_an_agent_by_its_icon_and_the_cli_owns_no
     agent = agents.locator("tr[data-agent=helper-1]").get_by_test_id("owner").locator(".actor")
     expect(agent).to_have_attribute("data-kind", "agent")
     expect(agent).to_have_text("planner-1")
+    # an agent is its box, coloured by what it does; the bot is a template's
+    expect(agent.locator(".dot")).to_have_attribute("data-s", "working")
+    expect(agent.locator("svg")).to_have_count(0)
     expect(agent.get_by_role("link", name="planner-1")).to_have_attribute("href", single_hub.a("planner-1") + "/chat")
     # an agent's link opens its chat
     agent.get_by_role("link", name="planner-1").click()
@@ -1430,6 +1433,7 @@ def test_an_agents_owner_is_a_person_or_an_agent_by_its_icon_and_the_cli_owns_no
     gone = agents.locator("tr[data-agent=orphan-1]").get_by_test_id("owner").locator(".actor")
     expect(gone).to_have_text("gone-1")
     expect(gone).to_have_attribute("data-removed", "true")
+    expect(gone.locator(".dot")).to_have_attribute("data-s", "gone")
     expect(gone.get_by_role("link", name="gone-1")).to_have_attribute("href", gone_page + "/chat")
     gone.get_by_role("link", name="gone-1").click()
     expect(page.get_by_test_id("removed")).to_be_visible()

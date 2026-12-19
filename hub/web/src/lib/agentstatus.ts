@@ -5,7 +5,7 @@ import { taskDoing, taskFailedLabel } from "./format";
 import type { Task, TaskBrief, TaskVerb } from "./types";
 
 /** The visual families shared by agent status pills and dots (and the generic result/outcome pills). */
-export type StatusKind = "starting" | "working" | "idle" | "running" | "waiting" | "stopped" | "error" | "warn" | "unreachable" | "done" | "neutral";
+export type StatusKind = "starting" | "working" | "idle" | "running" | "waiting" | "stopped" | "error" | "warn" | "unreachable" | "done" | "neutral" | "gone";
 
 export interface Status {
   kind: StatusKind;
@@ -41,7 +41,7 @@ export function agentStatus(a: AgentStatusInput): Status {
     }
     // a task that ended well is no longer a status: the agent itself says what it is doing now
   }
-  if (a.state === "removed") return { kind: "neutral", label: "removed", title: "the project no longer has it" };
+  if (a.state === "removed") return { kind: "gone", label: "removed", title: "the project no longer has it" };
   if (a.waiting) return { kind: "waiting", label: "waiting for you", title: a.status || "waiting for your answer" };
   const running = a.running ?? (a.state ? a.state === "running" : true);
   if (!running) return { kind: "stopped", label: "stopped", title: a.status || undefined };
