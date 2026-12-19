@@ -109,9 +109,11 @@ def test_an_image_with_a_user_of_its_own_runs_as_the_user_egzo_picks_and_writes_
             assert (written.st_uid, written.st_gid) == (os.getuid(), os.getgid()), f"{volume}/{path}"
 
 
-def github_audit(project, agent):
+def github_audit(project, engine, agent):
+    """What the proxy logged of github.com for one agent: the log names agents by instance id."""
+    agent_id = engine.instance(project.name, agent).labels[f"{LABEL_PREFIX}instance-id"]
     events = [json.loads(line) for line in project.ok("proxy log").stdout.splitlines() if line.startswith("{")]
-    return [e for e in events if e.get("host") == "github.com" and e.get("agent_name") == agent]
+    return [e for e in events if e.get("host") == "github.com" and e.get("agent_id") == agent_id]
 
 
 def test_up_clones_the_base_for_the_workspaces_an_agent_lists_without_a_checkout_and_leaves_it_alone_afterwards(sandbox, engine):
@@ -195,16 +197,16 @@ def test_an_instance_is_told_its_own_worktrees_their_branches_and_nothing_about_
 def test_the_fetch_goes_through_the_proxy_as_the_instance_and_no_credential_or_hook_reaches_an_agent(sandbox, engine):
     p = sandbox
     p.spawn("coder", "issue-9")
-    fetched = [e for e in github_audit(p, "issue-9") if e["event"] == "connect" and e["decision"] == "allow"]
+    fetched = [e for e in github_audit(p, engine, "issue-9") if e["event"] == "connect" and e["decision"] == "allow"]
     assert fetched, f"the fetch has the instance's identity; the proxy log:\n{p.ok('proxy log').stdout[-6000:]}"
     assert {e["agent_id"] for e in fetched} == {engine.instance(p.name, "issue-9").labels[f"{LABEL_PREFIX}instance-id"]}
     p.ok("agent spawn coder quiet --no-fetch", timeout=400)
-    assert has_file(engine, p, "README", "quiet") and not github_audit(p, "quiet"), "--no-fetch does not touch the network"
+    assert has_file(engine, p, "README", "quiet") and not github_audit(p, engine, "quiet"), "--no-fetch does not touch the network"
 
     # the fetch uses the url of the file, not the remote of the base (which may be ssh, which the proxy cannot serve)
     git(engine, p, "remote", "set-url", "origin", "ssh://git@github.com/octocat/Hello-World.git")
     p.spawn("coder", "issue-3")
-    assert github_audit(p, "issue-3") and has_file(engine, p, "README", "issue-3")
+    assert github_audit(p, engine, "issue-3") and has_file(engine, p, "README", "issue-3")
     git(engine, p, "remote", "set-url", "origin", REPO)
 
     for text in (shell(engine, p, "cat .git/config").stdout, shell(engine, p, "cat .git", instance="issue-9").stdout):

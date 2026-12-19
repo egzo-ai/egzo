@@ -18,6 +18,7 @@ import time
 
 import pytest
 
+from conftest import LABEL_PREFIX
 from support import custom, spec
 
 REPO = "https://github.com/octocat/Hello-World.git"
@@ -92,9 +93,11 @@ def activities(project, name):
     return [e["text"] for e in rows if e["type"] == "activity" and e.get("agent_name") == name]
 
 
-def github_audit(project, agent):
+def github_audit(project, engine, agent):
+    """What the proxy logged of github.com for one agent: the log names agents by instance id."""
+    agent_id = engine.instance(project.name, agent).labels[f"{LABEL_PREFIX}instance-id"]
     events = [json.loads(line) for line in project.ok("proxy log").stdout.splitlines() if line.startswith("{")]
-    return [e for e in events if e.get("host") == "github.com" and e.get("agent_name") == agent]
+    return [e for e in events if e.get("host") == "github.com" and e.get("agent_id") == agent_id]
 
 
 def test_a_clone_is_a_directory_of_the_instances_home_and_nothing_is_mounted_for_it(sandbox, engine):
@@ -209,12 +212,12 @@ def test_spawn_does_no_git_work_for_a_clone_and_the_agent_clones_the_remote_itse
     # a clone workspace: no base at `up`, no fetch at spawn, one clone as the instance when it starts
     name = spawned(p, engine, "coder", "own")
     assert not engine.volume_exists(p.base_volume("repo")), "`up` makes no base for a clone workspace"
-    assert github_audit(p, name), "the clone goes to the remote through the proxy, as the instance"
+    assert github_audit(p, engine, name), "the clone goes to the remote through the proxy, as the instance"
 
     # a worktree workspace is unchanged: `up` clones the base, spawn fetches into it as the instance unless told not to
     assert p.spawn("tree", "fetcher") == "fetcher"
-    assert github_audit(p, "fetcher"), "the fetch into the base goes through the proxy as the instance"
+    assert github_audit(p, engine, "fetcher"), "the fetch into the base goes through the proxy as the instance"
     quiet = p.spawn("tree", "quiet", "--no-fetch")
-    assert not github_audit(p, quiet), "--no-fetch does not touch the network"
+    assert not github_audit(p, engine, quiet), "--no-fetch does not touch the network"
     assert in_agent(engine, p, quiet, f"test -e {WORKSPACE}/tree/quiet/README || test -d {WORKSPACE}/tree/quiet/.git").returncode == 0, \
         "the worktree is made all the same"
