@@ -375,7 +375,6 @@ export interface CredentialService {
   signIn?: { state: string; ended?: string; expires?: string };
   use?: { lastUsed?: string; lastOk?: string; lastRejected?: string; rejectedStatus?: number };
   state: "ok" | "used" | "rejected" | "unused" | "live" | "signed-out" | "ended" | "unknown" | "none";
-  text: string;
 }
 
 /** What a template reaches services with: its profile's services, its model credential, and a sign-in of it that is not live. */

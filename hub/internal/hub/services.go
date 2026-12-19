@@ -2,10 +2,8 @@ package hub
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/store"
@@ -39,8 +37,6 @@ type ServiceView struct {
 	// Use is how its credential went, as the proxy's audit trail said; nil when nothing went through it.
 	Use   *store.ServiceUse
 	State string
-	// Text says the state in words.
-	Text string
 }
 
 // TemplateServicesView is what a template reaches services with, and what a new agent of it will find.
@@ -138,7 +134,7 @@ func servicesView(said links.Services, uses map[string]store.ServiceUse) Service
 		if u, ok := uses[s.Name]; ok {
 			v.Use = &u
 		}
-		v.State, v.Text = serviceState(v, said.SignInError)
+		v.State = serviceState(v)
 		out.Services = append(out.Services, v)
 		byName[s.Name] = v
 	}
@@ -155,52 +151,34 @@ func servicesView(said links.Services, uses map[string]store.ServiceUse) Service
 	return out
 }
 
-func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
-
-// serviceState says how a service stands, and the few words the page shows under it: its state's pill and its Last answer column say
-// the rest, so a state that needs no more has none (CLAUDE.md, "UI text in the hub").
-func serviceState(s ServiceView, signInError string) (string, string) {
+// serviceState says how a service stands. Only the state: its words are the page's, from the state and the facts beside it (the sign-in's
+// expiry or the reason it ended, the status of the last rejection, the proxy's error).
+func serviceState(s ServiceView) string {
 	u := s.Use
 	rejected := u != nil && !u.LastRejected.IsZero() && u.LastRejected.After(u.LastOK)
-	rejection := ""
-	if rejected {
-		rejection = fmt.Sprintf("answered %d after the last success", u.RejectedStatus)
-	}
 	switch s.Kind {
 	case hublink.CredentialNone:
-		return ServiceNone, ""
+		return ServiceNone
 	case hublink.CredentialOAuth:
 		switch {
 		case s.SignIn == nil:
-			text := "the proxy did not say"
-			if signInError != "" {
-				text = signInError
-			}
-			return ServiceUnknown, text
+			return ServiceUnknown
 		case s.SignIn.State == "ended":
-			text := "new agents will ask to sign in"
-			if s.SignIn.Ended != "" {
-				text = s.SignIn.Ended + "; " + text
-			}
-			return ServiceEnded, text
+			return ServiceEnded
 		case s.SignIn.State != "live":
-			return ServiceSignedOut, "new agents will ask to sign in"
+			return ServiceSignedOut
 		case rejected:
-			return ServiceRejected, rejection
+			return ServiceRejected
 		}
-		text := "auto-renews"
-		if !s.SignIn.Expires.IsZero() {
-			text = "expires: " + stamp(s.SignIn.Expires) + ", auto-renews"
-		}
-		return ServiceLive, text
+		return ServiceLive
 	}
 	switch {
 	case rejected:
-		return ServiceRejected, rejection
+		return ServiceRejected
 	case u != nil && !u.LastOK.IsZero():
-		return ServiceOK, ""
+		return ServiceOK
 	case u != nil && !u.LastUsed.IsZero():
-		return ServiceUsed, "no answer yet"
+		return ServiceUsed
 	}
-	return ServiceUnused, "never used"
+	return ServiceUnused
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { credentialOf, stateDot, statePill } from "./services";
+import { secretRef, stateDot, stateNote, statePill } from "./services";
 import type { CredentialService } from "./types";
 
 const service = (fields: Partial<CredentialService>): CredentialService => ({
-  name: "s", hosts: [], paths: [], kind: "none", profiles: [], templates: [], state: "none", text: "", ...fields,
+  name: "s", hosts: [], paths: [], kind: "none", profiles: [], templates: [], state: "none", ...fields,
 });
 
 describe("services", () => {
@@ -17,8 +17,17 @@ describe("services", () => {
     expect(statePill("rejected")).toEqual(["error", "rejected recently"]);
   });
 
-  it("names the credential and never more", () => {
-    expect(credentialOf(service({ kind: "placeholder", secret: "env/PW", placeholder: "PW" }))).toBe("vault secret env/PW for the placeholder PW");
-    expect(credentialOf(service({ kind: "oauth" }))).toBe("OAuth sign-in");
+  it("splits a secret's reference into its vault and its name", () => {
+    expect(secretRef("main/github/token")).toEqual({ vault: "main", name: "github/token" });
+    expect(secretRef("token")).toEqual({ vault: "", name: "token" });
+  });
+
+  it("says under a state only what the pill and the columns do not", () => {
+    expect(stateNote(service({ state: "rejected", use: { rejectedStatus: 401 } }))).toBe("answered 401");
+    expect(stateNote(service({ state: "ended", signIn: { state: "ended", ended: "the provider refused the refresh" } }))).toBe("the provider refused the refresh");
+    expect(stateNote(service({ state: "signed-out" }))).toBe("new agents will ask to sign in");
+    expect(stateNote(service({ state: "unknown" }), "the proxy is not running")).toBe("the proxy is not running");
+    expect(stateNote(service({ state: "unused" }))).toBe("");
+    expect(stateNote(service({ state: "live" }))).toBe("");
   });
 });

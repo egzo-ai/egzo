@@ -1110,12 +1110,16 @@ def test_the_services_tab_says_each_credential_by_name_and_whether_it_works_and_
 
     services = page.get_by_test_id("services")
     github = services.locator('tr[data-service="github"]')
-    expect(github.get_by_test_id("credential")).to_contain_text("vault secret main/github/token for the placeholder GH_TOKEN")
+    # the secret by its name, its vault in a pill; never a value
+    expect(github.get_by_test_id("credential")).to_have_text(re.compile(r"^\s*github/token\s*main\s*$"))
+    expect(github.get_by_test_id("vault")).to_have_text("main")
     expect(github.get_by_test_id("state")).to_have_text("rejected recently")
-    expect(github.get_by_test_id("state-text")).to_contain_text("answered 401")
+    expect(github.get_by_test_id("state-text")).to_have_text("answered 401")
+    expect(github.get_by_test_id("last-used")).not_to_have_text("never")
     expect(github).to_contain_text("coder")
     claude = services.locator('tr[data-service="claude"]')
     expect(claude.get_by_test_id("state")).to_have_text("signed in")
+    expect(claude.get_by_test_id("expires")).to_contain_text("auto-renews")
     expect(services.locator('tr[data-service="anthropic"]').get_by_test_id("state")).to_have_text("unused")
 
     # the templates: each service of the profile with its state, the model's marked, and a warning when its sign-in ended
@@ -1369,7 +1373,12 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page.get_by_test_id("template-prompts")).to_have_text("off")
     expect(facts).to_contain_text(re.compile(r"ports\s*web 5173/http"))  # in the Network card
     # a live sign-in says when its token expires, and that it renews
-    expect(page.get_by_test_id("template-services").locator("tr[data-service=claude]").get_by_test_id("state-text")).to_contain_text("auto-renews")
+    claude = page.get_by_test_id("template-services").locator("tr[data-service=claude]")
+    expect(claude.get_by_test_id("expires")).to_contain_text("auto-renews")
+    # the templates that share it, but this one; no egress profiles here
+    expect(claude).to_contain_text("planner")
+    expect(claude.get_by_role("link", name="coder", exact=True)).to_have_count(0)
+    expect(page.get_by_test_id("template-services").get_by_role("columnheader", name="Profiles")).to_have_count(0)
     expect(page.get_by_test_id("template-page").get_by_test_id("agents").locator("tr[data-agent=coder-1]")).to_be_visible()
     page.get_by_role("button", name="Spawn coder").click()
     expect(page.get_by_role("dialog").get_by_label("Template")).to_have_value("coder")

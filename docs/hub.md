@@ -419,18 +419,22 @@ name and kind, the vault secret's name, and the state of each sign-in; the hub a
 answered. Per service:
 
 - its hosts, and the paths its credential is limited to;
-- its credential: an **OAuth sign-in**, a **vault secret** swapped for the agent's stand-in (with the variable it is given in), or none (an allow entry), with the secret's reference such as `main/github/token`, and the egress profiles that have it;
+- its credential: a **sign-in**, a **vault secret** swapped for the agent's stand-in, by its name with its vault in a pill
+  (`github/token` 🔒 `main` for `main/github/token`; the variable the agent sees in the tooltip), or none (an allow entry);
 - its state:
   - a sign-in is **signed in** (the proxy renews it, and says until when the token is good), **not signed in** (new agents will ask to sign
     in, and the first one to do so signs in for every agent of the project), or **sign-in ended**, with why;
   - any credential is **rejected recently** when the latest 401 or 403 a request with it got back is newer than its latest success:
     "rejected", not "bad", since a 403 can be a permission the credential lacks. Otherwise a secret **works** (an answer under 400 since),
     is **used** (answers that were neither), or is **unused** (no request carried it since the hub keeps count);
-- the last answer, and the templates whose profile has it.
+- when a sign-in's token expires (the proxy renews it), when a request last carried the credential, the egress profiles that have it, and
+  the templates whose profile has it.
+
+The hub sends the states and these facts; the page says them in words.
 
 `egzo project up` refuses a secret that is missing or empty, so a service never runs with an empty one.
 
-A template's page shows the same table, for the services of its profile, with
+A template's page shows the same table, for the services of its profile, without the profiles, with the other templates that share each, and with
 the one its harness uses for the model marked **model**: the sign-in Claude Code or Codex signs in to, or the service that holds its key
 (the project decides which, with the rule spawn uses). When that sign-in is not live, the template's header on the Agents page, and its page, say **new agents
 will ask to sign in**.

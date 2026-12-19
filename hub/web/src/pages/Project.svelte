@@ -363,7 +363,7 @@
         {@const ts = page.published ? servicesOf(page.name) : undefined}
         <div class="tpage" data-testid="template-page" data-template={page.name}>
           {#if ts?.signIn}{@render signInWarning(ts)}{/if}
-          {#if page.detail}<TemplateDetails project={id} detail={page.detail} release={project.release} services={ts} catalog={services?.services ?? []} />
+          {#if page.detail}<TemplateDetails project={id} detail={page.detail} release={project.release} services={ts} catalog={services?.services ?? []} signInError={services?.signInError ?? ""} />
           {:else if templatesError}<p class="muted" style="margin:0">What the template gives an agent cannot be read: {templatesError}</p>
           {:else if page.published && project.role !== "overseer" && !offline}<p class="muted" style="margin:0">Reading the template…</p>
           {:else}<p class="muted" style="margin:0">What this template gave its agents is not known any more.</p>{/if}

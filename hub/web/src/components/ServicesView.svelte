@@ -35,7 +35,7 @@
 {#if data}
   {#if data.services.length}
     <p class="muted" style="margin:0">What the project's agents reach services with. The proxy holds every credential: the hub only knows each one's name and how it was last answered, never a value.</p>
-    <ServicesTable {project} services={data.services} />
+    <ServicesTable {project} services={data.services} signInError={data.signInError ?? ""} />
   {:else}
     <div class="empty"><h2>No service</h2><p>The project's egress profiles have no service: its agents reach hosts with no credential set on their requests.</p></div>
   {/if}

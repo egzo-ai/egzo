@@ -1,7 +1,6 @@
 package web_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +32,7 @@ func TestTheServicesOfAProjectSayTheirCredentialByNameAndWhetherItWorks(t *testi
 	}
 	github := services[2]
 	if github["name"] != "github" || github["kind"] != "placeholder" || github["secret"] != "main/github/token" || github["state"] != "rejected" ||
-		at(github, "use", "rejectedStatus") != float64(401) || !strings.Contains(github["text"].(string), "401") {
+		at(github, "use", "rejectedStatus") != float64(401) || github["text"] != nil {
 		t.Errorf("github = %v", github)
 	}
 	if claude := services[1]; claude["kind"] != "oauth" || at(claude, "signIn", "state") != "live" || claude["state"] != "live" {

@@ -4,7 +4,7 @@
   import type { CredentialService, Template, TemplateServices } from "../lib/types";
   import ServicesTable from "./ServicesTable.svelte";
 
-  let { project, detail, release = "", services, catalog = [] }: {
+  let { project, detail, release = "", services, catalog = [], signInError = "" }: {
     project: string;
     detail: Template;
     /** The egzo the project runs: the stock harness images are tagged with it. */
@@ -13,6 +13,7 @@
     services?: TemplateServices;
     /** The project's services, with their state. */
     catalog?: CredentialService[];
+    signInError?: string;
   } = $props();
 
   const d = $derived(detail);
@@ -82,7 +83,7 @@
 <section class="tsvc" aria-labelledby="tc-svc">
   <h2 class="h-section" id="tc-svc">Services</h2>
   {#if own.length}
-    <ServicesTable {project} services={own} model={services?.model ?? []} testid="template-services" />
+    <ServicesTable {project} services={own} template={d.name} model={services?.model ?? []} {signInError} testid="template-services" />
   {:else if names.size}
     <p class="muted">{[...names].join(", ")}</p>
   {:else}
