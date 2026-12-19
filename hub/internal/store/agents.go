@@ -103,3 +103,22 @@ func (s *Store) AgentsOf(ctx context.Context, project string) (map[string]Agent,
 	}
 	return out, rows.Err()
 }
+
+// AgentsFor lists the agents that work for owner (user:<id>) in every project, removed ones too: each project's by name, newest first
+// among those that share one.
+func (s *Store) AgentsFor(ctx context.Context, owner string) ([]Agent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+agentColumns+` FROM agents WHERE owner = ? ORDER BY project, name, created_at DESC`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
+	var out []Agent
+	for rows.Next() {
+		a, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS agents (
 	PRIMARY KEY (project, id)
 );
 CREATE INDEX IF NOT EXISTS agents_project ON agents (project, name);
+CREATE INDEX IF NOT EXISTS agents_owner ON agents (owner); -- a person's agents, on their profile
 -- A link code is what lets a project register: a person with quota makes one, and the project presents it, once (linkcodes.go).
 CREATE TABLE IF NOT EXISTS link_codes (
 	id TEXT PRIMARY KEY,
@@ -129,6 +131,7 @@ CREATE TABLE IF NOT EXISTS audit (
 	client TEXT NOT NULL DEFAULT ''  -- the address the request came from, as far as the hub can tell (publicurl.ClientIP)
 );
 CREATE INDEX IF NOT EXISTS audit_project ON audit (project, id);
+CREATE INDEX IF NOT EXISTS audit_actor ON audit (actor, id); -- what a person did, on their profile
 -- What the proxies denied, grouped: one row per instance, protocol, host and reason code (docs/hub.md, "Network").
 CREATE TABLE IF NOT EXISTS denials (
 	project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -1185,6 +1188,23 @@ func audit(ctx context.Context, x executor, e AuditEntry) error {
 // AuditOf lists the latest entries about a project, newest first.
 func (s *Store) AuditOf(ctx context.Context, project string, limit int) ([]AuditEntry, error) {
 	return s.auditEntries(ctx, `WHERE project = ? ORDER BY id DESC LIMIT ?`, project, limit)
+}
+
+// AuditBy lists the latest entries of what actor did, newest first: on the projects given, or everywhere (hub-wide entries included) when
+// projects is nil. An empty, non-nil list has none.
+func (s *Store) AuditBy(ctx context.Context, actor string, projects []string, limit int) ([]AuditEntry, error) {
+	if projects == nil {
+		return s.auditEntries(ctx, `WHERE actor = ? ORDER BY id DESC LIMIT ?`, actor, limit)
+	}
+	if len(projects) == 0 {
+		return nil, nil
+	}
+	args := []any{actor}
+	marks := make([]string, len(projects))
+	for i, p := range projects {
+		marks[i], args = "?", append(args, p)
+	}
+	return s.auditEntries(ctx, `WHERE actor = ? AND project IN (`+strings.Join(marks, ", ")+`) ORDER BY id DESC LIMIT ?`, append(args, limit)...)
 }
 
 // AuditAll lists the entries of the whole hub, newest first: those about projects it has forgotten as well. before, when not zero, is the id

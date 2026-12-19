@@ -1,6 +1,6 @@
 import type {
   JobDetail, JobView,
-  AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, PushDevice, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
+  AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Profile, Project, ProjectList, PushDevice, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
 
 /** An error answer of the hub: {code, message} with a status. */
@@ -90,6 +90,7 @@ export const api = {
   linkCodes: () => request<{ codes: LinkCode[] }>("GET", "/links/codes").then((r) => r.codes),
   cancelLinkCode: (id: string) => request<{ ok: true }>("DELETE", `/links/codes/${enc(id)}`),
 
+  profile: (id: string) => request<Profile>("GET", `/users/${enc(id)}`),
   users: () => request<{ users: UserRow[]; me: string }>("GET", "/users"),
   setOperator: (id: string, isOperator: boolean) => request<{ ok: true }>("PUT", `/users/${enc(id)}`, { isOperator }),
   setDisabled: (id: string, disabled: boolean) => request<{ ok: true }>("PUT", `/users/${enc(id)}`, { disabled }),

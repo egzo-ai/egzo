@@ -14,6 +14,7 @@ export type Route =
   | { name: "invite" }
   | { name: "settings"; tab: SettingsTab }
   | { name: "inbox"; archived: boolean }
+  | { name: "user"; user: string }
   | { name: "project"; project: string; tab: ProjectTab }
   | { name: "job"; project: string; job: string }
   | { name: "agent"; project: string; agent: string; tab: AgentTab }
@@ -32,6 +33,7 @@ export function parse(pathname: string): Route {
   if (parts.length === 0) return { name: "home" };
   if (parts[0] === "login" && parts.length === 1) return { name: "login" };
   if (parts[0] === "invite" && parts.length === 1) return { name: "invite" };
+  if (parts[0] === "u" && parts.length === 2 && parts[1]) return { name: "user", user: parts[1] };
   if (parts[0] === "inbox" && parts.length === 1) return { name: "inbox", archived: false };
   if (parts[0] === "inbox" && parts.length === 2 && parts[1] === "archive") return { name: "inbox", archived: true };
   // /settings alone lands on the first tab
@@ -67,6 +69,8 @@ export const href = {
   invites: () => "/settings/invites",
   users: () => "/settings/users",
   account: () => "/settings/account",
+  /** A person's profile, by their id. */
+  user: (id: string) => `/u/${enc(id)}`,
   project: (project: string, tab: ProjectTab = "agents") => `/p/${enc(project)}${tab === "agents" ? "" : "/" + tab}`,
   job: (project: string, job: string) => `/p/${enc(project)}/approvals/${enc(job)}`,
   // an agent's link opens its chat, wherever it is: the chat says so when the agent has none

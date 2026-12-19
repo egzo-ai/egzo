@@ -431,6 +431,55 @@ export interface UserRow extends User {
   pushDevices: number;
 }
 
+/** A person's page, as the signed-in user may see it: nothing they do not see elsewhere (docs/hub-access.md, "Profiles"). */
+export interface Profile {
+  /** `email` is "" where the signed-in user may not see it; `projectQuota` 0 unless `full`. */
+  user: User;
+  self: boolean;
+  /** Their own profile, or an operator's view of anyone's: the account, and an operator's controls. */
+  full: boolean;
+  /** The projects the signed-in user sees that the person is part of: a role there, or an agent that works for them. */
+  projects: ProfileProject[];
+  /** What the person did, newest first, where the signed-in user may read it; null where they may read it nowhere. */
+  activity: HubAuditEntry[] | null;
+  account?: ProfileAccount;
+}
+
+export interface ProfileProject {
+  id: string;
+  name: string;
+  host: string;
+  /** Absent where the signed-in user does not see who holds what. */
+  role?: Role;
+  agents: ProfileAgent[];
+}
+
+/** An agent that works for the person, removed ones too. */
+export interface ProfileAgent {
+  kind: "agent";
+  id: string;
+  name: string;
+  removed?: boolean;
+  template: string;
+  createdAt: string;
+  removedAt?: string;
+  running: boolean;
+  activity: string;
+  status: string;
+}
+
+export interface ProfileAccount {
+  createdAt: string;
+  lastLoginAt: string | null;
+  hasPassword: boolean;
+  identities: Identity[];
+  /** The projects they connected, which their quota is measured against. */
+  projects: number;
+  pushDevices: number;
+  /** For an operator: how many operators the hub has. The last one cannot be removed. */
+  operators?: number;
+}
+
 /** One device subscribed to a person's notifications, as the Account page lists it. */
 export interface PushDevice {
   id: string;
