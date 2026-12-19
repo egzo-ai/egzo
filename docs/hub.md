@@ -9,13 +9,14 @@ spawned with the CLI shows up in the hub.
 A project's **Agents** page (titled **Agent templates**) is by template: each template the project publishes, with its harness, model and egress profile, then the
 agents made from it, or "none made from it yet". On a phone each agent is a card. **Template details** (the gear by its name, or the
 template in an agent's details) opens the template's page (`/p/{project}/t/{template}`): what it gives each agent, as cards (harness,
-model, image, and whether the harness's approval prompts are on: off with `permissions: bypass`, the default, since egzo's sandbox is the
+model, image, runtime, and whether the harness's approval prompts are on: off with `permissions: bypass`, the default, since egzo's sandbox is the
 boundary; each workspace with its git repository, branch and whether its agents get git worktrees; the egress profile, every host it allows and the ports), its services as
 the Services page shows them, the agents made from it, and **Spawn** of that template. The image is the template's own, the custom project
 image `egzo project up` builds, or the harness's stock image (`ghcr.io/egzo-ai/egzo-harness-<harness>:<release>`). A user or password
 written in a repository's address is never shown. A
 template the project no longer publishes keeps a group, marked retired, while it has agents. Each agent says its
-[resources](#resources): its runtime, and its memory and CPU.
+[resources](#resources): its memory and CPU. The runtime is the template's: its page says it (`default`, the engine's own, or
+`microvm`, `gvisor`, `sysbox`, the project file's [`runtime:`](project-file.md#runtime) in its tooltip), and each agent's details.
 
 What the hub does on a project (a spawn, a start, a stop, a removal) can take from a second to a minute, so it is a task: the hub
 answers at once and runs it in the background, and the agent shows it while it runs (`spawning`, `stopping`, with the step it is
@@ -448,24 +449,24 @@ network sees its services.
 
 Each agent's **Owner** is who spawned it: a person (a person icon and their username) or another agent (its box, coloured by its
 status, and its name, linking to its page), never confused with each other whatever their names. An agent is always its box; the bot icon
-is a template's. A removed agent's box is crossed out and its name dimmed, and its page still opens on
-what it did: an agent is its id, so one spawned later under the same name is another agent and starts with an empty history. An agent spawned from the CLI has no
+is a template's. A removed agent's box is grey, hollow and crossed out, its name dimmed, and its page still opens on
+what it did, with `Removed 4 min ago.` above it and when it was removed in its details: an agent is its id, so one spawned later under the same name is another agent and starts with an empty history. An agent spawned from the CLI has no
 owner on the hub: `-`. Every page that names who did something shows it the same way.
 
-The agents tables of the **Agents** page have two columns for what an agent may use and uses, and each agent's page says the same in full next to who made it:
+The agents tables of the **Agents** page have a **Memory** and a **CPU** column for what a running agent uses, each a gauge of its limit
+with the value on it, amber from 70% and red from 90%:
 
+- **Memory** as `docker stats` counts it, without the page cache the kernel can take back: `312MiB`.
+- **CPU** as a share of the CPUs the agent may use, 100% being all of them: `20%` for 0.4 of 2 CPUs (the gauge stops at 100%).
 
-- **Runtime**, by what isolates the agent: `docker` (runc or crun), `gvisor` (runsc), `sysbox`, `microvm` (Kata) or `podman`, and a
-  runtime egzo does not know by its own name. Its tooltip, and the agent's page, give it in full as `engine/runtime`: `docker/runc`,
-  `docker/runsc`, `docker/kata`, the container's runtime as the engine reports it, or the engine's default when it names none. On Podman
-  it is the default, the only one egzo lets an agent have there ([`runtime:`](project-file.md#runtime)): `podman/crun`.
-- **Resources**, what a running agent uses: memory as `docker stats` counts it, without the page cache the kernel can take back, and CPUs,
-  each a gauge of its limit with the amount beside it (`312MiB`, `0.4`), amber from 70% and red from 90%. Its tooltip, and the agent's page, give each against its limit (the template's `resources.memory` and
-  `resources.cpus`) with the share of it: `312MiB / 4GiB`, `0.4 / 2 CPUs`, or `no limit`. An agent that does not run shows its limits,
-  `limit 4GiB · 2 CPUs`. Podman sends no earlier reading with a single one, which the CPUs used between two readings need, so on Podman
+Their tooltips give each against its limit (the template's `resources.memory` and `resources.cpus`) with the share of it:
+`312MiB / 4GiB`, `0.4 / 2 CPUs`, or `no limit`. An agent that does not run shows its limits: `limit 4GiB`, `limit 2 CPUs`, `no limit`.
+Each agent's details say the same in full, and its runtime, by what isolates it: `docker` (runc or crun), `gvisor` (runsc), `sysbox`,
+`microvm` (Kata) or `podman`, and a runtime egzo does not know by its own name, the engine's own (`docker/runc`, `docker/kata`) in its
+tooltip. On Podman it is the default, the only one egzo lets an agent have there: `podman/crun`. Podman sends no earlier reading with a single one, which the CPUs used between two readings need, so on Podman
   the CPU usage is not shown, only its limit.
 
-Only a running agent has usage; the others show their runtime and limits. The project's link reads them from the engine when the page asks,
+Only a running agent has usage; the others show their limits. The project's link reads them from the engine when the page asks,
 in one request for all the project's agents, and the page asks again every minute while it is visible, not while it is hidden, and a
 couple of seconds after an agent starts or stops. **Under
 Kata** the usage is the container's inside the guest, not the virtual machine's footprint on the host; the memory limit is also the VM's

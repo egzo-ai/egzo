@@ -33,6 +33,7 @@
   import { resourcesEvery } from "../lib/resources";
   import When from "../components/When.svelte";
   import TemplateDetails from "../components/TemplateDetails.svelte";
+  import StatusDot from "../components/StatusDot.svelte";
 
   let { id, tab, template }: { id: string; tab: ProjectTab; template?: string } = $props();
 
@@ -231,10 +232,10 @@
 </script>
 
 {#snippet agentCols()}
-  <colgroup><col class="c-agent" /><col class="c-activity" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-by" /><col class="c-actions" /></colgroup>
+  <colgroup><col class="c-agent" /><col class="c-activity" />{#if showResources}<col class="c-mem" /><col class="c-cpu" />{/if}<col class="c-by" /><col class="c-actions" /></colgroup>
 {/snippet}
 
-{#snippet namePills(a: Agent)}{#if a.id}<a class="name" href={href.agent(id, a.id)}>{a.name}</a>{:else}<span class="name">{a.name}</span>{/if}{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.id, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}{/snippet}
+{#snippet namePills(a: Agent)}<StatusDot kind={agentStatus(a).kind} title={agentStatus(a).label} />{#if a.id}<a class="name" href={href.agent(id, a.id)}>{a.name}</a>{:else}<span class="name">{a.name}</span>{/if}{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.id, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}{/snippet}
 
 {#snippet activity(a: Agent)}
   {@const st = agentStatus(a)}
@@ -308,7 +309,7 @@
     <div class="table-wrap">
       <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
         {@render agentCols()}
-        <thead><tr><th>Agent</th><th>Activity</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Owner</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <thead><tr><th>Agent</th><th>Activity</th>{#if showResources}<th>Memory</th><th>CPU</th>{/if}<th>Owner</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>{#each g.agents as a (a.id || "spawn:" + a.name)}{@render row(a)}{/each}</tbody>
       </table>
     </div>
@@ -368,8 +369,8 @@
           {:else if templatesError}<p class="muted" style="margin:0">What the template gives an agent cannot be read: {templatesError}</p>
           {:else if page.published && project.role !== "overseer" && !offline}<p class="muted" style="margin:0">Reading the template…</p>
           {:else}<p class="muted" style="margin:0">What this template gave its agents is not known any more.</p>{/if}
-          <section class="tgroup" aria-labelledby="t-agents">
-            <h2 class="h-section" id="t-agents">Agents made from it</h2>
+          <section class="tsec" aria-labelledby="t-agents">
+            <h2 class="h-section" id="t-agents">Agents</h2>
             {@render agentList(page, "none")}
           </section>
         </div>

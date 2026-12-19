@@ -2,6 +2,7 @@
   // What a template gives each agent made from it, as cards that wrap to the width there is: its harness, its workspaces, its network
   // and its ports; then the services it reaches, as the project's Services page shows them.
   import type { CredentialService, Template, TemplateServices } from "../lib/types";
+  import { templateRuntimeLabel } from "../lib/resources";
   import ServicesTable from "./ServicesTable.svelte";
 
   let { project, detail, release = "", services, catalog = [], signInError = "" }: {
@@ -39,6 +40,8 @@
         {:else if d.built}custom project image <span class="muted">(built by <code>egzo project up</code>)</span>
         {:else}<span class="mono" title="the stock image of the harness">{stock}</span>{/if}
       </dd>
+      <dt>runtime</dt>
+      <dd data-testid="template-runtime" title={d.runtime ? `runtime: ${d.runtime}` : "the engine's default runtime"}>{templateRuntimeLabel(d.runtime)}</dd>
       <dt>approval prompts</dt>
       <dd data-testid="template-prompts" title="permissions: {bypass ? 'bypass' : 'default'} in the project file">
         {bypass ? "off" : "on"}

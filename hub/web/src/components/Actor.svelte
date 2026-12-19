@@ -25,7 +25,7 @@
 {#if actor.kind === "user"}
   <span class="actor" data-kind="user" data-actor={actor.id || undefined} title="person{me ? ' (you)' : ''}: {actor.name}"><Icon name="person" size="sm" />{#if actor.id}<a class="nm" href={href.user(actor.id)}>{you && me ? "you" : actor.name}</a>{:else}<span class="nm">{you && me ? "you" : actor.name}</span>{/if}</span>
 {:else if actor.kind === "agent"}
-  <span class="actor" class:muted={removed} data-kind="agent" data-actor={actor.id || undefined} data-removed={removed || undefined} title="agent: {actor.name}{removed ? ' (removed)' : ''}"><StatusDot kind={box} />{#if project && actor.id}<a class="nm" href={href.agent(project, actor.id)}>{actor.name}</a>{:else}<span class="nm">{actor.name}</span>{/if}</span>
+  <span class="actor" class:muted={removed} data-kind="agent" data-actor={actor.id || undefined} data-removed={removed || undefined} title={live?.template ? `agent template: ${live.template}` : removed ? "removed agent" : "agent"}><StatusDot kind={box} />{#if project && actor.id}<a class="nm" href={href.agent(project, actor.id)}>{actor.name}</a>{:else}<span class="nm">{actor.name}</span>{/if}</span>
 {:else if actor.kind === "cli" && operator}
   <span class="actor" data-kind="cli" title="the operator, at the CLI"><Icon name="term" size="sm" /><span class="nm">operator</span></span>
 {:else if actor.kind === "cli"}

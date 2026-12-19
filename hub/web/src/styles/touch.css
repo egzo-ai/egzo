@@ -134,8 +134,5 @@
 .agent-card .l2 .c-owner { flex: none; margin-left: auto; max-width: 9rem; font-size: var(--text-xs); color: var(--text-2); }
 .agent-card .l2 .st .status.line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agent-card .l3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-3); min-width: 0; font-size: var(--text-xs); color: var(--text-2); }
-.agent-card .c-runtime { flex: none; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-1); color: var(--text); }
-.agent-card .c-runtime.muted { border: 0; padding: 0; }
 .agent-card .c-res { flex: 1; min-width: 0; }
-.agent-card .meters { grid-template-columns: auto minmax(1.5rem, 1fr) auto auto minmax(1.5rem, 1fr) auto; column-gap: 6px; }
 

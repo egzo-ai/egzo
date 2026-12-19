@@ -97,7 +97,6 @@
   <ErrorPage error={failure} />
 {:else}
   <div style="display:grid;gap:var(--space-4)">
-    <p class="dim" style="margin:0">The projects connected to this hub. To connect another one, click <b>Link a project</b> and follow the steps.</p>
     <div class="btn-group">
       <button class="btn" data-variant="primary" disabled={busy || !app.account.canLink} onclick={makeCode}>Link a project</button>
       {#if !app.user?.isOperator}<span class="muted" data-testid="quota">{app.account.connectedProjects} of {app.user?.projectQuota} projects</span>{/if}
@@ -144,8 +143,8 @@ egzo project register</pre>
               <td class="muted"><ReleaseTag release={l.release} refused={l.refused} />{#if upgradeable(l).length} <span class="pill" data-s="warn" data-testid="features-off" title={upgradeable(l).map((f) => `${f.feature}: ${f.reason}`).join("\n")}>{upgradeable(l).length} off</span>{/if}{#if turnedOff(l).length} <span class="muted" data-testid="features-turned-off" title={turnedOff(l).map((f) => f.reason).join("\n")}>{turnedOff(l).map((f) => f.feature).join(", ")} turned off</span>{/if}</td>
               <td><span class="pill" data-s={tone[l.state]}>{l.state}</span> {#if l.message}<span class="muted">{l.message}</span>{/if}</td>
               <td>{#if !l.offlineSince}connected{:else}<span class="muted" title={stamp(l.offlineSince)}>offline {ago(l.offlineSince)}</span>{/if}</td>
-              <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{l.owners.join(", ") || "–"}{/if}</td>
-              <td class="muted">{l.owner ?? "–"}</td>
+              <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{#each l.owners as o, i (o)}{#if i}, {/if}<Actor actor={userNamed(o)} />{:else}–{/each}{/if}</td>
+              <td>{#if l.owner}<Actor actor={userNamed(l.owner)} />{:else}<span class="muted">–</span>{/if}</td>
               <td class="actions">
                 {#if l.state === "approved"}<button class="btn" data-variant="danger" data-size="sm" aria-label="Revoke {l.name}" onclick={() => revoke(l)}>Revoke</button>{/if}
                 {#if l.state === "revoked"}<button class="btn" data-size="sm" aria-label="Forget {l.name}" onclick={() => forget(l)}>Forget</button>{/if}

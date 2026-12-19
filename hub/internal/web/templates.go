@@ -26,6 +26,7 @@ type snapshotFile struct {
 			Workspaces  []struct{ Name, Mount, Mode string }
 			Model       string `yaml:"model"`
 			Permissions string `yaml:"permissions"`
+			Runtime     string `yaml:"runtime"`
 			Ports       map[string]struct {
 				Port     int    `yaml:"port"`
 				Protocol string `yaml:"protocol"`
@@ -53,6 +54,7 @@ type templateJSON struct {
 	Built       bool        `json:"built"`
 	Model       string      `json:"model"`
 	Permissions string      `json:"permissions"`
+	Runtime     string      `json:"runtime"` // the engine's OCI runtime its agents run under; empty for the engine's default
 	Workspaces  []mountJSON `json:"workspaces"`
 	Egress      egressJSON  `json:"egress"`
 	Ports       []portJSON  `json:"ports"`
@@ -120,7 +122,7 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 	out := make([]templateJSON, 0, len(snap.Config.Agents))
 	for _, name := range sortedKeys(snap.Config.Agents) {
 		a := snap.Config.Agents[name]
-		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions,
+		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions, Runtime: a.Runtime,
 			Workspaces: []mountJSON{}, Ports: []portJSON{}, Egress: egressJSON{Profile: a.Egress, Allow: []string{}, Services: []string{}, SSH: []string{}}}
 		for _, m := range a.Workspaces {
 			mj := mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode}
