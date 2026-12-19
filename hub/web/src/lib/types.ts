@@ -410,8 +410,6 @@ export interface UserRow extends User {
   lastLoginAt: string | null;
   hasPassword: boolean;
   identities: Identity[];
-  /** The chat accounts they linked, through a bridge. */
-  chatAccounts: ChatAccount[];
   /** The projects they connected, which their quota is measured against. */
   projects: number;
   /** The role they hold on each connected project, by project name. An operator oversees every project besides. */
@@ -632,22 +630,6 @@ export interface NewInvite {
 }
 
 /** What a code grants and the ways to take it, for whoever holds the code. */
-/** A chat account linked to the user through a bridge (docs/hub-bridges.md). */
-export interface ChatAccount {
-  bridge: string;
-  account: string;
-  name: string;
-  linked: string;
-}
-
-/** What a chat-link code is for, before the person confirms it. */
-export interface ChatLinkPreview {
-  bridge: string;
-  account: string; // the id the chat app gives the account: a name can imitate another
-  name: string;
-  expires: string;
-}
-
 export interface InvitePreview {
   invite: Invite;
   local: boolean;

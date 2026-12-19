@@ -171,9 +171,6 @@ func TestTheHubKeepsEveryMessageAndShowsAnAgentsToWhoeverMayWatchIt(t *testing.T
 	if m, err := r.hub.ChatMessageOf(ctx, bob, id, "oc-1", "m6"); err != nil || m.From != "operator" || m.FromAgent || m.FromUser != "" {
 		t.Errorf("a message from the operator: %+v %v", m, err)
 	}
-	if out, _ := r.store.OutboxAfter(ctx, 0, 100); len(out) != 2 { // m1 and m3: alice links no chat account, so m2 reaches no bridge
-		t.Errorf("the bridges read only what people and agents said to each other: %d entries", len(out))
-	}
 	for _, c := range []struct{ agent, msg, why string }{
 		{"oc-1", "m2", "what the agent said is not a message it was sent"},
 		{"oc-1", "m3", "a message to another agent"},

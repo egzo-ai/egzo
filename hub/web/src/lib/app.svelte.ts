@@ -132,8 +132,8 @@ export function setRenderer(r: "auto" | "dom"): void {
 
 /** Where the login sends the browser back to. */
 export function toLogin(): void {
-  // an invite is for somebody who is not signed in yet; a chat link asks to sign in itself, once it has kept the code that is after the #
-  if (nav.route.name === "login" || nav.route.name === "invite" || nav.route.name === "chat-link") return;
+  // an invite is for somebody who is not signed in yet
+  if (nav.route.name === "login" || nav.route.name === "invite") return;
 
   navigate("/login?next=" + encodeURIComponent(nav.path), true);
 }

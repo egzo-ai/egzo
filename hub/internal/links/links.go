@@ -20,8 +20,7 @@ type Engine interface {
 	// their name, the task it starts on, and whether it is unattended (hublink.SpawnRequest). It calls progress with each step it takes
 	// ("create container ..."), as `egzo spawn` prints them.
 	Spawn(ctx context.Context, s SpawnRequest, progress func(step string)) (agent string, err error)
-	// People tells the project what the hub knows now of the users who started its agents, all of them: their names, and whether a
-	// bridge can reach them.
+	// People tells the project what the hub knows now of the users who started its agents, all of them: their names.
 	People(ctx context.Context, people map[string]Person) error
 	Start(ctx context.Context, agent string) error
 	Stop(ctx context.Context, agent string) error

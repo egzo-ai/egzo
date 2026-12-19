@@ -16,19 +16,6 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
 
-// account links a chat account to the user, as confirming a bridge code does, and returns the account.
-func (r *rig) account(u store.User) string {
-	r.t.Helper()
-	code, _, err := r.hub.BridgeCode(ctx, "discord", "d-"+u.ID, u.Username)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	if _, err := r.hub.ConfirmBridgeCode(ctx, u, code); err != nil {
-		r.t.Fatal(err)
-	}
-	return "d-" + u.ID
-}
-
 func TestAUserChatsWithTheirOwnAgentsAndAnAdministratorWithAnyAndEveryRefusalIsAudited(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
@@ -40,34 +27,27 @@ func TestAUserChatsWithTheirOwnAgentsAndAnAdministratorWithAnyAndEveryRefusalIsA
 	web.SetAgent(agent("coder-1", "user:"+alice.ID))
 	web.SetAgent(agent("cli-1", rbac.CLI))
 
-	accounts := map[string]string{alice.ID: r.account(alice), bob.ID: r.account(bob), carol.ID: r.account(carol)}
-	say := func(who, to, key string) error {
-		account, ok := accounts[who]
-		if !ok {
-			account = "d-unlinked"
-		}
-		_, err := r.hub.Deliver(ctx, id, to, Inbound{Via: "discord", Account: account, Text: "hello", Key: key})
+	say := func(who store.User, to, key string) error {
+		who, _ = r.store.User(ctx, who.ID)
+		_, err := r.hub.deliverAs(ctx, who, id, to, Inbound{Via: "web", Text: "hello", Key: key})
 		return err
 	}
-	if err := say(alice.ID, "coder-1", "k1"); err != nil {
+	if err := say(alice, "coder-1", "k1"); err != nil {
 		t.Errorf("alice to her own agent: %v", err)
 	}
-	if err := say(bob.ID, "coder-1", "k2"); !errors.Is(err, ErrForbidden) {
+	if err := say(bob, "coder-1", "k2"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("bob to alice's agent: %v", err)
 	}
-	if err := say(alice.ID, "cli-1", "k3"); !errors.Is(err, ErrForbidden) {
+	if err := say(alice, "cli-1", "k3"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("alice to an agent of the CLI: %v", err)
 	}
-	if err := say(carol.ID, "cli-1", "k4"); err != nil {
+	if err := say(carol, "cli-1", "k4"); err != nil {
 		t.Errorf("an administrator to any agent: %v", err)
-	}
-	if err := say("u-nobody", "coder-1", "k5"); !errors.Is(err, ErrForbidden) {
-		t.Errorf("a chat account nobody linked: %v", err)
 	}
 	if _, _, err := r.store.SetDisabled(ctx, alice.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := say(alice.ID, "coder-1", "k6"); !errors.Is(err, ErrForbidden) {
+	if err := say(alice, "coder-1", "k6"); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a disabled user: %v", err)
 	}
 
@@ -77,7 +57,7 @@ func TestAUserChatsWithTheirOwnAgentsAndAnAdministratorWithAnyAndEveryRefusalIsA
 			sends = append(sends, call)
 		}
 	}
-	if want := []string{"send coder-1 user:" + alice.ID + " discord:k1", "send cli-1 user:" + carol.ID + " discord:k4"}; strings.Join(sends, ",") != strings.Join(want, ",") {
+	if want := []string{"send coder-1 user:" + alice.ID + " k1", "send cli-1 user:" + carol.ID + " k4"}; strings.Join(sends, ",") != strings.Join(want, ",") {
 		t.Errorf("sent %v, want %v", sends, want)
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 50)
@@ -89,8 +69,8 @@ func TestAUserChatsWithTheirOwnAgentsAndAnAdministratorWithAnyAndEveryRefusalIsA
 		if strings.Contains(e.Detail, "hello") {
 			t.Errorf("the audit holds a message's text: %+v", e)
 		}
-		if !strings.Contains(e.Detail, "discord") {
-			t.Errorf("the audit does not say which bridge: %+v", e)
+		if !strings.Contains(e.Detail, "via web") {
+			t.Errorf("the audit does not say where it came from: %+v", e)
 		}
 		if e.Allowed {
 			allowed++
@@ -98,8 +78,8 @@ func TestAUserChatsWithTheirOwnAgentsAndAnAdministratorWithAnyAndEveryRefusalIsA
 			refused++
 		}
 	}
-	if allowed != 2 || refused != 4 {
-		t.Errorf("audited %d allowed and %d refused, want 2 and 4", allowed, refused)
+	if allowed != 2 || refused != 3 {
+		t.Errorf("audited %d allowed and %d refused, want 2 and 3", allowed, refused)
 	}
 }
 
@@ -111,20 +91,20 @@ func TestAnAnswerGoesToTheProjectUnderTheSameRule(t *testing.T) {
 	r.store.SetRole(ctx, id, alice.ID, rbac.User)
 	r.store.SetRole(ctx, id, bob.ID, rbac.User)
 	web.SetAgent(agent("coder-1", "user:"+alice.ID))
-	if _, err := r.hub.Deliver(ctx, id, "coder-1", Inbound{Via: "discord", Account: r.account(bob), Text: "yes", Answer: "mq", Key: "c1"}); !errors.Is(err, ErrForbidden) {
+	if _, err := r.hub.deliverAs(ctx, bob, id, "coder-1", Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c1"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("bob answering for alice's agent: %v", err)
 	}
-	if _, err := r.hub.Deliver(ctx, id, "coder-1", Inbound{Via: "discord", Account: r.account(alice), Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
+	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
 		t.Errorf("alice: %v", err)
 	}
 	calls := web.Calls()
-	if last := calls[len(calls)-1]; last != "resolve mq user:"+alice.ID+" yes discord:c2" {
+	if last := calls[len(calls)-1]; last != "resolve mq user:"+alice.ID+" yes c2" {
 		t.Errorf("last call = %q", last)
 	}
-	if _, err := r.hub.Deliver(ctx, id, "coder-1", Inbound{Via: "discord", Account: r.account(alice), Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
+	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "yes", Answer: "mq", Key: "c2"}); err != nil {
 		t.Errorf("alice's answer, retried: %v", err)
 	}
-	if _, err := r.hub.Deliver(ctx, id, "coder-1", Inbound{Via: "discord", Account: r.account(alice), Text: "no", Answer: "mq", Key: "c3"}); !errors.Is(err, ErrAnsweredAlready) {
+	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "no", Answer: "mq", Key: "c3"}); !errors.Is(err, ErrAnsweredAlready) {
 		t.Errorf("alice answering again: %v, want that she answered already", err)
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 50)
@@ -148,138 +128,46 @@ func TestAMessageForAnOfflineProjectIsDroppedAndAudited(t *testing.T) {
 	web.SetAgent(agent("coder-1", rbac.CLI))
 	web.Drop()
 	eventually(t, "the hub to see it go", func() bool { return r.hub.connected(id) == nil })
-	if _, err := r.hub.Deliver(ctx, id, "coder-1", Inbound{Via: "discord", Account: r.account(alice), Text: "x", Key: "k"}); err == nil {
+	if _, err := r.hub.deliverAs(ctx, alice, id, "coder-1", Inbound{Via: "web", Text: "x", Key: "k"}); err == nil {
 		t.Error("a message for an offline project went somewhere")
 	}
 }
 
-func TestWhatAgentsAndUsersSayToEachOtherGoesInTheOutboxAndTheFeedResumesWhereTheHubIs(t *testing.T) {
+func TestWhatAgentsAndUsersSayToEachOtherIsKeptAndTheFeedResumesWhereTheHubIs(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	id := r.id("web")
 	bob := r.login("bob")
 	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
-	r.account(bob)
 	carol := r.login("carol") // no role on the project
-	r.account(carol)
-	_, start, wake, err := r.hub.Outbox(ctx, -1, 10) // after the accounts linked
-	if err != nil {
-		t.Fatal(err)
-	}
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?\nstaging or prod", ID: "m1", Choices: []string{"staging", "prod"}})
-	select {
-	case <-wake:
-	default:
-		t.Error("a bridge waiting for more was not woken")
-	}
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "agent:reviewer-1", Kind: "request", ID: "m2"})
 	web.PushEvent(links.Event{Type: "status", Agent: "coder-1", Text: "thinking"})
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + carol.ID, Kind: "request", Text: "hello stranger", ID: "m4"})
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "user:" + bob.ID, To: "agent:coder-1", Kind: "resolution", Text: "staging", Re: "m1", ID: "m3"})
 
-	got, last, _, err := r.hub.Outbox(ctx, start, 10)
-	if err != nil || len(got) != 2 {
-		t.Fatalf("outbox = %+v, %v", got, err)
-	}
-	q, a := got[0], got[1]
-	if q.Project != id || q.Agent != "coder-1" || q.From != "agent:coder-1" || q.To != "user:"+bob.ID || q.Kind != "question" || q.Text != "where?\nstaging or prod" || len(q.Choices) != 2 {
-		t.Errorf("the question = %+v", q)
-	}
-	if q.Bridge != "discord" || q.Account != "d-"+bob.ID {
-		t.Errorf("the question goes to bob's account: %+v", q)
-	}
 	eventually(t, "carol's agent told", func() bool {
 		return slices.Contains(web.Calls(), "undelivered m4 carol may not hear from this project")
 	})
-	if a.Kind != "resolution" || a.From != "user:"+bob.ID || a.Re != "m1" || a.Seq != last || a.Seq <= q.Seq {
-		t.Errorf("the answer = %+v (last %d)", a, last)
+	for _, c := range web.Calls() {
+		if strings.HasPrefix(c, "undelivered") && !strings.Contains(c, "m4") {
+			t.Errorf("a reachable person: %q", c)
+		}
 	}
-	if more, _, _, _ := r.hub.Outbox(ctx, last, 10); len(more) != 0 {
-		t.Errorf("after the last: %+v", more)
+	if open, _ := r.hub.Inbox(ctx, bob, false); !slices.ContainsFunc(open, func(i InboxItem) bool { return i.ID == "m1" }) {
+		t.Errorf("m1 is not in bob's inbox: %+v", open)
 	}
-	if fromNow, at, _, _ := r.hub.Outbox(ctx, -1, 10); len(fromNow) != 0 || at != last {
-		t.Errorf("from now: %+v at %d", fromNow, at)
-	}
-	if again, _, _, _ := r.hub.Outbox(ctx, last+100, 10); len(again) != 4 { // the accounts linked too
-		t.Errorf("past the end is a database made anew: all of it, got %+v", again)
-	}
-	if seq, _ := r.store.EventCursor(ctx, id); seq != 5 {
-		t.Errorf("cursor = %d, want 5", seq)
+	// the cursor moves at once for the first event, and then at most every cursorEvery: what is read again is kept again, and changes nothing
+	seq, _ := r.store.EventCursor(ctx, id)
+	if seq != 1 {
+		t.Errorf("cursor = %d, want 1", seq)
 	}
 	web.Drop()
 	eventually(t, "the hub to see it go", func() bool { return r.hub.connected(id) == nil })
 	r.connect(web)
 	eventually(t, "the feed to open again", func() bool { return len(web.EventsAfters()) == 2 })
-	if afters := web.EventsAfters(); afters[0] != -1 || afters[1] != 5 {
-		t.Errorf("the events feed began after %v, want [-1 5]", afters)
-	}
-}
-
-func TestAMessageGoesToTheAccountLinkedLastAndWithNoneToNoBridge(t *testing.T) {
-	r := newRig(t)
-	web := r.link("web", "coder")
-	id := r.id("web")
-	bob := r.login("bob")
-	r.store.SetRole(ctx, id, bob.ID, rbac.Admin)
-	_, start, _, _ := r.hub.Outbox(ctx, -1, 10)
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "update", Text: "on it", ID: "m1"})
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?", ID: "m2"})
-	eventually(t, "both kept for bob's inbox", func() bool {
-		open, _ := r.hub.Inbox(ctx, bob, false)
-		return len(open) == 1 && open[0].ID == "m2"
-	})
-	for _, c := range web.Calls() {
-		if strings.HasPrefix(c, "undelivered") {
-			t.Errorf("bob is reachable without a chat account: %q", c)
-		}
-	}
-	if got, _, _, _ := r.hub.Outbox(ctx, start, 10); len(got) != 0 {
-		t.Errorf("no bridge carries it: %+v", got)
-	}
-
-	r.account(bob)
-	for _, bridge := range []string{"slack"} { // a second account, linked last
-		code, _, err := r.hub.BridgeCode(ctx, bridge, "s-bob", "bob")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := r.hub.ConfirmBridgeCode(ctx, bob, code); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, start, _, _ = r.hub.Outbox(ctx, -1, 10)
-	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "request", Text: "may I?", ID: "m3"})
-	got, _, _, _ := r.hub.Outbox(ctx, start, 10)
-	if len(got) != 1 || got[0].Bridge != "slack" || got[0].Account != "s-bob" {
-		t.Fatalf("outbox %+v", got)
-	}
-
-	// the bridge it went to says it could not deliver it: audited, and that is all; it waits in bob's inbox
-	if err := r.hub.Undelivered(ctx, "discord", "m3", "d-"+bob.ID, "refused", ""); !errors.Is(err, ErrNotFound) {
-		t.Errorf("a bridge it did not go to: %v", err)
-	}
-	if err := r.hub.Undelivered(ctx, "slack", "m3", "s-someone", "refused", ""); !errors.Is(err, ErrNotFound) {
-		t.Errorf("another account: %v", err)
-	}
-	if err := r.hub.Undelivered(ctx, "slack", "m-none", "s-bob", "refused", ""); !errors.Is(err, ErrNotFound) {
-		t.Errorf("no such message: %v", err)
-	}
-	if err := r.hub.Undelivered(ctx, "slack", "m3", "s-bob", "person-unreachable", "403 Missing Access"); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range web.Calls() {
-		if strings.HasPrefix(c, "undelivered") {
-			t.Errorf("the agent was told: %q", c)
-		}
-	}
-	if open, _ := r.hub.Inbox(ctx, bob, false); !slices.ContainsFunc(open, func(i InboxItem) bool { return i.ID == "m3" }) {
-		t.Error("m3 left bob's inbox")
-	}
-	entries, _ := r.store.AuditOf(ctx, id, 100)
-	if !slices.ContainsFunc(entries, func(e store.AuditEntry) bool {
-		return e.Action == "agent.undelivered" && strings.Contains(e.Detail, "403 Missing Access")
-	}) {
-		t.Error("what the platform said is in the audit log")
+	if afters := web.EventsAfters(); afters[0] != -1 || afters[1] != seq {
+		t.Errorf("the events feed began after %v, want [-1 %d]", afters, seq)
 	}
 }
 

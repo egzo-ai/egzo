@@ -902,14 +902,13 @@ func (n namer) actor(actor string) string {
 
 type userRowJSON struct {
 	userJSON
-	CreatedAt   time.Time         `json:"createdAt"`
-	LastLoginAt *time.Time        `json:"lastLoginAt"`
-	HasPassword bool              `json:"hasPassword"`
-	Identities  []identityJSON    `json:"identities"`
-	Chats       []chatAccountJSON `json:"chatAccounts"` // the chat accounts they linked, through a bridge
-	Projects    int               `json:"projects"`     // the projects they connected, which their quota is measured against
-	Roles       []heldRoleJSON    `json:"roles"`        // the role they hold on each connected project, by project name
-	PushDevices int               `json:"pushDevices"`  // subscribed notification devices; only staff views read it
+	CreatedAt   time.Time      `json:"createdAt"`
+	LastLoginAt *time.Time     `json:"lastLoginAt"`
+	HasPassword bool           `json:"hasPassword"`
+	Identities  []identityJSON `json:"identities"`
+	Projects    int            `json:"projects"`    // the projects they connected, which their quota is measured against
+	Roles       []heldRoleJSON `json:"roles"`       // the role they hold on each connected project, by project name
+	PushDevices int            `json:"pushDevices"` // subscribed notification devices; only staff views read it
 }
 
 // heldRoleJSON is one role a person holds, with the project's name: two projects may have the same name, so the host goes with it.
@@ -935,15 +934,6 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user store.Us
 	for _, i := range identities {
 		byUser[i.UserID] = append(byUser[i.UserID], i)
 	}
-	chats, err := s.hub.Store().AllBridgeAccounts(r.Context())
-	if err != nil {
-		s.problem(w, r, err)
-		return
-	}
-	chatsOf := map[string][]chatAccountJSON{}
-	for _, a := range chats {
-		chatsOf[a.UserID] = append(chatsOf[a.UserID], chatAccountOf(a))
-	}
 	local := s.hub.SignIn().LocalLogin
 	pushCounts, err := s.hub.Store().PushSubscriptionCounts(r.Context())
 	if err != nil {
@@ -956,10 +946,6 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, user store.Us
 		row.Roles = make([]heldRoleJSON, 0, len(u.Roles))
 		for _, h := range u.Roles {
 			row.Roles = append(row.Roles, heldRoleJSON{Project: h.Project, Name: h.Name, Host: h.Host, Role: h.Role})
-		}
-		row.Chats = chatsOf[u.ID]
-		if row.Chats == nil {
-			row.Chats = []chatAccountJSON{}
 		}
 		if !u.LastLoginAt.IsZero() {
 			row.LastLoginAt = &u.LastLoginAt

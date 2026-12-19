@@ -17,8 +17,8 @@ import (
 )
 
 // The inbox is where a user answers what agents ask them, in every project they see: the requests and questions addressed to them that are
-// open. The archive is the ones resolved, wherever that happened: in the inbox, on a bridge, or by the agent closing it. Both come from the
-// messages the hub keeps (messages.go); a chat bridge, when the user linked one, only adds a notification. An agent that waits on a person in
+// open. The archive is the ones resolved, wherever that happened: in the inbox, in its chat, or by the agent closing it. Both come from the
+// messages the hub keeps (messages.go); a notification, when the user turned them on, only tells them. An agent that waits on a person in
 // its chat (its activity is blocked: its harness asked a question or a permission there) is in the inbox of who it works for in the end (its principal) too, as long as it
 // waits: the question stays in the chat, and the hub knows only that it waits, and since when.
 
@@ -176,7 +176,7 @@ type InboxAnswer struct {
 	Choice  string `json:"choice"`
 }
 
-// Answer resolves a request or question an agent sent the user, from their inbox: as an answer through a bridge, with Via "web".
+// Answer resolves a request or question an agent sent the user, from their inbox, with Via "web".
 func (h *Hub) Answer(ctx context.Context, user store.User, project, id string, a InboxAnswer) error {
 	m, err := h.store.MessageOf(ctx, project, id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && (m.To != rbac.Actor(user.ID) || !strings.HasPrefix(m.From, "agent:") ||

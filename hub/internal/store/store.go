@@ -22,7 +22,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 12
+const schemaVersion = 13
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -178,16 +178,6 @@ CREATE TABLE IF NOT EXISTS event_cursors (
 	project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
 	seq INTEGER NOT NULL
 );
--- What agents and users said to each other, for the chat bridges (docs/hub-bridges.md): kept a week. seq never comes back, so a
--- bridge that resumes after it never misses or repeats one.
-CREATE TABLE IF NOT EXISTS outbox (
-	seq INTEGER PRIMARY KEY AUTOINCREMENT,
-	at INTEGER NOT NULL,                 -- Unix milliseconds
-	project TEXT REFERENCES projects(id) ON DELETE CASCADE, -- none for what is not a project's: an account linked, a user disabled
-	agent TEXT NOT NULL,
-	body TEXT NOT NULL                   -- the event as bridges read it, JSON
-);
-CREATE INDEX IF NOT EXISTS outbox_message ON outbox (json_extract(body, '$.id')); -- a message a bridge says it could not deliver
 -- Every message of a project the events feed carried (messages.go): the hub's record of who asked what, shown in an agent's activity and
 -- its chat. Kept as long as the hub knows the project.
 CREATE TABLE IF NOT EXISTS messages (
@@ -208,25 +198,6 @@ CREATE INDEX IF NOT EXISTS messages_sender ON messages (project, sender, at);
 CREATE INDEX IF NOT EXISTS messages_recipient ON messages (project, recipient, at);
 CREATE INDEX IF NOT EXISTS messages_inbox ON messages (recipient, at); -- a person's inbox, across projects
 CREATE INDEX IF NOT EXISTS messages_re ON messages (project, re);     -- what resolves a message
--- The chat accounts people linked to their hub user, one bridge each (bridgeaccounts.go). An account is one user's; a user may have
--- several.
-CREATE TABLE IF NOT EXISTS bridge_accounts (
-	bridge TEXT NOT NULL,
-	external_id TEXT NOT NULL,           -- the platform's id for the person, such as a Discord user id
-	external_name TEXT NOT NULL,
-	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-	linked_at INTEGER NOT NULL,
-	PRIMARY KEY (bridge, external_id)
-);
-CREATE INDEX IF NOT EXISTS bridge_accounts_user ON bridge_accounts (user_id);
--- A code a bridge asked for, for a person to confirm signed in: only its hash.
-CREATE TABLE IF NOT EXISTS bridge_codes (
-	hash BLOB PRIMARY KEY,
-	bridge TEXT NOT NULL,
-	external_id TEXT NOT NULL,
-	external_name TEXT NOT NULL,
-	expires_at INTEGER NOT NULL
-);
 -- A person signed in to a preview (previews.go): they end with the hub session they came from.
 CREATE TABLE IF NOT EXISTS preview_tickets (
 	token_hash TEXT PRIMARY KEY,

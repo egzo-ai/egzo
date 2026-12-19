@@ -275,8 +275,7 @@ project: it is the record of who asked what.
   agent are listed under it.
 - **Its chat** ([Rich UI](#rich-ui)) shows a message egzo announced to it as a card: an envelope, who it is from, the kind, the subject and
   the short id. The text is in the agent's tool call that fetches it.
-- **Who sees it:** whoever may see what the agent did (a user or more), as for its chat and its activity. The chat bridges still carry
-  only what people and agents say to each other ([bridges](hub-bridges.md)).
+- **Who sees it:** whoever may see what the agent did (a user or more), as for its chat and its activity.
 
 ## The inbox
 
@@ -303,9 +302,16 @@ line, since when it is blocked, the text *Needs you in its chat.*, and a single 
 it is answered: the hub knows only the agent's activity, so the card has no answer buttons and no archive entry, and it leaves the inbox
 once the agent is no longer blocked. It counts in the badge.
 
-An answer is checked as one through a bridge: the person must be enabled and may chat with the agent, and it is audited as
+An answer is checked: the person must be enabled and may chat with the agent, and it is audited as
 `agent.answer`, via `web`. API: `GET /api/v1/inbox` (`?archived=1` for the archive), and `POST /api/v1/inbox/{project}/{id}` with
 `{text, outcome}` or `{choice}`.
+
+### Not delivered
+
+A message an agent sends a person who holds no role on the project, or is disabled, is kept from them: it stays out of their inbox, it
+notifies nobody, and the agent gets a notice from egzo that names it, says `joe may not hear from this project`, and how to send it again.
+A question or request is closed as `failed`; a result stays; an update gets no notice ([messages](../DESIGN.md#the-model)). The hub audits
+it as `agent.undelivered`.
 
 ## Approvals
 
@@ -520,15 +526,14 @@ All settings are environment variables. The compose file passes the common ones 
 | `EGZO_VAPID_SUBJECT` | `EGZO_PUBLIC_URL` | the Web Push VAPID contact claim: a `mailto:` or `https://` address (set it when the hub's public URL is not HTTPS; Apple rejects localhost subjects) |
 | `EGZO_PREVIEW_DOMAIN` | none | turns [previews](#previews) on: the domain they live under, with a port if people reach them on one. It needs `EGZO_PUBLIC_URL` |
 | `EGZO_PREVIEW_LISTEN` | `:8081` | the port of the previews |
-| `EGZO_BRIDGES` | none | the [chat bridges](hub-bridges.md) that may use the bridge API, `name:secret` pairs; none: no bridge API |
 
 The hub does not terminate TLS. Behind a proxy set `EGZO_TRUSTED_PROXIES`, so the login redirect and the cookies use the right
 address and scheme.
 
 The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
 refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
-release moves the schema to version 12 (the job audit record: description, denied reason, bundle and output), so an existing
-`hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
+release moves the schema to version 13 (the chat bridges are gone, and with them the outbox and the linked chat accounts), so an
+existing `hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
 again on each browser.
 
 ## Previews

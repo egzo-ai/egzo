@@ -64,17 +64,16 @@ Every agent is told who started it, the person to turn to: `operator` for an age
 name) for one spawned in the hub, or the agent that spawned it (`agent:<name>`, see below). `agents` shows it under `you.started_by`,
 and who started each other agent under that agent's `started_by`, with the name the hub gives.
 
-A hub user is always reachable: what an agent sends them waits in their [inbox](hub.md#the-inbox), and a chat bridge, when they linked one,
-only adds a notification ([bridges](hub-bridges.md)). An agent is never told ahead of time whether a person can be reached. A message to a
-user who is disabled or holds no role on the project bounces: the agent gets a notice from `egzo` for that message ([not
-delivered](hub-bridges.md#not-delivered)). A chat platform failing to deliver it tells the agent nothing: the message stays open in the
-inbox.
+A hub user is always reachable: what an agent sends them waits in their [inbox](hub.md#the-inbox), and a
+[notification](hub.md#notifications), when they turned them on, only tells them. An agent is never told ahead of time whether a person can
+be reached. A message to a user who is disabled or holds no role on the project bounces: the agent gets a notice from `egzo` for that
+message ([not delivered](hub.md#not-delivered)).
 
 An agent that cannot go on without an answer says what it is waiting for on its status line, for example `Waiting for decision on
 what branch name to push. Joe is unreachable.`, so the people who watch the project see it in `egzo ps` and in the hub.
 
 **Choices.** `message` to a person, and `ask`, take optional `choices`: short answers the person picks in one click, the one the agent
-recommends first (the hub's inbox and Discord show them as buttons, the first highlighted). A picked choice comes back as the reply's text,
+recommends first (the hub's inbox shows them as buttons, the first highlighted). A picked choice comes back as the reply's text,
 with outcome `done`; the person can still write their own. The tools and the system prompt tell agents to offer them.
 
 **Closing what it asked.** An agent can close its own open request or question to a person (`operator` or `user:<id>`) with `resolve`,

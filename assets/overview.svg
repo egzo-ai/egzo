@@ -11,18 +11,17 @@
   <text x="145" y="58" text-anchor="middle" font-weight="700">Browser</text>
   <text x="145" y="80" text-anchor="middle" font-size="13" fill="#475569">terminals, files, previews</text>
   <rect x="30" y="122" width="230" height="68" rx="8" fill="#fff" stroke="#64748b"/>
-  <text x="145" y="150" text-anchor="middle" font-weight="700">Discord</text>
-  <text x="145" y="172" text-anchor="middle" font-size="13" fill="#475569">talk to agents in a channel</text>
+  <text x="145" y="150" text-anchor="middle" font-weight="700">Phone</text>
+  <text x="145" y="172" text-anchor="middle" font-size="13" fill="#475569">the inbox, notifications</text>
 
   <!-- hub -->
   <rect x="330" y="30" width="370" height="160" rx="10" fill="#f8fafc" stroke="#64748b"/>
   <text x="350" y="58" font-size="16" font-weight="700">egzo hub <tspan font-size="13" font-weight="400" fill="#475569">optional</tspan></text>
   <text x="350" y="82" fill="#475569">one web UI for every linked project</text>
   <text x="350" y="102" fill="#475569">single sign-on, roles per project</text>
-  <rect x="350" y="134" width="170" height="44" rx="6" fill="#fff" stroke="#94a3b8"/>
-  <text x="435" y="161" text-anchor="middle" font-weight="600">Discord bridge</text>
+  <text x="350" y="122" fill="#475569">inbox, approvals, notifications</text>
   <line x1="262" y1="64" x2="328" y2="64" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
-  <line x1="262" y1="156" x2="348" y2="156" stroke="#475569" stroke-width="1.5" marker-start="url(#a)" marker-end="url(#a)"/>
+  <line x1="262" y1="156" x2="328" y2="156" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
 
   <!-- another machine -->
   <rect x="780" y="30" width="230" height="160" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>

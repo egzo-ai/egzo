@@ -47,10 +47,8 @@ type Hub struct {
 	tasks    taskList                // what the hub does on the projects (tasks.go)
 	previews previewSite             // set by ServePreviews
 
-	outboxMu   sync.Mutex
-	outboxWake chan struct{} // closed and made anew when the outbox has more
-	cursorMu   sync.Mutex
-	cursorAt   map[string]time.Time // project -> when its events cursor was last written
+	cursorMu sync.Mutex
+	cursorAt map[string]time.Time // project -> when its events cursor was last written
 
 	previewMu  sync.Mutex
 	previewing map[*openPreview]struct{} // what preview servers are answering now
@@ -92,7 +90,7 @@ func New(s *store.Store, log *slog.Logger, opt FeedOptions) *Hub {
 		subject = strings.TrimRight(opt.PublicURL, "/")
 	}
 	h := &Hub{store: s, log: log, conns: map[string]*connection{}, held: map[string]*heldProject{}, attached: map[string]*Attachment{},
-		outboxWake: make(chan struct{}), cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{},
+		cursorAt: map[string]time.Time{}, refusals: map[string]Refusal{},
 		pushClient: client, pushSubject: subject, pushInFlight: map[string]bool{}, pushWaiting: map[string]bool{},
 		pushQueue: make(chan string, pushQueueSize), testPushLast: map[string]time.Time{}, testPushSlot: make(chan struct{}, testPushConcurrency)}
 	if !validVAPIDSubject(subject) {

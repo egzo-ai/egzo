@@ -1,6 +1,4 @@
 import type {
-  ChatAccount,
-  ChatLinkPreview,
   JobDetail, JobView,
   AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Project, ProjectList, PushDevice, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
 } from "./types";
@@ -57,8 +55,6 @@ export const api = {
   /** Starts linking an account at the login provider; the answer is where to send the browser. */
   link: () => request<{ url: string }>("POST", "/me/link"),
   unlink: (identity: string) => request<{ ok: true }>("DELETE", `/me/identities/${enc(identity)}`),
-  chatAccounts: () => request<{ accounts: ChatAccount[] }>("GET", "/me/chat-accounts").then((r) => r.accounts),
-  unlinkChatAccount: (bridge: string, account: string) => request<{ ok: true }>("DELETE", `/me/chat-accounts/${enc(bridge)}/${enc(account)}`),
   /** The VAPID public key for PushManager.subscribe, and how many browsers this user subscribed. */
   pushOptions: () => request<{ publicKey: string; subscriptions: number }>("GET", "/me/push"),
   /** Whether a browser endpoint belongs to this user (me), another user on this browser (other), or nobody (none). */
@@ -77,8 +73,6 @@ export const api = {
   deletePushDevice: (id: string) => request<{ ok: true }>("DELETE", `/me/push/devices/${enc(id)}`),
   /** Sends a test notification to one of the signed-in user's devices. */
   testPushDevice: (id: string) => request<{ ok: true }>("POST", `/me/push/devices/${enc(id)}/test`),
-  peekChatLink: (code: string) => request<ChatLinkPreview>("POST", "/chat-links/peek", { code }),
-  confirmChatLink: (code: string) => request<ChatAccount>("POST", "/chat-links/confirm", { code }),
   projects: () => request<ProjectList>("GET", "/projects"),
   /** What agents asked the user and is open, or what was resolved: across every project. */
   inbox: (archived = false) => request<{ items: InboxItem[] }>("GET", `/inbox${archived ? "?archived=1" : ""}`).then((r) => r.items),

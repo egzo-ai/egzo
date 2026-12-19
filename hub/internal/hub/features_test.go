@@ -112,23 +112,18 @@ func TestALinkWithoutPreviewsIsGivenNoPreviewAddress(t *testing.T) {
 	}
 }
 
-func TestWhatAnAgentSaysToAUserGoesToNoBridgeWithoutMessagesAndIsKept(t *testing.T) {
+func TestWhatAnAgentSaysToAUserWithoutMessagesIsKept(t *testing.T) {
 	r := newRig(t)
 	f := fake.New("web", "laptop", "coder")
 	f.SetFeaturesOff([]string{hublink.FeatureMessages})
 	web := r.adopt(f)
 	id := r.id("web")
 	bob := r.login("bob")
-	r.account(bob)
-	_, start, _, _ := r.hub.Outbox(ctx, -1, 10)
 	web.PushEvent(links.Event{Type: "message", Agent: "coder-1", Actor: "agent:coder-1", To: "user:" + bob.ID, Kind: "question", Text: "where?", ID: "m1"})
 	eventually(t, "the message to be kept as the record", func() bool {
 		kept, _ := r.store.MessagesOf(ctx, id, "agent:coder-1", time.Now().Add(time.Minute), 10)
 		return len(kept) == 1
 	})
-	if got, _, _, _ := r.hub.Outbox(ctx, start, 10); len(got) != 0 {
-		t.Errorf("no bridge carries it: %+v", got)
-	}
 	for _, c := range web.Calls() {
 		if strings.HasPrefix(c, "undelivered") {
 			t.Errorf("nothing is told back to a link without messages: %q", c)

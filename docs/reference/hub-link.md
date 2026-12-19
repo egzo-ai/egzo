@@ -139,14 +139,14 @@ link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned 
 
 ## Messages
 
-The hub relays what its users say to agents, and what agents say to them, for the chat bridges (#145). It never speaks as the operator.
+The hub relays what its users say to agents, from the inbox and the chat. It never speaks as the operator.
 
 - **`send`** is a message from a hub user to an agent: `Agent`, `Actor` (`user:<id>`, nothing else), `Text`, an optional `Subject` (none takes the start of the text's first line), `Interrupt`, and a `Key`,
-  the chat platform's id for the message. The key is required: the same key from the same user is the same message, so a retry after a
+  the client's id for the message. The key is required: the same key from the same user is the same message, so a retry after a
   dropped connection sends nothing twice. The same key with another text or agent is an error. It answers the message's id. While the project is offline there is no link to ask, and nothing
   queues: the hub drops the message.
 - **`resolve`** is a hub user answering a question, or closing a request, addressed to them: `Message`, `Actor`, `Text`, `Outcome`, and
-  `Key`, the chat platform's id for the answer. A user answers only what is addressed to that user; the operator, at the CLI, answers
+  `Key`, the client's id for the answer. A user answers only what is addressed to that user; the operator, at the CLI, answers
   anything. It answers `{ID, Already}`: the resolution's id, the same for a retry with the same key. An answer is final: a user who
   answers again what they resolved changes nothing, and gets their first resolution with `Already` true. The same key with another answer
   is an error, and so is answering what someone else resolved.
@@ -158,8 +158,7 @@ The hub relays what its users say to agents, and what agents say to them, for th
   It is the whole list each time, sent when the project's agents change. A hub user is always reachable (their inbox), so it says nothing
   of whether they can be reached.
 - **`undelivered`** is the hub saying that it kept an agent's message from one of its users, who may not hear from the project (disabled,
-  or no role on it): `Message`, and `Text`, why, in words the hub chose for the agent. A chat bridge's own failures are not reported: the
-  message waits in the person's inbox. The agent gets a notice from `egzo` that names the message, its start and the reason, and says how to send
+  or no role on it): `Message`, and `Text`, why, in words the hub chose for the agent. The agent gets a notice from `egzo` that names the message, its start and the reason, and says how to send
   it again. A question or request is closed as `failed`; a result stays as the agent closed the request; an update gets no notice. Told
   twice, it is one notice. Only an agent's message to a `user:` can be reported.
 - **The `events` feed** follows the control sidecar's event stream. It begins after `FeedStart.After`, the sequence number of the last
