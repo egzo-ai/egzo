@@ -43,27 +43,36 @@ These were all asked for as fixes:
 | `approval prompts: off · egzo's sandbox is the boundary` | `approval prompts: off` |
 | `a worktree for each agent, on its own branch` / `a clone of its own for each agent` | `git worktrees: on` / `off` (the meaning in a tooltip) |
 | `signed in; the proxy renews the token, which expires at 2026-12-19 10:48 UTC` | `expires: in 6 h` and an `auto-renews` chip |
-| `none made from it yet` (under "Agents made from it") | `none` |
+| `Agents made from it` (a heading on a template's page) | `Agents` |
+| `none made from it yet` (under that heading) | `none` |
 | `No terminal open in this project. Use Attach on an agent; it opens here and stays open while you browse.` | `No terminal open. Use Attach on an agent.` |
 | `no request has carried its credential since the hub keeps count` (next to an `unused` pill) | `never used`; nothing at all where the pill and the Last answer column already say it |
 | `operator · oversees every project` | an `operator` badge, "oversees every project" in its tooltip |
 | `Operator: Yes: manages the hub and oversees every project` | `Operator: yes` |
 | `The harness's own image.` (a whole card) | the image's name, as one row: `ghcr.io/egzo-ai/egzo-harness-claude-code:0.5.0`, or `custom project image` |
-| every role on every project, in the Users list | a count, `2 projects`: the profile lists them |
+| every role on every project, in the Users list | a count in a Roles column, `2`: the profile lists them |
+| `The project removed this agent just now. What it did stays here; another agent may have its name now.` | `Removed 4 min ago.`, and a `removed` row in its details |
+| `Everyone with an account on this hub. Access is on how many projects… Operators have no limit.` (above a table) | nothing: one fact a column under a plain title (Operator ✓, Roles, Linked projects, Max) |
+| `The projects connected to this hub. To connect another one, click Link a project and follow the steps.` | nothing: the button says it |
+| `0.4 / 2 CPUs` beside a gauge | the value on the gauge, CPU as a share of its CPUs (`20%`); the full figure in the tooltip |
 | `Joined: Dec 19, 2026` next to `Last signed in: 2026-12-19 03:52:32` | one date format: `3 days ago`, the full timestamp in the tooltip (`When.svelte`); audit logs keep the full timestamp |
 
 - One fact once on a page: do not repeat a line (`claude-code · claude-sonnet-5-5 · default`) the cards below already show.
+- No card in a card: a section of a page is a heading and its table, not one more bordered box around the table's own.
+- A tooltip adds what the text does not say (`agent template: coder` on an agent's name), never the text again.
 - Do not give a single value a card or a panel of its own: make it a row of the card it belongs to (ports in Network).
 - Do not repeat what is always the same (a workspace's mount at `/workspace/<name>`): show it only when it differs.
 - Name real settings by what the person sees, with the project-file key in the tooltip (`approval prompts` for `permissions:`).
 - A label and its value line up in a grid (`dl.facts`); controls go on the row of the fact they change, not loose on the page.
 - The API sends states and facts (`state: "rejected"`, `rejectedStatus: 401`, `expires`), never sentences; the page words them
   (`lib/services.ts`, `stateNote`). Do not patch a server's sentence in the page.
+- A paragraph explaining a table's columns means the columns are wrong: split them and title them plainly instead.
+- A yes/no column is a ✓ or blank, not its own title repeated as a badge.
 - A table crowded with facts in one cell gets more columns (Expires, Last used), not longer cells. One component per table: the Services
   page and a template's page share `ServicesTable.svelte`, with props for what differs (no Profiles column on a template's page, and not
   that template among the ones sharing each service).
 - Icons: an agent is always its coloured box (`StatusDot`: its status, empty where unknown, crossed out once removed), never the
-  bot; the bot is a template. A person is the person icon.
+  bot; the bot is a template. A person is the person icon, wherever a username is shown (Links' Owners and Connected by too).
 - Name a secret by its name, its vault in a pill: `github/token` 🔒 `main`, not `vault secret main/github/token for the placeholder GH_TOKEN`.
 
 ## Intended behaviour that surprises an agent

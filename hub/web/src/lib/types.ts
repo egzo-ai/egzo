@@ -356,6 +356,8 @@ export interface Template {
   built: boolean;
   model: string;
   permissions: string;
+  /** The engine's OCI runtime its agents run under (kata, runsc, ...); empty for the engine's default. */
+  runtime: string;
   /** The workspaces it mounts; a git one says its repository (with no user or password in its address), branch and layout. */
   workspaces: { name: string; mount: string; mode: string; git?: { url: string; branch?: string; layout: string } }[];
   egress: { profile: string; allow: string[]; services: string[]; ssh: string[] };

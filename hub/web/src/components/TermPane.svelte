@@ -210,7 +210,7 @@
   onmousedown={() => focusPane(slot)}
 >
   <div class="thead">
-    <span class="id" title="{projectName(term.project)}/{name}"><b>{name}</b> {projectName(term.project)}</span>
+    <span class="id" title="{projectName(term.project)}/{name}">{#if agent}<StatusDot kind={agentStatus(agent).kind} />{/if}<b>{name}</b> {projectName(term.project)}</span>
     {#if agent}{@const st = agentStatus(agent)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
     <span class="grow"></span>
     <span class="tools">

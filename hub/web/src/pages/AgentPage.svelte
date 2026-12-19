@@ -5,6 +5,7 @@
   import { operate } from "../lib/agentops";
   import { taskDoing, taskFailedLabel } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
+  import StatusDot from "../components/StatusDot.svelte";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
@@ -145,8 +146,8 @@
     <header class="ahead">
       <div class="arow">
         <div class="who">
-          <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agents</a> /</nav>
-          <h1 class="h-page">{a.name}</h1>
+          <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agent templates</a> /</nav>
+          <h1 class="h-page agent-h">{#if status}<StatusDot kind={status.kind} title={status.label} />{/if}{a.name}</h1>
           {#if status && (made || a.task)}<Pill kind={status.kind} label={status.label} title={status.title} testid={a.task ? "task" : "activity"} />{/if}
           {@render warnings()}
         </div>
@@ -161,8 +162,7 @@
     {/if}
 
     {#if a.removedAt}
-      <div class="banner" data-tone="info" role="status" data-testid="removed"><span class="tag">Removed</span>
-        <div class="body">The project removed this agent <When at={a.removedAt} />. What it did stays here; another agent may have its name now.</div></div>
+      <div class="banner" data-tone="info" role="status" data-testid="removed"><div class="body">Removed <When at={a.removedAt} />.</div></div>
     {/if}
     {#if a.task && !busy}
       <div class="banner" role="alert"><span class="tag">! {taskFailedLabel(a.task.verb, a.task.state)}</span>
@@ -197,7 +197,7 @@
       {:else if removed}
         <div class="chat-blank" data-testid="chat-blank"><div>
           <h2>This agent was removed.</h2>
-          <p>Its activity and network stay readable.</p>
+          <p>Only the activity and network history remains available here.</p>
         </div></div>
       {:else if !made}
         <!-- no state at all: a spawn failed, and its banner is above -->

@@ -6,6 +6,7 @@
   import { api } from "../lib/api";
   import { errorText } from "../lib/app.svelte";
   import { agentStatus } from "../lib/agentstatus";
+  import StatusDot from "./StatusDot.svelte";
   import { delegations, lines, pickParents, type Line } from "../lib/hierarchy";
   import { poll } from "../lib/live";
   import { href, navigate } from "../lib/router.svelte";
@@ -228,14 +229,14 @@
               onmouseenter={(e) => enter(c, e)} onmouseleave={leave} onfocus={(e) => enter(c, e)} onblur={leave}
               onclick={() => openCard(c.id)} onkeydown={onKey(() => openCard(c.id))}>
               <rect class="b" width={CW} height={height(c)} rx="4" />
-              {#if !c.person}<rect class="dot" data-s={c.kind} x={CW - 16} y="10" width="8" height="8" rx="1" />{/if}
+              {#if !c.person}<rect class="dot" data-s={c.kind} x="10" y="11" width="8" height="8" rx="1" />{/if}
               {#if c.agent?.waitingOnYou}
                 <g class="env" role="link" tabindex="0" aria-label={waits(c.agent)} data-testid="waiting-on-you" data-kind={c.agent.waitingOnJob ? "job" : "mail"} transform="translate({CW - 38},6)"
                   onclick={(e) => { e.stopPropagation(); navigate(inboxOf(c.agent!)); }} onkeydown={(e) => { e.stopPropagation(); onKey(() => navigate(inboxOf(c.agent!)))(e); }}>
                   <rect width="18" height="16" fill="transparent" /><Icon name={c.agent.waitingOnJob ? "job" : "mail"} x="1" width="16" height="16" />
                 </g>
               {/if}
-              <text x="10" y="19">{fit(c.label, c.agent?.waitingOnYou ? 16 : 19)}{#if c.person}<title>{c.label}</title>{/if}</text>
+              <text x={c.person ? 10 : 24} y="19">{fit(c.label, c.agent?.waitingOnYou ? 16 : 19)}{#if c.person}<title>{c.label}</title>{/if}</text>
               <text class="sub" x="10" y="35">{fit(c.sub, 24)}</text>
               {#each c.chips as h, i}
                 <text class="chip" class:denied={h.denied > 0} x="10" y={CH + 8 + i * CHIP}>{fit(h.denied ? `${h.host}: ${h.denied} refused` : `${h.host} ×${h.conns}`, 24)}</text>
@@ -262,7 +263,7 @@
           {#each graph.agents as a (a.id)}
             {@const id = "agent:" + a.id}
             <tr>
-              <td><a href={href.agent(project, a.id)}>{a.name}</a> <span class="muted">{a.template}</span></td>
+              <td><span class="agent-name"><StatusDot kind={agentStatus(a).kind} /><a href={href.agent(project, a.id)}>{a.name}</a></span> <span class="muted">{a.template}</span></td>
               <td>{parents.has(id) ? nameOf(parents.get(id)!) : "—"}</td>
               <td>{nameOf(a.spawnedBy)}</td>
               <td><Pill kind={agentStatus(a).kind} label={agentStatus(a).label} />
@@ -313,6 +314,8 @@
   .dot[data-s="error"] { fill: var(--status-error); }
   .dot[data-s="warn"] { fill: var(--status-warn); }
   .dot[data-s="stopped"] { fill: var(--status-stopped); }
+  .dot[data-s="gone"], .dot[data-s="neutral"] { fill: none; stroke: var(--text-3); }
+  .agent-name { display: inline-flex; align-items: center; gap: 6px; }
   .dot[data-s="unreachable"] { fill: none; stroke: var(--status-unreachable); stroke-dasharray: 2 2; }
   .dot[data-s="working"], .dot[data-s="starting"] { animation: dot-pulse 1.4s var(--ease-out) infinite; }
   @keyframes dot-pulse { 50% { opacity: 0.35; } }

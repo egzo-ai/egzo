@@ -4,6 +4,7 @@
   import { href } from "../lib/router.svelte";
   import { matchesUser, pushSummary } from "../lib/users";
   import type { Identity, UserRow } from "../lib/types";
+  import Icon from "../components/Icon.svelte";
   import PersonCell from "../components/PersonCell.svelte";
   import When from "../components/When.svelte";
   import ErrorPage from "./ErrorPage.svelte";
@@ -36,7 +37,6 @@
   <ErrorPage error={failure} />
 {:else}
   <div style="display:grid;gap:var(--space-4)">
-    <p class="dim" style="margin:0">Everyone with an account on this hub. <b>Access</b> is on how many projects each person holds a role; their profile says which. <b>Projects</b> is how many projects each person connected, of how many they may: 0 means none. Operators have no limit. Open a person to manage them.</p>
     <div class="btn-group">
       <input class="input" type="search" placeholder="Search by username or name" aria-label="Search users" bind:value={query} data-testid="user-search" />
       {#if disabled}
@@ -45,7 +45,7 @@
     </div>
     <div class="table-wrap">
       <table class="table" data-testid="users">
-        <thead><tr><th>Person</th><th>Accounts</th><th>Last signed in</th><th>Access</th><th>Notifications</th><th>Projects</th><th></th></tr></thead>
+        <thead><tr><th>Person</th><th>Accounts</th><th>Last signed in</th><th>Operator</th><th title="projects where they hold a role">Roles</th><th>Notifications</th><th title="projects they linked to this hub">Linked projects</th><th title="how many projects they may link">Max</th><th></th></tr></thead>
         <tbody>
           {#each shown as u (u.id)}
             <tr data-user={u.id} data-dim={u.disabled ? "" : undefined}>
@@ -57,17 +57,16 @@
                 {/each}
               </td>
               <td class="muted"><When at={u.lastLoginAt} /></td>
-              <td data-testid="access">
-                {#if u.isOperator}<span class="badge" data-testid="operator-badge" title="An operator manages the hub and oversees every project">operator</span>{/if}
-                <span class="muted" data-testid="held-roles">{u.roles.length ? `${u.roles.length} ${u.roles.length === 1 ? "project" : "projects"}` : u.isOperator ? "" : "no role"}</span>
-              </td>
+              <td>{#if u.isOperator}<span data-testid="operator-badge" title="operator: oversees every project" aria-label="operator"><Icon name="check" /></span>{/if}</td>
+              <td class="muted" data-testid="held-roles">{u.roles.length || "–"}</td>
               <td class="muted" data-testid="push-status">{pushSummary(u.pushDevices)}</td>
-              <td class="muted" data-testid="connected">{u.projects} of {u.isOperator ? "any" : u.projectQuota}</td>
+              <td class="muted" data-testid="connected">{u.projects || "–"}</td>
+              <td class="muted" data-testid="quota">{u.isOperator ? "no limit" : u.projectQuota || "none"}</td>
               <td class="actions"><a class="btn" data-size="sm" href={href.user(u.id)} aria-label="Manage {u.username}">Manage</a></td>
             </tr>
           {/each}
           {#if users && users.length && !shown.length}
-            <tr><td colspan="7" class="muted">{query.trim() ? `Nobody matches “${query.trim()}”.` : "Nobody to show."}</td></tr>
+            <tr><td colspan="9" class="muted">{query.trim() ? `Nobody matches “${query.trim()}”.` : "Nobody to show."}</td></tr>
           {/if}
         </tbody>
       </table>

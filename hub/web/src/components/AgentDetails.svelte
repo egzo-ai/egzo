@@ -7,7 +7,7 @@
   import { featureOff } from "../lib/features";
   import { ago, initials, stamp } from "../lib/format";
   import { href, navigate } from "../lib/router.svelte";
-  import { cpuText, memoryText, share, usagePercent, usageTone } from "../lib/resources";
+  import { cpuText, memoryText, runtimeLabel, share, usagePercent, usageTone } from "../lib/resources";
   import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
   import AttachButton from "./AttachButton.svelte";
   import Icon from "./Icon.svelte";
@@ -74,6 +74,7 @@
         <span><span class="k">template</span> {#if a.template}<a class="tpl-link" href={href.template(project, a.template)} title="Template details: what {a.template} gives an agent"><Icon name="bot" size="sm" />{a.template}</a>{:else}<span class="muted">none</span>{/if}</span>
         <span data-testid="owner"><span class="k">owner</span> <Actor actor={a.creator} {project} /></span>
         <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
+        {#if a.removedAt}<span title={stamp(a.removedAt)} data-testid="removed-at"><span class="k">removed</span> {ago(a.removedAt)}</span>{/if}
         {#if a.status}
           <span><span class="k">status</span> <span class="v" data-testid="status" class:q={a.waiting} title={a.status}>{a.status}</span></span>
         {/if}
@@ -81,7 +82,7 @@
           <span><span class="k">doing</span> <span class="v" data-testid="task-step">{a.task.step}</span></span>
         {/if}
         {#if resources}
-          <span data-testid="runtime"><span class="k">runtime</span> {resources.runtime}</span>
+          <span data-testid="runtime" title={resources.runtime}><span class="k">runtime</span> {runtimeLabel(resources.runtime)}</span>
           <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
           <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
         {/if}

@@ -216,6 +216,8 @@ def test_an_operator_makes_a_code_and_a_project_registers_with_it(single_hub, pa
     verdict = single_hub.world("verdict", project="fresh", machine="laptop")
     assert verdict["State"] == "approved" and verdict["Owner"] == "admin"
     expect(page.get_by_test_id("links").locator("tr[data-link=fresh]")).to_contain_text("approved", timeout=8000)
+    # who connected it and who owns it are people: each with the person icon
+    expect(page.get_by_test_id("links").locator("tr[data-link=fresh] .actor[data-kind=user]")).to_have_count(2)
     expect(page.get_by_test_id("link-codes")).to_have_count(0)  # the code is spent
 
     page.reload()
@@ -699,12 +701,18 @@ def test_the_users_list_shows_each_persons_roles_and_searches_by_name(hub, page,
     alice_row = users.locator("tr[data-user]").filter(has_text="alice@example.com")
     bob_row = users.locator("tr[data-user]").filter(has_text="bob@example.com")
     root_row = users.locator("tr[data-user]").filter(has=page.locator("b", has_text=re.compile("^admin$")))
-    # how many projects each holds a role on; the profile says which
-    expect(alice_row.get_by_test_id("held-roles")).to_have_text("2 projects")
-    expect(bob_row.get_by_test_id("held-roles")).to_have_text("no role")
-    # admin connected every project, so owns each, and oversees them as an operator besides, as the badge's tooltip says
-    expect(root_row.get_by_test_id("held-roles")).to_have_text("4 projects")
+    # one fact a column, under its title: no sentence above the table says what each means
+    expect(users.locator("thead")).to_contain_text("OperatorRolesNotificationsLinked projectsMax")
+    # on how many projects each holds a role; the profile says which
+    expect(alice_row.get_by_test_id("held-roles")).to_have_text("2")
+    expect(bob_row.get_by_test_id("held-roles")).to_have_text("–")
+    expect(alice_row.get_by_test_id("operator-badge")).to_have_count(0)
+    expect(bob_row.get_by_test_id("connected")).to_have_text("–")
+    # admin connected every project, so owns each, and oversees them as an operator besides, as the mark's tooltip says
+    expect(root_row.get_by_test_id("held-roles")).to_have_text("4")
     expect(root_row.get_by_test_id("operator-badge")).to_have_attribute("title", re.compile("oversees every project"))
+    expect(root_row.get_by_test_id("connected")).to_have_text("4")
+    expect(root_row.get_by_test_id("quota")).to_have_text("no limit")
     # by project name; the host tells two projects of one name apart
     alice_row.get_by_role("link", name="Manage alice").click()
     roles = page.get_by_test_id("profile-projects").locator("tr[data-project]")
@@ -1372,6 +1380,8 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(facts).not_to_contain_text("s3cret")
     expect(page.get_by_test_id("template-image")).to_contain_text("egzo-harness-claude-code")
     expect(page.get_by_test_id("template-prompts")).to_have_text("off")
+    # the runtime is the template's: the engine's default here, a microVM for planner
+    expect(page.get_by_test_id("template-runtime")).to_have_text("default")
     expect(facts).to_contain_text(re.compile(r"ports\s*web 5173/http"))  # in the Network card
     # a live sign-in says when its token expires, and that it renews
     claude = page.get_by_test_id("template-services").locator("tr[data-service=claude]")
@@ -1422,6 +1432,7 @@ def test_an_agents_owner_is_a_person_or_an_agent_by_its_icon_and_the_cli_owns_no
     agent = agents.locator("tr[data-agent=helper-1]").get_by_test_id("owner").locator(".actor")
     expect(agent).to_have_attribute("data-kind", "agent")
     expect(agent).to_have_text("planner-1")
+    expect(agent).to_have_attribute("title", "agent template: coder")  # its template, not its name again
     # an agent is its box, coloured by what it does; the bot is a template's
     expect(agent.locator(".dot")).to_have_attribute("data-s", "working")
     expect(agent.locator("svg")).to_have_count(0)
@@ -1437,7 +1448,9 @@ def test_an_agents_owner_is_a_person_or_an_agent_by_its_icon_and_the_cli_owns_no
     expect(gone.locator(".dot")).to_have_attribute("data-s", "gone")
     expect(gone.get_by_role("link", name="gone-1")).to_have_attribute("href", gone_page + "/chat")
     gone.get_by_role("link", name="gone-1").click()
-    expect(page.get_by_test_id("removed")).to_be_visible()
+    expect(page.get_by_test_id("removed")).to_have_text(re.compile(r"^Removed .+\.$"))
+    page.get_by_test_id("details-toggle").click()
+    expect(page.get_by_test_id("removed-at")).to_contain_text("removed")
     page.go_back()
     # the CLI is nobody on the hub: a dash
     cli = agents.locator("tr[data-agent=coder-1]").get_by_test_id("owner").locator(".actor")
@@ -1455,8 +1468,7 @@ def test_a_phone_lists_each_agent_as_a_card_with_its_buttons_in_reach(single_hub
     expect(coder.locator("table")).to_have_count(0)
     card = coder.locator("li.agent-card[data-agent=coder-1]")
     expect(card).to_contain_text("refactoring the parser")
-    expect(card.get_by_test_id("runtime")).to_have_text("docker")
-    expect(card.get_by_role("progressbar", name="mem")).to_be_visible()
+    expect(card.get_by_role("progressbar", name="mem")).to_contain_text("312MiB")
     attach = card.get_by_role("button", name="Attach coder-1")
     expect(attach).to_be_visible()
     box = attach.bounding_box()
@@ -1465,36 +1477,37 @@ def test_a_phone_lists_each_agent_as_a_card_with_its_buttons_in_reach(single_hub
     context.close()
 
 
-def test_each_agent_says_its_runtime_and_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_and_its_own(single_hub, page):
+def test_each_agent_says_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_and_its_runtime_on_its_own(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))
     agents = page.locator("[data-testid=template][data-template=coder]").get_by_test_id("agents")
-    expect(agents.locator("thead")).to_contain_text("RuntimeResourcesOwner")
+    # memory and CPU a column each; the runtime is the template's, on its page and the agent's details
+    expect(agents.locator("thead")).to_contain_text("MemoryCPUOwner")
+    expect(agents.locator("thead")).not_to_contain_text("Runtime")
     # no Terminal column: Attach says whether the terminal is free
     expect(agents.locator("thead")).not_to_contain_text("Terminal")
     coder = agents.locator("tr[data-agent=coder-1]")
-    # the runtime by what isolates the agent, the engine's own name in its tooltip
-    expect(coder.get_by_test_id("runtime")).to_have_text("docker")
-    expect(coder.get_by_test_id("runtime")).to_have_attribute("title", "docker/runc")
-    # what it uses: a gauge of each limit, as on its page, and each in full in the tooltip
-    resources = coder.get_by_test_id("resources")
-    expect(resources.get_by_role("progressbar", name="mem")).to_have_attribute("aria-valuenow", "8")
-    expect(resources.get_by_role("progressbar", name="cpu")).to_have_attribute("aria-valuenow", "20")
-    expect(resources).to_contain_text("312MiB")
-    expect(resources).to_contain_text("0.4")
-    expect(resources).to_have_attribute("title", "memory 312MiB / 4GiB (8% of its limit)\nCPU 0.4 / 2 CPUs (20% of its limit)")
+    # what it uses: the value on a gauge of its limit, CPU as a share of the CPUs it may use, each in full in the tooltip
+    memory = coder.get_by_test_id("memory")
+    expect(memory.get_by_role("progressbar", name="mem")).to_have_attribute("aria-valuenow", "8")
+    expect(memory).to_have_text("312MiB")
+    expect(memory).to_have_attribute("title", re.compile(r"^memory 312MiB / 4GiB"))
+    cpu = coder.get_by_test_id("cpu")
+    expect(cpu.get_by_role("progressbar", name="cpu")).to_have_attribute("aria-valuenow", "20")
+    expect(cpu).to_have_text("20%")
+    expect(cpu).to_have_attribute("title", re.compile(r"^CPU 0\.4 / 2 CPUs"))
     # a status line is one line, whole in its tooltip
     expect(coder.locator(".status")).to_have_attribute("title", "refactoring the parser on local")
-    # an agent that does not run has its runtime and limits, and no usage
+    # an agent that does not run has its limits, and no usage
     reviewer = page.locator("[data-testid=template][data-template=reviewer]").locator("tr[data-agent=reviewer-1]")
-    expect(reviewer.get_by_test_id("runtime")).to_have_text("microvm")
-    expect(reviewer.get_by_test_id("runtime")).to_have_attribute("title", "docker/kata")
-    expect(reviewer.get_by_test_id("resources")).to_have_text("limit 1 CPU")
+    expect(reviewer.get_by_test_id("memory")).to_have_text("no limit")
+    expect(reviewer.get_by_test_id("cpu")).to_have_text("limit 1 CPU")
     # the same on the agent's own page
     page.goto(single_hub.url + single_hub.a("coder-1"))
     page.get_by_test_id("details-toggle").click()
     details = page.get_by_test_id("details")
-    expect(details.get_by_test_id("runtime")).to_have_text("runtime docker/runc")
+    expect(details.get_by_test_id("runtime")).to_have_text("runtime docker")
+    expect(details.get_by_test_id("runtime")).to_have_attribute("title", "docker/runc")
     memory = details.get_by_test_id("memory")
     expect(memory).to_have_text("memory 312MiB / 4GiB")
     expect(memory.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "8")

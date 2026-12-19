@@ -69,6 +69,13 @@ export function resourcesTip(r: AgentResources): string {
 
 /** The runtime as the agents table names it: what isolates the agent, not the engine's exact OCI runtime, which its tooltip keeps.
  * docker/runc → docker, docker/runsc → gvisor, docker/sysbox-runc → sysbox, docker/kata… → microvm, podman/… → podman. */
+/** A template's runtime, as its project file names it (kata, runsc, ...): the same words as runtimeLabel, "default" for the engine's own. */
+export function templateRuntimeLabel(runtime: string): string {
+  if (!runtime) return "default";
+  const label = runtimeLabel(`engine/${runtime}`);
+  return label === "engine" ? runtime : label;
+}
+
 export function runtimeLabel(runtime: string): string {
   const slash = runtime.indexOf("/");
   const engine = slash < 0 ? runtime : runtime.slice(0, slash);

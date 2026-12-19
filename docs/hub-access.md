@@ -89,8 +89,9 @@ Whoever opens the link sees what it grants and who sent it, then, depending on h
 - **Disabling** (on the person's profile, opened from Settings, Users) signs a person out, closes their terminals and refuses their sign-in, by password and by SSO alike.
   Their roles stay, unused, until they are enabled again; their agents keep running, and their projects stay linked. People are never deleted:
   the audit log and the agents' labels keep naming them. An operator cannot be disabled; remove operator first.
-- **Settings, Users** lists everyone: how they sign in, when they last did, on how many connected projects they hold a role, and whether
-  they are an operator (who oversees every project besides). Their profile says which projects and which roles, by project name and machine,
+- **Settings, Users** lists everyone, a fact a column: how they sign in, when they last did, whether they are an operator (who oversees
+  every project besides), on how many connected projects they hold a role (**Roles**), and how many projects they linked of how many
+  they may (**Linked projects**, **Max**: `none`, a number, or `no limit` for an operator). Their profile says which projects and which roles, by project name and machine,
   which tells two projects of one name apart. A revoked project is not counted. Only operators see the list. The search box narrows it to
   the people whose username or display name holds every word typed, in any case. **Manage** opens the person's profile, where an operator
   manages them.

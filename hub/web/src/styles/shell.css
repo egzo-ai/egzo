@@ -293,6 +293,7 @@ html[data-keyboard] .app { min-height: 0; }
 /* Agents by template */
 .tgroups { display: grid; gap: var(--space-4); }
 .tpage { display: grid; gap: var(--space-4); min-width: 0; }
+.tsec { display: grid; gap: var(--space-2); min-width: 0; }
 .tpl-h { display: inline-flex; align-items: center; gap: var(--space-2); }
 .tpl-h .icon { width: 0.8em; height: 0.8em; color: var(--accent-text); }
 .tpl-link { display: inline-flex; align-items: center; gap: 4px; }
@@ -328,8 +329,8 @@ html[data-keyboard] .app { min-height: 0; }
 /* with each agent's runtime and resources (docs/hub.md, "Resources"): the other columns give them room */
 .table.agentcols[data-resources] { min-width: 900px; }
 .table.agentcols[data-resources] .c-agent { width: 16%; }
-.table.agentcols[data-resources] .c-runtime { width: 6rem; }
-.table.agentcols[data-resources] .c-resources { width: 11rem; }
+.table.agentcols[data-resources] .c-mem { width: 8rem; }
+.table.agentcols[data-resources] .c-cpu { width: 7rem; }
 .table.agentcols[data-resources] .c-by { width: 9rem; }
 .table.agentcols[data-resources] .c-actions { width: 11rem; }
 /* a running agent's memory and CPU: a gauge of its limit each, as on its page; the numbers beside */
@@ -342,6 +343,17 @@ html[data-keyboard] .app { min-height: 0; }
 .meter .gauge[data-tone="warn"] i { background: var(--status-warn); }
 .meter .gauge[data-tone="high"] i { background: var(--status-error); }
 .meter:not(:has(.gauge)) .v { grid-column: span 2; }
+/* the agents table's gauges: the value written on the bar */
+.vmeter { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vmeter .k { color: var(--text-3); font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.vgauge { position: relative; flex: 1; min-width: 4rem; height: 18px; border-radius: var(--radius-1); background: var(--surface-3); overflow: hidden; display: grid; place-items: center; }
+.vgauge i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.vgauge[data-tone="warn"] i { background: color-mix(in srgb, var(--status-warn) 50%, transparent); }
+.vgauge[data-tone="high"] i { background: color-mix(in srgb, var(--status-error) 50%, transparent); }
+.vgauge .v { position: relative; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text); }
+/* one meter in a column its header names: the gauge, then the amount */
+.meters.one { grid-template-columns: minmax(2rem, 1fr) auto; }
+.meters.one .meter:not(:has(.gauge)) .v { grid-column: span 2; }
 .meter .v { font-variant-numeric: tabular-nums; text-align: right; }
 .table.agentcols td.res { font-size: var(--text-xs); }
 /* an agent's status line is one line, cut, and whole in its tooltip */

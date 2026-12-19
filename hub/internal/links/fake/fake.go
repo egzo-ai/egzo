@@ -1265,6 +1265,9 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 		if i%2 == 0 {
 			b.WriteString("      ports:\n        web: { port: 5173, protocol: http }\n")
 		}
+		if i%2 == 1 {
+			b.WriteString("      runtime: kata\n") // as the fake's resources say of its agents
+		}
 	}
 	// the repo's address carries a user and password, as one may in a project file: the hub never shows them
 	b.WriteString("  workspaces:\n    repo:\n      git: { url: \"https://bot:s3cret@github.com/acme/shop.git\", branch: main }\n" +
