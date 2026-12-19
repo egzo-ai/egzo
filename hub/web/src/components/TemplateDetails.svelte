@@ -31,7 +31,7 @@
     <h3 id="tc-harness">Harness</h3>
     <dl>
       <dt>harness</dt><dd>{d.harness}</dd>
-      <dt>model</dt><dd>{d.model || "the harness's default"}</dd>
+      <dt>model</dt><dd>{d.model || "default"}</dd>
       <dt>image</dt>
       <dd data-testid="template-image">
         {#if d.image}<span class="mono">{d.image}</span>
@@ -54,9 +54,9 @@
             <b>{w.name}</b>{#if w.mode === "ro"}<span class="chip tag">read-only</span>{/if}
             {#if w.git}
               <div title={w.git.url}>{#if /^https:\/\//.test(w.git.url)}<a href={w.git.url} target="_blank" rel="noreferrer" data-external>{repoName(w.git.url)}</a>{:else}{repoName(w.git.url)}{/if}</div>
-              <div class="small facts-line"><span><span class="muted">branch:</span> {w.git.branch || "the default"}</span><span title={w.git.layout === "clone" ? "each agent gets a clone of its own" : "each agent gets a worktree of one clone, on a branch of its own"}><span class="muted">git worktrees:</span> {w.git.layout === "clone" ? "off" : "on"}</span></div>
+              <div class="small facts-line"><span><span class="muted">branch:</span> {w.git.branch || "default"}</span><span title={w.git.layout === "clone" ? "each agent gets a clone of its own" : "each agent gets a worktree of one clone, on a branch of its own"}><span class="muted">git worktrees:</span> {w.git.layout === "clone" ? "off" : "on"}</span></div>
             {:else}
-              <div class="muted small">a directory of the project</div>
+              <div class="muted small">directory</div>
             {/if}
             {#if !defaultMount(w.name, w.mount)}<div class="muted small mono">at {w.mount}</div>{/if}
           </li>
@@ -70,7 +70,7 @@
     <p>egress profile <span class="chip">{d.egress.profile}</span></p>
     {#if d.egress.allow.length}
       <ul class="hosts" aria-label="Allowed hosts">{#each d.egress.allow as h}<li class="mono">{h}</li>{/each}</ul>
-    {:else}<p class="muted">No host besides its services.</p>{/if}
+    {:else}<p class="muted">no host</p>{/if}
     {#if d.egress.ssh.length}<p>ssh to {#each d.egress.ssh as s, i}{i ? ", " : ""}<span class="mono">{s}</span>{/each}</p>{/if}
     <h4>ports</h4>
     {#if d.ports.length}
@@ -86,7 +86,7 @@
   {:else if names.size}
     <p class="muted">{[...names].join(", ")}</p>
   {:else}
-    <p class="muted">None: its agents reach hosts with no credential set on their requests.</p>
+    <p class="muted">none</p>
   {/if}
 </section>
 
