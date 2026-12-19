@@ -201,7 +201,7 @@
           <span class="what" data-t={wt}>{w}</span>
         </div>
       {:else}
-        <p class="side-empty">No terminal open in this project. Use <b>Attach</b> on an agent; it opens here and stays open while you browse.</p>
+        <p class="side-empty">No terminal open. Use <b>Attach</b> on an agent.</p>
       {/each}
     </div>
   </div>
