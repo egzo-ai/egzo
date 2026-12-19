@@ -291,7 +291,10 @@ html[data-keyboard] .app { min-height: 0; }
 /* Agents by template */
 .tgroups { display: grid; gap: var(--space-4); }
 .tpage { display: grid; gap: var(--space-4); min-width: 0; }
-.tg-title h2 a { color: inherit; }
+.tpl-h { display: inline-flex; align-items: center; gap: var(--space-2); }
+.tpl-h .icon { width: 0.8em; height: 0.8em; color: var(--accent-text); }
+.tpl-link { display: inline-flex; align-items: center; gap: 4px; }
+.tpl-link .icon { color: var(--accent-text); }
 .tgroup { border: 1px solid var(--border); border-radius: var(--radius-3); background: var(--surface-1); display: grid; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
 .tgroup[data-retired] { border-style: dashed; }
 .tg-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; flex-wrap: wrap; }

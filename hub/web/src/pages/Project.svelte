@@ -292,7 +292,7 @@
   <span title="harness">{d.harness}</span>
   {#if d.model}<span title="model">{d.model}</span>{/if}
   <span title="egress profile">{d.egress.profile}</span>
-  {#if d.permissions && d.permissions !== "bypass"}<span title="permissions">asks before acting</span>{/if}
+  {#if d.permissions && d.permissions !== "bypass"}<span title="permissions: default in the project file">approval prompts on</span>{/if}
 {/snippet}
 
 {#snippet signInWarning(ts: TemplateServices)}
@@ -328,7 +328,7 @@
   <div class="page">
     <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a>{#if template !== undefined} / <a href={href.project(id)}>Agents</a>{:else} <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span>{/if}</nav>
     <div class="phead">
-      <h1 class="h-page">{#if template !== undefined}{template}{#if page && !page.published} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}{:else}{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}{/if}</h1>
+      <h1 class="h-page">{#if template !== undefined}<span class="tpl-h"><Icon name="template" />{template}</span>{#if page && !page.published} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}{:else}{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}{/if}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
       {#if project.canSpawn && tab === "agents" && (!page || page.published)}<button class="btn" data-variant="primary" onclick={() => openSpawn(page?.name)} disabled={!project.up}>{page ? `Spawn ${page.name}` : "Spawn agent"}</button>{/if}
@@ -363,7 +363,7 @@
         {@const ts = page.published ? servicesOf(page.name) : undefined}
         <div class="tpage" data-testid="template-page" data-template={page.name}>
           {#if ts?.signIn}{@render signInWarning(ts)}{/if}
-          {#if page.detail}<TemplateDetails project={id} detail={page.detail} services={ts} catalog={services?.services ?? []} />
+          {#if page.detail}<TemplateDetails project={id} detail={page.detail} release={project.release} services={ts} catalog={services?.services ?? []} />
           {:else if templatesError}<p class="muted" style="margin:0">What the template gives an agent cannot be read: {templatesError}</p>
           {:else if page.published && project.role !== "overseer" && !offline}<p class="muted" style="margin:0">Reading the template…</p>
           {:else}<p class="muted" style="margin:0">What this template gave its agents is not known any more.</p>{/if}
@@ -383,9 +383,9 @@
             {@const d = g.detail}
             <section class="tgroup" data-testid="template" data-template={g.name} data-retired={!g.published ? "" : undefined} aria-label={g.name ? `Template ${g.name}` : "No template"}>
               <header class="tg-head">
-                <span class="tg-ini" aria-hidden="true">{(g.name || "?").slice(0, 2)}</span>
+                <span class="tg-ini" aria-hidden="true" title="a template"><Icon name="template" /></span>
                 <div class="tg-title">
-                  <h2>{#if g.name}<a href={href.template(id, g.name)} title="What {g.name} gives an agent">{g.name}</a>{:else}No template{/if}{#if !g.published && g.name} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}</h2>
+                  <h2>{g.name || "No template"}{#if !g.published && g.name} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}</h2>
                   {#if d}
                     <div class="tg-sub" data-testid="template-line">{@render templateLine(d)}</div>
                   {:else if g.published && !templates && !templatesError && project.role !== "overseer" && !offline}
@@ -393,6 +393,7 @@
                   {/if}
                 </div>
                 {#if g.published && servicesOf(g.name)?.signIn}{@render signInWarning(servicesOf(g.name)!)}{/if}
+                {#if g.name}<a class="btn" data-variant="quiet" data-size="sm" href={href.template(id, g.name)} aria-label="Template details of {g.name}" title="Template details: what {g.name} gives an agent"><Icon name="gear" size="sm" /><span class="hide-sm">Template details</span></a>{/if}
               </header>
               {@render agentList(g)}
             </section>

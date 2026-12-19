@@ -6,6 +6,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -30,6 +31,13 @@ type snapshotFile struct {
 				Protocol string `yaml:"protocol"`
 			} `yaml:"ports"`
 		} `yaml:"agents"`
+		Workspaces map[string]struct {
+			Git *struct {
+				URL    string `yaml:"url"`
+				Branch string `yaml:"branch"`
+				Layout string `yaml:"layout"`
+			} `yaml:"git"`
+		} `yaml:"workspaces"`
 		Egress map[string]*struct {
 			Allow    []string       `yaml:"allow"`
 			Services map[string]any `yaml:"services"`
@@ -51,9 +59,28 @@ type templateJSON struct {
 }
 
 type mountJSON struct {
-	Name  string `json:"name"`
-	Mount string `json:"mount"`
-	Mode  string `json:"mode"`
+	Name  string   `json:"name"`
+	Mount string   `json:"mount"`
+	Mode  string   `json:"mode"`
+	Git   *gitJSON `json:"git,omitempty"`
+}
+
+// gitJSON is the repository a git workspace holds: where it comes from, its branch, and whether each agent gets a worktree or a clone.
+type gitJSON struct {
+	URL    string `json:"url"`
+	Branch string `json:"branch,omitempty"`
+	Layout string `json:"layout"`
+}
+
+// repoURL is a workspace's remote as the page may show it: a user or password written in it is dropped. An scp-like address
+// (git@host:repo) is not a URL and has no password to drop.
+func repoURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil {
+		return raw
+	}
+	u.User = nil
+	return u.String()
 }
 
 type egressJSON struct {
@@ -96,7 +123,15 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions,
 			Workspaces: []mountJSON{}, Ports: []portJSON{}, Egress: egressJSON{Profile: a.Egress, Allow: []string{}, Services: []string{}, SSH: []string{}}}
 		for _, m := range a.Workspaces {
-			t.Workspaces = append(t.Workspaces, mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode})
+			mj := mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode}
+			if g := snap.Config.Workspaces[m.Name].Git; g != nil {
+				layout := g.Layout
+				if layout == "" {
+					layout = "worktree"
+				}
+				mj.Git = &gitJSON{URL: repoURL(g.URL), Branch: g.Branch, Layout: layout}
+			}
+			t.Workspaces = append(t.Workspaces, mj)
 		}
 		for _, p := range sortedKeys(a.Ports) {
 			t.Ports = append(t.Ports, portJSON{Name: p, Port: a.Ports[p].Port, Protocol: a.Ports[p].Protocol})

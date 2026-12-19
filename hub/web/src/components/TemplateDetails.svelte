@@ -1,25 +1,29 @@
 <script lang="ts">
-  // What a template gives each agent made from it, as cards that wrap to the width there is: its harness, its image, its workspaces, its
-  // network, the services it reaches, its ports.
-  import { href } from "../lib/router.svelte";
-  import { stateDot } from "../lib/services";
+  // What a template gives each agent made from it, as cards that wrap to the width there is: its harness, its workspaces, its network
+  // and its ports; then the services it reaches, as the project's Services page shows them.
   import type { CredentialService, Template, TemplateServices } from "../lib/types";
-  import StatusDot from "./StatusDot.svelte";
+  import ServicesTable from "./ServicesTable.svelte";
 
-  let { project, detail, services, catalog = [] }: {
+  let { project, detail, release = "", services, catalog = [] }: {
     project: string;
     detail: Template;
+    /** The egzo the project runs: the stock harness images are tagged with it. */
+    release?: string;
     /** What the template reaches services with, once read. */
     services?: TemplateServices;
-    /** The project's services, for their state. */
+    /** The project's services, with their state. */
     catalog?: CredentialService[];
   } = $props();
 
   const d = $derived(detail);
-  const serviceNamed = (name: string) => catalog.find((s) => s.name === name);
-  const permissionsText = (p: string) => (!p || p === "bypass" ? "acts without asking" : "asks before acting");
-  // the services the profile names, and the model credential when the profile does not name it
-  const serviceNames = $derived(services ? [...new Set([...services.services, ...services.model])] : d.egress.services);
+  // the stock image of a harness, as `egzo project up` pulls it unless EGZO_HARNESS_PREFIX moves it (docs/images.md)
+  const stock = $derived(`ghcr.io/egzo-ai/egzo-harness-${d.harness}:${release && release !== "dev" ? release : "latest"}`);
+  const bypass = $derived(!d.permissions || d.permissions === "bypass");
+  // the services the profile names, and the model credential, in the project's order
+  const names = $derived(new Set(services ? [...services.services, ...services.model] : d.egress.services));
+  const own = $derived(catalog.filter((s) => names.has(s.name)));
+  const defaultMount = (name: string, mount: string) => mount === `/workspace/${name}`;
+  const repoName = (url: string) => url.replace(/^[a-z+]+:\/\//, "").replace(/\.git$/, "");
 </script>
 
 <div class="tcards" data-testid="template-facts">
@@ -28,49 +32,46 @@
     <dl>
       <dt>harness</dt><dd>{d.harness}</dd>
       <dt>model</dt><dd>{d.model || "the harness's default"}</dd>
-      <dt>permissions</dt><dd>{permissionsText(d.permissions)}</dd>
+      <dt>image</dt>
+      <dd data-testid="template-image">
+        {#if d.image}<span class="mono">{d.image}</span>
+        {:else if d.built}custom project image <span class="muted">(built by <code>egzo project up</code>)</span>
+        {:else}<span class="mono" title="the stock image of the harness">{stock}</span>{/if}
+      </dd>
+      <dt>approval prompts</dt>
+      <dd data-testid="template-prompts" title="permissions: {bypass ? 'bypass' : 'default'} in the project file">
+        {#if bypass}off <span class="muted">· egzo's sandbox is the boundary</span>{:else}on <span class="muted">· the harness asks before it acts</span>{/if}
+      </dd>
     </dl>
-  </section>
-
-  <section class="tcard" aria-labelledby="tc-image">
-    <h3 id="tc-image">Image</h3>
-    {#if d.image}<p><span class="chip mono">{d.image}</span></p>
-    {:else if d.built}<p>Built by <code>egzo project up</code> from the project's spec.</p>
-    {:else}<p class="muted">The harness's own image.</p>{/if}
   </section>
 
   <section class="tcard" aria-labelledby="tc-ws">
     <h3 id="tc-ws">Workspaces</h3>
     {#if d.workspaces.length}
       <ul>
-        {#each d.workspaces as w}<li><b>{w.name}</b>{#if w.mode === "ro"}<span class="chip tag">read-only</span>{/if}<div class="muted mono">{w.mount}</div></li>{/each}
+        {#each d.workspaces as w}
+          <li data-workspace={w.name}>
+            <b>{w.name}</b>{#if w.mode === "ro"}<span class="chip tag">read-only</span>{/if}
+            {#if w.git}
+              <div title={w.git.url}>{#if /^https:\/\//.test(w.git.url)}<a href={w.git.url} target="_blank" rel="noreferrer" data-external>{repoName(w.git.url)}</a>{:else}{repoName(w.git.url)}{/if}{#if w.git.branch}<span class="muted tag">branch {w.git.branch}</span>{/if}</div>
+              <div class="muted small">{w.git.layout === "clone" ? "a clone of its own for each agent" : "a worktree for each agent, on its own branch"}</div>
+            {:else}
+              <div class="muted small">a directory of the project</div>
+            {/if}
+            {#if !defaultMount(w.name, w.mount)}<div class="muted small mono">at {w.mount}</div>{/if}
+          </li>
+        {/each}
       </ul>
     {:else}<p class="muted">None.</p>{/if}
   </section>
 
   <section class="tcard" aria-labelledby="tc-net">
     <h3 id="tc-net">Network</h3>
-    <p>Egress profile <span class="chip">{d.egress.profile}</span></p>
+    <p>egress profile <span class="chip">{d.egress.profile}</span></p>
     {#if d.egress.allow.length}
       <ul class="hosts" aria-label="Allowed hosts">{#each d.egress.allow as h}<li class="mono">{h}</li>{/each}</ul>
     {:else}<p class="muted">No host besides its services.</p>{/if}
     {#if d.egress.ssh.length}<p>ssh to {#each d.egress.ssh as s, i}{i ? ", " : ""}<span class="mono">{s}</span>{/each}</p>{/if}
-  </section>
-
-  <section class="tcard" aria-labelledby="tc-svc" data-testid="template-services">
-    <h3 id="tc-svc">Services</h3>
-    {#if serviceNames.length}
-      <ul>
-        {#each serviceNames as name}
-          {@const svc = serviceNamed(name)}
-          {@const model = !!services?.model.includes(name)}
-          <li data-service={name} data-model={model ? "" : undefined}>
-            <a href={href.project(project, "services")}><StatusDot kind={svc ? stateDot(svc.state) : "stopped"} /> {name}</a>{#if model}<span class="chip tag">model</span>{/if}
-            {#if svc?.text}<div class="muted">{svc.text}</div>{/if}
-          </li>
-        {/each}
-      </ul>
-    {:else}<p class="muted">None.</p>{/if}
   </section>
 
   <section class="tcard" aria-labelledby="tc-ports">
@@ -81,6 +82,17 @@
   </section>
 </div>
 
+<section class="tsvc" aria-labelledby="tc-svc">
+  <h2 class="h-section" id="tc-svc">Services</h2>
+  {#if own.length}
+    <ServicesTable {project} services={own} model={services?.model ?? []} testid="template-services" />
+  {:else if names.size}
+    <p class="muted">{[...names].join(", ")}</p>
+  {:else}
+    <p class="muted">None: its agents reach hosts with no credential set on their requests.</p>
+  {/if}
+</section>
+
 <style>
   .tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
   .tcard { border: 1px solid var(--border); border-radius: var(--radius-3); background: var(--surface-1); padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
@@ -88,11 +100,14 @@
   .tcard p { margin: 0; }
   .tcard ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
   .tcard li { min-width: 0; overflow-wrap: anywhere; }
-  .tcard dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); }
-  .tcard dt { color: var(--text-2); }
+  /* a label over its value: a card is too narrow for both on one line */
+  .tcard dl { margin: 0; display: grid; gap: 2px; }
+  .tcard dt { color: var(--text-3); font-size: var(--text-xs); }
+  .tcard dt:not(:first-child) { margin-top: var(--space-2); }
   .tcard dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .tag { margin-left: var(--space-2); }
+  .small { font-size: var(--text-xs); }
   .hosts { gap: 2px !important; font-size: var(--text-xs); }
-  .mono { font-family: var(--font-mono, monospace); }
-  .muted.mono, .tcard li .muted { font-size: var(--text-xs); }
+  .tsvc { display: grid; gap: var(--space-2); min-width: 0; }
+  .tsvc p { margin: 0; }
 </style>
