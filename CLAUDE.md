@@ -56,6 +56,12 @@ These were all asked for as fixes:
 - Do not repeat what is always the same (a workspace's mount at `/workspace/<name>`): show it only when it differs.
 - Name real settings by what the person sees, with the project-file key in the tooltip (`approval prompts` for `permissions:`).
 - A label and its value line up in a grid (`dl.facts`); controls go on the row of the fact they change, not loose on the page.
+- The API sends states and facts (`state: "rejected"`, `rejectedStatus: 401`, `expires`), never sentences; the page words them
+  (`lib/services.ts`, `stateNote`). Do not patch a server's sentence in the page.
+- A table crowded with facts in one cell gets more columns (Expires, Last used), not longer cells. One component per table: the Services
+  page and a template's page share `ServicesTable.svelte`, with props for what differs (no Profiles column on a template's page, and not
+  that template among the ones sharing each service).
+- Name a secret by its name, its vault in a pill: `github/token` 🔒 `main`, not `vault secret main/github/token for the placeholder GH_TOKEN`.
 
 ## Intended behaviour that surprises an agent
 

@@ -35,11 +35,19 @@ export function statePill(state: CredentialService["state"]): [kind: string, lab
   return ["neutral", "no credential"];
 }
 
-/** What the credential is, in a few words: never a value, only names. */
-export function credentialOf(s: CredentialService): string {
-  switch (s.kind) {
-    case "oauth": return "OAuth sign-in";
-    case "placeholder": return `vault secret ${s.secret} for the placeholder ${s.placeholder}`;
+/** A vault secret's reference, <vault>/<name>, split: the page shows the name, and the vault in a pill. */
+export function secretRef(ref: string): { vault: string; name: string } {
+  const i = ref.indexOf("/");
+  return i > 0 ? { vault: ref.slice(0, i), name: ref.slice(i + 1) } : { vault: "", name: ref };
+}
+
+/** The few words under a state's pill, from the facts the hub sends: what the pill and the other columns do not already say. */
+export function stateNote(s: CredentialService, signInError = ""): string {
+  switch (s.state) {
+    case "rejected": return s.use?.rejectedStatus ? `answered ${s.use.rejectedStatus}` : "";
+    case "ended": return s.signIn?.ended || "new agents will ask to sign in";
+    case "signed-out": return "new agents will ask to sign in";
+    case "unknown": return signInError || "the proxy did not say";
   }
-  return "no credential";
+  return "";
 }

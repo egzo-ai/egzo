@@ -43,7 +43,7 @@ func TestEachServiceSaysWhetherItsCredentialWorksFromTheRequestsItWentWith(t *te
 	for _, s := range view.Services {
 		want := map[string]string{"anthropic": ServiceUnused, "github": ServiceUnused, "claude": ServiceLive}[s.Name]
 		if s.State != want {
-			t.Errorf("%s: %s (%s), want %s", s.Name, s.State, s.Text, want)
+			t.Errorf("%s: %s, want %s", s.Name, s.State, want)
 		}
 	}
 	if g := serviceNamed(view, "github"); g.Secret != "main/github/token" || strings.Join(g.Templates, ",") != "coder" {
@@ -61,7 +61,7 @@ func TestEachServiceSaysWhetherItsCredentialWorksFromTheRequestsItWentWith(t *te
 	eventually(t, "the last request", func() bool { return serviceNamed(r.servicesOf(op), "claude").Use != nil })
 	view = r.servicesOf(op)
 	g := serviceNamed(view, "github")
-	if g.Use == nil || g.Use.RejectedStatus != 403 || !g.Use.LastRejected.After(g.Use.LastOK) || !strings.Contains(g.Text, "403") {
+	if g.Use == nil || g.Use.RejectedStatus != 403 || !g.Use.LastRejected.After(g.Use.LastOK) || g.State != ServiceRejected {
 		t.Errorf("github: %+v", g)
 	}
 	if s := serviceNamed(view, "anthropic"); s.State != ServiceOK {
@@ -89,7 +89,7 @@ func TestATemplateWhoseModelSignInIsNotLiveSaysNewAgentsWillAskToSignIn(t *testi
 	if view.Templates[0].SignIn != ServiceEnded || view.Templates[1].SignIn != "" {
 		t.Errorf("templates: %+v", view.Templates)
 	}
-	if c := serviceNamed(view, "claude"); c.State != ServiceEnded || !strings.Contains(c.Text, "refused the refresh") {
+	if c := serviceNamed(view, "claude"); c.State != ServiceEnded || c.SignIn == nil || c.SignIn.Ended != "the provider refused the refresh" {
 		t.Errorf("claude: %+v", c)
 	}
 	f.SetSignIn("claude", links.SignInStatus{State: "none"})
@@ -101,7 +101,7 @@ func TestATemplateWhoseModelSignInIsNotLiveSaysNewAgentsWillAskToSignIn(t *testi
 func TestServiceStateWithoutTheProxySaysWhy(t *testing.T) {
 	view := servicesView(links.Services{SignInError: "the proxy is not running", Services: []links.ServiceInfo{{Name: "claude", Kind: "oauth"}, {Name: "docs", Kind: "none"}},
 		Templates: map[string]links.TemplateServices{}}, nil)
-	if s := view.Services[0]; s.State != ServiceUnknown || !strings.Contains(s.Text, "not running") {
+	if s := view.Services[0]; s.State != ServiceUnknown || view.SignInError != "the proxy is not running" {
 		t.Errorf("claude: %+v", s)
 	}
 	if s := view.Services[1]; s.State != ServiceNone {

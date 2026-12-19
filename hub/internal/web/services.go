@@ -19,7 +19,6 @@ type credentialServiceJSON struct {
 	SignIn      *signInJSON `json:"signIn,omitempty"`
 	Use         *useJSON    `json:"use,omitempty"`
 	State       string      `json:"state"`
-	Text        string      `json:"text"`
 }
 
 type signInJSON struct {
@@ -67,7 +66,7 @@ func (s *Server) services(w http.ResponseWriter, r *http.Request, user store.Use
 	services := make([]credentialServiceJSON, 0, len(view.Services))
 	for _, v := range view.Services {
 		row := credentialServiceJSON{Name: v.Name, Hosts: orEmpty(v.Hosts), Paths: orEmpty(v.Paths), Kind: v.Kind, Secret: v.Secret,
-			Placeholder: v.Placeholder, Profiles: orEmpty(v.Profiles), Templates: orEmpty(v.Templates), State: v.State, Text: v.Text}
+			Placeholder: v.Placeholder, Profiles: orEmpty(v.Profiles), Templates: orEmpty(v.Templates), State: v.State}
 		if v.SignIn != nil {
 			row.SignIn = &signInJSON{State: v.SignIn.State, Ended: v.SignIn.Ended, Expires: timeOrNil(v.SignIn.Expires)}
 		}
