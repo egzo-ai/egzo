@@ -6,6 +6,7 @@
   import { credentialOf, statePill } from "../lib/services";
   import type { CredentialService } from "../lib/types";
   import Pill from "./Pill.svelte";
+  import When from "./When.svelte";
 
   let { project, services, model = [], testid = "services" }: {
     project: string;
@@ -30,7 +31,9 @@
           <td class="wrap" style="white-space:normal" data-testid="credential">{credentialOf(s)}{#if s.profiles.length}<span class="muted tag" title="egress profiles">· {s.profiles.join(", ")}</span>{/if}</td>
           <td class="wrap" style="white-space:normal;min-width:20ch">
             <Pill {kind} {label} testid="state" />
-            <div class="muted" style="font-size:var(--text-xs)" data-testid="state-text">{s.text}</div>
+            <div class="muted" style="font-size:var(--text-xs)" data-testid="state-text">
+              {#if s.state === "live"}{#if s.signIn?.expires}expires: <When at={s.signIn.expires} />{/if}<span class="chip tag" title="the project's proxy renews the token before it expires">auto-renews</span>{:else}{s.text}{/if}
+            </div>
           </td>
           <td>
             {#if s.use?.lastRejected && s.state === "rejected"}<span title={stamp(s.use.lastRejected)}>{s.use.rejectedStatus} {ago(s.use.lastRejected)}</span>

@@ -40,7 +40,7 @@
       </dd>
       <dt>approval prompts</dt>
       <dd data-testid="template-prompts" title="permissions: {bypass ? 'bypass' : 'default'} in the project file">
-        {#if bypass}off <span class="muted">· egzo's sandbox is the boundary</span>{:else}on <span class="muted">· the harness asks before it acts</span>{/if}
+        {bypass ? "off" : "on"}
       </dd>
     </dl>
   </section>
@@ -53,8 +53,8 @@
           <li data-workspace={w.name}>
             <b>{w.name}</b>{#if w.mode === "ro"}<span class="chip tag">read-only</span>{/if}
             {#if w.git}
-              <div title={w.git.url}>{#if /^https:\/\//.test(w.git.url)}<a href={w.git.url} target="_blank" rel="noreferrer" data-external>{repoName(w.git.url)}</a>{:else}{repoName(w.git.url)}{/if}{#if w.git.branch}<span class="muted tag">branch {w.git.branch}</span>{/if}</div>
-              <div class="muted small">{w.git.layout === "clone" ? "a clone of its own for each agent" : "a worktree for each agent, on its own branch"}</div>
+              <div title={w.git.url}>{#if /^https:\/\//.test(w.git.url)}<a href={w.git.url} target="_blank" rel="noreferrer" data-external>{repoName(w.git.url)}</a>{:else}{repoName(w.git.url)}{/if}</div>
+              <div class="small facts-line"><span><span class="muted">branch:</span> {w.git.branch || "the default"}</span><span title={w.git.layout === "clone" ? "each agent gets a clone of its own" : "each agent gets a worktree of one clone, on a branch of its own"}><span class="muted">git worktrees:</span> {w.git.layout === "clone" ? "off" : "on"}</span></div>
             {:else}
               <div class="muted small">a directory of the project</div>
             {/if}
@@ -72,13 +72,10 @@
       <ul class="hosts" aria-label="Allowed hosts">{#each d.egress.allow as h}<li class="mono">{h}</li>{/each}</ul>
     {:else}<p class="muted">No host besides its services.</p>{/if}
     {#if d.egress.ssh.length}<p>ssh to {#each d.egress.ssh as s, i}{i ? ", " : ""}<span class="mono">{s}</span>{/each}</p>{/if}
-  </section>
-
-  <section class="tcard" aria-labelledby="tc-ports">
-    <h3 id="tc-ports">Ports</h3>
+    <h4>ports</h4>
     {#if d.ports.length}
       <ul>{#each d.ports as p}<li><b>{p.name}</b> <span class="muted">{p.port}/{p.protocol}</span></li>{/each}</ul>
-    {:else}<p class="muted">None.</p>{/if}
+    {:else}<p class="muted">none</p>{/if}
   </section>
 </div>
 
@@ -107,6 +104,8 @@
   .tcard dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .tag { margin-left: var(--space-2); }
   .small { font-size: var(--text-xs); }
+  .facts-line { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+  .tcard h4 { margin: var(--space-2) 0 0; font-size: var(--text-xs); font-weight: normal; color: var(--text-3); }
   .hosts { gap: 2px !important; font-size: var(--text-xs); }
   .tsvc { display: grid; gap: var(--space-2); min-width: 0; }
   .tsvc p { margin: 0; }
