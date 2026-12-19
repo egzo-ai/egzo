@@ -89,9 +89,9 @@ Whoever opens the link sees what it grants and who sent it, then, depending on h
 - **Disabling** (on the person's profile, opened from Settings, Users) signs a person out, closes their terminals and refuses their sign-in, by password and by SSO alike.
   Their roles stay, unused, until they are enabled again; their agents keep running, and their projects stay linked. People are never deleted:
   the audit log and the agents' labels keep naming them. An operator cannot be disabled; remove operator first.
-- **Settings, Users** answers "what can this person see?": next to each person, the role they hold on each connected project, by project
-  name (hover for the machine, which tells two projects of one name apart; the name opens the project's Members tab), and whether they are an
-  operator, who oversees every project besides. A revoked project is not listed. Only operators see the list. The search box narrows it to
+- **Settings, Users** lists everyone: how they sign in, when they last did, on how many connected projects they hold a role, and whether
+  they are an operator (who oversees every project besides). Their profile says which projects and which roles, by project name and machine,
+  which tells two projects of one name apart. A revoked project is not counted. Only operators see the list. The search box narrows it to
   the people whose username or display name holds every word typed, in any case. **Manage** opens the person's profile, where an operator
   manages them.
 - A person who signed in with SSO before linking it to `admin` is a second user: disable that user, use **Remove** on its account
@@ -150,7 +150,7 @@ Every person's name in the hub (who started an agent, who sent a message, who di
 | What | Who sees it |
 |---|---|
 | The username, display name, avatar, and whether they are an operator or disabled | anyone who shares a project with them, the operators, the person |
-| The projects they are part of, among those you see, and the agents that work for them there (removed ones too) | the same |
+| The projects they are part of, among those you see | the same |
 | Their role on each of those projects | that project's owners, the operators, the person: who holds what is the owners' to see, as on the Members tab |
 | Their email | the owners of a project they are on, the operators, the person |
 | What they did, from the audit log | per project, whoever reads that project's audit log (an admin or owner); everything, hub-wide entries included, for the operators and the person |
@@ -158,8 +158,8 @@ Every person's name in the hub (who started an agent, who sent a message, who di
 | **Manage**: make or remove an operator, disable or enable, the project quota, free an account at the provider | the operators |
 
 "Shares a project" means a project the viewer sees on which the person holds a role (other than viewer) or has an agent that works for them.
-Anyone else, and an id that is no person, gets the same "not found": a profile does not say whether an account exists. Your own profile links
-to your account settings, where you change how you sign in and your notifications.
+Anyone else, and an id that is no person, gets the same "not found": a profile does not say whether an account exists. Your own profile,
+opened from your name in the top bar (or `/settings/account`), is also where you change how you sign in and your notifications.
 
 ## Operators
 

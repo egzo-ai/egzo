@@ -5,6 +5,7 @@
   import { matchesUser, pushSummary } from "../lib/users";
   import type { Identity, UserRow } from "../lib/types";
   import PersonCell from "../components/PersonCell.svelte";
+  import When from "../components/When.svelte";
   import ErrorPage from "./ErrorPage.svelte";
 
   let users = $state<UserRow[] | null>(null);
@@ -28,7 +29,6 @@
 
   $effect(() => poll(load));
 
-  const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   const where = (i: Identity) => (i.current ? "" : " (not the current provider)");
 </script>
 
@@ -36,7 +36,7 @@
   <ErrorPage error={failure} />
 {:else}
   <div style="display:grid;gap:var(--space-4)">
-    <p class="dim" style="margin:0">Everyone with an account on this hub. <b>Access</b> is what each person can see: the role they hold on each project. <b>Projects</b> is how many projects each person connected, of how many they may: 0 means none. Operators have no limit. Open a person to manage them.</p>
+    <p class="dim" style="margin:0">Everyone with an account on this hub. <b>Access</b> is on how many projects each person holds a role; their profile says which. <b>Projects</b> is how many projects each person connected, of how many they may: 0 means none. Operators have no limit. Open a person to manage them.</p>
     <div class="btn-group">
       <input class="input" type="search" placeholder="Search by username or name" aria-label="Search users" bind:value={query} data-testid="user-search" />
       {#if disabled}
@@ -56,14 +56,10 @@
                   <div class={i.current ? "" : "muted"}>{i.email || i.name || "an account"} at {i.issuer}{where(i)}</div>
                 {/each}
               </td>
-              <td class="muted">{u.lastLoginAt ? day(u.lastLoginAt) : "never"}</td>
+              <td class="muted"><When at={u.lastLoginAt} /></td>
               <td data-testid="access">
-                {#if u.isOperator}<div><span class="badge" data-testid="operator-badge">operator</span> <span class="muted">oversees every project</span></div>{/if}
-                {#each u.roles as h (h.project)}
-                  <div data-testid="held-role" title="{h.name} on {h.host}"><a href={href.project(h.project, "members")}>{h.name}</a> <span class="muted">{h.role}</span></div>
-                {:else}
-                  {#if !u.isOperator}<span class="muted">no role on a project</span>{/if}
-                {/each}
+                {#if u.isOperator}<span class="badge" data-testid="operator-badge" title="An operator manages the hub and oversees every project">operator</span>{/if}
+                <span class="muted" data-testid="held-roles">{u.roles.length ? `${u.roles.length} ${u.roles.length === 1 ? "project" : "projects"}` : u.isOperator ? "" : "no role"}</span>
               </td>
               <td class="muted" data-testid="push-status">{pushSummary(u.pushDevices)}</td>
               <td class="muted" data-testid="connected">{u.projects} of {u.isOperator ? "any" : u.projectQuota}</td>

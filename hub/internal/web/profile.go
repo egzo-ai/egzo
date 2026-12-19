@@ -23,21 +23,10 @@ type profileJSON struct {
 }
 
 type profileProjectJSON struct {
-	ID     string             `json:"id"`
-	Name   string             `json:"name"`
-	Host   string             `json:"host"`
-	Role   rbac.Role          `json:"role,omitempty"` // absent where the user does not see who holds what
-	Agents []profileAgentJSON `json:"agents"`
-}
-
-type profileAgentJSON struct {
-	actorJSON
-	Template  string     `json:"template"`
-	CreatedAt time.Time  `json:"createdAt"`
-	RemovedAt *time.Time `json:"removedAt,omitempty"`
-	Running   bool       `json:"running"`
-	Activity  string     `json:"activity"`
-	Status    string     `json:"status"`
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	Host string    `json:"host"`
+	Role rbac.Role `json:"role,omitempty"` // absent where the user does not see who holds what
 }
 
 type profileAccountJSON struct {
@@ -67,19 +56,7 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request, user store.User
 	n := s.namer(r.Context())
 	for _, pp := range p.Projects {
 		names[pp.ID] = pp.Name
-		pj := profileProjectJSON{ID: pp.ID, Name: pp.Name, Host: pp.Host, Role: pp.Role, Agents: []profileAgentJSON{}}
-		for _, a := range pp.Agents {
-			aj := profileAgentJSON{actorJSON: actorJSON{Kind: "agent", ID: a.ID, Name: a.Name, Removed: a.Gone()}, Template: a.Template, CreatedAt: a.Created}
-			if a.Gone() {
-				removed := a.Removed
-				aj.RemovedAt = &removed
-			}
-			if a.Live != nil {
-				aj.Running, aj.Activity, aj.Status = a.Live.Running(), a.Live.Activity, a.Live.Status
-			}
-			pj.Agents = append(pj.Agents, aj)
-		}
-		j.Projects = append(j.Projects, pj)
+		j.Projects = append(j.Projects, profileProjectJSON{ID: pp.ID, Name: pp.Name, Host: pp.Host, Role: pp.Role})
 	}
 	if p.Activity != nil {
 		regs, err := s.hub.Store().Registrations(r.Context())

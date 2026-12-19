@@ -154,7 +154,7 @@
           {#if app.inboxOpen}<span class="end"><span class="badge" data-tone="accent" aria-hidden="true">{app.inboxOpen}</span></span>{/if}
         </a>
         {#if seesLinks()}
-          <a class="nav-item" href={href.settings()} aria-current={route.name === "settings" && route.tab !== "account" ? "page" : undefined} onclick={showPage}>
+          <a class="nav-item" href={href.settings()} aria-current={route.name === "settings" ? "page" : undefined} onclick={showPage}>
             <span class="ic"><Icon name="gear" size="sm" /></span><span class="nm">Settings</span>
           </a>
         {/if}
@@ -209,7 +209,7 @@
 <div class="side-foot">
     {#if workspace.phone}
       <div class="row">
-        <a class="me" data-testid="signed-in-as" href={href.account()} title="Your account" onclick={showPage}>
+        <a class="me" data-testid="signed-in-as" href={href.account()} title="Your profile" onclick={showPage}>
           {#if app.user}<Avatar user={app.user} me />{/if}<span class="t">{app.user?.username}{#if app.user?.isOperator}&nbsp;· operator{/if}</span>
         </a>
         <span class="grow"></span>

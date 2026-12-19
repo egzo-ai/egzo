@@ -88,7 +88,7 @@
       {#if app.inboxOpen}<span class="badge" data-tone="accent" data-testid="inbox-count" aria-hidden="true">{app.inboxOpen}</span>{/if}
     </a>
     {#if seesLinks()}
-      <a class="hide-sm" href={href.settings()} aria-current={route.name === "settings" && route.tab !== "account" ? "page" : undefined} aria-label={offline ? `Settings: ${offline} of ${app.projects.length} projects offline` : "Settings"} onclick={showPage}>
+      <a class="hide-sm" href={href.settings()} aria-current={route.name === "settings" ? "page" : undefined} aria-label={offline ? `Settings: ${offline} of ${app.projects.length} projects offline` : "Settings"} onclick={showPage}>
         <Icon name="gear" size="sm" /><span>Settings</span>{#if offline}<span class="warn">⌁ {offline} offline</span>{/if}
       </a>
     {/if}
@@ -102,7 +102,7 @@
   {#if !workspace.phone}
     <span class="grow"></span>
     {#if workspace.terms.length}<span class="muted" title="Open terminals, across all projects">{workspace.terms.length} terminal{workspace.terms.length === 1 ? "" : "s"} open</span>{/if}
-    <a class="me" data-testid="signed-in-as" href={href.account()} title="Your account" aria-current={route.name === "settings" && route.tab === "account" ? "page" : undefined} onclick={showPage}>
+    <a class="me" data-testid="signed-in-as" href={href.account()} title="Your profile" aria-current={route.name === "user" && route.user === app.user?.id ? "page" : undefined} onclick={showPage}>
       {#if app.user}<Avatar user={app.user} me />{/if}<span class="t">{app.user?.username}{#if app.user?.isOperator}&nbsp;· operator{/if}</span>
     </a>
     <button class="btn" data-variant="quiet" data-size="sm" data-icon-only aria-label="Switch theme" onclick={toggleTheme}><Icon name="sun" /></button>

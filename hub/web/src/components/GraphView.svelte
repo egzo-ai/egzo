@@ -5,7 +5,6 @@
   import { untrack } from "svelte";
   import { api } from "../lib/api";
   import { errorText } from "../lib/app.svelte";
-  import { ago } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
   import { delegations, lines, pickParents, type Line } from "../lib/hierarchy";
   import { poll } from "../lib/live";
@@ -13,6 +12,7 @@
   import type { Graph, Template } from "../lib/types";
   import Icon from "./Icon.svelte";
   import Pill from "./Pill.svelte";
+  import When from "./When.svelte";
 
   // The project as an org chart (docs/hub.md, "Graph"): people on top, each agent under who asks it the most (lib/hierarchy.ts), the
   // other messages as arcs, and the hosts each agent reaches on its card. An envelope on an agent's card says it waits on your answer; its
@@ -280,7 +280,7 @@
         <thead><tr><th>From</th><th>To</th><th>Kind</th><th>Messages</th><th>Last</th></tr></thead>
         <tbody>
           {#each graph.messages as m (m.from + m.to + m.kind)}
-            <tr><td><Actor actor={actorOf(m.from, nameOf(m.from))} {project} /></td><td><Actor actor={actorOf(m.to, nameOf(m.to))} {project} /></td><td>{m.kind}</td><td>{m.count}</td><td>{ago(m.last)}</td></tr>
+            <tr><td><Actor actor={actorOf(m.from, nameOf(m.from))} {project} /></td><td><Actor actor={actorOf(m.to, nameOf(m.to))} {project} /></td><td>{m.kind}</td><td>{m.count}</td><td><When at={m.last} /></td></tr>
           {:else}
             <tr><td colspan="5" class="muted">No message yet.</td></tr>
           {/each}

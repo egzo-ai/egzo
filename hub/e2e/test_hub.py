@@ -698,17 +698,16 @@ def test_the_users_list_shows_each_persons_roles_and_searches_by_name(hub, page,
     alice_row = users.locator("tr[data-user]").filter(has_text="alice@example.com")
     bob_row = users.locator("tr[data-user]").filter(has_text="bob@example.com")
     root_row = users.locator("tr[data-user]").filter(has=page.locator("b", has_text=re.compile("^admin$")))
+    # how many projects each holds a role on; the profile says which
+    expect(alice_row.get_by_test_id("held-roles")).to_have_text("2 projects")
+    expect(bob_row.get_by_test_id("held-roles")).to_have_text("no role")
+    # admin connected every project, so owns each, and oversees them as an operator besides, as the badge's tooltip says
+    expect(root_row.get_by_test_id("held-roles")).to_have_text("4 projects")
+    expect(root_row.get_by_test_id("operator-badge")).to_have_attribute("title", re.compile("oversees every project"))
     # by project name; the host tells two projects of one name apart
-    expect(alice_row.get_by_test_id("held-role")).to_have_text([re.compile(r"web\s+viewer"), re.compile(r"web\s+user")])
-    expect(alice_row.get_by_test_id("held-role").first).to_have_attribute("title", "web on lab")
-    expect(alice_row.get_by_test_id("held-role").last).to_have_attribute("title", "web on local")
-    expect(bob_row.get_by_test_id("access")).to_have_text("no role on a project")
-    # admin connected every project, so owns each, and oversees them as an operator besides
-    expect(root_row.get_by_test_id("held-role")).to_have_count(4)
-    expect(root_row.get_by_test_id("access")).to_contain_text("oversees every project")
-    # a role links to the project's members
-    alice_row.get_by_test_id("held-role").last.get_by_role("link", name="web").click()
-    expect(page).to_have_url(re.compile(re.escape(hub.p("web")) + "/members$"))
+    alice_row.get_by_role("link", name="Manage alice").click()
+    roles = page.get_by_test_id("profile-projects").locator("tr[data-project]")
+    expect(roles).to_have_text([re.compile(r"web\s+lab\s*viewer"), re.compile(r"web\s+local\s*user")])
 
     page.goto(hub.url + "/settings/users")
     search = page.get_by_test_id("user-search")
@@ -731,7 +730,7 @@ def test_a_persons_name_opens_their_profile_which_shows_each_viewer_only_what_th
     hub.world("grant", project="web", user="bob", role="user")
     hub.world("set-agent", project="web", agent="alice-1", template="coder", user="alice", state="working")
 
-    # a member: alice's name on her agent opens her profile, with her agent there and nothing a member does not see
+    # a member: alice's name on her agent opens her profile, with the project they share and nothing a member does not see
     bob.goto(hub.url + hub.p("web"))
     bob.get_by_test_id("agents").locator("tr", has_text="alice-1").get_by_test_id("owner").get_by_role("link", name="alice").click()
     profile = bob.get_by_test_id("profile")
@@ -739,7 +738,7 @@ def test_a_persons_name_opens_their_profile_which_shows_each_viewer_only_what_th
     alice_url = bob.url
     row = bob.get_by_test_id("profile-projects").locator("tr[data-project]")
     expect(row).to_have_count(1)
-    expect(row.get_by_test_id("profile-agent")).to_contain_text("alice-1")
+    expect(row).to_contain_text("web")
     expect(row.get_by_test_id("profile-role")).to_have_text("-")  # only owners see who holds what
     expect(profile.get_by_test_id("profile-email")).to_have_count(0)
     for hidden in ("manage", "profile-account", "profile-activity"):
@@ -758,13 +757,17 @@ def test_a_persons_name_opens_their_profile_which_shows_each_viewer_only_what_th
     expect(carol.get_by_test_id("profile")).to_have_count(0)
     expect(carol.get_by_text("you share no project with this person")).to_be_visible()
 
-    # your own name, on your account page, opens your profile, with a way back to the settings
-    bob.goto(hub.url + "/settings/account")
-    bob.get_by_test_id("account").get_by_role("link", name="bob").click()
+    # your own profile, from your name in the top bar, is where you change how you sign in and your notifications
+    bob.get_by_test_id("signed-in-as").click()
     expect(bob.get_by_test_id("profile").get_by_role("heading", level=1)).to_contain_text("(you)")
+    expect(bob).to_have_url(re.compile("/u/"))
     expect(bob.get_by_test_id("profile-account")).to_be_visible()
+    expect(bob.get_by_test_id("account")).to_be_visible()
+    expect(bob.get_by_test_id("notifications")).to_be_visible()
     expect(bob.get_by_test_id("manage")).to_have_count(0)
-    bob.get_by_role("link", name="Your account settings").click()
+    # the old address of the account page opens it too
+    bob.goto(hub.url + "/settings/account")
+    expect(bob).to_have_url(re.compile("/u/"))
     expect(bob.get_by_test_id("account")).to_be_visible()
 
 

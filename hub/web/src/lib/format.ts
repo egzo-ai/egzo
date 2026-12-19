@@ -17,7 +17,10 @@ export function ago(iso: string, now = Date.now()): string {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 48 * 3600) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86400)} days ago`;
+  const days = Math.floor(s / 86400);
+  if (days < 60) return `${days} days ago`;
+  if (days < 730) return `${Math.floor(days / 30.44)} months ago`;
+  return `${Math.floor(days / 365.25)} years ago`;
 }
 
 /** How long until a moment that is still to come. */
@@ -25,7 +28,11 @@ export function until(iso: string, now = Date.now()): string {
   const t = +new Date(iso);
   if (isNaN(t)) return "";
   const minutes = Math.ceil((t - now) / 60000);
-  return minutes <= 0 ? "now" : minutes === 1 ? "in a minute" : `in ${minutes} min`;
+  if (minutes <= 0) return "now";
+  if (minutes === 1) return "in a minute";
+  if (minutes < 120) return `in ${minutes} min`;
+  if (minutes < 48 * 60) return `in ${Math.floor(minutes / 60)} h`;
+  return `in ${Math.floor(minutes / 1440)} days`;
 }
 
 export function initials(name: string): string {

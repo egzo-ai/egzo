@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
@@ -16,8 +15,8 @@ import (
 const profileActivity = 50
 
 // Profile is a person's page, as the user who opens it may see it (docs/hub-access.md, "Profiles"). It shows nothing the user does not see
-// elsewhere: the person's name, the agents that work for them on the projects the user sees, their role there where the user sees who holds
-// what, their address where the user may see it, and what they did where the user reads the audit log.
+// elsewhere: the person's name, the projects the user sees that they are part of, their role there where the user sees who holds what, their
+// address where the user may see it, and what they did where the user reads the audit log.
 type Profile struct {
 	User store.User
 	// Self is the user's own profile; Full is it, or an operator's view: their account, and the operator's controls.
@@ -36,14 +35,6 @@ type ProfileProject struct {
 	ID, Name, Host string
 	// Role is the person's role there, rbac.None when the user may not see who holds what (or the person holds none).
 	Role rbac.Role
-	// Agents work for the person, removed ones included; Live is what the project says of the ones it has.
-	Agents []ProfileAgent
-}
-
-// ProfileAgent is an agent that works for the person.
-type ProfileAgent struct {
-	store.Agent
-	Live *links.Agent
 }
 
 // ProfileAccount is what only the person and the operators read.
@@ -76,9 +67,9 @@ func (h *Hub) Profile(ctx context.Context, user store.User, personID string) (Pr
 	if err != nil {
 		return Profile{}, err
 	}
-	byProject := map[string][]store.Agent{}
+	hasAgents := map[string]bool{} // an agent that works for the person, removed ones included, makes them part of its project
 	for _, a := range agents {
-		byProject[a.Project] = append(byProject[a.Project], a)
+		hasAgents[a.Project] = true
 	}
 	var audited []string // the projects where the user reads the audit log, and the person is part of
 	for _, ref := range refs {
@@ -86,7 +77,7 @@ func (h *Hub) Profile(ctx context.Context, user store.User, personID string) (Pr
 		if err != nil {
 			return Profile{}, err
 		}
-		part := role != rbac.None && role != rbac.Viewer || len(byProject[ref.ID]) > 0
+		part := role != rbac.None && role != rbac.Viewer || hasAgents[ref.ID]
 		if !part && !(p.Full && role != rbac.None) {
 			continue
 		}
@@ -97,17 +88,6 @@ func (h *Hub) Profile(ctx context.Context, user store.User, personID string) (Pr
 		}
 		if ref.Role == rbac.Owner && role != rbac.None {
 			p.ShowEmail = true // an owner sees the addresses of their project's members, as the Members page shows them
-		}
-		live := map[string]links.Agent{}
-		for _, a := range ref.Project.Agents {
-			live[a.ID] = a
-		}
-		for _, a := range byProject[ref.ID] {
-			pa := ProfileAgent{Agent: a}
-			if l, ok := live[a.ID]; ok && !a.Gone() {
-				pa.Live = &l
-			}
-			pp.Agents = append(pp.Agents, pa)
 		}
 		if ref.Role == rbac.Overseer || ref.Role.AtLeast(rbac.Admin) {
 			audited = append(audited, ref.ID)

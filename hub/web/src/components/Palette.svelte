@@ -19,7 +19,7 @@
       out.push({ group: "Go to", label: "Invites", run: () => { showPage(); navigate(href.invites()); } });
       out.push({ group: "Go to", label: "Users", run: () => { showPage(); navigate(href.users()); } });
     }
-    out.push({ group: "Go to", label: "Your account", run: () => { showPage(); navigate(href.account()); } });
+    out.push({ group: "Go to", label: "Your profile", run: () => { showPage(); navigate(href.account()); } });
     // every project, then every agent: a group is listed once
     for (const p of app.projects) out.push({ group: "Projects", label: p.name, hint: p.host, run: () => { showPage(); navigate(href.project(p.id)); } });
     for (const p of app.projects) {

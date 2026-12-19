@@ -8,6 +8,7 @@
   import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
   import type { Link, LinkCode, NewLinkCode } from "../lib/types";
+  import When from "../components/When.svelte";
 
   // what is off between the hub and a link: what an upgrade would bring, and what the project turned off, which is its choice
   const upgradeable = (l: Link) => (l.featuresOff ?? []).filter((f) => f.side !== "project");
@@ -104,7 +105,7 @@
     {#if made}
       <section class="panel" data-testid="new-code" style="max-width:80ch">
         <div class="pad" style="display:grid;gap:var(--space-3)">
-          <p style="margin:0">This code is shown only once. It connects one project to this hub, in your name, until {stamp(made.expiresAt)}. Keep it secret, like a password.</p>
+          <p style="margin:0">This code is shown only once. It connects one project to this hub, in your name, until it expires <When at={made.expiresAt} />. Keep it secret, like a password.</p>
           <dl class="kv">
             <dt>code</dt><dd><code data-testid="link-code">{made.code}</code></dd>
           </dl>

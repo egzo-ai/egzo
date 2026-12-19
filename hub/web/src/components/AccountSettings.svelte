@@ -1,4 +1,5 @@
 <script lang="ts">
+  // How you sign in and where you get notifications: the part of your own profile that only you change.
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, toast } from "../lib/app.svelte";
   import { ask } from "../lib/confirm.svelte";
@@ -6,8 +7,7 @@
   import { failureText } from "../lib/signin";
   import { currentPushSubscription, notificationPermission, pushSupported, subscribePush, subscriptionPayload } from "../lib/pwa";
   import type { Identity, PushDevice } from "../lib/types";
-  import { ago } from "../lib/format";
-  import PersonCell from "../components/PersonCell.svelte";
+  import When from "./When.svelte";
 
   const params = $derived(new URLSearchParams(nav.path.split("?")[1] ?? ""));
   const error = $derived(failureText(params.get("error")));
@@ -134,19 +134,14 @@
     }
   }
 
-  function lastDelivery(d: PushDevice): string {
+  /** The last delivery to a device: the one that worked, the one that failed, or none. */
+  function lastDelivery(d: PushDevice): { ok: boolean; at: string; status: string } | null {
     const success = d.lastSuccessAt ? +new Date(d.lastSuccessAt) : 0;
     const failure = d.lastFailureAt ? +new Date(d.lastFailureAt) : 0;
-    if (!success && !failure) return "never delivered";
-    if (success >= failure) return `delivered ${ago(d.lastSuccessAt!)}`;
-    const status = d.lastFailureStatus ? String(d.lastFailureStatus) : "network error";
-    return `last failed ${ago(d.lastFailureAt!)} (${status})`;
+    if (!success && !failure) return null;
+    if (success >= failure) return { ok: true, at: d.lastSuccessAt!, status: "" };
+    return { ok: false, at: d.lastFailureAt!, status: d.lastFailureStatus ? String(d.lastFailureStatus) : "network error" };
   }
-
-  const subscribedDay = (iso: string) => {
-    const date = new Date(iso);
-    return isNaN(+date) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-  };
 
   $effect(() => {
     void refreshSession().catch(() => {});
@@ -186,7 +181,6 @@
 <div style="display:grid;gap:var(--space-4)" data-testid="account">
   {#if error}<div class="banner" role="alert"><span class="tag">✕ Not linked</span><div class="body">{error}</div></div>{/if}
   {#if linked}<div class="banner" role="status"><span class="tag">✓ Linked</span><div class="body">You can now sign in with {app.account.sso}.</div></div>{/if}
-  {#if app.user}<p style="margin:0"><PersonCell user={app.user} me /></p>{/if}
 
   <section class="panel" aria-labelledby="ways-in">
     <header><h2 class="h-section" id="ways-in">How you sign in</h2></header>
@@ -234,10 +228,11 @@
             <thead><tr><th>Device</th><th>Subscribed</th><th>Last delivery</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {#each devices as d (d.id)}
+                {@const last = lastDelivery(d)}
                 <tr data-device={d.id}>
                   <td><b>{d.name}</b>{#if d.thisBrowser}&nbsp;<span class="badge" data-testid="this-browser">this browser</span>{/if}</td>
-                  <td class="muted">{subscribedDay(d.subscribedAt)}</td>
-                  <td class="muted" data-testid="last-delivery">{lastDelivery(d)}</td>
+                  <td class="muted"><When at={d.subscribedAt} /></td>
+                  <td class="muted" data-testid="last-delivery">{#if !last}never delivered{:else if last.ok}<When at={last.at} prefix="delivered " />{:else}<When at={last.at} prefix="last failed " /> ({last.status}){/if}</td>
                   <td class="actions">
                     <span class="btn-group">
                       <button class="btn" data-size="sm" disabled={testing === d.id} aria-label="Send test notification to {d.name}" data-testid="test-device" onclick={() => testDevice(d)}>Send test</button>

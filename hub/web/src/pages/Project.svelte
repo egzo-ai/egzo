@@ -33,6 +33,7 @@
   import ApprovalsView from "../components/ApprovalsView.svelte";
   import StatusDot from "../components/StatusDot.svelte";
   import { resourcesEvery } from "../lib/resources";
+  import When from "../components/When.svelte";
 
   let { id, tab }: { id: string; tab: ProjectTab } = $props();
 
@@ -305,7 +306,7 @@
 
     {#if project.refused}
       <div class="banner" data-tone="error" role="alert" data-testid="refused-banner"><span class="tag">✕ Incompatible egzo</span>
-        <div class="body">{project.refused.by === "link" ? "The project's link refused this hub" : "This hub refused the project's link"} {ago(project.refused.at)}: {project.refused.reason}. The project runs egzo {project.release || "of an unknown version"} and this hub {app.account.version || "dev"}; the link tries again every minute.</div></div>
+        <div class="body">{project.refused.by === "link" ? "The project's link refused this hub" : "This hub refused the project's link"} <When at={project.refused.at} />: {project.refused.reason}. The project runs egzo {project.release || "of an unknown version"} and this hub {app.account.version || "dev"}; the link tries again every minute.</div></div>
     {/if}
     {#if offToUpgrade.length && !project.offlineSince}
       <div class="banner" data-tone="warn" role="status" data-testid="features-off"><span class="tag">! Features off</span>
@@ -435,7 +436,7 @@
               <tr>
                 <td>Link to this hub</td>
                 <td>{#if project.offlineSince}<Pill kind="unreachable" label="offline" />{:else}<Pill kind="running" label="connected" />{/if}</td>
-                <td class="muted wrap">{#if project.offlineSince}Not connected since {ago(project.offlineSince)} ({stamp(project.offlineSince)}). What the hub shows of the project may be out of date.{:else}The project is connected to the hub.{/if}</td>
+                <td class="muted wrap">{#if project.offlineSince}Not connected since <When at={project.offlineSince} />. What the hub shows of the project may be out of date.{:else}The project is connected to the hub.{/if}</td>
               </tr>
               <tr data-testid="release-row">
                 <td>egzo on the project</td>

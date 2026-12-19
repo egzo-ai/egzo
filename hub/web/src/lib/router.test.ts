@@ -15,7 +15,7 @@ describe("the router", () => {
     expect(href.inbox(true)).toBe("/inbox/archive");
     expect(href.inbox(false, { project: "p 1", agent: "coder-1" })).toBe("/inbox?project=p+1&agent=coder-1");
     expect(href.inbox(true, { project: "p1", agent: "" })).toBe("/inbox/archive?project=p1");
-    expect(parse("/settings/account")).toEqual({ name: "settings", tab: "account" });
+    expect(parse("/settings/account")).toEqual({ name: "account" });
     expect(parse("/u/u1abc")).toEqual({ name: "user", user: "u1abc" });
     expect(href.user("u1abc")).toBe("/u/u1abc");
     expect(parse("/u")).toEqual({ name: "notfound" });

@@ -5,8 +5,8 @@ export const projectTabs: ProjectTab[] = ["agents", "approvals", "graph", "files
 
 export type AgentTab = "overview" | "activity" | "chat" | "network" | "logs";
 
-export type SettingsTab = "links" | "invites" | "users" | "audit" | "account";
-export const settingsTabs: SettingsTab[] = ["links", "invites", "users", "audit", "account"];
+export type SettingsTab = "links" | "invites" | "users" | "audit";
+export const settingsTabs: SettingsTab[] = ["links", "invites", "users", "audit"];
 
 export type Route =
   | { name: "home" }
@@ -15,6 +15,7 @@ export type Route =
   | { name: "settings"; tab: SettingsTab }
   | { name: "inbox"; archived: boolean }
   | { name: "user"; user: string }
+  | { name: "account" }
   | { name: "project"; project: string; tab: ProjectTab }
   | { name: "job"; project: string; job: string }
   | { name: "agent"; project: string; agent: string; tab: AgentTab }
@@ -34,6 +35,8 @@ export function parse(pathname: string): Route {
   if (parts[0] === "login" && parts.length === 1) return { name: "login" };
   if (parts[0] === "invite" && parts.length === 1) return { name: "invite" };
   if (parts[0] === "u" && parts.length === 2 && parts[1]) return { name: "user", user: parts[1] };
+  // your own profile, by an address that does not need your id: the provider and the notifications send you back here
+  if (parts[0] === "settings" && parts.length === 2 && parts[1] === "account") return { name: "account" };
   if (parts[0] === "inbox" && parts.length === 1) return { name: "inbox", archived: false };
   if (parts[0] === "inbox" && parts.length === 2 && parts[1] === "archive") return { name: "inbox", archived: true };
   // /settings alone lands on the first tab
@@ -68,6 +71,7 @@ export const href = {
   links: () => "/settings/links",
   invites: () => "/settings/invites",
   users: () => "/settings/users",
+  /** Your own profile, where you also change how you sign in and your notifications: it opens /u/{your id}. */
   account: () => "/settings/account",
   /** A person's profile, by their id. */
   user: (id: string) => `/u/${enc(id)}`,

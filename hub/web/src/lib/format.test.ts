@@ -25,6 +25,8 @@ describe("format", () => {
     expect(until("2026-10-14T12:15:00Z", now)).toBe("in 15 min");
     expect(until("2026-10-14T12:00:30Z", now)).toBe("in a minute");
     expect(until("2026-10-14T11:59:00Z", now)).toBe("now");
+    expect(until("2026-10-14T17:30:00Z", now)).toBe("in 5 h");
+    expect(until("2026-10-21T12:00:00Z", now)).toBe("in 7 days");
   });
 
   it("says how long ago", () => {
@@ -33,6 +35,8 @@ describe("format", () => {
     expect(ago("2026-10-14T11:15:00Z", now)).toBe("45 min ago");
     expect(ago("2026-10-14T07:00:00Z", now)).toBe("5 h ago");
     expect(ago("2026-10-10T12:00:00Z", now)).toBe("4 days ago");
+    expect(ago("2026-07-14T12:00:00Z", now)).toBe("3 months ago");
+    expect(ago("2023-10-14T12:00:00Z", now)).toBe("3 years ago");
     expect(ago("", now)).toBe("");
   });
 

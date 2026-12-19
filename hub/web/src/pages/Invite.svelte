@@ -1,10 +1,10 @@
 <script lang="ts">
   import { api } from "../lib/api";
   import { app, errorText, signedIn } from "../lib/app.svelte";
-  import { stamp } from "../lib/format";
   import { href, navigate } from "../lib/router.svelte";
   import type { InvitePreview } from "../lib/types";
   import Logo from "../components/Logo.svelte";
+  import When from "../components/When.svelte";
 
   // the code is after the # of the link: it is sent to no server, and is read here once
   const code = decodeURIComponent(location.hash.slice(1));
@@ -91,7 +91,7 @@
       {:else}
         <p data-testid="invite-grants"><b>{i.createdBy}</b> invites you to this hub{#if i.operator}, as an <b>operator</b>{/if}{#if i.projectQuota}, to connect up to <b>{i.projectQuota}</b> {i.projectQuota === 1 ? "project" : "projects"}{/if}.</p>
       {/if}
-      <p class="muted">Good once, until {stamp(i.expiresAt)}.</p>
+      <p class="muted">Good once, until it expires <When at={i.expiresAt} />.</p>
       {#if failure}<div class="banner" role="alert"><span class="tag">✕ Refused</span><div class="body">{failure}</div></div>{/if}
       {#if app.user}
         <form class="signin-form" onsubmit={accept}>

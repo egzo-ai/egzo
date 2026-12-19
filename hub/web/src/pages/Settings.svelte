@@ -2,7 +2,6 @@
   import { ApiError } from "../lib/api";
   import { app, seesLinks } from "../lib/app.svelte";
   import { href, type SettingsTab } from "../lib/router.svelte";
-  import Account from "./Account.svelte";
   import ErrorPage from "./ErrorPage.svelte";
   import HubAudit from "./HubAudit.svelte";
   import Invites from "./Invites.svelte";
@@ -11,20 +10,15 @@
 
   let { tab }: { tab: SettingsTab } = $props();
 
-  // everyone has an account; who may connect a project has links, and an operator manages the invites and the users and reads the audit log
+  // who may connect a project has links, and an operator manages the invites and the users and reads the audit log
   const tabs = $derived.by<[SettingsTab, string][]>(() => {
     if (app.user?.isOperator) return [["links", "Links"], ["invites", "Invites"], ["users", "Users"], ["audit", "Audit log"]];
     return seesLinks() ? [["links", "Links"]] : [];
   });
 </script>
 
-<!-- the account is a page of its own, opened from the avatar in the top bar -->
-{#if tab === "account"}
-  <div class="page">
-    <div class="phead"><h1 class="h-page">Your account</h1></div>
-    <Account />
-  </div>
-{:else if tabs.some(([id]) => id === tab)}
+<!-- your account is on your profile, opened from the avatar in the top bar -->
+{#if tabs.some(([id]) => id === tab)}
   <div class="page">
     <div class="phead"><h1 class="h-page">Settings</h1></div>
     <div class="tabs" role="tablist" aria-label="Settings sections">
