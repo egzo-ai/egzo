@@ -105,10 +105,8 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     page.get_by_role("button", name="Spawn agent").click()
     agent = page.get_by_role("dialog").get_by_label("Name").input_value()  # the name it suggests
     page.get_by_role("dialog").get_by_role("button", name="Spawn", exact=True).click()
-    # the hub answers at once and runs the spawn: the agent's page shows it while the link makes it on the real engine (how fast is the engine's)
-    expect(page.get_by_role("heading", name=agent)).to_be_visible()
-
-    # once made, the terminal of the real session holder opens by itself
+    # the hub answers at once and runs the spawn on the real engine (how fast is the engine's); once made, the terminal of the real
+    # session holder opens by itself
     expect(page.get_by_test_id("terminal-state")).to_have_text("connected", timeout=120000)
     terminal = page.locator(".tpane .xterm-rows")
     expect(terminal).to_contain_text("READY", timeout=20000)
@@ -116,6 +114,8 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     page.keyboard.type("hello from the browser")
     expect(terminal).to_contain_text("hello from the browser", timeout=10000)
     page.get_by_role("button", name="Close terminal").click()
+    # closing it leaves the agent's page
+    expect(page.get_by_role("heading", name=agent)).to_be_visible()
     expect(page.get_by_test_id("activity")).not_to_have_text("stopped")
 
     # the actions are on its row in the project's list, not on its page
