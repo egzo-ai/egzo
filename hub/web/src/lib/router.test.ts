@@ -31,9 +31,12 @@ describe("the router", () => {
     // a link to an agent opens its chat, whatever its harness
     expect(href.agent("p1", "coder-1")).toBe("/p/p1/a/coder-1/chat");
     expect(parse("/p/p1/audit")).toEqual({ name: "project", project: "p1", tab: "audit" });
-    expect(parse("/p/p1/approvals")).toEqual({ name: "project", project: "p1", tab: "approvals" });
-    expect(parse("/p/p1/approvals/j1")).toEqual({ name: "job", project: "p1", job: "j1" });
-    expect(href.job("p1", "j1")).toBe("/p/p1/approvals/j1");
+    expect(parse("/p/p1/jobs")).toEqual({ name: "project", project: "p1", tab: "jobs" });
+    expect(parse("/p/p1/jobs/j1")).toEqual({ name: "job", project: "p1", job: "j1" });
+    expect(href.job("p1", "j1")).toBe("/p/p1/jobs/j1");
+    // the tab was Approvals: its old addresses open the Jobs tab and its jobs, under their new address
+    expect(canonical(parse("/p/p1/approvals"), "/p/p1/approvals")).toBe("/p/p1/jobs");
+    expect(canonical(parse("/p/p1/approvals/j1"), "/p/p1/approvals/j1")).toBe("/p/p1/jobs/j1");
     expect(parse("/p/p1/t/coder")).toEqual({ name: "project", project: "p1", tab: "agents", template: "coder" });
     expect(href.template("p1", "my coder")).toBe("/p/p1/t/my%20coder");
     expect(parse("/p/p1/t")).toEqual({ name: "notfound" });

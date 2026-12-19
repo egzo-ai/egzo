@@ -319,7 +319,7 @@ notifies nobody, and the agent gets a notice from egzo that names it, says `joe 
 A question or request is closed as `failed`; a result stays; an update gets no notice ([messages](../DESIGN.md#the-model)). The hub audits
 it as `agent.undelivered`.
 
-## Approvals
+## Jobs
 
 An agent can ask a person to run a **job**: a small bundle of files and one main command in a throwaway container, once
 ([jobs](project-file.md#jobs), [#362](https://github.com/egzo-ai/egzo/issues/362)). The hub is where its project's **admins and
@@ -329,7 +329,9 @@ owners** approve or deny that request; agents are never approvers.
   badge. Its card shows the job template, the agent, the description, the main command and the files, secrets and services it names,
   and **Review job** opens the approval view. A user of the project does not see it, and neither does an operator who holds no
   role there. It waits until it is approved, denied or cancelled: there is no expiry.
-- **The approval view and job page** (also listed under **Approvals** in the project's sidebar, for admins and owners) show what
+- **The Jobs tab** of a project (for admins and owners, at `/p/{project}/jobs`) lists every job its agents asked to run: those
+  waiting for approval, and the approved, denied, cancelled and killed ones with how each ran. The old address, `/approvals`, opens it.
+- **The approval view and job page** (`/p/{project}/jobs/{job}`) show what
   the person decides on, and afterwards the job's audit record:
   - the agent's `description` of the request, covered by the request hash and recorded in the hub's audit log;
   - the bundle's files, readable one at a time, with syntax highlighting. The hub keeps the bundle for every request (including

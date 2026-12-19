@@ -107,7 +107,7 @@
     <p class="muted">Loading…</p>
   {:else}
     <div class="crumbs muted">
-      <a href={href.project(project, "approvals")}>Approvals</a><span aria-hidden="true">›</span><span>{detail.template}</span>
+      <a href={href.project(project, "jobs")}>Jobs</a><span aria-hidden="true">›</span><span>{detail.template}</span>
       {#if detail.projectName}<span aria-hidden="true">·</span><span>{detail.projectName}</span>{/if}
     </div>
     <div class="phead">
