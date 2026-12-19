@@ -1266,7 +1266,8 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 			b.WriteString("      ports:\n        web: { port: 5173, protocol: http }\n")
 		}
 		if i%2 == 1 {
-			b.WriteString("      runtime: kata\n") // as the fake's resources say of its agents
+			// as the resolved snapshot writes it, and as the fake's resources say of its agents
+			b.WriteString("      runtime:\n        name: kata\n")
 		}
 	}
 	// the repo's address carries a user and password, as one may in a project file: the hub never shows them

@@ -14,6 +14,26 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
 
+// snapshotRuntime is a template's runtime in the spec snapshot. The resolved project stores it as a mapping of its name and settings
+// (`runtime: {name: kata, disk: 8GB}`), even where the project file used the short form (`runtime: kata`); accept the bare name too.
+type snapshotRuntime struct {
+	Name string `yaml:"name"`
+}
+
+func (r *snapshotRuntime) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Tag == "!!str" {
+			r.Name = node.Value
+			return nil
+		}
+	case yaml.MappingNode:
+		type plain snapshotRuntime
+		return node.Decode((*plain)(r))
+	}
+	return fmt.Errorf("line %d: runtime must be the name of an OCI runtime or a mapping", node.Line)
+}
+
 // The templates are read from the project's spec snapshot: the resolved project file as `egzo project up` applied it. Only what the
 // page shows is read, so a snapshot of a newer egzo with more keys still parses.
 type snapshotFile struct {
@@ -24,9 +44,9 @@ type snapshotFile struct {
 			Build       any    `yaml:"build"`
 			Egress      string `yaml:"egress"`
 			Workspaces  []struct{ Name, Mount, Mode string }
-			Model       string `yaml:"model"`
-			Permissions string `yaml:"permissions"`
-			Runtime     string `yaml:"runtime"`
+			Model       string          `yaml:"model"`
+			Permissions string          `yaml:"permissions"`
+			Runtime     snapshotRuntime `yaml:"runtime"`
 			Ports       map[string]struct {
 				Port     int    `yaml:"port"`
 				Protocol string `yaml:"protocol"`
@@ -122,7 +142,7 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 	out := make([]templateJSON, 0, len(snap.Config.Agents))
 	for _, name := range sortedKeys(snap.Config.Agents) {
 		a := snap.Config.Agents[name]
-		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions, Runtime: a.Runtime,
+		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions, Runtime: a.Runtime.Name,
 			Workspaces: []mountJSON{}, Ports: []portJSON{}, Egress: egressJSON{Profile: a.Egress, Allow: []string{}, Services: []string{}, SSH: []string{}}}
 		for _, m := range a.Workspaces {
 			mj := mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode}

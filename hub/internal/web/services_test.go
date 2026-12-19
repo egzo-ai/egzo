@@ -58,13 +58,16 @@ func TestTheServicesOfAProjectSayTheirCredentialByNameAndWhetherItWorks(t *testi
 
 func TestATemplateSaysTheRepositoryOfEachWorkspaceWithoutTheCredentialsOfItsAddress(t *testing.T) {
 	r := newRig(t)
-	r.link("web", "coder")
+	r.link("web", "coder", "reviewer")
 	b := r.browser()
 	b.signIn("admin")
 	_, page := b.get("/p/" + r.id("web") + "/templates")
 	templates := list(page, "templates")
-	if len(templates) != 1 {
+	if len(templates) != 2 {
 		t.Fatalf("templates = %v", page)
+	}
+	if templates[0]["runtime"] != "" || templates[1]["runtime"] != "kata" {
+		t.Errorf("runtimes = %v, %v", templates[0]["runtime"], templates[1]["runtime"])
 	}
 	ws := templates[0]["workspaces"].([]any)
 	repo, docs := ws[0].(map[string]any), ws[1].(map[string]any)
