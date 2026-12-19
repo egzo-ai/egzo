@@ -16,22 +16,27 @@ import (
 
 // snapshotRuntime is a template's runtime in the spec snapshot. The resolved project stores it as a mapping of its name and settings
 // (`runtime: {name: kata, disk: 8GB}`), even where the project file used the short form (`runtime: kata`); accept the bare name too.
+// It never fails the unmarshal: one value this reader does not know (a newer egzo's form, or a hand-edited snapshot) leaves the
+// template's runtime empty rather than making the whole templates page unreadable.
 type snapshotRuntime struct {
 	Name string `yaml:"name"`
 }
 
 func (r *snapshotRuntime) UnmarshalYAML(node *yaml.Node) error {
+	*r = snapshotRuntime{}
 	switch node.Kind {
 	case yaml.ScalarNode:
 		if node.Tag == "!!str" {
 			r.Name = node.Value
-			return nil
 		}
 	case yaml.MappingNode:
 		type plain snapshotRuntime
-		return node.Decode((*plain)(r))
+		var p plain
+		if node.Decode(&p) == nil {
+			*r = snapshotRuntime(p)
+		}
 	}
-	return fmt.Errorf("line %d: runtime must be the name of an OCI runtime or a mapping", node.Line)
+	return nil
 }
 
 // The templates are read from the project's spec snapshot: the resolved project file as `egzo project up` applied it. Only what the

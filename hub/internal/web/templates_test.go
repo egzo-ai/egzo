@@ -14,6 +14,10 @@ func TestATemplatesRuntimeIsReadFromTheSnapshotsMappingOrItsName(t *testing.T) {
 		{"the resolved snapshot's mapping", "config:\n  agents:\n    coder:\n      runtime:\n        name: kata\n        disk: 8GB\n", "kata"},
 		{"a bare runtime name", "config:\n  agents:\n    coder:\n      runtime: runsc\n", "runsc"},
 		{"no runtime", "config:\n  agents:\n    coder:\n      harness: claude-code\n", ""},
+		{"null", "config:\n  agents:\n    coder:\n      runtime: null\n", ""},
+		{"a scalar that is not a name", "config:\n  agents:\n    coder:\n      runtime: 1\n", ""},
+		{"a sequence", "config:\n  agents:\n    coder:\n      runtime: [kata]\n", ""},
+		{"a mapping whose name is not a string", "config:\n  agents:\n    coder:\n      runtime: {name: [kata]}\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var snap snapshotFile
