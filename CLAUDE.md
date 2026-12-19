@@ -44,6 +44,7 @@ These were all asked for as fixes:
 | `a worktree for each agent, on its own branch` / `a clone of its own for each agent` | `git worktrees: on` / `off` (the meaning in a tooltip) |
 | `signed in; the proxy renews the token, which expires at 2026-12-19 10:48 UTC` | `expires: in 6 h` and an `auto-renews` chip |
 | `none made from it yet` (under "Agents made from it") | `none` |
+| `no request has carried its credential since the hub keeps count` (next to an `unused` pill) | `never used`; nothing at all where the pill and the Last answer column already say it |
 | `operator · oversees every project` | an `operator` badge, "oversees every project" in its tooltip |
 | `Operator: Yes: manages the hub and oversees every project` | `Operator: yes` |
 | `The harness's own image.` (a whole card) | the image's name, as one row: `ghcr.io/egzo-ai/egzo-harness-claude-code:0.5.0`, or `custom project image` |
