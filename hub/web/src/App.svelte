@@ -3,7 +3,7 @@
   import sprite from "./lib/icons.svg?raw";
   import { agentName, app, boot, projectName, signOut } from "./lib/app.svelte";
   import { keys, startKeyboard } from "./lib/keyboard.svelte";
-  import { nav, navigate, startRouter } from "./lib/router.svelte";
+  import { href, nav, navigate, startRouter } from "./lib/router.svelte";
   import { reset, restore, showPage, termById, workspace } from "./lib/workspace.svelte";
   import { startKeyboardViewport } from "./lib/viewport";
   import ConfirmHost from "./components/ConfirmHost.svelte";
@@ -56,10 +56,15 @@
     }
   });
 
+  // /settings/account is your own profile: the address carries on (with what the provider said, ?linked=1 or ?error=)
+  $effect(() => {
+    if (app.ready && app.user && nav.route.name === "account") navigate(href.user(app.user.id) + location.search, true);
+  });
+
   $effect(() => {
     const r = nav.route;
     document.title =
-      (r.name === "project" ? projectName(r.project) + " · " : r.name === "agent" ? agentName(r.project, r.agent) + " · " : r.name === "job" ? "Job approval · " : r.name === "settings" ? ({ users: "Users", links: "Links", invites: "Invites", audit: "Audit log", account: "Account" })[r.tab] + " · settings · " : r.name === "inbox" ? "Inbox · " : r.name === "user" ? "Profile · " : r.name === "login" ? "Sign in · " : r.name === "invite" ? "Invite · " : "") + "egzo hub";
+      (r.name === "project" ? projectName(r.project) + " · " : r.name === "agent" ? agentName(r.project, r.agent) + " · " : r.name === "job" ? "Job approval · " : r.name === "settings" ? ({ users: "Users", links: "Links", invites: "Invites", audit: "Audit log"})[r.tab] + " · settings · " : r.name === "inbox" ? "Inbox · " : r.name === "user" ? "Profile · " : r.name === "login" ? "Sign in · " : r.name === "invite" ? "Invite · " : "") + "egzo hub";
   });
 
   // the project the left nav is dedicated to; hub pages (projects, settings) have none and no left nav
@@ -109,6 +114,7 @@
             {#if r.name === "home"}<Home />
             {:else if r.name === "inbox"}<Inbox archived={r.archived} />
             {:else if r.name === "user"}<Profile id={r.user} />
+            {:else if r.name === "account"}<!-- on its way to your profile -->
             {:else if r.name === "settings"}<Settings tab={r.tab} />
             {:else if r.name === "project"}<Project id={r.project} tab={r.tab} />
             {:else if r.name === "agent"}<AgentPage project={r.project} agent={r.agent} tab={r.tab} />

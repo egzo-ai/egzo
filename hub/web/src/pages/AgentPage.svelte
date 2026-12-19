@@ -3,7 +3,7 @@
   import { api } from "../lib/api";
   import { errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
-  import { ago, taskDoing, taskFailedLabel } from "../lib/format";
+  import { taskDoing, taskFailedLabel } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
@@ -17,6 +17,7 @@
   import Pill from "../components/Pill.svelte";
   import TaskTable from "../components/TaskTable.svelte";
   import MessageTable from "../components/MessageTable.svelte";
+  import When from "../components/When.svelte";
   // the chat (AHP's reducers, Markdown) is a chunk of its own, loaded when an agent's chat is first shown. Its font comes here too: what
   // the chat tab says when there is no chat to show is written in it, and ChatView may never be loaded.
   import "@fontsource-variable/inter/wght.css";
@@ -161,7 +162,7 @@
 
     {#if a.removedAt}
       <div class="banner" data-tone="info" role="status" data-testid="removed"><span class="tag">Removed</span>
-        <div class="body">The project removed this agent {ago(a.removedAt)}. What it did stays here; another agent may have its name now.</div></div>
+        <div class="body">The project removed this agent <When at={a.removedAt} />. What it did stays here; another agent may have its name now.</div></div>
     {/if}
     {#if a.task && !busy}
       <div class="banner" role="alert"><span class="tag">! {taskFailedLabel(a.task.verb, a.task.state)}</span>

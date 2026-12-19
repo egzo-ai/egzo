@@ -49,12 +49,12 @@ func TestAProfileShowsOnlyWhatTheOneWhoOpensItSeesElsewhere(t *testing.T) {
 		return nil
 	}
 
-	// a member who shares a project: the name and the agents there, no role, no address, no activity
+	// a member who shares a project: the name and that project, no role, no address, no activity
 	p := open(bob)
 	if p.Full || p.ShowEmail || p.Account != nil || p.Activity != nil || len(p.Projects) != 1 {
 		t.Fatalf("bob sees %+v", p)
 	}
-	if w := byID(p, id); w == nil || w.Role != rbac.None || len(w.Agents) != 1 || w.Agents[0].Name != "coder-1" || w.Agents[0].Live == nil {
+	if w := byID(p, id); w == nil || w.Role != rbac.None {
 		t.Errorf("bob sees web as %+v", w)
 	}
 

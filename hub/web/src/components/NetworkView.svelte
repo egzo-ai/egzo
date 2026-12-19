@@ -9,6 +9,7 @@
   import { actorText } from "../lib/actors";
   import { bytes, connections, duration, explain, sharedParents } from "../lib/network";
   import type { Denial, Network } from "../lib/types";
+  import When from "./When.svelte";
 
   // What the project's proxy recorded, or what it recorded for one agent: the hosts it denied, grouped, with why and how to fix
   // it, then the latest connections. The hub keeps the groups; the events are the latest it heard (docs/hub.md, "Network").
@@ -111,7 +112,7 @@
                   {#if e.command}
                     <div class="snippet"><pre>{e.command}</pre><button class="btn" data-size="sm" onclick={() => copy(e.command!)}>Copy</button></div>
                   {/if}
-                  <p class="muted">First seen {stamp(d.first)}, last {stamp(d.last)}.</p>
+                  <p class="muted">First seen <When at={d.first} />, last <When at={d.last} />.</p>
                 </td>
               </tr>
             {/if}

@@ -451,21 +451,6 @@ export interface ProfileProject {
   host: string;
   /** Absent where the signed-in user does not see who holds what. */
   role?: Role;
-  agents: ProfileAgent[];
-}
-
-/** An agent that works for the person, removed ones too. */
-export interface ProfileAgent {
-  kind: "agent";
-  id: string;
-  name: string;
-  removed?: boolean;
-  template: string;
-  createdAt: string;
-  removedAt?: string;
-  running: boolean;
-  activity: string;
-  status: string;
 }
 
 export interface ProfileAccount {

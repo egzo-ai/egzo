@@ -172,12 +172,12 @@ and window. It needs HTTPS, or `localhost` for development (see [Notifications](
 
 The hub can send a Web Push notification when something enters a user's inbox, so a person does not have to keep a tab open.
 
-- **Opt in per user and browser.** Enable notifications in **Your account** → **Notifications**, on each browser or installed
+- **Opt in per user and browser.** Enable notifications in your profile (your name in the top bar) → **Notifications**, on each browser or installed
   app where you want them. Notifications require **HTTPS**: service workers and Web Push only work in a secure context, though
   `localhost` counts as secure for development. On iPhone and iPad (**iOS 16.4 and later**), notifications reach only the hub
-  added to the **Home Screen**, over HTTPS. Turning them off in the account page, or signing out on that browser, removes that
+  added to the **Home Screen**, over HTTPS. Turning them off on your profile, or signing out on that browser, removes that
   browser's subscription.
-- **Your devices.** The account page lists every browser subscribed to your notifications, with a friendly name from its
+- **Your devices.** Your profile lists every browser subscribed to your notifications, with a friendly name from its
   User-Agent (such as "Chrome on Android" or "Safari on iPhone", or "Unknown browser"), the subscribed date, its last delivery
   ("delivered …" or "failing since … (status)"), and **this browser** on the one you are using. **Send test** sends a test
   notification to one device; **Remove** deletes that device, and its browser unsubscribes locally the next time it opens the hub.
