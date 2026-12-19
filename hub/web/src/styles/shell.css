@@ -290,6 +290,8 @@ html[data-keyboard] .app { min-height: 0; }
 
 /* Agents by template */
 .tgroups { display: grid; gap: var(--space-4); }
+.tpage { display: grid; gap: var(--space-4); min-width: 0; }
+.tg-title h2 a { color: inherit; }
 .tgroup { border: 1px solid var(--border); border-radius: var(--radius-3); background: var(--surface-1); display: grid; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
 .tgroup[data-retired] { border-style: dashed; }
 .tg-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; flex-wrap: wrap; }
@@ -309,20 +311,22 @@ html[data-keyboard] .app { min-height: 0; }
 .table.agentcols { table-layout: fixed; min-width: 760px; }
 .table.agentcols td { overflow: hidden; text-overflow: ellipsis; }
 /* an agent's name and its pills (stale, denied), and its activity pills, wrap rather than being cut off */
-.table.agentcols td:nth-child(1), .table.agentcols td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+.table.agentcols td:nth-child(1) { white-space: normal; overflow-wrap: anywhere; }
+.table.agentcols .act { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.table.agentcols .act > .pill { flex: none; }
+.table.agentcols .act > .status, .table.agentcols .act > [data-testid] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table.agentcols .c-agent { width: 22%; }
-.table.agentcols .c-activity { width: 16%; }
+/* the activity column takes what the others leave: its pill, then the agent's status line */
 .table.agentcols .c-by { width: 10rem; }
-.table.agentcols .c-actions { width: 15rem; }
+.table.agentcols .c-actions { width: 11rem; }
 .table.agentcols td.actions { width: auto; }
 /* with each agent's runtime and resources (docs/hub.md, "Resources"): the other columns give them room */
 .table.agentcols[data-resources] { min-width: 900px; }
-.table.agentcols[data-resources] .c-agent { width: 14%; }
-.table.agentcols[data-resources] .c-activity { width: 11%; }
+.table.agentcols[data-resources] .c-agent { width: 16%; }
 .table.agentcols[data-resources] .c-runtime { width: 6rem; }
 .table.agentcols[data-resources] .c-resources { width: 11rem; }
-.table.agentcols[data-resources] .c-by { width: 10rem; }
-.table.agentcols[data-resources] .c-actions { width: 13.5rem; }
+.table.agentcols[data-resources] .c-by { width: 9rem; }
+.table.agentcols[data-resources] .c-actions { width: 11rem; }
 /* a running agent's memory and CPU: a gauge of its limit each, as on its page; the numbers beside */
 .table.agentcols td.c-res { padding-top: 4px; padding-bottom: 4px; }
 .meters { display: grid; grid-template-columns: auto minmax(2rem, 1fr) auto; align-items: center; gap: 3px var(--space-2); white-space: nowrap; }

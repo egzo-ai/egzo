@@ -16,7 +16,7 @@ export type Route =
   | { name: "inbox"; archived: boolean }
   | { name: "user"; user: string }
   | { name: "account" }
-  | { name: "project"; project: string; tab: ProjectTab }
+  | { name: "project"; project: string; tab: ProjectTab; template?: string }
   | { name: "job"; project: string; job: string }
   | { name: "agent"; project: string; agent: string; tab: AgentTab }
   | { name: "notfound" };
@@ -51,6 +51,8 @@ export function parse(pathname: string): Route {
       return { name: "project", project, tab: rest[0] as ProjectTab };
     }
     if (rest.length === 2 && rest[0] === "approvals" && rest[1]) return { name: "job", project, job: rest[1] };
+    // a template's page is part of the Agents tab
+    if (rest.length === 2 && rest[0] === "t" && rest[1]) return { name: "project", project, tab: "agents", template: rest[1] };
     if (rest[0] === "a" && rest[1]) {
       if (rest.length === 2) return { name: "agent", project, agent: rest[1], tab: "overview" };
       if (rest.length === 3 && (rest[2] === "logs" || rest[2] === "network" || rest[2] === "activity" || rest[2] === "chat")) return { name: "agent", project, agent: rest[1], tab: rest[2] };
@@ -76,6 +78,8 @@ export const href = {
   /** A person's profile, by their id. */
   user: (id: string) => `/u/${enc(id)}`,
   project: (project: string, tab: ProjectTab = "agents") => `/p/${enc(project)}${tab === "agents" ? "" : "/" + tab}`,
+  /** A template of a project: what it gives an agent, and the agents made from it. */
+  template: (project: string, template: string) => `/p/${enc(project)}/t/${enc(template)}`,
   job: (project: string, job: string) => `/p/${enc(project)}/approvals/${enc(job)}`,
   // an agent's link opens its chat, wherever it is: the chat says so when the agent has none
   agent: (project: string, agent: string, tab: AgentTab = "chat") =>

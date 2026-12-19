@@ -10,10 +10,10 @@
   import { agentStatus } from "../lib/agentstatus";
   import { poll, type Poll } from "../lib/live";
   import { suggestName } from "../lib/names";
-  import { templateGroups, templatesKey } from "../lib/templategroups";
+  import { templateGroups, templatesKey, type TemplateGroup } from "../lib/templategroups";
   import { href, navigate, type ProjectTab } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
-  import type { Agent, AgentResources, AuditEntry, Invite, Members, Project, Services, Task, Template } from "../lib/types";
+  import type { Agent, AgentResources, AuditEntry, Invite, Members, Project, Services, Task, Template, TemplateServices } from "../lib/types";
   import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
   import AuditTable from "../components/AuditTable.svelte";
   import Icon from "../components/Icon.svelte";
@@ -21,7 +21,6 @@
   import Modal from "../components/Modal.svelte";
   import NetworkView from "../components/NetworkView.svelte";
   import ServicesView from "../components/ServicesView.svelte";
-  import { stateDot } from "../lib/services";
   import Pill from "../components/Pill.svelte";
   import SpecView from "../components/SpecView.svelte";
   import ErrorPage from "./ErrorPage.svelte";
@@ -31,11 +30,11 @@
   import { featureOff } from "../lib/features";
   import ResourceCells from "../components/ResourceCells.svelte";
   import ApprovalsView from "../components/ApprovalsView.svelte";
-  import StatusDot from "../components/StatusDot.svelte";
   import { resourcesEvery } from "../lib/resources";
   import When from "../components/When.svelte";
+  import TemplateDetails from "../components/TemplateDetails.svelte";
 
-  let { id, tab }: { id: string; tab: ProjectTab } = $props();
+  let { id, tab, template }: { id: string; tab: ProjectTab; template?: string } = $props();
 
   let project = $state<Project | null>(null);
   const offline = $derived(!!project?.offlineSince);
@@ -80,7 +79,6 @@
     if (templateKey === null || tab !== "agents") return;
     return poll(async () => { services = await api.services(id).catch(() => null); }, 15000);
   });
-  const serviceNamed = (name: string) => services?.services.find((s) => s.name === name);
   const servicesOf = (template: string) => services?.templates.find((t) => t.name === template);
   async function loadAudit() {
     audit = await api.audit(id);
@@ -108,9 +106,8 @@
 
   // the agents tab is by template: each published one, then the templates agents were made from that the project no longer has
   const groups = $derived(templateGroups(project?.templates ?? [], agents, templates));
-  // the templates whose image, workspaces and ports are open
-  let opened = $state<string[]>([]);
-  const toggle = (name: string) => (opened = opened.includes(name) ? opened.filter((n) => n !== name) : [...opened, name]);
+  // a template's page: the one group it is
+  const page = $derived(template === undefined ? null : groups.find((g) => g.name === template) ?? null);
 
   function suggest(template: string): string {
     return suggestName(template, agents.map((a) => a.name));
@@ -234,7 +231,7 @@
 </script>
 
 {#snippet agentCols()}
-  <colgroup><col class="c-agent" /><col class="c-activity" /><col class="c-status" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-by" /><col class="c-actions" /></colgroup>
+  <colgroup><col class="c-agent" /><col class="c-activity" />{#if showResources}<col class="c-runtime" /><col class="c-resources" />{/if}<col class="c-by" /><col class="c-actions" /></colgroup>
 {/snippet}
 
 {#snippet namePills(a: Agent)}{#if a.id}<a class="name" href={href.agent(id, a.id)}>{a.name}</a>{:else}<span class="name">{a.name}</span>{/if}{#if a.stale} <span class="pill" data-s="warn" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}{#if a.imageRelease && project?.release && a.imageRelease !== project?.release} <span class="pill" data-testid="image-release" title="its image was built by egzo {a.imageRelease} and the project runs egzo {project?.release}: a new spawn of a newer image brings it level">image {a.imageRelease}</span>{/if}{#if a.denied} <a class="pill" data-s="error" data-testid="denied" href={href.agent(id, a.id, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}{/snippet}
@@ -272,8 +269,7 @@
   {@const made = a.state !== ""}
                 <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
                   <td class="c-name">{@render namePills(a)}</td>
-                  <td class="c-act">{@render activity(a)}</td>
-                  <td class="wrap c-status" style="white-space:normal;min-width:18ch">{@render statusLine(a)}</td>
+                  <td class="c-act"><div class="act">{@render activity(a)}{@render statusLine(a)}</div></td>
                   {#if showResources}<ResourceCells r={made ? resources[a.id] : undefined} />{/if}
                   <td class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></td>
                   <td class="actions">{@render actions(a)}</td>
@@ -292,16 +288,50 @@
                 </li>
 {/snippet}
 
+{#snippet templateLine(d: Template)}
+  <span title="harness">{d.harness}</span>
+  {#if d.model}<span title="model">{d.model}</span>{/if}
+  <span title="egress profile">{d.egress.profile}</span>
+  {#if d.permissions && d.permissions !== "bypass"}<span title="permissions">asks before acting</span>{/if}
+{/snippet}
+
+{#snippet signInWarning(ts: TemplateServices)}
+  <a class="pill" data-s={ts.signIn === "ended" ? "error" : "warn"} data-testid="signin-warning" href={href.project(id, "services")}
+    title="{ts.model.join(', ')}: {ts.signIn === 'ended' ? 'the sign-in ended' : 'nobody signed in'}. The first agent to sign in signs in for every agent of the project.">new agents will ask to sign in</a>
+{/snippet}
+
+{#snippet agentList(g: TemplateGroup)}
+  {#if g.agents.length}
+    {#if workspace.phone}
+    <ul class="agent-cards" data-testid="agents">{#each g.agents as a (a.id || "spawn:" + a.name)}{@render card(a)}{/each}</ul>
+    {:else}
+    <div class="table-wrap">
+      <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
+        {@render agentCols()}
+        <thead><tr><th>Agent</th><th>Activity</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Owner</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>{#each g.agents as a (a.id || "spawn:" + a.name)}{@render row(a)}{/each}</tbody>
+      </table>
+    </div>
+    {/if}
+    {#each g.agents.filter((a) => a.previews?.length) as a (a.id)}
+      <h3 class="h-section">Previews of {a.name}</h3>
+      <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />
+    {/each}
+  {:else}
+    <p class="muted tg-none">none made from it yet</p>
+  {/if}
+{/snippet}
+
 {#if failure}
   <ErrorPage error={failure} />
 {:else if project}
   <div class="page">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a> <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a>{#if template !== undefined} / <a href={href.project(id)}>Agents</a>{:else} <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span>{/if}</nav>
     <div class="phead">
-      <h1 class="h-page">{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}</h1>
+      <h1 class="h-page">{#if template !== undefined}{template}{#if page && !page.published} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}{:else}{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}{/if}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
-      {#if project.canSpawn && tab === "agents"}<button class="btn" data-variant="primary" onclick={() => openSpawn()} disabled={!project.up}>Spawn agent</button>{/if}
+      {#if project.canSpawn && tab === "agents" && (!page || page.published)}<button class="btn" data-variant="primary" onclick={() => openSpawn(page?.name)} disabled={!project.up}>{page ? `Spawn ${page.name}` : "Spawn agent"}</button>{/if}
     </div>
 
     {#if project.refused}
@@ -328,71 +358,43 @@
     {/if}
 
 
-    {#if tab === "agents"}
+    {#if tab === "agents" && template !== undefined}
+      {#if page}
+        {@const ts = page.published ? servicesOf(page.name) : undefined}
+        <div class="tpage" data-testid="template-page" data-template={page.name}>
+          {#if ts?.signIn}{@render signInWarning(ts)}{/if}
+          {#if page.detail}<TemplateDetails project={id} detail={page.detail} services={ts} catalog={services?.services ?? []} />
+          {:else if templatesError}<p class="muted" style="margin:0">What the template gives an agent cannot be read: {templatesError}</p>
+          {:else if page.published && project.role !== "overseer" && !offline}<p class="muted" style="margin:0">Reading the template…</p>
+          {:else}<p class="muted" style="margin:0">What this template gave its agents is not known any more.</p>{/if}
+          <section class="tgroup" aria-labelledby="t-agents">
+            <h2 class="h-section" id="t-agents">Agents made from it</h2>
+            {@render agentList(page)}
+          </section>
+        </div>
+      {:else}
+        <div class="empty"><h2>No such template</h2><p>The project publishes no template named “{template}”, and no agent was made from one. <a href={href.project(id)}>See the agents</a>.</p></div>
+      {/if}
+    {:else if tab === "agents"}
       {#if groups.length}
         {#if templatesError}<p class="muted" style="margin:0">What the templates give an agent cannot be read: {templatesError}</p>{/if}
         <div class="tgroups">
           {#each groups as g (g.name)}
             {@const d = g.detail}
-            {@const open = opened.includes(g.name)}
             <section class="tgroup" data-testid="template" data-template={g.name} data-retired={!g.published ? "" : undefined} aria-label={g.name ? `Template ${g.name}` : "No template"}>
               <header class="tg-head">
                 <span class="tg-ini" aria-hidden="true">{(g.name || "?").slice(0, 2)}</span>
                 <div class="tg-title">
-                  <h2>{g.name || "No template"}{#if !g.published && g.name} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}</h2>
+                  <h2>{#if g.name}<a href={href.template(id, g.name)} title="What {g.name} gives an agent">{g.name}</a>{:else}No template{/if}{#if !g.published && g.name} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}</h2>
                   {#if d}
-                    <div class="tg-sub" data-testid="template-line">
-                      <span title="harness">{d.harness}</span>
-                      {#if d.model}<span title="model">{d.model}</span>{/if}
-                      <span title="egress profile">{d.egress.profile}</span>
-                      {#if d.permissions && d.permissions !== "bypass"}<span title="permissions">asks before acting</span>{/if}
-                    </div>
+                    <div class="tg-sub" data-testid="template-line">{@render templateLine(d)}</div>
                   {:else if g.published && !templates && !templatesError && project.role !== "overseer" && !offline}
                     <div class="tg-sub muted">Reading the template…</div>
                   {/if}
                 </div>
-                {#if d}<button class="btn" data-variant="quiet" data-size="sm" aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} what {g.name} gives an agent" onclick={() => toggle(g.name)}><Icon name={open ? "chev-d" : "chev-r"} size="sm" />Details</button>{/if}
-                {#if g.published && servicesOf(g.name)?.signIn}
-                  {@const ts = servicesOf(g.name)!}
-                  <a class="pill" data-s={ts.signIn === "ended" ? "error" : "warn"} data-testid="signin-warning" href={href.project(id, "services")}
-                    title="{ts.model.join(', ')}: {ts.signIn === 'ended' ? 'the sign-in ended' : 'nobody signed in'}. The first agent to sign in signs in for every agent of the project.">new agents will ask to sign in</a>
-                {/if}
+                {#if g.published && servicesOf(g.name)?.signIn}{@render signInWarning(servicesOf(g.name)!)}{/if}
               </header>
-              {#if d && open}
-                {@const ts = servicesOf(g.name)}
-                <dl class="tg-facts" data-testid="template-facts">
-                  <div><dt>image</dt><dd>{#if d.image}<span class="chip">{d.image}</span>{:else if d.built}<span class="chip" title="the image is built by egzo project up">built image</span>{:else}<span class="muted">none</span>{/if}</dd></div>
-                  <div><dt>workspaces</dt><dd>{#each d.workspaces as w}<span class="chip" title={w.mount}>{w.name}{#if w.mode === "ro"} <small>read-only</small>{/if}</span>{:else}<span class="muted">none</span>{/each}</dd></div>
-                  <div><dt>network</dt><dd><span class="chip" title="egress profile">{d.egress.profile}</span> <span class="muted">{d.egress.allow.length} host{d.egress.allow.length === 1 ? "" : "s"}{#if d.egress.services.length && !ts}, {d.egress.services.length} service{d.egress.services.length === 1 ? "" : "s"}{/if}{#if d.egress.ssh.length}, {d.egress.ssh.length} ssh{/if}</span></dd></div>
-                  {#if ts?.services.length}
-                    <div data-testid="template-services"><dt>services</dt><dd>{#each ts.services as name}
-                      {@const svc = serviceNamed(name)}
-                      {@const model = ts.model.includes(name)}
-                      <a class="chip" href={href.project(id, "services")} data-service={name} data-model={model ? "" : undefined} title="{svc?.text ?? ''}{model ? ' · the credential its harness uses for the model' : ''}"><StatusDot kind={svc ? stateDot(svc.state) : "stopped"} />{name}{#if model} <small>model</small>{/if}</a>
-                    {/each}</dd></div>
-                  {/if}
-                  <div><dt>ports</dt><dd>{#each d.ports as p}<span class="chip">{p.name} <small>{p.port}/{p.protocol}</small></span>{:else}<span class="muted">none</span>{/each}</dd></div>
-                </dl>
-              {/if}
-              {#if g.agents.length}
-                {#if workspace.phone}
-                <ul class="agent-cards" data-testid="agents">{#each g.agents as a (a.id || "spawn:" + a.name)}{@render card(a)}{/each}</ul>
-                {:else}
-                <div class="table-wrap">
-                  <table class="table agentcols" data-testid="agents" data-resources={showResources ? "" : undefined}>
-                    {@render agentCols()}
-                    <thead><tr><th>Agent</th><th>Activity</th><th>Status</th>{#if showResources}<th>Runtime</th><th>Resources</th>{/if}<th>Owner</th><th><span class="sr-only">Actions</span></th></tr></thead>
-                    <tbody>{#each g.agents as a (a.id || "spawn:" + a.name)}{@render row(a)}{/each}</tbody>
-                  </table>
-                </div>
-                {/if}
-                {#each g.agents.filter((a) => a.previews?.length) as a (a.id)}
-                  <h3 class="h-section">Previews of {a.name}</h3>
-                  <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />
-                {/each}
-              {:else}
-                <p class="muted tg-none">none made from it yet</p>
-              {/if}
+              {@render agentList(g)}
             </section>
           {/each}
         </div>

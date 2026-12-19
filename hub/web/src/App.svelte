@@ -116,7 +116,7 @@
             {:else if r.name === "user"}<Profile id={r.user} />
             {:else if r.name === "account"}<!-- on its way to your profile -->
             {:else if r.name === "settings"}<Settings tab={r.tab} />
-            {:else if r.name === "project"}<Project id={r.project} tab={r.tab} />
+            {:else if r.name === "project"}<Project id={r.project} tab={r.tab} template={r.template} />
             {:else if r.name === "agent"}<AgentPage project={r.project} agent={r.agent} tab={r.tab} />
             {:else if r.name === "job"}<JobPage project={r.project} job={r.job} />
             {:else}<ErrorPage error={new Error("There is no such page.")} />{/if}

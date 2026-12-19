@@ -115,6 +115,10 @@
   .tg-sub span + span::before { content: none; }
   .tg-sub span:not(:last-child)::after { content: "·"; color: var(--text-3); margin-left: var(--space-2); }
   .tg-head > .btn { flex: none; }
+  /* a template is a heading over its agents' cards, not a box around boxes */
+  .tgroups { gap: var(--space-5); }
+  .tgroup { padding: 0; border: 0; background: none; }
+  .tg-head > .pill { flex: none; max-width: 45%; white-space: normal; }
 
 }
 .agent-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
