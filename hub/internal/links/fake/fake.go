@@ -1266,6 +1266,9 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 			b.WriteString("      ports:\n        web: { port: 5173, protocol: http }\n")
 		}
 	}
+	// the repo's address carries a user and password, as one may in a project file: the hub never shows them
+	b.WriteString("  workspaces:\n    repo:\n      git: { url: \"https://bot:s3cret@github.com/acme/shop.git\", branch: main }\n" +
+		"    docs:\n      git: { url: \"https://github.com/acme/docs.git\", layout: clone }\n")
 	b.WriteString("  jobs:\n    prod-deploy:\n      image: alpine:3\n      timeout: 10m\n      egress: prod\n" +
 		"      secrets:\n        env/DEPLOY_KEY: \"SSH private key for deploy@prod, PEM\"\n" +
 		"      services:\n        db: \"the production database\"\n")

@@ -7,9 +7,13 @@ its own file and [dials out to it](managing-projects.md#linking-to-a-hub), so an
 spawned with the CLI shows up in the hub.
 
 A project's **Agents** page is by template: each template the project publishes, with its harness, model and egress profile, then the
-agents made from it, or "none made from it yet". On a phone each agent is a card. A template's name opens its own page
-(`/p/{project}/t/{template}`): what it gives each agent, as cards (harness, model and permissions; image; workspaces and where they are
-mounted; egress profile and every host it allows; services; ports), the agents made from it, and **Spawn** of that template. A
+agents made from it, or "none made from it yet". On a phone each agent is a card. **Template details** (the gear by its name, or the
+template in an agent's details) opens the template's page (`/p/{project}/t/{template}`): what it gives each agent, as cards (harness,
+model, image, and whether the harness's approval prompts are on: off with `permissions: bypass`, the default, since egzo's sandbox is the
+boundary; each workspace with its git repository, branch and layout; the egress profile and every host it allows; ports), its services as
+the Services page shows them, the agents made from it, and **Spawn** of that template. The image is the template's own, the custom project
+image `egzo project up` builds, or the harness's stock image (`ghcr.io/egzo-ai/egzo-harness-<harness>:<release>`). A user or password
+written in a repository's address is never shown. A
 template the project no longer publishes keeps a group, marked retired, while it has agents. Each agent says its
 [resources](#resources): its runtime, and its memory and CPU.
 
@@ -424,7 +428,7 @@ answered. Per service:
 
 `egzo project up` refuses a secret that is missing or empty, so a service never runs with an empty one.
 
-A template's page shows the same: the services of its profile by name, each with its state's dot, and
+A template's page shows the same table, for the services of its profile, with
 the one its harness uses for the model marked **model**: the sign-in Claude Code or Codex signs in to, or the service that holds its key
 (the project decides which, with the rule spawn uses). When that sign-in is not live, the template's header on the Agents page, and its page, say **new agents
 will ask to sign in**.

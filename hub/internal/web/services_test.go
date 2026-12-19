@@ -56,3 +56,23 @@ func TestTheServicesOfAProjectSayTheirCredentialByNameAndWhetherItWorks(t *testi
 		t.Errorf("a stranger: %d", code)
 	}
 }
+
+func TestATemplateSaysTheRepositoryOfEachWorkspaceWithoutTheCredentialsOfItsAddress(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	b := r.browser()
+	b.signIn("admin")
+	_, page := b.get("/p/" + r.id("web") + "/templates")
+	templates := list(page, "templates")
+	if len(templates) != 1 {
+		t.Fatalf("templates = %v", page)
+	}
+	ws := templates[0]["workspaces"].([]any)
+	repo, docs := ws[0].(map[string]any), ws[1].(map[string]any)
+	if at(repo, "git", "url") != "https://github.com/acme/shop.git" || at(repo, "git", "branch") != "main" || at(repo, "git", "layout") != "worktree" {
+		t.Errorf("repo = %v", repo)
+	}
+	if at(docs, "git", "url") != "https://github.com/acme/docs.git" || at(docs, "git", "layout") != "clone" {
+		t.Errorf("docs = %v", docs)
+	}
+}

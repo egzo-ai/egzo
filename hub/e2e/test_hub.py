@@ -1124,10 +1124,11 @@ def test_the_services_tab_says_each_credential_by_name_and_whether_it_works_and_
         page.goto(single_hub.url + single_hub.p("web"))
         coder = page.locator('[data-testid="template"][data-template="coder"]')
         expect(coder.get_by_test_id("signin-warning")).to_have_text("new agents will ask to sign in")
-        coder.get_by_role("link", name="coder", exact=True).click()
+        coder.get_by_role("link", name="Template details of coder").click()
         chips = page.get_by_test_id("template-services")
         expect(chips.locator('[data-service="claude"]')).to_have_attribute("data-model", "")
-        expect(chips.locator('[data-service="github"] .dot')).to_have_attribute("data-s", "error")
+        expect(chips.locator('[data-service="github"]').get_by_test_id("state")).to_have_text("rejected recently")
+        expect(chips.locator('[data-service="anthropic"]')).to_have_count(0)  # another template's
         expect(page.get_by_test_id("template-page").get_by_test_id("signin-warning")).to_have_text("new agents will ask to sign in")
         page.goto(single_hub.url + single_hub.p("web"))
         expect(page.locator('[data-testid="template"][data-template="reviewer"]').get_by_test_id("signin-warning")).to_have_count(0)
@@ -1354,13 +1355,17 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page.get_by_role("dialog").get_by_label("Template")).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
     # the template's name opens its page: what it gives an agent, the agents made from it, and a Spawn of that template
-    coder.get_by_role("link", name="coder", exact=True).click()
+    coder.get_by_role("link", name="Template details of coder").click()
     expect(page).to_have_url(re.compile(r"/p/[^/]+/t/coder$"))
     expect(page.get_by_role("heading", level=1)).to_have_text("coder")
     facts = page.get_by_test_id("template-facts")
     expect(facts).to_contain_text("claude-sonnet-5-5")
-    expect(facts).to_contain_text("repo")
     expect(facts).to_contain_text("5173/http")
+    # a git workspace says its repository, never a password written in its address, and the stock image is named
+    expect(facts.locator("[data-workspace=repo]")).to_contain_text(re.compile(r"github\.com/acme/shop\s*branch main"))
+    expect(facts).not_to_contain_text("s3cret")
+    expect(page.get_by_test_id("template-image")).to_contain_text("egzo-harness-claude-code")
+    expect(page.get_by_test_id("template-prompts")).to_contain_text("off")
     expect(page.get_by_test_id("template-page").get_by_test_id("agents").locator("tr[data-agent=coder-1]")).to_be_visible()
     page.get_by_role("button", name="Spawn coder").click()
     expect(page.get_by_role("dialog").get_by_label("Template")).to_have_value("coder")
@@ -1371,6 +1376,14 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page.get_by_role("button", name=re.compile("^Spawn"))).to_have_count(0)
     page.goto(single_hub.url + single_hub.p("web") + "/t/nope")
     expect(page.get_by_role("heading", name="No such template")).to_be_visible()
+    # an agent's details name its template, with a link to its page
+    page.goto(single_hub.url + single_hub.a("coder-1"))
+    page.get_by_test_id("details-toggle").click()
+    page.get_by_test_id("details").get_by_role("link", name="coder").click()
+    expect(page).to_have_url(re.compile(r"/p/[^/]+/t/coder$"))
+    # a project the user does not see has no left nav: there is nothing of it to show
+    page.goto(single_hub.url + "/p/pnosuchproject")
+    expect(page.locator("nav.side")).to_have_count(0)
     # no Templates entry, and its old address shows the Agents page
     expect(section(page, "Templates")).to_have_count(0)
     page.goto(single_hub.url + single_hub.p("web") + "/templates")

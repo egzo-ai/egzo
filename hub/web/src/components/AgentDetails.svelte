@@ -71,7 +71,7 @@
   <div class="details-body">
     {#if data && a}
       <div class="metaline" data-testid="details">
-        <span><span class="k">template</span> <a href={href.project(project)}>{a.template}</a></span>
+        <span><span class="k">template</span> {#if a.template}<a class="tpl-link" href={href.template(project, a.template)} title="Template details: what {a.template} gives an agent"><Icon name="template" size="sm" />{a.template}</a>{:else}<span class="muted">none</span>{/if}</span>
         <span data-testid="owner"><span class="k">owner</span> <Actor actor={a.creator} {project} /></span>
         <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
         {#if a.status}

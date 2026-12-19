@@ -70,7 +70,9 @@
   // the project the left nav is dedicated to; hub pages (projects, settings) have none and no left nav
   $effect(() => {
     const r = nav.route;
-    workspace.scope = termById(workspace.active)?.project ?? (r.name === "project" || r.name === "agent" || r.name === "job" ? r.project : null);
+    // a project the user does not see (none such, or not theirs) has no left nav: there is nothing of it to show
+    const inProject = (r.name === "project" || r.name === "agent" || r.name === "job") && app.projects.some((p) => p.id === r.project);
+    workspace.scope = termById(workspace.active)?.project ?? (inProject ? r.project : null);
   });
 
   // the agent's details are a column of the app, beside the page, where there is room for one; a drawer over it where there is not

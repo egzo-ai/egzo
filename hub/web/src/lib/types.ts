@@ -356,7 +356,8 @@ export interface Template {
   built: boolean;
   model: string;
   permissions: string;
-  workspaces: { name: string; mount: string; mode: string }[];
+  /** The workspaces it mounts; a git one says its repository (with no user or password in its address), branch and layout. */
+  workspaces: { name: string; mount: string; mode: string; git?: { url: string; branch?: string; layout: string } }[];
   egress: { profile: string; allow: string[]; services: string[]; ssh: string[] };
   ports: { name: string; port: number; protocol: string }[];
 }
