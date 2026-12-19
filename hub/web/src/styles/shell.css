@@ -265,6 +265,8 @@ html[data-keyboard] .app { min-height: 0; }
 }
 .side .back { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px; flex: none; color: var(--text-2); text-decoration: none; border-radius: var(--radius-1); border: 1px solid var(--border-strong); }
 .side .back:hover { background: var(--surface-2); color: var(--text); }
+/* on a desktop the logo and Projects in the top bar go back to the projects: the menu's back is the phone's */
+@media (min-width: 721px) { .side .back { display: none; } }
 .side .proj-title { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
 .side .proj-title .who { flex: 1; display: grid; min-width: 0; line-height: 1.15; }
 .side .proj-title .who b, .side .proj-title .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

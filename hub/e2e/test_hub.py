@@ -541,7 +541,8 @@ def test_several_terminals_stay_open_while_you_browse_and_the_leader_key_switche
     page.goto(single_hub.url + single_hub.p("web"))
     page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
     expect(terminal_text(page, "coder-1")).to_contain_text("attached to web/coder-1")
-    page.get_by_role("link", name="All projects", exact=True).click()  # a page is shown; the terminal stays open
+    expect(page.locator("nav.side .back")).to_be_hidden()  # a desktop goes back with the top bar
+    page.get_by_role("link", name="egzo hub, all projects").click()  # a page is shown; the terminal stays open
     expect(page.get_by_role("heading", name="Projects")).to_be_visible()
     page.goto(single_hub.url + single_hub.p("web"))  # even a reload brings it back
     expect(page.get_by_role("option", name=re.compile("^coder-1"))).to_be_visible()
