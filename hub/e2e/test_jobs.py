@@ -60,7 +60,7 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
     expect(page.get_by_test_id("inbox-item")).to_have_count(1)
 
     card.get_by_test_id("review-job").click()
-    expect(page).to_have_url(re.compile(r"/approvals/job-1$"))
+    expect(page).to_have_url(re.compile(r"/jobs/job-1$"))
     expect(page.get_by_role("heading", name="prod-deploy")).to_be_visible()
     expect(page.get_by_test_id("job-state")).to_have_text("waiting for approval")
     expect(page.get_by_test_id("job-image")).to_have_text("docker.io/library/alpine@" + DIGEST)
@@ -103,7 +103,7 @@ def test_a_job_request_waits_in_the_approvers_inbox_and_its_view_shows_everythin
 def test_a_job_without_explicit_pids_shows_the_default_process_limit(single_hub, page):
     seed_job(single_hub, job="job-default-pids", resources={"memory": "512m"})
     sign_in(page, single_hub, "admin")
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-default-pids")
+    page.goto(single_hub.url + single_hub.p("web") + "/jobs/job-default-pids")
     expect(page.get_by_test_id("job-resources")).to_have_text("memory 512m · pids 4096")
 
 
@@ -117,7 +117,7 @@ def test_the_approval_request_appears_in_the_approvers_inbox(single_hub, page, n
     expect(card).to_contain_text("coder-1")
     expect(card).to_contain_text("asks to run ./deploy.sh --now")
     card.get_by_test_id("review-job").click()
-    expect(page).to_have_url(re.compile(r"/approvals/job-inbox$"))
+    expect(page).to_have_url(re.compile(r"/jobs/job-inbox$"))
     expect(page.get_by_test_id("job-state")).to_have_text("waiting for approval")
 
     # It is for the project's admins and owners, not for a user.
@@ -130,7 +130,7 @@ def test_the_approval_request_appears_in_the_approvers_inbox(single_hub, page, n
 def test_a_job_is_denied_with_an_optional_reason_and_a_running_one_is_killed(single_hub, page):
     job2 = seed_job(single_hub, job="job-2")
     sign_in(page, single_hub, "admin")
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-2")
+    page.goto(single_hub.url + single_hub.p("web") + "/jobs/job-2")
     page.get_by_label("Reason for denying (optional)").fill("not on a Sunday")
     page.get_by_test_id("deny-job").click()
     expect(page.get_by_test_id("job-state")).to_have_text("denied", timeout=8000)
@@ -139,11 +139,11 @@ def test_a_job_is_denied_with_an_optional_reason_and_a_running_one_is_killed(sin
     assert len(calls) == 1 and calls[0].endswith(" not on a Sunday"), single_hub.calls()
 
     job3 = seed_job(single_hub, job="job-3")
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-3")
+    page.goto(single_hub.url + single_hub.p("web") + "/jobs/job-3")
     page.get_by_test_id("approve-job").click()
     expect(page.get_by_test_id("job-state")).to_have_text("approved", timeout=8000)
     single_hub.world("job-event", project="web", agent="coder-1", job="job-3", request=job3["request"], state="running")
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-3")
+    page.goto(single_hub.url + single_hub.p("web") + "/jobs/job-3")
     expect(page.get_by_test_id("job-state")).to_have_text("running", timeout=8000)
     page.get_by_test_id("kill-job").click()
     expect(page.get_by_test_id("job-state")).to_have_text("killed", timeout=8000)
@@ -160,7 +160,7 @@ def test_a_job_is_denied_with_an_optional_reason_and_a_running_one_is_killed(sin
 def test_a_timeout_kill_keeps_the_approval_and_shows_the_timeout(single_hub, page):
     job6 = seed_job(single_hub, job="job-6")
     sign_in(page, single_hub, "admin")
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-6")
+    page.goto(single_hub.url + single_hub.p("web") + "/jobs/job-6")
     page.get_by_test_id("approve-job").click()
     expect(page.get_by_test_id("job-state")).to_have_text("approved", timeout=8000)
     single_hub.world("job-event", project="web", agent="coder-1", job="job-6", request=job6["request"], state="running")
@@ -179,13 +179,13 @@ def test_a_timeout_kill_keeps_the_approval_and_shows_the_timeout(single_hub, pag
     expect(end).to_contain_text("it reached the job template's timeout (10m)")
 
 
-def test_only_admins_and_owners_approve_and_see_the_approvals(single_hub, page, new_person):
+def test_only_admins_and_owners_approve_and_see_the_jobs(single_hub, page, new_person):
     job4 = seed_job(single_hub, job="job-4")
     sign_in(page, single_hub, "admin")
     alice = new_person("alice", single_hub)
     single_hub.world("grant", project="web", user="alice", role="user")
     alice.goto(single_hub.url + single_hub.p("web"))
-    expect(alice.get_by_role("navigation", name="Project").get_by_role("link", name="Approvals")).to_have_count(0)
+    expect(alice.get_by_role("navigation", name="Project").get_by_role("link", name="Jobs")).to_have_count(0)
     alice.goto(single_hub.url + "/inbox")
     expect(alice.get_by_test_id("inbox-item")).to_have_count(0)
     answer = alice.request.get(single_hub.url + "/api/v1" + single_hub.p("web") + "/jobs/job-4")
@@ -193,13 +193,13 @@ def test_only_admins_and_owners_approve_and_see_the_approvals(single_hub, page, 
     answer = alice.request.post(single_hub.url + "/api/v1" + single_hub.p("web") + "/jobs/job-4/approve", data={"request": job4["request"]})
     assert answer.status == 403
 
-    # An owner sees the approvals, the job waits in their inbox, and they can approve it.
+    # An owner sees the Jobs tab, the job waits in their inbox, and they can approve it.
     single_hub.world("grant", project="web", user="alice", role="owner")
     alice.goto(single_hub.url + single_hub.p("web"))
-    expect(alice.get_by_role("navigation", name="Project").get_by_role("link", name="Approvals")).to_be_visible()
+    expect(alice.get_by_role("navigation", name="Project").get_by_role("link", name="Jobs")).to_be_visible()
     alice.goto(single_hub.url + "/inbox")
     expect(alice.get_by_test_id("inbox-item")).to_have_count(1, timeout=10000)
-    alice.goto(single_hub.url + single_hub.p("web") + "/approvals/job-4")
+    alice.goto(single_hub.url + single_hub.p("web") + "/jobs/job-4")
     alice.get_by_test_id("approve-job").click()
     expect(alice.get_by_test_id("job-state")).to_have_text("approved", timeout=8000)
     calls = job_calls(single_hub, f"approve_job job-4 {job4['request']} user:")
@@ -217,16 +217,26 @@ def test_the_graph_shows_an_agent_waiting_on_a_job_approval(single_hub, page):
     icon.click()
     expect(page).to_have_url(re.compile(r"/inbox\?project="))
     expect(page.get_by_test_id("inbox-item")).to_have_count(1)
-    # The project's Approvals tab lists it too.
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals")
+    # The project's Jobs tab lists it too, with its clipboard icon, not the inbox's envelope.
+    page.goto(single_hub.url + single_hub.p("web"))
+    jobs_link = page.get_by_role("navigation", name="Project").get_by_role("link", name="Jobs")
+    expect(jobs_link.locator("use")).to_have_attribute("href", "#i-clipboard")
+    jobs_link.click()
+    expect(page).to_have_url(re.compile(r"/jobs$"))
+    expect(page.get_by_role("heading", level=1)).to_have_text("Jobs")
     expect(page.get_by_test_id("jobs").locator("tr[data-job=job-5]")).to_contain_text("prod-deploy")
     expect(page.get_by_test_id("jobs").locator("tr[data-job=job-5]")).to_contain_text("waiting for approval")
+    # its old address, from before it was Jobs, still opens it, under the new one
+    page.goto(single_hub.url + single_hub.p("web") + "/approvals")
+    expect(page).to_have_url(re.compile(r"/jobs$"))
+    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-5")
+    expect(page).to_have_url(re.compile(r"/jobs/job-5$"))
 
 
 def test_the_job_page_keeps_the_description_bundle_and_output_after_the_run(single_hub, page):
     job = seed_job(single_hub, job="job-audit", description="rotate the staging key")
     sign_in(page, single_hub, "admin")
-    page.goto(single_hub.url + single_hub.p("web") + "/approvals/job-audit")
+    page.goto(single_hub.url + single_hub.p("web") + "/jobs/job-audit")
     page.get_by_test_id("approve-job").click()
     expect(page.get_by_test_id("job-state")).to_have_text("approved", timeout=8000)
     output = "rotated\n"

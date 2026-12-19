@@ -1,7 +1,7 @@
 // A small router over the History API. The hub serves index.html for every address, so these paths survive a reload.
 
-export type ProjectTab = "agents" | "approvals" | "graph" | "files" | "network" | "services" | "spec" | "audit" | "members" | "advanced";
-export const projectTabs: ProjectTab[] = ["agents", "approvals", "graph", "files", "network", "services", "spec", "audit", "members", "advanced"];
+export type ProjectTab = "agents" | "jobs" | "graph" | "files" | "network" | "services" | "spec" | "audit" | "members" | "advanced";
+export const projectTabs: ProjectTab[] = ["agents", "jobs", "graph", "files", "network", "services", "spec", "audit", "members", "advanced"];
 
 export type AgentTab = "overview" | "activity" | "chat" | "network" | "logs";
 
@@ -50,7 +50,9 @@ export function parse(pathname: string): Route {
     if (rest.length === 1 && (projectTabs as string[]).includes(rest[0]!) && rest[0] !== "agents") {
       return { name: "project", project, tab: rest[0] as ProjectTab };
     }
-    if (rest.length === 2 && rest[0] === "approvals" && rest[1]) return { name: "job", project, job: rest[1] };
+    // the Jobs tab was Approvals: its old addresses still open it, and its jobs
+    if (rest.length === 1 && rest[0] === "approvals") return { name: "project", project, tab: "jobs" };
+    if (rest.length === 2 && (rest[0] === "jobs" || rest[0] === "approvals") && rest[1]) return { name: "job", project, job: rest[1] };
     // a template's page is part of the Agents tab
     if (rest.length === 2 && rest[0] === "t" && rest[1]) return { name: "project", project, tab: "agents", template: rest[1] };
     if (rest[0] === "a" && rest[1]) {
@@ -80,7 +82,7 @@ export const href = {
   project: (project: string, tab: ProjectTab = "agents") => `/p/${enc(project)}${tab === "agents" ? "" : "/" + tab}`,
   /** A template of a project: what it gives an agent, and the agents made from it. */
   template: (project: string, template: string) => `/p/${enc(project)}/t/${enc(template)}`,
-  job: (project: string, job: string) => `/p/${enc(project)}/approvals/${enc(job)}`,
+  job: (project: string, job: string) => `/p/${enc(project)}/jobs/${enc(job)}`,
   // an agent's link opens its chat, wherever it is: the chat says so when the agent has none
   agent: (project: string, agent: string, tab: AgentTab = "chat") =>
     `/p/${enc(project)}/a/${enc(agent)}${tab === "overview" ? "" : "/" + tab}`,
@@ -92,6 +94,8 @@ export const nav = $state({ path: "/", route: { name: "home" } as Route, previou
 export function canonical(route: Route, pathname = ""): string | null {
   if (route.name === "settings") return href.settings(route.tab);
   if (route.name === "project" && /\/(activity|templates)\/?$/.test(pathname)) return href.project(route.project);
+  if (route.name === "project" && /\/approvals\/?$/.test(pathname)) return href.project(route.project, "jobs");
+  if (route.name === "job" && /\/approvals\//.test(pathname)) return href.job(route.project, route.job);
   return null;
 }
 

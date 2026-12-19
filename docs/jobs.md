@@ -126,7 +126,7 @@ control sidecar.
 
 ## Approval in the hub
 
-The hub's pending request appears as a card in the inbox of every **admin and owner** of the project, and under **Approvals**.
+The hub's pending request appears as a card in the inbox of every **admin and owner** of the project, and on its **Jobs** tab.
 Users, viewers, operators without a role, and agents are never approvers. The card shows the description and opens an approval view
 showing:
 

@@ -37,6 +37,7 @@
     <p class="muted">When an agent asks to run a privileged job, it waits here and in the inbox of the project's admins and owners.</p>
   </div>
 {:else}
+  <p class="muted" style="margin:0">Every job an agent asked to run: the ones waiting for approval, and the approved, denied and cancelled ones with how each ran. Open one for its files, its decision and its output.</p>
   <div class="table-wrap">
     <table class="table" data-testid="jobs">
       <thead><tr><th>Job</th><th>Agent</th><th>State</th><th>Command</th><th>Files</th><th>Requested</th></tr></thead>

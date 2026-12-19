@@ -29,7 +29,7 @@
   import ReleaseTag from "../components/ReleaseTag.svelte";
   import { featureOff } from "../lib/features";
   import ResourceCells from "../components/ResourceCells.svelte";
-  import ApprovalsView from "../components/ApprovalsView.svelte";
+  import JobsView from "../components/JobsView.svelte";
   import { resourcesEvery } from "../lib/resources";
   import When from "../components/When.svelte";
   import TemplateDetails from "../components/TemplateDetails.svelte";
@@ -97,7 +97,7 @@
   // the sections are in the left nav; the page only says which one it is
   const tabs = $derived.by(() => {
     const list: [ProjectTab, string, number | null][] = [["agents", "Agents", agents.length]];
-    if (project?.role === "admin" || project?.role === "owner") list.push(["approvals", "Approvals", null]);
+    if (project?.role === "admin" || project?.role === "owner") list.push(["jobs", "Jobs", null]);
     if (project?.role !== "overseer") list.push(["graph", "Graph", null], ["files", "Files", null], ["network", "Network", null]);
     if (project?.canMembers) list.push(["members", "Members", null]);
     list.push(["advanced", "Advanced", null]);
@@ -402,8 +402,8 @@
       {:else}
         <div class="empty"><h2>No agent yet</h2><p>An agent is made from one of the project's templates. The project has published no template: run <code>egzo project up</code> on the project.</p></div>
       {/if}
-    {:else if tab === "approvals"}
-      <ApprovalsView project={id} />
+    {:else if tab === "jobs"}
+      <JobsView project={id} />
     {:else if tab === "graph"}
       <GraphView project={id} {templates} />
     {:else if tab === "files"}
