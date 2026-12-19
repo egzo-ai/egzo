@@ -99,14 +99,15 @@ type gitJSON struct {
 	Layout string `json:"layout"`
 }
 
-// repoURL is a workspace's remote as the page may show it: a user or password written in it is dropped. An scp-like address
-// (git@host:repo) is not a URL and has no password to drop.
+// repoURL is a workspace's remote as the page may show it: a user or password written in it, and its query string, are dropped. An
+// address the page cannot read (an scp-like address, or one with bad escapes) is not shown rather than risking a credential.
 func repoURL(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
-		return raw
+	if err != nil {
+		return ""
 	}
 	u.User = nil
+	u.RawQuery = ""
 	return u.String()
 }
 

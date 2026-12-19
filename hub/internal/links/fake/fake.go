@@ -18,8 +18,12 @@ import (
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/egzo-ai/egzo/hub/internal/links"
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/hublink"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 // ErrDropped is what a verb fails with on a connection that has ended.
@@ -1250,37 +1254,73 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 	if err := e.dropped(); err != nil {
 		return nil, err
 	}
-	// a spec snapshot as `egzo project up` stores it, with a plausible resolved template for each name
-	var b strings.Builder
-	b.WriteString("created-by: egzo/dev\nspec-version: \"1\"\nconfig:\n  name: " + e.project.Name + "\n  agents:\n")
+	// a spec snapshot as `egzo project up` stores it: the project's resolved config, marshaled by core's own snapshot type so its
+	// shapes follow core instead of a hand-written YAML copy
+	resolved := &config.Resolved{
+		Name:   e.project.Name,
+		Agents: map[string]config.ResolvedAgent{},
+		// the repo's address carries a user and password, as an old or hand-written snapshot may: the hub never shows them
+		Workspaces: map[string]config.ResolvedWorkspace{
+			"repo": {Git: &config.Git{URL: "https://bot:s3cret@github.com/acme/shop.git", Branch: "main"}},
+			"docs": {Git: &config.Git{URL: "https://github.com/acme/docs.git", Layout: config.LayoutClone}},
+		},
+		Egress: map[string]*config.ResolvedProfile{
+			"default": {
+				Allow: []string{"platform.claude.com", "github.com", "registry.npmjs.org"},
+				Services: map[string]*config.ResolvedService{
+					"claude": {},
+					"github": {},
+				},
+			},
+			"locked": {
+				Allow:    []string{"platform.claude.com"},
+				Services: map[string]*config.ResolvedService{"anthropic": {}},
+			},
+			"prod": {
+				Allow:    []string{"db.example.com"},
+				Services: map[string]*config.ResolvedService{"github": {Hosts: []string{"github.com", "api.github.com"}}},
+				SSH: map[string]*config.ResolvedSSH{
+					"prod": {Host: "prod.example.com", Port: 22, User: "deploy", Key: "main/PROD_SSH_KEY", HostKey: "SHA256:Fp3xAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+				},
+			},
+		},
+		Jobs: map[string]config.ResolvedJob{
+			"prod-deploy": {
+				Image: "alpine:3", Timeout: "10m", Egress: "prod",
+				Secrets: map[string]string{"env/DEPLOY_KEY": "SSH private key for deploy@prod, PEM"}, Services: map[string]string{"db": "the production database"},
+			},
+		},
+	}
 	for i, t := range e.project.Templates {
 		harness, model, egress := "claude-code", "claude-sonnet-5-5", "default"
 		if i%2 == 1 {
 			harness, model, egress = "opencode", "claude-haiku-5-5", "locked"
 		}
-		b.WriteString("    " + t + ":\n      harness: " + harness + "\n      workdir: /workspace/repo\n      egress: " + egress +
-			"\n      workspaces:\n        - { name: repo, mount: /workspace/repo, mode: rw }\n        - { name: docs, mount: /workspace/docs, mode: ro }" +
-			"\n      model: " + model + "\n      prompt: ./prompts/" + t + ".md\n      resources: { cpus: 2, memory: 4g }\n      permissions: bypass" +
-			"\n      env: { LOG_LEVEL: debug }\n")
+		a := config.ResolvedAgent{
+			Harness: harness, Workdir: "/workspace/repo", Egress: egress, Model: model, Permissions: "bypass",
+			Workspaces: []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}, {Name: "docs", Mount: "/workspace/docs", Mode: "ro"}},
+			Resources:  config.Resources{CPUs: 2, Memory: "4g"},
+			Env:        map[string]string{"LOG_LEVEL": "debug"},
+		}
 		if i%2 == 0 {
-			b.WriteString("      ports:\n        web: { port: 5173, protocol: http }\n")
-		}
-		if i%2 == 1 {
+			a.Ports = map[string]config.ResolvedPort{"web": {Port: 5173, Protocol: "http"}}
+		} else {
 			// as the resolved snapshot writes it, and as the fake's resources say of its agents
-			b.WriteString("      runtime:\n        name: kata\n")
+			a.Runtime = &config.Runtime{Name: "kata"}
+			a.Image = "registry.example/team/reviewer:1"
+			a.Permissions = "default"
 		}
+		if i == 2 {
+			a.Build = &config.ResolvedBuild{Context: "./planner", Dockerfile: "Dockerfile"}
+			a.Image = ""
+		}
+		resolved.Agents[t] = a
 	}
-	// the repo's address carries a user and password, as one may in a project file: the hub never shows them
-	b.WriteString("  workspaces:\n    repo:\n      git: { url: \"https://bot:s3cret@github.com/acme/shop.git\", branch: main }\n" +
-		"    docs:\n      git: { url: \"https://github.com/acme/docs.git\", layout: clone }\n")
-	b.WriteString("  jobs:\n    prod-deploy:\n      image: alpine:3\n      timeout: 10m\n      egress: prod\n" +
-		"      secrets:\n        env/DEPLOY_KEY: \"SSH private key for deploy@prod, PEM\"\n" +
-		"      services:\n        db: \"the production database\"\n")
-	b.WriteString("  egress:\n    default:\n      allow: [platform.claude.com, github.com, registry.npmjs.org]\n      services: { claude: {}, github: {} }\n" +
-		"    locked:\n      allow: [platform.claude.com]\n      services: { anthropic: {} }\n" +
-		"    prod:\n      allow: [db.example.com]\n      ssh:\n        prod:\n          host: prod.example.com\n          port: 22\n          user: deploy\n          key: main/PROD_SSH_KEY\n          host_key: SHA256:Fp3xAAAAAAAAAAAAAAAAAAAAAAAAAAA\n" +
-		"      services:\n        github:\n          hosts: [github.com, api.github.com]\n")
-	return []byte(b.String()), nil
+	data, err := yaml.Marshal(stack.Snapshot{CreatedBy: "egzo/dev", SpecVersion: "1", ConfigHashes: map[string]string{}, Config: resolved})
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 // Services lists the services of the profiles Spec gives the templates: `default` signs in to `claude` and has a GitHub token, `locked`

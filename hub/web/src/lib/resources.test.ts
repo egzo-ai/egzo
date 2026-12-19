@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, runtimeLabel, share, usagePercent, usageTone } from "./resources";
+import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, runtimeLabel, share, templateRuntimeLabel, usagePercent, usageTone } from "./resources";
 
 const MiB = 1024 * 1024;
 
@@ -37,6 +37,13 @@ describe("resources", () => {
     expect(share(0.5, 2)).toBe("25% of its limit");
     expect(share(0.5, 0)).toBe("");
     expect(share(null, 2)).toBe("");
+  });
+
+  it("names a template's runtime: the engine's default, what isolates it, or its own name", () => {
+    expect(templateRuntimeLabel("")).toBe("default");
+    expect(templateRuntimeLabel("kata")).toBe("microvm");
+    expect(templateRuntimeLabel("runsc")).toBe("gvisor");
+    expect(templateRuntimeLabel("youki")).toBe("youki");
   });
 });
 

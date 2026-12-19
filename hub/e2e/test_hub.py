@@ -1380,7 +1380,7 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(facts).not_to_contain_text("s3cret")
     expect(page.get_by_test_id("template-image")).to_contain_text("egzo-harness-claude-code")
     expect(page.get_by_test_id("template-prompts")).to_have_text("off")
-    # the runtime is the template's: the engine's default here, a microVM for planner
+    # the runtime is the template's: the engine's default here, a microVM for reviewer
     expect(page.get_by_test_id("template-runtime")).to_have_text("default")
     expect(facts).to_contain_text(re.compile(r"ports\s*web 5173/http"))  # in the Network card
     # a live sign-in says when its token expires, and that it renews
@@ -1394,6 +1394,14 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     page.get_by_role("button", name="Spawn coder").click()
     expect(page.get_by_role("dialog").get_by_label("Template")).to_have_value("coder")
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    # a template that names another runtime, asks before acting, and has an image of its own
+    page.goto(single_hub.url + single_hub.p("web") + "/t/reviewer")
+    expect(page.get_by_test_id("template-runtime")).to_have_text("microvm")
+    expect(page.get_by_test_id("template-prompts")).to_have_text("on")
+    expect(page.get_by_test_id("template-image")).to_contain_text("registry.example/team/reviewer:1")
+    # a template built by egzo project up
+    page.goto(single_hub.url + single_hub.p("web") + "/t/planner")
+    expect(page.get_by_test_id("template-image")).to_contain_text("custom project image")
     # a retired template has a page, and no Spawn
     page.goto(single_hub.url + single_hub.p("web") + "/t/legacy")
     expect(page.get_by_role("heading", level=1)).to_contain_text("retired")
