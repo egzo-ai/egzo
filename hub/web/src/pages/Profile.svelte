@@ -155,7 +155,7 @@
               <div class="group" data-testid="manage">
               <dt>Operator</dt>
               <dd class="row">
-                <span>{u.isOperator ? "Yes: manages the hub and oversees every project" : "No"}</span>
+                <span>{u.isOperator ? "yes" : "no"}</span>
                 {#if u.isOperator}
                   <button class="btn" data-size="sm" data-variant="danger" disabled={busy || operators < 2} title={operators < 2 ? "The last operator cannot be removed" : ""} onclick={() => setOperator(false)}>Remove operator</button>
                   {#if operators < 2}<span class="muted">This hub needs at least one operator: make someone else one first.</span>{/if}
@@ -165,11 +165,11 @@
               </dd>
               <dt>Sign-in</dt>
               <dd class="row">
-                <span>{u.disabled ? "Disabled: they cannot sign in" : "Enabled"}</span>
+                <span>{u.disabled ? "disabled" : "enabled"}</span>
                 {#if u.disabled}
                   <button class="btn" data-size="sm" disabled={busy} onclick={() => setDisabled(false)}>Enable</button>
                 {:else if u.isOperator}
-                  <span class="muted">(an operator cannot be disabled: remove the operator first)</span>
+                  <button class="btn" data-size="sm" data-variant="danger" disabled title="An operator cannot be disabled: remove the operator first">Disable</button>
                 {:else}
                   <button class="btn" data-size="sm" data-variant="danger" disabled={busy} onclick={() => setDisabled(true)}>Disable</button>
                 {/if}

@@ -31,6 +31,31 @@ host; it does not ask egzo for anything. See `specs/README.md`.
   (about 12 minutes).
 - Commit when something meaningful works.
 
+## UI text in the hub: terse labels and values, not sentences
+
+The hub's pages show facts as a label and a short value. Write the value, not a sentence about it, and leave the
+explanation out, or put it in a tooltip (`title`) or the docs. No "the", no "its", no clause after a colon or a "·".
+These were all asked for as fixes:
+
+| Wrote | Should be |
+|---|---|
+| `branch: the default`, `model: the harness's default` | `branch: default`, `model: default` |
+| `approval prompts: off · egzo's sandbox is the boundary` | `approval prompts: off` |
+| `a worktree for each agent, on its own branch` / `a clone of its own for each agent` | `git worktrees: on` / `off` (the meaning in a tooltip) |
+| `signed in; the proxy renews the token, which expires at 2026-12-19 10:48 UTC` | `expires: in 6 h` and an `auto-renews` chip |
+| `none made from it yet` (under "Agents made from it") | `none` |
+| `operator · oversees every project` | an `operator` badge, "oversees every project" in its tooltip |
+| `Operator: Yes: manages the hub and oversees every project` | `Operator: yes` |
+| `The harness's own image.` (a whole card) | the image's name, as one row: `ghcr.io/egzo-ai/egzo-harness-claude-code:0.5.0`, or `custom project image` |
+| every role on every project, in the Users list | a count, `2 projects`: the profile lists them |
+| `Joined: Dec 19, 2026` next to `Last signed in: 2026-12-19 03:52:32` | one date format: `3 days ago`, the full timestamp in the tooltip (`When.svelte`); audit logs keep the full timestamp |
+
+- One fact once on a page: do not repeat a line (`claude-code · claude-sonnet-5-5 · default`) the cards below already show.
+- Do not give a single value a card or a panel of its own: make it a row of the card it belongs to (ports in Network).
+- Do not repeat what is always the same (a workspace's mount at `/workspace/<name>`): show it only when it differs.
+- Name real settings by what the person sees, with the project-file key in the tooltip (`approval prompts` for `permissions:`).
+- A label and its value line up in a grid (`dl.facts`); controls go on the row of the fact they change, not loose on the page.
+
 ## Intended behaviour that surprises an agent
 
 - **Auto-chosen instance names skip numbers.** In a project with a git workspace in worktree mode, every instance gets a branch `egzo/<name>` in the
