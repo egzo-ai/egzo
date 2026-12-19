@@ -78,7 +78,6 @@ func TestAProjectIsToldTheNamesOfWhoStartedItsAgents(t *testing.T) {
 	eventually(t, "the project to hear alice's name", func() bool { return said()[rbac.Actor(alice.ID)] == links.Person{Name: "alice"} })
 
 	before := len(web.PeopleSaid())
-	r.account(alice) // a chat account changes nothing a project is told
 	r.hub.tellPeople(r.id("web"))
 	r.hub.tellPeople(r.id("web"))
 	if n := len(web.PeopleSaid()); n != before {

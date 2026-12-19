@@ -29,13 +29,12 @@ detail, and the executable specs in `specs/` are the status report.
 11. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
 12. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
 13. [The hub API](hub-api.md): the JSON API the web app talks to
-14. [Chat bridges](hub-bridges.md): how people talk to agents from a chat platform, and what the hub checks
 
 ## Safety and problems
 
-15. [Sandboxing agents](sandboxing.md): writing egress policies
-16. [The security model](security.md): what is enforced and what is not
-17. [Troubleshooting](troubleshooting.md)
+14. [Sandboxing agents](sandboxing.md): writing egress policies
+15. [The security model](security.md): what is enforced and what is not
+16. [Troubleshooting](troubleshooting.md)
 
 ## Reference
 

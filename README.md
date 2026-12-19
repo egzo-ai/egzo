@@ -38,7 +38,7 @@ does the rest.
 
 ## How it works
 
-![A project on one machine: the CLI, three agents, the control sidecar and the proxy, which lets through the hosts you listed and denies the rest. The project and one on another machine dial out to the hub, where a browser and Discord connect.](assets/overview.svg)
+![A project on one machine: the CLI, three agents, the control sidecar and the proxy, which lets through the hosts you listed and denies the rest. The project and one on another machine dial out to the hub, where a browser or a phone connects.](assets/overview.svg)
 
 Egzo isolates agents in standard containers, with all file and network access denied by default. Network access goes
 through a built-in proxy that injects the credentials. Services, allowed hosts and file access are configured in a short
@@ -48,7 +48,7 @@ Agents work as a team: they [message each other](docs/messaging.md), and an agen
 its template lists, to delegate. When one needs you, its question lands in your [inbox](docs/hub.md#the-inbox).
 
 Projects can live on different machines and connect out to a central hub over a WebSocket. There you control every agent, watch
-who talks to whom on the [Graph](docs/hub.md#graph), [link your Discord account](docs/hub-bridges.md#discord) to chat with them,
+who talks to whom on the [Graph](docs/hub.md#graph), get [notifications](docs/hub.md#notifications) when they need you,
 and [invite other people](docs/hub-access.md#invites) to collaborate on your projects.
 
 Agents can expose [TCP/UDP ports on your LAN](docs/project-file.md#local-ports), so you can reach the Minecraft mod or game server
@@ -69,7 +69,7 @@ through the hub.
 - **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak passwords and tokens they don't have access to.
 - **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, environment variables or a `.env` file. More password managers planned.
 - **[Git integration](docs/workspaces.md).** A worktree or a [full clone](docs/workspaces.md#clone-mode) per agent, and multiple repos per agent.
-- **[Messaging](docs/messaging.md).** User to agent, agent to agent and agent to user. From [Discord](docs/hub-bridges.md#discord) too, through the hub.
+- **[Messaging](docs/messaging.md).** User to agent, agent to agent and agent to user. Through the hub's [inbox](docs/hub.md#the-inbox) too.
 - **[Agents spawn agents](docs/project-file.md#spawns).** A template lists what its agents may start. The children get their own
   template's access, never their parent's.
 - **[Built-in browser](docs/browser.md).** Batteries included with Chromium and the Playwright MCP pre-installed in our default

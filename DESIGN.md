@@ -195,8 +195,8 @@ agents:                        # templates: nothing runs until `egzo agent spawn
 
 control: {}                    # orchestrator MCP + status sidecar (always present); no settings yet
 
-# No bridges and no users here. Chat integrations (Discord, ...) are hub features, and who may
-# talk to agents is never declared in project YAML (see Not in core).
+# No users here. Who may talk to agents is a hub feature, never declared in project YAML (see
+# Not in core).
 ```
 
 ## CLI UX
@@ -758,7 +758,7 @@ the typed line a user's authority, and makes a retry safe because the announceme
   request that tells a running agent its access changed (`access`, below), and the one that tells it a message it sent a person did not
   reach them (the hub's `undelivered` verb). Each kind of notice has an announcement of its own; they are not rate-limited.
 - **A message to a person the hub kept from them** (disabled, or no role on the project): the hub says so with the link's `undelivered` verb
-  and a reason in words for the agent. A chat bridge that fails to deliver is only audited by the hub: the message waits in the inbox.
+  and a reason in words for the agent.
   Control sends the agent a notice from `egzo`, keyed by the message, so a report made twice is one notice. It names the message, its
   start and the reason, and says how to send it again with `message(to, re)`: the retry is the agent's. A question or request nobody will
   see is closed as `failed`, so the agent does not wait for an answer that cannot come; a result stays as the agent closed the request; an
@@ -1088,9 +1088,9 @@ Open, in the order they matter:
 4. A real model call is never made by the specs; the end-to-end behaviour of a harness with a model (that a
    reply comes back, that the Stop text reaches `say`) is unverified.
 
-## Not in core: hub, web UI, chat clients
+## Not in core: hub and web UI
 
-Egzo core does not implement a hub, a web UI or chat integrations (Discord and the like); they are a separate `egzo-hub` deliverable (see
+Egzo core does not implement a hub or a web UI; they are a separate `egzo-hub` deliverable (see
 "The hub" below and [docs/reference/hub-link.md](docs/reference/hub-link.md)). What that means for core:
 - The project YAML and the CLI are the only way to create or change a project. Nothing else writes config.
 - Secrets are CLI-only. No user identities live in YAML, ever; who may talk to agents is not declared there.
@@ -1193,7 +1193,7 @@ What it shows is in [docs/hub.md](docs/hub.md). The decisions behind it:
     hub/Dockerfile*, hub/compose.yaml   images, the compose stack
 
 - **A separate Go module** (`hub/go.mod`). Core's `go.mod`, `staticcheck` and `govulncheck` never see NATS, OIDC,
-  the frontend or Discord libraries. The hub requires core with `replace github.com/egzo-ai/egzo => ../`. Go's
+  or the frontend libraries. The hub requires core with `replace github.com/egzo-ai/egzo => ../`. Go's
   `internal` rule is path-based, so the hub can import core's `internal/...` packages (confirmed by the build).
 - **The compiler enforces the direction.** Code under `hub/internal/` can be imported only from `hub/`, and
   `hub/cmd/` packages are `main`. So nothing hub-side is importable by core. Never put hub code in a non-`internal`

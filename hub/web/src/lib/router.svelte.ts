@@ -12,7 +12,6 @@ export type Route =
   | { name: "home" }
   | { name: "login" }
   | { name: "invite" }
-  | { name: "chat-link" }
   | { name: "settings"; tab: SettingsTab }
   | { name: "inbox"; archived: boolean }
   | { name: "project"; project: string; tab: ProjectTab }
@@ -33,7 +32,6 @@ export function parse(pathname: string): Route {
   if (parts.length === 0) return { name: "home" };
   if (parts[0] === "login" && parts.length === 1) return { name: "login" };
   if (parts[0] === "invite" && parts.length === 1) return { name: "invite" };
-  if (parts[0] === "chat-link" && parts.length === 1) return { name: "chat-link" };
   if (parts[0] === "inbox" && parts.length === 1) return { name: "inbox", archived: false };
   if (parts[0] === "inbox" && parts.length === 2 && parts[1] === "archive") return { name: "inbox", archived: true };
   // /settings alone lands on the first tab
