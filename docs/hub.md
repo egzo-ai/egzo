@@ -6,7 +6,7 @@ separate from the CLI: a container of its own (`ghcr.io/egzo-ai/egzo-hub`). It h
 its own file and [dials out to it](managing-projects.md#linking-to-a-hub), so an agent spawned in the hub shows up in `egzo ps`, and one
 spawned with the CLI shows up in the hub.
 
-A project's **Agents** page is by template: each template the project publishes, with its harness, model and egress profile, then the
+A project's **Agents** page (titled **Agent templates**) is by template: each template the project publishes, with its harness, model and egress profile, then the
 agents made from it, or "none made from it yet". On a phone each agent is a card. **Template details** (the gear by its name, or the
 template in an agent's details) opens the template's page (`/p/{project}/t/{template}`): what it gives each agent, as cards (harness,
 model, image, and whether the harness's approval prompts are on: off with `permissions: bypass`, the default, since egzo's sandbox is the
@@ -446,8 +446,9 @@ network sees its services.
 
 ## Resources
 
-Each agent's **Owner** is who spawned it: a person (a person icon and their username) or another agent (a bot icon and its name,
-linking to its page), never confused with each other whatever their names. A removed agent's name is dimmed, and its page still opens on
+Each agent's **Owner** is who spawned it: a person (a person icon and their username) or another agent (its box, coloured by its
+status, and its name, linking to its page), never confused with each other whatever their names. An agent is always its box; the bot icon
+is a template's. A removed agent's box is crossed out and its name dimmed, and its page still opens on
 what it did: an agent is its id, so one spawned later under the same name is another agent and starts with an empty history. An agent spawned from the CLI has no
 owner on the hub: `-`. Every page that names who did something shows it the same way.
 

@@ -61,6 +61,8 @@ These were all asked for as fixes:
 - A table crowded with facts in one cell gets more columns (Expires, Last used), not longer cells. One component per table: the Services
   page and a template's page share `ServicesTable.svelte`, with props for what differs (no Profiles column on a template's page, and not
   that template among the ones sharing each service).
+- Icons: an agent is always its coloured box (`StatusDot`: its status, empty where unknown, crossed out once removed), never the
+  bot; the bot is a template. A person is the person icon.
 - Name a secret by its name, its vault in a pill: `github/token` 🔒 `main`, not `vault secret main/github/token for the placeholder GH_TOKEN`.
 
 ## Intended behaviour that surprises an agent

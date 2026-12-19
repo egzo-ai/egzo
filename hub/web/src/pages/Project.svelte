@@ -326,9 +326,10 @@
   <ErrorPage error={failure} />
 {:else if project}
   <div class="page">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a>{#if template !== undefined} / <a href={href.project(id)}>Agents</a>{:else} <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span>{/if}</nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href={href.home()}>Projects</a> / <a href={href.project(id)}>{project.name}</a>{#if template !== undefined} / <a href={href.project(id)}>Agent templates</a>{:else} <span class="muted">on <span data-testid="host">{project.host}</span> · <ReleaseTag release={project.release} refused={project.refused} /></span>{/if}</nav>
     <div class="phead">
-      <h1 class="h-page">{#if template !== undefined}<span class="tpl-h"><Icon name="template" />{template}</span>{#if page && !page.published} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}{:else}{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}{/if}</h1>
+      <!-- the menu says Agents, for room; the page is the templates, each with its agents -->
+      <h1 class="h-page">{#if tab === "agents" && template === undefined}Agent templates{:else if template !== undefined}<span class="tpl-h"><Icon name="bot" />{template}</span>{#if page && !page.published} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}{:else}{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}{/if}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
       {#if project.canSpawn && tab === "agents" && (!page || page.published)}<button class="btn" data-variant="primary" onclick={() => openSpawn(page?.name)} disabled={!project.up}>{page ? `Spawn ${page.name}` : "Spawn agent"}</button>{/if}
@@ -383,7 +384,7 @@
             {@const d = g.detail}
             <section class="tgroup" data-testid="template" data-template={g.name} data-retired={!g.published ? "" : undefined} aria-label={g.name ? `Template ${g.name}` : "No template"}>
               <header class="tg-head">
-                <span class="tg-ini" aria-hidden="true" title="a template"><Icon name="template" /></span>
+                <span class="tg-ini" aria-hidden="true" title="a template"><Icon name="bot" /></span>
                 <div class="tg-title">
                   <h2>{g.name || "No template"}{#if !g.published && g.name} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}</h2>
                   {#if d}
