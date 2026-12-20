@@ -67,6 +67,24 @@ export function resourcesTip(r: AgentResources): string {
   return [line("memory", memoryText(r), share(r.usage?.memory, r.memory)), line("CPU", cpuText(r), share(r.usage?.cpus, r.cpus))].join("\n");
 }
 
+/** A token count, short: "950", "5.4k", "12k", "1.2M". */
+export function tokenAmount(n: number): string {
+  if (!Number.isFinite(n) || n < 1) return "0";
+  if (n < 1000) return String(Math.round(n));
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
+}
+
+/** Context usage against the model's window: "12k / 200k", or only what it used when the window is unknown. */
+export function contextText(c: { used: number; max: number | null }): string {
+  return c.max ? `${tokenAmount(c.used)} / ${tokenAmount(c.max)}` : tokenAmount(c.used);
+}
+
+/** Context usage in full for a tooltip: the exact counts, and the share of the window when known. */
+export function contextTip(c: { used: number; max: number | null }): string {
+  return c.max ? `context ${c.used} / ${c.max} tokens (${usagePercent(c.used, c.max)}%)` : `context ${c.used} tokens`;
+}
+
 /** The runtime as the agents table names it: what isolates the agent, not the engine's exact OCI runtime, which its tooltip keeps.
  * docker/runc → docker, docker/runsc → gvisor, docker/sysbox-runc → sysbox, docker/kata… → microvm, podman/… → podman. */
 /** A template's runtime, as its project file names it (kata, runsc, ...): the same words as runtimeLabel, "default" for the engine's own. */

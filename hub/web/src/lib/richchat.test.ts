@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionEnvelope, Snapshot } from "@microsoft/agent-host-protocol";
-import { announced, announcement, apply, emptyChat, formatDuration, formatTokens, messages, modelName, newTurnId, pendingOf, running, titleOf, turnsOf, withSnapshot, type Chat } from "./richchat";
+import { announced, announcement, apply, contextOf, emptyChat, formatDuration, formatTokens, messages, modelName, newTurnId, pendingOf, ROOT, running, titleOf, turnsOf, withSnapshot, type Chat } from "./richchat";
 
 const S = "ahp-session:/ses_1";
 const C = "ahp-chat:/ses_1";
@@ -187,6 +187,86 @@ describe("the Rich UI chat, kept by AHP's reducers", () => {
   it("ignores the actions of another channel", () => {
     const chat = subscribed();
     expect(turnsOf(apply(chat, env(started(), { channel: "ahp-chat:/ses_other" })).state)).toEqual([]);
+  });
+});
+
+describe("context usage", () => {
+  const catalog = (models: object[], provider = "opencode-go") => [{ provider, displayName: "OpenCode", description: "OpenCode", models }];
+  const model = (id: string, maxContextWindow: number, provider = id.split("/")[0]) => ({ id, provider, name: id, maxContextWindow });
+  const usage = (inputTokens: number, name: string, meta?: object) => ({ inputTokens, outputTokens: 10, model: name, ...(meta ? { _meta: meta } : {}) });
+  const restored = (root: object, chat = {}): Chat =>
+    withSnapshot(withSnapshot(emptyChat(S, C), snap(ROOT, root, n)), snap(C, chatState(chat), n));
+
+  it("takes opencode's window from the model catalog, and follows the latest call after a compaction", () => {
+    let chat = restored({ agents: catalog([model("opencode-go/glm-5.3-flash", 200000)]) });
+    chat = play(chat, [
+      started(T, "count the files"),
+      { type: "chat/usage", turnId: T, usage: usage(180000, "opencode-go/glm-5.3-flash") },
+    ]);
+    expect(contextOf(chat)).toEqual({ used: 180000, max: 200000 });
+    // the next model call after compaction reports a lower input: it replaces the figure
+    chat = play(chat, [{ type: "chat/usage", turnId: T, usage: usage(20000, "opencode-go/glm-5.3-flash") }]);
+    expect(contextOf(chat)).toEqual({ used: 20000, max: 200000 });
+  });
+
+  it("takes Claude Code's window from the usage report's _meta, ahead of the catalog", () => {
+    let chat = restored({ agents: catalog([model("claude-code/claude-opus-5-5", 200000)], "claude-code") });
+    chat = play(chat, [
+      started(),
+      { type: "chat/usage", turnId: T, usage: usage(5000, "claude-code/claude-opus-5-5", { contextWindow: 100000 }) },
+    ]);
+    expect(contextOf(chat)).toEqual({ used: 5000, max: 100000 });
+  });
+
+  it("shows the used tokens only when neither the report nor the catalog knows the window", () => {
+    let chat = restored({ agents: [] });
+    chat = play(chat, [started(), { type: "chat/usage", turnId: T, usage: usage(7000, "someone/unknown") }]);
+    expect(contextOf(chat)).toEqual({ used: 7000, max: null });
+    // a catalog that arrives later gives the model its window
+    chat = apply(chat, env({ type: "root/agentsChanged", agents: catalog([model("someone/unknown", 128000)]) }, { channel: ROOT }));
+    expect(contextOf(chat)).toEqual({ used: 7000, max: 128000 });
+  });
+
+  it("ignores a subagent's step and keeps the main conversation's latest call", () => {
+    let chat = restored({ agents: catalog([model("opencode-go/glm-5.3-flash", 200000)]) });
+    chat = play(chat, [
+      started(),
+      { type: "chat/usage", turnId: T, usage: usage(12400, "opencode-go/glm-5.3-flash") },
+      // AHP marks a subagent acting in the turn on the action, or the report can say it in its own _meta
+      { type: "chat/usage", turnId: T, usage: usage(90000, "opencode-go/glm-5.3-flash"), _meta: { subagent: { agentId: "a1" } } },
+      { type: "chat/usage", turnId: T, usage: usage(80000, "opencode-go/glm-5.3-flash", { subagent: true, contextWindow: 1000 }) },
+    ]);
+    expect(contextOf(chat)).toEqual({ used: 12400, max: 200000 });
+    // alone, a subagent's usage is no usage of the agent's own
+    const only = play(restored({ agents: catalog([model("opencode-go/glm-5.3-flash", 200000)]) }), [
+      started(),
+      { type: "chat/usage", turnId: T, usage: usage(90000, "opencode-go/glm-5.3-flash"), _meta: { subagent: { agentId: "a1" } } },
+    ]);
+    expect(contextOf(only)).toBeNull();
+  });
+
+  it("takes the latest usage the snapshot restores, and clears it for an empty chat", () => {
+    const turns = [
+      { id: "t1", message: { text: "one", origin: { kind: "user" } }, responseParts: [], state: "complete", usage: usage(4000, "opencode-go/glm-5.3-flash") },
+      { id: "t2", message: { text: "two", origin: { kind: "user" } }, responseParts: [], state: "complete", usage: usage(6000, "opencode-go/glm-5.3-flash") },
+      { id: "t3", message: { text: "three", origin: { kind: "user" } }, responseParts: [], state: "complete" },
+    ];
+    let chat = restored({ agents: catalog([model("opencode-go/glm-5.3-flash", 200000)]) }, { turns });
+    expect(contextOf(chat)).toEqual({ used: 6000, max: 200000 });
+    // the turn that runs has the latest call
+    chat = withSnapshot(chat, snap(C, chatState({
+      turns,
+      activeTurn: { id: "t4", startedAt: "2026-11-25T00:00:00Z", message: { text: "four", origin: { kind: "user" } }, responseParts: [], usage: usage(7000, "opencode-go/glm-5.3-flash") },
+    }), n));
+    expect(contextOf(chat)).toEqual({ used: 7000, max: 200000 });
+    // a subagent's usage in the active turn falls back to the latest main turn's
+    chat = withSnapshot(chat, snap(C, chatState({
+      turns,
+      activeTurn: { id: "t4", startedAt: "2026-11-25T00:00:00Z", message: { text: "four", origin: { kind: "user" } }, responseParts: [], usage: usage(7000, "opencode-go/glm-5.3-flash", { subagent: true }) },
+    }), n));
+    expect(contextOf(chat)).toEqual({ used: 6000, max: 200000 });
+    chat = withSnapshot(chat, snap(C, chatState({ turns: [] }), n));
+    expect(contextOf(chat)).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, runtimeLabel, share, templateRuntimeLabel, usagePercent, usageTone } from "./resources";
+import { contextText, contextTip, cpuText, memoryAmount, memoryText, resourcesText, resourcesTip, runtimeLabel, share, templateRuntimeLabel, tokenAmount, usagePercent, usageTone } from "./resources";
 
 const MiB = 1024 * 1024;
 
@@ -64,6 +64,18 @@ describe("resource gauges", () => {
     expect(usageTone(89)).toBe("warn");
     expect(usageTone(90)).toBe("high");
     expect(usageTone(100)).toBe("high");
+  });
+
+  it("says context usage against the model's window, and only what it used when the window is unknown", () => {
+    expect(tokenAmount(950)).toBe("950");
+    expect(tokenAmount(5400)).toBe("5.4k");
+    expect(tokenAmount(12400)).toBe("12k");
+    expect(tokenAmount(200000)).toBe("200k");
+    expect(tokenAmount(1500000)).toBe("1.5M");
+    expect(contextText({ used: 12400, max: 200000 })).toBe("12k / 200k");
+    expect(contextText({ used: 12400, max: null })).toBe("12k");
+    expect(contextTip({ used: 12400, max: 200000 })).toBe("context 12400 / 200000 tokens (6%)");
+    expect(contextTip({ used: 12400, max: null })).toBe("context 12400 tokens");
   });
 
   it("names a runtime by what isolates the agent", () => {
