@@ -586,9 +586,10 @@ class Engine:
                 return []
             # One call for all of them: each one costs a process and an API round trip, and rootless Podman charges dearly for both.
             # A resource removed since the listing makes inspect exit non-zero: Docker prints the ones it still has, and Podman
-            # prints `[]` with exit 125 when every listed resource is gone. Keep a partial answer only when stderr reports "no such"
-            # for each missing id; any other failure is the engine's and is raised with its stderr. An empty or unparseable answer,
-            # or `[]`, means the list changed underneath us: read the listing again. This is re-reading state, not retrying a test.
+            # prints `[]` with exit 125 when every listed resource is gone, or nothing at all when only some are. Keep a partial
+            # answer only when stderr reports "no such" for each missing id; any other failure is the engine's and is raised with
+            # its stderr. An empty or unparseable answer, or `[]`, means the list changed underneath us: read the listing again.
+            # This is re-reading state, not retrying a test.
             last = self.run(*inspect, *ids)
             stdout = last.stdout.strip()
             raws = []
@@ -611,10 +612,15 @@ class Engine:
                 # The listing gives short ids (Docker and Podman print 12 characters) and inspect answers with full ones.
                 missing = [identifier for identifier in ids if not any(value.startswith(identifier) for value in found)]
                 lines = [line.lower() for line in last.stderr.splitlines()]
-                reported = all(
-                    any("no such" in line and identifier.lower() in line for line in lines)
-                    for identifier in missing
-                )
+
+                def gone(identifier):
+                    return any("no such" in line and identifier.lower() in line for line in lines)
+
+                if not raws and any(gone(identifier) for identifier in ids):
+                    # Rootless Podman can print nothing at all, not even the ones it still has, when one listed resource went
+                    # away: the list changed underneath us, so read it again (#522).
+                    continue
+                reported = all(gone(identifier) for identifier in missing)
                 if not missing or not reported:
                     raise AssertionError(
                         f"could not inspect {kind}s of {project} with {self.cli}: inspect exited {last.returncode}\n"
