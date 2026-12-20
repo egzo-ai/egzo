@@ -75,6 +75,18 @@ async function flush($: EngineInterface): Promise<void> {
   }
 }
 
+// contextWindow is the model's context window now, from the same figures Claude Code's status line shows (no request is made without a
+// breakdown argument). Undefined when Claude Code does not say.
+async function contextWindow($: EngineInterface): Promise<number | undefined> {
+  try {
+    const usage = await $.session.usage()
+    const window = (usage as { context?: { window?: unknown } } | undefined)?.context?.window
+    return typeof window === 'number' && Number.isFinite(window) && window > 0 ? window : undefined
+  } catch {
+    return undefined
+  }
+}
+
 // stable is JSON with its keys sorted: the same input whatever order it was written in.
 function stable(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']'
@@ -200,9 +212,12 @@ export const register: Register = (on) => {
         case 'input':
           emit($, { kind: 'input', ...where, block: c.index, id: ids.get(c.index), json: c.json })
           break
-        case 'stop':
-          emit($, { kind: 'stop', ...where, stopReason: c.stopReason, usage: c.usage })
+        case 'stop': {
+          // only the main conversation's step: a subagent's usage is not the agent's context
+          const window = e.agentId === undefined && c.usage !== undefined ? await contextWindow($) : undefined
+          emit($, { kind: 'stop', ...where, stopReason: c.stopReason, usage: c.usage, contextWindow: window })
           break
+        }
       }
       yield c
     }

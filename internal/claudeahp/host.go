@@ -469,8 +469,7 @@ func (h *Host) assistantLocked(e entry) {
 	if u := e.Message.Usage; u != nil && e.Message.ID != "" && !t.counted[e.Message.ID] {
 		t.counted[e.Message.ID] = true
 		t.output += u.OutputTokens
-		t.usage = map[string]any{"inputTokens": u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, "outputTokens": t.output,
-			"cacheReadTokens": u.CacheReadInputTokens, "model": e.Message.Model}
+		t.usage = usageReport(u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, t.output, u.CacheReadInputTokens, e.Message.Model, 0)
 		h.chat(map[string]any{"type": "chat/usage", "turnId": t.id, "usage": t.usage})
 	}
 	for i, b := range e.Message.blocks() {

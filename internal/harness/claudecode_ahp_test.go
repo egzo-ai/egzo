@@ -108,6 +108,9 @@ func TestClaudeCodeInAHPModeLoadsEgzosModAndNoHookOfTheAdapters(t *testing.T) {
 	if !strings.Contains(module, "const SOCKET = \""+socket+"\"") || strings.Contains(module, "__EGZO_SOCKET__") {
 		t.Errorf("the module names the adapter's socket: %s", module[:min(len(module), 2000)])
 	}
+	if !strings.Contains(module, "$.session.usage()") || !strings.Contains(module, "contextWindow") {
+		t.Errorf("the module sends the model's context window with a stop: %s", module[:min(len(module), 2000)])
+	}
 	var manifest map[string]any
 	if err := json.Unmarshal(plan.Files[filepath.Join(modDir, ".claude-plugin/plugin.json")].Content, &manifest); err != nil || manifest["name"] != "egzo-chat" {
 		t.Errorf("manifest = %v %v", manifest, err)
