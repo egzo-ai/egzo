@@ -1,7 +1,7 @@
 # The hub
 
 The hub is a web UI over the egzo projects that link to it. It shows what runs and what each agent is doing, lets people spawn, start,
-stop, remove and attach to agents (the agent's real TUI, in a terminal in the browser), and decides who may do what. It is optional and
+stop, remove and open an agent's terminal (the agent's real TUI, in a terminal in the browser), and decides who may do what. It is optional and
 separate from the CLI: a container of its own (`ghcr.io/egzo-ai/egzo-hub`). It holds no way into your machines. A project names its hub in
 its own file and [dials out to it](managing-projects.md#linking-to-a-hub), so an agent spawned in the hub shows up in `egzo ps`, and one
 spawned with the CLI shows up in the hub.
@@ -22,7 +22,8 @@ What the hub does on a project (a spawn, a start, a stop, a removal) can take fr
 answers at once and runs it in the background, and the agent shows it while it runs (`spawning`, `stopping`, with the step it is
 at), next to what the project says, for everyone who sees the project. One task at a time runs on an agent. A spawn needs a name,
 and the dialog suggests one such as `coder-sunnycar2332`; the agent is in the list from then on, and its page shows the steps and
-opens its terminal when it is ready. A **task** is optional: it is typed as the agent's first prompt, as if you typed it. **Unattended**
+opens its terminal when it is ready (not for an unattended or Rich UI agent, and never on a phone, where its page opens instead). **Rich UI** is
+checked by default for a template that offers it; on a phone it is the way in. A **task** is optional: it is typed as the agent's first prompt, as if you typed it. **Unattended**
 needs one: the agent gets the task as a request from you, answers you there, and says on its status
 line what it waits for ([who started an agent](messaging.md#who-started-an-agent)). A task that failed stays on its agent with why (a git branch left by an earlier agent of that
 name, for instance) until whoever may operate the agent dismisses it, and the agent's **Activity** tab lists its tasks, who
@@ -226,14 +227,21 @@ The hub can send a Web Push notification when something enters a user's inbox, s
 
 ## The terminal
 
-Whoever may operate an agent can open its terminal (**Attach**); there is no read-only view. One person holds it at a time, and the
-agent page says who. Opening it while somebody else does offers **Take over**, which ends their terminal ("taken over by ...") and
-gives it to you ("Take it back" does the same the other way). Anyone who may open it may take it over. The terminal is sized to
-the pane that shows it.
+Whoever may operate an agent can open its terminal with the **Terminal** button; there is no read-only view. It is the same button
+everywhere: the terminal icon and **Terminal**, the default button style. Its label and accessible name stay `Terminal` when there is
+one agent (its details panel and chat tab) and `Terminal {agent name}` in a list, even when that terminal is already open: clicking it
+shows the terminal. One person holds a terminal at a time, and the agent page says who. Opening it while somebody else does offers
+**Take over**, which ends their terminal ("taken over by ...") and gives it to you ("Take it back" does the same the other way).
+Anyone who may open it may take it over. The terminal is sized to the pane that shows it.
+
+On a computer, an agent's row in the project's list carries **Terminal** beside Stop/Start and Remove. A phone's agent card leaves it
+out; there the terminal is reached from the agent's details panel or from its chat tab (its no-rich-chat page), by the same button. In
+the details panel **Terminal** is always first, before **Stop**, whatever the agent's Rich UI.
 
 You can have several terminals open at once, across projects. They are listed in the sidebar, stay connected while
 you browse the pages, come back after a reload (the agent's session lives on its machine), and can be shown one at a time, side by
-side, or four to a screen. Closing one detaches; the agent keeps running. Up to 12 can be open.
+side, or four to a screen. Closing one detaches; the agent keeps running. Up to 12 can be open. On a phone the sidebar's
+**Terminals** section is hidden while no terminal is open; on a desktop it stays, with `none` as its empty state.
 
 Keys inside a terminal belong to the agent, with one exception: **Ctrl+]** is the leader, and the key after it is the hub's
 (`1`-`9` go to a terminal, `s` changes the layout, `f` is full screen, `d` closes, `?` lists them all). The browser keeps a few
@@ -242,10 +250,12 @@ pages, `:` or Ctrl+K opens the command menu; single-key shortcuts can be turned 
 
 ## Rich UI
 
-An agent spawned with **Rich UI** (a checkbox of the spawn form, enabled only for a template whose harness has an AHP mode: OpenCode
-and Claude Code; for any other the box is disabled and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
+An agent spawned with **Rich UI** (a checkbox of the spawn form, checked by default for a template whose harness has an AHP mode: OpenCode
+and Claude Code; for any other the box is disabled, cleared, and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
 its first section: the conversation of its main session, live, the agent's answers as it writes them. The choice is made at spawn and
-kept for the agent's life. It works at a phone's width.
+kept for the agent's life; an agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers the **Terminal**
+button as the fallback. It works at a phone's width. After a spawn the agent's page opens (its chat for a Rich UI agent), and no terminal
+opens on its own on a phone.
 
 - **What it shows.** The session's title; each prompt; the agent's answers, in Markdown (raw HTML is never rendered, images an answer
   names are links, not fetched); its reasoning, folded; its tool calls, one line each, which open on what the tool was called with (a
