@@ -19,7 +19,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/egzo-ai/egzo/hub/internal/auth"
 	"github.com/egzo-ai/egzo/hub/internal/hub"
@@ -97,6 +100,16 @@ func run(scenario string) error {
 	}
 	issuer := "http://" + providerListener.Addr().String()
 	provider := oidctest.New(issuer, "hub", "secret")
+	// profiles the spawn-form tests use: one without an email, one with a malformed address; everyone else is the provider's default
+	provider.Profile = func(user string) map[string]any {
+		switch user {
+		case "noemail":
+			return map[string]any{"email": "", "email_verified": false, "name": "No Email", "preferred_username": "noemail"}
+		case "badmail":
+			return map[string]any{"email": "not-an-email", "email_verified": false, "name": "Bad Mail", "preferred_username": "badmail"}
+		}
+		return map[string]any{"email": user + "@example.com", "email_verified": true, "name": user, "preferred_username": user}
+	}
 	go serve(providerListener, provider.Handler())
 
 	// the starter account signs in with this password; everyone else through the test provider
@@ -119,7 +132,7 @@ func run(scenario string) error {
 	go serve(previewListener, preview.New(h.Previews(), app.PreviewGate(), preview.Options{Domain: domain, Scheme: "http"}, nil))
 	go h.Run(ctx)
 
-	w := &world{hub: h, db: db, address: address, projects: map[string]*fake.Engine{}, ahps: map[string]*scriptedAHP{}, push: fakePushService}
+	w := &world{hub: h, db: db, address: address, projects: map[string]*project{}, ahps: map[string]*scriptedAHP{}, push: fakePushService}
 	machines := []string{"local"}
 	if scenario == "multi" {
 		machines = append(machines, "lab")
@@ -144,16 +157,88 @@ type world struct {
 	hub      *hub.Hub
 	db       *store.Store
 	address  string
-	projects map[string]*fake.Engine
+	projects map[string]*project
 	ahps     map[string]*scriptedAHP // the AHP servers of agents in AHP mode, by machine/project/agent
 	push     *fakePush               // the fake push service of the browser tests
 }
 
+// project is a fake project whose published spec can be adjusted for tests: templates with a directory workspace only, no git.
+type project struct {
+	*fake.Engine
+	mu      sync.Mutex
+	dirOnly map[string]bool
+}
+
+func (p *project) setDirectoryOnlyTemplates(names ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.dirOnly == nil {
+		p.dirOnly = map[string]bool{}
+	}
+	for _, n := range names {
+		p.dirOnly[n] = true
+	}
+}
+
+// projectConn is the link the hub sees: the fake connection, with the project's adjusted spec.
+type projectConn struct {
+	*fake.Connection
+	p *project
+}
+
+func (c *projectConn) Spec(ctx context.Context) ([]byte, error) {
+	data, err := c.Connection.Spec(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.p.adjustSpec(data)
+}
+
+func (p *project) connect() *projectConn {
+	return &projectConn{Connection: p.Engine.Connect(), p: p}
+}
+
+// Spec returns the fake project's snapshot, with the directory-only templates mounting just a directory workspace.
+func (p *project) Spec(ctx context.Context) ([]byte, error) {
+	data, err := p.Engine.Spec(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.adjustSpec(data)
+}
+
+func (p *project) adjustSpec(data []byte) ([]byte, error) {
+	p.mu.Lock()
+	names := make([]string, 0, len(p.dirOnly))
+	for n := range p.dirOnly {
+		names = append(names, n)
+	}
+	p.mu.Unlock()
+	if len(names) == 0 {
+		return data, nil
+	}
+	var snap map[string]any
+	if err := yaml.Unmarshal(data, &snap); err != nil {
+		return nil, err
+	}
+	cfg, _ := snap["config"].(map[string]any)
+	agents, _ := cfg["agents"].(map[string]any)
+	for _, name := range names {
+		a, ok := agents[name].(map[string]any)
+		if !ok {
+			continue
+		}
+		a["workdir"] = "/workspace/notes"
+		a["workspaces"] = []any{map[string]any{"name": "notes", "mount": "/workspace/notes", "mode": "rw"}}
+	}
+	return yaml.Marshal(snap)
+}
+
 // dial is a project's link reaching the hub with a code, or with its key alone: it waits until the hub holds the connection or has told
 // it to go.
-func (w *world) dial(f *fake.Engine, code string) {
+func (w *world) dial(f *project, code string) {
 	before := len(f.Verdicts())
-	go func() { _ = w.hub.Link(context.Background(), f.Hello(), code, f.Connect()) }() // the fake's verdicts say how it ended
+	go func() { _ = w.hub.Link(context.Background(), f.Hello(), code, f.connect()) }() // the fake's verdicts say how it ended
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && (len(f.Verdicts()) == before || f.Verdicts()[len(f.Verdicts())-1].State == hublink.StateApproved && !f.Served()) {
 		time.Sleep(time.Millisecond)
@@ -161,12 +246,12 @@ func (w *world) dial(f *fake.Engine, code string) {
 }
 
 // add registers a project, with a code of the starter account.
-func (w *world) add(machine, project string, prepare func(*fake.Engine), templates ...string) (*fake.Engine, error) {
-	f := fake.New(project, machine, templates...)
+func (w *world) add(machine, name string, prepare func(*project), templates ...string) (*project, error) {
+	f := &project{Engine: fake.New(name, machine, templates...)}
 	if prepare != nil {
 		prepare(f)
 	}
-	w.projects[machine+"/"+project] = f
+	w.projects[machine+"/"+name] = f
 	ctx := context.Background()
 	admin, err := w.db.UserByName(ctx, store.StarterUsername)
 	if err != nil {
@@ -181,7 +266,7 @@ func (w *world) add(machine, project string, prepare func(*fake.Engine), templat
 }
 
 func (w *world) seed(machine string) error {
-	e, err := w.add(machine, "web", nil, "coder", "reviewer", "planner")
+	e, err := w.add(machine, "web", func(f *project) { f.setDirectoryOnlyTemplates("reviewer") }, "coder", "reviewer", "planner")
 	if err != nil {
 		return err
 	}
@@ -206,7 +291,7 @@ func (w *world) seed(machine string) error {
 	return err
 }
 
-func (w *world) get(machine, project string) *fake.Engine {
+func (w *world) get(machine, project string) *project {
 	if machine == "" {
 		machine = "local"
 	}
@@ -322,7 +407,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			w.dial(e, "")
 		case "register": // `egzo project register`: a project that dials the hub for the first time, with the code a person gave it
 			machine := orDefault(c.Machine, "local")
-			f := fake.New(c.Project, machine, "coder")
+			f := &project{Engine: fake.New(c.Project, machine, "coder")}
 			w.projects[machine+"/"+c.Project] = f
 			w.dial(f, c.Code)
 		case "egzo-release": // the project runs another egzo (c.Text), from its next connection: it connects again
@@ -440,7 +525,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			e.SetSignIn(c.Service, links.SignInStatus{State: c.State, Ended: c.Text})
 		case "add-project":
 			// state "silent": its control sidecar logs no status, as an old one does
-			if _, err := w.add(orDefault(c.Machine, "local"), c.Project, func(f *fake.Engine) { f.SetFeedSilent(c.State == "silent") }, "coder"); err != nil {
+			if _, err := w.add(orDefault(c.Machine, "local"), c.Project, func(f *project) { f.SetFeedSilent(c.State == "silent") }, "coder"); err != nil {
 				http.Error(rw, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -591,7 +676,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 }
 
 // idFor is the id of the agent the project has under name, or the one it had: what the link says it by. A test names agents.
-func idFor(e *fake.Engine, name string) string {
+func idFor(e *project, name string) string {
 	if a, ok := agentOf(e, name); ok {
 		return a.ID
 	}
@@ -599,14 +684,14 @@ func idFor(e *fake.Engine, name string) string {
 }
 
 // addressOf is an address as the link says it: agent:<name>, as a test writes it, is the agent's id.
-func addressOf(e *fake.Engine, address string) string {
+func addressOf(e *project, address string) string {
 	if name, ok := strings.CutPrefix(address, "agent:"); ok {
 		return "agent:" + idFor(e, name)
 	}
 	return address
 }
 
-func agentOf(e *fake.Engine, name string) (links.Agent, bool) {
+func agentOf(e *project, name string) (links.Agent, bool) {
 	for _, a := range e.Agents() {
 		if a.Name == name {
 			return a, true
@@ -642,7 +727,7 @@ func connID() string {
 
 // seedFiles gives the project a directory workspace and a git workspace with the worktree of a removed agent, served by core's own file
 // server from directories of this machine.
-func seedFiles(e *fake.Engine) error {
+func seedFiles(e *project) error {
 	docs, err := os.MkdirTemp("", "e2e-docs-")
 	if err != nil {
 		return err

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gitIdentityError, initialGitIdentity, templateHasGit } from "./gitident";
+import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing, templateHasGit } from "./gitident";
 import type { Template, User } from "./types";
 
 const template = (workspaces: Template["workspaces"]): Template => ({
@@ -39,5 +39,13 @@ describe("the spawn dialog's git identity", () => {
     expect(gitIdentityError("Alice", "not-an-email")).toMatch(/email/);
     expect(gitIdentityError("Alice", "alice@localhost")).toMatch(/email/);
     expect(gitIdentityError("Alice", "alice@@example.com")).toMatch(/email/);
+  });
+
+  it("starts editing when the profile defaults cannot be a git identity", () => {
+    expect(startsGitIdentityEditing({ name: "Alice Example", email: "alice@example.com", coAuthor: true })).toBe(false);
+    expect(startsGitIdentityEditing({ name: "", email: "", coAuthor: true })).toBe(false);
+    expect(startsGitIdentityEditing({ name: "", email: "alice@example.com", coAuthor: true })).toBe(true);
+    expect(startsGitIdentityEditing({ name: "Alice Example", email: "", coAuthor: true })).toBe(true);
+    expect(startsGitIdentityEditing({ name: "Alice Example", email: "not-an-email", coAuthor: true })).toBe(true);
   });
 });

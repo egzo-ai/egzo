@@ -373,6 +373,21 @@ def test_the_spawn_form_prefills_and_fixes_the_commit_identity_for_a_git_templat
     alice.goto(hub.url + hub.p("web"))
     alice.get_by_role("button", name="Spawn agent").click()
     dialog = alice.get_by_role("dialog")
+    summary = dialog.get_by_test_id("git-identity-summary")
+    expect(summary).to_contain_text("git author")
+    expect(summary.get_by_test_id("git-author")).to_have_text("alice <alice@example.com>")
+    expect(summary.get_by_test_id("co-author")).to_have_text("allowed")
+    expect(dialog.locator('input[data-testid="git-author"]')).to_have_count(0)
+    # a template without a git workspace shows no summary and no fields
+    dialog.get_by_label("Template").select_option("reviewer")
+    expect(dialog.get_by_test_id("git-identity-summary")).to_have_count(0)
+    expect(dialog.get_by_test_id("git-author")).to_have_count(0)
+    expect(dialog.get_by_test_id("co-author")).to_have_count(0)
+    dialog.get_by_label("Template").select_option("coder")
+    expect(dialog.get_by_test_id("git-identity-summary")).to_be_visible()
+    # Edit reveals the fields with the profile defaults
+    dialog.get_by_role("button", name="Edit", exact=True).click()
+    expect(dialog.get_by_test_id("git-identity-summary")).to_have_count(0)
     author = dialog.get_by_test_id("git-author")
     email = dialog.get_by_test_id("git-email")
     coauthor = dialog.get_by_label("Inform agent it can add a Co-authored-by suffix to your commits")
@@ -382,6 +397,15 @@ def test_the_spawn_form_prefills_and_fixes_the_commit_identity_for_a_git_templat
     author.fill("Ada Lovelace")
     email.fill("ada@example.com")
     coauthor.uncheck()
+    # closing and reopening starts read-only with the profile defaults again
+    dialog.get_by_role("button", name="Cancel").click()
+    alice.get_by_role("button", name="Spawn agent").click()
+    dialog = alice.get_by_role("dialog")
+    expect(dialog.get_by_test_id("git-identity-summary")).to_contain_text("alice <alice@example.com>")
+    dialog.get_by_role("button", name="Edit", exact=True).click()
+    dialog.get_by_test_id("git-author").fill("Ada Lovelace")
+    dialog.get_by_test_id("git-email").fill("ada@example.com")
+    dialog.get_by_label("Inform agent it can add a Co-authored-by suffix to your commits").uncheck()
     dialog.get_by_label("Name", exact=True).fill("ada-agent")
     dialog.get_by_role("button", name="Spawn", exact=True).click()
     expect(alice.get_by_role("dialog")).to_have_count(0)
@@ -396,6 +420,23 @@ def test_the_spawn_form_prefills_and_fixes_the_commit_identity_for_a_git_templat
     assert len(asked) == 1 and (asked[0]["Template"], asked[0]["Name"]) == ("coder", "ada-agent")
     assert asked[0]["Actor"].startswith("user:")
     assert (asked[0]["GitName"], asked[0]["GitEmail"], asked[0]["GitCoAuthor"]) == ("Ada Lovelace", "ada@example.com", False)
+
+
+def test_the_spawn_form_starts_editing_when_the_profile_cannot_prefill_the_commit_identity(hub, page, new_person):
+    for user, name, email, error in (
+        ("noemail", "No Email", "", "Enter both a git author name and a git email."),
+        ("badmail", "Bad Mail", "not-an-email", "A git author email must look like name@example.com."),
+    ):
+        person = new_person(user)
+        hub.world("grant", project="web", user=user, role="user")
+        person.goto(hub.url + hub.p("web"))
+        person.get_by_role("button", name="Spawn agent").click()
+        dialog = person.get_by_role("dialog")
+        expect(dialog.get_by_test_id("git-identity-summary")).to_have_count(0)
+        expect(dialog.get_by_test_id("git-author")).to_have_value(name)
+        expect(dialog.get_by_test_id("git-email")).to_have_value(email)
+        expect(dialog.get_by_role("alert")).to_have_text(error)
+        dialog.get_by_role("button", name="Cancel").click()
 
 
 def test_the_spawn_dialog_suggests_a_name_that_is_not_a_number(single_hub, page):
