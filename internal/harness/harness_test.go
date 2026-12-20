@@ -524,3 +524,25 @@ func TestAnAgentIsToldWhoStartedItAndHowToFlagThatItIsStuck(t *testing.T) {
 		t.Error("an agent nobody said who started is told someone did")
 	}
 }
+
+func TestInstructionsTellTheAgentItsCommitIdentityAndWhetherItMayCoAuthor(t *testing.T) {
+	allowed := string(InstructionsFor(Options{GitName: "Ada Lovelace", GitEmail: "ada@example.com", CoAuthor: true}))
+	for _, want := range []string{"Ada Lovelace <ada@example.com>", "Commit under that identity and do not change or override it.", "You may add a Co-authored-by: trailer"} {
+		if !strings.Contains(allowed, want) {
+			t.Errorf("instructions lack %q:\n%s", want, allowed)
+		}
+	}
+	if strings.Contains(allowed, "Do not add a Co-authored-by:") {
+		t.Errorf("the instructions both allow and forbid a trailer:\n%s", allowed)
+	}
+	forbidden := string(InstructionsFor(Options{GitName: "Ada Lovelace", GitEmail: "ada@example.com", CoAuthor: false}))
+	if !strings.Contains(forbidden, "Ada Lovelace <ada@example.com>") || !strings.Contains(forbidden, "Do not add a Co-authored-by: trailer") {
+		t.Errorf("the instructions without co-author lack the identity or the refusal:\n%s", forbidden)
+	}
+	if strings.Contains(forbidden, "You may add a Co-authored-by:") {
+		t.Errorf("the instructions allow a trailer when unchecked:\n%s", forbidden)
+	}
+	if text := string(InstructionsFor(Options{})); strings.Contains(text, "Co-authored-by") || strings.Contains(text, "commit identity") {
+		t.Errorf("an agent without an identity is told about commits:\n%s", text)
+	}
+}

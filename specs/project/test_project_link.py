@@ -788,7 +788,7 @@ def test_a_hub_of_another_protocol_version_is_refused_by_the_link_even_one_that_
 
 
 # The features of 1.0 (docs/reference/hub-link.md, "Features"): each side says what it supports, and a feature is used only when both have it.
-FEATURES = {"core", "messages", "files", "jobs", "terminal", "previews", "ahp-preview", "resources"}
+FEATURES = {"core", "messages", "files", "jobs", "terminal", "previews", "ahp-preview", "resources", "git-identity"}
 
 
 def test_the_link_says_its_features_and_with_a_hub_that_has_them_all_nothing_is_off(live_project, engine, egzo, own_hub):

@@ -96,8 +96,13 @@ type Agent struct {
 	Actor string
 	// Principal is who it works for in the end (the label ai.egzo.principal): its actor, or for an agent's child its parent's principal.
 	Principal string `json:",omitempty"`
-	Stale     bool
-	Created   time.Time
+	// GitName, GitEmail and GitCoAuthor are the commit identity fixed at spawn for a template with a git workspace, and whether its
+	// instructions may add a Co-authored-by: trailer (labels ai.egzo.agent.git.*).
+	GitName     string `json:",omitempty"`
+	GitEmail    string `json:",omitempty"`
+	GitCoAuthor bool   `json:",omitempty"`
+	Stale       bool
+	Created     time.Time
 	// TemplateHash is the hash of the template the instance was spawned from (a label), to compare with Published.
 	TemplateHash string
 	// AHP says the agent was spawned in AHP mode: the verb ahp reaches the chat of its main session.

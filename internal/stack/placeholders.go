@@ -12,6 +12,8 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/gitident"
+	"github.com/egzo-ai/egzo/internal/harness"
 )
 
 // standInEnv is what a new instance is given of its placeholder services: each one's variable, holding the instance's own
@@ -76,4 +78,21 @@ func gitCredentialEnv(profile *config.ResolvedProfile, variables map[string]stri
 	}
 	env["GIT_CONFIG_COUNT"] = fmt.Sprint(count)
 	return env
+}
+
+// gitIdentityEnv gives git an agent's commit identity through GIT_CONFIG_COUNT, beside any credential helpers standInEnv set, and
+// tells the agent's instructions what the identity is and whether they may add a Co-authored-by: trailer. The repository's own
+// configuration is never touched.
+func gitIdentityEnv(env map[string]string, id gitident.Identity) {
+	if id.IsZero() {
+		return
+	}
+	gitident.Env(env, id)
+	env[harness.GitNameEnv] = id.Name
+	env[harness.GitEmailEnv] = id.Email
+	if id.CoAuthor {
+		env[harness.CoAuthorEnv] = "1"
+	} else {
+		env[harness.CoAuthorEnv] = "0"
+	}
 }

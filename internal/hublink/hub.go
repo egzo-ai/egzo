@@ -319,7 +319,8 @@ func Needs(request Request) []string {
 		needs = append(needs, feature)
 	}
 	if request.Verb == VerbSpawn {
-		needs = append(needs, SpawnNeeds(SpawnRequest{Task: request.Task, Unattended: request.Unattended, AHP: request.AHP})...)
+		needs = append(needs, SpawnNeeds(SpawnRequest{Task: request.Task, Unattended: request.Unattended, AHP: request.AHP,
+			GitName: request.GitName, GitEmail: request.GitEmail, GitCoAuthor: request.GitCoAuthor})...)
 	}
 	return needs
 }
@@ -442,7 +443,7 @@ func (p *Peer) Published(ctx context.Context) (Published, error) {
 func (p *Peer) Spawn(ctx context.Context, s SpawnRequest, progress func(string)) (string, error) {
 	var agent string
 	return agent, p.ask(ctx, Request{Verb: VerbSpawn, Template: s.Template, Name: s.Name, Actor: s.Actor, StarterName: s.StarterName, Task: s.Task,
-		Unattended: s.Unattended, AHP: s.AHP}, progress, &agent)
+		Unattended: s.Unattended, AHP: s.AHP, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor}, progress, &agent)
 }
 
 // People tells the project what the hub knows now of the users who started its agents, all of them.

@@ -46,6 +46,12 @@ const (
 	// LabelAgentAHP is "1" on the container of an agent spawned in AHP mode.
 	LabelAgentAHP        = LabelPrefix + "agent.ahp"
 	LabelAgentWorkspaces = LabelPrefix + "agent.workspaces"
+	// LabelAgentGitName, LabelAgentGitEmail and LabelAgentGitCoAuthor are an agent's commit identity and whether its instructions may
+	// add a Co-authored-by: trailer ("1" when yes). They are on the container only, fixed at spawn, and apply only to a template
+	// with a git workspace.
+	LabelAgentGitName     = LabelPrefix + "agent.git.name"
+	LabelAgentGitEmail    = LabelPrefix + "agent.git.email"
+	LabelAgentGitCoAuthor = LabelPrefix + "agent.git.coauthor"
 	// LabelPrincipal is on an instance's container: who it works for in the end, operator or user:<id>. An instance an agent spawned
 	// has its parent's, copied down the tree; any other has its actor.
 	LabelPrincipal = LabelPrefix + "principal"

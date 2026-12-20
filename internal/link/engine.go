@@ -27,6 +27,7 @@ import (
 	controlabout "github.com/egzo-ai/egzo/internal/control/about"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/files"
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/harness"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
@@ -127,11 +128,16 @@ func (d *Engine) Projects(ctx context.Context) ([]Project, error) {
 		}
 		switch id.Kind {
 		case kindAgent:
-			p.Agents = append(p.Agents, Agent{
+			git := engine.GitIdentityOf(item.Labels)
+			agent := Agent{
 				Name: id.Instance, ID: id.InstanceID, Template: id.Service, State: item.State,
 				Actor: id.Actor, Created: time.Unix(item.Created, 0), Activity: activityOf(item.State),
 				TemplateHash: id.TemplateHash, AHP: item.Labels[engine.LabelAgentAHP] == "1",
-			})
+			}
+			if git != nil {
+				agent.GitName, agent.GitEmail, agent.GitCoAuthor = git.Name, git.Email, git.CoAuthor
+			}
+			p.Agents = append(p.Agents, agent)
 		case kindControl, kindProxy:
 			p.Services = append(p.Services, Service{Name: id.Kind, State: item.State, Health: healthOf(item.Status), ID: item.ID})
 		}
@@ -264,7 +270,7 @@ func (d *Engine) imageReleases(ctx context.Context, observed stack.Observed) map
 func projectOf(name string, observed stack.Observed) (Project, error) {
 	project := Project{Name: name, Ignored: observed.Ignored}
 	rows := stack.Rows(observed, nil, nil)
-	hashes, ids, ahps, principals := map[string]string{}, map[string]string{}, map[string]bool{}, map[string]string{}
+	hashes, ids, ahps, principals, gits := map[string]string{}, map[string]string{}, map[string]bool{}, map[string]string{}, map[string]*gitident.Identity{}
 	for _, r := range observed.Resources {
 		if r.Type != "container" {
 			continue
@@ -277,6 +283,7 @@ func projectOf(name string, observed stack.Observed) (Project, error) {
 			hashes[r.Instance] = r.TemplateHash
 			ahps[r.Instance] = r.AHP
 			principals[r.Instance] = r.Principal
+			gits[r.Instance] = r.GitIdentity
 		case kindControl, kindProxy:
 			ids[r.Kind] = r.ID
 		}
@@ -287,10 +294,14 @@ func projectOf(name string, observed stack.Observed) (Project, error) {
 	for _, row := range rows {
 		switch row.Kind {
 		case kindAgent:
-			project.Agents = append(project.Agents, Agent{
+			agent := Agent{
 				Name: row.Name, ID: row.ID, Template: row.Service, State: row.State, Health: row.Health, Activity: activityOf(row.State),
 				Actor: row.Actor, Principal: principals[row.Name], Created: row.Created, TemplateHash: hashes[row.Name], AHP: ahps[row.Name],
-			})
+			}
+			if git := gits[row.Name]; git != nil {
+				agent.GitName, agent.GitEmail, agent.GitCoAuthor = git.Name, git.Email, git.CoAuthor
+			}
+			project.Agents = append(project.Agents, agent)
 		case kindControl, kindProxy:
 			project.Services = append(project.Services, Service{Name: row.Kind, State: row.State, Health: row.Health, ID: ids[row.Kind]})
 		}
@@ -339,8 +350,12 @@ func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnReque
 	if strings.HasPrefix(s.Actor, "agent:") {
 		return "", fmt.Errorf("the hub spawns as the operator or one of its users, not as %q", s.Actor)
 	}
+	var git *gitident.Identity
+	if s.GitName != "" || s.GitEmail != "" {
+		git = &gitident.Identity{Name: s.GitName, Email: s.GitEmail, CoAuthor: s.GitCoAuthor}
+	}
 	return d.spawn(ctx, project, stack.SpawnRequest{Template: s.Template, Name: s.Name, Actor: s.Actor, StarterName: s.StarterName, Task: s.Task,
-		Unattended: s.Unattended, AHP: s.AHP}, progress)
+		Unattended: s.Unattended, AHP: s.AHP, GitIdentity: git}, progress)
 }
 
 func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (string, error) {

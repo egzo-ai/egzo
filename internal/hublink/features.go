@@ -37,11 +37,14 @@ const (
 	// #366, #367). A pending request reaches the hub as job.* events on the events feed, which is core: job.request carries the
 	// description and bundle, and job.done/killed carry the clipped output (#463).
 	FeatureJobs = "jobs"
+	// FeatureGitIdentity is a spawn's GitName, GitEmail and GitCoAuthor: the commit identity a hub user gives an agent whose template
+	// has a git workspace.
+	FeatureGitIdentity = "git-identity"
 )
 
 // Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
 // that approves a project.
-var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
+var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -226,10 +229,14 @@ func VerbFeature(verb string) string {
 	return ""
 }
 
-// SpawnNeeds is what a spawn needs beyond core: ahp-preview for AHP mode.
+// SpawnNeeds is what a spawn needs beyond core: ahp-preview for AHP mode, git-identity for a commit identity.
 func SpawnNeeds(s SpawnRequest) []string {
+	var needs []string
 	if s.AHP {
-		return []string{FeatureAHPPreview}
+		needs = append(needs, FeatureAHPPreview)
 	}
-	return nil
+	if s.GitName != "" || s.GitEmail != "" {
+		needs = append(needs, FeatureGitIdentity)
+	}
+	return needs
 }

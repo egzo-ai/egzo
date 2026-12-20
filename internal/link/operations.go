@@ -69,7 +69,7 @@ func (d *Engine) Operate(ctx context.Context, project string, op Operation) (age
 	actor := "agent:" + parent.InstanceID
 	if op.Verb == "spawn" {
 		spawned, err := d.spawnResult(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Name, Actor: actor, Principal: parent.Principal,
-			StarterName: parent.Instance, Subject: op.Subject, Task: op.Task, Unattended: true}, func(string) {})
+			StarterName: parent.Instance, Subject: op.Subject, Task: op.Task, Unattended: true, GitIdentity: parent.GitIdentity}, func(string) {})
 		if err != nil {
 			return "", "", err
 		}
