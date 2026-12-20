@@ -1,7 +1,7 @@
 # The hub
 
 The hub is a web UI over the egzo projects that link to it. It shows what runs and what each agent is doing, lets people spawn, start,
-stop, remove and attach to agents (the agent's real TUI, in a terminal in the browser), and decides who may do what. It is optional and
+stop, remove and open an agent's terminal (the agent's real TUI, in a terminal in the browser), and decides who may do what. It is optional and
 separate from the CLI: a container of its own (`ghcr.io/egzo-ai/egzo-hub`). It holds no way into your machines. A project names its hub in
 its own file and [dials out to it](managing-projects.md#linking-to-a-hub), so an agent spawned in the hub shows up in `egzo ps`, and one
 spawned with the CLI shows up in the hub.
@@ -227,15 +227,16 @@ The hub can send a Web Push notification when something enters a user's inbox, s
 
 ## The terminal
 
-Whoever may operate an agent can open its terminal (**Attach**); there is no read-only view. One person holds it at a time, and the
-agent page says who. Opening it while somebody else does offers **Take over**, which ends their terminal ("taken over by ...") and
-gives it to you ("Take it back" does the same the other way). Anyone who may open it may take it over. The terminal is sized to
-the pane that shows it.
+Whoever may operate an agent can open its terminal with the **Terminal** button; there is no read-only view. It is the same button
+everywhere: the terminal icon and **Terminal**, the default button style. Its label and accessible name stay `Terminal` when there is
+one agent (its details panel and chat tab) and `Terminal {agent name}` in a list, even when that terminal is already open: clicking it
+shows the terminal. One person holds a terminal at a time, and the agent page says who. Opening it while somebody else does offers
+**Take over**, which ends their terminal ("taken over by ...") and gives it to you ("Take it back" does the same the other way).
+Anyone who may open it may take it over. The terminal is sized to the pane that shows it.
 
-**Chat outranks Attach.** In an agent's row of the project's list, a Rich UI agent's main action is **Chat** (a link to its chat tab)
-and **Attach** is an icon-only button beside it; a phone card always makes Attach an icon, and a non-rich agent keeps Attach as its way
-in. In the details panel, Attach is primary only for an agent without the Rich UI; for a Rich UI agent it is the default variant after
-Start/Stop.
+On a computer, an agent's row in the project's list carries **Terminal** beside Stop/Start and Remove. A phone's agent card leaves it
+out; there the terminal is reached from the agent's details panel or from its chat tab (its no-rich-chat page), by the same button. In
+the details panel **Terminal** is always first, before **Stop**, whatever the agent's Rich UI.
 
 You can have several terminals open at once, across projects. They are listed in the sidebar, stay connected while
 you browse the pages, come back after a reload (the agent's session lives on its machine), and can be shown one at a time, side by
@@ -252,9 +253,9 @@ pages, `:` or Ctrl+K opens the command menu; single-key shortcuts can be turned 
 An agent spawned with **Rich UI** (a checkbox of the spawn form, checked by default for a template whose harness has an AHP mode: OpenCode
 and Claude Code; for any other the box is disabled, cleared, and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
 its first section: the conversation of its main session, live, the agent's answers as it writes them. The choice is made at spawn and
-kept for the agent's life; an agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers **Attach** as the
-fallback. It works at a phone's width. After a spawn the agent's page opens (its chat for a Rich UI agent), and no terminal opens on its
-own on a phone.
+kept for the agent's life; an agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers the **Terminal**
+button as the fallback. It works at a phone's width. After a spawn the agent's page opens (its chat for a Rich UI agent), and no terminal
+opens on its own on a phone.
 
 - **What it shows.** The session's title; each prompt; the agent's answers, in Markdown (raw HTML is never rendered, images an answer
   names are links, not fetched); its reasoning, folded; its tool calls, one line each, which open on what the tool was called with (a

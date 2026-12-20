@@ -9,9 +9,9 @@
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
   import type { AgentAnswer, AgentResources, ChatMessage, Task } from "../lib/types";
-  import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
+  import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
   import { agentView } from "../lib/agentview.svelte";
-  import AttachButton from "../components/AttachButton.svelte";
+  import TerminalButton from "../components/TerminalButton.svelte";
   import StartButton from "../components/StartButton.svelte";
   import DetailsToggle from "../components/DetailsToggle.svelte";
   import NetworkView from "../components/NetworkView.svelte";
@@ -47,7 +47,6 @@
   const removed = $derived(!!a?.removedAt);
   const busy = $derived(a?.task?.state === "running");
   const offline = $derived(!!data?.project.offlineSince);
-  const isOpen = $derived(workspace.terms.some((t) => t.id === termId(project, agent)));
 
   // The agent itself comes from what the hub already holds, so it is read often.
   $effect(() => poll(async () => {
@@ -126,7 +125,7 @@
     }
   });
 
-  function attach() {
+  function openTerminal() {
     roomMade(openTerm(project, agent));
   }
 </script>
@@ -210,11 +209,11 @@
         <div class="chat-blank" data-testid="chat-blank"><div>
           <h2>{richOffered ? "This agent was created without enabling the rich chat interface." : "This agent does not support a rich chat interface."}</h2>
           {#if richOffered}<p class="muted" data-testid="rich-hint" title="Spawn a new agent with Rich UI checked: this one was created without it.">Rich UI: chosen at spawn</p>{/if}
-          <p>Attach its terminal to interact directly.</p>
+          <p>Use <b>Terminal</b> to interact directly.</p>
           {#if a.canOperate}
             {#if a.running}
-              <AttachButton open={isOpen} disabled={offline || busy || !!terminalOff} testid="chat-attach"
-                            title={offline ? "The project is offline" : terminalOff || undefined} onclick={attach} />
+              <TerminalButton disabled={offline || busy || !!terminalOff} testid="chat-terminal"
+                              title={offline ? "The project is offline" : terminalOff || undefined} onclick={openTerminal} />
             {:else}
               <!-- the terminal is what is left, and it takes the agent to run: the action that gets there, not a dead button -->
               <StartButton testid="chat-start" disabled={busy} onclick={() => act("start")} />
