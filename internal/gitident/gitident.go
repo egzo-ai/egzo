@@ -10,6 +10,7 @@ package gitident
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -115,8 +116,8 @@ func Env(env map[string]string, i Identity) {
 		return
 	}
 	count := 0
-	if raw := env["GIT_CONFIG_COUNT"]; raw != "" {
-		fmt.Sscanf(raw, "%d", &count)
+	if n, err := strconv.Atoi(env["GIT_CONFIG_COUNT"]); err == nil && n > 0 {
+		count = n // the entries already there (credential helpers) keep their numbers
 	}
 	env[fmt.Sprintf("GIT_CONFIG_KEY_%d", count)] = "user.name"
 	env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", count)] = i.Name
