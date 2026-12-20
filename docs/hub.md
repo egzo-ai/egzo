@@ -29,15 +29,17 @@ name, for instance) until whoever may operate the agent dismisses it, and the ag
 asked and how they went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed. Every task of the
 project, with all else done on it, is in its **Audit log** (under **Advanced**, for admins and owners).
 
-For a template with a git workspace, the spawn dialog ends with the agent's commit identity as a read-only summary: **git author**
-(your profile's name and email) and **co-authored-by** (`allowed` or `not allowed`). **Edit** opens **Git author**, **Git email** and
-**Inform agent it can add a Co-authored-by suffix to your commits** (checked by default) to change the identity for this agent; if the
-profile has only one of its name and email, or either is malformed, they start open with the validation error. The link sets
-`user.name` and `user.email` through `GIT_CONFIG_*` in the agent's environment, leaving the repository's own config alone. Checked, its instructions allow a
-`Co-authored-by:` trailer; unchecked, they forbid one. Either way they say to commit under the configured identity and not to change
-it. The identity is fixed at spawn (an agent spawned by an agent inherits its parent's, including a spawn-time override) and an agent's
-details show it read-only. A spawn from the CLI without a hub sets no identity; to change an agent's identity, spawn another. The link
-must have the `git-identity` feature ([Features](reference/hub-link.md#features)).
+For a template with a git workspace, the spawn dialog ends with a **Git author** block. In view mode it shows your profile's name and
+email as `Name <email>` and the co-author line `✓ Accept agent's Co-Authored-By` (muted `✗ Accept agent's Co-Authored-By` when
+unchecked). **Edit** beside the heading opens edit mode in place: **Name:** and **Email:** fields and the checkbox
+**Accept agent's Co-Authored-By** (checked by default). **Cancel** beside the heading returns to view mode and restores the defaults,
+discarding edits. If the profile has only one of its name and email, or either is malformed, the block starts in edit mode with the
+validation error and no **Cancel**. The link sets `user.name` and `user.email` through `GIT_CONFIG_*` in the agent's environment,
+leaving the repository's own config alone. Checked, the agent's instructions allow a `Co-authored-by:` trailer; unchecked, they forbid
+one. Either way they say to commit under the configured identity and not to change it. The identity is fixed at spawn (an agent spawned
+by an agent inherits its parent's, including a spawn-time override) and an agent's details show it read-only. A spawn from the CLI
+without a hub sets no identity; to change an agent's identity, spawn another. The link must have the `git-identity` feature
+([Features](reference/hub-link.md#features)).
 
 What is rarely needed is under **Advanced**, the last entry of the project's menu: the project's health, the **Spec** it last applied
 and, for admins and owners, its **Audit log** of who did what on the project, allowed or refused (at `/p/{project}/audit`). The

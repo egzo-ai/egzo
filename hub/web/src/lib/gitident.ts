@@ -15,7 +15,7 @@ export function templateHasGit(template: Template | null | undefined): boolean {
   return !!template?.workspaces?.some((w) => !!w.git);
 }
 
-/** The identity a spawn dialog starts with: the signed-in person's profile name and email, and the Co-authored-by box checked. */
+/** The identity a spawn dialog starts with: the signed-in person's profile name and email, and the Accept agent's Co-Authored-By box checked. */
 export function initialGitIdentity(user: User | null | undefined): SpawnGitIdentity {
   return { name: user?.name ?? "", email: user?.email ?? "", coAuthor: true };
 }

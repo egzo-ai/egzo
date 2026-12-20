@@ -40,6 +40,8 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 :root:not([data-theme="light"]) .btn[data-variant="danger-solid"] { color: #1a0505; }
 .btn[data-variant="quiet"] { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn[data-variant="quiet"]:hover { background: var(--surface-2); color: var(--text); }
+.btn[data-variant="link"] { height: auto; min-height: 24px; padding: 0 var(--space-1); background: transparent; border: 0; color: var(--accent-text); font-size: var(--text-2xs); text-decoration: none; }
+.btn[data-variant="link"]:hover { background: transparent; border: 0; color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
 .btn[data-size="sm"] { height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--text-xs); gap: var(--space-1); }
 .btn[data-size="lg"] { height: var(--control-h-lg); padding: 0 var(--space-4); font-size: var(--text-md); }
 .btn[data-icon-only] { width: var(--control-h); padding: 0; justify-content: center; }
@@ -158,10 +160,6 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .preview .note { font-size: var(--text-2xs); color: var(--text-3); }
 
 /* ── Forms ──────────────────────────────────────────────────────────── */
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: 0; align-items: baseline; }
-.facts dt { color: var(--text-2); }
-.facts dd { margin: 0; }
-.facts .group { display: contents; }
 .field { display: grid; gap: var(--space-1); min-width: 0; }
 .field > label, .field > .label-text { font-size: var(--text-xs); color: var(--text-2); font-weight: var(--weight-medium); }
 .input, .select, .textarea {
