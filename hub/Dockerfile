@@ -6,7 +6,7 @@ ARG BUILDPLATFORM
 
 # The web build and the Go build run on the builder's own architecture: the web output is the same everywhere and Go
 # cross-compiles, so an arm64 image is not built under emulation.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS web
 WORKDIR /src/hub/web
 COPY hub/web/package.json hub/web/package-lock.json hub/web/.npmrc ./
 RUN npm ci --no-audit --no-fund
@@ -24,7 +24,7 @@ ARG VERSION=dev
 ARG TARGETOS TARGETARCH
 RUN cd hub && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-X github.com/egzo-ai/egzo/internal/version.Version=${VERSION}" -o /egzo-hub ./cmd/egzo-hub
 
-FROM docker.io/library/alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM docker.io/library/alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 hub && mkdir /data && chown hub /data
 COPY --from=build /egzo-hub /egzo-hub
 USER hub
