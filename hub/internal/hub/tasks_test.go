@@ -325,3 +325,53 @@ func TestARemovedAgentKeepsItsHistoryAndANewOneUnderItsNameStartsAfresh(t *testi
 		t.Errorf("stopping the removed agent: %v", err)
 	}
 }
+
+func TestASpawnCarriesItsGitIdentityAndRefusesOneThatIsMalformed(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	op := r.operator()
+	alice := r.login("alice")
+	r.store.SetRole(ctx, r.id("web"), alice.ID, rbac.User)
+
+	for _, bad := range []Spawning{
+		{Template: "coder", Name: "a", GitName: "Ada"},
+		{Template: "coder", Name: "b", GitName: "Ada\nLovelace", GitEmail: "ada@example.com"},
+		{Template: "coder", Name: "c", GitName: "Ada", GitEmail: "not-an-email"},
+	} {
+		if _, err := r.hub.StartSpawn(ctx, alice, r.id("web"), bad); !errors.As(err, new(GitIdentityError)) {
+			t.Errorf("%+v: %v, want GitIdentityError", bad, err)
+		}
+	}
+	if len(web.Spawns()) != 0 {
+		t.Fatalf("a refused identity reached the project: %+v", web.Spawns())
+	}
+
+	started, err := r.hub.StartSpawn(ctx, alice, r.id("web"), Spawning{Template: "coder", Name: "ada",
+		GitName: "Ada Lovelace", GitEmail: "ada@example.com", GitCoAuthor: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.waitTask(ctx, started.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := web.Spawns()
+	if len(got) != 1 || got[0].GitName != "Ada Lovelace" || got[0].GitEmail != "ada@example.com" || !got[0].GitCoAuthor {
+		t.Fatalf("spawns = %+v", got)
+	}
+	a, _ := r.agentIn(alice, r.id("web"), "ada")
+	if a.GitName != "Ada Lovelace" || a.GitEmail != "ada@example.com" || !a.GitCoAuthor {
+		t.Errorf("the agent shown = %+v", a.Agent)
+	}
+
+	second, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "grace",
+		GitName: "Grace Hopper", GitEmail: "grace@example.com", GitCoAuthor: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.waitTask(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := web.Spawns(); len(got) != 2 || got[1].GitName != "Grace Hopper" || got[1].GitEmail != "grace@example.com" || got[1].GitCoAuthor {
+		t.Errorf("spawns = %+v", got)
+	}
+}

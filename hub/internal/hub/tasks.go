@@ -16,6 +16,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	corenames "github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -73,7 +74,17 @@ type Spawning struct {
 	Unattended           bool
 	// RichUI spawns the agent in AHP mode, for a template whose harness has one: the hub then shows its chat (OpenChat).
 	RichUI bool
+	// GitName, GitEmail and GitCoAuthor are the commit identity fixed at spawn for a template with a git workspace, and whether
+	// the agent's instructions may add a Co-authored-by: trailer.
+	GitName, GitEmail string
+	GitCoAuthor       bool
 }
+
+// GitIdentityError is returned for a commit identity the spawn cannot use: its name or email is missing or malformed.
+type GitIdentityError struct{ Err error }
+
+func (e GitIdentityError) Error() string { return e.Err.Error() }
+func (e GitIdentityError) Unwrap() error { return e.Err }
 
 // BusyError is returned for an action on an agent that a task works on already: one at a time.
 type BusyError struct{ Task Task }
@@ -170,6 +181,9 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	if len(s.Task) > maxTask {
 		return Task{}, ErrTaskTooLong
 	}
+	if err := gitident.Validate(gitident.Identity{Name: s.GitName, Email: s.GitEmail, CoAuthor: s.GitCoAuthor}); err != nil {
+		return Task{}, GitIdentityError{Err: err}
+	}
 	if _, err := h.access(ctx, user, project); err != nil {
 		return Task{}, err
 	}
@@ -177,7 +191,7 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	if c == nil || !c.served.Load() {
 		return Task{}, h.offline(ctx, project)
 	}
-	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{AHP: s.RichUI})...); err != nil {
+	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{AHP: s.RichUI, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor})...); err != nil {
 		return Task{}, err // said at once, not as a task that failed
 	}
 	if p, ok := h.knownProject(project); ok {
@@ -200,7 +214,8 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	}
 	t := Task{Verb: VerbSpawn, Project: project, Name: name, Template: template, Actor: rbac.Actor(user.ID)}
 	// The task's text goes to the project only: the hub's task list keeps what was done, never what the agent was asked.
-	req := links.SpawnRequest{Template: template, Name: name, Actor: t.Actor, StarterName: displayName(user), Task: s.Task, Unattended: s.Unattended, AHP: s.RichUI}
+	req := links.SpawnRequest{Template: template, Name: name, Actor: t.Actor, StarterName: displayName(user), Task: s.Task, Unattended: s.Unattended, AHP: s.RichUI,
+		GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor}
 	// one at a time per project, in order: the engine's project lock would make them wait for each other anyway, and not in order
 	// the agent's id comes with the project the link pushes once it exists (spawned): a task asks the link nothing after its verb
 	return h.startTask(ctx, t, true, func(ctx context.Context, e links.Engine, progress func(string)) (string, error) {

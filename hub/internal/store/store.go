@@ -23,7 +23,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 14
+const schemaVersion = 15
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS agents (
 	name TEXT NOT NULL,                   -- for people to read: another agent of the project may have it later
 	template TEXT NOT NULL DEFAULT '',
 	owner TEXT NOT NULL DEFAULT '',       -- who it works for in the end (links.Agent.Owner): who may see its history depends on it
+	git_name TEXT NOT NULL DEFAULT '',    -- the commit identity fixed at spawn (links.Agent.GitName, GitEmail, GitCoAuthor)
+	git_email TEXT NOT NULL DEFAULT '',
+	git_coauthor INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL,          -- Unix milliseconds: when the hub first saw it
 	removed_at INTEGER,                   -- Unix milliseconds; null while the project has it
 	PRIMARY KEY (project, id)

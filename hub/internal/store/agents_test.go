@@ -54,3 +54,23 @@ func TestAnAgentIsKeptByItsIdAfterItIsRemovedAndANewOneMayTakeItsName(t *testing
 		t.Errorf("the agent back = %+v", back)
 	}
 }
+
+func TestAnAgentsGitIdentityIsKeptWithItsHistory(t *testing.T) {
+	s := open(t)
+	web := registered(t, s, "web")
+	at := time.Now().Truncate(time.Millisecond)
+	id := "01JBX7Q0000000000000000001"
+	if err := s.SeeAgents(ctx, web, []SeenAgent{{ID: id, Name: "ada", Template: "coder", Owner: "user:u1",
+		GitName: "Ada Lovelace", GitEmail: "ada@example.com", GitCoAuthor: true}}, at); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.Agent(ctx, web, id); err != nil || a.GitName != "Ada Lovelace" || a.GitEmail != "ada@example.com" || !a.GitCoAuthor {
+		t.Fatalf("the agent = %+v, %v", a, err)
+	}
+	if err := s.SeeAgents(ctx, web, nil, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := s.Agent(ctx, web, id); err != nil || !gone.Gone() || gone.GitName != "Ada Lovelace" || gone.GitEmail != "ada@example.com" || !gone.GitCoAuthor {
+		t.Errorf("the removed agent = %+v, %v", gone, err)
+	}
+}

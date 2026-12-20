@@ -388,7 +388,7 @@ func (h *Hub) Agent(ctx context.Context, user store.User, id, agent string) (Pro
 	}
 	// who it belonged to stands for who spawned it: the table keeps the owner, what permissions read
 	return view, AgentView{Agent: links.Agent{Name: gone.Name, ID: gone.ID, Template: gone.Template, State: "removed", Actor: gone.Owner,
-		Created: gone.Created}, Removed: gone.Removed}, nil
+		GitName: gone.GitName, GitEmail: gone.GitEmail, GitCoAuthor: gone.GitCoAuthor, Created: gone.Created}, Removed: gone.Removed}, nil
 }
 
 // authorize checks one action, writes the audit entry either way, and returns the role.

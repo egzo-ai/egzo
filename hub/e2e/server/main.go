@@ -232,6 +232,10 @@ type command struct {
 	Actor   string   `json:"actor"`
 	// the template an agent is made from (op set-agent), "coder" when empty
 	Template string `json:"template"`
+	// an agent's commit identity (op set-agent), and whether its instructions may add a Co-authored-by: trailer
+	GitName     string `json:"gitName"`
+	GitEmail    string `json:"gitEmail"`
+	GitCoAuthor bool   `json:"gitCoAuthor"`
 	// an event of the proxy's audit trail (op audit): the agent's, to host, with a decision and a reason code
 	Host     string `json:"host"`
 	Decision string `json:"decision"`
@@ -398,7 +402,8 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				id = a.ID
 			}
 			e.SetAgent(links.Agent{Name: c.Agent, ID: id, Template: orDefault(c.Template, "coder"), State: container, Activity: orDefault(c.State, "idle"),
-				Status: c.Text, Waiting: c.Waiting, Actor: actor, Principal: principal, Created: time.Now()})
+				Status: c.Text, Waiting: c.Waiting, Actor: actor, Principal: principal, GitName: c.GitName, GitEmail: c.GitEmail, GitCoAuthor: c.GitCoAuthor,
+				Created: time.Now()})
 		case "rm-agent": // the agent is removed, as `egzo agent rm` would: the hub keeps its history
 			e.RemoveAgent(c.Agent)
 		case "audit":

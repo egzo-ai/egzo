@@ -13,6 +13,7 @@ import (
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/hublink"
 	corenames "github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -79,6 +80,16 @@ func cleanProject(p links.Project) links.Project {
 		a.ID, a.Template, a.State, a.Health = word(a.ID, maxWord), word(a.Template, maxWord), word(a.State, maxWord), word(a.Health, maxWord)
 		a.Activity, a.Status, a.Actor, a.Principal, a.TemplateHash = word(a.Activity, maxWord), word(a.Status, maxText), word(a.Actor, maxActor), word(a.Principal, maxActor), word(a.TemplateHash, maxWord)
 		a.ImageRelease = word(a.ImageRelease, maxWord)
+		if a.GitName == "" && a.GitEmail == "" {
+			a.GitName, a.GitEmail, a.GitCoAuthor = "", "", false
+		} else {
+			id := gitident.Identity{Name: word(a.GitName, gitident.MaxName), Email: word(a.GitEmail, gitident.MaxEmail), CoAuthor: a.GitCoAuthor}
+			if gitident.Validate(id) != nil {
+				a.GitName, a.GitEmail, a.GitCoAuthor = "", "", false
+			} else {
+				a.GitName, a.GitEmail = id.Name, id.Email
+			}
+		}
 		out.Agents = append(out.Agents, a)
 	}
 	for _, text := range p.Ignored {

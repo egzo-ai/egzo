@@ -130,3 +130,26 @@ func TestWhatAnAgentSaysToAUserWithoutMessagesIsKept(t *testing.T) {
 		}
 	}
 }
+
+func TestAGitIdentityNeedsTheGitIdentityFeature(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeatures(without(hublink.Features, hublink.FeatureGitIdentity))
+	web := r.adopt(f)
+	op := r.operator()
+	var unsupported *hublink.Unsupported
+	if _, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "ada",
+		GitName: "Ada Lovelace", GitEmail: "ada@example.com"}); !errors.As(err, &unsupported) || unsupported.Feature != hublink.FeatureGitIdentity {
+		t.Errorf("a spawn with an identity on an old link: %v", err)
+	}
+	if len(web.Spawns()) != 0 {
+		t.Errorf("a refused spawn reached the project: %+v", web.Spawns())
+	}
+	started, err := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.hub.waitTask(ctx, started.ID); err != nil {
+		t.Errorf("a spawn without an identity does not need the feature: %v", err)
+	}
+}
