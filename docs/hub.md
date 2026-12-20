@@ -22,7 +22,8 @@ What the hub does on a project (a spawn, a start, a stop, a removal) can take fr
 answers at once and runs it in the background, and the agent shows it while it runs (`spawning`, `stopping`, with the step it is
 at), next to what the project says, for everyone who sees the project. One task at a time runs on an agent. A spawn needs a name,
 and the dialog suggests one such as `coder-sunnycar2332`; the agent is in the list from then on, and its page shows the steps and
-opens its terminal when it is ready. A **task** is optional: it is typed as the agent's first prompt, as if you typed it. **Unattended**
+opens its terminal when it is ready (not for an unattended or Rich UI agent, and never on a phone, where its page opens instead). **Rich UI** is
+checked by default for a template that offers it; on a phone it is the way in. A **task** is optional: it is typed as the agent's first prompt, as if you typed it. **Unattended**
 needs one: the agent gets the task as a request from you, answers you there, and says on its status
 line what it waits for ([who started an agent](messaging.md#who-started-an-agent)). A task that failed stays on its agent with why (a git branch left by an earlier agent of that
 name, for instance) until whoever may operate the agent dismisses it, and the agent's **Activity** tab lists its tasks, who
@@ -231,9 +232,15 @@ agent page says who. Opening it while somebody else does offers **Take over**, w
 gives it to you ("Take it back" does the same the other way). Anyone who may open it may take it over. The terminal is sized to
 the pane that shows it.
 
+**Chat outranks Attach.** In an agent's row of the project's list, a Rich UI agent's main action is **Chat** (a link to its chat tab)
+and **Attach** is an icon-only button beside it; a phone card always makes Attach an icon, and a non-rich agent keeps Attach as its way
+in. In the details panel, Attach is primary only for an agent without the Rich UI; for a Rich UI agent it is the default variant after
+Start/Stop.
+
 You can have several terminals open at once, across projects. They are listed in the sidebar, stay connected while
 you browse the pages, come back after a reload (the agent's session lives on its machine), and can be shown one at a time, side by
-side, or four to a screen. Closing one detaches; the agent keeps running. Up to 12 can be open.
+side, or four to a screen. Closing one detaches; the agent keeps running. Up to 12 can be open. On a phone the sidebar's
+**Terminals** section is hidden while no terminal is open; on a desktop it stays, with `none` as its empty state.
 
 Keys inside a terminal belong to the agent, with one exception: **Ctrl+]** is the leader, and the key after it is the hub's
 (`1`-`9` go to a terminal, `s` changes the layout, `f` is full screen, `d` closes, `?` lists them all). The browser keeps a few
@@ -242,10 +249,12 @@ pages, `:` or Ctrl+K opens the command menu; single-key shortcuts can be turned 
 
 ## Rich UI
 
-An agent spawned with **Rich UI** (a checkbox of the spawn form, enabled only for a template whose harness has an AHP mode: OpenCode
-and Claude Code; for any other the box is disabled and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
+An agent spawned with **Rich UI** (a checkbox of the spawn form, checked by default for a template whose harness has an AHP mode: OpenCode
+and Claude Code; for any other the box is disabled, cleared, and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
 its first section: the conversation of its main session, live, the agent's answers as it writes them. The choice is made at spawn and
-kept for the agent's life. It works at a phone's width.
+kept for the agent's life; an agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers **Attach** as the
+fallback. It works at a phone's width. After a spawn the agent's page opens (its chat for a Rich UI agent), and no terminal opens on its
+own on a phone.
 
 - **What it shows.** The session's title; each prompt; the agent's answers, in Markdown (raw HTML is never rendered, images an answer
   names are links, not fetched); its reasoning, folded; its tool calls, one line each, which open on what the tool was called with (a

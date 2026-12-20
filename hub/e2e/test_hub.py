@@ -24,13 +24,17 @@ def manage(page, server, username):
     return page.get_by_test_id("manage")
 
 
-def spawn(page, name, template=None, made=True):
+def spawn(page, name, template=None, made=True, rich_ui=None):
     """Spawns from the project page: the dialog closes at once, and the project's list shows the agent being made. It has no page until
-    it is made (an agent is its id, which the spawn gives it): then the page opens, and its terminal unless it has none to open."""
+    it is made (an agent is its id, which the spawn gives it): then the page opens, and its terminal unless it has none to open.
+    Rich UI is pre-checked for a template that offers it; rich_ui says to check or clear the box itself."""
     page.get_by_role("button", name="Spawn agent").click()
     dialog = page.get_by_role("dialog")
     if template:
         dialog.get_by_label("Template").select_option(template)
+    if rich_ui is not None:
+        box = dialog.get_by_test_id("rich-ui")
+        box.set_checked(rich_ui)
     dialog.get_by_label("Name").fill(name)
     dialog.get_by_role("button", name="Spawn", exact=True).click()
     expect(page.get_by_role("dialog")).to_have_count(0)

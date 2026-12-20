@@ -9,7 +9,7 @@ import re
 from playwright.sync_api import expect
 
 from conftest import sign_in
-from test_hub import spawn
+from test_hub import sign_in_phone, spawn
 
 
 def heard(hub, agent):
@@ -40,7 +40,7 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     box = dialog.get_by_test_id("rich-ui")
     unsupported = "Agent Host Protocol is required for this feature. Currently unsupported for opencode."
     dialog.get_by_label("Template").select_option("coder")
-    box.check()
+    expect(box).to_be_checked()  # the Rich UI is the default for a template that offers it
     expect(dialog.get_by_text(unsupported)).to_have_count(0)
     # a template whose harness has no AHP mode shows the box disabled and cleared, with why (the fake's reviewer runs opencode)
     dialog.get_by_label("Template").select_option("reviewer")
@@ -50,7 +50,7 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     expect(dialog.get_by_text("Control the agent without opening its terminal.")).to_be_visible()
     dialog.get_by_label("Template").select_option("coder")
     expect(box).to_be_enabled()
-    box.check()
+    expect(box).to_be_checked()
     dialog.get_by_label("Name").fill("rich")
     dialog.get_by_role("button", name="Spawn", exact=True).click()
     expect(page.get_by_role("heading", name="rich", exact=True)).to_be_visible()
@@ -62,9 +62,94 @@ def test_the_spawn_form_enables_the_rich_ui_only_for_a_template_that_has_it_and_
     expect(page.get_by_test_id("chat-tab")).to_have_attribute("aria-selected", "true")
     expect(chat(page).get_by_text("It is a recursive descent parser.")).to_be_visible()
     expect(page.locator(".tpane")).to_have_count(0)
-    # and its terminal is still there: Attach on its row in the project's list
+    # and its terminal is still there: Attach, icon-only, beside Chat on its row in the project's list
     page.goto(hub.url + hub.p("web"))
-    expect(page.locator("tr[data-agent=rich]").get_by_role("button", name="Attach rich")).to_be_visible()
+    row = page.locator("tr[data-agent=rich]")
+    expect(row.get_by_role("link", name="Chat rich")).to_be_visible()
+    expect(row.get_by_role("link", name="Chat rich")).to_have_attribute("href", hub.a("rich") + "/chat")
+    attach = row.get_by_role("button", name="Attach rich")
+    expect(attach).to_be_visible()
+    expect(attach).to_have_attribute("title", "Attach terminal")
+    expect(attach).to_have_attribute("data-icon-only", "")
+
+
+def test_row_actions_put_chat_before_attach_and_details_demote_attach_for_a_rich_agent(single_hub, page):
+    hub = single_hub
+    sign_in(page, hub, "admin")
+    hub.world("rich-ui", project="web", text="coder")
+    hub.world("rich-agent", project="web", agent="rich")
+    page.goto(hub.url + hub.p("web"))
+    plain = page.locator("tr[data-agent=coder-1]")
+    expect(plain.get_by_role("link", name="Chat coder-1")).to_have_count(0)
+    plain_attach = plain.get_by_role("button", name="Attach coder-1")
+    expect(plain_attach).to_have_text("Attach")
+    expect(plain_attach).not_to_have_attribute("data-icon-only", "")
+    rich = page.locator("tr[data-agent=rich]")
+    expect(rich.get_by_role("link", name="Chat rich")).to_have_attribute("href", hub.a("rich") + "/chat")
+    expect(rich.get_by_role("button", name="Attach rich")).to_have_attribute("title", "Attach terminal")
+    expect(rich.get_by_role("button", name="Attach rich")).to_have_attribute("data-icon-only", "")
+
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(hub.url + hub.a("rich"))
+    panel = page.get_by_test_id("agent-panel")
+    attach = panel.get_by_test_id("panel-attach")
+    expect(attach).to_be_visible()
+    expect(attach).not_to_have_attribute("data-variant", "primary")
+    expect(panel.get_by_test_id("panel-stop")).to_be_visible()
+    # the lifecycle button comes first, Attach after it
+    assert attach.evaluate("el => el.previousElementSibling?.getAttribute('data-testid')") == "panel-stop"
+    page.goto(hub.url + hub.a("coder-1"))
+    panel = page.get_by_test_id("agent-panel")
+    expect(panel.get_by_test_id("panel-attach")).to_have_attribute("data-variant", "primary")
+    assert panel.get_by_test_id("panel-attach").evaluate("el => el.nextElementSibling?.getAttribute('data-testid')") == "panel-stop"
+
+
+def test_a_phone_shows_chat_first_on_a_rich_card_and_hides_empty_terminals(single_hub, page, browser):
+    hub = single_hub
+    hub.world("rich-ui", project="web", text="coder")
+    hub.world("rich-agent", project="web", agent="rich")
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    phone = context.new_page()
+    sign_in_phone(phone, hub)
+    phone.goto(hub.url + hub.p("web"))
+    card = phone.locator("li.agent-card[data-agent=rich]")
+    chat = card.get_by_role("link", name="Chat rich")
+    expect(chat).to_be_visible()
+    expect(chat).to_have_attribute("href", hub.a("rich") + "/chat")
+    attach = card.get_by_role("button", name="Attach rich")
+    expect(attach).to_be_visible()
+    expect(attach).to_have_attribute("title", "Attach terminal")
+    expect(attach).to_have_attribute("data-icon-only", "")
+    plain = phone.locator("li.agent-card[data-agent=coder-1]")
+    expect(plain.get_by_role("link", name="Chat coder-1")).to_have_count(0)
+    expect(plain.get_by_role("button", name="Attach coder-1")).to_have_attribute("data-icon-only", "")
+    assert phone.evaluate("document.scrollingElement.scrollWidth") <= 390
+    # a phone's menu does not spend room on empty terminals
+    phone.get_by_role("button", name="Open menu").click()
+    menu = phone.locator("nav.side")
+    expect(menu).to_be_visible()
+    expect(menu.get_by_text("Terminals", exact=True)).to_have_count(0)
+    expect(menu.get_by_text("none", exact=True)).to_have_count(0)
+    context.close()
+    # the same sidebar on a desktop keeps Terminals, with a neutral empty state
+    sign_in(page, hub, "admin")
+    page.goto(hub.url + hub.p("web"))
+    menu = page.locator("nav.side")
+    expect(menu.get_by_text("Terminals", exact=True)).to_be_visible()
+    expect(menu.get_by_text("none", exact=True)).to_be_visible()
+
+
+def test_a_phone_spawn_opens_the_agents_page_and_never_a_terminal(single_hub, browser):
+    hub = single_hub
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    phone = context.new_page()
+    sign_in_phone(phone, hub)
+    phone.goto(hub.url + hub.p("web"))
+    spawn(phone, "mobile", made=False)
+    expect(phone).to_have_url(re.compile(re.escape(hub.a("mobile")) + "$"))
+    expect(phone.locator(".tpane")).to_have_count(0)
+    expect(phone.get_by_role("button", name=re.compile("^Section: Activity"))).to_be_visible()
+    context.close()
 
 
 def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_chat_tab_says_it_was_not_enabled(single_hub, page):
@@ -73,13 +158,15 @@ def test_a_spawn_without_the_rich_ui_asks_for_none_and_its_chat_tab_says_it_was_
     sign_in(page, hub, "admin")
     hub.world("rich-ui", project="web", text="coder")
     page.goto(hub.url + hub.p("web"))
-    spawn(page, "plain", template="coder")
+    spawn(page, "plain", template="coder", rich_ui=False)
     assert not hub.spawns()[-1].get("AHP"), hub.spawns()[-1]
     page.goto(hub.url + hub.a("plain"))
     expect(page.get_by_role("heading", name="plain", exact=True)).to_be_visible()
     page.get_by_test_id("chat-tab").click()
     blank = page.get_by_test_id("chat-blank")
     expect(blank).to_contain_text("This agent was created without enabling the rich chat interface.")
+    expect(blank).to_contain_text("Rich UI: chosen at spawn")
+    expect(blank.get_by_test_id("rich-hint")).to_have_attribute("title", re.compile("spawn", re.I))
     expect(blank).to_contain_text("Attach its terminal to interact directly.")
     expect(blank.get_by_test_id("chat-attach")).to_be_enabled()
 
@@ -93,6 +180,7 @@ def test_a_harness_without_a_rich_ui_says_so_on_its_chat_tab(single_hub, page):
     blank = page.get_by_test_id("chat-blank")
     expect(blank).to_contain_text("This agent does not support a rich chat interface.")
     expect(blank).to_contain_text("Attach its terminal to interact directly.")
+    expect(blank.get_by_test_id("rich-hint")).to_have_count(0)
     expect(blank.get_by_test_id("chat-attach")).to_be_enabled()
     # a stopped one offers what gets to a terminal — Start — rather than a button that cannot work
     page.goto(hub.url + hub.p("web"))
@@ -234,7 +322,7 @@ def test_an_unsent_draft_survives_navigation_and_guards_a_reload(single_hub, pag
       return e.defaultPrevented;
     }"""), "no draft left to guard"
     page.get_by_role("navigation", name="Breadcrumb").get_by_role("link", name="web").click()
-    page.locator("tr[data-agent=drafty]").get_by_role("link", name="drafty").click()
+    page.locator("tr[data-agent=drafty]").get_by_role("link", name="drafty", exact=True).click()
     expect(chat(page).get_by_label("Prompt")).to_have_value("")
 
 
