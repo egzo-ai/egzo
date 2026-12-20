@@ -55,10 +55,15 @@
   {#if a?.canOperate && made && !offline}
     <div class="details-actions" data-testid="panel-actions">
       {#if running}
-        <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" onclick={attach} />
+        {#if !a.richUI}
+          <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" onclick={attach} />
+        {/if}
         <button class="btn" data-size="sm" data-testid="panel-stop" disabled={busy} onclick={() => act("stop")}>
           <Icon name="stop" size="sm" /><span class="lbl">Stop</span>
         </button>
+        {#if a.richUI}
+          <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" primary={false} onclick={attach} />
+        {/if}
       {:else}
         <StartButton testid="panel-start" disabled={busy} onclick={() => act("start")} />
       {/if}
