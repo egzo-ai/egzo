@@ -774,7 +774,8 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		result = l.withoutAHP(published)
 	case hublink.VerbSpawn:
 		result, err = engine.Spawn(ctx, project, hublink.SpawnRequest{Template: request.Template, Name: request.Name, Actor: request.Actor,
-			StarterName: request.StarterName, Task: request.Task, Unattended: request.Unattended, AHP: request.AHP}, progress)
+			StarterName: request.StarterName, Task: request.Task, Unattended: request.Unattended, AHP: request.AHP,
+			GitName: request.GitName, GitEmail: request.GitEmail, GitCoAuthor: request.GitCoAuthor}, progress)
 	case hublink.VerbPeople:
 		err = engine.People(ctx, project, request.People)
 	case hublink.VerbStart:

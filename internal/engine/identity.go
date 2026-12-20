@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -63,4 +64,18 @@ func IdentityOf(labels map[string]string) (Identity, error) {
 // plainPath reports whether s can be the directory of a project file as egzo labels it: text, with no control character.
 func plainPath(s string) bool {
 	return len(s) <= maxProjectDir && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// GitIdentityOf reads an agent's commit identity labels. It is nil when the labels carry none or when they are not an identity egzo
+// writes: a link or a container is untrusted, and a malformed identity is no identity.
+func GitIdentityOf(labels map[string]string) *gitident.Identity {
+	name, email := labels[LabelAgentGitName], labels[LabelAgentGitEmail]
+	if name == "" && email == "" {
+		return nil
+	}
+	id := gitident.Identity{Name: name, Email: email, CoAuthor: labels[LabelAgentGitCoAuthor] == "1"}
+	if gitident.Validate(id) != nil {
+		return nil
+	}
+	return &id
 }

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/egzo-ai/egzo/internal/gitident"
 )
 
 func TestASpawnsStarterTaskAndUnattendedGoTogether(t *testing.T) {
@@ -57,6 +59,25 @@ func TestAnAgentsChildWorksForItsParentsPrincipalAndAnyoneElseForTheirActor(t *t
 		got, err := principalOf(c.req, c.actor)
 		if got != c.want || (err == nil) != (c.want != "") {
 			t.Errorf("%+v as %s: %q, %v; want %q", c.req, c.actor, got, err, c.want)
+		}
+	}
+}
+
+func TestASpawnsGitIdentityIsValidated(t *testing.T) {
+	good := &gitident.Identity{Name: "Ada Lovelace", Email: "ada@example.com", CoAuthor: true}
+	for _, c := range []struct {
+		id *gitident.Identity
+		ok bool
+	}{
+		{nil, true},
+		{&gitident.Identity{}, true},
+		{good, true},
+		{&gitident.Identity{Name: "Ada"}, false},
+		{&gitident.Identity{Name: "Ada\nLovelace", Email: "ada@example.com"}, false},
+		{&gitident.Identity{Name: "Ada", Email: "not-an-address"}, false},
+	} {
+		if err := checkStart(SpawnRequest{GitIdentity: c.id}, "user:u7"); (err == nil) != c.ok {
+			t.Errorf("git identity %+v: %v, want ok %v", c.id, err, c.ok)
 		}
 	}
 }

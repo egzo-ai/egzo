@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/gitident"
 )
 
 // Instance is an agent spawned from a template, as the engine shows it. State is "missing" for what is
@@ -18,7 +20,9 @@ type Instance struct {
 	Template string // the key of the template, from the service label
 	Actor    string
 	// Principal is who the instance works for in the end (the ai.egzo.principal label): its actor's, or its parent's for an agent's child.
-	Principal    string
+	Principal string
+	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace.
+	GitIdentity  *gitident.Identity
 	Container    string
 	State        string
 	Created      time.Time
@@ -32,8 +36,8 @@ func (o Observed) Instances() []Instance {
 	for _, r := range o.Resources {
 		if r.Type == "container" && r.Kind == kindAgent && r.Instance != "" {
 			instances = append(instances, Instance{
-				Name: r.Instance, ID: r.InstanceID, Template: r.Service, Actor: r.Actor, Principal: r.Principal, Container: r.Name,
-				State: r.State, Created: r.Created, TemplateHash: r.TemplateHash,
+				Name: r.Instance, ID: r.InstanceID, Template: r.Service, Actor: r.Actor, Principal: r.Principal, GitIdentity: r.GitIdentity,
+				Container: r.Name, State: r.State, Created: r.Created, TemplateHash: r.TemplateHash,
 			})
 		}
 	}

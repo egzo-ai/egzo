@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/volume"
 
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -48,6 +49,8 @@ type Resource struct {
 	AHP bool
 	// Principal is who an instance's container works for in the end (engine.LabelPrincipal), when it says so in a form egzo writes.
 	Principal string
+	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace, from the agent's labels.
+	GitIdentity *gitident.Identity
 	// Image is what the container was made from, as it was named, and ImageID the image itself: a tag can name another image since.
 	Image, ImageID string
 }
@@ -95,6 +98,7 @@ func resourceFrom(kind, id, name string, labels map[string]string) (Resource, er
 		InstanceID:   identity.InstanceID,
 		AHP:          labels[engine.LabelAgentAHP] == "1",
 		Principal:    principalLabel(labels),
+		GitIdentity:  engine.GitIdentityOf(labels),
 	}, nil
 }
 

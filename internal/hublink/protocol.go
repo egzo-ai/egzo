@@ -287,6 +287,10 @@ type Request struct {
 	Unattended  bool   `json:",omitempty"`
 	// spawn: in AHP mode, for a template Published.AHP names
 	AHP bool `json:",omitempty"`
+	// spawn: the commit identity and whether the agent's instructions may add a Co-authored-by: trailer (see SpawnRequest)
+	GitName     string `json:",omitempty"`
+	GitEmail    string `json:",omitempty"`
+	GitCoAuthor bool   `json:",omitempty"`
 	// ahp: the client only watches the chat
 	ReadOnly bool `json:",omitempty"`
 	// people: by user:<id>
@@ -312,11 +316,14 @@ type Request struct {
 
 // SpawnRequest is what the hub asks of a spawn. Actor is who starts the agent, and StarterName their name. Task is what the agent starts
 // on: typed as its first prompt, as if they had typed it; or, Unattended, a request from them, and nobody reads its terminal. Unattended
-// needs a task. Actor is operator or user:<id>.
+// needs a task. Actor is operator or user:<id>. GitName, GitEmail and GitCoAuthor are the commit identity fixed at spawn for a template
+// with a git workspace, and whether the agent's instructions may add a Co-authored-by: trailer.
 type SpawnRequest struct {
 	Template, Name, Actor, StarterName, Task string
 	Unattended                               bool
 	AHP                                      bool
+	GitName, GitEmail                        string
+	GitCoAuthor                              bool
 }
 
 // Person is what the hub says of one of its users who started agents of a project: their name.

@@ -238,6 +238,8 @@ type verbRequest struct {
 	Interrupt                                                     bool                      // send
 	StarterName, Task                                             string                    // spawn
 	Unattended, AHP                                               bool                      // spawn
+	GitName, GitEmail                                             string                    // spawn
+	GitCoAuthor                                                   bool                      // spawn
 	ReadOnly                                                      bool                      // ahp
 	People                                                        map[string]hublink.Person // people
 	Tail, Limit, Port                                             int
@@ -262,7 +264,7 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		return result, steps, err
 	case hublink.VerbSpawn:
 		result, err := peer.Spawn(ctx, hublink.SpawnRequest{Template: q.Template, Name: q.Name, Actor: q.Actor, StarterName: q.StarterName, Task: q.Task,
-			Unattended: q.Unattended, AHP: q.AHP}, progress)
+			Unattended: q.Unattended, AHP: q.AHP, GitName: q.GitName, GitEmail: q.GitEmail, GitCoAuthor: q.GitCoAuthor}, progress)
 		return result, steps, err
 	case hublink.VerbPeople:
 		return nil, steps, peer.People(ctx, q.People)

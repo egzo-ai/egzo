@@ -16,6 +16,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/harness"
 	"github.com/egzo-ai/egzo/internal/names"
 	"github.com/egzo-ai/egzo/internal/termsafe"
@@ -42,6 +43,9 @@ type SpawnRequest struct {
 	// AHP spawns the agent in AHP mode: its harness serves the chat of its main session over the Agent Host Protocol, which the project's
 	// link carries to the hub. Only a harness that has an AHP mode takes it, and the instance keeps it for its life.
 	AHP bool
+	// GitIdentity is the commit identity fixed at spawn (user.name / user.email through GIT_CONFIG_COUNT) and whether the agent's
+	// instructions may add a Co-authored-by: trailer. Nil when no identity is set; ignored for a template without a git workspace.
+	GitIdentity *gitident.Identity
 	// NoFetch makes the worktrees from the base clones as they are, without fetching first.
 	NoFetch bool
 	// Reuse continues with a worktree or a branch an earlier instance of the name left, instead of refusing it.
@@ -172,8 +176,12 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 
 	instances := map[string]string{name: req.Template}
 	view := published.View(instances)
+	gitIdentity := req.GitIdentity
+	if gitIdentity != nil && !templateHasGitWorkspace(template) {
+		gitIdentity = nil // only an agent whose template has a git workspace gets a commit identity
+	}
 	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,
-		Unattended: req.Unattended, AHP: req.AHP}
+		Unattended: req.Unattended, AHP: req.AHP, GitIdentity: gitIdentity}
 	// The resources first: their specs do not depend on the token, which only exists once the instance is
 	// registered, and the registration must wait until the network has decided who wins a race.
 	desired, err := DesireInstance(view, dir, published.inputs(instances, map[string]string{}, nil), name, identity)
@@ -202,6 +210,12 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 			standIns, err := standInEnv(ctx, c, project, template.Profile, identity.ID, name) // the proxy has bound the instance by now
 			if err != nil {
 				return ContainerSpec{}, err
+			}
+			if identity.GitIdentity != nil {
+				if standIns == nil {
+					standIns = map[string]string{}
+				}
+				gitIdentityEnv(standIns, *identity.GitIdentity)
 			}
 			inputs.StandIns = map[string]map[string]string{name: standIns}
 			full, err := DesireInstance(view, dir, inputs, name, identity)
@@ -537,8 +551,24 @@ func principalOf(req SpawnRequest, actor string) (string, error) {
 // maxStarterName is the longest name of a starter: a hub user's name.
 const maxStarterName = 100
 
-// checkStart refuses a spawn whose starter, task or unattended settings do not go together.
+// templateHasGitWorkspace says whether a template mounts or clones a git workspace: the only templates an agent's commit identity
+// applies to.
+func templateHasGitWorkspace(template Template) bool {
+	for name := range template.Workspaces {
+		if ws, ok := template.Workspaces[name]; ok && ws.Git != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkStart refuses a spawn whose starter, task, commit identity or unattended settings do not go together.
 func checkStart(req SpawnRequest, actor string) error {
+	if req.GitIdentity != nil {
+		if err := gitident.Validate(*req.GitIdentity); err != nil {
+			return err
+		}
+	}
 	if len(req.StarterName) > maxStarterName || termsafe.Line(req.StarterName) != req.StarterName || strings.ContainsAny(req.StarterName, "\n\r") {
 		return fmt.Errorf("a starter's name is one line of at most %d characters", maxStarterName)
 	}

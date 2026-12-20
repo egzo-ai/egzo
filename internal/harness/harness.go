@@ -40,6 +40,10 @@ type Options struct {
 	// nobody reads its terminal: from StarterEnv, StarterNameEnv and UnattendedEnv.
 	Starter, StarterName string
 	Unattended           bool
+	// GitName and GitEmail are the commit identity egzo sets for an agent with a git workspace, and CoAuthor whether its
+	// instructions let it add a Co-authored-by: trailer: from GitNameEnv, GitEmailEnv and CoAuthorEnv.
+	GitName, GitEmail string
+	CoAuthor          bool
 	// Bypass is true unless the agent opted out with `permissions: default`.
 	Bypass bool
 	// AHP says the agent was spawned in AHP mode (AHPEnv): an integration that has one serves AHP, if its image carries what it needs.
@@ -350,6 +354,13 @@ const (
 	UnattendedEnv  = "EGZO_UNATTENDED"
 )
 
+// The variables that tell the agent its commit identity and whether its instructions may add a Co-authored-by: trailer.
+const (
+	GitNameEnv  = "EGZO_GIT_NAME"
+	GitEmailEnv = "EGZO_GIT_EMAIL"
+	CoAuthorEnv = "EGZO_GIT_COAUTHOR"
+)
+
 // unattendedInstructions is what an unattended agent is told, whoever started it. Unattended is a checkbox at spawn, not a lock: the person may
 // still attach.
 const unattendedInstructions = "You have been started with the unattended flag, which means your creator has no intention to actively watch " +
@@ -372,6 +383,17 @@ func starterInstructions(starter, name string, unattended bool) string {
 	// Attended is the normal case: a person may type in the terminal, a task is typed as the first prompt, and the agent needs to be told
 	// nothing about it.
 	return text + "\n"
+}
+
+// gitIdentityInstructions is the paragraph on the agent's commit identity: the identity it commits as and not to change, and whether
+// its commits may carry a Co-authored-by: trailer.
+func gitIdentityInstructions(name, email string, coAuthor bool) string {
+	text := "Your git commits are authored and committed as " + name + " <" + email + ">, set through the environment. " +
+		"Commit under that identity and do not change or override it. "
+	if coAuthor {
+		return text + "You may add a Co-authored-by: trailer to your commits.\n"
+	}
+	return text + "Do not add a Co-authored-by: trailer to your commits.\n"
 }
 
 // PortsEnv is the variable that tells an agent which ports its template declares.
@@ -451,6 +473,9 @@ func instructions(o Options) []byte {
 	if len(workspaces) > 0 {
 		text += "\n" + workspacesInstructions(workspaces)
 		text = strings.TrimSuffix(text, "\n")
+	}
+	if o.GitName != "" && o.GitEmail != "" {
+		text += "\n" + gitIdentityInstructions(o.GitName, o.GitEmail, o.CoAuthor)
 	}
 	if ports != nil && len(ports.Ports) > 0 {
 		text += "\n" + portsInstructions(ports)

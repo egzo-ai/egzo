@@ -20,6 +20,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
+	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/harness"
 	"github.com/egzo-ai/egzo/internal/names"
 )
@@ -382,6 +383,8 @@ type InstanceIdentity struct {
 	Unattended  bool
 	// AHP is AHP mode, chosen at spawn (see SpawnRequest).
 	AHP bool
+	// GitIdentity is the commit identity fixed at spawn, nil when none (see SpawnRequest).
+	GitIdentity *gitident.Identity
 }
 
 // DesireInstance computes the resources of one instance: its network, its home volume, its container,
@@ -417,6 +420,13 @@ func DesireInstance(view *config.Resolved, dir string, in Inputs, name string, f
 	if from.AHP {
 		spec.Env = append(spec.Env, harness.AHPEnv+"=1")
 		spec.Identity.Extra[engine.LabelAgentAHP] = "1"
+	}
+	if from.GitIdentity != nil {
+		spec.Identity.Extra[engine.LabelAgentGitName] = from.GitIdentity.Name
+		spec.Identity.Extra[engine.LabelAgentGitEmail] = from.GitIdentity.Email
+		if from.GitIdentity.CoAuthor {
+			spec.Identity.Extra[engine.LabelAgentGitCoAuthor] = "1"
+		}
 	}
 	sort.Strings(spec.Env) // the config hash takes it in order
 	desired.Networks = []NetworkSpec{network}
