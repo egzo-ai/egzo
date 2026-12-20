@@ -8,6 +8,7 @@
   import { ask } from "../lib/confirm.svelte";
   import { ago, initials, stamp } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
+  import { attachIconOnly, autoOpensTerminal, chatFirst, richUIPrechecked } from "../lib/agententry";
   import { poll, type Poll } from "../lib/live";
   import { suggestName } from "../lib/names";
   import { templateGroups, templatesKey, type TemplateGroup } from "../lib/templategroups";
@@ -122,7 +123,7 @@
     const suggested = suggest(template);
     const git = initialGitIdentity(app.user);
     gitEditing = startsGitIdentityEditing(git);
-    spawnForm = { template, name: suggested, suggested, task: "", unattended: false, richUI: false, gitName: git.name, gitEmail: git.email, coAuthor: git.coAuthor };
+    spawnForm = { template, name: suggested, suggested, task: "", unattended: false, richUI: richUIPrechecked(!!project?.richUI?.[template]), gitName: git.name, gitEmail: git.email, coAuthor: git.coAuthor };
     spawnError = "";
     spawning = true;
   }
@@ -165,9 +166,9 @@
     lastRunning = runningKey;
   });
 
-  // a suggestion follows the template; a name the user typed stays
+  // a suggestion follows the template; a name the user typed stays. Rich UI is pre-checked for a template that offers it.
   function pickTemplate() {
-    if (!richUIOffered) spawnForm.richUI = false;
+    spawnForm.richUI = richUIPrechecked(richUIOffered);
     if (spawnForm.name !== spawnForm.suggested) return;
     spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
   }
@@ -211,8 +212,8 @@
       followTask(id, task, (ended) => {
         const made = ended.agent.kind === "agent" ? ended.agent.id : undefined;
         if (ended.state !== "done" || !made || !onScreen(id, made)) return;
-        navigate(href.agent(id, made));
-        if (!unattended && !richUI) openTerm(id, made);
+        navigate(href.agent(id, made, "overview"));
+        if (autoOpensTerminal(unattended, richUI, workspace.phone)) openTerm(id, made);
       });
       if (tab !== "agents") navigate(href.project(id, "agents"));
     } catch (err) {
@@ -280,10 +281,13 @@
   {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
+  {@const chat = made && chatFirst(a)}
+  {@const attachIcon = attachIconOnly(chat, workspace.phone)}
                     <span class="row-actions">
                       {#if a.task?.canDismiss}<button class="btn" data-size="sm" data-icon-only aria-label="Dismiss the failure on {a.name}" title="Dismiss" onclick={() => dismiss(a.task!)}><Icon name="x" size="sm" /></button>{/if}
+                      {#if chat}<a class="btn" data-size="sm" href={href.agent(id, a.id, "chat")} aria-label="Chat {a.name}">Chat</a>{/if}
                       {#if made && a.canOperate && !offline}
-                        <button class="btn" data-size="sm" aria-label="{open ? 'Open terminal of' : 'Attach'} {a.name}" disabled={!a.running || busy} onclick={() => attach(a.id)}><Icon name="attach" size="sm" />{open ? "Open terminal" : "Attach"}</button>
+                        <button class="btn" data-size="sm" data-icon-only={attachIcon ? "" : undefined} aria-label="{open ? 'Open terminal of' : 'Attach'} {a.name}" title={attachIcon ? (open ? "Go to terminal" : "Attach terminal") : undefined} disabled={!a.running || busy} onclick={() => attach(a.id)}><Icon name="attach" size="sm" />{#if !attachIcon}{open ? "Open terminal" : "Attach"}{/if}</button>
                         {#if a.running}<button class="btn" data-size="sm" data-icon-only aria-label="Stop {a.name}" title="Stop" disabled={busy} onclick={() => act(a.id, "stop")}><Icon name="stop" size="sm" /></button>
                         {:else}<button class="btn" data-size="sm" data-icon-only aria-label="Start {a.name}" title="Start" disabled={busy} onclick={() => act(a.id, "start")}><Icon name="play" size="sm" /></button>{/if}
                         <button class="btn" data-variant="danger" data-size="sm" data-icon-only aria-label="Remove {a.name}" title="Remove" disabled={busy} onclick={() => act(a.id, "rm")}><Icon name="trash" size="sm" /></button>

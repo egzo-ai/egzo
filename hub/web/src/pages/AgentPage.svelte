@@ -209,6 +209,7 @@
         <!-- the tab is here for everyone, so that a missing chat is explained rather than guessed at -->
         <div class="chat-blank" data-testid="chat-blank"><div>
           <h2>{richOffered ? "This agent was created without enabling the rich chat interface." : "This agent does not support a rich chat interface."}</h2>
+          {#if richOffered}<p class="muted" data-testid="rich-hint" title="Spawn a new agent with Rich UI checked: this one was created without it.">Rich UI: chosen at spawn</p>{/if}
           <p>Attach its terminal to interact directly.</p>
           {#if a.canOperate}
             {#if a.running}

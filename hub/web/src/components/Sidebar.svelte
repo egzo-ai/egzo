@@ -161,49 +161,51 @@
       </div>
     {/if}
 
-    <div class="side-h"><span class="label">Terminals</span><span class="count">{terms.length || ""}</span></div>
-    <div class="side-list" role="listbox" aria-label="Open terminals">
-      {#each terms as t, i (t.id)}
-        {@const sel = workspace.active === t.id}
-        {@const s = shownState(t)}
-        {@const a = agentOf(t)}
-        {@const ast = a ? agentStatus(a) : null}
-        {@const [wt, w] = what(t)}
-        <div
-          role="option"
-          tabindex={sel || (workspace.active === null && i === 0) ? 0 : -1}
-          class="term-item"
-          aria-selected={sel}
-          aria-label={label(t)}
-          title="{projectName(t.project)}/{agentName(t.project, t.agent)}"
-          data-tab={t.id}
-          data-unread={t.unread && !sel ? "" : undefined}
-          data-visible={workspace.active !== null && workspace.panes.includes(t.id) && !sel ? "" : undefined}
-          onclick={() => showTerm(t.id)}
-          onkeydown={(e) => termKey(e, t)}
-        >
-          <span class="glyph">
-            {#if s === "connecting"}<StatusDot kind="starting" />
-            {:else if s === "busy"}<Icon name="lock" />
-            {:else if s === "taken"}<Icon name="swap" />
-            {:else if s === "disconnected"}<Icon name="plug-off" />
-            {:else if s === "error"}<span data-g="error">✕</span>
-            {:else if s === "stopped"}<StatusDot kind="stopped" />
-            {:else}<StatusDot kind={ast?.kind ?? "running"} />{/if}
-          </span>
-          <span class="nm">{agentName(t.project, t.agent)}</span>
-          <span class="end">
-            {#if ast?.kind === "waiting" && s === "connected" && !sel}<span class="qcount" title="waiting for an answer">?</span>{/if}
-            {#if t.unread && !sel && ast?.kind !== "waiting"}<span class="unread" title="new output"></span>{/if}
-            <span class="n">{i + 1}</span>
-            <button class="x" aria-label="Close {agentName(t.project, t.agent)}" onclick={(e) => { e.stopPropagation(); closeTerm(t.id); }}><Icon name="x" size="sm" /></button>
-          </span>
-          <span class="what" data-t={wt}>{w}</span>
-        </div>
-      {:else}
-        <p class="side-empty">No terminal open. Use <b>Attach</b> on an agent.</p>
-      {/each}
-    </div>
+    {#if !workspace.phone || terms.length}
+      <div class="side-h"><span class="label">Terminals</span><span class="count">{terms.length || ""}</span></div>
+      <div class="side-list" role="listbox" aria-label="Open terminals">
+        {#each terms as t, i (t.id)}
+          {@const sel = workspace.active === t.id}
+          {@const s = shownState(t)}
+          {@const a = agentOf(t)}
+          {@const ast = a ? agentStatus(a) : null}
+          {@const [wt, w] = what(t)}
+          <div
+            role="option"
+            tabindex={sel || (workspace.active === null && i === 0) ? 0 : -1}
+            class="term-item"
+            aria-selected={sel}
+            aria-label={label(t)}
+            title="{projectName(t.project)}/{agentName(t.project, t.agent)}"
+            data-tab={t.id}
+            data-unread={t.unread && !sel ? "" : undefined}
+            data-visible={workspace.active !== null && workspace.panes.includes(t.id) && !sel ? "" : undefined}
+            onclick={() => showTerm(t.id)}
+            onkeydown={(e) => termKey(e, t)}
+          >
+            <span class="glyph">
+              {#if s === "connecting"}<StatusDot kind="starting" />
+              {:else if s === "busy"}<Icon name="lock" />
+              {:else if s === "taken"}<Icon name="swap" />
+              {:else if s === "disconnected"}<Icon name="plug-off" />
+              {:else if s === "error"}<span data-g="error">✕</span>
+              {:else if s === "stopped"}<StatusDot kind="stopped" />
+              {:else}<StatusDot kind={ast?.kind ?? "running"} />{/if}
+            </span>
+            <span class="nm">{agentName(t.project, t.agent)}</span>
+            <span class="end">
+              {#if ast?.kind === "waiting" && s === "connected" && !sel}<span class="qcount" title="waiting for an answer">?</span>{/if}
+              {#if t.unread && !sel && ast?.kind !== "waiting"}<span class="unread" title="new output"></span>{/if}
+              <span class="n">{i + 1}</span>
+              <button class="x" aria-label="Close {agentName(t.project, t.agent)}" onclick={(e) => { e.stopPropagation(); closeTerm(t.id); }}><Icon name="x" size="sm" /></button>
+            </span>
+            <span class="what" data-t={wt}>{w}</span>
+          </div>
+        {:else}
+          <p class="side-empty">none</p>
+        {/each}
+      </div>
+    {/if}
   </div>
 
 <div class="side-foot">
