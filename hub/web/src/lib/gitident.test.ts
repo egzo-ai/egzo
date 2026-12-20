@@ -22,7 +22,7 @@ describe("the spawn dialog's git identity", () => {
     expect(templateHasGit(null)).toBe(false);
   });
 
-  it("starts from the person's profile name and email, with Co-authored-by allowed", () => {
+  it("starts from the person's profile name and email, with Accept agent's Co-Authored-By checked", () => {
     const user = { name: "Alice Example", email: "alice@example.com" } as User;
     expect(initialGitIdentity(user)).toEqual({ name: "Alice Example", email: "alice@example.com", coAuthor: true });
     expect(initialGitIdentity(null)).toEqual({ name: "", email: "", coAuthor: true });
