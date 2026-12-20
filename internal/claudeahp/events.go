@@ -20,7 +20,7 @@ import (
 //	thinking     a piece of the thinking: TurnID, Step, Block, Text
 //	tool         a tool call starts in the answer: TurnID, Step, Block, ID, Name
 //	input        a piece of a tool call's arguments: ID, JSON
-//	stop         a model request is answered: Usage
+//	stop         a model request is answered: Usage, ContextWindow (the model's context window, when known)
 //	toolCall     a tool call is about to run: ID, Tool, Input
 //	toolResult   a tool call ran: ID, Text, IsError, Record (an AskUserQuestion's answers)
 //	agent        a subagent started: ToolCallID (the call that started it), AgentID
@@ -61,8 +61,9 @@ type Event struct {
 		CacheCreationInputTokens int64  `json:"cache_creation_input_tokens"`
 		Model                    string `json:"model"`
 	} `json:"usage,omitempty"`
-	N  int  `json:"n,omitempty"`
-	OK bool `json:"ok,omitempty"`
+	ContextWindow int64 `json:"contextWindow,omitempty"`
+	N             int   `json:"n,omitempty"`
+	OK            bool  `json:"ok,omitempty"`
 }
 
 // Events takes what the mod sent, in order. boot is the mod's load: one it did not see before counts its events from 1 again (a reload,
@@ -87,6 +88,16 @@ func (h *Host) Events(boot string, lost int, events []Event) {
 		h.modSeq = max(h.modSeq, e.Seq)
 		h.eventLocked(e)
 	}
+}
+
+// usageReport is one chat/usage report: the input tokens of the latest model call (uncached plus cache read and write), the turn's output so far,
+// and the model. The model's context window, when the mod sent it, goes in the usage report's _meta (AHP's place for well-known extra keys).
+func usageReport(input, output, cacheRead int64, model string, contextWindow int64) map[string]any {
+	u := map[string]any{"inputTokens": input, "outputTokens": output, "cacheReadTokens": cacheRead, "model": model}
+	if contextWindow > 0 {
+		u["_meta"] = map[string]any{"contextWindow": contextWindow}
+	}
+	return u
 }
 
 func (h *Host) eventLocked(e Event) {
@@ -135,8 +146,7 @@ func (h *Host) eventLocked(e Event) {
 		if t := h.turnLocked(e); t != nil && e.Usage != nil {
 			u := e.Usage
 			t.output += u.OutputTokens
-			t.usage = map[string]any{"inputTokens": u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, "outputTokens": t.output,
-				"cacheReadTokens": u.CacheReadInputTokens, "model": u.Model}
+			t.usage = usageReport(u.InputTokens+u.CacheReadInputTokens+u.CacheCreationInputTokens, t.output, u.CacheReadInputTokens, u.Model, e.ContextWindow)
 			h.chat(map[string]any{"type": "chat/usage", "turnId": t.id, "usage": t.usage})
 		}
 	case "toolCall":

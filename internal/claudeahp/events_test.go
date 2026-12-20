@@ -565,6 +565,43 @@ func TestAQuestionAnsweredInTheTerminalIsShownAnswered(t *testing.T) {
 	}
 }
 
+func TestTheUsageReportCarriesTheModelsContextWindowAndASubagentsStepDoesNotChangeIt(t *testing.T) {
+	h, _ := newHost(t)
+	m := newMod(t, h)
+	typedTurn(m, "cc-1", "look around")
+	// the main conversation's step sends its usage with the model's context window
+	m.send(Event{Kind: "stop", TurnID: "cc-1", Step: 0, Usage: usage(20), ContextWindow: 200000})
+	active := activeTurn(t, h)
+	u, _ := active["usage"].(map[string]any)
+	meta, _ := u["_meta"].(map[string]any)
+	if meta == nil || meta["contextWindow"] != float64(200000) {
+		t.Fatalf("the usage report carries the context window in _meta: %v", u)
+	}
+	// a subagent's step has usage too, but it is not the main conversation's context
+	count := func() int {
+		n := 0
+		for _, a := range actions(h) {
+			if a.Action["type"] == "chat/usage" {
+				n++
+			}
+		}
+		return n
+	}
+	before := count()
+	m.send(
+		Event{Kind: "turnStart", TurnID: "sub-1", AgentID: "a1", Text: "..."},
+		Event{Kind: "step", TurnID: "sub-1", AgentID: "a1", Step: 0},
+		Event{Kind: "stop", TurnID: "sub-1", AgentID: "a1", Step: 0, Usage: usage(20), ContextWindow: 1000},
+		Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "answer"},
+	)
+	if got := count(); got != before {
+		t.Errorf("a subagent's stop sent %d usage reports", got-before)
+	}
+	if u := activeTurn(t, h)["usage"].(map[string]any); u["inputTokens"] != float64(160) || u["_meta"].(map[string]any)["contextWindow"] != float64(200000) {
+		t.Errorf("the main conversation's usage changed: %v", u)
+	}
+}
+
 func TestASubagentsToolCallsAreShownInTheTurnAndWaitForApprovalsThere(t *testing.T) {
 	h, _ := newHost(t)
 	m := newMod(t, h)
