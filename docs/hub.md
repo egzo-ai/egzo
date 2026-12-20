@@ -29,6 +29,14 @@ name, for instance) until whoever may operate the agent dismisses it, and the ag
 asked and how they went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed. Every task of the
 project, with all else done on it, is in its **Audit log** (under **Advanced**, for admins and owners).
 
+For a template with a git workspace, the spawn dialog also asks for the agent's **Git author** and **Git email**: your profile's name
+and email, pre-filled, and editable for this agent; the link sets `user.name` and `user.email` through `GIT_CONFIG_*` in the agent's
+environment, leaving the repository's own config alone. **Inform agent it can add a Co-authored-by suffix to your commits** is checked by
+default: checked, its instructions allow a `Co-authored-by:` trailer; unchecked, they forbid one. Either way they say to commit under the
+configured identity and not to change it. The identity is fixed at spawn (an agent spawned by an agent inherits its parent's, including
+a spawn-time override) and an agent's details show it read-only. A spawn from the CLI without a hub sets no identity; to change an agent's
+identity, spawn another. The link must have the `git-identity` feature ([Features](reference/hub-link.md#features)).
+
 What is rarely needed is under **Advanced**, the last entry of the project's menu: the project's health, the **Spec** it last applied
 and, for admins and owners, its **Audit log** of who did what on the project, allowed or refused (at `/p/{project}/audit`). The
 project has no Activity page any more; its old address, `/p/{project}/activity`, opens the agents.
@@ -123,7 +131,7 @@ side refused, why and which side to upgrade, until one of its connections is hel
 **A feature that is off.** A hub and a link of different releases that do speak one protocol use the features both have, and only those
 ([Features](reference/hub-link.md#features)). A feature one side lacks is off, and nothing else is: the project's page shows a **Features
 off** banner that names each one and which side to upgrade, Settings, Links shows **N off**, and what needs it says so instead of asking the
-link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp-preview`, no files without `files`, no terminal
+link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp-preview`, no git identity without `git-identity`, no files without `files`, no terminal
 without `terminal`, no preview link without `previews`). A project can turn features off itself (`features: {off: [files]}` in its
 file): those show as **turned off by this project**, which is its choice, and the banner leaves them out. The project's link says what the hub lacks in `egzo ps`: `…; off: files (the hub does
 not have it: upgrade the hub)`.

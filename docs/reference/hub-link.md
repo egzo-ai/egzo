@@ -153,7 +153,10 @@ The hub relays what its users say to agents, from the inbox and the chat. It nev
 - **`spawn`** takes, besides `Template` and `Name`, `Actor`, who the agent is told started it, `StarterName`, their name, and `Task`, what
   it starts on: typed once as its first prompt, or with `Unattended` sent as a request from the actor, and the agent told the person indicated
   they will not attend the session directly. `Unattended` needs a `Task`. The task's text goes to the project only. `Actor` is `operator` or
-  `user:<id>`: an agent's spawn never comes from the hub, the link carries it out for the control sidecar.
+  `user:<id>`: an agent's spawn never comes from the hub, the link carries it out for the control sidecar. With the `git-identity` feature,
+  `GitName`, `GitEmail` and `GitCoAuthor` give an agent whose template has a git workspace its fixed commit identity (`user.name` and
+  `user.email` through `GIT_CONFIG_COUNT`) and whether its instructions may add a `Co-authored-by:` trailer; a link without the feature is
+  not asked. An agent's child inherits its parent's identity and choice on the control sidecar's operation, with no fields on the hub's side.
 - **`people`** is the hub saying the names of the users who started the project's agents: `People`, by `user:<id>`, each with a `Name`.
   It is the whole list each time, sent when the project's agents change. A hub user is always reachable (their inbox), so it says nothing
   of whether they can be reached.
@@ -280,6 +283,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 | `previews`    | `forward`, and the preview address in the verdict                                                                |
 | `resources`   | `resources` ([Resources](#resources))                                                                            |
 | `jobs`        | `approve_job`, `deny_job`, `kill_job`; `job.request` carries the description and bundle, end events carry the clipped output, and the hub keeps the audit record ([Jobs](#jobs)) |
+| `git-identity` | a spawn's `GitName`, `GitEmail` and `GitCoAuthor`: the commit identity fixed at spawn for a template with a git workspace |
 | `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
 
 - **Who says what.** The link says its features in its `Hello` (`Hello.Features`), less what the project turned off, which it names in
@@ -292,7 +296,7 @@ common refuse each other at the handshake, and say which side to upgrade.
   opens no stream. The hub keeps what is off for each connected project (`hublink.Off`) and shows it: a **Features off** banner on the
   project's page, **N off** on Settings, Links, `featuresOff` (`[{"feature", "side", "reason"}]`) and `features` (what is in use) in the
   API, 409 `feature_off` for what needs one. The web app disables what needs a feature that is off, with the reason in its tooltip (no Rich
-  UI without `ahp-preview`, no files without `files`, no terminal without `terminal`, no preview link without `previews`). A link without
+  UI without `ahp-preview`, no files without `files`, no terminal without `terminal`, no preview link without `previews`, no git identity without `git-identity`). A link without
   `messages` is not told who started its agents.
 - **The link** pushes only the feeds in use (all of them are `core`), and keeps what the hub lacks in its status: `egzo ps` and
   `egzo project check` say `linked to https://hub (egzo 1.1.0) as …; off: files (the hub does not have it: upgrade the hub)`, or
