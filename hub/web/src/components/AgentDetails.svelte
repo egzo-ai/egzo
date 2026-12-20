@@ -8,8 +8,8 @@
   import { ago, initials, stamp } from "../lib/format";
   import { href, navigate } from "../lib/router.svelte";
   import { cpuText, memoryText, runtimeLabel, share, usagePercent, usageTone } from "../lib/resources";
-  import { openTerm, roomMade, termId, workspace } from "../lib/workspace.svelte";
-  import AttachButton from "./AttachButton.svelte";
+  import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
+  import TerminalButton from "./TerminalButton.svelte";
   import Icon from "./Icon.svelte";
   import Previews from "./Previews.svelte";
   import StartButton from "./StartButton.svelte";
@@ -29,9 +29,8 @@
   const busy = $derived(a?.task?.state === "running");
   const offline = $derived(!!data?.project.offlineSince);
   const terminalOff = $derived(data ? featureOff(data.project, "terminal") : false);
-  const isOpen = $derived(workspace.terms.some((t) => t.id === termId(project, agent)));
 
-  function attach() {
+  function openTerminal() {
     roomMade(openTerm(project, agent));
   }
 
@@ -55,7 +54,7 @@
   {#if a?.canOperate && made && !offline}
     <div class="details-actions" data-testid="panel-actions">
       {#if running}
-        <AttachButton open={isOpen} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-attach" onclick={attach} />
+        <TerminalButton disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-terminal" onclick={openTerminal} />
         <button class="btn" data-size="sm" data-testid="panel-stop" disabled={busy} onclick={() => act("stop")}>
           <Icon name="stop" size="sm" /><span class="lbl">Stop</span>
         </button>
