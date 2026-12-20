@@ -367,6 +367,37 @@ def test_spawn_stop_start_and_remove_an_agent(single_hub, page):
     assert single_hub.calls()[:1] and single_hub.calls()[0].startswith("spawn fix-bug user:")
 
 
+def test_the_spawn_form_prefills_and_fixes_the_commit_identity_for_a_git_template(hub, page, new_person):
+    alice = new_person("alice")
+    hub.world("grant", project="web", user="alice", role="user")
+    alice.goto(hub.url + hub.p("web"))
+    alice.get_by_role("button", name="Spawn agent").click()
+    dialog = alice.get_by_role("dialog")
+    author = dialog.get_by_test_id("git-author")
+    email = dialog.get_by_test_id("git-email")
+    coauthor = dialog.get_by_label("Inform agent it can add a Co-authored-by suffix to your commits")
+    expect(author).to_have_value("alice")
+    expect(email).to_have_value("alice@example.com")
+    expect(coauthor).to_be_checked()
+    author.fill("Ada Lovelace")
+    email.fill("ada@example.com")
+    coauthor.uncheck()
+    dialog.get_by_label("Name", exact=True).fill("ada-agent")
+    dialog.get_by_role("button", name="Spawn", exact=True).click()
+    expect(alice.get_by_role("dialog")).to_have_count(0)
+    expect(alice).to_have_url(re.compile(r"/a/[^/]+(/[a-z]+)?$"))
+    close_terminal(alice, "ada-agent")
+    toggle = alice.get_by_test_id("details-toggle")
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(alice.get_by_test_id("git-identity")).to_contain_text("Ada Lovelace <ada@example.com>")
+    expect(alice.get_by_test_id("co-author")).to_contain_text("not allowed")
+    asked = hub.spawns()
+    assert len(asked) == 1 and (asked[0]["Template"], asked[0]["Name"]) == ("coder", "ada-agent")
+    assert asked[0]["Actor"].startswith("user:")
+    assert (asked[0]["GitName"], asked[0]["GitEmail"], asked[0]["GitCoAuthor"]) == ("Ada Lovelace", "ada@example.com", False)
+
+
 def test_the_spawn_dialog_suggests_a_name_that_is_not_a_number(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))

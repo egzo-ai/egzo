@@ -88,6 +88,8 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "no_rich_ui", "This agent was spawned without the Rich UI: it has a terminal only.")
 	case errors.Is(err, hub.ErrBadName):
 		s.apiFail(w, http.StatusBadRequest, "bad_request", "That name is not valid: "+err.Error()+".")
+	case errors.As(err, new(hub.GitIdentityError)):
+		s.apiFail(w, http.StatusBadRequest, "bad_request", capitalize(err.Error())+".")
 	case errors.As(err, new(hub.ExistsError)):
 		s.apiFail(w, http.StatusConflict, "conflict", "There is already an agent named "+errorAs[hub.ExistsError](err).Agent+". Pick another name.")
 	case errors.As(err, new(hub.BusyError)):
@@ -206,21 +208,23 @@ func (s *Server) identitiesOf(list []store.Identity) []identityJSON {
 }
 
 type agentJSON struct {
-	ID         string        `json:"id"` // what every reference and address of it is: a spawn that has not made it yet has none
-	Name       string        `json:"name"`
-	Template   string        `json:"template"`
-	State      string        `json:"state"`
-	Running    bool          `json:"running"`
-	Activity   string        `json:"activity"`
-	Status     string        `json:"status"`
-	Waiting    bool          `json:"waiting"`
-	Stale      bool          `json:"stale"`
-	Creator    actorJSON     `json:"creator"`
-	CreatedAt  time.Time     `json:"createdAt"`
-	CanOperate bool          `json:"canOperate"`
-	Holder     *actorJSON    `json:"holder"` // who holds its terminal, null when nobody
-	Denied     int           `json:"denied"` // hosts the proxy refused it in the last hour, not reached since
-	Previews   []previewJSON `json:"previews"`
+	ID         string    `json:"id"` // what every reference and address of it is: a spawn that has not made it yet has none
+	Name       string    `json:"name"`
+	Template   string    `json:"template"`
+	State      string    `json:"state"`
+	Running    bool      `json:"running"`
+	Activity   string    `json:"activity"`
+	Status     string    `json:"status"`
+	Waiting    bool      `json:"waiting"`
+	Stale      bool      `json:"stale"`
+	Creator    actorJSON `json:"creator"`
+	CreatedAt  time.Time `json:"createdAt"`
+	CanOperate bool      `json:"canOperate"`
+	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace: read-only.
+	GitIdentity *gitIdentityJSON `json:"gitIdentity,omitempty"`
+	Holder      *actorJSON       `json:"holder"` // who holds its terminal, null when nobody
+	Denied      int              `json:"denied"` // hosts the proxy refused it in the last hour, not reached since
+	Previews    []previewJSON    `json:"previews"`
 	// RichUI says the agent was spawned with the Rich UI: its chat opens (richChat).
 	RichUI bool `json:"richUI"`
 	// ImageRelease is the egzo release that built the agent's image, when the image says: the app points out one that is not the project's.
@@ -235,6 +239,13 @@ type agentJSON struct {
 // richUIJSON is what a template's Rich UI keeps of the agent.
 type richUIJSON struct {
 	Terminal bool `json:"terminal"`
+}
+
+// gitIdentityJSON is an agent's fixed commit identity and whether its instructions let it add a Co-authored-by: trailer.
+type gitIdentityJSON struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	CoAuthor bool   `json:"coAuthor"`
 }
 
 // feedJSON says how far the agents' activity can be trusted: live, connecting, stale, unavailable or offline, and why.
@@ -317,6 +328,9 @@ func (s *Server) agentOf(project string, a hub.AgentView, n *namer) agentJSON {
 	j := agentJSON{ID: a.ID, Name: a.Name, Template: a.Template, State: a.State, Running: a.Running(), Activity: a.Activity, Status: a.Status,
 		Waiting: a.Waiting, Stale: a.Stale, Creator: n.ref(project, a.Actor), CreatedAt: a.Created, CanOperate: a.CanOperate,
 		Denied: a.Denied, Previews: previewsOf(a.Previews), Task: taskViewOf(a.Task, n), RichUI: a.AHP, ImageRelease: a.ImageRelease}
+	if a.GitName != "" && a.GitEmail != "" {
+		j.GitIdentity = &gitIdentityJSON{Name: a.GitName, Email: a.GitEmail, CoAuthor: a.GitCoAuthor}
+	}
 	if a.Holder != "" {
 		holder := n.ref(project, a.Holder)
 		j.Holder = &holder
@@ -549,12 +563,15 @@ func (s *Server) spawn(w http.ResponseWriter, r *http.Request, user store.User) 
 		Template, Name, Task string
 		Unattended           bool
 		RichUI               bool
+		GitName, GitEmail    string
+		GitCoAuthor          bool
 	}
 	if !decode(w, r, &body) {
 		return
 	}
 	t, err := s.hub.StartSpawn(r.Context(), user, r.PathValue("project"), hub.Spawning{Template: strings.TrimSpace(body.Template),
-		Name: strings.TrimSpace(body.Name), Task: strings.TrimSpace(body.Task), Unattended: body.Unattended, RichUI: body.RichUI})
+		Name: strings.TrimSpace(body.Name), Task: strings.TrimSpace(body.Task), Unattended: body.Unattended, RichUI: body.RichUI,
+		GitName: strings.TrimSpace(body.GitName), GitEmail: strings.TrimSpace(body.GitEmail), GitCoAuthor: body.GitCoAuthor})
 	if err != nil {
 		s.problem(w, r, err)
 		return

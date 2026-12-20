@@ -772,7 +772,7 @@ func (e *Engine) Spawn(ctx context.Context, s links.SpawnRequest, progress func(
 	e.record("spawn %s %s", name, actor)
 	e.spawns = append(e.spawns, s)
 	e.project.Agents = append(e.project.Agents, links.Agent{Name: name, ID: newInstanceID(), Template: template, State: "running", Activity: "idle", Actor: actor,
-		Created: time.Now(), AHP: s.AHP})
+		Created: time.Now(), AHP: s.AHP, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor})
 	return name, nil
 }
 

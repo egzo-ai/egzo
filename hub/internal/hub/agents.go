@@ -20,7 +20,8 @@ import (
 func (h *Hub) seeAgents(project string, p links.Project) {
 	seen := make([]store.SeenAgent, 0, len(p.Agents))
 	for _, a := range p.Agents {
-		seen = append(seen, store.SeenAgent{ID: a.ID, Name: a.Name, Template: a.Template, Owner: a.Owner()})
+		seen = append(seen, store.SeenAgent{ID: a.ID, Name: a.Name, Template: a.Template, Owner: a.Owner(),
+			GitName: a.GitName, GitEmail: a.GitEmail, GitCoAuthor: a.GitCoAuthor})
 	}
 	if err := h.store.SeeAgents(context.Background(), project, seen, time.Now()); err != nil {
 		h.log.Warn("record a project's agents", "project", project, "err", err)

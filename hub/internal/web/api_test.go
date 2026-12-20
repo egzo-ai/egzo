@@ -728,3 +728,69 @@ func isAgent(v any, id, name string) bool {
 	got, _ := a["id"].(string)
 	return ok && a["kind"] == "agent" && got == id && a["name"] == name
 }
+
+func TestASpawnGivesAnAgentItsGitIdentityAndTheDetailsShowItReadOnly(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	b := r.browser()
+	b.signIn("admin")
+	path := "/p/" + r.id("web")
+
+	for _, bad := range []json_{
+		{"template": "coder", "name": "a", "gitName": "Ada"},
+		{"template": "coder", "name": "b", "gitName": "Ada\nLovelace", "gitEmail": "ada@example.com"},
+		{"template": "coder", "name": "c", "gitName": "Ada", "gitEmail": "not-an-email"},
+	} {
+		if code, out := b.post(path+"/spawn", bad); code != http.StatusBadRequest || out["code"] != "bad_request" || out["message"] == "" {
+			t.Errorf("spawn %v = %d %v, want 400", bad, code, out)
+		}
+	}
+	if len(r.fakes["web"].Spawns()) != 0 {
+		t.Fatalf("a malformed identity reached the project: %+v", r.fakes["web"].Spawns())
+	}
+
+	code, out := b.post(path+"/spawn", json_{"template": "coder", "name": "ada", "gitName": " Ada Lovelace ", "gitEmail": "ada@example.com", "gitCoAuthor": true})
+	if code != http.StatusAccepted {
+		t.Fatalf("spawn = %d %v", code, out)
+	}
+	r.hub.WaitForTasks()
+	got := r.fakes["web"].Spawns()
+	if len(got) != 1 || got[0].GitName != "Ada Lovelace" || got[0].GitEmail != "ada@example.com" || !got[0].GitCoAuthor {
+		t.Fatalf("the project was asked %+v", got)
+	}
+
+	var agent map[string]any
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		_, page := b.get(path)
+		for _, a := range list(page, "agents") {
+			if a["name"] == "ada" {
+				agent = a
+			}
+		}
+		if agent != nil && agent["state"] == "running" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if agent == nil || at(agent, "gitIdentity", "name") != "Ada Lovelace" || at(agent, "gitIdentity", "email") != "ada@example.com" ||
+		at(agent, "gitIdentity", "coAuthor") != true {
+		t.Fatalf("the agent's details = %v", agent)
+	}
+	id, _ := agent["id"].(string)
+	_, answer := b.get(path + "/a/" + id)
+	if at(answer, "agent", "gitIdentity", "name") != "Ada Lovelace" || at(answer, "agent", "gitIdentity", "coAuthor") != true {
+		t.Errorf("the agent page = %v", answer)
+	}
+
+	// the identity stays with the agent's history after it is removed
+	if code, _ := b.post(path+"/a/"+id+"/rm", nil); code != http.StatusAccepted {
+		t.Fatalf("rm = %d", code)
+	}
+	r.hub.WaitForTasks()
+	_, gone := b.get(path + "/a/" + id)
+	if at(gone, "agent", "gitIdentity", "name") != "Ada Lovelace" || at(gone, "agent", "gitIdentity", "email") != "ada@example.com" ||
+		at(gone, "agent", "removedAt") == nil {
+		t.Errorf("the removed agent = %v", gone)
+	}
+}

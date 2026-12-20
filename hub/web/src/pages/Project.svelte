@@ -28,6 +28,7 @@
   import GraphView from "../components/GraphView.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
   import { featureOff } from "../lib/features";
+  import { gitIdentityError, initialGitIdentity, templateHasGit } from "../lib/gitident";
   import ResourceCells from "../components/ResourceCells.svelte";
   import JobsView from "../components/JobsView.svelte";
   import { resourcesEvery } from "../lib/resources";
@@ -45,7 +46,8 @@
   let members = $state<Members | null>(null);
   let invites = $state<Invite[]>([]);
   let spawning = $state(false);
-  let spawnForm = $state({ template: "", name: "", suggested: "", task: "", unattended: false, richUI: false });
+  let spawnForm = $state({ template: "", name: "", suggested: "", task: "", unattended: false, richUI: false,
+    gitName: "", gitEmail: "", coAuthor: true });
   let spawnError = $state("");
   let templates = $state<Template[] | null>(null);
   let templatesError = $state("");
@@ -117,13 +119,18 @@
   function openSpawn(chosen?: string) {
     const template = chosen ?? project?.templates[0] ?? "";
     const suggested = suggest(template);
-    spawnForm = { template, name: suggested, suggested, task: "", unattended: false, richUI: false };
+    const git = initialGitIdentity(app.user);
+    spawnForm = { template, name: suggested, suggested, task: "", unattended: false, richUI: false, gitName: git.name, gitEmail: git.email, coAuthor: git.coAuthor };
     spawnError = "";
     spawning = true;
   }
 
   // the Rich UI needs the template's harness to have an AHP mode: the box shows for every template, disabled and cleared where it has none
   const richUIOffered = $derived(!!project?.richUI?.[spawnForm.template]);
+  // the commit identity is offered only for a template with a git workspace, and only when the link has git-identity
+  const spawnHasGit = $derived(templateHasGit(templates?.find((t) => t.name === spawnForm.template)));
+  const gitIdentityOff = $derived(featureOff(project, "git-identity"));
+  const gitError = $derived(spawnHasGit && !gitIdentityOff ? gitIdentityError(spawnForm.gitName.trim(), spawnForm.gitEmail.trim()) : "");
   // what needs a feature the hub and the project's link do not both have is disabled, and says why
   const ahpOff = $derived(featureOff(project, "ahp-preview"));
   const previewsOff = $derived(featureOff(project, "previews"));
@@ -177,9 +184,19 @@
     if (nameError) return;
     submitting = true;
     try {
+      let available = templates;
+      if (!available) {
+        available = await api.templates(id).catch(() => null);
+        if (available) templates = available;
+      }
+      const gitTemplate = templateHasGit(available?.find((t) => t.name === spawnForm.template));
+      const gitName = spawnForm.gitName.trim(), gitEmail = spawnForm.gitEmail.trim();
+      const identityError = gitTemplate && !gitIdentityOff ? gitIdentityError(gitName, gitEmail) : "";
+      if (identityError) return;
       const unattended = spawnForm.unattended; // nobody opens the terminal of an agent that runs alone
       const richUI = spawnForm.richUI && richUIOffered;
-      const task = await api.spawn(id, spawnForm.template, spawnForm.name.trim(), spawnForm.task.trim(), unattended, richUI);
+      const git = gitTemplate && !gitIdentityOff ? { name: gitName, email: gitEmail, coAuthor: spawnForm.coAuthor } : undefined;
+      const task = await api.spawn(id, spawnForm.template, spawnForm.name.trim(), spawnForm.task.trim(), unattended, richUI, git);
       spawning = false;
       followTask(id, task, (ended) => {
         const made = ended.agent.kind === "agent" ? ended.agent.id : undefined;
@@ -494,6 +511,16 @@
               <button type="button" class="btn" data-icon-only aria-label="Another suggestion" title="Another suggestion" onclick={anotherName}><Icon name="refresh" /></button>
             </span>
             {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
+          {#if spawnHasGit}
+            <div class="field"><label for="sp-git-author">Git author<span class="muted"> · the commit identity, fixed at spawn</span></label>
+              <input id="sp-git-author" class="input" bind:value={spawnForm.gitName} maxlength="100" disabled={!!gitIdentityOff} title={gitIdentityOff || undefined} data-testid="git-author" aria-invalid={gitError ? "true" : undefined} aria-describedby={gitError ? "sp-git-error" : undefined} /></div>
+            <div class="field"><label for="sp-git-email">Git email</label>
+              <input id="sp-git-email" class="input" type="email" bind:value={spawnForm.gitEmail} maxlength="254" disabled={!!gitIdentityOff} title={gitIdentityOff || undefined} data-testid="git-email" /></div>
+            {#if gitError}<span class="field-error" id="sp-git-error" role="alert">{gitError}</span>{/if}
+            {#if gitIdentityOff}<span class="help">{gitIdentityOff}</span>{/if}
+            <label class="check-row"><input type="checkbox" bind:checked={spawnForm.coAuthor} disabled={!!gitIdentityOff} data-testid="co-author" />
+              <span>Inform agent it can add a Co-authored-by suffix to your commits</span></label>
+          {/if}
           <div class="field"><label for="sp-task">Initial task{#if !spawnForm.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
             <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3" data-testid="task"></textarea></div>
           <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />

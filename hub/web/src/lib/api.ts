@@ -111,9 +111,13 @@ export const api = {
 
   project: (id: string) => request<Project>("GET", project(id)),
   /** Answered at once: the hub runs the spawn as a task, and the agent is in the project from then on. */
-  /** task is what the agent starts on: typed as its first prompt, or, unattended, sent to it as a request from the user. */
-  spawn: (id: string, template: string, agentName: string, task = "", unattended = false, richUI = false) =>
-    request<{ task: Task }>("POST", `${project(id)}/spawn`, { template, name: agentName, task, unattended, richUI }).then((r) => r.task),
+  /** task is what the agent starts on: typed as its first prompt, or, unattended, sent to it as a request from the user.
+   * git is the commit identity for a template with a git workspace. */
+  spawn: (id: string, template: string, agentName: string, task = "", unattended = false, richUI = false, git?: { name: string; email: string; coAuthor: boolean }) =>
+    request<{ task: Task }>("POST", `${project(id)}/spawn`, {
+      template, name: agentName, task, unattended, richUI,
+      gitName: git?.name ?? "", gitEmail: git?.email ?? "", gitCoAuthor: git?.coAuthor ?? false,
+    }).then((r) => r.task),
   /** The project's activity, or one agent's: the latest tasks, newest first. */
   tasks: (id: string, agentName = "") =>
     request<{ tasks: Task[] }>("GET", `${project(id)}/tasks${agentName ? "?agent=" + enc(agentName) : ""}`).then((r) => r.tasks),

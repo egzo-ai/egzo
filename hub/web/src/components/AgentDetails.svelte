@@ -73,6 +73,10 @@
       <div class="metaline" data-testid="details">
         <span><span class="k">template</span> {#if a.template}<a class="tpl-link" href={href.template(project, a.template)} title="Template details: what {a.template} gives an agent"><Icon name="bot" size="sm" />{a.template}</a>{:else}<span class="muted">none</span>{/if}</span>
         <span data-testid="owner"><span class="k">owner</span> <Actor actor={a.creator} {project} /></span>
+        {#if a.gitIdentity}
+          <span data-testid="git-identity" title="Commit identity fixed at spawn"><span class="k">git author</span> {a.gitIdentity.name} &lt;{a.gitIdentity.email}&gt;</span>
+          <span data-testid="co-author"><span class="k">co-authored-by</span> {a.gitIdentity.coAuthor ? "allowed" : "not allowed"}</span>
+        {/if}
         <span title={stamp(a.createdAt)}><span class="k">created</span> {ago(a.createdAt)}</span>
         {#if a.removedAt}<span title={stamp(a.removedAt)} data-testid="removed-at"><span class="k">removed</span> {ago(a.removedAt)}</span>{/if}
         {#if a.status}
