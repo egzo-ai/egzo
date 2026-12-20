@@ -7,7 +7,8 @@
   import type { ActionEnvelope, Snapshot } from "@microsoft/agent-host-protocol";
   import { api, chatURL } from "../lib/api";
   import { getDraft, setDraft } from "../lib/drafts";
-  import { apply, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
+  import { apply, contextOf, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
+  import { contextText, contextTip, usagePercent, usageTone } from "../lib/resources";
   import type { ChatMessage } from "../lib/types";
   import { workspace } from "../lib/workspace.svelte";
   import "@fontsource-variable/inter/wght.css";
@@ -102,6 +103,8 @@
         failure = String(r.error.message ?? "The agent refused the chat.");
         return;
       }
+      // the root snapshot carries the model catalog the context gauge reads maxContextWindow from
+      for (const snapshot of r.result?.snapshots ?? []) chat = withSnapshot(chat, snapshot as Snapshot);
       if (chat.channel) await subscribeAll();
       else status = "waiting";
     }
@@ -151,7 +154,7 @@
           const channel = String(m.params?.chat ?? "");
           if (!channel) return;
           if (channel !== chat.channel) {
-            chat = emptyChat(session, channel);
+            chat = { ...emptyChat(session, channel), rootState: chat.rootState };
             if (!started) void initialize();
             else void subscribeAll();
           } else if (!started) {
@@ -284,6 +287,8 @@
   const turn = $derived(running(chat));
   const pending = $derived(pendingOf(chat.state));
   const model = $derived(modelName([...turns].reverse().find((t) => t.usage?.model)?.usage?.model));
+  const context = $derived(contextOf(chat));
+  const contextPct = $derived(context ? usagePercent(context.used, context.max ?? 0) : null);
   const canSend = $derived(!!chat.channel && status === "live");
 
   // the clock of the turn that runs
@@ -462,6 +467,15 @@
 
       <div class="meta">
         {#if model}<span class="model" data-testid="chat-model" title="the model of the last turn">{model}</span>{/if}
+        {#if context}
+          <span class="context" data-testid="context" title={contextTip(context)}>
+            {#if contextPct !== null}
+              <span class="gauge" role="progressbar" aria-label="context" aria-valuemin="0" aria-valuemax="100" aria-valuenow={contextPct} data-tone={usageTone(contextPct)}><i style:width={`${contextPct}%`}></i><span class="v">{contextText(context)}</span></span>
+            {:else}
+              <span class="v">{contextText(context)}</span>
+            {/if}
+          </span>
+        {/if}
         <ConnectionStatus state={connection} />
       </div>
     </div>
@@ -503,6 +517,14 @@
   .note button { font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 12px; cursor: pointer; }
   .readonly { margin: 0; text-align: center; font-size: 14px; color: var(--text-3); padding: 14px 0 4px; }
   .meta { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 10px; min-height: 20px; }
+  /* the model call's context usage: a gauge of the model's window, the tokens written on it; used tokens only when the window is unknown */
+  .context { flex: none; display: inline-flex; align-items: center; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+  .context .gauge { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 6rem; height: 20px; padding: 0 9px; border-radius: 999px; background: var(--surface-3); overflow: hidden; box-sizing: border-box; }
+  .context .gauge i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .context .gauge[data-tone="warn"] i { background: color-mix(in srgb, var(--status-warn) 50%, transparent); }
+  .context .gauge[data-tone="high"] i { background: color-mix(in srgb, var(--status-error) 50%, transparent); }
+  .context .gauge .v { position: relative; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+  .context > .v { font-variant-numeric: tabular-nums; }
 
   .composer { display: grid; gap: 4px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 24px; padding: 8px 8px 8px 16px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.10), 0 1px 2px rgb(0 0 0 / 0.06); transition: border-color var(--dur-fast); }
   .composer:focus-within { border-color: var(--text-3); }

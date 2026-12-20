@@ -4,12 +4,14 @@
 // serverSeq, which a reconnect resumes from. This is the pure part, tested on its own: ChatView.svelte owns the socket and draws the view
 // this file derives from the state (turnsOf, pendingOf, ...).
 
-import { chatReducer, sessionReducer } from "@microsoft/agent-host-protocol";
+import { chatReducer, rootReducer, sessionReducer } from "@microsoft/agent-host-protocol";
 import type {
   ActionEnvelope,
   ChatAction,
   ChatState,
   ResponsePart,
+  RootAction,
+  RootState,
   SessionAction,
   SessionState,
   Snapshot,
@@ -26,21 +28,55 @@ export interface Chat {
   /** The chat as the server holds it, from its snapshot on; null until subscribed. */
   state: ChatState | null;
   sessionState: SessionState | null;
+  /** The host's root state (the model catalog whose maxContextWindow the context gauge uses); null until subscribed. */
+  rootState: RootState | null;
+  /** The latest main-conversation usage report: input tokens of the latest model call, its model, and its window from _meta. */
+  contextReport: ContextReport | null;
   /** The newest serverSeq applied, of any channel: what a reconnect says it saw. */
   seq: number;
   /** Per channel, the serverSeq its snapshot was taken at: an action at or before it is in the snapshot already. */
   from: Record<string, number>;
 }
 
-export const emptyChat = (session = "", channel = ""): Chat => ({ session, channel, state: null, sessionState: null, seq: 0, from: {} });
+/** The latest main-conversation model call's context figures, as the chat reported them. */
+export interface ContextReport {
+  /** Input tokens of the call: uncached plus cache read and cache write. */
+  used: number;
+  /** The model that answered the call, as the catalog names it (provider/model). */
+  model: string;
+  /** The window the report carried in its _meta.contextWindow, or 0 when it carried none. */
+  window: number;
+}
+
+/** What the context gauge shows: the tokens the latest main-conversation call used, against the model's window when known. */
+export interface ContextUsage {
+  used: number;
+  /** The model's context window, or null when neither the report nor the catalog says it. */
+  max: number | null;
+}
+
+export const emptyChat = (session = "", channel = ""): Chat => ({
+  session,
+  channel,
+  state: null,
+  sessionState: null,
+  rootState: null,
+  contextReport: null,
+  seq: 0,
+  from: {},
+});
 
 /** The chat with a snapshot of one of its channels, as a subscribe or a reconnect answers it. */
 export function withSnapshot(chat: Chat, snapshot: Snapshot): Chat {
   const from = { ...chat.from, [snapshot.resource]: snapshot.fromSeq };
   const seq = Math.max(chat.seq, snapshot.fromSeq);
-  if (snapshot.resource === chat.channel) return { ...chat, state: snapshot.state as ChatState, from, seq };
+  if (snapshot.resource === ROOT) return { ...chat, rootState: snapshot.state as RootState, from, seq };
+  if (snapshot.resource === chat.channel) {
+    const state = snapshot.state as ChatState;
+    return { ...chat, state, contextReport: reportFromState(state), from, seq };
+  }
   if (snapshot.resource === chat.session) return { ...chat, sessionState: snapshot.state as SessionState, from, seq };
-  return { ...chat, seq };
+  return { ...chat, from, seq };
 }
 
 /** The chat after one action the server sent. An action the server rejected changed nothing there, and changes nothing here. */
@@ -49,12 +85,78 @@ export function apply(chat: Chat, envelope: ActionEnvelope): Chat {
   const seq = typeof envelope.serverSeq === "number" ? Math.max(chat.seq, envelope.serverSeq) : chat.seq;
   if (envelope.rejectionReason !== undefined) return { ...chat, seq };
   if (envelope.channel === chat.channel && chat.state) {
-    return { ...chat, seq, state: chatReducer(chat.state, envelope.action as ChatAction) };
+    const action = envelope.action as Json;
+    let contextReport = chat.contextReport;
+    if (action?.type === "chat/usage") {
+      // only the main conversation's latest call drives the context gauge: a subagent's step within the turn is not it
+      const report = usageReport(action.usage as UsageInfo | undefined, action._meta as Record<string, unknown> | undefined);
+      if (report) contextReport = report;
+    }
+    return { ...chat, seq, contextReport, state: chatReducer(chat.state, envelope.action as ChatAction) };
   }
   if (envelope.channel === chat.session && chat.sessionState) {
     return { ...chat, seq, sessionState: sessionReducer(chat.sessionState, envelope.action as SessionAction) };
   }
+  if (envelope.channel === ROOT) {
+    return { ...chat, seq, rootState: rootReducer(chat.rootState ?? { agents: [] }, envelope.action as RootAction) };
+  }
   return { ...chat, seq };
+}
+
+/** The context usage of the latest main-conversation model call, from its report's _meta.contextWindow or else the root catalog's
+ * maxContextWindow for its model. Null until the chat reported a usage. */
+export function contextOf(chat: Chat): ContextUsage | null {
+  const report = chat.contextReport;
+  if (!report) return null;
+  const max = report.window > 0 ? report.window : catalogWindow(chat.rootState, report.model);
+  return { used: report.used, max: max > 0 ? max : null };
+}
+
+/** The context window a root catalog gives a model id, or 0 when it does not say. */
+function catalogWindow(root: RootState | null, model: string): number {
+  if (!root || !model) return 0;
+  for (const agent of root.agents ?? []) {
+    for (const m of agent.models ?? []) {
+      if (m.id === model && typeof m.maxContextWindow === "number" && Number.isFinite(m.maxContextWindow) && m.maxContextWindow > 0) {
+        return m.maxContextWindow;
+      }
+    }
+  }
+  return 0;
+}
+
+/** The latest usage the chat state restores: the active turn's, or the last turn in the history that reported one. */
+function reportFromState(state: ChatState | null): ContextReport | null {
+  if (!state) return null;
+  const active = usageReport(state.activeTurn?.usage);
+  if (active) return active;
+  for (let i = state.turns.length - 1; i >= 0; i--) {
+    const report = usageReport(state.turns[i].usage);
+    if (report) return report;
+  }
+  return null;
+}
+
+/** One usage report of the main chat: not a subagent's, and with the latest call's input tokens. Its window is _meta.contextWindow. */
+function usageReport(usage: UsageInfo | undefined, actionMeta?: Record<string, unknown>): ContextReport | null {
+  if (!usage || hasSubagent(usage._meta) || hasSubagent(actionMeta)) return null;
+  const used = usage.inputTokens;
+  if (typeof used !== "number" || !Number.isFinite(used) || used < 0) return null;
+  return { used, model: typeof usage.model === "string" ? usage.model : "", window: contextWindow(usage._meta) };
+}
+
+/** Whether an AHP _meta attributes a step to a subagent (the `subagent` key, as tool calls and usage carry it). */
+function hasSubagent(meta: unknown): boolean {
+  if (!meta || typeof meta !== "object") return false;
+  const subagent = (meta as Record<string, unknown>).subagent;
+  return subagent !== undefined && subagent !== null && subagent !== false;
+}
+
+/** A positive token count in _meta.contextWindow, or 0 when absent or not a window. */
+function contextWindow(meta: Record<string, unknown> | undefined): number {
+  if (!meta || typeof meta !== "object") return 0;
+  const window = meta.contextWindow;
+  return typeof window === "number" && Number.isFinite(window) && window > 0 ? window : 0;
 }
 
 // ─── The view ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

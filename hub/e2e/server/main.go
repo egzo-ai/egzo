@@ -354,6 +354,10 @@ type command struct {
 	OutputHash    string            `json:"output_hash"`
 	Reason        string            `json:"reason"`
 	KilledBy      string            `json:"killed_by"`
+	// the context window of the scripted AHP server's model (op rich-agent): on each usage report's _meta when non-zero; catalog is its
+	// model catalog's maxContextWindow (200000 when omitted, 0 for none)
+	Window  int  `json:"window"`
+	Catalog *int `json:"catalog"`
 }
 
 // auditRequest is a request inside a terminated connection: whose credential went with it, or why none did.
@@ -551,7 +555,11 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 			}
 			a.AHP = true
 			e.SetAgent(a)
-			server := newScriptedAHP("ses_" + c.Agent)
+			catalog := 200000
+			if c.Catalog != nil {
+				catalog = *c.Catalog
+			}
+			server := newScriptedAHP("ses_"+c.Agent, c.Window, catalog)
 			if c.State == "late" { // its server registers the main session a moment after egzo names it
 				server.refuse = 2
 			}

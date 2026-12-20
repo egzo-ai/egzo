@@ -43,6 +43,10 @@ type scriptedAHP struct {
 	// asked are the questions and the tool approvals the running turn waits for, by request or tool call id: what a client answers goes
 	// there (the chat/inputCompleted or chat/toolCallConfirmed it dispatched)
 	asked map[string]chan map[string]any
+	// the model's context window: as the usage report's _meta.contextWindow (0 for none, as opencode-ahp does not send it), and in the
+	// root catalog's maxContextWindow (0 for none, as a harness that does not say its models do)
+	contextWindow int
+	catalogMax    int
 }
 
 type envelope struct {
@@ -79,21 +83,32 @@ func (c *ahpConn) reply(line []byte) {
 	_, _ = c.out.Write(append(line, '\n'))
 }
 
-func newScriptedAHP(session string) *scriptedAHP {
-	return &scriptedAHP{
-		main:    ahp.SessionURIs(session),
-		title:   "Explain the parser",
-		conns:   map[*ahpConn]struct{}{},
-		clients: map[string]bool{},
-		asked:   map[string]chan map[string]any{},
-		// what the agent did before the page was opened: a turn the chat's history holds
-		turns: []map[string]any{{
-			"id": "turn-before", "message": map[string]any{"text": "Explain the parser", "origin": map[string]any{"kind": "user"}}, "state": "complete",
-			"startedAt": "2026-11-25T10:00:00Z", "duration": 3200,
-			"responseParts": []any{map[string]any{"kind": "markdown", "id": "m0", "content": "It is a **recursive descent** parser."}},
-			"usage":         map[string]any{"inputTokens": 5400, "outputTokens": 120, "model": "opencode-go/glm-5.3-flash"},
-		}},
+func newScriptedAHP(session string, contextWindow, catalogMax int) *scriptedAHP {
+	s := &scriptedAHP{
+		main:          ahp.SessionURIs(session),
+		title:         "Explain the parser",
+		conns:         map[*ahpConn]struct{}{},
+		clients:       map[string]bool{},
+		asked:         map[string]chan map[string]any{},
+		contextWindow: contextWindow,
+		catalogMax:    catalogMax,
 	}
+	// what the agent did before the page was opened: a turn the chat's history holds
+	s.turns = []map[string]any{{
+		"id": "turn-before", "message": map[string]any{"text": "Explain the parser", "origin": map[string]any{"kind": "user"}}, "state": "complete",
+		"startedAt": "2026-11-25T10:00:00Z", "duration": 3200,
+		"responseParts": []any{map[string]any{"kind": "markdown", "id": "m0", "content": "It is a **recursive descent** parser."}},
+		"usage":         s.usage(map[string]any{"inputTokens": 5400, "outputTokens": 120, "model": "opencode-go/glm-5.3-flash"}),
+	}}
+	return s
+}
+
+// usage is a usage report, with the model's context window in _meta when this server sends one.
+func (s *scriptedAHP) usage(u map[string]any) map[string]any {
+	if s.contextWindow > 0 {
+		u["_meta"] = map[string]any{"contextWindow": s.contextWindow}
+	}
+	return u
 }
 
 // loremWords is junk text for the "several" turn's thoughts and tool output.
@@ -166,11 +181,21 @@ func (s *scriptedAHP) serve(conn net.Conn, readOnly bool) {
 		}
 		switch m.Method {
 		case "initialize":
+			var initial []string
+			_ = json.Unmarshal(m.Params["initialSubscriptions"], &initial)
 			s.mu.Lock()
 			s.clients[str("clientId")] = true
 			c.subs[ahp.RootChannel] = true
+			snapshots := []any{}
+			for _, uri := range initial {
+				if uri == ahp.RootChannel {
+					if snap := s.snapshotLocked(uri); snap != nil {
+						snapshots = append(snapshots, snap)
+					}
+				}
+			}
 			s.mu.Unlock()
-			answer(map[string]any{"protocolVersion": "1.0.0", "serverInfo": map[string]any{"name": "scripted-ahp", "version": "1"}, "snapshots": []any{}})
+			answer(map[string]any{"protocolVersion": "1.0.0", "serverInfo": map[string]any{"name": "scripted-ahp", "version": "1"}, "snapshots": snapshots})
 		case "reconnect":
 			var subs []string
 			var last int
@@ -263,7 +288,13 @@ func (s *scriptedAHP) snapshotLocked(channel string) map[string]any {
 		state = map[string]any{"resource": s.main.Session, "provider": "opencode", "title": s.title, "status": 1, "createdAt": "2026-11-25T10:00:00Z",
 			"modifiedAt": time.Now().UTC().Format(time.RFC3339), "lifecycle": "ready", "activeClients": []any{}, "chats": []any{}, "defaultChat": s.main.Chat}
 	case ahp.RootChannel:
-		state = map[string]any{"agents": []any{}}
+		agents := []any{}
+		if s.catalogMax > 0 {
+			agents = append(agents, map[string]any{"provider": "opencode-go", "displayName": "OpenCode", "description": "OpenCode", "models": []any{
+				map[string]any{"id": "opencode-go/glm-5.3-flash", "provider": "opencode-go", "name": "GLM 5.3 Flash", "maxContextWindow": s.catalogMax},
+			}})
+		}
+		state = map[string]any{"agents": agents}
 	default:
 		return nil
 	}
@@ -685,7 +716,7 @@ func (s *scriptedAHP) run(id, text string) {
 		!step(map[string]any{"type": "chat/responsePart", "part": map[string]any{"kind": "markdown", "id": "m1", "content": "The README says how to "}}) ||
 		!step(map[string]any{"type": "chat/delta", "partId": "m1", "content": "**build** the project:\n\n"}) ||
 		!step(map[string]any{"type": "chat/delta", "partId": "m1", "content": "```sh\nmake\n```\n"}) ||
-		!step(map[string]any{"type": "chat/usage", "usage": map[string]any{"inputTokens": 12400, "outputTokens": 310, "cacheReadTokens": 9000, "model": "opencode-go/glm-5.3-flash"}}) {
+		!step(map[string]any{"type": "chat/usage", "usage": s.usage(map[string]any{"inputTokens": 12400, "outputTokens": 310, "cacheReadTokens": 9000, "model": "opencode-go/glm-5.3-flash"})}) {
 		return
 	}
 	time.Sleep(150 * time.Millisecond)

@@ -814,3 +814,54 @@ def test_a_phone_keyboard_keeps_the_composer_above_it(single_hub, page):
     page.evaluate("window.__vv.height = 844; window.__vv.dispatchEvent(new Event('resize'))")
     expect(page.locator("html")).not_to_have_attribute("data-keyboard", "")
     expect(page.locator(".app")).to_have_css("height", "844px")
+
+
+def test_context_usage_is_a_gauge_under_the_composer_from_the_chat_stream(single_hub, page):
+    """The Rich UI computes context usage in the page: opencode from the model catalog, Claude Code from _meta, else used only."""
+    hub = single_hub
+    sign_in(page, hub, "admin")
+
+    # opencode: the window comes from the root catalog's maxContextWindow for the usage's model
+    hub.world("rich-agent", project="web", agent="catalog")
+    open_chat(page, hub, "catalog")
+    context = chat(page).get_by_test_id("context")
+    expect(context).to_have_text("5.4k / 200k")
+    gauge = context.get_by_role("progressbar")
+    expect(gauge).to_have_attribute("aria-valuenow", "3")
+    expect(gauge).to_have_attribute("data-tone", "ok")
+    expect(context).to_have_attribute("title", "context 5400 / 200000 tokens (3%)")
+    # it sits in the meta row under the composer, beside the model and the connection status
+    composer = chat(page).locator(".composer").bounding_box()
+    model = chat(page).get_by_test_id("chat-model").bounding_box()
+    status = chat(page).get_by_test_id("chat-status").bounding_box()
+    box = context.bounding_box()
+    assert composer and model and status and box, (composer, model, status, box)
+    assert box["y"] >= composer["y"] + composer["height"] - 1, (box, composer)
+    middle = box["y"] + box["height"] / 2
+    assert abs(middle - (model["y"] + model["height"] / 2)) <= 4, (box, model)
+    assert abs(middle - (status["y"] + status["height"] / 2)) <= 4, (box, status)
+    # the next model call replaces the figure
+    input_box = chat(page).get_by_label("Prompt")
+    input_box.fill("Read the README")
+    input_box.press("Control+Enter")
+    expect(chat(page).locator("article.turn").last).to_have_attribute("data-state", "complete")
+    expect(context).to_have_text("12k / 200k")
+    expect(context.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "6")
+
+    # Claude Code: the usage report carries context.window in _meta.contextWindow, and there is no model catalog window
+    hub.world("rich-agent", project="web", agent="meta", window=100000, catalog=0)
+    open_chat(page, hub, "meta")
+    context = chat(page).get_by_test_id("context")
+    expect(context).to_have_text("5.4k / 100k")
+    expect(context.get_by_role("progressbar")).to_have_attribute("aria-valuenow", "5")
+    expect(context).to_have_attribute("title", "context 5400 / 100000 tokens (5%)")
+
+    # no window anywhere: the used tokens only, with no gauge
+    hub.world("rich-agent", project="web", agent="nowin", catalog=0)
+    open_chat(page, hub, "nowin")
+    context = chat(page).get_by_test_id("context")
+    expect(context).to_have_text("5.4k")
+    expect(context.get_by_role("progressbar")).to_have_count(0)
+    expect(context).to_have_attribute("title", "context 5400 tokens")
+    # and nothing in the agent's details pane (the gauge is the chat's)
+    expect(page.get_by_test_id("details").get_by_test_id("context")).to_have_count(0)
