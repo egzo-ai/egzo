@@ -28,7 +28,7 @@
   import GraphView from "../components/GraphView.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
   import { featureOff } from "../lib/features";
-  import { gitIdentityError, initialGitIdentity, templateHasGit } from "../lib/gitident";
+  import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing, templateHasGit } from "../lib/gitident";
   import ResourceCells from "../components/ResourceCells.svelte";
   import JobsView from "../components/JobsView.svelte";
   import { resourcesEvery } from "../lib/resources";
@@ -48,6 +48,7 @@
   let spawning = $state(false);
   let spawnForm = $state({ template: "", name: "", suggested: "", task: "", unattended: false, richUI: false,
     gitName: "", gitEmail: "", coAuthor: true });
+  let gitEditing = $state(false);
   let spawnError = $state("");
   let templates = $state<Template[] | null>(null);
   let templatesError = $state("");
@@ -120,6 +121,7 @@
     const template = chosen ?? project?.templates[0] ?? "";
     const suggested = suggest(template);
     const git = initialGitIdentity(app.user);
+    gitEditing = startsGitIdentityEditing(git);
     spawnForm = { template, name: suggested, suggested, task: "", unattended: false, richUI: false, gitName: git.name, gitEmail: git.email, coAuthor: git.coAuthor };
     spawnError = "";
     spawning = true;
@@ -511,16 +513,6 @@
               <button type="button" class="btn" data-icon-only aria-label="Another suggestion" title="Another suggestion" onclick={anotherName}><Icon name="refresh" /></button>
             </span>
             {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
-          {#if spawnHasGit}
-            <div class="field"><label for="sp-git-author">Git author<span class="muted"> · the commit identity, fixed at spawn</span></label>
-              <input id="sp-git-author" class="input" bind:value={spawnForm.gitName} maxlength="100" disabled={!!gitIdentityOff} title={gitIdentityOff || undefined} data-testid="git-author" aria-invalid={gitError ? "true" : undefined} aria-describedby={gitError ? "sp-git-error" : undefined} /></div>
-            <div class="field"><label for="sp-git-email">Git email</label>
-              <input id="sp-git-email" class="input" type="email" bind:value={spawnForm.gitEmail} maxlength="254" disabled={!!gitIdentityOff} title={gitIdentityOff || undefined} data-testid="git-email" /></div>
-            {#if gitError}<span class="field-error" id="sp-git-error" role="alert">{gitError}</span>{/if}
-            {#if gitIdentityOff}<span class="help">{gitIdentityOff}</span>{/if}
-            <label class="check-row"><input type="checkbox" bind:checked={spawnForm.coAuthor} disabled={!!gitIdentityOff} data-testid="co-author" />
-              <span>Inform agent it can add a Co-authored-by suffix to your commits</span></label>
-          {/if}
           <div class="field"><label for="sp-task">Initial task{#if !spawnForm.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
             <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3" data-testid="task"></textarea></div>
           <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
@@ -528,6 +520,33 @@
               {#if ahpOff}<span class="help" data-testid="ahp-off">{ahpOff}</span>{:else if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
           <label class="check-row"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" />
             <span><span class="check-title">Unattended</span><span class="help">Instruct the agent that you will not watch the chat.</span></span></label>
+          {#if spawnHasGit}
+            {#if gitIdentityOff}
+              <div class="field"><label for="sp-git-author">Git author</label>
+                <input id="sp-git-author" class="input" bind:value={spawnForm.gitName} maxlength="100" disabled title={gitIdentityOff} data-testid="git-author" /></div>
+              <div class="field"><label for="sp-git-email">Git email</label>
+                <input id="sp-git-email" class="input" type="email" bind:value={spawnForm.gitEmail} maxlength="254" disabled title={gitIdentityOff} data-testid="git-email" /></div>
+              <span class="help">{gitIdentityOff}</span>
+              <label class="check-row"><input type="checkbox" bind:checked={spawnForm.coAuthor} disabled data-testid="co-author" />
+                <span>Inform agent it can add a Co-authored-by suffix to your commits</span></label>
+            {:else if gitEditing}
+              <div class="field"><label for="sp-git-author">Git author</label>
+                <input id="sp-git-author" class="input" bind:value={spawnForm.gitName} maxlength="100" title="Commit identity, fixed at spawn" data-testid="git-author" aria-invalid={gitError ? "true" : undefined} aria-describedby={gitError ? "sp-git-error" : undefined} /></div>
+              <div class="field"><label for="sp-git-email">Git email</label>
+                <input id="sp-git-email" class="input" type="email" bind:value={spawnForm.gitEmail} maxlength="254" data-testid="git-email" /></div>
+              {#if gitError}<span class="field-error" id="sp-git-error" role="alert">{gitError}</span>{/if}
+              <label class="check-row"><input type="checkbox" bind:checked={spawnForm.coAuthor} data-testid="co-author" />
+                <span>Inform agent it can add a Co-authored-by suffix to your commits</span></label>
+            {:else}
+              <dl class="facts" data-testid="git-identity-summary" title="Commit identity, fixed at spawn">
+                <dt>git author</dt>
+                <dd><span data-testid="git-author">{spawnForm.gitName.trim() || spawnForm.gitEmail.trim() ? `${spawnForm.gitName.trim()} <${spawnForm.gitEmail.trim()}>` : "none"}</span>
+                  <button type="button" class="btn" data-size="sm" data-testid="git-edit" onclick={() => (gitEditing = true)}>Edit</button></dd>
+                <dt>co-authored-by</dt>
+                <dd data-testid="co-author" title="Whether its instructions allow a Co-authored-by: trailer">{spawnForm.coAuthor ? "allowed" : "not allowed"}</dd>
+              </dl>
+            {/if}
+          {/if}
         {/if}
         {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}
       </form>
@@ -540,3 +559,10 @@
 {:else}
   <div class="page"><p class="muted">Loading…</p></div>
 {/if}
+
+<style>
+  .facts { font-size: var(--text-xs); }
+  .facts dt { color: var(--text-3); }
+  .facts dd { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
+  .facts dd > span { overflow-wrap: anywhere; }
+</style>

@@ -1,5 +1,6 @@
-// The commit identity a hub user gives an agent at spawn: prefilled from their profile, editable for this agent, and fixed from
-// then on. It applies only to templates whose workspaces include a git workspace, and reaches git through user.name/user.email.
+// The commit identity a hub user gives an agent at spawn: prefilled from their profile, shown as a read-only summary, editable for
+// this agent on demand, and fixed from then on. It applies only to templates whose workspaces include a git workspace, and reaches
+// git through user.name/user.email.
 
 import type { Template, User } from "./types";
 
@@ -17,6 +18,11 @@ export function templateHasGit(template: Template | null | undefined): boolean {
 /** The identity a spawn dialog starts with: the signed-in person's profile name and email, and the Co-authored-by box checked. */
 export function initialGitIdentity(user: User | null | undefined): SpawnGitIdentity {
   return { name: user?.name ?? "", email: user?.email ?? "", coAuthor: true };
+}
+
+/** Whether the spawn dialog opens in edit mode instead of its read-only summary: the profile defaults are not a valid identity. */
+export function startsGitIdentityEditing(identity: SpawnGitIdentity): boolean {
+  return gitIdentityError(identity.name.trim(), identity.email.trim()) !== "";
 }
 
 const emailLocal = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
