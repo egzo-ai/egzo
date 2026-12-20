@@ -8,7 +8,7 @@
   import { ask } from "../lib/confirm.svelte";
   import { ago, initials, stamp } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
-  import { attachIconOnly, autoOpensTerminal, chatFirst, richUIPrechecked } from "../lib/agententry";
+  import { autoOpensTerminal, richUIPrechecked } from "../lib/agententry";
   import { poll, type Poll } from "../lib/live";
   import { suggestName } from "../lib/names";
   import { templateGroups, templatesKey, type TemplateGroup } from "../lib/templategroups";
@@ -36,6 +36,7 @@
   import When from "../components/When.svelte";
   import TemplateDetails from "../components/TemplateDetails.svelte";
   import StatusDot from "../components/StatusDot.svelte";
+  import TerminalButton from "../components/TerminalButton.svelte";
 
   let { id, tab, template }: { id: string; tab: ProjectTab; template?: string } = $props();
 
@@ -254,7 +255,7 @@
     }
   }
 
-  function attach(agent: string) {
+  function openTerminal(agent: string) {
     roomMade(openTerm(id, agent));
   }
 </script>
@@ -278,16 +279,14 @@
 {/snippet}
 
 {#snippet actions(a: Agent)}
-  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
-  {@const chat = made && chatFirst(a)}
-  {@const attachIcon = attachIconOnly(chat, workspace.phone)}
                     <span class="row-actions">
                       {#if a.task?.canDismiss}<button class="btn" data-size="sm" data-icon-only aria-label="Dismiss the failure on {a.name}" title="Dismiss" onclick={() => dismiss(a.task!)}><Icon name="x" size="sm" /></button>{/if}
-                      {#if chat}<a class="btn" data-size="sm" href={href.agent(id, a.id, "chat")} aria-label="Chat {a.name}">Chat</a>{/if}
                       {#if made && a.canOperate && !offline}
-                        <button class="btn" data-size="sm" data-icon-only={attachIcon ? "" : undefined} aria-label="{open ? 'Open terminal of' : 'Attach'} {a.name}" title={attachIcon ? (open ? "Go to terminal" : "Attach terminal") : undefined} disabled={!a.running || busy} onclick={() => attach(a.id)}><Icon name="attach" size="sm" />{#if !attachIcon}{open ? "Open terminal" : "Attach"}{/if}</button>
+                        {#if !workspace.phone}
+                          <TerminalButton agent={a.name} disabled={!a.running || busy} onclick={() => openTerminal(a.id)} />
+                        {/if}
                         {#if a.running}<button class="btn" data-size="sm" data-icon-only aria-label="Stop {a.name}" title="Stop" disabled={busy} onclick={() => act(a.id, "stop")}><Icon name="stop" size="sm" /></button>
                         {:else}<button class="btn" data-size="sm" data-icon-only aria-label="Start {a.name}" title="Start" disabled={busy} onclick={() => act(a.id, "start")}><Icon name="play" size="sm" /></button>{/if}
                         <button class="btn" data-variant="danger" data-size="sm" data-icon-only aria-label="Remove {a.name}" title="Remove" disabled={busy} onclick={() => act(a.id, "rm")}><Icon name="trash" size="sm" /></button>

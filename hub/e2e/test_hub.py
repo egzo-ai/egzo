@@ -194,7 +194,7 @@ def test_a_task_that_ran_when_the_link_dropped_is_interrupted(single_hub, page):
 def test_a_terminal_says_when_the_link_drops(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))
-    page.get_by_role("button", name="Attach coder-1").click()
+    page.get_by_role("button", name="Terminal coder-1").click()
     expect(terminal_state(page)).to_have_text("connected")
     single_hub.world("down", project="web")
     expect(page.locator(".tpane[aria-label='Terminal of coder-1'] .tcard")).to_contain_text("link", timeout=8000)
@@ -355,7 +355,7 @@ def test_spawn_stop_start_and_remove_an_agent(single_hub, page):
     row = page.locator("tr[data-agent=fix-bug]")
     row.get_by_role("button", name="Stop fix-bug").click()
     expect(row).to_contain_text("stopped")
-    expect(row.get_by_role("button", name=re.compile("^Attach"))).to_be_disabled()
+    expect(row.get_by_role("button", name=re.compile("^Terminal"))).to_be_disabled()
     row.get_by_role("button", name="Start fix-bug").click()
     expect(row).to_contain_text("idle")
 
@@ -588,7 +588,7 @@ def test_there_is_no_messaging_in_the_web_ui(single_hub, page):
 def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(hub, page, new_person):
     sign_in(page, hub, "admin")
     page.goto(hub.url + hub.p("web"))
-    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
+    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1").click()
     expect(terminal_state(page)).to_have_text("connected")
     terminal = terminal_text(page)
     expect(terminal).to_contain_text("attached to web/coder-1")
@@ -605,7 +605,7 @@ def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(
     alice = new_person("alice")
     hub.world("grant", project="web", user="alice", role="admin")
     alice.goto(hub.url + hub.p("web"))
-    alice.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
+    alice.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1").click()
     expect(terminal_state(alice)).to_have_text("in use by someone else")
     expect(alice.get_by_role("status")).to_contain_text("admin is at this terminal")
     expect(terminal_text(alice)).not_to_contain_text("attached to")
@@ -628,14 +628,14 @@ def test_several_terminals_stay_open_while_you_browse_and_the_leader_key_switche
     sign_in(page, single_hub, "admin")
     single_hub.world("set-agent", project="web", agent="coder-2", state="idle", text="second")
     page.goto(single_hub.url + single_hub.p("web"))
-    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
+    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1").click()
     expect(terminal_text(page, "coder-1")).to_contain_text("attached to web/coder-1")
     expect(page.locator("nav.side .back")).to_be_hidden()  # a desktop goes back with the top bar
     page.get_by_role("link", name="egzo hub, all projects").click()  # a page is shown; the terminal stays open
     expect(page.get_by_role("heading", name="Projects")).to_be_visible()
     page.goto(single_hub.url + single_hub.p("web"))  # even a reload brings it back
     expect(page.get_by_role("option", name=re.compile("^coder-1"))).to_be_visible()
-    page.locator("tr[data-agent=coder-2]").get_by_role("button", name="Attach coder-2").click(timeout=15000)
+    page.locator("tr[data-agent=coder-2]").get_by_role("button", name="Terminal coder-2").click(timeout=15000)
     expect(terminal_text(page, "coder-2")).to_contain_text("attached to web/coder-2")
     expect(page.locator(".side [role=option]")).to_have_count(2)
 
@@ -669,7 +669,7 @@ def test_a_user_who_may_not_operate_the_agent_has_no_terminal(hub, page, new_per
     hub.world("grant", project="web", user="bob", role="user")
     bob.goto(hub.url + hub.p("web"))
     expect(bob.get_by_role("heading", name="Agent templates")).to_be_visible()
-    expect(bob.locator("tr[data-agent=coder-1]").get_by_role("button", name="Attach coder-1")).to_have_count(0)
+    expect(bob.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1")).to_have_count(0)
 
 
 def test_a_user_cannot_touch_an_agent_the_operator_spawned(hub, page, new_person):
@@ -1348,7 +1348,7 @@ def test_an_operator_goes_further_only_with_a_role_they_give_themselves(hub, pag
     expect(alice.get_by_role("tab", name="Spec")).to_have_count(0)
     alice.goto(hub.url + hub.p("web"))
     expect(alice.get_by_role("button", name="Spawn agent")).to_have_count(0)
-    expect(alice.get_by_test_id("agents").get_by_role("button", name=re.compile("^Attach"))).to_have_count(0)
+    expect(alice.get_by_test_id("agents").get_by_role("button", name=re.compile("^Terminal"))).to_have_count(0)
     expect(alice.get_by_role("cell", name="coder-1")).to_be_visible()
     section(alice, "Members").click()
     alice.get_by_label("Your role").select_option("admin")
@@ -1564,9 +1564,11 @@ def test_a_phone_lists_each_agent_as_a_card_with_its_buttons_in_reach(single_hub
     card = coder.locator("li.agent-card[data-agent=coder-1]")
     expect(card).to_contain_text("refactoring the parser")
     expect(card.get_by_role("progressbar", name="mem")).to_contain_text("312MiB")
-    attach = card.get_by_role("button", name="Attach coder-1")
-    expect(attach).to_be_visible()
-    box = attach.bounding_box()
+    # a phone card has no Terminal button: Stop/Start and Remove are its actions
+    expect(card.get_by_role("button", name=re.compile("^Terminal"))).to_have_count(0)
+    stop = card.get_by_role("button", name="Stop coder-1")
+    expect(stop).to_be_visible()
+    box = stop.bounding_box()
     assert box and box["x"] + box["width"] <= 390, box
     assert page.evaluate("document.scrollingElement.scrollWidth") <= 390
     context.close()
@@ -1579,7 +1581,7 @@ def test_each_agent_says_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_a
     # memory and CPU a column each; the runtime is the template's, on its page and the agent's details
     expect(agents.locator("thead")).to_contain_text("MemoryCPUOwner")
     expect(agents.locator("thead")).not_to_contain_text("Runtime")
-    # no Terminal column: Attach says whether the terminal is free
+    # no Terminal column: the Terminal button's disabled state says whether the terminal is free
     expect(agents.locator("thead")).not_to_contain_text("Terminal")
     coder = agents.locator("tr[data-agent=coder-1]")
     # what it uses: the value on a gauge of its limit, CPU as a share of the CPUs it may use, each in full in the tooltip
@@ -1770,13 +1772,18 @@ def test_narrowing_the_window_hides_the_details_instead_of_laying_them_over_the_
 
 
 def test_the_details_panel_carries_the_agents_actions(single_hub, page):
-    """Attach, Stop/Start and Remove are in the panel too, and each does what its button in the project's list does."""
+    """Terminal, Stop/Start and Remove are in the panel too, and each does what its button in the project's list does."""
     sign_in(page, single_hub, "admin")
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(single_hub.url + single_hub.a("coder-1"))
     panel = page.get_by_test_id("agent-panel")
     expect(panel).to_be_visible()
-    expect(panel.get_by_test_id("panel-attach")).to_be_visible()
+    terminal = panel.get_by_test_id("panel-terminal")
+    expect(terminal).to_be_visible()
+    expect(terminal).to_have_text("Terminal")
+    expect(terminal).to_have_attribute("aria-label", "Terminal")
+    expect(terminal).not_to_have_attribute("data-variant", "primary")
+    expect(terminal).not_to_have_attribute("data-icon-only", "")
     expect(panel.get_by_test_id("panel-remove")).to_be_visible()
 
     panel.get_by_test_id("panel-stop").click()
@@ -1785,8 +1792,8 @@ def test_the_details_panel_carries_the_agents_actions(single_hub, page):
     panel.get_by_test_id("panel-start").click()
     expect(page.get_by_test_id("activity")).to_have_text("idle", timeout=20000)
 
-    # Attach opens the terminal; the panel goes with the page, and comes back when the terminal closes
-    panel.get_by_test_id("panel-attach").click()
+    # Terminal opens the terminal; the panel goes with the page, and comes back when the terminal closes
+    panel.get_by_test_id("panel-terminal").click()
     expect(terminal_state(page)).to_have_text("connected")
     expect(page.get_by_test_id("agent-panel")).to_have_count(0)
     close_terminal(page, "coder-1")
@@ -1972,9 +1979,12 @@ def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_
     search = topbar.get_by_role("button", name="Go to")
     assert search.bounding_box() and inbox.bounding_box()
     assert abs(inbox.bounding_box()["y"] - search.bounding_box()["y"]) < 20
-    # a terminal open over the page keeps the same top bar
+    # a terminal open over the page keeps the same top bar; on a phone it is opened from the agent's chat tab
     page.goto(single_hub.url + single_hub.p("web"))
-    page.locator("li.agent-card[data-agent=coder-1]").get_by_role("button", name="Attach coder-1").click()
+    page.locator("li.agent-card[data-agent=coder-1]").get_by_role("link", name="coder-1", exact=True).click()
+    terminal_btn = page.get_by_role("button", name="Terminal", exact=True)
+    expect(terminal_btn).to_be_visible()
+    terminal_btn.click()
     expect(terminal_state(page)).to_have_text("connected")
     expect(inbox).to_be_visible()
     expect(page.get_by_test_id("inbox-count")).to_have_text("1")
