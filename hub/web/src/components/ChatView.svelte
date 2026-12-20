@@ -15,7 +15,7 @@
   import ChatTurn from "./chat/ChatTurn.svelte";
   import ConnectionStatus, { type ConnectionState } from "./ConnectionStatus.svelte";
 
-  let { project, agent }: { project: string; agent: string } = $props();
+  let { project, agent, name }: { project: string; agent: string; name: string } = $props();
 
   let chat = $state<Chat>(emptyChat());
   let readOnly = $state(true);
@@ -376,7 +376,7 @@
   const placeholder = $derived(
     !chat.channel ? "Waiting for the agent's first session…"
       : turn ? (keys ? "Steer the running turn — Ctrl+Enter to steer" : "Steer the running turn…")
-      : (keys ? `Message ${agent}… — Ctrl+Enter to send` : `Message ${agent}…`),
+      : (keys ? `Message ${name}… — Ctrl+Enter to send` : `Message ${name}…`),
   );
 
   const connection = $derived<ConnectionState>(status === "live" ? "connected" : status === "reconnecting" ? "reconnecting" : status === "waiting" ? "waiting" : "connecting");
@@ -384,14 +384,14 @@
   const waitingOutgoing = $derived(outgoing.filter((o) => o.kind === "steering" || o.kind === "queued"));
 </script>
 
-<section class="chat" data-testid="rich-chat" aria-label="Chat with {agent}">
+<section class="chat" data-testid="rich-chat" aria-label="Chat with {name}">
   <div class="scroll" bind:this={scroller} onscroll={onScroll}>
     <div class="col turns" aria-live="polite">
       {#if status === "connecting" && !turns.length}
-        <div class="empty"><div class="spin" aria-hidden="true"></div><p>Connecting to {agent}…</p></div>
+        <div class="empty"><div class="spin" aria-hidden="true"></div><p>Connecting to {name}…</p></div>
       {:else if !turns.length && !shownOutgoing.length}
         <div class="empty">
-          <h2>What should {agent} do?</h2>
+          <h2>What should {name} do?</h2>
           <p>{readOnly ? "Nothing said yet. What it does shows here as it happens." : status === "waiting" ? "It starts with its first prompt: type it below." : "Ask anything. It works in its own workspace, and what it does shows here as it happens."}</p>
         </div>
       {/if}

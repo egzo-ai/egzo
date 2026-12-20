@@ -169,6 +169,9 @@ def test_a_prompt_starts_a_turn_that_streams_its_thinking_its_tools_and_its_answ
     expect(chat(page).locator(".hint")).to_have_count(0)
     expect(box).to_have_attribute("placeholder", re.compile("Ctrl\\+Enter to send"))
     assert box.bounding_box()["height"] <= 32, "the empty composer is one line"
+    # the chat names the agent by its name, not by the instance id its address goes by (#517)
+    expect(box).to_have_attribute("placeholder", re.compile("^Message chatty…"))
+    expect(chat(page)).to_have_attribute("aria-label", "Chat with chatty")
 
     started = [a for a in dispatched(hub, "chatty") if a["type"] == "chat/turnStarted"]
     assert started and started[-1]["message"]["text"] == "Read the README", started
