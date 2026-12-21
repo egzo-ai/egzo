@@ -8,7 +8,9 @@ version: 2
 
 # hub/e2e's browser tests run in Playwright's image (hub/e2e/Dockerfile) with the playwright package of hub/e2e/requirements.txt,
 # and the two must be the same version (the image ships the browsers the package drives): the two ecosystems move in one pull
-# request. scripts/check-playwright.sh (make hub-lint) fails if they ever differ.
+# request. Playwright is left out of the cooldown on both sides: MCR gives no publication date, so Dependabot skips the image's
+# cooldown but applies the package's, which would hold the package a release behind the image (a mismatched pair).
+# scripts/check-playwright.sh (make hub-lint) fails if they ever differ.
 multi-ecosystem-groups:
   hub-e2e:
     schedule:
@@ -75,6 +77,7 @@ updates:
     patterns: ['*']
     cooldown:
       default-days: 3
+      exclude: [playwright]
 
   - package-ecosystem: docker
     directory: /hub/e2e
@@ -82,6 +85,7 @@ updates:
     patterns: ['*']
     cooldown:
       default-days: 3
+      exclude: [playwright/python]
 
   # Dex and Caddy of hub/e2e's whole-stack test (stack.compose.yaml). A new Caddy major is a decision.
   - package-ecosystem: docker-compose
