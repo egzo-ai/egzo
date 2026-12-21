@@ -8,7 +8,7 @@ ARG EGZO_IMAGE=ghcr.io/egzo-ai/egzo:latest
 ARG NODE_VERSION=24.24.0
 ARG NODE_SHA256_AMD64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 ARG NODE_SHA256_ARM64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
-ARG PLAYWRIGHT_MCP_VERSION=0.0.87
+ARG PLAYWRIGHT_MCP_VERSION=0.0.88
 FROM ${EGZO_IMAGE} AS egzo
 
 # Ubuntu 26.04: git >= 2.48 (egzo makes worktrees with relative links, `git worktree add --relative-paths`, and sets the
