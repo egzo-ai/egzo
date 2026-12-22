@@ -14,7 +14,7 @@ agents:
 egzo's own containers (the control sidecar, the proxy, the link, the relays, the helpers) always run under the engine's default:
 they are trusted code, and a VM each would cost memory and start time for nothing.
 
-Kata is tested on rootful Docker, with the Rust runtime and QEMU (Kata 4.4.0). On Podman egzo refuses a template's runtime, Kata
+Kata is tested on rootful Docker, with the Rust runtime and QEMU (Kata 4.5.0). On Podman egzo refuses a template's runtime, Kata
 included ([Podman](podman.md), #353).
 
 ## Why Kata
@@ -33,7 +33,7 @@ Kata needs KVM: `/dev/kvm` on the host (a bare-metal machine, or a VM with neste
    `kata-static-<version>-<arch>.tar.zst` unpacks under `/opt/kata`.
 
    ```console
-   $ sudo tar --zstd -xf kata-static-4.4.0-amd64.tar.zst -C /
+   $ sudo tar --zstd -xf kata-static-4.5.0-amd64.tar.zst -C /
    ```
 
 2. Register it as a runtime named `kata`, besides the default, in `/etc/docker/daemon.json`:
