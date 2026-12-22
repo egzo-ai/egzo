@@ -377,11 +377,17 @@ html[data-keyboard] .app { min-height: 0; }
   border-bottom: 1px solid var(--border); }
 .details-head .h-section { flex: 1; margin: 0; }
 .details-body { flex: 1; overflow-y: auto; min-height: 0; padding: var(--space-3); display: grid; align-content: start; gap: var(--space-4); }
+.details-body .groups { display: grid; gap: var(--space-4); min-width: 0; }
+.details-body .group { display: grid; gap: var(--space-2); min-width: 0; }
+.details-body .group + .group { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .details-body .metaline { display: grid; gap: var(--space-2); font-size: var(--text-xs); color: var(--text-2); min-width: 0; }
 .details-body .metaline > span { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .details-body .metaline .k { flex: none; }
 .details-body .metaline .v { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .details-body .metaline .q { color: var(--status-waiting); }
+.details-body .metaline .status-line { margin: 0; font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
+.details-body .metaline .status-line.muted { color: var(--text-3); }
+.details-body .metaline .status-line.q { color: var(--status-waiting); }
 .details-body .metaline > .usage { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "k v" "g g";
   column-gap: var(--space-2); row-gap: 4px; align-items: baseline; }
 .details-body .metaline > .usage .k { grid-area: k; }
@@ -393,6 +399,7 @@ html[data-keyboard] .app { min-height: 0; }
 /* a preview is part of these details, not a card inside them */
 .details-body .panel { border: 0; border-radius: 0; background: none; }
 .details-body .panel > header { height: auto; padding: 0; border: 0; }
+.details-body .groups + .panel { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .details-body .panel > .pad { padding: 0; }
 .details-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--border); }
 .details-actions .grow { flex: 1; }
