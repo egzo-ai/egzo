@@ -2,6 +2,7 @@
 # The versions pinned where Dependabot cannot see them (.github/dependabot.yml does the rest), and where their releases come from:
 # ARG lines of the Dockerfiles, NAME=version lines of the scripts (a trailing comment stays), and image digests in the
 # workflows' run: lines, found by the image reference wherever it is in the file.
+# It does not edit the docs: scripts/check-doc-pins.sh fails a bump until the docs that state the version follow it.
 # Without arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin on a branch
 # bump/<pin>, from origin/main. .github/workflows/bump.yml runs it weekly with --pr.
 #
@@ -248,6 +249,18 @@ while IFS='|' read -r arg files source label; do
 	body="\`$arg\` from $have to $want (\`${files}\`), at least $COOLDOWN_DAYS days after its release.
 
 Opened by \`.github/workflows/bump.yml\`. The specs build the real images with it; merge when they pass, and it ships with the next release."
+	# The docs are not edited here: scripts/check-doc-pins.sh fails the pull request until the ones that state the version are, and
+	# the notes found on the old release are for a person to test again or leave. List where the old version is named.
+	if [[ "$source" != digest:* ]]; then
+		named=$(git grep -nwF -e "${have#v}" -- docs README.md DESIGN.md || true)
+		[ -z "$named" ] || body="$body
+
+Docs that name $have (\`scripts/check-doc-pins.sh\` fails until the ones stating the tested or needed version are updated; notes found on $have stay unless tested again):
+
+\`\`\`
+$named
+\`\`\`"
+	fi
 	if [ "$(gh pr view "$branch" --json state -q .state 2>/dev/null || true)" = OPEN ]; then
 		gh pr edit "$branch" --title "$title" --body "$body" >/dev/null
 		echo "  updated the pull request of $branch"
