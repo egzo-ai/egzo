@@ -19,6 +19,8 @@ import (
 	"slices"
 	"syscall"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/names"
 )
 
 // Upstream is what the proxy trusts and may dial on the way out, besides the public internet and the system roots
@@ -36,6 +38,9 @@ type upstream struct {
 	config    Upstream
 	transport *http.Transport
 	dial      func(ctx context.Context, network, address string) (net.Conn, error)
+	roots     *x509.CertPool
+	proxyURL  *url.URL
+	lookup    func(ctx context.Context, host string) ([]net.IPAddr, error)
 }
 
 func newUpstream(config Upstream) (*upstream, error) {
@@ -54,7 +59,7 @@ func newUpstream(config Upstream) (*upstream, error) {
 	private := &net.Dialer{Timeout: dialTimeout, Control: notLocal}
 	direct := func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(address)
-		if err == nil && slices.Contains(config.PrivateHosts, host) {
+		if err == nil && slices.Contains(config.PrivateHosts, names.NormalizeHost(host)) {
 			return private.DialContext(ctx, network, address)
 		}
 		return public.DialContext(ctx, network, address)
@@ -63,34 +68,22 @@ func newUpstream(config Upstream) (*upstream, error) {
 	if err != nil {
 		return nil, err
 	}
-	transportDial := direct
+	u := &upstream{config: config, roots: roots, proxyURL: proxyURL, lookup: net.DefaultResolver.LookupIPAddr}
 	dial := direct
 	if proxyURL != nil {
-		plain := &net.Dialer{Timeout: dialTimeout}
-		proxyAddr := proxyHostPort(proxyURL)
-		transportDial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			if address == proxyAddr {
-				return plain.DialContext(ctx, network, address)
-			}
-			return direct(ctx, network, address)
-		}
-		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialThroughProxy(ctx, proxyURL, address)
-		}
+		dial = u.dialViaProxy
 	}
-	transport := &http.Transport{
+	u.dial = dial
+	u.transport = &http.Transport{
 		ForceAttemptHTTP2:     true,
-		DialContext:           transportDial,
+		DialContext:           dial,
 		TLSClientConfig:       &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:   defaultHandshakeTimeout,
 		ResponseHeaderTimeout: 5 * time.Minute,
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       90 * time.Second,
 	}
-	if proxyURL != nil {
-		transport.Proxy = http.ProxyURL(proxyURL)
-	}
-	return &upstream{config: config, transport: transport, dial: dial}, nil
+	return u, nil
 }
 
 // upstreamProxyURL is the HTTP proxy the proxy sidecar reaches the outside through, when EGZO_UPSTREAM_PROXY names one.
@@ -101,7 +94,8 @@ func upstreamProxyURL() (*url.URL, error) {
 		return nil, nil
 	}
 	parsed, err := url.Parse(value)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || parsed.Host == "" || parsed.Hostname() == "" ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Path != "" && parsed.Path != "/" {
 		return nil, fmt.Errorf("EGZO_UPSTREAM_PROXY %q is not an http proxy URL", value)
 	}
 	return parsed, nil
@@ -111,14 +105,99 @@ func proxyHostPort(proxyURL *url.URL) string {
 	if proxyURL.Port() != "" {
 		return net.JoinHostPort(proxyURL.Hostname(), proxyURL.Port())
 	}
-	return net.JoinHostPort(proxyURL.Hostname(), "80")
+	port := "80"
+	if proxyURL.Scheme == "https" {
+		port = "443"
+	}
+	return net.JoinHostPort(proxyURL.Hostname(), port)
 }
 
-// dialThroughProxy opens a tunnel to address through an HTTP proxy with CONNECT, sending its Basic credentials when it has them.
-func dialThroughProxy(ctx context.Context, proxyURL *url.URL, address string) (net.Conn, error) {
+// dialViaProxy checks where address leads before opening the tunnel through the upstream proxy: a name must resolve
+// locally to addresses the proxy may dial (all public, or non-local for a PrivateHosts name). The tunnel names the
+// original host, so an upstream egzo proxy can match its egress profile and SNI. A local DNS that is unavailable
+// (egzo-in-egzo sandboxes have no DNS) leaves the name to the upstream proxy, which is then trusted to resolve and
+// apply its own destination policy (an outer egzo proxy does).
+func (u *upstream) dialViaProxy(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := u.resolveAllowed(ctx, host, port); err != nil && !unresolved(err) {
+		return nil, err
+	}
+	return dialThroughProxy(ctx, u.proxyURL, address, u.roots)
+}
+
+// resolveAllowed resolves host and checks every address the proxy may dial for it: a private host may reach a
+// private address but never a loopback, link-local or other local one; every other host must resolve to public addresses.
+func (u *upstream) resolveAllowed(ctx context.Context, host, port string) ([]net.IP, error) {
+	host = names.NormalizeHost(host)
+	privateHost := slices.Contains(u.config.PrivateHosts, host)
+	check := func(ip net.IP) error {
+		if privateHost {
+			return notLocal("tcp", net.JoinHostPort(ip.String(), port), nil)
+		}
+		if !isPublic(ip) {
+			return fmt.Errorf("%s is not a public address", ip)
+		}
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if err := check(ip); err != nil {
+			return nil, err
+		}
+		return []net.IP{ip}, nil
+	}
+	lookup := u.lookup
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupIPAddr
+	}
+	addrs, err := lookup(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(addrs) == 0 {
+		return nil, &net.DNSError{Name: host, Err: "no addresses", IsNotFound: true}
+	}
+	out := make([]net.IP, 0, len(addrs))
+	for _, addr := range addrs {
+		if err := check(addr.IP); err != nil {
+			return nil, fmt.Errorf("%s: %w", host, err)
+		}
+		out = append(out, addr.IP)
+	}
+	return out, nil
+}
+
+// unresolved reports whether err is the local resolver being unavailable or not knowing a name, the one case where the
+// name is left to the upstream proxy.
+func unresolved(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr)
+}
+
+// dialThroughProxy opens a tunnel to address through an HTTP proxy with CONNECT, sending its Basic credentials when it has
+// them. An https upstream proxy is reached over TLS, verified against roots.
+func dialThroughProxy(ctx context.Context, proxyURL *url.URL, address string, roots *x509.CertPool) (net.Conn, error) {
 	conn, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(ctx, "tcp", proxyHostPort(proxyURL))
 	if err != nil {
 		return nil, err
+	}
+	deadline := time.Now().Add(dialTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if proxyURL.Scheme == "https" {
+		tlsConn := tls.Client(conn, &tls.Config{ServerName: proxyURL.Hostname(), RootCAs: roots, MinVersion: tls.VersionTLS12})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("upstream proxy TLS: %w", err)
+		}
+		conn = tlsConn
 	}
 	request := "CONNECT " + address + " HTTP/1.1\r\nHost: " + address + "\r\n"
 	if proxyURL.User != nil {
@@ -142,6 +221,10 @@ func dialThroughProxy(ctx context.Context, proxyURL *url.URL, address string) (n
 		_ = conn.Close()
 		return nil, fmt.Errorf("upstream proxy refused CONNECT %s: %s", address, response.Status)
 	}
+	if err := conn.SetDeadline(time.Time{}); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
 	if reader.Buffered() > 0 {
 		return &bufferedConn{Conn: conn, reader: reader}, nil
 	}
@@ -153,7 +236,7 @@ type bufferedConn struct {
 	reader *bufio.Reader
 }
 
-func (c *bufferedConn) Read(b []byte) (int, error) { return c.reader.Read(b) }
+func (c *bufferedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
 
 // notLocal is the dial check for a private host: a private address is what it is for, but never loopback, a link-local
 // address such as a cloud metadata endpoint, or an unspecified or multicast one.

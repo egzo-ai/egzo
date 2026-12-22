@@ -184,6 +184,8 @@ type Inputs struct {
 	// SignIns maps each instance to the variables that carry the stand-ins of its sign-ins (not secrets: they only work
 	// through the proxy), for the harness to write where its client keeps its tokens.
 	SignIns map[string]map[string]string
+	// UpstreamProxy, when set, is the HTTP proxy the proxy sidecar reaches the outside through (EGZO_UPSTREAM_PROXY).
+	UpstreamProxy string
 }
 
 // The proxy and link keep their sockets in a tmpfs at /run/egzo, under a tmpfs of their own at /run. Both are for
@@ -323,6 +325,10 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 			ReadonlyRootfs: true,
 			Sysctls:        sidecarSysctls(),
 			Identity:       identity(proxyService, kindProxy),
+		}
+		if in.UpstreamProxy != "" {
+			proxy.Env = append(proxy.Env, "EGZO_UPSTREAM_PROXY="+in.UpstreamProxy)
+			sort.Strings(proxy.Env)
 		}
 		networks = append(networks, egress)
 		volumes = append(volumes, caPrivate, caPublic)

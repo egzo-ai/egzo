@@ -46,6 +46,9 @@ func DefaultConfig() Config {
 // the operator API until SIGTERM or SIGINT. The private halves are opened (or made) when a policy brings the secret key.
 // Audit lines go to audit (the container's stdout).
 func Run(cfg Config, audit io.Writer) error {
+	if _, err := upstreamProxyURL(); err != nil {
+		return err
+	}
 	store, err := OpenStore(cfg.CADir)
 	if err != nil {
 		return fmt.Errorf("CA: %w", err)
