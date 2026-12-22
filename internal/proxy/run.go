@@ -49,6 +49,9 @@ func Run(cfg Config, audit io.Writer) error {
 	if _, err := upstreamProxyURL(); err != nil {
 		return err
 	}
+	if _, err := upstreamResolvesName(); err != nil {
+		return err
+	}
 	store, err := OpenStore(cfg.CADir)
 	if err != nil {
 		return fmt.Errorf("CA: %w", err)

@@ -195,7 +195,7 @@ func TestTheInterceptedTransportUsesTheUpstreamProxy(t *testing.T) {
 	if string(body) != "through the upstream" {
 		t.Errorf("body = %q", body)
 	}
-	if recorded := <-requests; recorded.line != "CONNECT example.test:443 HTTP/1.1" {
+	if recorded := <-requests; recorded.line != "CONNECT 93.184.216.34:443 HTTP/1.1" {
 		t.Errorf("CONNECT = %q", recorded.line)
 	}
 }
@@ -219,7 +219,7 @@ func TestAnUpstreamProxyIsReachedAfterTheNameResolvesPublicWithCredentials(t *te
 	}
 	defer conn.Close()
 	request := <-requests
-	if request.line != "CONNECT example.com:443 HTTP/1.1" {
+	if request.line != "CONNECT 93.184.216.34:443 HTTP/1.1" {
 		t.Errorf("CONNECT = %q", request.line)
 	}
 	if !strings.Contains(request.headers, "Proxy-Authorization: Basic dXNlcjpwYXNz\r\n") {
@@ -256,12 +256,13 @@ func TestAPrivateHostMayUseAPrivateAddressThroughTheUpstreamProxyButNotALocalOne
 	defer stop()
 	t.Setenv("EGZO_UPSTREAM_PROXY", "http://"+addr)
 	for _, tc := range []struct {
-		ip, line string
-		ok       bool
+		host, ip, line string
+		ok             bool
 	}{
-		{"10.1.2.3", "CONNECT idp.internal.example:443 HTTP/1.1", true},
-		{"169.254.169.254", "", false},
-		{"127.0.0.1", "", false},
+		{"idp.internal.example", "10.1.2.3", "CONNECT 10.1.2.3:443 HTTP/1.1", true},
+		{"idp.internal.example.", "10.1.2.4", "CONNECT 10.1.2.4:443 HTTP/1.1", true},
+		{"idp.internal.example", "169.254.169.254", "", false},
+		{"idp.internal.example", "127.0.0.1", "", false},
 	} {
 		up, err := newUpstream(Upstream{PrivateHosts: []string{"idp.internal.example"}})
 		if err != nil {
@@ -270,7 +271,7 @@ func TestAPrivateHostMayUseAPrivateAddressThroughTheUpstreamProxyButNotALocalOne
 		up.lookup = func(context.Context, string) ([]net.IPAddr, error) {
 			return []net.IPAddr{{IP: net.ParseIP(tc.ip)}}, nil
 		}
-		conn, err := up.dial(context.Background(), "tcp", "idp.internal.example:443")
+		conn, err := up.dial(context.Background(), "tcp", tc.host+":443")
 		if tc.ok {
 			if err != nil {
 				t.Errorf("%s: %v", tc.ip, err)
@@ -287,10 +288,45 @@ func TestAPrivateHostMayUseAPrivateAddressThroughTheUpstreamProxyButNotALocalOne
 	}
 }
 
-func TestAnUpstreamProxyResolvesWhenLocalDNSCannot(t *testing.T) {
+func TestADNSErrorFailsClosedByDefault(t *testing.T) {
 	addr, requests, stop := startTestProxy(t, nil)
 	defer stop()
 	t.Setenv("EGZO_UPSTREAM_PROXY", "http://"+addr)
+	lookups := []func(context.Context, string) ([]net.IPAddr, error){
+		func(context.Context, string) ([]net.IPAddr, error) {
+			return nil, &net.DNSError{Name: "example.com", Err: "no such host", IsNotFound: true}
+		},
+		func(context.Context, string) ([]net.IPAddr, error) {
+			return nil, &net.DNSError{Name: "example.com", Err: "i/o timeout", IsTimeout: true}
+		},
+		func(context.Context, string) ([]net.IPAddr, error) {
+			return nil, &net.DNSError{Name: "example.com", Err: "server misbehaving", IsTemporary: true}
+		},
+		func(context.Context, string) ([]net.IPAddr, error) { return nil, nil },
+	}
+	for _, lookup := range lookups {
+		up, err := newUpstream(Upstream{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		up.lookup = lookup
+		if conn, err := up.dial(context.Background(), "tcp", "example.com:443"); err == nil {
+			conn.Close()
+			t.Error("a name that did not resolve was forwarded to the upstream proxy")
+		}
+	}
+	select {
+	case request := <-requests:
+		t.Fatalf("the upstream proxy was asked: %s", request.line)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func TestAnUpstreamProxyResolvesNamesOnlyWhenOptedIn(t *testing.T) {
+	addr, requests, stop := startTestProxy(t, nil)
+	defer stop()
+	t.Setenv("EGZO_UPSTREAM_PROXY", "http://"+addr)
+	t.Setenv("EGZO_UPSTREAM_RESOLVES", "1")
 	up, err := newUpstream(Upstream{})
 	if err != nil {
 		t.Fatal(err)
@@ -305,6 +341,32 @@ func TestAnUpstreamProxyResolvesWhenLocalDNSCannot(t *testing.T) {
 	defer conn.Close()
 	if request := <-requests; request.line != "CONNECT example.com:443 HTTP/1.1" {
 		t.Errorf("CONNECT = %q", request.line)
+	}
+}
+
+func TestNonCanonicalNumericAndZonedHostsAreRefused(t *testing.T) {
+	addr, requests, stop := startTestProxy(t, nil)
+	defer stop()
+	t.Setenv("EGZO_UPSTREAM_PROXY", "http://"+addr)
+	t.Setenv("EGZO_UPSTREAM_RESOLVES", "1")
+	for _, host := range []string{"2130706433", "0x7f.1", "2852039166", "127.1", "0177.0.0.1", "fe80::1%25eth0"} {
+		up, err := newUpstream(Upstream{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		up.lookup = func(context.Context, string) ([]net.IPAddr, error) {
+			t.Errorf("%s: lookup was called", host)
+			return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
+		}
+		if conn, err := up.dial(context.Background(), "tcp", net.JoinHostPort(host, "443")); err == nil {
+			conn.Close()
+			t.Errorf("%s was accepted", host)
+		}
+	}
+	select {
+	case request := <-requests:
+		t.Fatalf("the upstream proxy was asked: %s", request.line)
+	case <-time.After(50 * time.Millisecond):
 	}
 }
 
@@ -332,7 +394,7 @@ func TestAnHTTPSUpstreamProxyIsDialedWithTLSAndItsDefaultPortIs443(t *testing.T)
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if request := <-requests; request.line != "CONNECT example.com:443 HTTP/1.1" {
+	if request := <-requests; request.line != "CONNECT 93.184.216.34:443 HTTP/1.1" {
 		t.Errorf("CONNECT = %q", request.line)
 	}
 	parsed, _ := url.Parse("https://proxy.example")
@@ -368,11 +430,21 @@ func TestAnUpstreamProxyConnectStalledByThePeerHonorsTheContextDeadline(t *testi
 	}
 }
 
-func TestAnInvalidUpstreamProxyIsRefused(t *testing.T) {
-	for _, value := range []string{"not a url", "ftp://proxy.example", "http://proxy.example/path"} {
+func TestAnInvalidUpstreamProxyIsRefusedWithoutLeakingItsPassword(t *testing.T) {
+	for _, value := range []string{"not a url", "ftp://user:supersecret@proxy.example", "http://user:supersecret@proxy.example/path"} {
 		t.Setenv("EGZO_UPSTREAM_PROXY", value)
-		if _, err := newUpstream(Upstream{}); err == nil {
+		_, err := newUpstream(Upstream{})
+		if err == nil {
 			t.Errorf("%q was accepted", value)
+			continue
 		}
+		if strings.Contains(err.Error(), "supersecret") {
+			t.Errorf("the error leaks the password: %v", err)
+		}
+	}
+	t.Setenv("EGZO_UPSTREAM_PROXY", "")
+	t.Setenv("EGZO_UPSTREAM_RESOLVES", "yes")
+	if _, err := newUpstream(Upstream{}); err == nil {
+		t.Error("an invalid EGZO_UPSTREAM_RESOLVES was accepted")
 	}
 }

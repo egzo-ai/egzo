@@ -199,12 +199,25 @@ func TestDesireSidecarsAreHardened(t *testing.T) {
 func TestDesireProxyGetsTheUpstreamProxy(t *testing.T) {
 	inputs := desireInputs
 	inputs.UpstreamProxy = "http://outer:secret@192.0.2.10:3128"
-	proxy := findContainer(t, desireWith(t, desireProject(), inputs), "proj-proxy-1")
-	if !slices.Contains(proxy.Env, "EGZO_UPSTREAM_PROXY=http://outer:secret@192.0.2.10:3128") {
-		t.Errorf("proxy env = %v", proxy.Env)
+	inputs.UpstreamResolves = "1"
+	d := desireWith(t, desireProject(), inputs)
+	proxy := findContainer(t, d, "proj-proxy-1")
+	for _, want := range []string{"EGZO_UPSTREAM_PROXY=http://outer:secret@192.0.2.10:3128", "EGZO_UPSTREAM_RESOLVES=1"} {
+		if !slices.Contains(proxy.Env, want) {
+			t.Errorf("proxy env lacks %s: %v", want, proxy.Env)
+		}
 	}
-	if coder := findContainer(t, desireWith(t, desireProject(), inputs), "proj-coder"); slices.Contains(coder.Env, "EGZO_UPSTREAM_PROXY=http://outer:secret@192.0.2.10:3128") {
+	if coder := findContainer(t, d, "proj-coder"); slices.Contains(coder.Env, "EGZO_UPSTREAM_PROXY=http://outer:secret@192.0.2.10:3128") {
 		t.Errorf("an agent got the upstream proxy: %v", coder.Env)
+	}
+	with := inputs
+	with.UpstreamProxy = "http://outer:another-secret@192.0.2.10:3128"
+	if again := findContainer(t, desireWith(t, desireProject(), with), "proj-proxy-1"); again.Identity.ConfigHash != proxy.Identity.ConfigHash {
+		t.Errorf("the proxy config hash includes the upstream proxy's password")
+	}
+	with.UpstreamProxy = "http://outer:secret@192.0.2.11:3128"
+	if moved := findContainer(t, desireWith(t, desireProject(), with), "proj-proxy-1"); moved.Identity.ConfigHash == proxy.Identity.ConfigHash {
+		t.Error("the proxy config hash ignored the upstream proxy's address")
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -184,8 +185,10 @@ type Inputs struct {
 	// SignIns maps each instance to the variables that carry the stand-ins of its sign-ins (not secrets: they only work
 	// through the proxy), for the harness to write where its client keeps its tokens.
 	SignIns map[string]map[string]string
-	// UpstreamProxy, when set, is the HTTP proxy the proxy sidecar reaches the outside through (EGZO_UPSTREAM_PROXY).
+	// UpstreamProxy is the HTTP proxy the proxy sidecar reaches the outside through (EGZO_UPSTREAM_PROXY).
 	UpstreamProxy string
+	// UpstreamResolves is EGZO_UPSTREAM_RESOLVES: the upstream proxy resolves destination names itself.
+	UpstreamResolves string
 }
 
 // The proxy and link keep their sockets in a tmpfs at /run/egzo, under a tmpfs of their own at /run. Both are for
@@ -328,8 +331,11 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 		}
 		if in.UpstreamProxy != "" {
 			proxy.Env = append(proxy.Env, "EGZO_UPSTREAM_PROXY="+in.UpstreamProxy)
-			sort.Strings(proxy.Env)
 		}
+		if in.UpstreamResolves != "" {
+			proxy.Env = append(proxy.Env, "EGZO_UPSTREAM_RESOLVES="+in.UpstreamResolves)
+		}
+		sort.Strings(proxy.Env)
 		networks = append(networks, egress)
 		volumes = append(volumes, caPrivate, caPublic)
 		containers = append(containers, proxy)
@@ -358,7 +364,7 @@ func Desire(project *config.Resolved, dir string, in Inputs) (Desired, error) {
 		volumes[i].Identity.ConfigHash = hash(volumes[i])
 	}
 	for i := range containers {
-		containers[i].Identity.ConfigHash = hash(containers[i])
+		containers[i].Identity.ConfigHash = containerHash(containers[i])
 	}
 	desired.Networks, desired.Volumes, desired.Containers = networks, volumes, containers
 	return desired, nil
@@ -458,7 +464,7 @@ func DesireInstance(view *config.Resolved, dir string, in Inputs, name string, f
 		desired.Volumes[i].Identity.ConfigHash = hash(desired.Volumes[i])
 	}
 	for i := range desired.Containers {
-		desired.Containers[i].Identity.ConfigHash = hash(desired.Containers[i])
+		desired.Containers[i].Identity.ConfigHash = containerHash(desired.Containers[i])
 	}
 	return desired, nil
 }
@@ -729,6 +735,34 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// containerHash fingerprints a container definition, with the password of an upstream proxy redacted so it never
+// enters a label or a snapshot's config hashes.
+func containerHash(spec ContainerSpec) string {
+	for _, env := range spec.Env {
+		if strings.HasPrefix(env, "EGZO_UPSTREAM_PROXY=") {
+			redacted := append([]string(nil), spec.Env...)
+			for i, item := range redacted {
+				if strings.HasPrefix(item, "EGZO_UPSTREAM_PROXY=") {
+					redacted[i] = "EGZO_UPSTREAM_PROXY=" + redactProxyURL(strings.TrimPrefix(item, "EGZO_UPSTREAM_PROXY="))
+				}
+			}
+			spec.Env = redacted
+			break
+		}
+	}
+	return hash(spec)
+}
+
+// redactProxyURL keeps the scheme, host, port and path of an upstream proxy URL, never its credentials.
+func redactProxyURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "redacted"
+	}
+	parsed.User = nil
+	return parsed.String()
 }
 
 // hash fingerprints a resource definition. Identity is excluded from the hashed JSON, so the

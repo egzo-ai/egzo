@@ -280,7 +280,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := newConn(s.audit, HTTPS, r.RemoteAddr)
 	c.userAgent = r.Header.Get("User-Agent")
 	// What no host is called is not one: it is kept out of the trail's hosts, and refused once the agent is known.
-	isHost := names.Host(host)
+	isHost := names.Host(host) && !nonCanonicalNumericHost(host)
 	if isHost {
 		c.host = host
 	}
