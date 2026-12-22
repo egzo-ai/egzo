@@ -375,6 +375,26 @@ proxy:
   endpoint), nor to an IPv6 address that carries one (NAT64, 6to4, Teredo, IPv4-translated). Reaching it still takes a profile that allows it.
 - Names only: no wildcard, address, port or scheme.
 
+### Going out through another proxy: `EGZO_UPSTREAM_PROXY`
+
+When egzo runs inside a sandbox that already sends its egress through a proxy (egzo in egzo), the inner project's proxy
+sidecar may not reach the internet directly. `egzo project up` gives the proxy sidecar `EGZO_UPSTREAM_PROXY`, from its own
+environment, as the HTTP proxy for the hosts it intercepts and the tunnels it opens:
+
+```sh
+export EGZO_UPSTREAM_PROXY=http://user:password@10.0.0.5:3128
+egzo project up
+```
+
+`http://` and `https://` are both accepted; an `https://` upstream is reached over TLS, and credentials in the URL are sent
+with `Proxy-Authorization: Basic`. The inner proxy still enforces the project's egress profiles, port and host allow lists,
+TLS server-name checks and audit. It resolves a destination locally and refuses a name whose addresses are private (or
+local, for a `private_hosts` name) before asking the upstream for a tunnel; the tunnel still names the original host, so an
+upstream egzo proxy can apply its profile and terminate TLS by host name. Where local DNS is unavailable, as in an egzo
+agent sandbox's containers, the name is left to the upstream proxy, which is then trusted to resolve it and enforce the
+same destination policy; an outer egzo proxy does. To trust the outer proxy's certificates for the TLS it terminates, add
+its CA to `proxy.upstream.ca` (in an egzo agent sandbox, `/etc/egzo/ca/ca-bundle.crt`).
+
 ## Full internet
 
 ```yaml

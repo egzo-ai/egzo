@@ -196,6 +196,18 @@ func TestDesireSidecarsAreHardened(t *testing.T) {
 	}
 }
 
+func TestDesireProxyGetsTheUpstreamProxy(t *testing.T) {
+	inputs := desireInputs
+	inputs.UpstreamProxy = "http://outer:secret@192.0.2.10:3128"
+	proxy := findContainer(t, desireWith(t, desireProject(), inputs), "proj-proxy-1")
+	if !slices.Contains(proxy.Env, "EGZO_UPSTREAM_PROXY=http://outer:secret@192.0.2.10:3128") {
+		t.Errorf("proxy env = %v", proxy.Env)
+	}
+	if coder := findContainer(t, desireWith(t, desireProject(), inputs), "proj-coder"); slices.Contains(coder.Env, "EGZO_UPSTREAM_PROXY=http://outer:secret@192.0.2.10:3128") {
+		t.Errorf("an agent got the upstream proxy: %v", coder.Env)
+	}
+}
+
 func TestDesireAgentContainer(t *testing.T) {
 	d := desire(t, desireProject())
 	coder := findContainer(t, d, "proj-coder")
