@@ -4,8 +4,6 @@
 package harness
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -204,29 +202,22 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	return plan, nil
 }
 
-// AHP mode: Claude Code has no AHP server, and egzo's adapter is one (internal/claudeahp): `egzo agent claude-ahp serve`, run next to
-// the TUI, and egzo's mod, loaded into the TUI with --plugin-dir, which streams the session to it and takes the hub's prompts. It reads
-// the main session's transcript when it starts, for the chat so far. The terminal stays.
+// AHP mode: Claude Code has no AHP server, and egzo's AHP helper is one (internal/ahphelper): `egzo agent ahp-helper serve`, run next
+// to the TUI, and egzo's mod, loaded into the TUI with --plugin-dir, which streams the session to it and takes the hub's prompts. The
+// terminal stays.
 func (claudeCode) AHP() AHPMode { return AHPMode{Terminal: true} }
 
 const claudeAHPPort = 8766
 
-// ClaudeModDir is where egzo writes its Claude Code mod in an agent's home, and ClaudeModSocket the adapter's socket the mod reaches.
-// The socket is in a directory of its own in the temporary directory, named after the home, not in the home: Claude Code's $.http.fetch
-// refuses a socket with more than one link ("where it leads cannot be told"), which is what gVisor says of a socket on a bind mount, as
-// the home is. The container's temporary directory is its own, like the home, and the directory is the agent's alone (0700).
+// ClaudeModDir is where egzo writes its Claude Code mod in an agent's home.
 func ClaudeModDir(home string) string { return filepath.Join(home, ".egzo", "claude-mod") }
-func ClaudeModSocket(home string) string {
-	sum := sha256.Sum256([]byte(home))
-	return filepath.Join(os.TempDir(), "egzo-claude-ahp-"+hex.EncodeToString(sum[:6]), "mod.sock")
-}
 
 // ClaudeAHPPath is where the adapter serves AHP, under its address.
 const ClaudeAHPPath = "/ahp"
 
 func (c claudeCode) planAHP(o Options, plan *Plan) {
 	endpoint := filepath.Join(o.Home, AHPEndpointFile)
-	modDir, modSocket := ClaudeModDir(o.Home), ClaudeModSocket(o.Home)
+	modDir, modSocket := ClaudeModDir(o.Home), AHPExtensionSocket(o.Home)
 	mod := claudemod.Files(modSocket)
 	if !o.AHP {
 		plan.Remove = append(plan.Remove, endpoint)
@@ -254,7 +245,7 @@ func (c claudeCode) planAHP(o Options, plan *Plan) {
 	transcript := ClaudeTranscript(o.Home, o.Workdir, main)
 	resume := o.Exists != nil && o.Exists(transcript)
 	plan.Command = withClaudePlugin(onClaudeSession(plan.Command, main, resume), modDir)
-	plan.Background = []string{"egzo", "agent", "claude-ahp", "serve", "--transcript", transcript, "--mod-socket", modSocket}
+	plan.Background = []string{"egzo", "agent", "ahp-helper", "serve"}
 	described, _ := json.Marshal(AHPEndpoint{
 		URL:         fmt.Sprintf("ws://127.0.0.1:%d%s", claudeAHPPort, ClaudeAHPPath),
 		Token:       newAHPToken(),

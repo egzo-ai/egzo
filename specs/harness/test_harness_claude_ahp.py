@@ -4,7 +4,7 @@
 """Claude Code in AHP mode, end to end, with the real TUI: everything the hub's chat does with a Claude Code agent, against a scripted
 model (fixtures/claude_ahp_stub.mjs) that streams its answers in pieces, inside the instance, on its own localhost.
 
-Claude Code's AHP adapter reaches into Claude Code through egzo's mod (internal/claudeahp/mod), a plugin its TUI loads: the answer as it
+Claude Code's AHP helper reaches into Claude Code through egzo's mod (internal/claudeahp/mod), a plugin its TUI loads: the answer as it
 streams, the turns, the prompts, the tool calls, the subagents and Claude Code's PermissionRequest; and the hub's prompts go into the TUI's
 own prompt box. That API is not a stable contract of Claude Code's yet, so these specs are how a new Claude Code release is judged: they run
 with the version harness/claude-code/Dockerfile pins, and with any other one (EGZO_SPEC_CLAUDE_CODE_VERSION, which the nightly canary sets
@@ -77,7 +77,7 @@ class Chat:
         self.seq = 0
         threading.Thread(target=self._read, daemon=True).start()
         answer = self.ask("initialize", INIT)
-        assert answer.get("result"), f"the adapter answers initialize: {answer} {self.process.stderr.read() if self.process.poll() is not None else ''}"
+        assert answer.get("result"), f"the helper answers initialize: {answer} {self.process.stderr.read() if self.process.poll() is not None else ''}"
         note = self.wait(lambda m: m.get("method") == "x-egzo/mainSession", 30, "the main session")
         self.session, self.chat = note["params"]["session"], note["params"]["chat"]
         self.ask("subscribe", {"channel": self.chat})
@@ -190,7 +190,7 @@ def claude(shared_project, engine, egzo):
 @pytest.fixture
 def chat(claude, engine):
     client = eventually(lambda: _connect(engine, claude), seconds=120)
-    assert client, "egzo agent ahp reaches Claude Code's adapter"
+    assert client, "egzo agent ahp reaches Claude Code's AHP helper"
     client.idle()
     yield client
     client.close()
@@ -199,7 +199,7 @@ def chat(claude, engine):
 def _connect(engine, project):
     try:
         return Chat(engine, project)
-    except BaseException:  # noqa: BLE001 - the adapter is not up yet: try again
+    except BaseException:  # noqa: BLE001 - the helper is not up yet: try again
         return None
 
 
@@ -389,7 +389,7 @@ def test_a_restart_keeps_the_main_session_and_its_chat(chat, claude, engine):
     claude.ok("agent start", NAME, timeout=300)
     start_stub(engine, claude)
     again = eventually(lambda: _connect(engine, claude), seconds=120)
-    assert again, "the adapter is back"
+    assert again, "the helper is back"
     try:
         after = [t["message"]["text"] for t in again.state()["turns"]]
         assert after[:len(before)] == before, "the chat has its turns, from the main session's transcript"

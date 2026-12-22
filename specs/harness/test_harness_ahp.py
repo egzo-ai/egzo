@@ -299,7 +299,7 @@ def test_claude_code_in_ahp_mode_serves_ahp_through_egzos_adapter(ahp, engine):
     result = eventually(initialized, seconds=120)
     assert result, "egzo agent ahp reaches the adapter: " + bridge(engine, ahp, name, INIT, seconds=3).stderr
     assert result["protocolVersion"] == "1.0.0"
-    assert result["serverInfo"]["name"] == "egzo-claude-ahp"
+    assert result["serverInfo"]["name"] == "egzo-ahp-helper"
     # the main session is there before anybody types: the hub can open the chat of an agent with no task
     assert sessions_in(engine, ahp, name) == [f"ahp-session:/{main}"]
     # the TUI runs on it: Claude Code was started with the main session's id

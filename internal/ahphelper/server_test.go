@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) Neopeak Internet Solutions inc.
 
-package claudeahp
+package ahphelper
 
 import (
 	"bufio"
@@ -128,13 +128,15 @@ var initialize = map[string]any{"channel": ahp.RootChannel, "clientId": "hub-1",
 
 func TestTheHubReachesTheChatThroughTheBridgeAndTheFilter(t *testing.T) {
 	h, ty := newHost(t)
-	h.Apply(prompt("u1", "explain the parser", 1))
-	h.Apply(assistant("a1", "msg_1", 2, text("It is recursive descent.")))
-	h.Apply(turnDuration(800, 3))
+	h.Events("b1", 0, []Event{{Kind: "ready", Provider: "claude-code", Session: testSession},
+		{Kind: "prompt", Text: "explain the parser", Origin: "composer"},
+		{Kind: "turnStart", TurnID: "cc-1", Text: "explain the parser"},
+		{Kind: "text", TurnID: "cc-1", Step: 0, Block: 0, Text: "It is recursive descent."},
+		{Kind: "turnEnd", TurnID: "cc-1", Reason: "complete", DurationMs: 800}})
 	c := connect(t, h, false)
 
 	result := c.ask("initialize", initialize)["result"].(map[string]any)
-	if result["protocolVersion"] != "1.0.0" || result["serverInfo"].(map[string]any)["name"] != "egzo-claude-ahp" {
+	if result["protocolVersion"] != "1.0.0" || result["serverInfo"].(map[string]any)["name"] != "egzo-ahp-helper" {
 		t.Errorf("initialize = %v", result)
 	}
 	note := c.wait("the main session", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
@@ -184,14 +186,19 @@ func TestTheHubReachesTheChatThroughTheBridgeAndTheFilter(t *testing.T) {
 
 func TestAClientThatReconnectsGetsWhatItMissed(t *testing.T) {
 	h, _ := newHost(t)
+	h.Events("b1", 0, []Event{{Kind: "ready", Provider: "claude-code", Session: testSession}})
 	main := ahp.SessionURIs(testSession)
 	first := connect(t, h, false)
 	first.ask("initialize", initialize)
 	first.wait("main", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
 	snap := first.ask("subscribe", map[string]any{"channel": main.Chat})["result"].(map[string]any)["snapshot"].(map[string]any)
 	seen := int(snap["fromSeq"].(float64))
-	h.Apply(prompt("u1", "while away", 1))
-	h.Apply(assistant("a1", "msg_1", 2, text("done")))
+	h.Events("b1", 0, []Event{
+		{Kind: "prompt", Text: "while away", Origin: "composer"},
+		{Kind: "turnStart", TurnID: "cc-1", Text: "while away"},
+		{Kind: "usage", TurnID: "cc-1", Step: 0, Usage: usage(20)},
+		{Kind: "text", TurnID: "cc-1", Step: 0, Block: 0, Text: "done"},
+	})
 
 	again := connect(t, h, false)
 	again.wait("main", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
@@ -218,6 +225,7 @@ func TestAClientThatReconnectsGetsWhatItMissed(t *testing.T) {
 
 func TestAWatchingClientCannotActInTheChat(t *testing.T) {
 	h, _ := newHost(t)
+	h.Events("b1", 0, []Event{{Kind: "ready", Provider: "claude-code", Session: testSession}})
 	c := connect(t, h, true)
 	c.ask("initialize", initialize)
 	c.wait("main", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
@@ -252,15 +260,15 @@ func TestTheServerAsksForTheToken(t *testing.T) {
 	}
 }
 
-// The mod reaches the adapter over its Unix socket the way it does in Claude Code ($.http.fetch with socketPath): events, commands, answers.
-func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
+// The extension reaches the helper over its Unix socket the way egzo's mod does: events, commands, answers.
+func TestTheExtensionReachesTheHelperOverItsSocket(t *testing.T) {
 	h, _ := newHost(t)
-	socket := filepath.Join(t.TempDir(), "m.sock")
+	socket := filepath.Join(t.TempDir(), "extension.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: h.ModHandler()}
+	server := &http.Server{Handler: h.ExtensionHandler()}
 	go server.Serve(listener)
 	defer server.Close()
 	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -268,7 +276,7 @@ func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
 	}}}
 	post := func(body string) {
 		t.Helper()
-		resp, err := client.Post("http://egzo-claude-ahp/events", "application/json", strings.NewReader(body))
+		resp, err := client.Post("http://egzo-ahp-helper/events", "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,7 +287,7 @@ func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
 	}
 	get := func(path string) map[string]any {
 		t.Helper()
-		resp, err := client.Get("http://egzo-claude-ahp" + path)
+		resp, err := client.Get("http://egzo-ahp-helper" + path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +298,7 @@ func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
 	}
 	post(`{"boot":"b1","lost":0,"events":[{"seq":1,"kind":"prompt","text":"clean up","origin":"composer"},
 		{"seq":2,"kind":"turnStart","turnId":"cc-1","text":"clean up"},
-		{"seq":3,"kind":"toolCall","id":"toolu_1","tool":"Bash","input":{"command":"rm -rf build"}},
+		{"seq":3,"kind":"toolCall","id":"toolu_1","tool":"Bash","display":"Shell","input":{"command":"rm -rf build"}},
 		{"seq":4,"kind":"permission","id":"toolu_1","tool":"Bash","input":{"command":"rm -rf build"}}]}`)
 	if tc := toolCall(t, h, "toolu_1"); tc["status"] != "pending-confirmation" {
 		t.Fatalf("tool call = %v", tc)
@@ -299,13 +307,15 @@ func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
 	go func() { answered <- get("/answer?boot=b1&id=toolu_1") }()
 	time.Sleep(100 * time.Millisecond)
 	h.Dispatch(map[string]any{"type": "chat/toolCallConfirmed", "turnId": "cc-1", "toolCallId": "toolu_1", "approved": true}, nil)
-	if got := <-answered; got["decision"].(map[string]any)["behavior"] != "allow" {
+	if got := <-answered; got["answer"].(map[string]any)["approved"] != true {
 		t.Errorf("answer = %v", got)
 	}
-	// a command waits for the mod's long poll
-	go h.fill("hello", 5*time.Second)
+	// a command waits for the extension's long poll
+	h.mu.Lock()
+	_, _ = h.enqueuePromptLocked("hello", "turn")
+	h.mu.Unlock()
 	commands := get("/commands?boot=b1&after=0")["commands"].([]any)
-	if len(commands) != 1 || commands[0].(map[string]any)["op"] != "fill" || commands[0].(map[string]any)["text"] != "hello" {
+	if len(commands) != 1 || commands[0].(map[string]any)["op"] != "prompt" || commands[0].(map[string]any)["text"] != "hello" {
 		t.Errorf("commands = %v", commands)
 	}
 	// nothing to do: an empty list once the long poll is over
@@ -315,26 +325,5 @@ func TestTheModReachesTheAdapterOverItsSocket(t *testing.T) {
 	if got := get(fmt.Sprintf("/commands?boot=b1&after=%d", n))["commands"].([]any); len(got) != 0 {
 		t.Errorf("commands = %v", got)
 	}
-}
-
-func TestTheTailReadsCompleteLinesOnly(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	var got []string
-	tail := &Tail{Path: path, Apply: func(line []byte) { got = append(got, string(line)) }}
-	tail.Drain() // not there yet
-	f, _ := os.Create(path)
-	f.WriteString(`{"a":1}` + "\n" + `{"b":`)
-	tail.Drain()
-	f.WriteString(`2}` + "\n")
-	tail.Drain()
-	f.Close()
-	if strings.Join(got, "|") != `{"a":1}|{"b":2}` {
-		t.Errorf("got %q", got)
-	}
-	// replaced by a shorter file: read again from its start
-	os.WriteFile(path, []byte(`{"c":3}`+"\n"), 0o644)
-	tail.Drain()
-	if got[len(got)-1] != `{"c":3}` {
-		t.Errorf("got %q", got)
-	}
+	post(fmt.Sprintf(`{"boot":"b1","lost":0,"events":[{"seq":5,"kind":"commandResult","n":%d,"ok":true}]}`, n))
 }

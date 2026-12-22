@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) Neopeak Internet Solutions inc.
 
-// Package mod is egzo's Claude Code mod: the in-process half of Claude Code's AHP adapter (internal/claudeahp), a plugin directory
+// Package mod is egzo's Claude Code mod: the Claude-specific extension side of the harness-agnostic AHP helper (internal/ahphelper), a plugin directory
 // Claude Code's TUI loads with --plugin-dir. It holds the files only, with nothing to import, so the harness plan can write them.
 package mod
 
@@ -15,7 +15,7 @@ import (
 //go:embed .claude-plugin/plugin.json hooks/hooks.json hooks/register.ts
 var files embed.FS
 
-// Files are the mod's files by path inside the plugin directory, for the adapter whose Unix socket is socket.
+// Files are the mod's files by path inside the plugin directory, for the helper whose Unix socket is socket.
 func Files(socket string) map[string][]byte {
 	quoted, _ := json.Marshal(socket)
 	out := map[string][]byte{}

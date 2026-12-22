@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) Neopeak Internet Solutions inc.
 
-package claudeahp
+package ahphelper
 
 import (
 	"context"
@@ -89,12 +89,12 @@ func (h *Host) Handler(token, path string) http.Handler {
 	return mux
 }
 
-// longPoll is how long the mod's commands and answers wait: under the 30 seconds Claude Code gives a mod's request.
+// longPoll is how long the extension's commands and answers wait.
 var longPoll = 20 * time.Second
 
-// ModHandler serves egzo's mod, on the adapter's Unix socket (only the agent's user reaches it): POST /events takes what happened, in
-// order; GET /commands what the mod is to do in the TUI; GET /answer the chat's answer to an approval or a question.
-func (h *Host) ModHandler() http.Handler {
+// ExtensionHandler serves the harness extension on the helper's Unix socket (only the agent's user reaches it): POST /events takes
+// what happened, in order; GET /commands what the extension is to do; GET /answer the chat's answer to an approval or a question.
+func (h *Host) ExtensionHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/events", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -126,10 +126,10 @@ func (h *Host) ModHandler() http.Handler {
 	mux.HandleFunc("/answer", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), longPoll)
 		defer cancel()
-		decision, gone := h.Answer(ctx, r.URL.Query().Get("id"))
+		answer, gone := h.Answer(ctx, r.URL.Query().Get("id"))
 		switch {
-		case decision != nil:
-			writeJSON(w, map[string]any{"decision": decision})
+		case answer != nil:
+			writeJSON(w, map[string]any{"answer": answer})
 		case gone:
 			writeJSON(w, map[string]any{"gone": true})
 		default:
@@ -222,7 +222,7 @@ func (h *Host) request(c *conn, data []byte) {
 			}
 		}
 		answer(map[string]any{"protocolVersion": "1.0.0", "serverSeq": h.seq,
-			"serverInfo": map[string]any{"name": "egzo-claude-ahp", "version": h.cfg.Version}, "snapshots": snapshots})
+			"serverInfo": map[string]any{"name": "egzo-ahp-helper", "version": h.cfg.Version}, "snapshots": snapshots})
 	case "reconnect":
 		var subs []string
 		var last int
@@ -302,7 +302,7 @@ func (h *Host) request(c *conn, data []byte) {
 		h.mu.Lock()
 		answer(map[string]any{})
 	default:
-		fail(-32601, m.Method+" is not supported by Claude Code's adapter")
+		fail(-32601, m.Method+" is not supported by egzo's AHP helper")
 	}
 }
 
