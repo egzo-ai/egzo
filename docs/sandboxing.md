@@ -394,12 +394,13 @@ and audit.
 
 By default the proxy resolves a destination locally and connects the upstream to a checked address; it refuses non-public
 addresses (or local ones, for a `private_hosts` name), any DNS failure, and non-canonical numeric hosts such as
-`2130706433` or `0x7f.1`. An egzo-in-egzo sandbox has no local DNS: there, `EGZO_UPSTREAM_RESOLVES=1` explicitly leaves
-resolution to the upstream proxy, which must then enforce the destination policy itself; an outer egzo proxy does, applying
-its profiles and public-address checks. Without that variable, a name that does not resolve fails closed. For an outer
-proxy that terminates TLS for the hosts, trust its CA in `proxy.upstream.ca` (in an egzo agent sandbox,
-`/etc/egzo/ca/ca-bundle.crt`). Changing the URL's password does not change the proxy's config hash; recreate the proxy with
-`egzo project up --recreate` after rotating it.
+`2130706433` or `0x7f.1`. `EGZO_UPSTREAM_RESOLVES=1` is only for an upstream that is itself an egzo proxy, as in egzo in
+egzo where the sandbox has no local DNS: when local DNS has no answer, the name is left to that upstream proxy, which must
+then enforce the destination policy itself (an outer egzo proxy applies its profiles and public-address checks). Even
+with that opt-in, a local answer that is private or local is refused. Without the variable, a name that does not resolve
+fails closed. For an outer proxy that terminates TLS for the hosts, trust its CA in `proxy.upstream.ca` (in an egzo agent
+sandbox, `/etc/egzo/ca/ca-bundle.crt`). Changing the URL's password does not change the proxy's config hash; recreate the
+proxy with `egzo project up --recreate` after rotating it.
 
 ## Full internet
 

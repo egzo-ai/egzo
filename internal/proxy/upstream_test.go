@@ -344,6 +344,29 @@ func TestAnUpstreamProxyResolvesNamesOnlyWhenOptedIn(t *testing.T) {
 	}
 }
 
+func TestTheOptInStillRefusesLocallyPrivateAnswers(t *testing.T) {
+	addr, requests, stop := startTestProxy(t, nil)
+	defer stop()
+	t.Setenv("EGZO_UPSTREAM_PROXY", "http://"+addr)
+	t.Setenv("EGZO_UPSTREAM_RESOLVES", "1")
+	up, err := newUpstream(Upstream{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up.lookup = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("10.0.0.5")}}, nil
+	}
+	if conn, err := up.dial(context.Background(), "tcp", "rebind.example:443"); err == nil {
+		conn.Close()
+		t.Error("a locally private answer was forwarded with the opt-in")
+	}
+	select {
+	case request := <-requests:
+		t.Fatalf("the upstream proxy was asked: %s", request.line)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestNonCanonicalNumericAndZonedHostsAreRefused(t *testing.T) {
 	addr, requests, stop := startTestProxy(t, nil)
 	defer stop()

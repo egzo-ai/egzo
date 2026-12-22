@@ -145,11 +145,11 @@ func (u *upstream) dialViaProxy(ctx context.Context, network, address string) (n
 	if nonCanonicalNumericHost(host) || strings.Contains(host, "%") {
 		return nil, fmt.Errorf("%s is not a canonical host name or address", host)
 	}
-	if u.upstreamResolves {
-		return dialThroughProxy(ctx, u.proxyURL, address, u.roots)
-	}
 	ips, err := u.resolveAllowed(ctx, host, port)
 	if err != nil {
+		if u.upstreamResolves && unresolved(err) {
+			return dialThroughProxy(ctx, u.proxyURL, address, u.roots)
+		}
 		return nil, err
 	}
 	var last error
@@ -245,6 +245,13 @@ func (u *upstream) resolveAllowed(ctx context.Context, host, port string) ([]net
 		out = append(out, addr.IP)
 	}
 	return out, nil
+}
+
+// unresolved reports whether err is the local resolver having no answer for a name, the only case where
+// EGZO_UPSTREAM_RESOLVES=1 leaves the name to an outer egzo proxy.
+func unresolved(err error) bool {
+	var dnsErr *net.DNSError
+	return errors.As(err, &dnsErr)
 }
 
 // dialThroughProxy opens a tunnel to address through an HTTP proxy with CONNECT, sending its Basic credentials when it has

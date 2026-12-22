@@ -66,6 +66,9 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
+	if value := os.Getenv("EGZO_UPSTREAM_RESOLVES"); value != "" && value != "0" && value != "1" {
+		return errors.New("EGZO_UPSTREAM_RESOLVES must be 1 or unset")
+	}
 	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
 		if err := refuseRuntime(c, fmt.Sprintf("template %q", name), project.Agents[name].Runtime); err != nil {
 			return err
