@@ -243,7 +243,7 @@ func TestOpenCodePluginReportsEgzosStates(t *testing.T) {
 	}
 }
 
-func TestPiGetsItsSettingsMcpAndInstructions(t *testing.T) {
+func TestPiGetsItsMcpInstructionsAndLeavesDefaultSettings(t *testing.T) {
 	o := options(t)
 	o.Model = "opencode-go/deepseek-v4.1-flash"
 	o.Prompt = "Always answer in rhyme."
@@ -251,9 +251,11 @@ func TestPiGetsItsSettingsMcpAndInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := decode(t, plan, filepath.Join(o.Home, ".pi", "agent", "settings.json"))
-	if settings["defaultProjectTrust"] != "always" || settings["enableAnalytics"] != false {
-		t.Errorf("settings = %v", settings)
+	if _, ok := plan.Files[filepath.Join(o.Home, ".pi", "agent", "settings.json")]; ok {
+		t.Error("pi's settings.json is written: pi keeps its default settings and the extension answers project trust")
+	}
+	if env := (pi{}).ContainerEnv(true); len(env) != 0 {
+		t.Errorf("ContainerEnv = %v, want none (pi keeps its defaults)", env)
 	}
 	mcp := decode(t, plan, filepath.Join(o.Home, ".pi", "agent", "mcp.json"))
 	server := get(t, mcp, "mcpServers", "egzo")
