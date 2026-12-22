@@ -377,23 +377,29 @@ proxy:
 
 ### Going out through another proxy: `EGZO_UPSTREAM_PROXY`
 
-When egzo runs inside a sandbox that already sends its egress through a proxy (egzo in egzo), the inner project's proxy
-sidecar may not reach the internet directly. `egzo project up` gives the proxy sidecar `EGZO_UPSTREAM_PROXY`, from its own
-environment, as the HTTP proxy for the hosts it intercepts and the tunnels it opens:
+When the proxy sidecar must go through another HTTP proxy (a company proxy, or an outer egzo proxy in egzo-in-egzo),
+set `EGZO_UPSTREAM_PROXY` in the environment of `egzo project up`; the CLI gives it to the proxy sidecar (not to agents).
+It is not stored in `egzo.yaml`: a later `egzo project up` without the variable recreates the proxy without an upstream.
 
 ```sh
-export EGZO_UPSTREAM_PROXY=http://user:password@10.0.0.5:3128
+export EGZO_UPSTREAM_PROXY=https://user:password@10.0.0.5:3128
 egzo project up
 ```
 
-`http://` and `https://` are both accepted; an `https://` upstream is reached over TLS, and credentials in the URL are sent
-with `Proxy-Authorization: Basic`. The inner proxy still enforces the project's egress profiles, port and host allow lists,
-TLS server-name checks and audit. It resolves a destination locally and refuses a name whose addresses are private (or
-local, for a `private_hosts` name) before asking the upstream for a tunnel; the tunnel still names the original host, so an
-upstream egzo proxy can apply its profile and terminate TLS by host name. Where local DNS is unavailable, as in an egzo
-agent sandbox's containers, the name is left to the upstream proxy, which is then trusted to resolve it and enforce the
-same destination policy; an outer egzo proxy does. To trust the outer proxy's certificates for the TLS it terminates, add
-its CA to `proxy.upstream.ca` (in an egzo agent sandbox, `/etc/egzo/ca/ca-bundle.crt`).
+`http://` and `https://` are accepted; `https://` is reached over TLS (default port 443, system roots plus
+`proxy.upstream.ca`, which is also trusted for the TLS of intercepted hosts), and URL credentials go as
+`Proxy-Authorization: Basic`. An `http://` URL sends those credentials in clear text; use `https://` or a link trusted by
+the network. The inner proxy still enforces the project's profiles, port and host allow lists, TLS server-name checks
+and audit.
+
+By default the proxy resolves a destination locally and connects the upstream to a checked address; it refuses non-public
+addresses (or local ones, for a `private_hosts` name), any DNS failure, and non-canonical numeric hosts such as
+`2130706433` or `0x7f.1`. An egzo-in-egzo sandbox has no local DNS: there, `EGZO_UPSTREAM_RESOLVES=1` explicitly leaves
+resolution to the upstream proxy, which must then enforce the destination policy itself; an outer egzo proxy does, applying
+its profiles and public-address checks. Without that variable, a name that does not resolve fails closed. For an outer
+proxy that terminates TLS for the hosts, trust its CA in `proxy.upstream.ca` (in an egzo agent sandbox,
+`/etc/egzo/ca/ca-bundle.crt`). Changing the URL's password does not change the proxy's config hash; recreate the proxy with
+`egzo project up --recreate` after rotating it.
 
 ## Full internet
 
