@@ -102,9 +102,9 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     expect(page.get_by_test_id("template").first.locator(".tg-none")).to_have_text("none")
     expect(page.get_by_test_id("agents")).to_have_count(0)
 
-    page.get_by_role("button", name="Spawn agent").click()
-    agent = page.get_by_role("dialog").get_by_label("Name").input_value()  # the name it suggests
-    page.get_by_role("dialog").get_by_role("button", name="Spawn", exact=True).click()
+    page.get_by_role("link", name="Spawn agent").click()
+    agent = page.get_by_test_id("spawn-form").get_by_label("Name").input_value()  # the name it suggests
+    page.get_by_test_id("spawn-form").get_by_role("button", name="Spawn", exact=True).click()
     # the hub answers at once and runs the spawn on the real engine (how fast is the engine's); once made, the terminal of the real
     # session holder opens by itself
     expect(page.get_by_test_id("terminal-state")).to_have_text("connected", timeout=120000)
@@ -141,7 +141,7 @@ def test_a_project_whose_link_stopped_is_offline_since_and_can_only_be_looked_at
     expect(row).to_contain_text("offline", timeout=60000)  # the hub notices at the next keep-alive at the latest
     row.click()  # a tile is a link to its project
     expect(page.get_by_test_id("offline")).to_contain_text("Offline since")
-    expect(page.get_by_role("button", name="Spawn agent")).to_have_count(0)
+    expect(page.get_by_text("Spawn agent", exact=True)).to_have_count(0)
 
 
 def test_a_project_that_came_back_is_the_same_project(page):
@@ -150,7 +150,7 @@ def test_a_project_that_came_back_is_the_same_project(page):
     expect(row).to_have_count(1)
     expect(row).not_to_contain_text("offline", timeout=30000)
     row.click()  # a tile is a link to its project
-    expect(page.get_by_role("button", name="Spawn agent")).to_be_enabled(timeout=30000)
+    expect(page.get_by_role("link", name="Spawn agent")).to_be_visible(timeout=30000)
     section(page, "Advanced").click()
     page.get_by_role("tab", name="Audit log").click()
     expect(page.get_by_test_id("audit")).to_contain_text("agent.spawn")  # what it did before is still its history

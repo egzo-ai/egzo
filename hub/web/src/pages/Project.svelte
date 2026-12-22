@@ -8,18 +8,14 @@
   import { ask } from "../lib/confirm.svelte";
   import { ago, initials, stamp } from "../lib/format";
   import { agentStatus } from "../lib/agentstatus";
-  import { autoOpensTerminal, richUIPrechecked } from "../lib/agententry";
   import { poll, type Poll } from "../lib/live";
-  import { suggestName } from "../lib/names";
   import { templateGroups, templatesKey, type TemplateGroup } from "../lib/templategroups";
   import { href, navigate, type ProjectTab } from "../lib/router.svelte";
-  import { followTask, onScreen } from "../lib/tasks";
   import type { Agent, AgentResources, AuditEntry, Invite, Members, Project, Services, Task, Template, TemplateServices } from "../lib/types";
   import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
   import AuditTable from "../components/AuditTable.svelte";
   import Icon from "../components/Icon.svelte";
   import MembersTable from "../components/MembersTable.svelte";
-  import Modal from "../components/Modal.svelte";
   import NetworkView from "../components/NetworkView.svelte";
   import ServicesView from "../components/ServicesView.svelte";
   import Pill from "../components/Pill.svelte";
@@ -29,7 +25,6 @@
   import GraphView from "../components/GraphView.svelte";
   import ReleaseTag from "../components/ReleaseTag.svelte";
   import { featureOff } from "../lib/features";
-  import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing, templateHasGit } from "../lib/gitident";
   import ResourceCells from "../components/ResourceCells.svelte";
   import JobsView from "../components/JobsView.svelte";
   import { resourcesEvery } from "../lib/resources";
@@ -47,15 +42,9 @@
   let audit = $state<AuditEntry[] | null>(null);
   let members = $state<Members | null>(null);
   let invites = $state<Invite[]>([]);
-  let spawning = $state(false);
-  let spawnForm = $state({ template: "", name: "", suggested: "", task: "", unattended: false, richUI: false,
-    gitName: "", gitEmail: "", coAuthor: true });
-  let gitEditing = $state(false);
-  let spawnError = $state("");
   let templates = $state<Template[] | null>(null);
   let templatesError = $state("");
   let services = $state<Services | null>(null);
-  let submitting = $state(false);
 
   async function loadProject() {
     try {
@@ -115,36 +104,8 @@
   // a template's page: the one group it is
   const page = $derived(template === undefined ? null : groups.find((g) => g.name === template) ?? null);
 
-  function suggest(template: string): string {
-    return suggestName(template, agents.map((a) => a.name));
-  }
 
-  function openSpawn(chosen?: string) {
-    const template = chosen ?? project?.templates[0] ?? "";
-    const suggested = suggest(template);
-    const git = initialGitIdentity(app.user);
-    gitEditing = startsGitIdentityEditing(git);
-    spawnForm = { template, name: suggested, suggested, task: "", unattended: false, richUI: richUIPrechecked(!!project?.richUI?.[template]), gitName: git.name, gitEmail: git.email, coAuthor: git.coAuthor };
-    spawnError = "";
-    spawning = true;
-  }
-
-  // the Rich UI needs the template's harness to have an AHP mode: the box shows for every template, disabled and cleared where it has none
-  const richUIOffered = $derived(!!project?.richUI?.[spawnForm.template]);
-  // the commit identity is offered only for a template with a git workspace, and only when the link has git-identity
-  const spawnHasGit = $derived(templateHasGit(templates?.find((t) => t.name === spawnForm.template)));
-  const gitIdentityOff = $derived(featureOff(project, "git-identity"));
-  const gitError = $derived(spawnHasGit && !gitIdentityOff ? gitIdentityError(spawnForm.gitName.trim(), spawnForm.gitEmail.trim()) : "");
-  const gitDefaultsInvalid = $derived(startsGitIdentityEditing(initialGitIdentity(app.user)));
-  function cancelGitEdit() {
-    const git = initialGitIdentity(app.user);
-    spawnForm.gitName = git.name;
-    spawnForm.gitEmail = git.email;
-    spawnForm.coAuthor = git.coAuthor;
-    gitEditing = false;
-  }
   // what needs a feature the hub and the project's link do not both have is disabled, and says why
-  const ahpOff = $derived(featureOff(project, "ahp-preview"));
   const previewsOff = $derived(featureOff(project, "previews"));
   // what the project turned off is its choice: the banner is for what an upgrade would bring
   const offToUpgrade = $derived((project?.featuresOff ?? []).filter((f) => f.side !== "project"));
@@ -167,62 +128,6 @@
     lastRunning = runningKey;
   });
 
-  // a suggestion follows the template; a name the user typed stays. Rich UI is pre-checked for a template that offers it.
-  function pickTemplate() {
-    spawnForm.richUI = richUIPrechecked(richUIOffered);
-    if (spawnForm.name !== spawnForm.suggested) return;
-    spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
-  }
-
-  // an agent's name is its container's and its branch's: lowercase letters, digits, - and _ (the suggested name shows the form). The
-  // browser's own pattern check only says the format does not match, so the dialog says what is wrong as the name is typed.
-  const namePattern = /^[a-z0-9][a-z0-9_-]*$/;
-  const nameError = $derived.by(() => {
-    const name = spawnForm.name.trim();
-    if (!name || namePattern.test(name)) return "";
-    if (!/^[a-z0-9]/.test(name)) return "Start with a lowercase letter or a digit.";
-    return "Use only lowercase letters, digits, - and _.";
-  });
-
-  function anotherName() {
-    spawnForm.suggested = spawnForm.name = suggest(spawnForm.template);
-  }
-
-  // The hub answers at once and runs the spawn as a task; the agent is in the project's list from then on, with the steps. It has no id,
-  // so no page, until the spawn made it: then its page opens, with its terminal, if the user is still on the list.
-  async function spawn(e: Event) {
-    e.preventDefault();
-    spawnError = "";
-    if (nameError) return;
-    submitting = true;
-    try {
-      let available = templates;
-      if (!available) {
-        available = await api.templates(id).catch(() => null);
-        if (available) templates = available;
-      }
-      const gitTemplate = templateHasGit(available?.find((t) => t.name === spawnForm.template));
-      const gitName = spawnForm.gitName.trim(), gitEmail = spawnForm.gitEmail.trim();
-      const identityError = gitTemplate && !gitIdentityOff ? gitIdentityError(gitName, gitEmail) : "";
-      if (identityError) return;
-      const unattended = spawnForm.unattended; // nobody opens the terminal of an agent that runs alone
-      const richUI = spawnForm.richUI && richUIOffered;
-      const git = gitTemplate && !gitIdentityOff ? { name: gitName, email: gitEmail, coAuthor: spawnForm.coAuthor } : undefined;
-      const task = await api.spawn(id, spawnForm.template, spawnForm.name.trim(), spawnForm.task.trim(), unattended, richUI, git);
-      spawning = false;
-      followTask(id, task, (ended) => {
-        const made = ended.agent.kind === "agent" ? ended.agent.id : undefined;
-        if (ended.state !== "done" || !made || !onScreen(id, made)) return;
-        navigate(href.agent(id, made, "overview"));
-        if (autoOpensTerminal(unattended, richUI, workspace.phone)) openTerm(id, made);
-      });
-      if (tab !== "agents") navigate(href.project(id, "agents"));
-    } catch (err) {
-      spawnError = errorText(err);
-    } finally {
-      submitting = false;
-    }
-  }
 
   async function dismiss(task: Task) {
     try {
@@ -363,7 +268,7 @@
       <h1 class="h-page">{#if tab === "agents" && template === undefined}Agents{:else if template !== undefined}<span class="tpl-h"><Icon name="bot" />{template}</span>{#if page && !page.published} <span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}{:else}{tabs.find(([t]) => t === (tab === "spec" || tab === "audit" ? "advanced" : tab === "services" ? "network" : tab))?.[1] ?? project.name}{/if}</h1>
       {#if project.ownerless}<span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}
       <span class="grow"></span>
-      {#if project.canSpawn && tab === "agents" && (!page || page.published)}<button class="btn" data-variant="primary" onclick={() => openSpawn(page?.name)} disabled={!project.up}>{page ? `Spawn ${page.name}` : "Spawn agent"}</button>{/if}
+      {#if project.canSpawn && tab === "agents" && (!page || page.published)}{#if project.up}<a class="btn" data-variant="primary" href={href.spawn(id, page?.name)}>{page ? `Spawn ${page.name}` : "Spawn agent"}</a>{:else}<button class="btn" data-variant="primary" disabled>{page ? `Spawn ${page.name}` : "Spawn agent"}</button>{/if}{/if}
     </div>
 
     {#if project.refused}
@@ -510,90 +415,8 @@
     {/if}
   </div>
 
-  {#if spawning}
-    <Modal title="Spawn an agent" onclose={() => (spawning = false)}>
-      <form id="spawn-form" onsubmit={spawn} style="display:grid;gap:var(--space-3)">
-        {#if project.templates.length === 0}
-          <p class="muted" style="margin:0">The project has published no template. Run <code>egzo project up</code> on the project.</p>
-        {:else}
-          <div class="field"><label for="sp-template">Template</label>
-            <select id="sp-template" class="select" bind:value={spawnForm.template} onchange={pickTemplate}>{#each project.templates as t}<option value={t}>{t}</option>{/each}</select></div>
-          <div class="field"><label for="sp-name">Name</label>
-            <span style="display:flex;gap:var(--space-2)">
-              <input id="sp-name" class="input" style="flex:1" bind:value={spawnForm.name} required maxlength="63" aria-invalid={nameError ? "true" : undefined} aria-describedby={nameError ? "sp-name-error" : undefined} />
-              <button type="button" class="btn" data-icon-only aria-label="Another suggestion" title="Another suggestion" onclick={anotherName}><Icon name="refresh" /></button>
-            </span>
-            {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
-          <div class="field"><label for="sp-task">Initial task{#if !spawnForm.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
-            <textarea id="sp-task" class="textarea" bind:value={spawnForm.task} required={spawnForm.unattended} maxlength="16000" rows="3" data-testid="task"></textarea></div>
-          <label class="check-row"><input type="checkbox" bind:checked={spawnForm.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
-            <span><span class="check-title">Rich UI</span><span class="help">Control the agent without opening its terminal.</span>
-              {#if ahpOff}<span class="help" data-testid="ahp-off">{ahpOff}</span>{:else if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === spawnForm.template)?.harness || "this template"}.</span>{/if}</span></label>
-          <label class="check-row"><input type="checkbox" bind:checked={spawnForm.unattended} data-testid="unattended" />
-            <span><span class="check-title">Unattended</span><span class="help">Instruct the agent that you will not watch the chat.</span></span></label>
-          {#if spawnHasGit}
-            {#if gitIdentityOff}
-              <div class="git-block" data-testid="git-identity">
-                <div class="git-head"><h3 class="git-heading">Git author</h3></div>
-                <div class="git-rows">
-                  <label for="sp-git-author">Name:</label>
-                  <input id="sp-git-author" class="input" bind:value={spawnForm.gitName} maxlength="100" disabled title={gitIdentityOff} data-testid="git-author" />
-                  <label for="sp-git-email">Email:</label>
-                  <input id="sp-git-email" class="input" type="email" bind:value={spawnForm.gitEmail} maxlength="254" disabled title={gitIdentityOff} data-testid="git-email" />
-                </div>
-                <label class="check-row"><input type="checkbox" bind:checked={spawnForm.coAuthor} disabled data-testid="co-author" />
-                  <span>Accept agent's Co-Authored-By</span></label>
-                <span class="help">{gitIdentityOff}</span>
-              </div>
-            {:else if gitEditing}
-              <div class="git-block" data-testid="git-identity-edit">
-                <div class="git-head">
-                  <h3 class="git-heading">Git author</h3>
-                  {#if !gitDefaultsInvalid}
-                    <button type="button" class="btn" data-variant="link" data-testid="git-cancel" onclick={cancelGitEdit}>Cancel</button>
-                  {/if}
-                </div>
-                <div class="git-rows">
-                  <label for="sp-git-author">Name:</label>
-                  <input id="sp-git-author" class="input" bind:value={spawnForm.gitName} maxlength="100" title="Commit identity, fixed at spawn" data-testid="git-author" aria-invalid={gitError ? "true" : undefined} aria-describedby={gitError ? "sp-git-error" : undefined} />
-                  <label for="sp-git-email">Email:</label>
-                  <input id="sp-git-email" class="input" type="email" bind:value={spawnForm.gitEmail} maxlength="254" data-testid="git-email" />
-                </div>
-                {#if gitError}<span class="field-error" id="sp-git-error" role="alert">{gitError}</span>{/if}
-                <label class="check-row"><input type="checkbox" bind:checked={spawnForm.coAuthor} data-testid="co-author" />
-                  <span>Accept agent's Co-Authored-By</span></label>
-              </div>
-            {:else}
-              <div class="git-block" data-testid="git-identity-summary">
-                <div class="git-head">
-                  <h3 class="git-heading">Git author</h3>
-                  <button type="button" class="btn" data-variant="link" data-testid="git-edit" onclick={() => (gitEditing = true)}>Edit</button>
-                </div>
-                <div class="git-value" data-testid="git-author" title="Commit identity, fixed at spawn">{spawnForm.gitName.trim() || spawnForm.gitEmail.trim() ? `${spawnForm.gitName.trim()} <${spawnForm.gitEmail.trim()}>` : "none"}</div>
-                <div class="git-coauthor" class:git-off={!spawnForm.coAuthor} data-testid="co-author" title="Whether its instructions allow a Co-authored-by: trailer">{spawnForm.coAuthor ? "✓" : "✗"} Accept agent's Co-Authored-By</div>
-              </div>
-            {/if}
-          {/if}
-        {/if}
-        {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}
-      </form>
-      {#snippet footer()}
-        <button class="btn" onclick={() => (spawning = false)}>Cancel</button>
-        <button class="btn" data-variant="primary" type="submit" form="spawn-form" disabled={!project?.templates.length || submitting} aria-busy={submitting}>Spawn</button>
-      {/snippet}
-    </Modal>
-  {/if}
 {:else}
   <div class="page"><p class="muted">Loading…</p></div>
 {/if}
 
-<style>
-  .git-block { display: grid; gap: var(--space-1); min-width: 0; }
-  .git-head { display: flex; align-items: center; gap: var(--space-2); }
-  .git-heading { margin: 0; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--text-2); }
-  .git-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
-  .git-rows > label { font-size: var(--text-xs); color: var(--text-2); }
-  .git-value { font-size: var(--text-sm); overflow-wrap: anywhere; }
-  .git-coauthor { font-size: var(--text-sm); }
-  .git-coauthor.git-off { color: var(--text-3); }
-</style>
+

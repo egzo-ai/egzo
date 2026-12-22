@@ -40,6 +40,10 @@ describe("the router", () => {
     expect(parse("/p/p1/t/coder")).toEqual({ name: "project", project: "p1", tab: "agents", template: "coder" });
     expect(href.template("p1", "my coder")).toBe("/p/p1/t/my%20coder");
     expect(parse("/p/p1/t")).toEqual({ name: "notfound" });
+    expect(parse("/p/p1/spawn")).toEqual({ name: "spawn", project: "p1" });
+    expect(parse("/p/p1/t/coder/spawn")).toEqual({ name: "spawn", project: "p1", template: "coder" });
+    expect(href.spawn("p1")).toBe("/p/p1/spawn");
+    expect(parse(href.spawn("p 1", "my coder"))).toEqual({ name: "spawn", project: "p 1", template: "my coder" });
     expect(parse(href.job("p 1", "a/b"))).toEqual({ name: "job", project: "p 1", job: "a/b" });
     expect(parse("/p/p1/a/coder-1/activity")).toEqual({ name: "agent", project: "p1", agent: "coder-1", tab: "activity" });
   });
