@@ -13,7 +13,7 @@
 // it keeps what it has to say (up to a bound) and tries again, and every approval it waits for is answered in the TUI as well.
 
 import type { EngineInterface, Register } from 'claude-code'
-import { answersFor, answersOf, describeTool, inputRequest, shownPrompt, titleFromTranscript, turnEndFor } from './mapping.js'
+import { answersFor, answersOf, createTitleReader, describeTool, inputRequest, shownPrompt, turnEndFor } from './mapping.js'
 
 const SOCKET = '__EGZO_SOCKET__'
 const TRANSCRIPT = '__EGZO_TRANSCRIPT__'
@@ -38,6 +38,9 @@ let promptOrigin = ''
 // the transcript's title watcher: a generation is one session load, so an earlier watcher stops when the session changes
 let titleGen = 0
 let seenTitle = ''
+// one command loop runs for the current session; its generation stops the one before (a /clear starts a new session in the same load)
+let commandGen = 0
+let helperEpoch = ''
 // the tool calls Claude Code may ask about, by id: a PermissionRequest names the tool and its input, not the call
 const calls = new Map<string, { tool: string; input: string; agentId?: string }>()
 // AskUserQuestion's input, by tool call id: what its answers are keyed by
@@ -106,23 +109,35 @@ function stable(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-// readTitle reads Claude Code's title from its transcript: ai-title is its automatic title, custom-title is /rename.
-async function readTitle($: EngineInterface): Promise<string | undefined> {
-  try {
-    return titleFromTranscript(String(await ($.fs as any).read(TRANSCRIPT)))
-  } catch {
-    return undefined
-  }
-}
-
+// watchTitle reads Claude Code's title from the transcript's new bytes: ai-title is its automatic title, custom-title is /rename.
+// It reads from an offset so a long transcript is not read again every second.
 async function watchTitle($: EngineInterface, gen: number): Promise<void> {
+  let offset = 0
+  let reader = createTitleReader()
+  const encoder = new TextEncoder()
   for (;;) {
     if (gen !== titleGen) return
-    const title = await readTitle($)
-    if (gen !== titleGen) return
-    if (title && title !== seenTitle) {
-      seenTitle = title
-      emit($, { kind: 'title', title })
+    try {
+      const st = await ($.fs as any).stat(TRANSCRIPT)
+      const size = typeof st?.size === 'number' ? st.size : 0
+      if (size < offset) {
+        offset = 0
+        reader = createTitleReader()
+      }
+      if (size > offset) {
+        const chunk = String(await ($.fs as any).read(TRANSCRIPT, { offset }))
+        if (gen !== titleGen) return
+        if (chunk) {
+          offset += encoder.encode(chunk).length
+          const title = reader.push(chunk)
+          if (title && title !== seenTitle) {
+            seenTitle = title
+            emit($, { kind: 'title', title })
+          }
+        }
+      }
+    } catch {
+      // the transcript is not there yet
     }
     await $.clock.sleep(1000)
   }
@@ -131,7 +146,8 @@ async function watchTitle($: EngineInterface, gen: number): Promise<void> {
 // stage puts a prompt in the prompt box and, once it is there, asks the helper to press Enter. The helper waits while an approval or a
 // question is open in the TUI, so Enter never answers a dialog. It tries again while the TUI is starting or busy.
 async function stage($: EngineInterface, n: number, text: string): Promise<void> {
-  const deadline = Date.now() + 90_000
+  // shorter than the helper's 90 s command wait, so the helper hears the refusal before it times out
+  const deadline = Date.now() + 60_000
   for (;;) {
     let ok = false
     try {
@@ -143,12 +159,12 @@ async function stage($: EngineInterface, n: number, text: string): Promise<void>
       ok = false
     }
     if (ok) {
-      emit($, { kind: 'commandResult', n, ok: true })
+      emit($, { kind: 'commandResult', n, ok: true, epoch: helperEpoch })
       emit($, { kind: 'key', key: '\r', wait: true })
       return
     }
     if (Date.now() >= deadline) {
-      emit($, { kind: 'commandResult', n, ok: false, error: 'the prompt box did not take the prompt' })
+      emit($, { kind: 'commandResult', n, ok: false, error: 'the prompt box did not take the prompt', epoch: helperEpoch })
       return
     }
     await $.clock.sleep(500)
@@ -156,20 +172,22 @@ async function stage($: EngineInterface, n: number, text: string): Promise<void>
 }
 
 // commands takes what the helper asks of the TUI, for as long as the mod is loaded.
-async function commands($: EngineInterface): Promise<void> {
+async function commands($: EngineInterface, gen: number): Promise<void> {
   let after = 0
-  let epoch = ''
   for (;;) {
+    if (gen !== commandGen) return
     let list: { n: number; op: string; text?: string; delivery?: string; turnId?: string }[] = []
     try {
       const r = await $.http.fetch(`${BASE}/commands?boot=${boot}&after=${after}`, { socketPath: SOCKET })
+      if (gen !== commandGen) return
       if (!r.ok || !r.text) {
         await $.clock.sleep(1000)
         continue
       }
       const data = JSON.parse(r.text)
-      if (data.epoch && data.epoch !== epoch) {
-        epoch = data.epoch
+      if (gen !== commandGen) return
+      if (data.epoch && data.epoch !== helperEpoch) {
+        helperEpoch = data.epoch
         after = 0
         continue
       }
@@ -179,12 +197,13 @@ async function commands($: EngineInterface): Promise<void> {
       continue
     }
     for (const c of list) {
+      if (gen !== commandGen) return
       after = Math.max(after, c.n)
       if (c.op === 'prompt') void stage($, c.n, c.text ?? '')
       else if (c.op === 'cancel') {
         emit($, { kind: 'key', key: '\x1b' })
-        emit($, { kind: 'commandResult', n: c.n, ok: true })
-      } else emit($, { kind: 'commandResult', n: c.n, ok: false, error: `unknown command ${c.op}` })
+        emit($, { kind: 'commandResult', n: c.n, ok: true, epoch: helperEpoch })
+      } else emit($, { kind: 'commandResult', n: c.n, ok: false, error: `unknown command ${c.op}`, epoch: helperEpoch })
     }
   }
 }
@@ -215,13 +234,15 @@ export const register: Register = (on) => {
     emit($, { kind: 'ready', session: await $.session.id(), provider: 'claude-code', interactive: e.isInteractive })
     const gen = ++titleGen
     seenTitle = ''
-    void commands($)
+    const cmdGen = ++commandGen
+    void commands($, cmdGen)
     void watchTitle($, gen)
     return started
   })
 
   on('session.end', async ($, e, next) => {
     titleGen++
+    commandGen++
     emit($, { kind: 'sessionEnd', reason: e.reason })
     return next(e)
   })

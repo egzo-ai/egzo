@@ -4,6 +4,7 @@
 package mod
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -29,6 +30,9 @@ func TestFilesReplaceTheSocketAndTranscriptPaths(t *testing.T) {
 func TestTheMappingHelpersMatchTheMod(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("node is required to run the Claude mapping tests in CI")
+		}
 		t.Skip("node is not installed")
 	}
 	cmd := exec.Command(node, "--test", "hooks/mapping.test.mjs")

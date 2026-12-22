@@ -102,9 +102,12 @@ type command struct {
 	Text     string `json:"text,omitempty"`
 	Delivery string `json:"delivery,omitempty"` // "turn" or "steer"
 	TurnID   string `json:"turnId,omitempty"`
-	// boot is the extension load this command is for; empty before the first load says anything. A command for an earlier
-	// load is dropped when a new load starts, so a restarting TUI does not replay an old steering prompt or Escape.
-	boot string
+	// boot is the extension load this command is for; empty before the first load says anything. sent says the load received it.
+	// Commands the old load received (and steering/cancel, which belonged to its turn) are dropped when a new load starts.
+	boot      string
+	sent      bool
+	delivered chan struct{}
+	steerID   string
 }
 
 // commandResult is the extension's answer to a command: it was accepted, or why it was not.
@@ -595,14 +598,36 @@ func (h *Host) finishLocked(state string, duration int64, at string, carry bool)
 	}
 	// a steering message the turn did not take becomes the next turn's prompt in the harness: it waits for it. Otherwise the hub's next
 	// queued message starts a turn now.
-	if h.steering == nil && len(h.queued) > 0 {
-		next := h.queued[0]
-		h.queued = h.queued[1:]
-		id := newID()
-		h.typeTurnLocked(id, next.Text, map[string]any{"type": "chat/turnStarted", "turnId": id, "message": userMessage(next.Text),
-			"queuedMessageId": next.ID}, nil)
+	if h.steering == nil {
+		h.startQueuedLocked()
 	}
 	return carried
+}
+
+// startQueuedLocked starts the hub's next queued message as a turn when none waits for a steering message. h.mu is held.
+func (h *Host) startQueuedLocked() {
+	if len(h.queued) == 0 {
+		return
+	}
+	next := h.queued[0]
+	h.queued = h.queued[1:]
+	id := newID()
+	h.typeTurnLocked(id, next.Text, map[string]any{"type": "chat/turnStarted", "turnId": id, "message": userMessage(next.Text),
+		"queuedMessageId": next.ID}, nil)
+}
+
+// dropSteeringLocked removes the steering message waiting for the turn (id, or any when id is empty) and tells the chat, so a
+// steering command that failed or timed out does not block the queue. h.mu is held.
+func (h *Host) dropSteeringLocked(id string) {
+	if h.steering == nil || (id != "" && h.steering.ID != id) {
+		return
+	}
+	s := h.steering
+	h.steering = nil
+	h.chat(map[string]any{"type": "chat/pendingMessageRemoved", "kind": "steering", "id": s.ID})
+	if h.live == nil {
+		h.startQueuedLocked()
+	}
 }
 
 // adoptLocked shows subagents' tool calls a turn that ended left open in the turn that runs, or in a turn of their own when none runs.
@@ -849,7 +874,7 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 			}
 			h.steering = &pendingMessage{ID: id, Text: message, FromHub: true}
 			h.publish(h.main.Chat, action, origin, "")
-			h.steerLocked(message)
+			h.steerLocked(id, message)
 		default:
 			h.queued = append(h.queued, pendingMessage{ID: id, Text: message, FromHub: true})
 			h.publish(h.main.Chat, action, origin, "")
@@ -922,54 +947,72 @@ func (h *Host) Dispatch(action map[string]any, origin map[string]any) {
 // start a turn for (a slash command it ran itself) ends a while later.
 func (h *Host) typeTurnLocked(id, text string, action, origin map[string]any) {
 	h.startLocked(id, text, "", action, origin)
-	n, done := h.enqueuePromptLocked(text, "turn")
-	go h.awaitTurnBinding(id, n, done)
+	n, done, delivered := h.enqueuePromptLocked(text, "turn")
+	go h.awaitTurnBinding(id, n, done, delivered)
 }
 
 // steerLocked asks the extension to inject a steering message into the running turn.
-func (h *Host) steerLocked(text string) {
-	n, done := h.enqueueLocked(command{Op: "prompt", Text: text, Delivery: "steer"})
+func (h *Host) steerLocked(id, text string) {
+	c := command{Op: "prompt", Text: text, Delivery: "steer", steerID: id}
+	n, done, delivered := h.enqueueLocked(c)
 	go func() {
-		select {
-		case <-done:
-		case <-time.After(h.promptWait(0)):
-			h.mu.Lock()
-			h.doneCommandLocked(n)
+		result, answered := h.waitCommand(done, delivered, h.promptWait(0))
+		h.mu.Lock()
+		h.doneCommandLocked(n)
+		if !answered || !result.OK {
+			h.dropSteeringLocked(id)
 			h.flushKeysLocked()
-			h.mu.Unlock()
 		}
+		h.mu.Unlock()
 	}()
+}
+
+// waitCommand waits for the extension to receive command done (delivered), then for its result, each up to timeout.
+func (h *Host) waitCommand(done <-chan commandResult, delivered <-chan struct{}, timeout time.Duration) (commandResult, bool) {
+	select {
+	case <-delivered:
+	case result := <-done:
+		return result, true
+	case <-time.After(timeout):
+		return commandResult{OK: false, Error: "the harness extension did not receive the command"}, false
+	}
+	select {
+	case result := <-done:
+		return result, true
+	case <-time.After(timeout):
+		return commandResult{OK: false, Error: "the harness extension did not answer"}, false
+	}
 }
 
 // awaitTurnBinding waits for the extension to accept the prompt command, and then for the harness to start the turn. A prompt accepted
 // but never started (a slash command the TUI ran itself) ends complete after unstartedTurn.
-func (h *Host) awaitTurnBinding(id string, n int, done <-chan commandResult) {
-	var result commandResult
-	select {
-	case result = <-done:
-	case <-time.After(h.promptWait(0)):
+func (h *Host) awaitTurnBinding(id string, n int, done <-chan commandResult, delivered <-chan struct{}) {
+	result, answered := h.waitCommand(done, delivered, h.promptWait(0))
+	if !answered || !result.OK {
 		h.mu.Lock()
 		h.doneCommandLocked(n)
 		if h.live != nil && h.live.id == id && !h.live.bound {
-			h.live.failure = "the prompt could not be submitted: the harness extension did not answer"
+			why := result.Error
+			if why == "" {
+				why = "the harness extension did not answer"
+			}
+			h.live.failure = "the prompt could not be submitted: " + why
 			h.endLocked("error", 0, "")
 		}
 		h.mu.Unlock()
 		return
 	}
-	if !result.OK {
-		h.mu.Lock()
-		if h.live != nil && h.live.id == id && !h.live.bound {
-			h.live.failure = "the prompt could not be submitted: " + result.Error
-			h.endLocked("error", 0, "")
-		}
-		h.mu.Unlock()
+	h.mu.Lock()
+	h.doneCommandLocked(n)
+	waiting := h.live != nil && h.live.id == id && !h.live.bound
+	h.mu.Unlock()
+	if !waiting {
 		return
 	}
 	deadline := time.Now().Add(unstartedTurn)
 	for time.Now().Before(deadline) {
 		h.mu.Lock()
-		waiting := h.live != nil && h.live.id == id && !h.live.bound
+		waiting = h.live != nil && h.live.id == id && !h.live.bound
 		h.mu.Unlock()
 		if !waiting {
 			return
@@ -996,16 +1039,18 @@ func (h *Host) promptWait(fallback time.Duration) time.Duration {
 	return 90 * time.Second
 }
 
-// enqueuePromptLocked adds a prompt command for the extension to pick up, and returns its number and the channel of its result.
-func (h *Host) enqueuePromptLocked(text, delivery string) (int, chan commandResult) {
+// enqueuePromptLocked adds a prompt command for the extension to pick up, and returns its number, its result channel and the channel
+// that is closed when the extension receives it.
+func (h *Host) enqueuePromptLocked(text, delivery string) (int, chan commandResult, chan struct{}) {
 	return h.enqueueLocked(command{Op: "prompt", Text: text, Delivery: delivery})
 }
 
 // enqueueLocked adds a command for the current extension load. h.mu is held.
-func (h *Host) enqueueLocked(c command) (int, chan commandResult) {
+func (h *Host) enqueueLocked(c command) (int, chan commandResult, chan struct{}) {
 	h.commandN++
 	c.N = h.commandN
 	c.boot = h.extBoot
+	c.delivered = make(chan struct{})
 	h.commands = append(h.commands, c)
 	done := make(chan commandResult, 1)
 	if h.results == nil {
@@ -1013,20 +1058,17 @@ func (h *Host) enqueueLocked(c command) (int, chan commandResult) {
 	}
 	h.results[c.N] = done
 	h.touched()
-	return c.N, done
+	return c.N, done, c.delivered
 }
 
 // cancelLocked asks the extension to stop the turn that runs.
 func (h *Host) cancelLocked(turnID string) {
-	n, done := h.enqueueLocked(command{Op: "cancel", TurnID: turnID})
+	n, done, delivered := h.enqueueLocked(command{Op: "cancel", TurnID: turnID})
 	go func() {
-		select {
-		case <-done:
-		case <-time.After(h.promptWait(0)):
-			h.mu.Lock()
-			h.doneCommandLocked(n)
-			h.mu.Unlock()
-		}
+		_, _ = h.waitCommand(done, delivered, h.promptWait(0))
+		h.mu.Lock()
+		h.doneCommandLocked(n)
+		h.mu.Unlock()
 	}()
 }
 
@@ -1041,33 +1083,46 @@ func (h *Host) doneCommandLocked(n int) {
 	delete(h.results, n)
 }
 
-// dropCommandsLocked forgets the commands of an extension load that is gone: a prompt or cancel sent to it must not be replayed to the
-// next load. Each waiting caller gets a failure so its turn or goroutine ends. h.mu is held.
-func (h *Host) dropCommandsLocked(reason string) {
-	for _, c := range h.commands {
-		if done := h.results[c.N]; done != nil {
-			select {
-			case done <- commandResult{OK: false, Error: reason}:
-			default:
-			}
-		}
-	}
-	h.commands = nil
-	h.results = map[int]chan commandResult{}
-	h.pendingKeys = nil
-}
-
-// noteBootLocked records the extension load that boot names. A new load drops what was queued for the old one. h.mu is held.
+// noteBootLocked records the extension load that boot names. A new load drops what belonged to the old one: commands it received,
+// and steering/cancel, which no longer apply; a prompt still waiting for an extension stays for the new load. h.mu is held.
 func (h *Host) noteBootLocked(boot string) {
 	if boot == "" || boot == h.extBoot {
 		return
 	}
-	if h.extBoot != "" {
-		h.dropCommandsLocked("the harness restarted")
-		h.steering = nil
+	old := h.extBoot
+	h.extBoot, h.extSeq = boot, 0
+	if old == "" {
+		for i := range h.commands {
+			if h.commands[i].boot == "" {
+				h.commands[i].boot = boot
+			}
+		}
+		return
 	}
-	h.extBoot = boot
-	h.extSeq = 0
+	kept := make([]command, 0, len(h.commands))
+	var droppedSteering []string
+	for _, c := range h.commands {
+		if c.boot == old && (c.sent || c.Op == "cancel" || c.Delivery == "steer") {
+			if done := h.results[c.N]; done != nil {
+				select {
+				case done <- commandResult{OK: false, Error: "the harness restarted"}:
+				default:
+				}
+			}
+			delete(h.results, c.N)
+			if c.Delivery == "steer" {
+				droppedSteering = append(droppedSteering, c.steerID)
+			}
+			continue
+		}
+		c.boot = boot
+		kept = append(kept, c)
+	}
+	h.commands = kept
+	h.pendingKeys = nil
+	for _, id := range droppedSteering {
+		h.dropSteeringLocked(id)
+	}
 }
 
 // Commands is what the extension is to do: the commands after the one numbered after, waited for until ctx ends.
@@ -1080,9 +1135,16 @@ func (h *Host) Commands(ctx context.Context, boot string, after int) []command {
 	}
 	for {
 		var out []command
-		for _, c := range h.commands {
+		for i := range h.commands {
+			c := &h.commands[i]
 			if c.N > after {
-				out = append(out, c)
+				if !c.sent {
+					c.sent = true
+					if c.delivered != nil {
+						close(c.delivered)
+					}
+				}
+				out = append(out, *c)
 			}
 		}
 		if len(out) > 0 {

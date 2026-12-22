@@ -30,7 +30,7 @@ import (
 //	turnEnd       a turn ended: TurnID, Reason (complete, cancelled, error), Error/Answer, Aborted, DurationMs
 //	sessionEnd    the session ended: Reason
 //	key           press Key in the TUI terminal, after open dialogs when Wait is true
-//	commandResult the extension accepted or refused command N: OK, Error
+//	commandResult the extension accepted or refused command N: OK, Error, optional Epoch (ignored when it is not the helper's)
 type Event struct {
 	Seq           int             `json:"seq"`
 	Kind          string          `json:"kind"`
@@ -68,6 +68,7 @@ type Event struct {
 	Wait          bool            `json:"wait,omitempty"`
 	N             int             `json:"n,omitempty"`
 	OK            bool            `json:"ok,omitempty"`
+	Epoch         string          `json:"epoch,omitempty"`
 }
 
 // Usage is one model request's token counts, in the harness's own API's terms (uncached input separately from cache reads and writes).
@@ -126,7 +127,7 @@ func (h *Host) eventLocked(e Event) {
 		if h.live != nil && h.live.bound {
 			h.endLocked("cancelled", 0, "")
 		}
-		h.steering = nil
+		h.dropSteeringLocked("")
 	case "title":
 		title := e.Title
 		if title == "" {
@@ -231,6 +232,9 @@ func (h *Host) eventLocked(e Event) {
 		}
 		h.pressKeyLocked(e.Key)
 	case "commandResult":
+		if e.Epoch != "" && e.Epoch != h.epoch {
+			return // the answer to a command of a helper that is gone
+		}
 		if done := h.results[e.N]; done != nil {
 			select {
 			case done <- commandResult{OK: e.OK, Error: e.Error}:

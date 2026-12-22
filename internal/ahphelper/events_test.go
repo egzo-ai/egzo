@@ -34,7 +34,7 @@ func newMod(t *testing.T, h *Host) *mod {
 	go func() {
 		after := 0
 		for ctx.Err() == nil {
-			for _, c := range h.Commands(ctx, m.boot, after) {
+			for _, c := range h.Commands(ctx, m.bootName(), after) {
 				after = c.N
 				switch c.Op {
 				case "prompt":
@@ -62,14 +62,27 @@ func newMod(t *testing.T, h *Host) *mod {
 	return m
 }
 
+func (m *mod) bootName() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.boot
+}
+
+func (m *mod) setBoot(boot string) {
+	m.mu.Lock()
+	m.boot, m.seq = boot, 0
+	m.mu.Unlock()
+}
+
 func (m *mod) send(events ...Event) {
 	m.mu.Lock()
+	boot := m.boot
 	for i := range events {
 		m.seq++
 		events[i].Seq = m.seq
 	}
 	m.mu.Unlock()
-	m.h.Events(m.boot, 0, events)
+	m.h.Events(boot, 0, events)
 }
 
 func (m *mod) filled() []string {
@@ -623,8 +636,7 @@ func TestATUIThatRestartsEndsTheTurnItLeftOpen(t *testing.T) {
 	h, _ := newHost(t)
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "slow work")
-	m.boot = "boot-2"
-	m.seq = 0
+	m.setBoot("boot-2")
 	m.send(Event{Kind: "ready", Session: testSession})
 	turns := chatState(t, h)["turns"].([]any)
 	if len(turns) != 1 || turns[0].(map[string]any)["state"] != "cancelled" {
@@ -642,7 +654,7 @@ func TestEventsTheModLostEndTheTurn(t *testing.T) {
 	h, _ := newHost(t)
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "slow work")
-	h.Events(m.boot, 12, nil)
+	h.Events(m.bootName(), 12, nil)
 	turn := chatState(t, h)["turns"].([]any)[0].(map[string]any)
 	if turn["state"] != "error" || !strings.Contains(fmt.Sprint(turn["responseParts"]), "lost 12") {
 		t.Errorf("turn = %v", turn)
@@ -761,10 +773,60 @@ func TestSteeringAndCancelCommandsAreForgottenAtTheirTimeout(t *testing.T) {
 	h.Events("b1", 0, []Event{{Kind: "ready"}, {Kind: "prompt", Text: "slow", Origin: "composer"},
 		{Kind: "turnStart", TurnID: "cc-1", Text: "slow"}})
 	h.Dispatch(map[string]any{"type": "chat/pendingMessageSet", "kind": "steering", "id": "s1", "message": map[string]any{"text": "careful"}}, nil)
+	h.Dispatch(map[string]any{"type": "chat/pendingMessageSet", "kind": "queued", "id": "q1", "message": map[string]any{"text": "after"}}, nil)
 	h.Dispatch(map[string]any{"type": "chat/turnCancelled", "turnId": "cc-1"}, nil)
 	eventually(t, "the commands time out", func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		return len(h.commands) == 0
+		return len(h.commands) == 0 && h.steering == nil
 	})
+	if chatState(t, h)["steeringMessage"] != nil {
+		t.Error("the steering message still shows after its command timed out")
+	}
+	found := false
+	for _, a := range actions(h) {
+		if a.Action["type"] == "chat/pendingMessageRemoved" && a.Action["kind"] == "steering" && a.Action["id"] == "s1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the chat was not told the steering message was removed")
+	}
+}
+
+func TestAPromptQueuedWhileTheTUIStartsIsDeliveredToTheNewLoad(t *testing.T) {
+	h, _ := newHost(t)
+	h.Events("boot-1", 0, []Event{{Kind: "ready"}})
+	h.Dispatch(map[string]any{"type": "chat/turnStarted", "turnId": "t1", "message": map[string]any{"text": "after restart", "origin": map[string]any{"kind": "user"}}}, nil)
+	h.Events("boot-2", 0, []Event{{Kind: "ready"}})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got := h.Commands(ctx, "boot-2", 0)
+	if len(got) != 1 || got[0].Op != "prompt" || got[0].Text != "after restart" {
+		t.Fatalf("commands = %v", got)
+	}
+}
+
+func TestACommandResultFromAnotherHelperEpochIsIgnored(t *testing.T) {
+	h, _ := newHost(t)
+	h.Events("b1", 0, []Event{{Kind: "ready"}})
+	h.mu.Lock()
+	n, done, _ := h.enqueueLocked(command{Op: "prompt", Text: "x", Delivery: "turn"})
+	epoch := h.epoch
+	h.mu.Unlock()
+	h.Events("b1", 0, []Event{{Kind: "commandResult", N: n, OK: true, Epoch: "older-helper"}})
+	select {
+	case r := <-done:
+		t.Fatalf("an old epoch's result was taken: %v", r)
+	case <-time.After(20 * time.Millisecond):
+	}
+	h.Events("b1", 0, []Event{{Kind: "commandResult", N: n, OK: true, Epoch: epoch}})
+	select {
+	case r := <-done:
+		if !r.OK {
+			t.Fatalf("result = %v", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the current epoch's result was not taken")
+	}
 }
