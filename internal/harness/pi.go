@@ -25,9 +25,10 @@ func (pi) ModelHosts() []string {
 }
 
 // ContainerEnv carries nothing: the agent's stand-ins come from its egress profile in the variables the providers read
-// (OPENCODE_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY...). The update check is off so a fresh agent does not call pi.dev.
+// (OPENCODE_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY...). Pi keeps its own defaults: on a restricted profile its
+// pi.dev catalog refresh and version check simply fail, as any other denied host would.
 func (pi) ContainerEnv(bool) map[string]string {
-	return map[string]string{"PI_SKIP_VERSION_CHECK": "1"}
+	return map[string]string{}
 }
 
 // piExtension reports pi's life cycle to the control sidecar as egzo's states. It is a user-level pi extension, auto-loaded
@@ -76,10 +77,6 @@ export default function (pi) {
 
 func (p pi) Plan(o Options, args []string) (Plan, error) {
 	piDir := filepath.Join(o.Home, ".pi", "agent")
-	settings := map[string]any{
-		"defaultProjectTrust": "always",
-		"enableAnalytics":     false,
-	}
 	// egzo's tools stay on the model's own tool list, not behind codemode's scripting tool: direct exposure.
 	mcp := map[string]any{
 		"mcpServers": map[string]any{
@@ -105,7 +102,6 @@ func (p pi) Plan(o Options, args []string) (Plan, error) {
 	encode := func(value any) []byte { out, _ := json.MarshalIndent(value, "", "  "); return out }
 	return Plan{
 		Files: map[string]File{
-			filepath.Join(piDir, "settings.json"):         {Content: encode(settings), Mode: 0o644, Merge: true},
 			filepath.Join(piDir, "mcp.json"):              {Content: encode(mcp), Mode: 0o600, Merge: true, Replace: [][]string{{"mcpServers", "egzo"}}},
 			filepath.Join(piDir, "extensions", "egzo.js"): {Content: []byte(piExtension), Mode: 0o644},
 			o.InstructionsFile:                            {Content: InstructionsFor(o)},
