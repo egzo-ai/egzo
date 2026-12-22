@@ -190,7 +190,7 @@
                       {#if a.task?.canDismiss}<button class="btn" data-size="sm" data-icon-only aria-label="Dismiss the failure on {a.name}" title="Dismiss" onclick={() => dismiss(a.task!)}><Icon name="x" size="sm" /></button>{/if}
                       {#if made && a.canOperate && !offline}
                         {#if !workspace.phone}
-                          <TerminalButton agent={a.name} disabled={!a.running || busy} onclick={() => openTerminal(a.id)} />
+                          <TerminalButton agent={a.name} open={workspace.terms.some((t) => t.project === id && t.agent === a.id)} disabled={!a.running || busy} onclick={() => openTerminal(a.id)} />
                         {/if}
                         {#if a.running}<button class="btn" data-size="sm" data-icon-only aria-label="Stop {a.name}" title="Stop" disabled={busy} onclick={() => act(a.id, "stop")}><Icon name="stop" size="sm" /></button>
                         {:else}<button class="btn" data-size="sm" data-icon-only aria-label="Start {a.name}" title="Start" disabled={busy} onclick={() => act(a.id, "start")}><Icon name="play" size="sm" /></button>{/if}
@@ -200,10 +200,9 @@
 {/snippet}
 
 {#snippet row(a: Agent)}
-  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
   {@const made = a.state !== ""}
-                <tr data-agent={a.name} aria-selected={open} aria-busy={busy}>
+                <tr data-agent={a.name} aria-busy={busy}>
                   <td class="c-name">{@render namePills(a)}</td>
                   <td class="c-act"><div class="act">{@render activity(a)}{@render statusLine(a)}</div></td>
                   {#if showResources}<ResourceCells r={made ? resources[a.id] : undefined} />{/if}
