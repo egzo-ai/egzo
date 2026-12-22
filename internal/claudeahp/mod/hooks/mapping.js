@@ -158,16 +158,41 @@ export function turnEndFor(reason, isAborted, answer, refusal) {
   return { reason: 'complete', error: undefined }
 }
 
-// titleFromTranscript reads Claude Code's title from its transcript JSONL: ai-title is the automatic title, custom-title is /rename.
-export function titleFromTranscript(text) {
+function titleOfLine(line, current) {
+  if (!line.includes('"ai-title"') && !line.includes('"custom-title"')) return current
+  try {
+    const e = JSON.parse(line)
+    if (e && e.type === 'ai-title' && typeof e.aiTitle === 'string' && e.aiTitle) return e.aiTitle
+    if (e && e.type === 'custom-title' && typeof e.customTitle === 'string' && e.customTitle) return e.customTitle
+  } catch {}
+  return current
+}
+
+// createTitleReader reads Claude Code's title from transcript JSONL chunks in order: ai-title is the automatic title, custom-title is
+// /rename, and the last one wins. A partial line is held until the rest of the line arrives.
+export function createTitleReader() {
+  let partial = ''
   let title = ''
-  for (const line of String(text ?? '').split('\n')) {
-    if (!line.includes('"ai-title"') && !line.includes('"custom-title"')) continue
-    try {
-      const e = JSON.parse(line)
-      if (e && e.type === 'ai-title' && typeof e.aiTitle === 'string' && e.aiTitle) title = e.aiTitle
-      if (e && e.type === 'custom-title' && typeof e.customTitle === 'string' && e.customTitle) title = e.customTitle
-    } catch {}
+  let emitted = ''
+  return {
+    push(chunk) {
+      const lines = (partial + String(chunk ?? '')).split('\n')
+      partial = lines.pop() ?? ''
+      for (const line of lines) title = titleOfLine(line, title)
+      if (partial) title = titleOfLine(partial, title)
+      if (title && title !== emitted) {
+        emitted = title
+        return title
+      }
+      return undefined
+    },
+    get title() {
+      return title || undefined
+    },
   }
-  return title || undefined
+}
+
+// titleFromTranscript reads Claude Code's title from a transcript's JSONL text.
+export function titleFromTranscript(text) {
+  return createTitleReader().push(text)
 }

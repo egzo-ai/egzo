@@ -312,7 +312,7 @@ func TestTheExtensionReachesTheHelperOverItsSocket(t *testing.T) {
 	}
 	// a command waits for the extension's long poll
 	h.mu.Lock()
-	_, _ = h.enqueuePromptLocked("hello", "turn")
+	_, _, _ = h.enqueuePromptLocked("hello", "turn")
 	h.mu.Unlock()
 	commands := get("/commands?boot=b1&after=0")["commands"].([]any)
 	if len(commands) != 1 || commands[0].(map[string]any)["op"] != "prompt" || commands[0].(map[string]any)["text"] != "hello" {

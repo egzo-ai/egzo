@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { answersFor, answersOf, describeTool, inputRequest, shownPrompt, titleFromTranscript, turnEndFor } from './mapping.js'
+import { answersFor, answersOf, createTitleReader, describeTool, inputRequest, shownPrompt, titleFromTranscript, turnEndFor } from './mapping.js'
 
 test('describeTool labels known tools and mcp tools', () => {
   assert.deepEqual(describeTool('Bash', { command: 'go test ./...' }), {
@@ -89,4 +89,15 @@ test('titleFromTranscript takes ai-title and custom-title in order', () => {
   assert.equal(titleFromTranscript(lines), 'Parser refactor')
   assert.equal(titleFromTranscript(JSON.stringify({ type: 'ai-title', aiTitle: 'Only auto' })), 'Only auto')
   assert.equal(titleFromTranscript('nothing'), undefined)
+})
+
+test('createTitleReader reads titles across chunk boundaries and keeps the last one', () => {
+  const reader = createTitleReader()
+  const a = JSON.stringify({ type: 'ai-title', aiTitle: 'Fix the parser' }) + '\n'
+  const b = JSON.stringify({ type: 'custom-title', customTitle: 'Parser refactor' }) + '\n'
+  assert.equal(reader.push(a.slice(0, 8)), undefined)
+  assert.equal(reader.push(a.slice(8) + b.slice(0, 12)), 'Fix the parser')
+  assert.equal(reader.push(b.slice(12)), 'Parser refactor')
+  assert.equal(reader.push(''), undefined)
+  assert.equal(reader.title, 'Parser refactor')
 })
