@@ -54,7 +54,7 @@
   {#if a?.canOperate && made && !offline}
     <div class="details-actions" data-testid="panel-actions">
       {#if running}
-        <TerminalButton disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-terminal" onclick={openTerminal} />
+        <TerminalButton open={workspace.terms.some((t) => t.project === project && t.agent === agent)} disabled={busy || !!terminalOff} title={terminalOff || undefined} testid="panel-terminal" onclick={openTerminal} />
         <button class="btn" data-size="sm" data-testid="panel-stop" disabled={busy} onclick={() => act("stop")}>
           <Icon name="stop" size="sm" /><span class="lbl">Stop</span>
         </button>

@@ -588,7 +588,9 @@ def test_there_is_no_messaging_in_the_web_ui(single_hub, page):
 def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(hub, page, new_person):
     sign_in(page, hub, "admin")
     page.goto(hub.url + hub.p("web"))
-    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1").click()
+    row = page.locator("tr[data-agent=coder-1]")
+    expect(row.get_by_test_id("presence")).to_have_count(0)
+    row.get_by_role("button", name="Terminal coder-1").click()
     expect(terminal_state(page)).to_have_text("connected")
     terminal = terminal_text(page)
     expect(terminal).to_contain_text("attached to web/coder-1")
@@ -600,7 +602,13 @@ def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(
     expect(page.get_by_role("option", name=re.compile("^coder-1, web"))).to_be_visible()
     page.get_by_role("link", name="Agent page").click()
     page.get_by_test_id("details-toggle").click()  # who holds it is one of its details
-    expect(page.get_by_test_id("presence")).to_contain_text("you", timeout=8000)
+    expect(page.get_by_test_id("presence")).to_contain_text(re.compile(r"terminal\s*you"), timeout=8000)
+    # an open terminal marks its Terminal button, never the agent's row
+    page.goto(hub.url + hub.p("web"))
+    row = page.locator("tr[data-agent=coder-1]")
+    expect(row.get_by_role("button", name="Terminal coder-1")).to_have_attribute("data-open", "true")
+    expect(row).not_to_have_attribute("aria-selected", "true")
+    expect(page.locator("tr[data-agent=reviewer-1]").get_by_role("button", name="Terminal reviewer-1")).not_to_have_attribute("data-open", "true")
 
     alice = new_person("alice")
     hub.world("grant", project="web", user="alice", role="admin")

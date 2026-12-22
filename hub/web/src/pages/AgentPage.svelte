@@ -212,7 +212,7 @@
           <p>Use <b>Terminal</b> to interact directly.</p>
           {#if a.canOperate}
             {#if a.running}
-              <TerminalButton disabled={offline || busy || !!terminalOff} testid="chat-terminal"
+              <TerminalButton open={workspace.terms.some((t) => t.project === project && t.agent === agent)} disabled={offline || busy || !!terminalOff} testid="chat-terminal"
                               title={offline ? "The project is offline" : terminalOff || undefined} onclick={openTerminal} />
             {:else}
               <!-- the terminal is what is left, and it takes the agent to run: the action that gets there, not a dead button -->
