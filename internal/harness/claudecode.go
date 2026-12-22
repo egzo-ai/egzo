@@ -218,16 +218,12 @@ const ClaudeAHPPath = "/ahp"
 func (c claudeCode) planAHP(o Options, plan *Plan) {
 	endpoint := filepath.Join(o.Home, AHPEndpointFile)
 	modDir, modSocket := ClaudeModDir(o.Home), AHPExtensionSocket(o.Home)
-	mod := claudemod.Files(modSocket)
 	if !o.AHP {
 		plan.Remove = append(plan.Remove, endpoint)
-		for path := range mod {
+		for path := range claudemod.Files(modSocket, "") {
 			plan.Remove = append(plan.Remove, filepath.Join(modDir, path))
 		}
 		return
-	}
-	for path, content := range mod {
-		plan.Files[filepath.Join(modDir, path)] = File{Content: content, Mode: 0o644}
 	}
 	// The main session is named now, and the TUI started on it (--session-id), or continues it after a restart (--resume): Claude Code
 	// makes a session when it starts, and egzo shows that one. The name is kept in the home.
@@ -243,6 +239,9 @@ func (c claudeCode) planAHP(o Options, plan *Plan) {
 		plan.Files[mainFile] = File{Content: []byte(main + "\n"), Mode: 0o644}
 	}
 	transcript := ClaudeTranscript(o.Home, o.Workdir, main)
+	for path, content := range claudemod.Files(modSocket, transcript) {
+		plan.Files[filepath.Join(modDir, path)] = File{Content: content, Mode: 0o644}
+	}
 	resume := o.Exists != nil && o.Exists(transcript)
 	plan.Command = withClaudePlugin(onClaudeSession(plan.Command, main, resume), modDir)
 	plan.Background = []string{"egzo", "agent", "ahp-helper", "serve"}

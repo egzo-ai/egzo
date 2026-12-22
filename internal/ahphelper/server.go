@@ -115,13 +115,17 @@ func (h *Host) ExtensionHandler() http.Handler {
 	})
 	mux.HandleFunc("/commands", func(w http.ResponseWriter, r *http.Request) {
 		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		boot := r.URL.Query().Get("boot")
 		ctx, cancel := context.WithTimeout(r.Context(), longPoll)
 		defer cancel()
-		list := h.Commands(ctx, after)
+		list := h.Commands(ctx, boot, after)
 		if list == nil {
 			list = []command{}
 		}
-		writeJSON(w, map[string]any{"commands": list})
+		h.mu.Lock()
+		epoch := h.epoch
+		h.mu.Unlock()
+		writeJSON(w, map[string]any{"epoch": epoch, "commands": list})
 	})
 	mux.HandleFunc("/answer", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), longPoll)

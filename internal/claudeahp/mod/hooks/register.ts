@@ -13,8 +13,10 @@
 // it keeps what it has to say (up to a bound) and tries again, and every approval it waits for is answered in the TUI as well.
 
 import type { EngineInterface, Register } from 'claude-code'
+import { answersFor, answersOf, describeTool, inputRequest, shownPrompt, titleFromTranscript, turnEndFor } from './mapping.js'
 
 const SOCKET = '__EGZO_SOCKET__'
+const TRANSCRIPT = '__EGZO_TRANSCRIPT__'
 const BASE = 'http://egzo-ahp-helper'
 // how many events wait for a helper that is not there before the oldest are dropped
 const KEPT = 20000
@@ -31,10 +33,15 @@ let lost = 0
 let drafts: string[] = []
 // the main loop's turn that runs, and its step: what a prompt submitted meanwhile steers
 let running: string | undefined
+// the origin of the prompt that started the turn (a background task's notification is shown by its summary)
+let promptOrigin = ''
+// the transcript's title watcher: a generation is one session load, so an earlier watcher stops when the session changes
+let titleGen = 0
+let seenTitle = ''
 // the tool calls Claude Code may ask about, by id: a PermissionRequest names the tool and its input, not the call
 const calls = new Map<string, { tool: string; input: string; agentId?: string }>()
 // AskUserQuestion's input, by tool call id: what its answers are keyed by
-const asks = new Map<string, { questions: { question: string; header?: string; multiSelect?: boolean; options?: { label: string; description?: string }[] }[] }>()
+const asks = new Map<string, unknown>()
 
 function emit($: EngineInterface, event: Event): void {
   seq += 1
@@ -99,151 +106,26 @@ function stable(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-const notificationSummary = /<summary>([\s\S]*?)<\/summary>/
-
-// shownPrompt is a turn's prompt as the chat shows it: a background task's notification by its summary.
-function shownPrompt(text: string, origin: string | undefined): string {
-  if (origin === 'task-notification' || text.trim().startsWith('<task-notification>')) {
-    const m = notificationSummary.exec(text)
-    if (m && m[1] && m[1].trim()) return 'Background task: ' + m[1].trim()
-    return 'A background task finished'
+// readTitle reads Claude Code's title from its transcript: ai-title is its automatic title, custom-title is /rename.
+async function readTitle($: EngineInterface): Promise<string | undefined> {
+  try {
+    return titleFromTranscript(String(await ($.fs as any).read(TRANSCRIPT)))
+  } catch {
+    return undefined
   }
-  return text
 }
 
-// oneLine and code describe a tool call the way the chat shows it.
-function oneLine(s: string): string {
-  const trimmed = String(s ?? '').trim()
-  const i = trimmed.indexOf('\n')
-  return i >= 0 ? trimmed.slice(0, i) + ' …' : trimmed
-}
-
-function code(s: unknown): string {
-  return '`' + oneLine(String(s ?? '')).slice(0, 120) + '`'
-}
-
-function describeTool(name: string, input: Record<string, unknown>): { display: string; invocation: string; past: string } {
-  const str = (key: string): string => (typeof input[key] === 'string' ? (input[key] as string) : '')
-  switch (name) {
-    case 'Bash':
-      return { display: 'Shell', invocation: 'Run ' + code(str('command')), past: 'Ran ' + code(str('command')) }
-    case 'Read':
-      return { display: 'Read file', invocation: 'Read ' + code(str('file_path')), past: 'Read ' + code(str('file_path')) }
-    case 'Write':
-      return { display: 'Write file', invocation: 'Write ' + code(str('file_path')), past: 'Wrote ' + code(str('file_path')) }
-    case 'Edit':
-    case 'MultiEdit':
-      return { display: 'Edit file', invocation: 'Edit ' + code(str('file_path')), past: 'Edited ' + code(str('file_path')) }
-    case 'NotebookEdit':
-      return { display: 'Edit notebook', invocation: 'Edit ' + code(str('notebook_path')), past: 'Edited ' + code(str('notebook_path')) }
-    case 'Glob':
-      return { display: 'Find files', invocation: 'Find ' + code(str('pattern')), past: 'Found ' + code(str('pattern')) }
-    case 'Grep':
-      return { display: 'Search', invocation: 'Search for ' + code(str('pattern')), past: 'Searched for ' + code(str('pattern')) }
-    case 'WebFetch':
-      return { display: 'Fetch', invocation: 'Fetch ' + str('url'), past: 'Fetched ' + str('url') }
-    case 'WebSearch':
-      return { display: 'Web search', invocation: 'Search the web for ' + code(str('query')), past: 'Searched the web for ' + code(str('query')) }
-    case 'Task':
-    case 'Agent': {
-      const d = str('description')
-      return { display: 'Subagent', invocation: 'Start a subagent: ' + d, past: 'Ran a subagent: ' + d }
+async function watchTitle($: EngineInterface, gen: number): Promise<void> {
+  for (;;) {
+    if (gen !== titleGen) return
+    const title = await readTitle($)
+    if (gen !== titleGen) return
+    if (title && title !== seenTitle) {
+      seenTitle = title
+      emit($, { kind: 'title', title })
     }
-    case 'TodoWrite':
-      return { display: 'Todo list', invocation: 'Update the todo list', past: 'Updated the todo list' }
-    case 'AskUserQuestion':
-      return { display: 'Question', invocation: 'Ask a question', past: 'Asked a question' }
+    await $.clock.sleep(1000)
   }
-  if (name.startsWith('mcp__')) {
-    const rest = name.slice(5)
-    const i = rest.indexOf('__')
-    const display = i >= 0 ? rest.slice(0, i) + ': ' + rest.slice(i + 2) : name
-    return { display, invocation: display, past: display }
-  }
-  return { display: name, invocation: name, past: name }
-}
-
-type AskInput = { questions: { question: string; header?: string; multiSelect?: boolean; options?: { label: string; description?: string }[] }[] }
-
-// inputRequest turns AskUserQuestion's input into an AHP input request: question i is "q<i>", its option j "q<i>o<j>".
-function inputRequest(id: string, ask: AskInput): Record<string, unknown> | undefined {
-  if (!ask || !Array.isArray(ask.questions) || ask.questions.length === 0) return undefined
-  const questions: unknown[] = []
-  for (let i = 0; i < ask.questions.length; i++) {
-    const q = ask.questions[i]
-    const options: unknown[] = []
-    const opts = Array.isArray(q.options) ? q.options : []
-    for (let j = 0; j < opts.length; j++) {
-      const option: Record<string, unknown> = { id: `q${i}o${j}`, label: opts[j].label }
-      if (opts[j].description) option.description = opts[j].description
-      options.push(option)
-    }
-    const question: Record<string, unknown> = {
-      id: `q${i}`, kind: q.multiSelect ? 'multi-select' : 'single-select', message: q.question, required: true, options, allowFreeformInput: true,
-    }
-    if (q.header) question.title = q.header
-    questions.push(question)
-  }
-  return { id, message: 'Claude Code asks', questions }
-}
-
-// answersFor turns the chat's answers (chat/inputCompleted) into AskUserQuestion's: by question text, labels or what was typed.
-function answersFor(ask: AskInput, raw: Record<string, unknown> | undefined): Record<string, string> {
-  const out: Record<string, string> = {}
-  if (!raw || !ask || !Array.isArray(ask.questions)) return out
-  for (let i = 0; i < ask.questions.length; i++) {
-    const q = ask.questions[i]
-    const a = raw[`q${i}`] as Record<string, unknown> | undefined
-    if (!a) continue
-    const label = (id: string): string => {
-      const opts = Array.isArray(q.options) ? q.options : []
-      for (let j = 0; j < opts.length; j++) if (id === `q${i}o${j}`) return opts[j].label
-      return id
-    }
-    const value = (a.value ?? {}) as Record<string, unknown>
-    const picked: string[] = []
-    if (value.kind === 'selected' && typeof value.value === 'string' && value.value) picked.push(label(value.value))
-    else if (value.kind === 'selected-many' && Array.isArray(value.value)) for (const id of value.value as string[]) picked.push(label(id))
-    else if (value.kind === 'text' && typeof value.value === 'string' && value.value) picked.push(value.value)
-    else if (value.value !== undefined && value.value !== null) picked.push(String(value.value))
-    if (Array.isArray(value.freeformValues)) for (const v of value.freeformValues as string[]) picked.push(v)
-    if (Array.isArray(a.freeformValues)) for (const v of a.freeformValues as string[]) picked.push(v)
-    if (picked.length > 0) out[q.question] = picked.join(', ')
-  }
-  return out
-}
-
-// answersOf reads the answers the TUI gave (AskUserQuestion's toolUseResult) as AHP answers, for the chat to show what was chosen.
-function answersOf(ask: AskInput | undefined, record: unknown): Record<string, unknown> | undefined {
-  if (!ask || !record || typeof record !== 'object') return undefined
-  const answers = (record as { answers?: Record<string, string> }).answers
-  if (!answers || Object.keys(answers).length === 0) return undefined
-  const out: Record<string, unknown> = {}
-  for (let i = 0; i < ask.questions.length; i++) {
-    const q = ask.questions[i]
-    const given = answers[q.question]
-    if (!given) continue
-    const ids: string[] = []
-    const free: string[] = []
-    const opts = Array.isArray(q.options) ? q.options : []
-    for (const part of given.split(', ')) {
-      let found = false
-      for (let j = 0; j < opts.length; j++) {
-        if (opts[j].label === part) {
-          ids.push(`q${i}o${j}`)
-          found = true
-          break
-        }
-      }
-      if (!found) free.push(part)
-    }
-    const value: Record<string, unknown> = q.multiSelect
-      ? { kind: 'selected-many', value: ids }
-      : { kind: 'selected', value: ids.length > 0 ? ids[0] : '' }
-    if (free.length > 0) value.freeformValues = free
-    out[`q${i}`] = { state: 'submitted', value }
-  }
-  return Object.keys(out).length > 0 ? out : undefined
 }
 
 // stage puts a prompt in the prompt box and, once it is there, asks the helper to press Enter. The helper waits while an approval or a
@@ -276,12 +158,22 @@ async function stage($: EngineInterface, n: number, text: string): Promise<void>
 // commands takes what the helper asks of the TUI, for as long as the mod is loaded.
 async function commands($: EngineInterface): Promise<void> {
   let after = 0
+  let epoch = ''
   for (;;) {
     let list: { n: number; op: string; text?: string; delivery?: string; turnId?: string }[] = []
     try {
       const r = await $.http.fetch(`${BASE}/commands?boot=${boot}&after=${after}`, { socketPath: SOCKET })
-      if (r.ok && r.text) list = JSON.parse(r.text).commands ?? []
-      else await $.clock.sleep(1000)
+      if (!r.ok || !r.text) {
+        await $.clock.sleep(1000)
+        continue
+      }
+      const data = JSON.parse(r.text)
+      if (data.epoch && data.epoch !== epoch) {
+        epoch = data.epoch
+        after = 0
+        continue
+      }
+      list = data.commands ?? []
     } catch {
       await $.clock.sleep(1000)
       continue
@@ -321,11 +213,15 @@ export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     emit($, { kind: 'ready', session: await $.session.id(), provider: 'claude-code', interactive: e.isInteractive })
+    const gen = ++titleGen
+    seenTitle = ''
     void commands($)
+    void watchTitle($, gen)
     return started
   })
 
   on('session.end', async ($, e, next) => {
+    titleGen++
     emit($, { kind: 'sessionEnd', reason: e.reason })
     return next(e)
   })
@@ -334,10 +230,11 @@ export const register: Register = (on) => {
     const entered = await next(e)
     if ('drop' in entered && entered.drop !== undefined) return entered
     const text = entered.text ?? e.text
+    promptOrigin = e.origin.kind
     emit($, {
       kind: 'prompt',
-      text: shownPrompt(text, e.origin.kind),
-      origin: e.origin.kind,
+      text: shownPrompt(text, promptOrigin),
+      origin: promptOrigin,
       plugin: 'name' in e.origin ? e.origin.name : undefined,
       turnId: e.turnId,
       meta: e.isMeta === true,
@@ -350,7 +247,9 @@ export const register: Register = (on) => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) running = e.turnId
-    emit($, { kind: 'turnStart', turnId: e.turnId, text: e.text, agentId: e.agentId })
+    const text = e.agentId === undefined ? shownPrompt(e.text ?? '', promptOrigin) : e.text
+    if (e.agentId === undefined) promptOrigin = ''
+    emit($, { kind: 'turnStart', turnId: e.turnId, text, agentId: e.agentId })
     return next(e)
   })
 
@@ -401,23 +300,13 @@ export const register: Register = (on) => {
   on('turn.complete', async ($, e, next) => {
     if (running === e.turnId) running = undefined
     const done = await next(e)
-    let reason = 'complete'
-    let error: string | undefined
-    if (e.isAborted || e.reason === 'aborted') reason = 'cancelled'
-    else if (e.reason === 'error') {
-      reason = 'error'
-      error = e.answer
-    } else if (e.reason === 'refusal') {
-      reason = 'error'
-      error = 'The model refused to answer'
-      if (e.refusal?.explanation) error += ': ' + e.refusal.explanation
-    }
+    const ended = turnEndFor(e.reason, e.isAborted, e.answer, e.refusal)
     emit($, {
       kind: 'turnEnd',
       turnId: e.turnId,
       agentId: e.agentId,
-      reason,
-      error,
+      reason: ended.reason,
+      error: ended.error,
       aborted: e.isAborted,
       durationMs: e.durationMs,
     })
@@ -429,7 +318,7 @@ export const register: Register = (on) => {
     void requestMeta
     calls.set(id, { tool, input: stable(input), agentId })
     const words = describeTool(tool, input)
-    if (tool === 'AskUserQuestion') asks.set(id, input as unknown as AskInput)
+    if (tool === 'AskUserQuestion') asks.set(id, input)
     emit($, { kind: 'toolCall', id, tool, input, agentId, display: words.display, invocation: words.invocation, past: words.past })
     try {
       const r = (await next(e)) as { text?: string; isError?: boolean; deny?: string; result?: unknown }
@@ -480,7 +369,7 @@ export const register: Register = (on) => {
     }
     if (id === undefined) return next(e)
     if (e.tool_name === 'AskUserQuestion') {
-      const ask = e.tool_input as unknown as AskInput
+      const ask = e.tool_input as { questions: { question: string; header?: string; multiSelect?: boolean; options?: { label: string; description?: string }[] }[] }
       const request = inputRequest(id, ask)
       if (!request) return next(e)
       emit($, { kind: 'inputRequest', id, request })

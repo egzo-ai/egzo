@@ -87,9 +87,7 @@ func (h *Host) Events(boot string, lost int, events []Event) {
 	defer h.mu.Unlock()
 	defer h.touched()
 	h.extUp = true
-	if boot != h.extBoot {
-		h.extBoot, h.extSeq = boot, 0
-	}
+	h.noteBootLocked(boot)
 	if lost > 0 && h.live != nil {
 		// what the chat has of the turn is not all of it: the turn ends here, the next events start the next one
 		h.live.failure = fmt.Sprintf("egzo lost %d of the harness's events", lost)

@@ -392,7 +392,7 @@ def test_a_restart_keeps_the_main_session_and_its_chat(chat, claude, engine):
     assert again, "the helper is back"
     try:
         after = [t["message"]["text"] for t in again.state()["turns"]]
-        assert after[:len(before)] == before, "the chat has its turns, from the main session's transcript"
+        assert after[:len(before)] == before, "the chat has its turns, restored from the helper's state file"
         turn = again.prompt("tell me a story")
         again.action("chat/turnComplete", 120, turnId=turn)
         assert again.said(turn) == STORY, "and goes on, streaming, in the resumed session"
