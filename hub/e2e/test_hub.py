@@ -427,7 +427,7 @@ def test_the_spawn_form_prefills_and_fixes_the_commit_identity_for_a_git_templat
     toggle = alice.get_by_test_id("details-toggle")
     if toggle.get_attribute("aria-expanded") != "true":
         toggle.click()
-    expect(alice.get_by_test_id("git-identity")).to_contain_text("Ada Lovelace <ada@example.com>")
+    expect(alice.get_by_test_id("git-identity")).to_contain_text(re.compile(r"author\s*Ada Lovelace\s*email\s*ada@example\.com"))
     expect(alice.get_by_test_id("co-author")).to_contain_text("not allowed")
     asked = hub.spawns()
     assert len(asked) == 1 and (asked[0]["Template"], asked[0]["Name"]) == ("coder", "ada-agent")
@@ -1499,7 +1499,12 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     # an agent's details name its template, with a link to its page
     page.goto(single_hub.url + single_hub.a("coder-1"))
     page.get_by_test_id("details-toggle").click()
-    page.get_by_test_id("details").get_by_role("link", name="coder").click()
+    details = page.get_by_test_id("details")
+    # in groups: its status line whole, without a label; what it uses, its terminal first; where it comes from
+    expect(details.get_by_role("heading", level=3)).to_have_text(["Status", "Resources", "Origin"])
+    expect(details.get_by_test_id("status")).to_be_visible()
+    expect(details.get_by_test_id("presence")).to_have_text(re.compile(r"terminal\s*free"))
+    details.get_by_role("link", name="coder").click()
     expect(page).to_have_url(re.compile(r"/p/[^/]+/t/coder$"))
     # a project the user does not see has no left nav: there is nothing of it to show
     page.goto(single_hub.url + "/p/pnosuchproject")
