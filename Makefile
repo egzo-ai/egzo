@@ -31,6 +31,7 @@ test:
 
 lint:
 	scripts/check-core-independent.sh
+	scripts/check-doc-pins.sh
 	$(TOOL) staticcheck ./...
 	$(TOOL) errcheck -ignoretests -exclude scripts/errcheck-excludes.txt ./...
 	scripts/govulncheck.sh
