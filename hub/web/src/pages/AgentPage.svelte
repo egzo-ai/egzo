@@ -145,7 +145,7 @@
     <header class="ahead">
       <div class="arow">
         <div class="who">
-          <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agent templates</a> /</nav>
+          <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agents</a> /</nav>
           <h1 class="h-page agent-h">{#if status}<StatusDot kind={status.kind} title={status.label} />{/if}{a.name}</h1>
           {#if status && (made || a.task)}<Pill kind={status.kind} label={status.label} title={status.title} testid={a.task ? "task" : "activity"} />{/if}
           {@render warnings()}

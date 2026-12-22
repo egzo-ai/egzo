@@ -99,7 +99,7 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     page.get_by_test_id("projects").get_by_role("link", name=PROJECT).click()
     expect(page.get_by_role("navigation", name="Breadcrumb")).to_contain_text(PROJECT)
     # the Agents page is by template: the project's templates, none with an agent yet
-    expect(page.get_by_test_id("template").first).to_contain_text("none made from it yet")
+    expect(page.get_by_test_id("template").first.locator(".tg-none")).to_have_text("none")
     expect(page.get_by_test_id("agents")).to_have_count(0)
 
     page.get_by_role("button", name="Spawn agent").click()
@@ -126,7 +126,7 @@ def test_a_real_project_that_registered_links_dex_and_works_with_the_project(pag
     row.get_by_role("button", name=f"Remove {agent}").click()
     page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_test_id("agents")).to_have_count(0, timeout=60000)
-    expect(page.get_by_test_id("template").first).to_contain_text("none made from it yet")
+    expect(page.get_by_test_id("template").first.locator(".tg-none")).to_have_text("none")
     # the agent is gone with its Activity tab: what was done on it is in the project's Audit log, a tab of Advanced
     section(page, "Advanced").click()
     page.get_by_role("tab", name="Audit log").click()
