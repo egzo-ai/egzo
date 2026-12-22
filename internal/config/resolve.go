@@ -477,7 +477,7 @@ type ResolvedInject struct {
 }
 
 // harnessesThatReportState report their own state (`egzo state`); the others are watched by their output.
-var harnessesThatReportState = map[string]bool{"claude-code": true, "opencode": true}
+var harnessesThatReportState = map[string]bool{"claude-code": true, "opencode": true, "pi": true}
 
 func resolveInject(name string, agent Agent, p *problems) ResolvedInject {
 	inject := ResolvedInject{HumanQuiet: "30s", AckTimeout: "60s", IdleSignal: "quiescence", Quiescence: "5s"}
