@@ -380,33 +380,29 @@ def test_a_subagents_tool_calls_are_in_the_turn_and_wait_for_approvals_in_the_ch
     chat.idle(60)
 
 
-def test_claude_codes_title_and_rename_reach_the_chat(chat, claude):
-    turn = chat.prompt("tell me a title")
-    chat.action("chat/turnComplete", 60, turnId=turn)
-    assert eventually(lambda: chat.state().get("title") == "A scripted session", seconds=60), \
-        f"Claude Code's own title is in the chat: {chat.state().get('title')!r}"
-    terminal = claude.pty("agent attach", NAME, dimensions=(40, 140), timeout=60)
-    time.sleep(3)
-    terminal.send("/rename Renamed by hand\r")
-    assert eventually(lambda: chat.state().get("title") == "Renamed by hand", seconds=30), \
-        f"/rename reaches the chat: {chat.state().get('title')!r}"
-    terminal.send(b"\x1d")
-    terminal.expect(pexpect.EOF)
-
-
 def test_claude_codes_title_and_rename_reach_the_chat(chat, claude, engine):
+    """The mod watches the main session's transcript for Claude Code's title lines. The hand-written ai-title line checks
+    parsing and the offset reader; the real /rename in the TUI checks the integration."""
     turn = chat.prompt("tell me a title")
     chat.action("chat/turnComplete", 60, turnId=turn)
-    # Claude Code writes its automatic title as an ai-title line in the transcript. The scripted model's title response is not
-    # persisted by Claude Code in this version, so write the line there as Claude Code does and check the mod reads it.
-    transcript = in_instance(engine, claude, "find $HOME/.claude/projects -name '*.jsonl' | head -1").stdout.strip()
-    assert transcript, "the session has a transcript"
+    transcript = in_instance(engine, claude, 'main=$(cat "$HOME/.egzo/main-session"); '
+                             'find "$HOME/.claude/projects" -name "$main.jsonl" -print -quit').stdout.strip()
+    assert transcript, "the main session has a transcript"
     appended = in_instance(engine, claude, "printf '\\n%s\\n' '{\"type\":\"ai-title\",\"aiTitle\":\"Title from Claude\"}' >> " + transcript)
     assert appended.returncode == 0, appended.stderr
     assert eventually(lambda: chat.state().get("title") == "Title from Claude", seconds=30), \
         f"Claude Code's own title is in the chat: {chat.state().get('title')!r}"
     terminal = claude.pty("agent attach", NAME, dimensions=(40, 140), timeout=60)
-    time.sleep(3)
+    shown = b""
+    deadline = time.time() + 30
+    while time.time() < deadline and b"tell me a title" not in shown:
+        try:
+            shown += terminal.read_nonblocking(65536, timeout=1)
+        except pexpect.TIMEOUT:
+            pass
+        except pexpect.EOF:
+            break
+    assert b"tell me a title" in shown, "the TUI is showing the main session"
     terminal.send("/rename Renamed by hand\r")
     assert eventually(lambda: chat.state().get("title") == "Renamed by hand", seconds=30), \
         f"/rename reaches the chat: {chat.state().get('title')!r}"
