@@ -1,6 +1,6 @@
 <script lang="ts">
   // One turn: what started it, then what the agent did and said, in the order it happened, and a line saying how it ended. What it did
-  // between two answers (its thinking and its tool calls) is one block of steps, which folds away once the turn is over.
+  // between two answers (its thinking and its tool calls) is one block of steps, folded unless the reader opens it.
   import { copyText } from "../../lib/clipboard";
   import { formatDuration, formatTokens, modelName, type PartView, type SteerView, type TurnView } from "../../lib/richchat";
   import type { ChatMessage } from "../../lib/types";
@@ -63,7 +63,8 @@
   const answer = $derived(turn.parts.filter((p) => p.kind === "markdown").map((p) => (p.kind === "markdown" ? p.content : "")).join("\n\n"));
   const lastIsSteps = $derived(segments.at(-1)?.kind === "steps");
   let copied = $state(false);
-  // a block of steps and each thought are open while the turn runs; a reader's choice, toggled, stays
+  // a block of steps starts closed, running or not: its head says what the agent does; a reader's choice, toggled, stays. A thought in a
+  // block the reader opened is open while the turn runs.
   let opened = $state<Record<string, boolean>>({});
   let thoughts = $state<Record<string, boolean>>({});
 
@@ -90,10 +91,10 @@
   <div class="response">
     {#each segments as seg, i (seg.key)}
       {#if seg.kind === "steps"}
-        <!-- steps stay open until the turn ends: folding them when the answer starts would shrink the block and jump the chat -->
+        <!-- steps are closed unless the reader opens them, or a tool waits for an approval: the head shows the agent at work -->
         {@const live = running && i === segments.length - 1}
         {@const asks = seg.parts.some((p) => p.kind === "tool" && p.tool.confirm)}
-        {@const open = asks || (opened[seg.key] ?? running)}
+        {@const open = asks || (opened[seg.key] ?? false)}
         <div class="steps" data-live={live || undefined} data-open={open || undefined}>
           <button type="button" class="steps-head" aria-expanded={open} onclick={() => (opened = { ...opened, [seg.key]: !open })}>
             {#if live}<span><span class="shimmer">{activity || "Working"}…</span>{#if formatDuration(elapsed)}<span class="elapsed">{formatDuration(elapsed)}</span>{/if}</span>{:else}<span>{summary(seg.parts)}</span>{/if}

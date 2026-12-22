@@ -424,8 +424,8 @@ def test_a_shell_command_shows_what_it_ran_its_output_and_how_it_failed(single_h
 
 
 def test_new_tool_call_lines_do_not_jump_the_scroll_position(single_hub, page):
-    """The live steps block only grows while the turn runs: a thought does not fold away as the next tool call starts, so the bottom
-    of the chat (and what the reader sees there) moves up with the new lines instead of jumping back and forth."""
+    """The live steps block is closed while the turn runs, so the bottom of the chat (and what the reader sees there) stays put
+    instead of jumping back and forth as thoughts and tool calls stream."""
     hub = single_hub
     page.set_viewport_size({"width": 900, "height": 500})
     sign_in(page, hub, "admin")
@@ -496,6 +496,8 @@ def test_a_reader_can_toggle_a_thought_while_the_turn_streams(single_hub, page):
     box = chat(page).get_by_label("Prompt")
     box.fill("use several tools")
     box.press("Control+Enter")
+    # the working block is closed while the turn runs: the reader opens it to follow the thoughts
+    chat(page).locator("article.turn").last.locator(".steps[data-live] .steps-head").click()
     page.wait_for_function("""() => {
       const turn = [...document.querySelectorAll('article.turn')].at(-1);
       return turn?.getAttribute('data-state') === 'running' && turn.querySelectorAll('details.thought').length >= 2;
@@ -574,13 +576,18 @@ def test_stop_cancels_the_turn_that_runs(single_hub, page):
     box.fill("wait for the build")
     box.press("Control+Enter")
     turn = chat(page).locator("article.turn").last
+    # while it runs, only the closed Working box shows; opened, it shows the tool at work
+    live = turn.locator(".steps[data-live]")
+    expect(live.locator(".steps-head")).to_contain_text("Working")
+    expect(live.locator(".steps-head")).to_have_attribute("aria-expanded", "false")
+    expect(turn.get_by_test_id("tool")).to_have_count(0)
+    live.locator(".steps-head").click()
     expect(turn.get_by_test_id("tool")).to_contain_text("README.md")
     expect(turn).to_have_attribute("data-state", "running")
     chat(page).get_by_role("button", name="Stop").click()
     expect(turn).to_have_attribute("data-state", "cancelled")
     expect(turn.get_by_test_id("turn-meta")).to_contain_text("Stopped")
-    turn.locator(".steps-head").click()
-    expect(turn.get_by_test_id("tool")).to_have_attribute("data-status", "cancelled")
+    expect(turn.get_by_test_id("tool")).to_have_attribute("data-status", "cancelled")  # the reader opened it: it stays open
     expect(chat(page).get_by_role("button", name="Stop")).to_have_count(0)
     assert [a["type"] for a in dispatched(hub, "slow")][-1] == "chat/turnCancelled"
 
