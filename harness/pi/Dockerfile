@@ -13,6 +13,5 @@ RUN apt-get update \
  && npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION} \
  && npm cache clean --force
 
-ENV EGZO_HARNESS=pi \
-    PI_SKIP_VERSION_CHECK=1
+ENV EGZO_HARNESS=pi
 CMD ["pi"]
