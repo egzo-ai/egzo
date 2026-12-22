@@ -104,7 +104,8 @@
 
 /* ═══ Agents page on a phone ═══
    A table of seven columns does not fit 390px: it scrolled sideways and hid the runtime, the resources and the buttons.
-   Each agent is a card instead, three lines: name, activity and buttons; its status line; runtime, resources and owner. */
+   Each agent is a card instead: name, a pill for what the hub does to it, and buttons; its status line; its resources while it runs;
+   its ports and its owner. A template is a heading over its cards: its name and harness, and a link to its details. */
 @media (max-width: 720px) {
   .tgroup { padding: var(--space-3); gap: var(--space-2); }
   .tg-head { flex-wrap: nowrap; align-items: flex-start; }
@@ -123,16 +124,27 @@
 }
 .agent-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .agent-card { display: grid; gap: 6px; padding: var(--space-2) var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-2); background: var(--bg); min-width: 0; }
-.agent-card[aria-current="true"] { border-color: var(--accent-line); }
 .agent-card .l1 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .agent-card .l1 .nm { flex: 1; min-width: 0; font-size: 15px; font-weight: var(--weight-medium); overflow-wrap: anywhere; }
 .agent-card .l1 .nm .name { color: var(--text); text-decoration: none; }
 .agent-card .l1 .row-actions { flex: none; display: inline-flex; gap: var(--space-1); }
-.agent-card .l2 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); }
-.agent-card .l2 .pill { flex: none; }
-.agent-card .l2 .st { flex: 1; min-width: 0; color: var(--text-2); }
-.agent-card .l2 .c-owner { flex: none; margin-left: auto; max-width: 9rem; font-size: var(--text-xs); color: var(--text-2); }
-.agent-card .l2 .st .status.line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-card .l1 > .pill { flex: none; }
+/* the status line, whole: two lines at most */
+.agent-card .st { font-size: var(--text-sm); color: var(--text-2); min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2;
+  line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .agent-card .l3 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-3); min-width: 0; font-size: var(--text-xs); color: var(--text-2); }
+/* its ports, then its owner at the right */
+.agent-card .foot { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.agent-card .l3 + .foot { margin-top: 4px; }
+.agent-card .foot .ports { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.agent-card .foot .ports .btn { gap: 4px; }
+.agent-card .foot .c-owner { flex: none; max-width: 50%; font-size: var(--text-xs); color: var(--text-2); }
+/* a template's head on a phone: its name and harness on one line */
+.tg-head-sm { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.tg-head-sm h2 { margin: 0; font-size: var(--text-md); line-height: 1.3; min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+.tg-head-sm h2 .icon { flex: none; width: 18px; height: 18px; }
+.tg-head-sm .tg-harness { font-size: var(--text-xs); color: var(--text-3); }
+.tg-head-sm .tg-details { flex: none; font-size: var(--text-xs); }
+.tg-head-sm .grow { flex: 1; }
 .agent-card .c-res { flex: 1; min-width: 0; }
 
