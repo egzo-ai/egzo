@@ -21,8 +21,8 @@ SYSBOX_SHA256_ARM64=b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52e
 
 # The Kata release docker-kata installs (https://github.com/kata-containers/kata-containers/releases) and the SHA-256 GitHub publishes
 # for its static amd64 archive. scripts/bump-pins.sh proposes the newest release weekly, with its sum.
-KATA_VERSION=4.4.0
-KATA_SHA256_AMD64=ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986
+KATA_VERSION=4.5.0
+KATA_SHA256_AMD64=959bbddf993cfb1d6ea2be6f1247f580d0ce6a27e6e1f63a9622b0cb751e10ad
 
 # The specs' test registry on localhost:5000 speaks plain HTTP. Docker trusts localhost for that, Podman does not.
 insecure_test_registry() {
