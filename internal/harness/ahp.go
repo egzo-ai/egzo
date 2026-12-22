@@ -5,6 +5,7 @@ package harness
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -93,3 +94,15 @@ func WithAHP() []string {
 	}
 	return names
 }
+
+// AHPExtensionSocket is the Unix socket a harness's AHP extension reaches the AHP helper on, inside the container. It is in a directory
+// of its own in the temporary directory, named after the home, not in the home: an extension whose runtime refuses a socket with more
+// than one link ("where it leads cannot be told"), which is what gVisor says of a socket on a bind mount, as the home is, can reach
+// it. The container's temporary directory is its own, like the home, and the directory is the agent's alone (0700).
+func AHPExtensionSocket(home string) string {
+	sum := sha256.Sum256([]byte(home))
+	return filepath.Join(os.TempDir(), "egzo-ahp-helper-"+hex.EncodeToString(sum[:6]), "extension.sock")
+}
+
+// AHPStatePath is where the AHP helper keeps the chat's finished turns and title across a restart, in the agent's home.
+func AHPStatePath(home string) string { return filepath.Join(home, ".egzo", "ahp-state.json") }
