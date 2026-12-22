@@ -668,7 +668,7 @@ def test_a_user_who_may_not_operate_the_agent_has_no_terminal(hub, page, new_per
     bob = new_person("bob")
     hub.world("grant", project="web", user="bob", role="user")
     bob.goto(hub.url + hub.p("web"))
-    expect(bob.get_by_role("heading", name="Agent templates")).to_be_visible()
+    expect(bob.get_by_role("heading", name="Agents", exact=True)).to_be_visible()
     expect(bob.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1")).to_have_count(0)
 
 
@@ -936,7 +936,7 @@ def test_the_pages_fit_a_phone(single_hub, browser):
     assert page.evaluate("document.documentElement.scrollWidth") <= 392, "the page scrolls sideways on a phone"
     # the project list has no left nav; a project's own nav opens from the menu button
     projects_table(page).get_by_role("link", name="web").first.click()
-    expect(page.get_by_role("heading", name="Agent templates")).to_be_visible()
+    expect(page.get_by_role("heading", name="Agents", exact=True)).to_be_visible()
     page.get_by_role("button", name="Open menu").click()
     expect(section(page, "Files")).to_be_visible()
     page.get_by_role("button", name="Close menu").click()
@@ -1304,7 +1304,7 @@ def test_a_person_signed_in_accepts_an_invite(hub, page, new_person):
     link = page.get_by_test_id("invite-link").inner_text()
     alice.goto(link)
     alice.get_by_role("button", name="Accept").click()
-    expect(alice.get_by_role("heading", name="Agent templates")).to_be_visible()
+    expect(alice.get_by_role("heading", name="Agents", exact=True)).to_be_visible()
     expect(alice.get_by_role("navigation", name="Breadcrumb")).to_contain_text("web")
 
 
@@ -1444,7 +1444,7 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     # what else the template gives an agent is on its own page
     expect(page.get_by_test_id("template-facts")).to_have_count(0)
     planner = page.locator("[data-testid=template][data-template=planner]")
-    expect(planner).to_contain_text("none made from it yet")
+    expect(planner.locator(".tg-none")).to_have_text("none")
     expect(planner.get_by_test_id("agents")).to_have_count(0)
     legacy = page.locator("[data-testid=template][data-template=legacy]")
     expect(legacy).to_contain_text("retired")
@@ -1506,7 +1506,7 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     # no Templates entry, and its old address shows the Agents page
     expect(section(page, "Templates")).to_have_count(0)
     page.goto(single_hub.url + single_hub.p("web") + "/templates")
-    expect(page.get_by_role("heading", name="Agent templates")).to_be_visible()
+    expect(page.get_by_role("heading", name="Agents", exact=True)).to_be_visible()
     expect(page).to_have_url(re.compile(r"/p/[^/]+$"))
 
 
