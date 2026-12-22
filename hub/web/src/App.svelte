@@ -17,6 +17,7 @@
   import AgentDetails from "./components/AgentDetails.svelte";
   import AgentPage from "./pages/AgentPage.svelte";
   import JobPage from "./pages/JobPage.svelte";
+  import SpawnPage from "./pages/SpawnPage.svelte";
   import ErrorPage from "./pages/ErrorPage.svelte";
   import Home from "./pages/Home.svelte";
   import Inbox from "./pages/Inbox.svelte";
@@ -64,14 +65,14 @@
   $effect(() => {
     const r = nav.route;
     document.title =
-      (r.name === "project" ? projectName(r.project) + " · " : r.name === "agent" ? agentName(r.project, r.agent) + " · " : r.name === "job" ? "Job approval · " : r.name === "settings" ? ({ users: "Users", links: "Links", invites: "Invites", audit: "Audit log"})[r.tab] + " · settings · " : r.name === "inbox" ? "Inbox · " : r.name === "user" ? "Profile · " : r.name === "login" ? "Sign in · " : r.name === "invite" ? "Invite · " : "") + "egzo hub";
+      (r.name === "project" ? projectName(r.project) + " · " : r.name === "agent" ? agentName(r.project, r.agent) + " · " : r.name === "job" ? "Job approval · " : r.name === "spawn" ? "Spawn agent · " + projectName(r.project) + " · " : r.name === "settings" ? ({ users: "Users", links: "Links", invites: "Invites", audit: "Audit log"})[r.tab] + " · settings · " : r.name === "inbox" ? "Inbox · " : r.name === "user" ? "Profile · " : r.name === "login" ? "Sign in · " : r.name === "invite" ? "Invite · " : "") + "egzo hub";
   });
 
   // the project the left nav is dedicated to; hub pages (projects, settings) have none and no left nav
   $effect(() => {
     const r = nav.route;
     // a project the user does not see (none such, or not theirs) has no left nav: there is nothing of it to show
-    const inProject = (r.name === "project" || r.name === "agent" || r.name === "job") && app.projects.some((p) => p.id === r.project);
+    const inProject = (r.name === "project" || r.name === "agent" || r.name === "job" || r.name === "spawn") && app.projects.some((p) => p.id === r.project);
     workspace.scope = termById(workspace.active)?.project ?? (inProject ? r.project : null);
   });
 
@@ -80,7 +81,7 @@
 
   const routeKey = $derived.by(() => {
     const r = nav.route;
-    return r.name === "project" ? `p:${r.project}` : r.name === "agent" ? `a:${r.project}/${r.agent}` : r.name === "job" ? `j:${r.project}/${r.job}` : r.name === "user" ? `u:${r.user}` : r.name;
+    return r.name === "project" ? `p:${r.project}` : r.name === "agent" ? `a:${r.project}/${r.agent}` : r.name === "job" ? `j:${r.project}/${r.job}` : r.name === "spawn" ? `s:${r.project}/${r.template ?? ""}` : r.name === "user" ? `u:${r.user}` : r.name;
   });
 
   async function leave() {
@@ -121,6 +122,7 @@
             {:else if r.name === "project"}<Project id={r.project} tab={r.tab} template={r.template} />
             {:else if r.name === "agent"}<AgentPage project={r.project} agent={r.agent} tab={r.tab} />
             {:else if r.name === "job"}<JobPage project={r.project} job={r.job} />
+            {:else if r.name === "spawn"}<SpawnPage id={r.project} template={r.template} />
             {:else}<ErrorPage error={new Error("There is no such page.")} />{/if}
           {/key}
         </div>

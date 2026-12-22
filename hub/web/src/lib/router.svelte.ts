@@ -18,6 +18,8 @@ export type Route =
   | { name: "account" }
   | { name: "project"; project: string; tab: ProjectTab; template?: string }
   | { name: "job"; project: string; job: string }
+  /** The form that spawns an agent, of the template it names if any. */
+  | { name: "spawn"; project: string; template?: string }
   | { name: "agent"; project: string; agent: string; tab: AgentTab }
   | { name: "notfound" };
 
@@ -53,6 +55,8 @@ export function parse(pathname: string): Route {
     // the Jobs tab was Approvals: its old addresses still open it, and its jobs
     if (rest.length === 1 && rest[0] === "approvals") return { name: "project", project, tab: "jobs" };
     if (rest.length === 2 && (rest[0] === "jobs" || rest[0] === "approvals") && rest[1]) return { name: "job", project, job: rest[1] };
+    if (rest.length === 1 && rest[0] === "spawn") return { name: "spawn", project };
+    if (rest.length === 3 && rest[0] === "t" && rest[1] && rest[2] === "spawn") return { name: "spawn", project, template: rest[1] };
     // a template's page is part of the Agents tab
     if (rest.length === 2 && rest[0] === "t" && rest[1]) return { name: "project", project, tab: "agents", template: rest[1] };
     if (rest[0] === "a" && rest[1]) {
@@ -82,6 +86,8 @@ export const href = {
   project: (project: string, tab: ProjectTab = "agents") => `/p/${enc(project)}${tab === "agents" ? "" : "/" + tab}`,
   /** A template of a project: what it gives an agent, and the agents made from it. */
   template: (project: string, template: string) => `/p/${enc(project)}/t/${enc(template)}`,
+  /** The spawn form, with the template chosen if one is given. */
+  spawn: (project: string, template?: string) => (template ? `/p/${enc(project)}/t/${enc(template)}/spawn` : `/p/${enc(project)}/spawn`),
   job: (project: string, job: string) => `/p/${enc(project)}/jobs/${enc(job)}`,
   // an agent's link opens its chat, wherever it is: the chat says so when the agent has none
   agent: (project: string, agent: string, tab: AgentTab = "chat") =>
