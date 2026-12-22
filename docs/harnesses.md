@@ -189,11 +189,11 @@ The stock image carries the plugin; an image without it has no AHP server, and `
 
 ### Claude Code
 
-Claude Code has no AHP server: egzo's harness-agnostic AHP helper is one ([#233](https://github.com/egzo-ai/egzo/issues/233)). It is part of the `egzo`
-binary (`egzo agent ahp-helper`), which `egzo agent run` starts next to the TUI and starts again if it stops. The TUI stays, and is the
-agent. The helper reaches into it through egzo's Claude Code mod: a plugin egzo writes to `~/.egzo/claude-mod` and the TUI loads
-(`claude --plugin-dir`), which runs inside Claude Code's own process and talks to the helper over a Unix socket. Nothing else changes in
-your Claude Code settings, and your own plugins still load.
+Claude Code has no AHP server: egzo's harness-agnostic AHP helper is one ([#233](https://github.com/egzo-ai/egzo/issues/233)). It is part
+of the `egzo` binary (`egzo agent ahp-helper`), which `egzo agent run` starts next to the TUI and starts again if it stops. The TUI
+stays, and is the agent. The helper reaches into it through egzo's Claude Code mod: a plugin egzo writes to
+`~/.egzo/claude-mod` and the TUI loads (`claude --plugin-dir`), which runs inside Claude Code's own process and talks to the helper over
+a Unix socket. Nothing else changes in your Claude Code settings, and your own plugins still load.
 
 - **The main session** is named when the agent first starts and kept in `~/.egzo/main-session`. The TUI is started on it
   (`claude --session-id`), and continues it after a restart (`claude --resume`). A template whose command already picks a session
@@ -202,7 +202,8 @@ your Claude Code settings, and your own plugins still load.
 - **The chat streams.** The mod tells the helper what happens as it happens: the answer and the thinking as the model writes them, a
   tool call's arguments as they stream, then the call and its result, the tokens, each turn with its end (answered, stopped, failed), and
   every prompt with where it came from: typed in the terminal, sent from the hub, egzo's own lines, steering typed during a turn, a
-  background task's notification (shown by its summary). The helper keeps the chat's finished turns and title in `~/.egzo/ahp-state.json`: after a restart the chat has its history back.
+  background task's notification (shown by its summary). The helper keeps the chat's finished turns and title in
+  `~/.egzo/ahp-state.json`: after a restart the chat has its history back.
 - **Approvals and questions.** A tool call that waits for a permission (without `permissions: bypass`), and every question Claude Code
   asks (`AskUserQuestion`, in any mode), wait in the chat and in the TUI at once: the mod answers Claude Code's PermissionRequest from
   the chat, the TUI's dialog stays open meanwhile, and the first answer wins. One answered in the terminal shows in the chat as answered.

@@ -5,6 +5,7 @@ package ahphelper
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -145,5 +146,17 @@ func TestTheTitleFallsBackToTheFirstPrompt(t *testing.T) {
 	})
 	if got := strings.TrimSpace(h.title); got != "first prompt" {
 		t.Errorf("title = %q", got)
+	}
+}
+
+func TestStateFromAnotherMainSessionIsIgnored(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	os.WriteFile(path, []byte(`{"session":"other","title":"old","turns":[{"id":"t"}]}`), 0o600)
+	h := New(Config{Session: testSession, StatePath: path})
+	h.mu.Lock()
+	n, title := len(h.turns), h.title
+	h.mu.Unlock()
+	if n != 0 || title != "" {
+		t.Errorf("state from another session was loaded: turns=%d title=%q", n, title)
 	}
 }

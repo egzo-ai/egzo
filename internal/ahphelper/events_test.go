@@ -34,7 +34,7 @@ func newMod(t *testing.T, h *Host) *mod {
 	go func() {
 		after := 0
 		for ctx.Err() == nil {
-			for _, c := range h.Commands(ctx, after) {
+			for _, c := range h.Commands(ctx, m.boot, after) {
 				after = c.N
 				switch c.Op {
 				case "prompt":
@@ -691,4 +691,80 @@ func TestASubagentsWorkGoesOnPastTheTurnThatStartedIt(t *testing.T) {
 	if active := activeTurn(t, h); active["id"] != "hub-1" || toolCall(t, h, "toolu_s2") == nil {
 		t.Errorf("the hub's turn takes the subagent's open tool call: %v", active)
 	}
+}
+
+func TestClientActionsTheHelperDoesNotTakeAreRejected(t *testing.T) {
+	h, _ := newHost(t)
+	h.Dispatch(map[string]any{"type": "chat/draftChanged", "draft": "x"}, nil)
+	h.Dispatch(map[string]any{"type": "chat/inputCompleted", "requestId": "nothing", "response": "accept"}, nil)
+	typedTurn(newMod(t, h), "cc-1", "hello")
+	h.Dispatch(map[string]any{"type": "chat/pendingMessageSet", "kind": "queued", "id": "s1", "message": map[string]any{"text": "a"}}, nil)
+	h.Dispatch(map[string]any{"type": "chat/pendingMessageRemoved", "kind": "steering", "id": "s1"}, nil)
+	var rejected []string
+	for _, e := range actions(h) {
+		if e.RejectionReason != "" {
+			rejected = append(rejected, e.Action["type"].(string))
+		}
+	}
+	if strings.Join(rejected, " ") != "chat/draftChanged chat/inputCompleted chat/pendingMessageRemoved" {
+		t.Errorf("rejected = %v", rejected)
+	}
+}
+
+func TestANewExtensionLoadDropsOldCommands(t *testing.T) {
+	h, _ := newHost(t)
+	h.Events("boot-1", 0, []Event{{Kind: "ready"}})
+	h.mu.Lock()
+	h.enqueueLocked(command{Op: "cancel", TurnID: "old"})
+	h.mu.Unlock()
+	h.Events("boot-2", 0, []Event{{Kind: "ready"}})
+	h.mu.Lock()
+	if len(h.commands) != 0 {
+		t.Fatalf("old commands survived a new load: %v", h.commands)
+	}
+	h.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if got := h.Commands(ctx, "boot-2", 0); len(got) != 0 {
+		t.Errorf("commands = %v", got)
+	}
+}
+
+func TestCommandsResetAfterAHelperRestart(t *testing.T) {
+	first, _ := newHost(t)
+	second, _ := newHost(t)
+	first.mu.Lock()
+	firstEpoch := first.epoch
+	first.mu.Unlock()
+	second.mu.Lock()
+	secondEpoch := second.epoch
+	second.mu.Unlock()
+	if firstEpoch == secondEpoch {
+		t.Fatal("two helper runs have the same epoch")
+	}
+	second.Events("boot-1", 0, []Event{{Kind: "ready"}})
+	second.mu.Lock()
+	second.enqueueLocked(command{Op: "cancel", TurnID: "t"})
+	second.mu.Unlock()
+	// the module's after counter is from the old helper (numbered from 1); the new helper numbers from 1 again
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got := second.Commands(ctx, "boot-1", 9)
+	if len(got) != 1 || got[0].Op != "cancel" {
+		t.Fatalf("commands after restart = %v", got)
+	}
+}
+
+func TestSteeringAndCancelCommandsAreForgottenAtTheirTimeout(t *testing.T) {
+	h, _ := newHost(t)
+	h.cfg.PromptWait = 40 * time.Millisecond
+	h.Events("b1", 0, []Event{{Kind: "ready"}, {Kind: "prompt", Text: "slow", Origin: "composer"},
+		{Kind: "turnStart", TurnID: "cc-1", Text: "slow"}})
+	h.Dispatch(map[string]any{"type": "chat/pendingMessageSet", "kind": "steering", "id": "s1", "message": map[string]any{"text": "careful"}}, nil)
+	h.Dispatch(map[string]any{"type": "chat/turnCancelled", "turnId": "cc-1"}, nil)
+	eventually(t, "the commands time out", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return len(h.commands) == 0
+	})
 }

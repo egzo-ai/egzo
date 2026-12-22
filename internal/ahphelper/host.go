@@ -84,6 +84,7 @@ type Host struct {
 	extUp       bool
 	extBoot     string
 	extSeq      int
+	epoch       string
 	commands    []command
 	commandN    int
 	results     map[int]chan commandResult
@@ -101,6 +102,9 @@ type command struct {
 	Text     string `json:"text,omitempty"`
 	Delivery string `json:"delivery,omitempty"` // "turn" or "steer"
 	TurnID   string `json:"turnId,omitempty"`
+	// boot is the extension load this command is for; empty before the first load says anything. A command for an earlier
+	// load is dropped when a new load starts, so a restarting TUI does not replay an old steering prompt or Escape.
+	boot string
 }
 
 // commandResult is the extension's answer to a command: it was accepted, or why it was not.
@@ -236,6 +240,7 @@ func New(cfg Config) *Host {
 		cfg:      cfg,
 		main:     ahp.SessionURIs(cfg.Session),
 		provider: "egzo",
+		epoch:    newID(),
 		created:  cfg.Now().UTC().Format(time.RFC3339),
 		conns:    map[*conn]struct{}{},
 		clients:  map[string]bool{},
@@ -370,6 +375,7 @@ func (h *Host) setTitleLocked(title string) {
 // savedState is the part of a chat the helper keeps across a restart: its finished turns and title. The live turn and the extension's
 // current state are not: the extension sends its events as they happen, and a turn that was running when the helper stopped is over.
 type savedState struct {
+	Session  string           `json:"session,omitempty"`
 	Provider string           `json:"provider,omitempty"`
 	Title    string           `json:"title,omitempty"`
 	Created  string           `json:"created,omitempty"`
@@ -390,6 +396,9 @@ func (h *Host) loadState() {
 	if json.Unmarshal(data, &saved) != nil {
 		return
 	}
+	if saved.Session != "" && saved.Session != h.cfg.Session {
+		return // another main session's chat
+	}
 	h.title, h.turns = saved.Title, saved.Turns
 	if saved.Provider != "" {
 		h.provider = saved.Provider
@@ -404,7 +413,7 @@ func (h *Host) saveLocked() {
 	if h.cfg.StatePath == "" {
 		return
 	}
-	data, err := json.Marshal(savedState{Provider: h.provider, Title: h.title, Created: h.created, Turns: h.turns})
+	data, err := json.Marshal(savedState{Session: h.cfg.Session, Provider: h.provider, Title: h.title, Created: h.created, Turns: h.turns})
 	if err != nil {
 		return
 	}
@@ -413,7 +422,19 @@ func (h *Host) saveLocked() {
 		return
 	}
 	tmp := h.cfg.StatePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return
+	}
+	if err := f.Close(); err != nil {
 		return
 	}
 	_ = os.Rename(tmp, h.cfg.StatePath)
@@ -907,12 +928,13 @@ func (h *Host) typeTurnLocked(id, text string, action, origin map[string]any) {
 
 // steerLocked asks the extension to inject a steering message into the running turn.
 func (h *Host) steerLocked(text string) {
-	_, done := h.enqueuePromptLocked(text, "steer")
+	n, done := h.enqueueLocked(command{Op: "prompt", Text: text, Delivery: "steer"})
 	go func() {
 		select {
 		case <-done:
 		case <-time.After(h.promptWait(0)):
 			h.mu.Lock()
+			h.doneCommandLocked(n)
 			h.flushKeysLocked()
 			h.mu.Unlock()
 		}
@@ -976,23 +998,36 @@ func (h *Host) promptWait(fallback time.Duration) time.Duration {
 
 // enqueuePromptLocked adds a prompt command for the extension to pick up, and returns its number and the channel of its result.
 func (h *Host) enqueuePromptLocked(text, delivery string) (int, chan commandResult) {
+	return h.enqueueLocked(command{Op: "prompt", Text: text, Delivery: delivery})
+}
+
+// enqueueLocked adds a command for the current extension load. h.mu is held.
+func (h *Host) enqueueLocked(c command) (int, chan commandResult) {
 	h.commandN++
-	n := h.commandN
-	h.commands = append(h.commands, command{N: n, Op: "prompt", Text: text, Delivery: delivery})
+	c.N = h.commandN
+	c.boot = h.extBoot
+	h.commands = append(h.commands, c)
 	done := make(chan commandResult, 1)
 	if h.results == nil {
 		h.results = map[int]chan commandResult{}
 	}
-	h.results[n] = done
+	h.results[c.N] = done
 	h.touched()
-	return n, done
+	return c.N, done
 }
 
 // cancelLocked asks the extension to stop the turn that runs.
 func (h *Host) cancelLocked(turnID string) {
-	h.commandN++
-	h.commands = append(h.commands, command{N: h.commandN, Op: "cancel", TurnID: turnID})
-	h.touched()
+	n, done := h.enqueueLocked(command{Op: "cancel", TurnID: turnID})
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(h.promptWait(0)):
+			h.mu.Lock()
+			h.doneCommandLocked(n)
+			h.mu.Unlock()
+		}
+	}()
 }
 
 // doneCommandLocked forgets a command: the extension accepted it, or it is too late.
@@ -1006,10 +1041,43 @@ func (h *Host) doneCommandLocked(n int) {
 	delete(h.results, n)
 }
 
+// dropCommandsLocked forgets the commands of an extension load that is gone: a prompt or cancel sent to it must not be replayed to the
+// next load. Each waiting caller gets a failure so its turn or goroutine ends. h.mu is held.
+func (h *Host) dropCommandsLocked(reason string) {
+	for _, c := range h.commands {
+		if done := h.results[c.N]; done != nil {
+			select {
+			case done <- commandResult{OK: false, Error: reason}:
+			default:
+			}
+		}
+	}
+	h.commands = nil
+	h.results = map[int]chan commandResult{}
+	h.pendingKeys = nil
+}
+
+// noteBootLocked records the extension load that boot names. A new load drops what was queued for the old one. h.mu is held.
+func (h *Host) noteBootLocked(boot string) {
+	if boot == "" || boot == h.extBoot {
+		return
+	}
+	if h.extBoot != "" {
+		h.dropCommandsLocked("the harness restarted")
+		h.steering = nil
+	}
+	h.extBoot = boot
+	h.extSeq = 0
+}
+
 // Commands is what the extension is to do: the commands after the one numbered after, waited for until ctx ends.
-func (h *Host) Commands(ctx context.Context, after int) []command {
+func (h *Host) Commands(ctx context.Context, boot string, after int) []command {
 	h.mu.Lock()
 	h.extUp = true
+	h.noteBootLocked(boot)
+	if after > h.commandN {
+		after = 0 // a new helper numbers from 1 again
+	}
 	for {
 		var out []command
 		for _, c := range h.commands {
@@ -1035,9 +1103,14 @@ func (h *Host) Commands(ctx context.Context, after int) []command {
 func raw(action map[string]any) map[string]json.RawMessage {
 	out := map[string]json.RawMessage{}
 	for k, v := range action {
-		out[k], _ = json.Marshal(v)
+		out[k] = json.RawMessage(mustJSON(v))
 	}
 	return out
+}
+
+func mustJSON(v any) []byte {
+	data, _ := json.Marshal(v)
+	return data
 }
 
 // newID is a random UUID.
