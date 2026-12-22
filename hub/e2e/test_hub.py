@@ -1467,6 +1467,8 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page).to_have_url(re.compile(r"/p/[^/]+/t/coder$"))
     expect(page.get_by_role("heading", level=1)).to_have_text("coder")
     facts = page.get_by_test_id("template-facts")
+    # Harness and Network, then Workspaces last, the widest: repository addresses are long
+    expect(facts.locator("section h3")).to_have_text(["Harness", "Network", "Workspaces"])
     expect(facts).to_contain_text("claude-sonnet-5-5")
     expect(facts).to_contain_text("5173/http")
     # a git workspace says its repository, never a password written in its address, and the stock image is named

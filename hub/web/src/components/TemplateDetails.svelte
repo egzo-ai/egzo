@@ -28,7 +28,7 @@
   const repoName = (url: string) => url.replace(/^[a-z+]+:\/\//, "").replace(/\.git$/, "");
 </script>
 
-<div class="tcards" data-testid="template-facts">
+<div class="tcards-wrap"><div class="tcards" data-testid="template-facts">
   <section class="tcard" aria-labelledby="tc-harness">
     <h3 id="tc-harness">Harness</h3>
     <dl>
@@ -49,7 +49,20 @@
     </dl>
   </section>
 
-  <section class="tcard" aria-labelledby="tc-ws">
+  <section class="tcard" aria-labelledby="tc-net">
+    <h3 id="tc-net">Network</h3>
+    <p>egress profile <span class="chip">{d.egress.profile}</span></p>
+    {#if d.egress.allow.length}
+      <ul class="hosts" aria-label="Allowed hosts">{#each d.egress.allow as h}<li class="mono">{h}</li>{/each}</ul>
+    {:else}<p class="muted">no host</p>{/if}
+    {#if d.egress.ssh.length}<p>ssh to {#each d.egress.ssh as s, i}{i ? ", " : ""}<span class="mono">{s}</span>{/each}</p>{/if}
+    <h4>ports</h4>
+    {#if d.ports.length}
+      <ul>{#each d.ports as p}<li><b>{p.name}</b> <span class="muted">{p.port}/{p.protocol}</span></li>{/each}</ul>
+    {:else}<p class="muted">none</p>{/if}
+  </section>
+
+  <section class="tcard wide" aria-labelledby="tc-ws">
     <h3 id="tc-ws">Workspaces</h3>
     {#if d.workspaces.length}
       <ul>
@@ -68,20 +81,7 @@
       </ul>
     {:else}<p class="muted">None.</p>{/if}
   </section>
-
-  <section class="tcard" aria-labelledby="tc-net">
-    <h3 id="tc-net">Network</h3>
-    <p>egress profile <span class="chip">{d.egress.profile}</span></p>
-    {#if d.egress.allow.length}
-      <ul class="hosts" aria-label="Allowed hosts">{#each d.egress.allow as h}<li class="mono">{h}</li>{/each}</ul>
-    {:else}<p class="muted">no host</p>{/if}
-    {#if d.egress.ssh.length}<p>ssh to {#each d.egress.ssh as s, i}{i ? ", " : ""}<span class="mono">{s}</span>{/each}</p>{/if}
-    <h4>ports</h4>
-    {#if d.ports.length}
-      <ul>{#each d.ports as p}<li><b>{p.name}</b> <span class="muted">{p.port}/{p.protocol}</span></li>{/each}</ul>
-    {:else}<p class="muted">none</p>{/if}
-  </section>
-</div>
+</div></div>
 
 <section class="tsvc" aria-labelledby="tc-svc">
   <h2 class="h-section" id="tc-svc">Services</h2>
@@ -95,7 +95,12 @@
 </section>
 
 <style>
-  .tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
+  /* Harness and Network a quarter each, Workspaces the last half, for long repository addresses; two columns where there is no room for
+     four (Workspaces under them, the whole width), one on a phone */
+  .tcards-wrap { container-type: inline-size; }
+  .tcards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  @container (min-width: 540px) { .tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tcard.wide { grid-column: span 2; } }
+  @container (min-width: 1080px) { .tcards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .tcard { border: 1px solid var(--border); border-radius: var(--radius-3); background: var(--surface-1); padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
   .tcard h3 { margin: 0; font-size: var(--text-2xs); color: var(--text-3); text-transform: uppercase; letter-spacing: var(--tracking-label); }
   .tcard p { margin: 0; }
