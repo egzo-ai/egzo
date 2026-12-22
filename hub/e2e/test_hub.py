@@ -124,6 +124,26 @@ def test_a_port_on_the_project_s_machine_is_an_address_to_copy_and_no_link(singl
     expect(row.get_by_role("link")).to_have_count(0)
 
 
+def test_a_phone_card_shows_an_agent_s_ports_as_buttons_by_their_name(single_hub, browser):
+    """A preview opens from its button; a port on the project's machine has a button that copies its address, never a link."""
+    single_hub.world("expose", project="web", agent="coder-1", port=3000, text="shop")
+    single_hub.world("expose-local", project="web", agent="coder-1", port=5432, text="db")
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    sign_in_phone(page, single_hub)
+    page.goto(single_hub.url + single_hub.p("web"))
+    card = page.locator("li.agent-card[data-agent=coder-1]")
+    ports = card.get_by_test_id("port")
+    expect(ports).to_have_count(2)
+    expect(card.get_by_role("link", name="shop")).to_have_attribute("target", "_blank")
+    db = card.get_by_role("button", name="db")
+    expect(db).to_have_attribute("title", re.compile("127.0.0.1:20417"))
+    expect(card.get_by_role("link", name="db")).to_have_count(0)
+    # the previews are on the card: no section of their own under the agents on a phone
+    expect(page.get_by_role("heading", name="Previews of coder-1")).to_have_count(0)
+    context.close()
+
+
 def test_the_files_of_the_workspaces_open_a_folder_at_a_time_and_a_file_downloads(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))
@@ -1577,9 +1597,21 @@ def test_a_phone_lists_each_agent_as_a_card_with_its_buttons_in_reach(single_hub
     page.goto(single_hub.url + single_hub.p("web"))
     coder = page.locator("[data-testid=template][data-template=coder]")
     expect(coder.locator("table")).to_have_count(0)
+    # a template is a heading: its bot, its name and its harness, its details a link
+    head = coder.locator(".tg-head-sm")
+    expect(head.locator(".icon")).to_have_count(1)
+    expect(head.get_by_test_id("template-line")).to_have_text("claude-code")
+    expect(head.get_by_role("link", name="Details ›")).to_have_attribute("href", re.compile(r"/t/coder$"))
     card = coder.locator("li.agent-card[data-agent=coder-1]")
     expect(card).to_contain_text("refactoring the parser")
     expect(card.get_by_role("progressbar", name="mem")).to_contain_text("312MiB")
+    # its box says it runs: no pill until the hub does something to it; its owner is always there
+    expect(card.locator(".pill")).to_have_count(0)
+    expect(card.get_by_test_id("owner")).to_be_visible()
+    # a stopped agent uses nothing: no resources on its card
+    reviewer = page.locator("li.agent-card[data-agent=reviewer-1]")
+    expect(reviewer).to_be_visible()
+    expect(reviewer.get_by_test_id("memory")).to_have_count(0)
     # a phone card has no Terminal button: Stop/Start and Remove are its actions
     expect(card.get_by_role("button", name=re.compile("^Terminal"))).to_have_count(0)
     stop = card.get_by_role("button", name="Stop coder-1")

@@ -7,6 +7,7 @@
   import { operate } from "../lib/agentops";
   import { ask } from "../lib/confirm.svelte";
   import { ago, initials, stamp } from "../lib/format";
+  import { copyText } from "../lib/clipboard";
   import { agentStatus } from "../lib/agentstatus";
   import { poll, type Poll } from "../lib/live";
   import { templateGroups, templatesKey, type TemplateGroup } from "../lib/templategroups";
@@ -160,6 +161,10 @@
     }
   }
 
+  async function copyAddr(text: string) {
+    toast((await copyText(text)) ? "Copied" : "Copy it by hand: the browser refused", "ok");
+  }
+
   function openTerminal(agent: string) {
     roomMade(openTerm(id, agent));
   }
@@ -212,14 +217,30 @@
 {/snippet}
 
 <!-- a phone: each agent is a card of three lines, not a row of a table too wide for the screen -->
+<!-- an agent's ports on a phone's card: a small button each, by its name. A preview opens; a port on the project's machine is only
+     reachable there, so its button copies its address. -->
+{#snippet ports(a: Agent)}
+  {#each a.previews ?? [] as p (p.where + p.port)}
+    {#if p.where === "local"}
+      <button type="button" class="btn" data-size="sm" data-testid="port" title="port {p.port}/{p.protocol} on the project's machine: copy {p.address}" onclick={() => copyAddr(p.address)}><Icon name="plug" size="sm" />{p.name || p.port}</button>
+    {:else if !previewsOff && p.address}
+      <a class="btn" data-size="sm" data-testid="port" target="_blank" rel="noopener noreferrer" href={p.address} title="open the preview of port {p.port}"><Icon name="popout" size="sm" />{p.name || p.port}</a>
+    {:else}
+      <button type="button" class="btn" data-size="sm" data-testid="port" disabled title={previewsOff || `port ${p.port}`}><Icon name="popout" size="sm" />{p.name || p.port}</button>
+    {/if}
+  {/each}
+{/snippet}
+
+<!-- a phone: each agent is a card. Its box says how it runs, so a pill shows only for what the hub does to it (spawning, removing) or
+     a failure; then its status line, what it uses while it runs, and its ports and its owner. -->
 {#snippet card(a: Agent)}
-  {@const open = workspace.terms.some((t) => t.project === id && t.agent === a.id)}
   {@const busy = a.task?.state === "running"}
-  {@const made = a.state !== ""}
-                <li class="agent-card" data-agent={a.name} aria-current={open ? "true" : undefined} aria-busy={busy}>
-                  <div class="l1"><span class="nm">{@render namePills(a)}</span>{@render actions(a)}</div>
-                  <div class="l2">{@render activity(a)}<span class="st">{@render statusLine(a)}</span><span class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></span></div>
-                  {#if showResources && made && resources[a.id]}<div class="l3"><ResourceCells r={resources[a.id]} tag="span" /></div>{/if}
+  {@const st = agentStatus(a)}
+                <li class="agent-card" data-agent={a.name} aria-busy={busy}>
+                  <div class="l1"><span class="nm">{@render namePills(a)}</span>{#if a.task}<Pill kind={st.kind} label={st.label} title={st.title} testid="task" />{/if}{@render actions(a)}</div>
+                  {#if a.status || a.task}<div class="st">{@render statusLine(a)}</div>{/if}
+                  {#if showResources && a.running && resources[a.id]}<div class="l3"><ResourceCells r={resources[a.id]} tag="span" /></div>{/if}
+                  <div class="foot"><span class="ports">{@render ports(a)}</span><span class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></span></div>
                 </li>
 {/snippet}
 
@@ -248,7 +269,8 @@
       </table>
     </div>
     {/if}
-    {#each g.agents.filter((a) => a.previews?.length) as a (a.id)}
+    <!-- a phone's card has its ports -->
+    {#each workspace.phone ? [] : g.agents.filter((a) => a.previews?.length) as a (a.id)}
       <h3 class="h-section">Previews of {a.name}</h3>
       <Previews agent={a.name} previews={a.previews} heading={false} off={previewsOff} />
     {/each}
@@ -318,6 +340,17 @@
           {#each groups as g (g.name)}
             {@const d = g.detail}
             <section class="tgroup" data-testid="template" data-template={g.name} data-retired={!g.published ? "" : undefined} aria-label={g.name ? `Template ${g.name}` : "No template"}>
+              {#if workspace.phone}
+              <!-- a phone: one line, the template's name and its harness, its details a link at the right -->
+              <header class="tg-head-sm">
+                <h2 class="tpl-h">{#if g.name}<Icon name="bot" size="sm" />{/if}{g.name || "No template"}</h2>
+                {#if d}<span class="tg-harness" data-testid="template-line" title="harness">{d.harness}</span>{/if}
+                {#if !g.published && g.name}<span class="pill" data-s="warn" title="the project no longer publishes this template: its agents run on what it was">retired</span>{/if}
+                <span class="grow"></span>
+                {#if g.name}<a class="tg-details" href={href.template(id, g.name)} title="Template details: what {g.name} gives an agent">Details ›</a>{/if}
+              </header>
+              {#if g.published && servicesOf(g.name)?.signIn}<div>{@render signInWarning(servicesOf(g.name)!)}</div>{/if}
+              {:else}
               <header class="tg-head">
                 <span class="tg-ini" aria-hidden="true" title="a template"><Icon name="bot" /></span>
                 <div class="tg-title">
@@ -331,6 +364,7 @@
                 {#if g.published && servicesOf(g.name)?.signIn}{@render signInWarning(servicesOf(g.name)!)}{/if}
                 {#if g.name}<a class="btn" data-variant="quiet" data-size="sm" href={href.template(id, g.name)} aria-label="Template details of {g.name}" title="Template details: what {g.name} gives an agent"><Icon name="gear" size="sm" /><span class="hide-sm">Template details</span></a>{/if}
               </header>
+              {/if}
               {@render agentList(g)}
             </section>
           {/each}
