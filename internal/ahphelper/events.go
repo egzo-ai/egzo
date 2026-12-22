@@ -247,7 +247,7 @@ func (h *Host) eventLocked(e Event) {
 		if h.live != nil && h.live.bound {
 			h.endLocked("cancelled", 0, "")
 		}
-		h.steering = nil
+		h.dropSteeringLocked("")
 	}
 }
 

@@ -127,9 +127,13 @@ async function watchTitle($: EngineInterface, gen: number): Promise<void> {
       if (size > offset) {
         const chunk = String(await ($.fs as any).read(TRANSCRIPT, { offset }))
         if (gen !== titleGen) return
-        if (chunk) {
-          offset += encoder.encode(chunk).length
-          const title = reader.push(chunk)
+        // Advance only past complete lines: a read that ends inside a multi-byte character decodes it as U+FFFD, so the partial
+        // line is read again next time instead of drifting the byte offset.
+        const end = chunk.lastIndexOf('\n')
+        if (end >= 0) {
+          const complete = chunk.slice(0, end + 1)
+          offset += encoder.encode(complete).length
+          const title = reader.push(complete)
           if (title && title !== seenTitle) {
             seenTitle = title
             emit($, { kind: 'title', title })
@@ -145,10 +149,11 @@ async function watchTitle($: EngineInterface, gen: number): Promise<void> {
 
 // stage puts a prompt in the prompt box and, once it is there, asks the helper to press Enter. The helper waits while an approval or a
 // question is open in the TUI, so Enter never answers a dialog. It tries again while the TUI is starting or busy.
-async function stage($: EngineInterface, n: number, text: string): Promise<void> {
+async function stage($: EngineInterface, n: number, text: string, epoch: string, gen: number): Promise<void> {
   // shorter than the helper's 90 s command wait, so the helper hears the refusal before it times out
   const deadline = Date.now() + 60_000
   for (;;) {
+    if (gen !== commandGen) return
     let ok = false
     try {
       const box = await $.prompt.read()
@@ -159,12 +164,13 @@ async function stage($: EngineInterface, n: number, text: string): Promise<void>
       ok = false
     }
     if (ok) {
-      emit($, { kind: 'commandResult', n, ok: true, epoch: helperEpoch })
+      if (gen !== commandGen) return
+      emit($, { kind: 'commandResult', n, ok: true, epoch })
       emit($, { kind: 'key', key: '\r', wait: true })
       return
     }
     if (Date.now() >= deadline) {
-      emit($, { kind: 'commandResult', n, ok: false, error: 'the prompt box did not take the prompt', epoch: helperEpoch })
+      emit($, { kind: 'commandResult', n, ok: false, error: 'the prompt box did not take the prompt', epoch })
       return
     }
     await $.clock.sleep(500)
@@ -199,7 +205,7 @@ async function commands($: EngineInterface, gen: number): Promise<void> {
     for (const c of list) {
       if (gen !== commandGen) return
       after = Math.max(after, c.n)
-      if (c.op === 'prompt') void stage($, c.n, c.text ?? '')
+      if (c.op === 'prompt') void stage($, c.n, c.text ?? '', helperEpoch, gen)
       else if (c.op === 'cancel') {
         emit($, { kind: 'key', key: '\x1b' })
         emit($, { kind: 'commandResult', n: c.n, ok: true, epoch: helperEpoch })

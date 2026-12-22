@@ -794,6 +794,26 @@ func TestSteeringAndCancelCommandsAreForgottenAtTheirTimeout(t *testing.T) {
 	}
 }
 
+func TestTheSessionEndingRemovesAWaitingSteeringMessage(t *testing.T) {
+	h, _ := newHost(t)
+	m := newMod(t, h)
+	typedTurn(m, "cc-1", "slow work")
+	h.Dispatch(map[string]any{"type": "chat/pendingMessageSet", "kind": "steering", "id": "s1", "message": map[string]any{"text": "careful"}}, nil)
+	m.send(Event{Kind: "sessionEnd", Reason: "clear"})
+	if chatState(t, h)["steeringMessage"] != nil {
+		t.Error("the steering message still shows after the session ended")
+	}
+	found := false
+	for _, a := range actions(h) {
+		if a.Action["type"] == "chat/pendingMessageRemoved" && a.Action["kind"] == "steering" && a.Action["id"] == "s1" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the chat was not told the steering message was removed")
+	}
+}
+
 func TestAPromptQueuedWhileTheTUIStartsIsDeliveredToTheNewLoad(t *testing.T) {
 	h, _ := newHost(t)
 	h.Events("boot-1", 0, []Event{{Kind: "ready"}})
