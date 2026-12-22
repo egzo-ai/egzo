@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) Neopeak Internet Solutions inc.
 
-package claudeahp
+package ahphelper
 
 import (
 	"context"
@@ -36,15 +36,26 @@ func newMod(t *testing.T, h *Host) *mod {
 		for ctx.Err() == nil {
 			for _, c := range h.Commands(ctx, after) {
 				after = c.N
-				m.mu.Lock()
-				ok := m.refuse == 0
-				if ok {
-					m.fills = append(m.fills, c.Text)
-				} else {
-					m.refuse--
+				switch c.Op {
+				case "prompt":
+					for {
+						m.mu.Lock()
+						ok := m.refuse == 0
+						if ok {
+							m.fills = append(m.fills, c.Text)
+						} else {
+							m.refuse--
+						}
+						m.mu.Unlock()
+						if ok {
+							break
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+					m.send(Event{Kind: "commandResult", N: c.N, OK: true}, Event{Kind: "key", Key: "\r", Wait: true})
+				case "cancel":
+					m.send(Event{Kind: "key", Key: "\x1b"}, Event{Kind: "commandResult", N: c.N, OK: true})
 				}
-				m.mu.Unlock()
-				m.send(Event{Kind: "filled", N: c.N, OK: ok})
 			}
 		}
 	}()
@@ -72,20 +83,8 @@ func input(v map[string]any) json.RawMessage {
 	return out
 }
 
-func usage(out int64) *struct {
-	InputTokens              int64  `json:"input_tokens"`
-	OutputTokens             int64  `json:"output_tokens"`
-	CacheReadInputTokens     int64  `json:"cache_read_input_tokens"`
-	CacheCreationInputTokens int64  `json:"cache_creation_input_tokens"`
-	Model                    string `json:"model"`
-} {
-	return &struct {
-		InputTokens              int64  `json:"input_tokens"`
-		OutputTokens             int64  `json:"output_tokens"`
-		CacheReadInputTokens     int64  `json:"cache_read_input_tokens"`
-		CacheCreationInputTokens int64  `json:"cache_creation_input_tokens"`
-		Model                    string `json:"model"`
-	}{100, out, 50, 10, "claude-opus-5-5"}
+func usage(out int64) *Usage {
+	return &Usage{InputTokens: 100, OutputTokens: out, CacheReadTokens: 50, CacheWriteTokens: 10, Model: "claude-opus-5-5"}
 }
 
 // typedTurn is a turn a person started in the terminal, as the mod tells it.
@@ -131,7 +130,7 @@ func TestTheModStreamsATurnAsItHappens(t *testing.T) {
 		Event{Kind: "tool", TurnID: "cc-1", Step: 0, Block: 2, ID: "toolu_1", Name: "Bash"},
 		Event{Kind: "input", TurnID: "cc-1", Step: 0, Block: 2, ID: "toolu_1", JSON: `{"command": "go test`},
 		Event{Kind: "input", TurnID: "cc-1", Step: 0, Block: 2, ID: "toolu_1", JSON: ` ./..."}`},
-		Event{Kind: "stop", TurnID: "cc-1", Step: 0, Usage: usage(20)},
+		Event{Kind: "usage", TurnID: "cc-1", Step: 0, Usage: usage(20)},
 	)
 	// mid-stream, the chat has what streamed so far
 	tc := toolCall(t, h, "toolu_1")
@@ -143,12 +142,12 @@ func TestTheModStreamsATurnAsItHappens(t *testing.T) {
 		t.Fatalf("parts = %v", parts)
 	}
 	m.send(
-		Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "go test ./..."})},
+		Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "go test ./..."}), Display: "Shell", Invocation: "Run `go test ./...`", Past: "Ran `go test ./...`"},
 		Event{Kind: "toolResult", ID: "toolu_1", Tool: "Bash", Text: "ok\tegzo\t0.4s"},
 		Event{Kind: "step", TurnID: "cc-1", Step: 1},
 		Event{Kind: "text", TurnID: "cc-1", Step: 1, Block: 0, Text: "They **pass**."},
-		Event{Kind: "stop", TurnID: "cc-1", Step: 1, Usage: usage(20)},
-		Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "answer", DurationMs: 3200},
+		Event{Kind: "usage", TurnID: "cc-1", Step: 1, Usage: usage(20)},
+		Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "complete", DurationMs: 3200},
 	)
 	got := strings.Join(types(h), " ")
 	want := "chat/turnStarted session/titleChanged chat/responsePart chat/reasoning chat/responsePart chat/delta chat/toolCallStart " +
@@ -185,23 +184,6 @@ func TestTheModStreamsATurnAsItHappens(t *testing.T) {
 	}
 }
 
-func TestOnceTheModIsThereTheTranscriptGivesTheTitleOnly(t *testing.T) {
-	h, _ := newHost(t)
-	h.Apply(prompt("u1", "from before the restart", 1))
-	h.Apply(turnDuration(100, 2))
-	m := newMod(t, h)
-	m.send(Event{Kind: "ready", Session: testSession})
-	h.Apply(prompt("u2", "read again by the transcript", 3))
-	h.Apply(line(map[string]any{"type": "ai-title", "aiTitle": "Fix the parser"}))
-	state := chatState(t, h)
-	if len(state["turns"].([]any)) != 1 || state["activeTurn"] != nil {
-		t.Errorf("the transcript's prompt is not taken twice: %v", state)
-	}
-	if state["title"] != "Fix the parser" {
-		t.Errorf("title = %v", state["title"])
-	}
-}
-
 func TestAPromptFromAClientIsPutInThePromptBoxAndSubmitted(t *testing.T) {
 	h, ty := newHost(t)
 	m := newMod(t, h)
@@ -220,7 +202,7 @@ func TestAPromptFromAClientIsPutInThePromptBoxAndSubmitted(t *testing.T) {
 	h.Dispatch(map[string]any{"type": "chat/turnStarted", "turnId": "hub-2", "message": map[string]any{"text": "and this"}}, origin)
 	// Claude Code takes the prompt: it is the same turn, not a new one
 	typedTurn(m, "cc-1", "say hello")
-	m.send(Event{Kind: "text", TurnID: "cc-1", Step: 0, Block: 0, Text: "Hello!"}, Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "answer"})
+	m.send(Event{Kind: "text", TurnID: "cc-1", Step: 0, Block: 0, Text: "Hello!"}, Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "complete"})
 	if got := strings.Join(types(h), " "); got != "chat/turnStarted session/titleChanged chat/turnStarted (rejected) chat/responsePart chat/turnComplete" {
 		t.Fatalf("actions = %s", got)
 	}
@@ -232,11 +214,11 @@ func TestAPromptFromAClientIsPutInThePromptBoxAndSubmitted(t *testing.T) {
 
 func TestAPromptNobodyPutsInThePromptBoxEndsInAnError(t *testing.T) {
 	h, ty := newHost(t)
-	h.cfg.FillWait = 300 * time.Millisecond // no mod
+	h.cfg.PromptWait = 300 * time.Millisecond // no extension
 	h.Dispatch(map[string]any{"type": "chat/turnStarted", "turnId": "hub-1", "message": map[string]any{"text": "say hello"}}, nil)
 	eventually(t, "the turn fails", func() bool { return len(chatState(t, h)["turns"].([]any)) == 1 })
 	turn := chatState(t, h)["turns"].([]any)[0].(map[string]any)
-	if turn["state"] != "error" || !strings.Contains(fmt.Sprint(turn["responseParts"]), "prompt box") {
+	if turn["state"] != "error" || !strings.Contains(fmt.Sprint(turn["responseParts"]), "could not be submitted") {
 		t.Errorf("turn = %v", turn)
 	}
 	if e, _ := ty.count(); e != 0 {
@@ -306,7 +288,7 @@ func TestSteeringNotTakenStartsTheNextTurn(t *testing.T) {
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "slow work")
 	m.send(Event{Kind: "prompt", Text: "use tabs", Origin: "composer", TurnID: "cc-1"},
-		Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "answer"},
+		Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "complete"},
 		Event{Kind: "turnStart", TurnID: "cc-2", Text: "use tabs"})
 	if last := lastAction(h).Action; last["type"] != "chat/turnStarted" || last["queuedMessageId"] == nil {
 		t.Fatalf("the next turn starts from the steering message: %v", last)
@@ -320,7 +302,7 @@ func TestEnterWaitsForAnApprovalToBeGiven(t *testing.T) {
 	h, ty := newHost(t)
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "clean up")
-	m.send(Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"})},
+	m.send(Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"}), Display: "Shell"},
 		Event{Kind: "permission", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"})})
 	h.Dispatch(map[string]any{"type": "chat/pendingMessageSet", "kind": "steering", "id": "s1", "message": map[string]any{"text": "careful"}}, nil)
 	eventually(t, "it is in the prompt box", func() bool { return len(m.filled()) == 1 })
@@ -346,7 +328,7 @@ func TestAQueuedMessageWaitsForTheTurnAndThenStartsOne(t *testing.T) {
 	if queued := chatState(t, h)["queuedMessages"].([]any); len(queued) != 1 {
 		t.Fatalf("queued = %v", queued)
 	}
-	m.send(Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "answer"})
+	m.send(Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "complete"})
 	eventually(t, "the queued message is submitted", func() bool { e, _ := ty.count(); return e == 1 })
 	if got := m.filled(); got[0] != "then this" {
 		t.Errorf("filled %v", got)
@@ -369,7 +351,7 @@ func TestCancellingPressesEscAndTheModSaysWhenItStopped(t *testing.T) {
 	if chatState(t, h)["activeTurn"] == nil {
 		t.Fatal("the turn runs until Claude Code says it stopped")
 	}
-	m.send(Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "aborted", Aborted: true, DurationMs: 1500})
+	m.send(Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "cancelled", Aborted: true, DurationMs: 1500})
 	turn := chatState(t, h)["turns"].([]any)[0].(map[string]any)
 	if turn["state"] != "cancelled" || turn["duration"] != float64(1500) {
 		t.Fatalf("turn = %v", turn)
@@ -380,21 +362,18 @@ func TestCancellingPressesEscAndTheModSaysWhenItStopped(t *testing.T) {
 	}
 }
 
-func TestATurnThatFailsOrIsRefusedEndsInAnError(t *testing.T) {
-	for reason, want := range map[string]string{"error": "API Error: 529 Overloaded", "refusal": "refused to answer: unsafe"} {
-		t.Run(reason, func(t *testing.T) {
+func TestATurnThatFailsEndsInAnError(t *testing.T) {
+	for _, tc := range []struct{ reason, error, want string }{
+		{"error", "API Error: 529 Overloaded", "API Error: 529 Overloaded"},
+		{"error", "The model refused to answer: unsafe", "refused to answer: unsafe"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
 			h, _ := newHost(t)
 			m := newMod(t, h)
 			typedTurn(m, "cc-1", "hello")
-			e := Event{Kind: "turnEnd", TurnID: "cc-1", Reason: reason, Answer: "API Error: 529 Overloaded"}
-			if reason == "refusal" {
-				e.Refusal = &struct {
-					Explanation string `json:"explanation"`
-				}{"unsafe"}
-			}
-			m.send(e)
+			m.send(Event{Kind: "turnEnd", TurnID: "cc-1", Reason: tc.reason, Error: tc.error})
 			turn := chatState(t, h)["turns"].([]any)[0].(map[string]any)
-			if turn["state"] != "error" || !strings.Contains(fmt.Sprint(turn["responseParts"]), want) {
+			if turn["state"] != "error" || !strings.Contains(fmt.Sprint(turn["responseParts"]), tc.want) {
 				t.Errorf("turn = %v", turn)
 			}
 		})
@@ -420,7 +399,7 @@ func TestAToolCallWaitsForAnApprovalInTheChat(t *testing.T) {
 			typedTurn(m, "cc-1", "clean up")
 			// the mod asks for the answer before its permission event arrived: the answer waits for it
 			got := answerOf(h, "toolu_1", 5*time.Second)
-			m.send(Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"})},
+			m.send(Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"}), Display: "Shell"},
 				Event{Kind: "permission", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"})})
 			if tc := toolCall(t, h, "toolu_1"); tc["status"] != "pending-confirmation" || tc["confirmationTitle"] != "Allow Shell?" {
 				t.Fatalf("tool call = %v", tc)
@@ -437,10 +416,10 @@ func TestAToolCallWaitsForAnApprovalInTheChat(t *testing.T) {
 			h.Dispatch(action, map[string]any{"clientId": "hub"})
 			answer := <-got
 			decision, _ := answer[0].(map[string]any)
-			if approved && decision["behavior"] != "allow" {
+			if approved && decision["approved"] != true {
 				t.Errorf("decision = %v", answer)
 			}
-			if !approved && (decision["behavior"] != "deny" || decision["message"] != "not the build dir") {
+			if !approved && (decision["approved"] != false || decision["reasonMessage"] != "not the build dir") {
 				t.Errorf("decision = %v", answer)
 			}
 			want := map[bool]string{true: "running", false: "cancelled"}[approved]
@@ -459,7 +438,7 @@ func TestAnApprovalGivenInTheTerminalLetsTheModGo(t *testing.T) {
 	h, _ := newHost(t)
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "clean up")
-	m.send(Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"})},
+	m.send(Event{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"}), Display: "Shell"},
 		Event{Kind: "permission", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "rm -rf build"})})
 	got := answerOf(h, "toolu_1", 5*time.Second)
 	m.send(Event{Kind: "toolResult", ID: "toolu_1", Tool: "Bash", Text: ""})
@@ -495,48 +474,39 @@ func TestASubagentsApprovalIsTheTUIs(t *testing.T) {
 	}
 }
 
-func TestAQuestionIsAskedInTheChatAndItsAnswersGoBackToClaudeCode(t *testing.T) {
+func TestAQuestionIsAskedInTheChatAndItsAnswersGoBackToTheExtension(t *testing.T) {
 	h, _ := newHost(t)
 	m := newMod(t, h)
-	questions := map[string]any{"questions": []any{
-		map[string]any{"question": "Which color?", "header": "Color", "multiSelect": false,
-			"options": []any{map[string]any{"label": "Red", "description": "warm"}, map[string]any{"label": "Blue", "description": "cool"}}},
-		map[string]any{"question": "Which sizes?", "header": "Size", "multiSelect": true,
-			"options": []any{map[string]any{"label": "S"}, map[string]any{"label": "M"}, map[string]any{"label": "L"}}},
+	request := map[string]any{"id": "toolu_q", "message": "Claude Code asks", "questions": []any{
+		map[string]any{"id": "q0", "kind": "single-select", "message": "Which color?", "required": true, "options": []any{
+			map[string]any{"id": "q0o0", "label": "Red"}, map[string]any{"id": "q0o1", "label": "Blue"}}},
+		map[string]any{"id": "q1", "kind": "multi-select", "message": "Which sizes?", "required": true, "options": []any{
+			map[string]any{"id": "q1o0", "label": "S"}, map[string]any{"id": "q1o2", "label": "L"}}},
 	}}
 	typedTurn(m, "cc-1", "ask me")
-	m.send(Event{Kind: "toolCall", ID: "toolu_q", Tool: "AskUserQuestion", Input: input(questions)},
-		Event{Kind: "permission", ID: "toolu_q", Tool: "AskUserQuestion", Input: input(questions)})
+	m.send(Event{Kind: "toolCall", ID: "toolu_q", Tool: "AskUserQuestion", Input: input(map[string]any{"questions": []any{}}), Display: "Question"},
+		Event{Kind: "inputRequest", ID: "toolu_q", Request: input(request)})
 	if chatState(t, h)["status"] != float64(statusInputNeeded) {
 		t.Fatal("it is asked")
 	}
-	var request map[string]any
+	var got map[string]any
 	for _, e := range actions(h) {
 		if e.Action["type"] == "chat/inputRequested" {
-			request = e.Action["request"].(map[string]any)
+			got = e.Action["request"].(map[string]any)
 		}
 	}
-	qs, _ := request["questions"].([]any)
-	if request["id"] != "toolu_q" || len(qs) != 2 || qs[0].(map[string]any)["kind"] != "single-select" || qs[1].(map[string]any)["kind"] != "multi-select" {
-		t.Fatalf("request = %v", request)
+	qs, _ := got["questions"].([]any)
+	if got["id"] != "toolu_q" || len(qs) != 2 || qs[0].(map[string]any)["kind"] != "single-select" || qs[1].(map[string]any)["kind"] != "multi-select" {
+		t.Fatalf("request = %v", got)
 	}
-	got := answerOf(h, "toolu_q", 5*time.Second)
+	answerCh := answerOf(h, "toolu_q", 5*time.Second)
 	h.Dispatch(map[string]any{"type": "chat/inputCompleted", "requestId": "toolu_q", "response": "accept", "answers": map[string]any{
 		"q0": map[string]any{"state": "submitted", "value": map[string]any{"kind": "selected", "value": "q0o1"}},
 		"q1": map[string]any{"state": "submitted", "value": map[string]any{"kind": "selected-many", "value": []any{"q1o0", "q1o2"}, "freeformValues": []any{"XL"}}},
 	}}, map[string]any{"clientId": "hub"})
-	decision := (<-got)[0].(map[string]any)
+	decision := (<-answerCh)[0].(map[string]any)
 	data, _ := json.Marshal(decision)
-	var d struct {
-		Behavior     string `json:"behavior"`
-		UpdatedInput struct {
-			Questions []any             `json:"questions"`
-			Answers   map[string]string `json:"answers"`
-		} `json:"updatedInput"`
-	}
-	_ = json.Unmarshal(data, &d)
-	if d.Behavior != "allow" || len(d.UpdatedInput.Questions) != 2 || d.UpdatedInput.Answers["Which color?"] != "Blue" ||
-		d.UpdatedInput.Answers["Which sizes?"] != "S, L, XL" {
+	if decision["response"] != "accept" || !strings.Contains(string(data), "q0o1") || !strings.Contains(string(data), "XL") {
 		t.Errorf("decision = %s", data)
 	}
 }
@@ -544,13 +514,15 @@ func TestAQuestionIsAskedInTheChatAndItsAnswersGoBackToClaudeCode(t *testing.T) 
 func TestAQuestionAnsweredInTheTerminalIsShownAnswered(t *testing.T) {
 	h, _ := newHost(t)
 	m := newMod(t, h)
-	questions := map[string]any{"questions": []any{map[string]any{"question": "Which color?", "header": "Color",
-		"options": []any{map[string]any{"label": "Red"}, map[string]any{"label": "Blue"}}}}}
+	request := map[string]any{"id": "toolu_q", "message": "Claude Code asks", "questions": []any{
+		map[string]any{"id": "q0", "kind": "single-select", "message": "Which color?", "required": true, "options": []any{
+			map[string]any{"id": "q0o0", "label": "Red"}, map[string]any{"id": "q0o1", "label": "Blue"}}},
+	}}
 	typedTurn(m, "cc-1", "ask me")
-	m.send(Event{Kind: "toolCall", ID: "toolu_q", Tool: "AskUserQuestion", Input: input(questions)},
-		Event{Kind: "permission", ID: "toolu_q", Tool: "AskUserQuestion", Input: input(questions)},
-		Event{Kind: "toolResult", ID: "toolu_q", Tool: "AskUserQuestion", Text: `Your questions have been answered: "Which color?"="Red".`,
-			Record: input(map[string]any{"questions": questions["questions"], "answers": map[string]any{"Which color?": "Red"}})})
+	m.send(Event{Kind: "toolCall", ID: "toolu_q", Tool: "AskUserQuestion", Input: input(map[string]any{"questions": []any{}}), Display: "Question"},
+		Event{Kind: "inputRequest", ID: "toolu_q", Request: input(request)},
+		Event{Kind: "toolResult", ID: "toolu_q", Tool: "AskUserQuestion", Text: "answered",
+			Response: "accept", Answers: map[string]any{"q0": map[string]any{"state": "submitted", "value": map[string]any{"kind": "selected", "value": "q0o0"}}}})
 	var completed map[string]any
 	for _, e := range actions(h) {
 		if e.Action["type"] == "chat/inputCompleted" {
@@ -570,7 +542,7 @@ func TestTheUsageReportCarriesTheModelsContextWindowAndASubagentsStepDoesNotChan
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "look around")
 	// the main conversation's step sends its usage with the model's context window
-	m.send(Event{Kind: "stop", TurnID: "cc-1", Step: 0, Usage: usage(20), ContextWindow: 200000})
+	m.send(Event{Kind: "usage", TurnID: "cc-1", Step: 0, Usage: usage(20), ContextWindow: 200000})
 	active := activeTurn(t, h)
 	u, _ := active["usage"].(map[string]any)
 	meta, _ := u["_meta"].(map[string]any)
@@ -591,8 +563,8 @@ func TestTheUsageReportCarriesTheModelsContextWindowAndASubagentsStepDoesNotChan
 	m.send(
 		Event{Kind: "turnStart", TurnID: "sub-1", AgentID: "a1", Text: "..."},
 		Event{Kind: "step", TurnID: "sub-1", AgentID: "a1", Step: 0},
-		Event{Kind: "stop", TurnID: "sub-1", AgentID: "a1", Step: 0, Usage: usage(20), ContextWindow: 1000},
-		Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "answer"},
+		Event{Kind: "usage", TurnID: "sub-1", AgentID: "a1", Step: 0, Usage: usage(20), ContextWindow: 1000},
+		Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "complete"},
 	)
 	if got := count(); got != before {
 		t.Errorf("a subagent's stop sent %d usage reports", got-before)
@@ -607,14 +579,14 @@ func TestASubagentsToolCallsAreShownInTheTurnAndWaitForApprovalsThere(t *testing
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "look around")
 	m.send(
-		Event{Kind: "toolCall", ID: "toolu_t", Tool: "Task", Input: input(map[string]any{"description": "Explore the parser", "prompt": "..."})},
+		Event{Kind: "toolCall", ID: "toolu_t", Tool: "Task", Input: input(map[string]any{"description": "Explore the parser", "prompt": "..."}), Display: "Subagent"},
 		Event{Kind: "agent", ToolCallID: "toolu_t", AgentID: "a1", Description: "Explore the parser"},
 		Event{Kind: "turnStart", TurnID: "sub-1", AgentID: "a1", Text: "..."},
 		Event{Kind: "step", TurnID: "sub-1", AgentID: "a1", Step: 0},
 		Event{Kind: "text", TurnID: "sub-1", AgentID: "a1", Step: 0, Block: 0, Text: "not the main chat's"},
-		Event{Kind: "toolCall", ID: "toolu_s1", Tool: "Read", AgentID: "a1", Input: input(map[string]any{"file_path": "/w/parser.go"})},
+		Event{Kind: "toolCall", ID: "toolu_s1", Tool: "Read", AgentID: "a1", Input: input(map[string]any{"file_path": "/w/parser.go"}), Display: "Read file"},
 		Event{Kind: "toolResult", ID: "toolu_s1", Tool: "Read", AgentID: "a1", Text: "package parser"},
-		Event{Kind: "toolCall", ID: "toolu_s2", Tool: "Bash", AgentID: "a1", Input: input(map[string]any{"command": "rm -rf build"})},
+		Event{Kind: "toolCall", ID: "toolu_s2", Tool: "Bash", AgentID: "a1", Input: input(map[string]any{"command": "rm -rf build"}), Display: "Shell"},
 		Event{Kind: "permission", ID: "toolu_s2", Tool: "Bash", AgentID: "a1", Input: input(map[string]any{"command": "rm -rf build"})},
 		// a fork of Claude Code's own, which the main loop did not start: not the chat's
 		Event{Kind: "toolCall", ID: "toolu_x", Tool: "Read", AgentID: "compact-1", Input: input(map[string]any{"file_path": "/x"})},
@@ -638,10 +610,10 @@ func TestASubagentsToolCallsAreShownInTheTurnAndWaitForApprovalsThere(t *testing
 	}
 	got := answerOf(h, "toolu_s2", 5*time.Second)
 	h.Dispatch(map[string]any{"type": "chat/toolCallConfirmed", "turnId": "cc-1", "toolCallId": "toolu_s2", "approved": true}, nil)
-	if d := (<-got)[0].(map[string]any); d["behavior"] != "allow" {
+	if d := (<-got)[0].(map[string]any); d["approved"] != true {
 		t.Errorf("decision = %v", d)
 	}
-	m.send(Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "answer"})
+	m.send(Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "complete"})
 	if activeTurn(t, h) == nil {
 		t.Fatal("the subagent's end is not the turn's")
 	}
@@ -677,16 +649,6 @@ func TestEventsTheModLostEndTheTurn(t *testing.T) {
 	}
 }
 
-func TestABackgroundTasksNotificationIsShownByItsSummary(t *testing.T) {
-	h, _ := newHost(t)
-	m := newMod(t, h)
-	notification := "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"make\" completed</summary>\n</task-notification>"
-	m.send(Event{Kind: "prompt", Text: notification, Origin: "task-notification"}, Event{Kind: "turnStart", TurnID: "cc-1", Text: notification})
-	if got := activeTurn(t, h)["message"].(map[string]any)["text"]; got != `Background task: Background command "make" completed` {
-		t.Errorf("message = %v", got)
-	}
-}
-
 // Claude Code runs a subagent in the background: the turn that started it may end before it does. Its open tool calls, and the approvals
 // they wait for, go on in a turn of their own, which its end ends.
 func TestASubagentsWorkGoesOnPastTheTurnThatStartedIt(t *testing.T) {
@@ -694,12 +656,12 @@ func TestASubagentsWorkGoesOnPastTheTurnThatStartedIt(t *testing.T) {
 	m := newMod(t, h)
 	typedTurn(m, "cc-1", "look around")
 	m.send(
-		Event{Kind: "toolCall", ID: "toolu_t", Tool: "Agent", Input: input(map[string]any{"description": "Explore", "prompt": "..."})},
+		Event{Kind: "toolCall", ID: "toolu_t", Tool: "Agent", Input: input(map[string]any{"description": "Explore", "prompt": "..."}), Display: "Subagent"},
 		Event{Kind: "agent", ToolCallID: "toolu_t", AgentID: "a1", Description: "Explore"},
 		Event{Kind: "toolResult", ID: "toolu_t", Tool: "Agent", Text: "Async agent launched successfully."},
-		Event{Kind: "toolCall", ID: "toolu_s1", Tool: "Bash", AgentID: "a1", Input: input(map[string]any{"command": "touch x"})},
+		Event{Kind: "toolCall", ID: "toolu_s1", Tool: "Bash", AgentID: "a1", Input: input(map[string]any{"command": "touch x"}), Display: "Shell"},
 		Event{Kind: "permission", ID: "toolu_s1", Tool: "Bash", AgentID: "a1", Input: input(map[string]any{"command": "touch x"})},
-		Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "answer"},
+		Event{Kind: "turnEnd", TurnID: "cc-1", Reason: "complete"},
 	)
 	state := chatState(t, h)
 	active, _ := state["activeTurn"].(map[string]any)
@@ -711,11 +673,11 @@ func TestASubagentsWorkGoesOnPastTheTurnThatStartedIt(t *testing.T) {
 	}
 	got := answerOf(h, "toolu_s1", 5*time.Second)
 	h.Dispatch(map[string]any{"type": "chat/toolCallConfirmed", "turnId": active["id"], "toolCallId": "toolu_s1", "approved": true}, nil)
-	if d := (<-got)[0].(map[string]any); d["behavior"] != "allow" {
+	if d := (<-got)[0].(map[string]any); d["approved"] != true {
 		t.Errorf("decision = %v", d)
 	}
 	m.send(Event{Kind: "toolResult", ID: "toolu_s1", Tool: "Bash", AgentID: "a1", Text: ""},
-		Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "answer"})
+		Event{Kind: "turnEnd", TurnID: "sub-1", AgentID: "a1", Reason: "complete"})
 	state = chatState(t, h)
 	if state["activeTurn"] != nil || len(state["turns"].([]any)) != 2 {
 		t.Fatalf("the subagent's end ends it: %v", state)

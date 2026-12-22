@@ -140,7 +140,7 @@ func newAgentCommand(opts *options) *cobra.Command {
 	forward.Flags().BoolVar(&closeOnEOF, "close-on-eof", false, "end at the end of stdin")
 	cmd.AddCommand(newSpawnCommand(opts), newAgentListCommand(opts), newAgentRmCommand(opts),
 		newLifecycleCommand(opts, "start", "Start an agent's container"), newLifecycleCommand(opts, "stop", "Stop an agent's container"),
-		newAttachCommand(opts), run, browserCommand, forward, ahpCommand, newClaudeAHPCommand(), newSSHSetupCommand(), newAgentAccessCommand())
+		newAttachCommand(opts), run, browserCommand, forward, ahpCommand, newAHPHelperCommand(), newSSHSetupCommand(), newAgentAccessCommand())
 	return group(cmd)
 }
 

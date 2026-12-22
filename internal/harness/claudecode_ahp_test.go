@@ -55,8 +55,7 @@ func TestClaudeCodeInAHPModeStartsItsTUIOnAMainSessionItNames(t *testing.T) {
 	if transcript != filepath.Join(o.Home, ".claude", "projects", "-workspace-repo", main+".jsonl") {
 		t.Errorf("transcript = %s", transcript)
 	}
-	socket := ClaudeModSocket(o.Home)
-	if !reflect.DeepEqual(plan.Background, []string{"egzo", "agent", "claude-ahp", "serve", "--transcript", transcript, "--mod-socket", socket}) {
+	if !reflect.DeepEqual(plan.Background, []string{"egzo", "agent", "ahp-helper", "serve"}) {
 		t.Errorf("background = %v", plan.Background)
 	}
 	if plan.Prompt != nil {
@@ -104,7 +103,7 @@ func TestClaudeCodeInAHPModeLoadsEgzosModAndNoHookOfTheAdapters(t *testing.T) {
 		}
 	}
 	module := string(plan.Files[filepath.Join(modDir, "hooks/register.ts")].Content)
-	socket := ClaudeModSocket(o.Home)
+	socket := AHPExtensionSocket(o.Home)
 	if !strings.Contains(module, "const SOCKET = \""+socket+"\"") || strings.Contains(module, "__EGZO_SOCKET__") {
 		t.Errorf("the module names the adapter's socket: %s", module[:min(len(module), 2000)])
 	}

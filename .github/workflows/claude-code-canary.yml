@@ -1,6 +1,6 @@
 name: claude-code canary
 
-# Claude Code's AHP adapter reaches into Claude Code through egzo's mod (internal/claudeahp/mod) and an API Claude Code does not promise
+# Claude Code's AHP helper reaches into Claude Code through egzo's mod (internal/claudeahp/mod) and an API Claude Code does not promise
 # to keep yet. The specs that drive all of it with the real TUI (specs/harness/test_harness_claude_ahp.py, and the Claude Code specs of
 # test_harness_ahp.py) run on every pull request with the version harness/claude-code/Dockerfile pins, so the weekly bump of that pin
 # (bump.yml) is tested before it merges. This runs them every night with the newest release instead, so a release that breaks the
