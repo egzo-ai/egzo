@@ -54,7 +54,7 @@ func get(t *testing.T, value any, path ...string) any {
 }
 
 func TestTheHarnessesAreRegisteredAndUnknownOnesAreNot(t *testing.T) {
-	if got := strings.Join(Names(), ","); got != "claude-code,codex,opencode" {
+	if got := strings.Join(Names(), ","); got != "claude-code,codex,opencode,pi" {
 		t.Errorf("harnesses = %s", got)
 	}
 	if _, ok := For("custom"); ok {
@@ -240,6 +240,54 @@ func TestOpenCodePluginReportsEgzosStates(t *testing.T) {
 		if !strings.Contains(plugin, want) {
 			t.Errorf("the plugin lacks %s", want)
 		}
+	}
+}
+
+func TestPiGetsItsSettingsMcpAndInstructions(t *testing.T) {
+	o := options(t)
+	o.Model = "opencode-go/deepseek-v4.1-flash"
+	o.Prompt = "Always answer in rhyme."
+	plan, err := pi{}.Plan(o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := decode(t, plan, filepath.Join(o.Home, ".pi", "agent", "settings.json"))
+	if settings["defaultProjectTrust"] != "always" || settings["enableAnalytics"] != false {
+		t.Errorf("settings = %v", settings)
+	}
+	mcp := decode(t, plan, filepath.Join(o.Home, ".pi", "agent", "mcp.json"))
+	server := get(t, mcp, "mcpServers", "egzo")
+	if get(t, server, "url") != "http://control:7777/mcp" || get(t, server, "headers", "Authorization") != o.Authorization {
+		t.Errorf("server = %v", server)
+	}
+	if get(t, server, "exposure") != "direct" {
+		t.Errorf("egzo's tools must stay on the model's tool list, not behind codemode: exposure = %v", get(t, server, "exposure"))
+	}
+	if _, ok := plan.Files[filepath.Join(o.Home, ".pi", "agent", "mcp.json")]; !ok {
+		t.Error("mcp.json is not in the plan")
+	}
+	if mode := plan.Files[filepath.Join(o.Home, ".pi", "agent", "mcp.json")].Mode; mode != 0o600 {
+		t.Errorf("mcp.json carries the agent's credentials and has mode %v", mode)
+	}
+	plugin := string(plan.Files[filepath.Join(o.Home, ".pi", "agent", "extensions", "egzo.js")].Content)
+	for _, want := range []string{`state("idle"`, `state("working"`, `state("blocked"`, `"session_start"`, `"agent_start"`, `"agent_settled"`, `"project_trust"`, `"input"`, "/v1/state"} {
+		if !strings.Contains(plugin, want) {
+			t.Errorf("the extension lacks %s", want)
+		}
+	}
+	joined := strings.Join(plan.Command, "\x00")
+	if !strings.Contains(joined, "--model\x00opencode-go/deepseek-v4.1-flash") || !strings.Contains(joined, "--append-system-prompt\x00"+o.InstructionsFile) {
+		t.Errorf("command = %q", plan.Command)
+	}
+	text := string(plan.Files[o.InstructionsFile].Content)
+	if !strings.Contains(text, "get_message") || !strings.Contains(text, "Always answer in rhyme.") {
+		t.Errorf("instructions = %q", text)
+	}
+	if plan.ReadyFile != filepath.Join(o.Home, ".egzo", "pi-ready") {
+		t.Errorf("ready file = %q", plan.ReadyFile)
+	}
+	if plan.InterruptKey != "\x1b" {
+		t.Error("pi is interrupted with Escape")
 	}
 }
 
