@@ -73,6 +73,10 @@ These were all asked for as fixes:
   that template among the ones sharing each service).
 - Icons: an agent is always its coloured box (`StatusDot`: its status, empty where unknown, crossed out once removed), never the
   bot; the bot is a template. A person is the person icon, wherever a username is shown (Links' Owners and Connected by too).
+  - An agent instance's name is always prefixed with its square box (`StatusDot.svelte`; `Actor.svelte` does it for an agent actor),
+    in lists, cards, headings, breadcrumbs and wherever else the name is shown.
+  - An agent template's name is always prefixed with the template icon (`<Icon name="bot" />`, as `.tpl-h` and `.tpl-link` do), on
+    every layout, the phone's included: the icon is how a reader tells a template from an agent.
 - Name a secret by its name, its vault in a pill: `github/token` 🔒 `main`, not `vault secret main/github/token for the placeholder GH_TOKEN`.
 
 ## Intended behaviour that surprises an agent
