@@ -74,15 +74,17 @@ func (m *mod) setBoot(boot string) {
 	m.mu.Unlock()
 }
 
+// send numbers events and delivers them, in that order, as the real mods do (one request at a time from an ordered outbox). The lock
+// covers the delivery too: the test and the command loop both send, and a batch delivered after a later-numbered one would be dropped
+// by the helper as already seen.
 func (m *mod) send(events ...Event) {
 	m.mu.Lock()
-	boot := m.boot
+	defer m.mu.Unlock()
 	for i := range events {
 		m.seq++
 		events[i].Seq = m.seq
 	}
-	m.mu.Unlock()
-	m.h.Events(boot, 0, events)
+	m.h.Events(m.boot, 0, events)
 }
 
 func (m *mod) filled() []string {
@@ -246,8 +248,7 @@ func TestAPromptNobodyPutsInThePromptBoxEndsInAnError(t *testing.T) {
 
 func TestAPromptClaudeCodeStartsNoTurnForEndsAWhileLater(t *testing.T) {
 	h, _ := newHost(t)
-	unstartedTurn = 100 * time.Millisecond
-	defer func() { unstartedTurn = 30 * time.Second }()
+	h.unstartedTurn = 100 * time.Millisecond
 	newMod(t, h)
 	h.Dispatch(map[string]any{"type": "chat/turnStarted", "turnId": "hub-1", "message": map[string]any{"text": "/help"}}, nil)
 	eventually(t, "the turn ends", func() bool { return chatState(t, h)["activeTurn"] == nil })
