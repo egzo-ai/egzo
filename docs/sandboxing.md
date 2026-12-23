@@ -284,7 +284,7 @@ agents:
 
 `extends:` merges as everywhere in the file ([merge rules](project-file.md#merge-rules)): `allow` combines, an inherited service merges key
 by key, so `deploy-api: { credential: env/OTHER }` changes only its secret, and `!override` or `!reset` replace or remove what is
-inherited. A plain string over an inherited service is an error. Cycles and unknown parents are errors, as is a
+inherited. A plain string over an inherited service mapping is an error. Cycles and unknown parents are errors, as is a
 service that uses a secret that no vault declares. Two services in one profile cannot share a host with different
 credentials, and two OAuth services in one profile cannot share a host or a token URL: the proxy would use one of them.
 

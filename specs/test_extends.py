@@ -245,3 +245,19 @@ def test_the_old_extend_key_says_it_was_renamed(project):
 def test_yaml_merge_keys_stay_refused(project):
     out = errors(project, "agents:\n  a: &a { harness: custom, image: x }\n  b:\n    <<: *a\n")
     assert 'unknown key "<<"' in out, out
+
+
+@pytest.mark.parametrize("tag", ["!!override", "!!foo", "!<foo>"])
+def test_only_yamls_core_tags_are_accepted_besides_override_and_reset(project, tag):
+    out = errors(project, f"agents:\n  .b: {{ harness: custom }}\n  a:\n    extends: .b\n    model: {tag} x\n")
+    assert "egzo.yaml:5:12: agents.a.model: unknown tag" in out, out
+
+
+def test_a_tag_on_an_entry_itself_is_an_error(project):
+    out = errors(project, "agents:\n  .b: { harness: custom }\n  a: !override\n    extends: .b\n")
+    assert "egzo.yaml:3:6: agents.a: !override is only for a key an entry inherits through extends:" in out, out
+
+
+def test_a_key_written_twice_in_an_extending_entry_is_an_error(project):
+    out = errors(project, "agents:\n  .b: { harness: custom }\n  .c: { harness: custom }\n  a:\n    extends: .b\n    extends: .c\n")
+    assert 'egzo.yaml:6:5: agents.a: mapping key "extends" already defined at line 5' in out, out

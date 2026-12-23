@@ -88,9 +88,14 @@ func Parse(data []byte) (*File, error) {
 		}
 		return found[i].column < found[j].column
 	})
-	// A key a hidden entry gives its children is checked in each: the place says it once.
-	found = slices.CompactFunc(found, func(a, b located) bool {
-		return a.line != 0 && a.line == b.line && a.column == b.column && (a.column != 0 || a.text == b.text)
+	// The same problem at the same place is said once: a key a hidden entry gives its children is checked in each, under its own path.
+	seen := map[located]bool{}
+	found = slices.DeleteFunc(found, func(f located) bool {
+		if path, problem, ok := strings.Cut(f.text, ": "); ok && !strings.Contains(path, " ") {
+			f.text = problem
+		}
+		defer func() { seen[f] = true }()
+		return seen[f]
 	})
 	errs := make(Errors, len(found))
 	for i, f := range found {
