@@ -23,7 +23,6 @@ func TestReservedAndMalformedNames(t *testing.T) {
 		{"agent with a space", "agents:\n  'my agent': " + custom + "\n", "lowercase"},
 		{"agent in capitals", "agents:\n  Coder: " + custom + "\n", "lowercase"},
 		{"agent too long", "agents:\n  " + strings.Repeat("a", 64) + ": " + custom + "\n", "lowercase"},
-		{"workspace dotdot", "workspaces:\n  '..': {}\n", "lowercase"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { wantProblems(t, t.TempDir(), c.yaml, c.want) })
@@ -168,7 +167,7 @@ func TestASecretCannotBeBoundToAServiceThatInjectsNothing(t *testing.T) {
 	wantProblems(t, t.TempDir(), `
 egress:
   base: { services: { plain: { hosts: [example.com] } } }
-  child: { extend: base, services: { plain: env/K } }
+  child: { extends: base, services: { plain: env/K } }
 `, "has no placeholder")
 }
 

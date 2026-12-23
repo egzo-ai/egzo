@@ -120,6 +120,9 @@ func removedKeyMessage(path, key string) string {
 		return "permissions: was removed. Each harness runs with its own defaults; set the harness's own permission settings under " +
 			"settings: (docs/harnesses.md#settings)"
 	}
+	if key == "extend" {
+		return `extend: was renamed extends: write extends: with the same value (docs/project-file.md#extends)`
+	}
 	return ""
 }
 

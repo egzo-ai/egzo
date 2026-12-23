@@ -142,32 +142,32 @@ def test_oauth_services_on_one_host_in_two_profiles_are_accepted(project):
     assert profile(resolved, "user2")["services"]["claude-user2"]["hosts"] == copy["hosts"]
 
 
-# --- extend: a built-in service under another name -----------------------------------------------------
+# --- extends: a built-in service under another name -----------------------------------------------------
 
 
 def test_a_service_can_extend_a_built_in_one_under_its_own_name(project):
     """It gets the built-in's hosts, paths and token and revoke URLs, which stay up to date with egzo, and keeps its own name: its own sign-in."""
     claude = service_of(project, {"claude": {"credential": {"method": "oauth"}}}, "claude")
-    copy = service_of(project, {"claude-user1": {"extend": "claude", "credential": {"method": "oauth"}}}, "claude-user1")
+    copy = service_of(project, {"claude-user1": {"extends": "claude", "credential": {"method": "oauth"}}}, "claude-user1")
     assert copy == claude
     chatgpt = service_of(project, {"chatgpt": {"credential": {"method": "oauth"}}}, "chatgpt")
-    assert service_of(project, {"chatgpt-work": {"extend": "chatgpt", "credential": {"method": "oauth"}}}, "chatgpt-work") == chatgpt
+    assert service_of(project, {"chatgpt-work": {"extends": "chatgpt", "credential": {"method": "oauth"}}}, "chatgpt-work") == chatgpt
 
 
 def test_a_service_can_extend_a_built_in_secret_service_with_its_own_secret(project):
-    bot = service_of(project, {"github-bot": {"extend": "github", "credential": "env/BOT_TOKEN"}}, "github-bot")
+    bot = service_of(project, {"github-bot": {"extends": "github", "credential": "env/BOT_TOKEN"}}, "github-bot")
     github = service_of(project, {"github": "env/BOT_TOKEN"}, "github")
     assert bot == github
 
 
 def test_a_secret_service_cannot_be_extended_into_a_sign_in(project):
-    result = project.config(spec(egress={"default": {"services": {"github-bot": {"extend": "github", "credential": {"method": "oauth"}}}}}))
+    result = project.config(spec(egress={"default": {"services": {"github-bot": {"extends": "github", "credential": {"method": "oauth"}}}}}))
     assert result.returncode != 0
     assert '"github-bot"' in result.stderr and "takes a secret, not a sign-in" in result.stderr
 
 
 def test_extending_an_unknown_service_is_refused_with_a_suggestion(project):
-    result = project.config(spec(egress={"default": {"services": {"claude-user1": {"extend": "claud", "credential": {"method": "oauth"}}}}}))
+    result = project.config(spec(egress={"default": {"services": {"claude-user1": {"extends": "claud", "credential": {"method": "oauth"}}}}}))
     assert result.returncode != 0
     assert '"claud"' in result.stderr and 'did you mean "claude"' in result.stderr
 
@@ -180,8 +180,8 @@ def test_extending_an_unknown_service_is_refused_with_a_suggestion(project):
     ({"credential": None}, "credential"),
 ])
 def test_extend_keeps_what_the_service_is(project, extra, word):
-    """extend is the same service under a new name: only the credential (for a sign-in, `method: oauth` alone), paths and inspect are its own."""
-    entry = {"extend": "claude", "credential": {"method": "oauth"}, **extra}
+    """extends is the same service under a new name: only the credential (for a sign-in, `method: oauth` alone), paths and inspect are its own."""
+    entry = {"extends": "claude", "credential": {"method": "oauth"}, **extra}
     if entry["credential"] is None:
         del entry["credential"]
     result = project.config(spec(egress={"default": {"services": {"claude-user1": entry}}}))
@@ -193,9 +193,9 @@ def test_extend_keeps_what_the_service_is(project, extra, word):
 def test_a_service_extends_a_built_in_service_only(project, parent):
     """A service of the profile, its own or inherited, is in the profile already: a copy on its hosts would be refused as ambiguous."""
     idp = {"hosts": ["api.example.com"], "credential": OAUTH}
-    copy = {"extend": "idp", "credential": {"method": "oauth"}}
+    copy = {"extends": "idp", "credential": {"method": "oauth"}}
     egress = ({"default": {"services": {"idp": idp, "idp-two": copy}}} if parent == "own" else
-              {"base": {"services": {"idp": idp}}, "default": {"extend": "base", "services": {"idp-two": copy}}})
+              {"base": {"services": {"idp": idp}}, "default": {"extends": "base", "services": {"idp-two": copy}}})
     result = project.config(spec(egress=egress))
     assert result.returncode != 0
     assert '"idp-two"' in result.stderr and "built-in" in result.stderr

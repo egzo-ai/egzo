@@ -140,12 +140,12 @@ egress:
     services:
       anthropic: env/KEY
   child:
-    extend: base
+    extends: base
     allow: [npmjs.org, pypi.org]
     services:
       github: env/OTHER
   rebind:
-    extend: base
+    extends: base
     services:
       anthropic: env/OTHER
 `)
@@ -168,22 +168,22 @@ egress:
 }
 
 func TestEgressExtendDefault(t *testing.T) {
-	resolved, _ := mustResolve(t, t.TempDir(), "egress:\n  default: { allow: [a.com] }\n  tight: { extend: default, allow: [b.com] }\n")
+	resolved, _ := mustResolve(t, t.TempDir(), "egress:\n  default: { allow: [a.com] }\n  tight: { extends: default, allow: [b.com] }\n")
 	if want := []string{"a.com", "b.com"}; !reflect.DeepEqual(resolved.Egress["tight"].Allow, want) {
 		t.Errorf("allow = %v, want %v", resolved.Egress["tight"].Allow, want)
 	}
 	// Extending an undefined default is fine: it is empty.
-	mustResolve(t, t.TempDir(), "egress:\n  tight: { extend: default, allow: [b.com] }\n")
+	mustResolve(t, t.TempDir(), "egress:\n  tight: { extends: default, allow: [b.com] }\n")
 }
 
 func TestEgressExtendErrors(t *testing.T) {
-	wantProblems(t, t.TempDir(), "egress:\n  a: { extend: ghost }\n", `extends unknown profile "ghost"`)
-	wantProblems(t, t.TempDir(), "egress:\n  a: { extend: b }\n  b: { extend: c }\n  c: { extend: a }\n", "extend cycle")
-	wantProblems(t, t.TempDir(), "egress:\n  a: { extend: a }\n", "a -> a")
+	wantProblems(t, t.TempDir(), "egress:\n  a: { extends: ghost }\n", `extends unknown profile "ghost"`)
+	wantProblems(t, t.TempDir(), "egress:\n  a: { extends: b }\n  b: { extends: c }\n  c: { extends: a }\n", "extend cycle")
+	wantProblems(t, t.TempDir(), "egress:\n  a: { extends: a }\n", "a -> a")
 }
 
 func TestEgressCycleReportNamesTheLoop(t *testing.T) {
-	_, _, err := resolve(t, t.TempDir(), "egress:\n  a: { extend: b }\n  b: { extend: a }\n")
+	_, _, err := resolve(t, t.TempDir(), "egress:\n  a: { extends: b }\n  b: { extends: a }\n")
 	if err == nil || !strings.Contains(err.Error(), "a -> b -> a") {
 		t.Errorf("error = %v", err)
 	}
@@ -294,7 +294,7 @@ func TestPlaceholderServices(t *testing.T) {
 		resolved, _ := mustResolve(t, t.TempDir(), `
 egress:
   base: { services: { login: { `+login+` } } }
-  child: { extend: base, services: { login: env/OTHER } }
+  child: { extends: base, services: { login: env/OTHER } }
 `)
 		service := resolved.Egress["child"].Services["login"]
 		if service.Placeholder != "SITE_PASSWORD" || service.SecretRef() != "env/OTHER" {

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""ssh servers in an egress profile (`egress.<profile>.ssh`): the declaration, validation, extend. What the proxy does with them
+"""ssh servers in an egress profile (`egress.<profile>.ssh`): the declaration, validation, extends. What the proxy does with them
 (the agent's ssh, the key that never reaches it, the pinned host key) is in `proxy/test_proxy_ssh.py`."""
 
 import pytest
@@ -117,7 +117,7 @@ def test_extend_merges_ssh_servers_by_name_with_the_child_winning(project):
         ssh_spec(
             egress={
                 "default": {"ssh": {"prod": server(), "staging": server(host="staging.example.com")}},
-                "ops": {"extend": "default", "ssh": {"prod": server(host="prod2.example.com", user="admin"), "db": server(host="db.example.com")}},
+                "ops": {"extends": "default", "ssh": {"prod": server(host="prod2.example.com", user="admin"), "db": server(host="db.example.com")}},
             }
         )
     )

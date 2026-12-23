@@ -32,7 +32,7 @@ egress:
 egress:
   default: {}
   child:
-    extend: default
+    extends: default
     services:
       deploy-api: { hosts: ['*.example.com'], placeholder: VAR_1, headers: [H], credential: env/KEY }
 `, `service "deploy-api"`, "exact", `"*.example.com"`)
@@ -45,7 +45,7 @@ egress:
     services:
       svc: { hosts: [a.com], placeholder: VAR_2, headers: [H], credential: env/KEY }
   child:
-    extend: default
+    extends: default
     services:
       svc: { hosts: ['*'], placeholder: VAR_3, headers: [H], credential: env/KEY }
 `, `service "svc"`, "exact")
@@ -58,7 +58,7 @@ egress:
     services:
       browse: { hosts: ['*'], inspect: true }
   child:
-    extend: default
+    extends: default
     services:
       browse: env/KEY
 `, `service "browse"`, "placeholder")

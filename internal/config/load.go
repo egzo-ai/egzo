@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,19 +70,14 @@ func Parse(data []byte) (*File, error) {
 		return nil, Errors{locate(err.Error()).String()}
 	}
 	var found []located
+	var file File
 	if len(root.Content) > 0 {
+		// extends: is resolved on the document first: everything after reads each entry whole, and no hidden one.
+		resolveExtends(root.Content[0], &found)
 		unknownKeys(root.Content[0], reflect.TypeOf(File{}), "", &found)
 	}
-	var file File
-	if err := yaml.Unmarshal(data, &file); err != nil {
-		var typeErr *yaml.TypeError
-		if errors.As(err, &typeErr) {
-			for _, message := range typeErr.Errors {
-				found = append(found, locate(message))
-			}
-		} else {
-			found = append(found, locate(err.Error()))
-		}
+	if err := root.Decode(&file); err != nil {
+		found = append(found, decodeProblems(err)...)
 	}
 	if len(found) == 0 {
 		return &file, nil
@@ -92,11 +88,28 @@ func Parse(data []byte) (*File, error) {
 		}
 		return found[i].column < found[j].column
 	})
+	// A key a hidden entry gives its children is checked in each: the place says it once.
+	found = slices.CompactFunc(found, func(a, b located) bool {
+		return a.line != 0 && a.line == b.line && a.column == b.column && (a.column != 0 || a.text == b.text)
+	})
 	errs := make(Errors, len(found))
 	for i, f := range found {
 		errs[i] = f.String()
 	}
 	return nil, errs
+}
+
+// decodeProblems are the problems of a failed decode, each with its place.
+func decodeProblems(err error) []located {
+	var typeErr *yaml.TypeError
+	if !errors.As(err, &typeErr) {
+		return []located{locate(err.Error())}
+	}
+	found := make([]located, len(typeErr.Errors))
+	for i, message := range typeErr.Errors {
+		found[i] = locate(message)
+	}
+	return found
 }
 
 // locate turns a yaml message such as `line 5: cannot unmarshal ...` into the shape of every other error of the file.
