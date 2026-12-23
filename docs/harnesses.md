@@ -95,8 +95,9 @@ agents:
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
 - `custom` (and `pi`, until it has an integration) refuses `settings:`.
 - **Agents from before generated config files** must be re-spawned: `egzo agent rm NAME` (which removes the home), then
-  `egzo agent spawn`. Their home keeps what egzo used to write: Claude Code's MCP servers in `~/.claude.json`, which take precedence
-  over the ones egzo now gives it with `--mcp-config`, and the bypass settings egzo wrote before `settings:` existed.
+  `egzo agent spawn`. Their home keeps Claude Code's MCP servers egzo used to write in `~/.claude.json`, which take precedence over
+  the ones egzo now gives it with `--mcp-config`. (A `~/.egzo/claude-settings.json` an earlier version wrote may also be left there,
+  unused.)
 
 ## Claude Code
 
@@ -262,7 +263,8 @@ Claude Code has no AHP server: egzo's harness-agnostic AHP helper is one ([#233]
 of the `egzo` binary (`egzo agent ahp-helper`), which `egzo agent run` starts next to the TUI and starts again if it stops. The TUI
 stays, and is the agent. The helper reaches into it through egzo's Claude Code mod: a plugin egzo writes to
 `~/.egzo/claude-mod` and the TUI loads (`claude --plugin-dir`), which runs inside Claude Code's own process and talks to the helper over
-a Unix socket. Nothing else changes in your Claude Code settings, and your own plugins still load.
+a Unix socket. The mod adds only `--plugin-dir` and its own state under `~/.egzo`; `~/.claude/settings.json` is the one egzo generates
+from the template ([settings](#settings)), and plugins it enables still load.
 
 - **The main session** is named when the agent first starts and kept in `~/.egzo/main-session`. The TUI is started on it
   (`claude --session-id`), and continues it after a restart (`claude --resume`). A template whose command already picks a session

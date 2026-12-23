@@ -215,8 +215,11 @@ func TestClaudeCodeCommandCarriesTheModelAndTheInstructions(t *testing.T) {
 		t.Fatalf("command = %v", command)
 	}
 	joined := strings.Join(command, "\x00")
-	if !strings.Contains(joined, "--model\x00claude-sonnet-5-5") || !strings.Contains(joined, "--append-system-prompt\x00") {
-		t.Errorf("command = %q", command)
+	if strings.Contains(joined, "--model") || !strings.Contains(joined, "--append-system-prompt\x00") {
+		t.Errorf("command = %q: the model is in settings.json only", command)
+	}
+	if settings := decode(t, plan, filepath.Join(o.Home, ".claude", "settings.json")); settings["model"] != "claude-sonnet-5-5" {
+		t.Errorf("settings.json model = %v", settings["model"])
 	}
 	text := string(plan.Files[o.InstructionsFile].Content)
 	if !strings.Contains(text, "get_message") || !strings.Contains(text, "Always answer in rhyme.") {
