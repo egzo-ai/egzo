@@ -167,8 +167,8 @@ func TestASecretCannotBeBoundToAServiceThatInjectsNothing(t *testing.T) {
 	wantProblems(t, t.TempDir(), `
 egress:
   base: { services: { plain: { hosts: [example.com] } } }
-  child: { extends: base, services: { plain: env/K } }
-`, "has no placeholder")
+  child: { extends: base, services: { plain: { credential: env/K } } }
+`, "has a secret but no placeholder")
 }
 
 func TestUsersIsAnUnknownKeyButAFineName(t *testing.T) {

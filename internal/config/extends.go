@@ -19,8 +19,11 @@ import (
 // entry whole and nothing of extends: the merged entry is checked as if it had been written out, and an entry whose name starts with a
 // dot (`.base`) is hidden: a template for others to extend, gone once they are resolved.
 //
-// The merge: mappings merge key by key, at every depth; a sequence or a scalar replaces what it is over; `key: null` removes a key the
-// entry inherits (a null over nothing stays as written). A single parent: extends names one entry, which may extend another.
+// The merge is Docker Compose's (https://docs.docker.com/reference/compose-file/merge/): mappings merge key by key, at every depth;
+// lists combine, the parent's entries then the child's, without duplicates (compared by their whole value); scalars replace. A value
+// tagged !override replaces what it inherits instead of merging with it, and a key tagged !reset is removed. Both tags are only for a
+// key an entry inherits through extends:; any other use, and any other tag of egzo's own, is an error. A single parent: extends names
+// one entry, which may extend another.
 
 // extendingSection is a section of the file whose entries may extend each other, and what an entry of it is called in messages.
 type extendingSection struct {
@@ -28,6 +31,7 @@ type extendingSection struct {
 }
 
 var extendingSections = []extendingSection{
+	{"egress", "egress profile"},
 	{"workspaces", "workspace"},
 	{"agents", "agent"},
 	{"jobs", "job"},
@@ -36,20 +40,33 @@ var extendingSections = []extendingSection{
 // extendsKey is the key that names the entry an entry extends.
 const extendsKey = "extends"
 
+// The tags of Compose's merge: a value that replaces what it inherits, and a key that removes it.
+const (
+	overrideTag = "!override"
+	resetTag    = "!reset"
+)
+
 // resolveExtends resolves extends: in the document, in place, and takes hidden entries out. What is wrong is reported with its place;
 // an entry that cannot be resolved is left as written, without its extends:, so the checks after it still read the rest of the file.
 func resolveExtends(document *yaml.Node, found *[]located) {
 	if document == nil || document.Kind != yaml.MappingNode {
 		return
 	}
-	hidden := map[string][]string{}
+	var resolvers []*extendsResolver
 	for _, section := range extendingSections {
 		entries := mappingValue(document, section.key)
 		if entries == nil || entries.Kind != yaml.MappingNode {
 			continue
 		}
 		r := &extendsResolver{section: section, entries: entries, found: found, done: map[string]*yaml.Node{}}
-		hidden[section.key] = r.resolveAll()
+		r.resolveAll()
+		resolvers = append(resolvers, r)
+	}
+	// A tag the merge used is gone; one left was somewhere the merge does not look.
+	checkTags(document, "", found)
+	hidden := map[string][]string{}
+	for _, r := range resolvers {
+		hidden[r.section.key] = r.removeHidden()
 	}
 	checkHiddenReferences(document, hidden, found)
 }
@@ -76,8 +93,15 @@ func (r *extendsResolver) entry(name string) (key, value *yaml.Node) {
 	return nil, nil
 }
 
-// resolveAll resolves every entry of the section, takes the hidden ones out and returns their names.
-func (r *extendsResolver) resolveAll() []string {
+// resolveAll resolves every entry of the section in place.
+func (r *extendsResolver) resolveAll() {
+	for i := 0; i+1 < len(r.entries.Content); i += 2 {
+		r.entries.Content[i+1] = r.resolve(r.entries.Content[i].Value, nil)
+	}
+}
+
+// removeHidden checks the hidden entries of the section, takes them out and returns their names.
+func (r *extendsResolver) removeHidden() []string {
 	var hidden []int
 	var hiddenNames []string
 	for i := 0; i+1 < len(r.entries.Content); i += 2 {
@@ -89,7 +113,6 @@ func (r *extendsResolver) resolveAll() []string {
 			hidden = append(hidden, i)
 			hiddenNames = append(hiddenNames, key.Value)
 		}
-		r.entries.Content[i+1] = r.resolve(key.Value, nil)
 	}
 	// Hidden entries exist only to be extended: nothing after the file is resolved sees them. Each is checked first, as far as an entry
 	// that need not be whole can be: its keys and the types of its values.
@@ -140,7 +163,7 @@ func (r *extendsResolver) resolve(name string, chain []string) *yaml.Node {
 			break
 		}
 		if base := r.resolve(parent.Value, append(chain, name)); base != nil && deref(base).Kind == yaml.MappingNode {
-			resolved = mergeNodes(deref(base), own)
+			resolved = r.merge(deref(base), own, path)
 		}
 	}
 	r.done[name] = resolved
@@ -165,40 +188,136 @@ func article(noun string) string {
 	return "a"
 }
 
-// mergeNodes is top over base: mappings merge key by key, anything else in top replaces what is in base, and a null in top removes the
-// key it is over (over nothing, it stays). Neither is changed; the result shares no mapping with them.
-func mergeNodes(base, top *yaml.Node) *yaml.Node {
+// merge is top over base, by Compose's rules, at path. Neither is changed: the result shares no mapping or list with them that it
+// changed.
+func (r *extendsResolver) merge(base, top *yaml.Node, path string) *yaml.Node {
 	base, top = deref(base), deref(top)
-	if base.Kind != yaml.MappingNode || top.Kind != yaml.MappingNode {
-		return top
+	if top.Tag == overrideTag {
+		return untagged(top)
 	}
-	merged := &yaml.Node{Kind: yaml.MappingNode, Tag: top.Tag, Style: top.Style, Line: top.Line, Column: top.Column}
-	merged.Content = append(merged.Content, base.Content...)
-	for i := 0; i+1 < len(top.Content); i += 2 {
-		key, value := top.Content[i], top.Content[i+1]
-		at := -1
-		for j := 0; j+1 < len(merged.Content); j += 2 {
-			if merged.Content[j].Value == key.Value {
-				at = j
-				break
+	switch {
+	case base.Kind == yaml.MappingNode && top.Kind == yaml.MappingNode:
+		merged := &yaml.Node{Kind: yaml.MappingNode, Tag: top.Tag, Style: top.Style, Line: top.Line, Column: top.Column}
+		merged.Content = slices.Clone(base.Content)
+		for i := 0; i+1 < len(top.Content); i += 2 {
+			key, value := top.Content[i], top.Content[i+1]
+			_, inherited := mappingEntry(merged, key.Value)
+			at := slices.Index(merged.Content, inherited) - 1
+			switch {
+			case inherited == nil:
+				merged.Content = append(merged.Content, key, value) // a tag in it inherits nothing: checkTags reports it
+			case deref(value).Tag == resetTag:
+				merged.Content = slices.Delete(merged.Content, at, at+2)
+			default:
+				merged.Content[at], merged.Content[at+1] = key, r.merge(inherited, value, join(path, key.Value))
 			}
 		}
-		switch {
-		case at < 0:
-			merged.Content = append(merged.Content, key, value)
-		case isNull(value):
-			merged.Content = slices.Delete(slices.Clone(merged.Content), at, at+2)
-		default:
-			merged.Content = slices.Clone(merged.Content)
-			merged.Content[at], merged.Content[at+1] = key, mergeNodes(merged.Content[at+1], value)
+		return merged
+	case base.Kind == yaml.SequenceNode && top.Kind == yaml.SequenceNode:
+		combined := &yaml.Node{Kind: yaml.SequenceNode, Tag: top.Tag, Style: top.Style, Line: top.Line, Column: top.Column}
+		for _, item := range append(slices.Clone(base.Content), top.Content...) {
+			if !slices.ContainsFunc(combined.Content, func(seen *yaml.Node) bool { return sameValue(seen, item) }) {
+				combined.Content = append(combined.Content, item)
+			}
 		}
+		return combined
+	case base.Kind == yaml.ScalarNode && top.Kind == yaml.ScalarNode:
+		return top
 	}
-	return merged
+	hint := ""
+	if top.Kind == yaml.ScalarNode && base.Kind == yaml.MappingNode && servicePath(path) {
+		hint = fmt.Sprintf(", or { credential: %s } to change only its credential", top.Value)
+	}
+	r.report(top, "%s: %s cannot merge with the %s it inherits: write !override before it to replace it%s", path, kindName(top, true),
+		kindName(base, false), hint)
+	return base
 }
 
-func isNull(node *yaml.Node) bool {
-	node = deref(node)
-	return node.Kind == yaml.ScalarNode && node.Tag == "!!null"
+// servicePath reports whether path is a service of an egress profile: egress.<profile>.services.<service>.
+func servicePath(path string) bool {
+	parts := strings.Split(path, ".")
+	return len(parts) == 4 && parts[0] == "egress" && parts[2] == "services"
+}
+
+func kindName(node *yaml.Node, article bool) string {
+	name := "value"
+	switch node.Kind {
+	case yaml.MappingNode:
+		name = "mapping"
+	case yaml.SequenceNode:
+		name = "list"
+	}
+	if article {
+		if name == "value" {
+			return "a single value"
+		}
+		return "a " + name
+	}
+	return name
+}
+
+// untagged is a copy of a node without its tag, which is then the one YAML gives it untagged.
+func untagged(node *yaml.Node) *yaml.Node {
+	copied := *node
+	copied.Tag = ""
+	copied.Style &^= yaml.TaggedStyle
+	copied.Tag = copied.ShortTag()
+	return &copied
+}
+
+// sameValue reports whether two nodes are the same value: a list keeps one of them.
+func sameValue(a, b *yaml.Node) bool {
+	a, b = deref(a), deref(b)
+	if a.Kind != b.Kind {
+		return false
+	}
+	switch a.Kind {
+	case yaml.ScalarNode:
+		return a.ShortTag() == b.ShortTag() && a.Value == b.Value
+	case yaml.SequenceNode:
+		return slices.EqualFunc(a.Content, b.Content, sameValue)
+	case yaml.MappingNode:
+		if len(a.Content) != len(b.Content) {
+			return false
+		}
+		for i := 0; i+1 < len(a.Content); i += 2 {
+			if _, other := mappingEntry(b, a.Content[i].Value); other == nil || !sameValue(a.Content[i+1], other) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// checkTags reports every tag of egzo's own left in the document: !override and !reset where the merge does not use them (in an entry
+// without extends:, on a key it does not inherit), and any other. YAML's own tags (!!str) are fine.
+func checkTags(node *yaml.Node, path string, found *[]located) {
+	if node == nil || node.Kind == yaml.AliasNode {
+		return
+	}
+	if strings.HasPrefix(node.Tag, "!") && !strings.HasPrefix(node.Tag, "!!") {
+		where := path
+		if where != "" {
+			where += ": "
+		}
+		text := fmt.Sprintf("%s%s is only for a key an entry inherits through extends:", where, node.Tag)
+		if node.Tag != overrideTag && node.Tag != resetTag {
+			text = fmt.Sprintf("%sunknown tag %s: the file takes only !override and !reset, on a key an entry inherits through extends:", where, node.Tag)
+		}
+		*found = append(*found, located{node.Line, node.Column, text})
+	}
+	for i, child := range node.Content {
+		childPath := path
+		if node.Kind == yaml.MappingNode {
+			if i%2 == 0 {
+				checkTags(child, path, found)
+				continue
+			}
+			childPath = join(path, node.Content[i-1].Value)
+		}
+		checkTags(child, childPath, found)
+	}
 }
 
 // deref is the node an alias stands for.

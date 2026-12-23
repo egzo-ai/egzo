@@ -15,7 +15,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
-// ResolvedProfile is an egress profile after extend and built-in services are applied.
+// ResolvedProfile is an egress profile after built-in services are applied (extends: is resolved when the file is read).
 type ResolvedProfile struct {
 	Allow    []string                    `yaml:"allow"`
 	Services map[string]*ResolvedService `yaml:"services"`
@@ -55,7 +55,6 @@ type egressResolver struct {
 	file     *File
 	problems *problems
 	done     map[string]*ResolvedProfile
-	visiting map[string]bool
 	// secrets are the references the profiles make: each declares its secret.
 	secrets map[string]SecretRef
 }
@@ -67,7 +66,6 @@ func resolveEgress(file *File, p *problems) (map[string]*ResolvedProfile, map[st
 		file:     file,
 		problems: p,
 		done:     map[string]*ResolvedProfile{},
-		visiting: map[string]bool{},
 		secrets:  map[string]SecretRef{},
 	}
 	names := []string{defaultProfile}
@@ -78,46 +76,21 @@ func resolveEgress(file *File, p *problems) (map[string]*ResolvedProfile, map[st
 	}
 	sort.Strings(names[1:])
 	for _, name := range names {
-		r.resolve(name, nil)
+		r.resolve(name)
 	}
 	return r.done, r.secrets
 }
 
-func (r *egressResolver) resolve(name string, chain []string) *ResolvedProfile {
+func (r *egressResolver) resolve(name string) *ResolvedProfile {
 	if profile, ok := r.done[name]; ok {
 		return profile
-	}
-	if r.visiting[name] {
-		cycle := append(slices.Clone(chain[slices.Index(chain, name):]), name)
-		r.problems.addf("egress profile extend cycle: %s", strings.Join(cycle, " -> "))
-		return nil
 	}
 	definition, defined := r.file.Egress[name]
 	if !defined && name != defaultProfile {
 		return nil
 	}
 
-	r.visiting[name] = true
-	defer delete(r.visiting, name)
-
 	current := &ResolvedProfile{Services: map[string]*ResolvedService{}, SSH: map[string]*ResolvedSSH{}}
-	if definition.Extend != "" {
-		_, parentDefined := r.file.Egress[definition.Extend]
-		if !parentDefined && definition.Extend != defaultProfile {
-			r.problems.addf("egress profile %q extends unknown profile %q", name, definition.Extend)
-		} else if parent := r.resolve(definition.Extend, append(chain, name)); parent != nil {
-			current.Allow = slices.Clone(parent.Allow)
-			for service, resolved := range parent.Services {
-				copied := *resolved
-				copied.Hosts = slices.Clone(resolved.Hosts)
-				current.Services[service] = &copied
-			}
-			for server, resolved := range parent.SSH {
-				copied := *resolved
-				current.SSH[server] = &copied
-			}
-		}
-	}
 
 	for _, entry := range definition.Allow {
 		entry = names.NormalizeHost(entry)

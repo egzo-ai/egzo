@@ -478,8 +478,8 @@ stand-in's place), an empty description, an invalid or negative resource limit, 
 
 ## Extends
 
-An entry of `agents:`, `jobs:` or `workspaces:` can name another entry of the same section with `extends:`. It is then that entry
-with its own keys over it:
+An entry of `agents:`, `jobs:`, `workspaces:` or `egress:` can name another entry of the same section with `extends:`. It is then
+that entry with its own keys merged over it:
 
 ```yaml
 agents:
@@ -491,20 +491,18 @@ agents:
       permissions: { defaultMode: bypassPermissions, allow: [Read] }
   coder:
     extends: .base
-    env: { TZ: America/Montreal }   # merged: LANG stays
+    env: { TZ: America/Montreal }       # merged: LANG stays
     settings:
-      permissions: { allow: [Bash] }   # merged key by key: defaultMode stays, allow is replaced
+      permissions: { allow: [Bash] }    # allow: [Read, Bash]; defaultMode stays
   reviewer:
     extends: .base
-    workspaces: [repo, docs]      # a list replaces the parent's
-    env: { TZ: null }             # null removes an inherited key
+    workspaces: !override [docs]        # replaces [repo] instead of adding to it
+    env: { TZ: !reset }                 # removes TZ
 ```
 
-- Mappings merge key by key, at every depth (`settings:` and `env:` included). A list or a single value replaces what it
-  inherits: to add to a list, write it whole.
-- `key: null` removes a key the entry inherits. It is gone before anything checks the entry, so a harness never sees it.
 - One parent: `extends:` names one entry, which may extend another. A parent can be hidden or not. A cycle, an unknown parent and
-  an entry of another section are errors, reported with their line and column.
+  an entry of another section are errors, reported with their line and column. There is no implicit parent: `extends: default`
+  needs a `default` profile in the file.
 - An entry whose name starts with a dot (`.base`) is hidden: a dot and a name. It is checked (its keys and their types) but is not
   part of the project once the file is read. `project check --resolved` does not show it, it is never spawned, requested,
   mounted or shown in the hub, and naming it in an agent's `workspaces:`, `spawns:`, `jobs:` or `egress:`, or a job's `egress:`,
@@ -512,6 +510,25 @@ agents:
 - It is all done when the file is read: `project check --resolved` shows each entry whole, without `extends:`.
 - YAML merge keys (`<<:`) are not accepted: use `extends:`.
 - `extend:` was renamed `extends:`. The old key is refused with a message saying so.
+
+### Merge rules
+
+The rules of [Docker Compose's merge](https://docs.docker.com/reference/compose-file/merge/), the same in every section and inside
+`settings:`:
+
+| Inherited | Written in the child | Result |
+|---|---|---|
+| mapping | mapping | merged key by key, at every depth |
+| list | list | the parent's entries, then the child's, without duplicates (entries compared by their whole value) |
+| value | value | the child's (`null` is a value like any other) |
+| anything | `!override <value>` | the child's value, not merged |
+| anything | `!reset` | the key is removed |
+| mapping | value, or list | an error: write `!override` to replace it |
+
+- `!override` and `!reset` are only for a key the entry inherits through `extends:`. Anywhere else, and any other tag, is an
+  error.
+- An egress service is a mapping like any other. `api: { credential: env/OTHER }` changes only the secret of an inherited `api`,
+  `api: !override { hosts: [...], ... }` defines it anew, and `api: env/OTHER` over an inherited definition is an error.
 
 ## One file, several harnesses
 

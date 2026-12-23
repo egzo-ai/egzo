@@ -60,7 +60,7 @@ egress:
   child:
     extends: default
     services:
-      browse: env/KEY
+      browse: { credential: env/KEY }
 `, `service "browse"`, "placeholder")
 	})
 
