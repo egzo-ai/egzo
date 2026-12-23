@@ -85,80 +85,6 @@ func (o Options) hasBrowser() bool {
 	return err == nil
 }
 
-// browserServer decides what a plan does about the `playwright` entry of the MCP servers object at path in the
-// JSON file. The entry is registered or refreshed wholesale when it is absent or egzo wrote it (owned says so),
-// and then wholesale is true: the plan names it in File.Replace so the merge does not unite its lists with a
-// stale one. An entry egzo did not write is a user's own: it is left exactly as it is, egzo registers nothing and
-// present is false. Without a browser, only an entry egzo wrote is deleted (present, with a nil value: the null
-// that deletes when merging).
-func (o Options) browserServer(file string, path []string, entry any, owned func(any) bool) (value any, present, wholesale bool) {
-	existing, exists := existingServer(file, path)
-	if exists && !owned(existing) {
-		if o.hasBrowser() {
-			fmt.Fprintf(os.Stderr, "egzo: %s has its own playwright server; egzo does not register its browser\n", file)
-		}
-		return nil, false, false
-	}
-	if !o.hasBrowser() {
-		return nil, exists, false
-	}
-	return entry, true, exists
-}
-
-// ownsClaudeCodeBrowser says whether a Claude Code `playwright` entry is egzo's own: the command is egzo and the
-// arguments start with the ones egzo registers. Another use of the egzo command is the user's.
-func ownsClaudeCodeBrowser(existing any) bool {
-	server, _ := existing.(map[string]any)
-	args, _ := server["args"].([]any)
-	return server["command"] == browserCommand[0] && startsWith(args, browserCommand[1:])
-}
-
-// ownsOpenCodeBrowser is the same for OpenCode, whose command is one list.
-func ownsOpenCodeBrowser(existing any) bool {
-	server, _ := existing.(map[string]any)
-	command, _ := server["command"].([]any)
-	return startsWith(command, browserCommand)
-}
-
-// startsWith reports whether list begins with the strings in prefix.
-func startsWith(list []any, prefix []string) bool {
-	if len(list) < len(prefix) {
-		return false
-	}
-	for i, want := range prefix {
-		if list[i] != want {
-			return false
-		}
-	}
-	return true
-}
-
-// existingServer reads servers["playwright"] from the JSON object at path in the file (not there, unreadable or
-// not JSON: no entry; the merge deals with a damaged file).
-func existingServer(file string, path []string) (any, bool) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil, false
-	}
-	var value any
-	if decodeExact(data, &value) != nil {
-		return nil, false
-	}
-	for _, key := range path {
-		object, ok := value.(map[string]any)
-		if !ok {
-			return nil, false
-		}
-		value = object[key]
-	}
-	object, ok := value.(map[string]any)
-	if !ok {
-		return nil, false
-	}
-	entry, ok := object["playwright"]
-	return entry, ok && entry != nil
-}
-
 func toAny(list []string) []any {
 	out := make([]any, len(list))
 	for i, item := range list {
@@ -169,8 +95,8 @@ func toAny(list []string) []any {
 
 // Plan is what an integration produces.
 type Plan struct {
-	// Files maps a path (absolute) to its contents. Existing files are replaced, or merged for JSON
-	// files marked Merge.
+	// Files maps a path (absolute) to its contents. Existing files are replaced, or merged for a JSON
+	// state file marked Merge.
 	Files map[string]File
 	// Env is added to the harness's environment.
 	Env map[string]string
@@ -202,14 +128,11 @@ type Plan struct {
 type File struct {
 	Content []byte
 	Mode    os.FileMode
-	// Merge says the content is a JSON object to merge into the file that is already there (the
-	// harness keeps its own state in these files, and it lives in a volume that survives recreating
-	// the agent): objects merge key by key, lists of strings are united, null deletes a key, and
-	// anything else is replaced by the new value.
+	// Merge says the content is a JSON object to merge into the file that is already there: a harness's state file, which it writes
+	// itself and which lives in the home, a volume that survives recreating the agent (Claude Code's ~/.claude.json). Objects merge key by
+	// key, lists of strings are united, null deletes a key, and anything else is replaced by the new value. A configuration file is
+	// generated whole instead, never merged.
 	Merge bool
-	// Replace lists key paths (in the merged object) removed from the existing file before merging, so the
-	// new value there replaces what was written instead of being merged into it.
-	Replace [][]string
 }
 
 // SignIn is what a new agent is given of the project's live sign-in to an OAuth service: its stand-ins, which work only
@@ -300,7 +223,7 @@ func (p Plan) Write() error {
 		}
 		content := file.Content
 		if file.Merge {
-			merged, err := mergeFile(path, content, file.Replace)
+			merged, err := mergeFile(path, content)
 			if err != nil {
 				return fmt.Errorf("merge %s: %w", path, err)
 			}

@@ -51,14 +51,20 @@ agents:
       permissions: [{ action: "*", resource: "*", effect: allow }]
 ```
 
-| harness | where `settings:` go | its defaults without them |
+| harness | the file egzo generates | its defaults without them |
 |---|---|---|
-| `claude-code` | `--settings`: a file egzo writes, `~/.egzo/claude-settings.json`, which Claude Code puts over `~/.claude/settings.json` | auto mode: Claude Code checks each tool call and asks for the risky ones |
-| `codex` | `-c key=value` overrides on its command line, one for each value (TOML), after egzo's own | `approval_policy` as Codex defaults it: it asks before running commands it does not trust |
-| `opencode` | `OPENCODE_CONFIG_CONTENT`, which OpenCode merges over `opencode.json` (with the AHP plugin in [AHP mode](#ahp-mode)) | OpenCode's permission defaults |
+| `claude-code` | `~/.claude/settings.json` (its MCP servers in `~/.egzo/claude-mcp.json`, given with `--mcp-config`) | auto mode: Claude Code checks each tool call and asks for the risky ones |
+| `codex` | `~/.codex/config.toml` | `approval_policy` as Codex defaults it: it asks before running commands it does not trust |
+| `opencode` | `~/.config/opencode/opencode.json` (with the AHP plugin in [AHP mode](#ahp-mode)) | OpenCode's permission defaults |
 
-- **They win, and your files stay yours.** Each way above takes precedence over the harness's config files in the agent's
-  home without rewriting them, and a key taken out of `settings:` is gone at the next start of the agent.
+- **The file is generated whole at every start.** egzo writes the harness's config file from its own keys and the template's
+  `settings:`, merged in memory, and writes nothing over it (no `--settings`, no `-c`, no `OPENCODE_CONFIG_CONTENT`). What you read in
+  that file is what the harness runs with, and a key taken out of `settings:` is gone at the next start of the agent.
+- **The template wins.** A change made in the TUI that the harness saves to that file (Claude Code's or Codex's `/model`, a theme), an
+  edit by the agent or a person, and a config file a [custom image](images.md) ships at that path are all replaced at the next start.
+  Put what should last in `settings:`. The harness's state files are not config: Claude Code's `~/.claude.json` keeps its account and
+  history, and egzo only marks onboarding done, trusts the workspaces and approves the agent's API key there. Codex's `auth.json`
+  keeps its sign-in.
 - **An unattended agent needs them.** Codex and Claude Code ask before some tool calls out of the box, and an agent spawned
   with nobody watching (by another agent, from the hub, by a script) then waits in its terminal, reported as blocked. Give
   such a template the settings above, which let the harness run every tool without asking: the container is the sandbox
@@ -87,9 +93,9 @@ agents:
   (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
 - `custom` (and `pi`, until it has an integration) refuses `settings:`.
-- **Agents from before `settings:`** keep the bypass settings egzo used to write in their home (Claude Code's
-  `skipDangerousModePermissionPrompt`, OpenCode's allow-all rule). To get the harness's defaults, re-spawn them:
-  `egzo agent rm NAME` (which removes the home), then `egzo agent spawn`.
+- **Agents from before generated config files** must be re-spawned: `egzo agent rm NAME` (which removes the home), then
+  `egzo agent spawn`. Their home keeps what egzo used to write: Claude Code's MCP servers in `~/.claude.json`, which take precedence
+  over the ones egzo now gives it with `--mcp-config`, and the bypass settings egzo wrote before `settings:` existed.
 
 ## Claude Code
 
@@ -217,16 +223,15 @@ agents:
   A profile with OAuth services and none for `chatgpt.com` gives Codex no sign-in: `egzo project check` warns, unless the
   profile has an API key for `api.openai.com`.
 - **An API key** goes to the built-in `openai` service; the agent's `auth.json` holds its stand-in, the one in `OPENAI_API_KEY`.
-- **egzo's settings.** egzo starts Codex with its settings on the command line (`-c`): Codex's own sandbox off (the
-  container is the sandbox), the workspaces trusted, the `egzo` MCP server, the state hooks, egzo's instructions as
-  `developer_instructions`, no update check, and `features.use_agent_identity=false` (an identity Codex registers and signs
-  with would be a credential the agent holds). No `approval_policy`: Codex asks with its own default unless the template's
-  [`settings:`](#settings) say `approval_policy: never`, as an unattended agent needs. Your `~/.codex/config.toml` in the
-  agent's home is left alone.
+- **egzo's settings.** egzo writes them into `~/.codex/config.toml`, which it generates at every start ([settings](#settings)): Codex's
+  own sandbox off (the container is the sandbox), the workspaces trusted, the `egzo` MCP server, the state hooks, egzo's instructions as
+  `developer_instructions`, no update check, and `features.use_agent_identity = false` (an identity Codex registers and signs with
+  would be a credential the agent holds). No `approval_policy`: Codex asks with its own default unless the template's
+  [`settings:`](#settings) say `approval_policy: never`, as an unattended agent needs. Codex writes some state of its own into that
+  file (a notice it showed, a model it migrated): the next start resets it.
 - **Hooks.** Codex runs a hook only once a person has reviewed it, unless it is started with
-  `--dangerously-bypass-hook-trust`. egzo starts it so, for the hooks it gives on the command line; hooks you add yourself
-  run under the same flag.
-- `model:` is passed as `-c model=...`; effort is Codex's `model_reasoning_effort`, which goes in `settings:`.
+  `--dangerously-bypass-hook-trust`. egzo starts it so, for the hooks it writes into `config.toml`.
+- `model:` is written as `model` in `config.toml`; effort is Codex's `model_reasoning_effort`, which goes in `settings:`.
 
 ## AHP mode
 
@@ -239,8 +244,8 @@ mode, and keep their terminal in it; the hub sees the same protocol from both. A
 
 `egzo agent spawn open --ahp` (or **Rich UI** in the hub) starts OpenCode with egzo's fork of the
 [opencode-ahp](https://github.com/egzo-ai/opencode-ahp) plugin, which serves the agent's chat over the Agent Host Protocol inside
-OpenCode's own server, on the container's loopback, with a token made anew at each start. It comes through `OPENCODE_CONFIG_CONTENT`:
-your `opencode.json` is left alone, and its own plugins still load. The TUI stays, on the same sessions. The agent has one main session,
+OpenCode's own server, on the container's loopback, with a token made anew at each start. It is in the `opencode.json` egzo generates,
+which only the agent can read. The TUI stays, on the same sessions. The agent has one main session,
 named when it first starts and kept in `~/.egzo/main-session`: egzo starts OpenCode's background server, makes the session in it, then
 starts the TUI on it (`opencode -s`), so an agent spawned without a task has a chat to send its first prompt to, and the TUI shows what is
 said there. A restart continues it. The task and egzo's lines (the announcements of messages) are not typed into the TUI in AHP mode:

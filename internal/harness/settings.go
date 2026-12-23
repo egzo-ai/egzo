@@ -137,28 +137,51 @@ func sortedNames[V any](m map[string]V) []string {
 	return names
 }
 
-// hasSetting says whether settings set the key at path, an object above it with another value, or an object under it: whatever makes
-// a value of egzo's own at path not the one the harness reads.
-func hasSetting(settings map[string]any, path []string) bool {
-	object := settings
-	for _, key := range path {
-		value, ok := object[key]
-		if !ok {
-			return false
-		}
-		inner, isObject := value.(map[string]any)
-		if !isObject {
-			return true
-		}
-		object = inner
-	}
-	return true
+// generate is a harness's configuration file as egzo writes it at every start, whole: egzo's defaults, then the template's settings:
+// over them, then the keys egzo owns over both. Objects merge key by key; any other value, a list included, replaces the one below it.
+// The template's settings never set a key egzo owns (CheckSettings), so the last layer only adds.
+func generate(defaults, settings, owned map[string]any) map[string]any {
+	config := overlay(map[string]any{}, defaults)
+	config = overlay(config, settings)
+	return overlay(config, owned)
 }
 
-// encodeSettings is the settings as one JSON object.
-func encodeSettings(settings map[string]any) []byte {
-	out, _ := json.MarshalIndent(settings, "", "  ")
+// overlay puts the values of top over base: objects merge key by key, anything else replaces. Neither argument is changed; the result
+// shares no object with them.
+func overlay(base, top map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(top))
+	for key, value := range base {
+		out[key] = copyValue(value)
+	}
+	for key, value := range top {
+		inner, isObject := value.(map[string]any)
+		if under, ok := out[key].(map[string]any); ok && isObject {
+			out[key] = overlay(under, inner)
+			continue
+		}
+		out[key] = copyValue(value)
+	}
 	return out
+}
+
+func copyValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return overlay(map[string]any{}, v)
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = copyValue(item)
+		}
+		return out
+	}
+	return value
+}
+
+// encodeJSON is a configuration file in JSON, indented, with a final newline.
+func encodeJSON(config map[string]any) []byte {
+	out, _ := json.MarshalIndent(config, "", "  ")
+	return append(out, '\n')
 }
 
 // tomlBareKey is a TOML key that needs no quotes.
@@ -219,28 +242,79 @@ func tomlValue(value any) (string, error) {
 	return "", fmt.Errorf("a %T is not a TOML value", value)
 }
 
-// tomlOverrides turns settings into `-c` overrides, one for each value that is not an object, by its dotted key: a key of an object is
-// set without replacing the rest of the table in config.toml. An empty object is an empty table.
-func tomlOverrides(settings map[string]any, prefix string) ([]string, error) {
-	var out []string
-	for _, name := range sortedNames(settings) {
+// onlyTables says whether a table holds other tables and nothing else; an empty one holds nothing, and needs its header.
+func onlyTables(table map[string]any) bool {
+	for _, value := range table {
+		if _, isObject := value.(map[string]any); !isObject {
+			return false
+		}
+	}
+	return len(table) > 0
+}
+
+// tomlMultiline writes s as a TOML multi-line basic string, which keeps its lines readable in the file: backslashes and quotes escaped,
+// and control characters but the newline and the tab as \uXXXX.
+func tomlMultiline(s string) string {
+	var b strings.Builder
+	b.WriteString("\"\"\"\n")
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, "\\u%04X", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString("\"\"\"")
+	return b.String()
+}
+
+// tomlDocument writes a configuration as a TOML document: the values of the root that are not objects first, then a table for each
+// object, by its dotted key, its own values first and its tables after. A list is an array, of inline tables when it holds objects.
+func tomlDocument(config map[string]any) ([]byte, error) {
+	var b strings.Builder
+	if err := tomlTable(&b, config, ""); err != nil {
+		return nil, err
+	}
+	return []byte(b.String()), nil
+}
+
+func tomlTable(b *strings.Builder, table map[string]any, prefix string) error {
+	names := sortedNames(table)
+	for _, name := range names {
+		if _, isObject := table[name].(map[string]any); isObject {
+			continue
+		}
+		value, err := tomlValue(table[name])
+		if text, ok := table[name].(string); ok && strings.Contains(text, "\n") {
+			value = tomlMultiline(text)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", joinKey(prefix, name), err)
+		}
+		fmt.Fprintf(b, "%s = %s\n", tomlKey(name), value)
+	}
+	for _, name := range names {
+		inner, isObject := table[name].(map[string]any)
+		if !isObject {
+			continue
+		}
 		key := tomlKey(name)
 		if prefix != "" {
 			key = prefix + "." + key
 		}
-		if object, ok := settings[name].(map[string]any); ok && len(object) > 0 {
-			inner, err := tomlOverrides(object, key)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, inner...)
-			continue
+		// a table that holds only tables needs no header of its own: theirs name it
+		if !onlyTables(inner) {
+			fmt.Fprintf(b, "\n[%s]\n", key)
 		}
-		value, err := tomlValue(settings[name])
-		if err != nil {
-			return nil, fmt.Errorf("settings: %s: %w", key, err)
+		if err := tomlTable(b, inner, key); err != nil {
+			return err
 		}
-		out = append(out, key+"="+value)
 	}
-	return out, nil
+	return nil
 }

@@ -78,10 +78,10 @@ func TestClaudeCodeRunsWithItsOwnPermissionModeAndSkipsEveryFirstRunQuestion(t *
 	}
 	line := strings.Join(plan.Command, " ")
 	if strings.Contains(line, "--permission-mode") || strings.Contains(line, "--settings") {
-		t.Errorf("command = %q: Claude Code's own default, and no --settings without settings:", plan.Command)
+		t.Errorf("command = %q: Claude Code's own default, and no overlay over settings.json", plan.Command)
 	}
-	if !slices.Contains(plan.Remove, filepath.Join(o.Home, ".egzo", "claude-settings.json")) {
-		t.Errorf("remove = %v: the settings of an earlier run must not stay", plan.Remove)
+	if file := plan.Files[filepath.Join(o.Home, ".claude", "settings.json")]; file.Merge {
+		t.Error("settings.json is generated whole, not merged into what an earlier run left")
 	}
 	if env := (claudeCode{}).ContainerEnv(); env["IS_SANDBOX"] != "1" || len(env) != 1 {
 		t.Errorf("env = %v: IS_SANDBOX always, and no key: the agent's stand-ins come from its services", env)
@@ -108,23 +108,38 @@ func TestClaudeCodeRunsWithItsOwnPermissionModeAndSkipsEveryFirstRunQuestion(t *
 	}
 }
 
-func TestClaudeCodeGetsTheTemplatesSettingsWithItsSettingsFlag(t *testing.T) {
+func TestClaudeCodeSettingsAreTheTemplatesWithEgzosKeysGeneratedWhole(t *testing.T) {
 	o := options(t)
-	o.Settings = map[string]any{"permissions": map[string]any{"defaultMode": "bypassPermissions"}, "skipDangerousModePermissionPrompt": true}
+	o.Workspaces = []string{"/workspace/one", "/workspace/two"}
+	o.Model = "claude-sonnet-5-5"
+	o.Settings = map[string]any{
+		"permissions":                       map[string]any{"defaultMode": "bypassPermissions", "allow": []any{"Bash(git:*)"}},
+		"skipDangerousModePermissionPrompt": true,
+		"cleanupPeriodDays":                 json.Number("30"),
+	}
+	path := filepath.Join(o.Home, ".claude", "settings.json")
+	// what an earlier run, the harness, a person or the image left there
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(`{"model": "claude-haiku-5-5", "theme": "dark", "permissions": {"defaultMode": "plan", "deny": ["Bash"]}}`), 0o644)
 	plan, _ := claudeCode{}.Plan(o, nil)
-	path := filepath.Join(o.Home, ".egzo", "claude-settings.json")
-	if got := marshal(decode(t, plan, path)); got != `{"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}` {
-		t.Errorf("--settings file = %s", got)
+	if err := plan.Write(); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(plan.Command, "\x00"), "--settings\x00"+path) {
-		t.Errorf("command = %q", plan.Command)
+	data, _ := os.ReadFile(path)
+	var settings map[string]any
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
 	}
-	if slices.Contains(plan.Remove, path) {
-		t.Error("the plan removes the file it writes")
+	delete(settings, "hooks")
+	want := `{"cleanupPeriodDays":30,"model":"claude-sonnet-5-5","permissions":{"additionalDirectories":["/workspace/one","/workspace/two"],` +
+		`"allow":["Bash(git:*)"],"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}`
+	if got := marshal(settings); got != want {
+		t.Errorf("settings.json = %s\nwant %s", got, want)
 	}
-	settings := decode(t, plan, filepath.Join(o.Home, ".claude", "settings.json"))
-	if _, present := settings["permissions"]; present {
-		t.Errorf("settings.json = %v: the template's settings stay out of the user's file", settings)
+	for _, flag := range []string{"--settings", "--permission-mode"} {
+		if slices.Contains(plan.Command, flag) {
+			t.Errorf("command = %q: everything is in settings.json", plan.Command)
+		}
 	}
 }
 
@@ -152,13 +167,23 @@ func TestClaudeCodeHooksReportEgzosStates(t *testing.T) {
 func TestClaudeCodeGetsTheControlToolsOverMCPWithTheAgentsCredentials(t *testing.T) {
 	o := options(t)
 	plan, _ := claudeCode{}.Plan(o, nil)
-	state := decode(t, plan, filepath.Join(o.Home, ".claude.json"))
-	server := get(t, state, "mcpServers", "egzo")
+	path := filepath.Join(o.Home, ".egzo", "claude-mcp.json")
+	server := get(t, decode(t, plan, path), "mcpServers", "egzo")
 	if get(t, server, "type") != "http" || get(t, server, "url") != "http://control:7777/mcp" || get(t, server, "headers", "Authorization") != o.Authorization {
 		t.Errorf("server = %v", server)
 	}
 	if get(t, server, "alwaysLoad") != true {
 		t.Errorf("egzo's tools must stay on the model's tool list, not behind tool search: alwaysLoad = %v", get(t, server, "alwaysLoad"))
+	}
+	if !strings.Contains(strings.Join(plan.Command, "\x00"), "--mcp-config\x00"+path) {
+		t.Errorf("command = %q", plan.Command)
+	}
+	state := decode(t, plan, filepath.Join(o.Home, ".claude.json"))
+	if _, present := state["mcpServers"]; present {
+		t.Errorf("Claude Code's state file is given MCP servers: %v", state)
+	}
+	if len(state) != 3 {
+		t.Errorf("state = %v: only onboarding, project trust and the key's approval", state)
 	}
 }
 
@@ -202,37 +227,45 @@ func TestClaudeCodeCommandCarriesTheModelAndTheInstructions(t *testing.T) {
 	}
 }
 
-func TestOpenCodeRunsWithItsOwnPermissionsAndGetsTheTemplatesSettingsInItsConfigContent(t *testing.T) {
+func TestOpenCodeConfigIsTheTemplatesSettingsWithEgzosKeysGeneratedWhole(t *testing.T) {
 	o := options(t)
 	plan, _ := openCode{}.Plan(o, nil)
-	config := decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
+	path := filepath.Join(o.Home, ".config", "opencode", "opencode.json")
+	config := decode(t, plan, path)
 	if _, present := config["permissions"]; present {
 		t.Errorf("config = %v: OpenCode's own permissions", config)
 	}
+	if config["share"] != "disabled" || config["update"] != "disable" {
+		t.Errorf("config = %v: egzo's defaults", config)
+	}
 	if _, present := plan.Env["OPENCODE_CONFIG_CONTENT"]; present {
-		t.Errorf("env = %v without settings:", plan.Env)
+		t.Errorf("env = %v: nothing over the config file", plan.Env)
 	}
-	o.Settings = map[string]any{"permissions": []any{map[string]any{"action": "*", "resource": "*", "effect": "allow"}}, "share": "manual"}
+	o.Model = "anthropic/claude-sonnet-5-5"
+	o.Settings = map[string]any{
+		"permissions": []any{map[string]any{"action": "*", "resource": "*", "effect": "allow"}},
+		"share":       "manual",
+		"mcp":         map[string]any{"servers": map[string]any{"mine": map[string]any{"type": "local", "command": []any{"x"}}}},
+	}
+	// what an earlier run, OpenCode, a person or the image left there
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte(`{"theme": "dark", "mcp": {"servers": {"old": {"type": "local", "command": ["y"]}}}}`), 0o644)
 	plan, _ = openCode{}.Plan(o, nil)
-	if got := plan.Env["OPENCODE_CONFIG_CONTENT"]; marshalString(t, got) != `{"permissions":[{"action":"*","effect":"allow","resource":"*"}],"share":"manual"}` {
-		t.Errorf("OPENCODE_CONFIG_CONTENT = %s", got)
+	if _, present := plan.Env["OPENCODE_CONFIG_CONTENT"]; present {
+		t.Errorf("env = %v: nothing over the config file", plan.Env)
 	}
-	if strings.Contains(plan.Env["OPENCODE_CONFIG_CONTENT"], "\n") {
-		t.Error("OPENCODE_CONFIG_CONTENT is one line, as an environment variable reads best")
+	if err := plan.Write(); err != nil {
+		t.Fatal(err)
 	}
-	config = decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
-	if _, present := config["permissions"]; present {
-		t.Errorf("opencode.json = %v: the template's settings stay out of the user's file", config)
+	data, _ := os.ReadFile(path)
+	json.Unmarshal(data, &config)
+	delete(config, "instructions")
+	delete(get(t, config, "mcp", "servers").(map[string]any), "egzo")
+	want := `{"$schema":"https://opencode.ai/config.json","mcp":{"servers":{"mine":{"command":["x"],"type":"local"}}},` +
+		`"model":"anthropic/claude-sonnet-5-5","permissions":[{"action":"*","effect":"allow","resource":"*"}],"share":"manual","update":"disable"}`
+	if got := marshal(config); got != want {
+		t.Errorf("opencode.json = %s\nwant %s", got, want)
 	}
-}
-
-func marshalString(t *testing.T, text string) string {
-	t.Helper()
-	var value any
-	if err := json.Unmarshal([]byte(text), &value); err != nil {
-		t.Fatalf("%s is not JSON: %v", text, err)
-	}
-	return marshal(value)
 }
 
 func TestOpenCodeModelInstructionsAndControlTools(t *testing.T) {
@@ -421,7 +454,7 @@ func TestAnEmptyOrMissingStateFileIsNotCorruption(t *testing.T) {
 
 func TestEveryFileThatCarriesTheAgentsCredentialsIsPrivate(t *testing.T) {
 	options := Options{Agent: "coder", Home: "/home/agent", ControlURL: "http://control:7777", Authorization: "Basic abc", InstructionsFile: "/home/agent/.egzo/instructions.md"}
-	for _, name := range []string{"claude-code", "opencode"} {
+	for _, name := range []string{"claude-code", "opencode", "codex"} {
 		integration, _ := For(name)
 		plan, err := integration.Plan(options, nil)
 		if err != nil {

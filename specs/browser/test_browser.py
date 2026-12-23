@@ -26,8 +26,9 @@ FIXTURES = Path(__file__).parent.parent / "fixtures"
 HARNESSES = ["claude-code", "opencode"]
 PASSWORD = 's3cr"t p&ss=w0rd+/%'
 DEV_PAGE = "require('http').createServer((q, r) => r.end('<title>dev</title><h1>local dev page</h1>')).listen(8123)"
-CONFIG_FILE = {"claude-code": "$HOME/.claude.json", "opencode": "$HOME/.config/opencode/opencode.json"}
-USERS_OWN = {
+# the files egzo generates whole at every start with the harness's MCP servers: Claude Code's is given with --mcp-config
+CONFIG_FILE = {"claude-code": "$HOME/.egzo/claude-mcp.json", "opencode": "$HOME/.config/opencode/opencode.json"}
+OTHER_ENTRY = {
     "claude-code": {"type": "stdio", "command": "npx", "args": ["@playwright/mcp@latest", "--headless"], "env": {"A": "1"}},
     "opencode": {"type": "local", "command": ["npx", "@playwright/mcp"], "disabled": True},
 }
@@ -126,8 +127,7 @@ def proxy_events(project):
 
 def set_server(engine, project, name, harness, entry):
     """Write the `playwright` entry into the harness configuration, for the restart that follows to find. The harness is frozen first, and
-    stays so until that restart kills it: Claude Code writes its whole ~/.claude.json back, from what it read, several times in its first
-    seconds and now and then after, and an edit made in between would be lost."""
+    stays so until that restart kills it, so it writes nothing over the edit."""
     container = engine.instance(project.name, name).name
     frozen = engine.exec(container, "sh", "-c", "pkill -STOP -x claude || pkill -STOP -x opencode")
     assert frozen.returncode == 0, "the harness is not running"
@@ -195,17 +195,11 @@ def test_the_browser_is_part_of_the_image_registered_with_the_harness_and_browse
     found = engine.exec(container, "sh", "-c", "find / \\( -path /proc -o -path /sys \\) -prune -o -name .playwright-mcp -print 2>/dev/null")
     assert found.stdout.strip() == "" and ".playwright-mcp" not in json.dumps([allowed, refused, local, opened]), "the browser leaves nothing where the agent works"
 
-    # an entry egzo wrote earlier, with arguments that no longer are right: replaced as a whole, not merged into
+    # the file is generated whole at every start: whatever was written there since, egzo's browser server is what the next start writes
     registered = servers["playwright"]
-    stale = json.loads(json.dumps(registered))
-    stale["args" if harness == "claude-code" else "command"] += ["--stale"]
-    set_server(engine, p, name, harness, stale)
+    set_server(engine, p, name, harness, OTHER_ENTRY[harness])
     restarted(engine, p, name)
-    assert servers_of(engine, p, name, harness)["playwright"] == registered
-    # a server of the user's with that name is not egzo's to change, and it stays whatever the image carries
-    set_server(engine, p, name, harness, USERS_OWN[harness])
-    restarted(engine, p, name)
-    assert servers_of(engine, p, name, harness)["playwright"] == USERS_OWN[harness] and "egzo" in servers_of(engine, p, name, harness)
+    assert servers_of(engine, p, name, harness)["playwright"] == registered and "egzo" in servers_of(engine, p, name, harness)
 
     # an image without a browser is not given a server that cannot start
     bare = p.spawn(f"{harness}-bare", timeout=900)

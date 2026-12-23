@@ -147,17 +147,26 @@ func TestOpenCodeInAHPModeMakesTheMainSessionBeforeTheTUIStarts(t *testing.T) {
 	}
 }
 
-// In AHP mode OPENCODE_CONFIG_CONTENT carries the AHP plugin: the template's settings are merged into it, not lost.
+// In AHP mode opencode.json carries the AHP plugin, beside the template's settings, and nothing goes over it in the environment.
 func TestOpenCodeInAHPModeKeepsTheTemplatesSettingsBesideItsPlugin(t *testing.T) {
 	o := ahpOptions(t)
 	o.Settings = map[string]any{"share": "manual", "experimental": map[string]any{"other": true}}
 	plan, _ := openCode{}.Plan(o, nil)
-	var content map[string]any
-	if err := json.Unmarshal([]byte(plan.Env["OPENCODE_CONFIG_CONTENT"]), &content); err != nil {
-		t.Fatal(err)
+	config := decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
+	if config["share"] != "manual" || get(t, config, "experimental", "other") != true ||
+		get(t, config, "experimental", "location_idle_timeout") != false {
+		t.Errorf("opencode.json = %v", config)
 	}
-	if content["share"] != "manual" || get(t, content, "experimental", "other") != true ||
-		get(t, content, "experimental", "location_idle_timeout") != false || content["plugins"] == nil {
-		t.Errorf("OPENCODE_CONFIG_CONTENT = %v", content)
+	plugins, _ := config["plugins"].([]any)
+	if len(plugins) != 1 || get(t, plugins[0], "package") != OpenCodeAHPPlugin || get(t, plugins[0], "options", "port") != float64(openCodeAHPPort) {
+		t.Errorf("plugins = %v", plugins)
+	}
+	endpoint := map[string]any{}
+	json.Unmarshal(plan.Files[filepath.Join(o.Home, AHPEndpointFile)].Content, &endpoint)
+	if token := get(t, plugins[0], "options", "token"); token == "" || token != endpoint["token"] {
+		t.Errorf("the plugin's token %v is not the one `egzo agent ahp` reads (%v)", token, endpoint["token"])
+	}
+	if _, present := plan.Env["OPENCODE_CONFIG_CONTENT"]; present {
+		t.Errorf("env = %v: nothing over the config file", plan.Env)
 	}
 }
