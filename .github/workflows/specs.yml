@@ -8,8 +8,9 @@ name: specs
 #   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
 #   dispatch       the same, by hand;
 #   workflow_call  release.yml, for a tag: the images of that version, pushed by digest, and the platforms that are not experimental.
-# Outside pull requests only the jobs that are not `experimental` can fail the run, so every one of them holds a release. A platform
-# loses its `experimental` mark after a clean history (#136). See specs/README.md, "In CI".
+# Outside pull requests only the jobs that are not `experimental` can fail the run, so every one of them holds a release: docker,
+# docker-arm64, docker-gvisor and docker-kata, the platforms supported in 1.0 (#136). docker-sysbox and podman-rootless are experimental.
+# See specs/README.md, "In CI".
 #
 # The `images` jobs build every image of docker-bake.hcl on a runner of each architecture (no emulation), so a broken Dockerfile
 # shows on the pull request, and hand them to the specs as workflow artifacts (scripts/ci-images.sh): the specs run on the real
@@ -61,10 +62,10 @@ jobs:
           # its smoke set and its whole suite.
           platforms='[
             {"cell":"docker","engine":"docker","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"smoke"},
-            {"cell":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":true,"pull_request":"smoke"},
-            {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":false,"pull_request":"smoke"},
+            {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"full"},
             {"cell":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"pull_request":"smoke"},
-            {"cell":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"},
+            {"cell":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"full"},
             {"cell":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"}]'
           cells=$(jq --arg event "$EVENT" --argjson release "$RELEASE" '
             def full: if .sharded then . as $p | ("harness-ahp", "harness-tui", "project", "rest") | $p + {name: "\($p.cell)-\(.)", part: ., shard: .}

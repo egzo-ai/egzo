@@ -6,14 +6,17 @@
 [![license](https://img.shields.io/github/license/egzo-ai/egzo)](LICENSE)
 
 The specs on each reference platform, from the last run on main (every merge, and nightly). Every pull request runs a smoke set on
-each of them, and the whole suite on gVisor, Kata and rootless Podman:
+each of them, and the whole suite on gVisor, Kata and rootless Podman. Supported in 1.0, each holding a release:
 
 [![docker](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-arm64](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-arm64.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+
+Experimental, a failure does not hold a release:
+
 [![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
 > [!NOTE]
 > **Project status:** egzo is in active development. Expect some breaking changes as we work toward a 1.0 release.
@@ -63,8 +66,9 @@ through the hub.
 - **[Templates and instances](docs/project-file.md).** Declare an agent once, spawn as many instances as you need, each with its
   own container, network and workspace.
 - **[Isolation by default](docs/security.md).** List the files your agents can reach.
-- **[gVisor, Kata, sysbox and rootless Podman](docs/install.md#pick-an-engine).** Supported, for additional security. Under
-  [Kata](docs/kata.md), each agent is a VM with its own kernel, and can run Docker inside it.
+- **[gVisor and Kata](docs/install.md#pick-an-engine).** Supported, for additional security. Under
+  [Kata](docs/kata.md), each agent is a VM with its own kernel, and can run Docker inside it. Sysbox and rootless Podman are
+  experimental.
 - **[Built-in HTTPS and SSH proxy](docs/sandboxing.md).** List the services your agents can reach, everything else is denied by default.
 - **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak passwords and tokens they don't have access to.
 - **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, environment variables or a `.env` file. More password managers planned.
@@ -176,13 +180,16 @@ Docker sbx and OpenShell are sandboxes. Scion is more an orchestration platform.
 
 Egzo needs a working Docker or Podman engine.
 
-The following platforms are tested for each new release and using nightly GitHub Actions:
+Supported in 1.0: every release passes the whole spec suite on each of them, on every merge and nightly too.
 
 - Docker engine on Linux (amd64 and arm64)
-- Rootless Podman on Linux
 - Docker with [gVisor](docs/install.md#using-gvisor)
-- Docker with [sysbox](docs/install.md#using-sysbox)
 - Docker with [Kata Containers](docs/install.md#using-kata-containers)
+
+Experimental: the whole suite runs on every merge and nightly, and a failure does not hold a release.
+
+- Rootless Podman on Linux
+- Docker with [sysbox](docs/install.md#using-sysbox)
 
 All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
 

@@ -2,7 +2,9 @@
 
 ## Supported platforms
 
-**Linux** with Docker or rootless Podman is the supported host today. Rootful Podman is unsupported in 1.0 ([Using Podman](podman.md)). The specs run on a set of reference platforms in CI: every pull request runs a smoke set on each of them, and the whole
+**Linux** with Docker is the supported host in 1.0: Docker on amd64 and arm64, with gVisor, or with Kata. Rootless Podman and
+sysbox are experimental: their CI cells run every spec but do not hold a release. Rootful Podman is unsupported in 1.0
+([Using Podman](podman.md)). The specs run on a set of reference platforms in CI: every pull request runs a smoke set on each of them, and the whole
 suite on gVisor, Kata and rootless Podman.
 
 **Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
@@ -97,10 +99,11 @@ configured are used without complaint. A few configurations are tested and offic
 
 | engine | status |
 |---|---|
-| Docker (rootful) | the engine the specs run against; use this first |
+| Docker (rootful), amd64 and arm64 | supported; the engine the specs run against; use this first |
 | Docker with gVisor | supported, with a tradeoff; see [Using gVisor](#using-gvisor) |
-| Docker with sysbox | supported, with a tradeoff; see [Using sysbox](#using-sysbox) |
-| Rootless Podman | supported; see [Using Podman](podman.md) |
+| Docker with Kata Containers | supported; see [Using Kata Containers](#using-kata-containers) |
+| Docker with sysbox | experimental; see [Using sysbox](#using-sysbox) |
+| Rootless Podman | experimental; see [Using Podman](podman.md) |
 | Rootful Podman | unsupported in 1.0; see [Using Podman](podman.md) |
 
 Agents run as your uid and gid on a rootful engine, and as container root, which is your uid on the host, on a rootless one
