@@ -82,7 +82,10 @@ def sandbox(shared_project, engine, egzo):
                 "oc-settings": agent(harness="opencode", image=oc, settings=OC_SETTINGS),
                 "cc-scripted": agent(harness="claude-code", image=cc, workspaces=["scratch"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
                                      settings=UNATTENDED["claude-code"], **quick),
-                "oc-scripted": agent(harness="opencode", image=oc, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5", settings=UNATTENDED["opencode"], **quick),
+                # OpenCode takes a provider's base URL from its config, which is the template's settings:
+                "oc-scripted": agent(harness="opencode", image=oc, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5",
+                                     settings={**UNATTENDED["opencode"], "provider": {"anthropic": {"options": {"baseURL": f"http://127.0.0.1:{STUB_PORT}/v1"}}}},
+                                     **quick),
                 "cc-shared": agent(harness="claude-code", image=cc, workspaces=["scratch", "two:ro"]),
                 "cc-ports": agent(harness="claude-code", image=cc, ports={"web": "5173/http", "db": "5432/tcp"}),
                 "emit": agent(harness="custom", image=engine.session_image(egzo.binary), env={"FAKE_TUI": "emit"}),
@@ -626,18 +629,6 @@ def model_requests(engine, project, name):
     return [row for row in rows if "listening" not in row]
 
 
-def point_opencode_at_the_stub(engine, project, name):
-    """OpenCode takes a provider's base URL from its config; egzo merges its own keys into that file, so the entry survives a restart."""
-    script = (
-        "const fs=require('fs');const p=process.env.HOME+'/.config/opencode/opencode.json';const c=JSON.parse(fs.readFileSync(p));"
-        "c.provider={...(c.provider||{}),anthropic:{options:{baseURL:process.argv[1]}}};fs.writeFileSync(p,JSON.stringify(c))"
-    )
-    done = engine.exec(engine.instance(project.name, name).name, "node", "-e", script, f"http://127.0.0.1:{STUB_PORT}/v1")
-    assert done.returncode == 0, done.stderr
-    project.ok("restart", name, timeout=300)
-    assert read_json(engine, project, name, "$HOME/.config/opencode/opencode.json")["provider"]["anthropic"]["options"]["baseURL"].endswith("/v1")
-
-
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt(sandbox, engine, harness):
     """The agent loop of the real harness, on a message: the model asks for a shell command and then for the egzo MCP tool list_messages,
@@ -661,15 +652,8 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
         # The harness reports its session started as a state, idle, which is recorded even when its activity was already idle (after a restart).
         return any(e["type"] == "state" and e.get("agent_name") == name and e["text"] == "idle" and e["seq"] > seq for e in events(p))
 
-    # Wait for the TUI to have written its configuration and reported its session before editing it or restarting it: the harness's setup
-    # and the spec's edit of OpenCode's config would otherwise race, and the edited config can be replaced by the setup's own.
     wait_until(lambda: started_after(before), "the harness to report that its session started", 120,
                context=lambda: session_dump(engine, p, name))
-    if harness == "opencode":
-        before = max((e["seq"] for e in events(p)), default=0)
-        point_opencode_at_the_stub(engine, p, name)
-        wait_until(lambda: started_after(before), "the harness to report that its session started after the restart", 120,
-                   context=lambda: session_dump(engine, p, name))
     marker = "/home/agent/workspace/scratch/ran-by-the-model"
     start_model_stub(engine, p, name, f"touch {marker}")
     before = max((e["seq"] for e in events(p)), default=0)
