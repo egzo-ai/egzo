@@ -20,7 +20,7 @@ import pexpect
 import pytest
 
 from sitekit import make_certificates, serving, upstream
-from support import agent, spec
+from support import UNATTENDED, agent, spec
 
 HOSTS = ("api.anthropic.com", "api.openai.com")
 HARNESSES = ["claude-code", "opencode", "codex"]
@@ -47,9 +47,9 @@ def sandbox(shared_project, engine, egzo):
             egress={"anthropic": {"allow": BROWSE, "services": anthropic}, "openai": {"allow": BROWSE, "services": openai}},
             workspaces={"scratch": {}},
             agents={
-                "claude-code": agent(harness="claude-code", image=images["claude-code"], egress="anthropic", workspaces=["scratch"], **quick),
-                "opencode": agent(harness="opencode", image=images["opencode"], egress="anthropic", model="anthropic/claude-sonnet-5-5", workspaces=["scratch"], **quick),
-                "codex": agent(harness="codex", image=images["codex"], egress="openai", workspaces=["scratch"], **quick),
+                "claude-code": agent(harness="claude-code", image=images["claude-code"], egress="anthropic", workspaces=["scratch"], settings=UNATTENDED["claude-code"], **quick),
+                "opencode": agent(harness="opencode", image=images["opencode"], egress="anthropic", model="anthropic/claude-sonnet-5-5", workspaces=["scratch"], settings=UNATTENDED["opencode"], **quick),
+                "codex": agent(harness="codex", image=images["codex"], egress="openai", workspaces=["scratch"], settings=UNATTENDED["codex"], **quick),
             },
         ),
         timeout=1800,

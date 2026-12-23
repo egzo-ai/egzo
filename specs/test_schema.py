@@ -278,3 +278,54 @@ def test_a_template_with_a_runtime_and_a_cpu_limit_needs_a_memory_limit(project)
     assert 'agent "coder": resources.cpus needs resources.memory when a template names a runtime (kata)' in result.stderr, result.stderr
     assert project.resolved(spec(agents={"coder": agent(runtime="kata", resources={"cpus": 2, "memory": "2g"})}))
     assert project.resolved(spec(agents={"coder": agent(resources={"cpus": 2})})), "without a runtime, a CPU limit alone is fine"
+
+
+def test_permissions_is_removed_and_the_error_points_to_settings(project):
+    result = project.config(spec(agents={"coder": agent(permissions="bypass")}))
+    assert result.returncode != 0
+    assert 'unknown key "permissions"' in result.stderr and "removed" in result.stderr and "settings:" in result.stderr, result.stderr
+
+
+def test_settings_are_carried_verbatim_into_the_resolved_template(project):
+    settings = {"permissions": {"defaultMode": "bypassPermissions", "allow": ["Bash(git:*)"]}, "skipDangerousModePermissionPrompt": True, "cleanupPeriodDays": 30}
+    resolved = project.resolved(spec(egress={"default": anthropic_profile()}, agents={"coder": agent(settings=settings)}))
+    assert resolved["agents"]["coder"]["settings"] == settings
+    assert "permissions" not in resolved["agents"]["coder"], "no permissions: of egzo's own"
+    assert "settings" not in project.resolved(spec(egress={"default": anthropic_profile()}, agents={"coder": agent()}))["agents"]["coder"]
+
+
+def test_settings_are_refused_on_the_custom_harness(project):
+    result = project.config(spec(agents={"coder": agent(harness="custom", image="alpine", settings={"a": 1})}))
+    assert result.returncode != 0
+    assert 'agent "coder": settings:' in result.stderr and "custom harness takes none" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("harness, settings, key", [
+    ("claude-code", {"hooks": {"Stop": []}}, "hooks"),
+    ("claude-code", {"model": "claude-opus-5-5"}, "model"),
+    ("claude-code", {"permissions": {"additionalDirectories": ["/tmp"]}}, "permissions.additionalDirectories"),
+    ("codex", {"mcp_servers": {"egzo": {"url": "https://example.com/mcp"}}}, "mcp_servers.egzo"),
+    ("codex", {"developer_instructions": "be terse"}, "developer_instructions"),
+    ("codex", {"hooks": {}}, "hooks"),
+    ("opencode", {"instructions": ["./more.md"]}, "instructions"),
+    ("opencode", {"mcp": {"servers": {"egzo": {"type": "remote"}}}}, "mcp.servers.egzo"),
+    ("opencode", {"plugins": []}, "plugins"),
+])
+def test_settings_may_not_override_a_key_egzo_owns(project, harness, settings, key):
+    result = project.config(spec(agents={"coder": agent(harness=harness, settings=settings)}))
+    assert result.returncode != 0
+    assert f"settings: {key} is set by egzo and cannot be overridden" in result.stderr, result.stderr
+
+
+def test_codex_settings_refuse_a_null_which_toml_cannot_hold(project):
+    result = project.config(spec(agents={"coder": agent(harness="codex", settings={"approval_policy": None})}))
+    assert result.returncode != 0
+    assert "settings: approval_policy" in result.stderr and "null" in result.stderr, result.stderr
+
+
+def test_secret_looking_settings_values_are_rejected_and_not_printed(project):
+    secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"
+    result = project.config(spec(agents={"coder": agent(settings={"env": {"ANTHROPIC_AUTH_TOKEN": secret}})}))
+    assert result.returncode != 0
+    assert "settings: env.ANTHROPIC_AUTH_TOKEN looks like a secret" in result.stderr, result.stderr
+    assert secret not in result.stderr
