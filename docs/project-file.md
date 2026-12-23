@@ -476,6 +476,43 @@ with a credential, a service that is an OAuth sign-in (a job has no sign-in, so 
 stand-in's place), an empty description, an invalid or negative resource limit, and an agent `jobs:` name that is not under
 `jobs:` or appears twice.
 
+## Extends
+
+An entry of `agents:`, `jobs:` or `workspaces:` can name another entry of the same section with `extends:`. It is then that entry
+with its own keys over it:
+
+```yaml
+agents:
+  .base:                          # hidden: only there to be extended
+    harness: claude-code
+    workspaces: [repo]
+    env: { LANG: C.UTF-8, TZ: UTC }
+    settings:
+      permissions: { defaultMode: bypassPermissions, allow: [Read] }
+  coder:
+    extends: .base
+    env: { TZ: America/Montreal }   # merged: LANG stays
+    settings:
+      permissions: { allow: [Bash] }   # merged key by key: defaultMode stays, allow is replaced
+  reviewer:
+    extends: .base
+    workspaces: [repo, docs]      # a list replaces the parent's
+    env: { TZ: null }             # null removes an inherited key
+```
+
+- Mappings merge key by key, at every depth (`settings:` and `env:` included). A list or a single value replaces what it
+  inherits: to add to a list, write it whole.
+- `key: null` removes a key the entry inherits. It is gone before anything checks the entry, so a harness never sees it.
+- One parent: `extends:` names one entry, which may extend another. A parent can be hidden or not. A cycle, an unknown parent and
+  an entry of another section are errors, reported with their line and column.
+- An entry whose name starts with a dot (`.base`) is hidden: a dot and a name. It is checked (its keys and their types) but is not
+  part of the project once the file is read. `project check --resolved` does not show it, it is never spawned, requested,
+  mounted or shown in the hub, and naming it in an agent's `workspaces:`, `spawns:`, `jobs:` or `egress:`, or a job's `egress:`,
+  is an error.
+- It is all done when the file is read: `project check --resolved` shows each entry whole, without `extends:`.
+- YAML merge keys (`<<:`) are not accepted: use `extends:`.
+- `extend:` was renamed `extends:`. The old key is refused with a message saying so.
+
 ## One file, several harnesses
 
 ```yaml
