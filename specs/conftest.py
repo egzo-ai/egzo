@@ -469,8 +469,9 @@ class Engine:
         """The real harness image of the repository (harness/<name>), on the real base image (harness/base), with the egzo
         binary of this run in it. With EGZO_SPEC_IMAGES, the released image itself."""
         if os.environ.get("EGZO_SPEC_IMAGES"):
-            assert not (name == "claude-code" and os.environ.get("EGZO_SPEC_CLAUDE_CODE_VERSION")), (
-                "EGZO_SPEC_CLAUDE_CODE_VERSION builds the Claude Code image, EGZO_SPEC_IMAGES takes it as it is: set one of them"
+            assert not (name == "claude-code" and os.environ.get("EGZO_SPEC_CLAUDE_CODE_VERSION")) and not (
+                name == "pi" and os.environ.get("EGZO_SPEC_PI_VERSION")), (
+                "EGZO_SPEC_CLAUDE_CODE_VERSION/EGZO_SPEC_PI_VERSION builds that harness image, EGZO_SPEC_IMAGES takes it as it is: set one of them"
             )
             return self.released_image(f"egzo-harness-{name}")
         base = self._build_harness_dir("base", "EGZO_IMAGE", self.image_for(binary), binary)
@@ -485,14 +486,17 @@ class Engine:
     def _build_harness_dir(self, name, argument, image, binary):
         root = Path(__file__).parent.parent / "harness" / name
         assert (root / "Dockerfile").exists(), f"there is no harness image for {name}: harness/{name}/Dockerfile"
-        # EGZO_SPEC_CLAUDE_CODE_VERSION builds the Claude Code image with another release than the one its Dockerfile pins: the nightly
-        # canary runs the Claude Code specs with the latest one, so a release that breaks egzo's integration is known before the pin moves.
+        # EGZO_SPEC_CLAUDE_CODE_VERSION and EGZO_SPEC_PI_VERSION build that harness image with another release than the one its Dockerfile
+        # pins: the nightly canaries run their specs with the latest one, so a release that breaks egzo's integration is known before the pin
+        # moves.
         extra = []
         if name == "base":  # as the Makefile and the release build do: the label ai.egzo.release says which egzo built it
             release = subprocess.run([binary, "version"], capture_output=True, text=True).stdout.split()[-1]
             extra = ["--build-arg", f"VERSION={release}"]
         if name == "claude-code" and os.environ.get("EGZO_SPEC_CLAUDE_CODE_VERSION"):
             extra = ["--build-arg", f"CLAUDE_CODE_VERSION={os.environ['EGZO_SPEC_CLAUDE_CODE_VERSION']}"]
+        if name == "pi" and os.environ.get("EGZO_SPEC_PI_VERSION"):
+            extra = ["--build-arg", f"PI_VERSION={os.environ['EGZO_SPEC_PI_VERSION']}"]
         digest = hashlib.sha256(
             image.encode() + Path(binary).read_bytes() + b"".join(p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file())
             + " ".join(extra).encode()
@@ -736,6 +740,7 @@ def pytest_addoption(parser):
 SHARDS = {
     "harness/test_harness_ahp.py": "harness-ahp",
     "harness/test_harness_claude_ahp.py": "harness-ahp",
+    "harness/test_harness_pi_ahp.py": "harness-ahp",
     "harness/test_harness_claude_sign_in.py": "harness-ahp",
     "agent/test_agent_docker.py": "harness-ahp",
     "agent/test_agent_docker_kata.py": "harness-ahp",

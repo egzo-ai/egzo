@@ -199,7 +199,7 @@ $ docker run --rm -v /etc/egzo/ca/ca-bundle.crt:/etc/egzo/ca-bundle.crt:ro -e SS
 (See also [installing](install.md).)
 
 ```console
-$ make images                   # builds egzo, egzo-harness-{claude-code,opencode,codex} and their -docker variants
+$ make images                   # builds egzo, egzo-harness-{claude-code,opencode,codex,pi} and their -docker variants
 $ EGZO_HARNESS_PREFIX=registry.example/team egzo agent spawn coder
 ```
 
@@ -225,7 +225,7 @@ The sandbox still applies in full: the agent has its own network with the proxy 
 resource limits, and it runs under whatever runtime the engine defaults to (gVisor or sysbox, if that is what you set).
 
 What you do not get is the harness integration. There are no hooks, no MCP tools and no home volume, so egzo judges activity from
-how quiet the output is. Use `custom` to run a script, or a tool egzo has no integration for yet, such as `pi`.
+how quiet the output is. Use `custom` to run a script, or a tool egzo has no integration for yet.
 
 When the image's entrypoint is `egzo agent run` (as `egzo agent run -- <your program>`), the agent is told what every agent is told: the
 instructions the other harnesses give their model, written to a file whose path is in `EGZO_INSTRUCTIONS`. Give them to your model as its

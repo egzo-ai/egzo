@@ -48,6 +48,7 @@ UNATTENDED = {
     "claude-code": {"permissions": {"defaultMode": "bypassPermissions"}, "skipDangerousModePermissionPrompt": True},
     "codex": {"approval_policy": "never"},
     "opencode": {"permissions": [{"action": "*", "resource": "*", "effect": "allow"}]},
+    "pi": {},  # pi has no approval prompts: it runs tools unasked with its defaults
 }
 
 

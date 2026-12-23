@@ -19,7 +19,7 @@ detail, and the executable specs in `specs/` are the status report.
 4. [Managing projects](managing-projects.md): `project up`, `agent spawn`, `agent attach`, opening a dev server, `agent rm`, `project down`
 5. [Workspaces](workspaces.md): directories, git worktrees, and what removing an agent deletes
 6. [Messaging](messaging.md): sending tasks, questions from agents, agents talking to each other
-7. [Supported harnesses](harnesses.md): Claude Code, OpenCode and Codex
+7. [Supported harnesses](harnesses.md): Claude Code, OpenCode, Codex and pi
 8. [Overriding base images](images.md): adding tools to an agent
 9. [Browsing](browser.md): the browser every agent has, and what it may reach
 10. [Jobs](jobs.md): privileged one-off jobs, their approval, secrets and services

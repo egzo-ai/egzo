@@ -55,7 +55,7 @@ func get(t *testing.T, value any, path ...string) any {
 }
 
 func TestTheHarnessesAreRegisteredAndUnknownOnesAreNot(t *testing.T) {
-	if got := strings.Join(Names(), ","); got != "claude-code,codex,opencode" {
+	if got := strings.Join(Names(), ","); got != "claude-code,codex,opencode,pi" {
 		t.Errorf("harnesses = %s", got)
 	}
 	if _, ok := For("custom"); ok {
@@ -302,6 +302,119 @@ func TestOpenCodePluginReportsEgzosStates(t *testing.T) {
 	}
 }
 
+func TestPiGetsItsMcpInstructionsAndAnEmptySettingsFileWithoutSettings(t *testing.T) {
+	o := options(t)
+	o.Model = "opencode-go/deepseek-v4.1-flash"
+	o.Prompt = "Always answer in rhyme."
+	plan, err := pi{}.Plan(o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(plan.Files[filepath.Join(o.Home, ".pi", "agent", "settings.json")].Content); got != "{}\n" {
+		t.Errorf("settings.json = %q: without settings: egzo writes it with no key, so pi runs with its defaults", got)
+	}
+	if env := (pi{}).ContainerEnv(); len(env) != 0 {
+		t.Errorf("ContainerEnv = %v, want none (pi keeps its defaults)", env)
+	}
+	mcp := decode(t, plan, filepath.Join(o.Home, ".pi", "agent", "mcp.json"))
+	server := get(t, mcp, "mcpServers", "egzo")
+	if get(t, server, "url") != "http://control:7777/mcp" || get(t, server, "headers", "Authorization") != o.Authorization {
+		t.Errorf("server = %v", server)
+	}
+	if get(t, server, "exposure") != "direct" {
+		t.Errorf("egzo's tools must stay on the model's tool list, not behind codemode: exposure = %v", get(t, server, "exposure"))
+	}
+	if _, ok := plan.Files[filepath.Join(o.Home, ".pi", "agent", "mcp.json")]; !ok {
+		t.Error("mcp.json is not in the plan")
+	}
+	if mode := plan.Files[filepath.Join(o.Home, ".pi", "agent", "mcp.json")].Mode; mode != 0o600 {
+		t.Errorf("mcp.json carries the agent's credentials and has mode %v", mode)
+	}
+	plugin := string(plan.Files[filepath.Join(o.Home, ".pi", "agent", "extensions", "egzo.js")].Content)
+	for _, want := range []string{`state("idle"`, `state("working"`, `state("blocked"`, `"session_start"`, `"agent_start"`, `"agent_settled"`, `"project_trust"`, `"input"`, "/v1/state"} {
+		if !strings.Contains(plugin, want) {
+			t.Errorf("the extension lacks %s", want)
+		}
+	}
+	for _, unwanted := range []string{`"tool_call"`, "EGZO_PERMISSIONS", "confirm("} {
+		if strings.Contains(plugin, unwanted) {
+			t.Errorf("the extension has %s: pi has no approval prompts, and egzo adds none", unwanted)
+		}
+	}
+	joined := strings.Join(plan.Command, "\x00")
+	if !strings.Contains(joined, "--model\x00opencode-go/deepseek-v4.1-flash") || !strings.Contains(joined, "--append-system-prompt\x00"+o.InstructionsFile) {
+		t.Errorf("command = %q", plan.Command)
+	}
+	text := string(plan.Files[o.InstructionsFile].Content)
+	if !strings.Contains(text, "get_message") || !strings.Contains(text, "Always answer in rhyme.") {
+		t.Errorf("instructions = %q", text)
+	}
+	if plan.ReadyFile != filepath.Join(o.Home, ".egzo", "pi-ready") {
+		t.Errorf("ready file = %q", plan.ReadyFile)
+	}
+	if plan.InterruptKey != "\x1b" {
+		t.Error("pi is interrupted with Escape")
+	}
+}
+
+func TestPiGeneratesItsSettingsJSONWholeFromTheTemplatesSettingsAtEveryStart(t *testing.T) {
+	o := options(t)
+	dir := filepath.Join(o.Home, ".pi", "agent")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// what pi, the person or an earlier run left in both files: replaced, whatever it was
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"theme": "dark", "lastChangelogVersion": "1.11.0", "enabledModels": ["a/*"], "retry": {"enabled": false}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "mcp.json"), []byte(`{"mcpServers": {"mine": {"command": "x"}}}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "trust.json"), []byte(`{"/workspace": true}`), 0o600)
+	o.ReadFile = os.ReadFile
+	o.Settings = map[string]any{"defaultThinkingLevel": "high", "enabledModels": []any{"b/*"}, "retry": map[string]any{"maxRetries": json.Number("5")}}
+	plan, err := pi{}.Plan(o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Write(); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got, want := read("settings.json"), "{\n  \"defaultThinkingLevel\": \"high\",\n  \"enabledModels\": [\n    \"b/*\"\n  ],\n  \"retry\": {\n    \"maxRetries\": 5\n  }\n}\n"; got != want {
+		t.Errorf("settings.json = %s, want the template's settings: alone, verbatim", got)
+	}
+	if got := read("mcp.json"); strings.Contains(got, "mine") || !strings.Contains(got, `"egzo"`) {
+		t.Errorf("mcp.json = %s, want egzo's servers alone", got)
+	}
+	if got := read("trust.json"); got != `{"/workspace": true}` {
+		t.Errorf("trust.json = %s: pi's state is left alone", got)
+	}
+	for _, path := range plan.Remove {
+		if strings.Contains(path, "settings") {
+			t.Errorf("remove = %v: there is no record of the settings to keep or remove", plan.Remove)
+		}
+	}
+	for path := range plan.Files {
+		if strings.HasPrefix(path, filepath.Join(o.Home, ".egzo")) && strings.Contains(path, "settings") {
+			t.Errorf("%s: egzo keeps no record of the settings it wrote", path)
+		}
+	}
+	// the next start, with a key taken out of the template: gone, and so is what pi saved in between
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"defaultThinkingLevel": "low", "theme": "light"}`), 0o644)
+	o.Settings = map[string]any{"retry": map[string]any{"maxRetries": json.Number("5")}}
+	plan, _ = pi{}.Plan(o, nil)
+	if err := plan.Write(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("settings.json"); got != "{\n  \"retry\": {\n    \"maxRetries\": 5\n  }\n}\n" {
+		t.Errorf("settings.json = %s", got)
+	}
+}
+
 func TestTheCommandKeepsWhatTheImageAskedFor(t *testing.T) {
 	o := options(t)
 	plan, _ := openCode{}.Plan(o, []string{"opencode", "/workspace/repo"})
@@ -457,7 +570,7 @@ func TestAnEmptyOrMissingStateFileIsNotCorruption(t *testing.T) {
 
 func TestEveryFileThatCarriesTheAgentsCredentialsIsPrivate(t *testing.T) {
 	options := Options{Agent: "coder", Home: "/home/agent", ControlURL: "http://control:7777", Authorization: "Basic abc", InstructionsFile: "/home/agent/.egzo/instructions.md"}
-	for _, name := range []string{"claude-code", "opencode", "codex"} {
+	for _, name := range []string{"claude-code", "opencode", "codex", "pi"} {
 		integration, _ := For(name)
 		plan, err := integration.Plan(options, nil)
 		if err != nil {

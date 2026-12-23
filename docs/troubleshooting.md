@@ -115,7 +115,8 @@ Known not to work:
 ## Known problems
 
 - **Rootful Podman** is unsupported in 1.0: outbound connections fail at random ([Using Podman](podman.md)).
-- **`pi` has no integration**, because it has no MCP support ([Supported harnesses](harnesses.md#a-harness-needs-mcp)).
+- **A pi agent reports idle while a command it started in the background still runs** ([#550](https://github.com/egzo-ai/egzo/issues/550)),
+  and pi never asks before a tool call ([pi](harnesses.md#pi)).
 - **The specs run on Ubuntu 26.04 only**, and only Docker is a required check ([#136](https://github.com/egzo-ai/egzo/issues/136), [#139](https://github.com/egzo-ai/egzo/issues/139)).
 
 Please report anything else with the output of `egzo system check` and `egzo version`.

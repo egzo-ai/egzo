@@ -23,7 +23,7 @@ from sitekit import make_certificates, serving, upstream
 from support import UNATTENDED, agent, spec
 
 HOSTS = ("api.anthropic.com", "api.openai.com")
-HARNESSES = ["claude-code", "opencode", "codex"]
+HARNESSES = ["claude-code", "opencode", "codex", "pi"]
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 PROMPTS = Path(__file__).parent / "prompts"
 DOCKERFILES = Path(__file__).parent.parent.parent / "harness"
@@ -50,6 +50,7 @@ def sandbox(shared_project, engine, egzo):
                 "claude-code": agent(harness="claude-code", image=images["claude-code"], egress="anthropic", workspaces=["scratch"], settings=UNATTENDED["claude-code"], **quick),
                 "opencode": agent(harness="opencode", image=images["opencode"], egress="anthropic", model="anthropic/claude-sonnet-5-5", workspaces=["scratch"], settings=UNATTENDED["opencode"], **quick),
                 "codex": agent(harness="codex", image=images["codex"], egress="openai", workspaces=["scratch"], settings=UNATTENDED["codex"], **quick),
+                "pi": agent(harness="pi", image=images["pi"], egress="anthropic", model="anthropic/claude-sonnet-5-5", workspaces=["scratch"], **quick),
             },
         ),
         timeout=1800,
@@ -108,7 +109,7 @@ def model_turns(engine, p):
     return [r for r in asked(engine, p) if "real_key" in r]
 
 
-@pytest.mark.parametrize("harness", [pytest.param("claude-code", marks=pytest.mark.smoke), "opencode", "codex"])
+@pytest.mark.parametrize("harness", [pytest.param("claude-code", marks=pytest.mark.smoke), "opencode", "codex", "pi"])
 def test_a_harness_pinged_calls_home_through_the_proxy_and_shows_the_answer(sandbox, engine, harness):
     p = sandbox
     name = start(p, harness)

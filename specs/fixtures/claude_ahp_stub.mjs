@@ -7,6 +7,7 @@
 //   "ask me"            an AskUserQuestion, then the answer it got
 //   "slow work"         two Bash calls that sleep (each needs an approval), then a closing text: a turn long enough to steer and to stop
 //   "use a subagent"    the Agent tool; the subagent (whose prompt starts "sub:") runs a Bash call that needs an approval
+//   "use an egzo tool"  the egzo MCP tool that lists messages (for a scripted MCP tool call)
 //   anything else       a short greeting
 // A background task's notification gets "Noted.", a request with no tools (a title) a title. Every request is a JSON line in the log: the
 // prompt, the tool results it carried, and the steering Claude Code gave the model with it ("The user sent a new message ...").
@@ -49,31 +50,40 @@ function script(request) {
   const messages = request.messages ?? []
   const tools = (request.tools ?? []).map((t) => t.name)
   if (tools.length === 0) return { blocks: [{ type: "text", text: "A scripted session" }] }
-  const last = messages[messages.length - 1] ?? { content: [] }
+  // pi may end a request with a system message carrying the thinking level: the tool results and steering are in the last message with content.
+  const hasContent = (m) => (typeof m.content === "string" ? m.content.length > 0 : Array.isArray(m.content) && m.content.length > 0)
+  const last = [...messages].reverse().find((m) => m.role !== "system" && hasContent(m)) ?? { content: [] }
   const lastText = JSON.stringify(last.content)
   if (lastText.includes("task-notification") || lastText.includes("SYSTEM NOTIFICATION")) return { blocks: [{ type: "text", text: "Noted." }] }
   const prompt = promptOf(messages)
+  // pi calls its shell tool "bash" (lowercase) and takes only command and timeout; Claude Code's is "Bash" with description.
+  const shellName = tools.includes("bash") ? "bash" : "Bash"
+  const shellCall = (command, description) => ({ type: "tool_use", name: shellName, input: shellName === "bash" ? { command } : { command, description } })
   // the results of the stub's own calls; after an interrupted turn Claude Code sends the stopped call's result with the next prompt
   const carried = results(last)
   const interrupted = carried.some((r) => r.includes("doesn't want to proceed") || r.includes("interrupted"))
   const done = interrupted && plainOf(last).length > 0 ? [] : carried
   if (prompt.startsWith("sub:")) {
     if (done.length > 0) return { blocks: [{ type: "text", text: "Subagent done." }] }
-    return { blocks: [{ type: "tool_use", name: "Bash", input: { command: "touch /tmp/made-by-the-subagent && echo from the subagent", description: "The subagent's step" } }] }
+    return { blocks: [shellCall("touch /tmp/made-by-the-subagent && echo from the subagent", "The subagent's step")] }
   }
   if (done.length > 0) {
-    if (done[0].trim() === "first") return { blocks: [{ type: "tool_use", name: "Bash", input: { command: "sleep 6; touch /tmp/slow-work; echo second", description: "Wait more" } }] }
+    if (done[0].trim() === "first") return { blocks: [shellCall("sleep 6; touch /tmp/slow-work; echo second", "Wait more")] }
     return { blocks: [{ type: "text", text: `Tool said: ${done[0].slice(0, 300)}` }] }
   }
   if (prompt === "tell me a story") return { blocks: [{ type: "thinking", thinking: "A short story will do." }, { type: "text", text: STORY }] }
   if (prompt === "run a command") {
-    return { blocks: [{ type: "text", text: "Running it." }, { type: "tool_use", name: "Bash", input: { command: "touch /tmp/ran-by-the-model && echo ran", description: "Make the marker" } }] }
+    return { blocks: [{ type: "text", text: "Running it." }, shellCall("touch /tmp/ran-by-the-model && echo ran", "Make the marker")] }
+  }
+  if (prompt === "use an egzo tool") {
+    const egzo = tools.find((name) => name.endsWith("list_messages"))
+    return { blocks: egzo ? [{ type: "tool_use", name: egzo, input: {} }] : [{ type: "text", text: "no egzo tool was offered" }] }
   }
   if (prompt === "ask me") {
     return { blocks: [{ type: "tool_use", name: "AskUserQuestion", input: { questions: [{ question: "Which color do you like?", header: "Color", multiSelect: false,
       options: [{ label: "Red", description: "warm" }, { label: "Blue", description: "cool" }] }] } }] }
   }
-  if (prompt === "slow work") return { blocks: [{ type: "tool_use", name: "Bash", input: { command: "sleep 6; touch /tmp/slow-work; echo first", description: "Wait" } }] }
+  if (prompt === "slow work") return { blocks: [shellCall("sleep 6; touch /tmp/slow-work; echo first", "Wait")] }
   if (prompt === "use a subagent") {
     const agent = tools.includes("Agent") ? "Agent" : "Task"
     return { blocks: [{ type: "tool_use", name: agent, input: { description: "Look around", prompt: "sub: look around", subagent_type: "general-purpose" } }] }
@@ -125,15 +135,17 @@ http
     let body = ""
     req.on("data", (c) => (body += c))
     req.on("end", async () => {
-      if (req.method !== "POST" || !req.url.startsWith("/v1/messages")) {
+      const path = (req.url ?? "").split("?")[0]
+      // pi v1.11's Anthropic client appends /v1/messages to the base URL as configured (models.json carries .../v1): accept both.
+      if (req.method === "POST" && path.endsWith("/v1/messages/count_tokens")) {
+        res.writeHead(200, { "content-type": "application/json" })
+        return res.end(JSON.stringify({ input_tokens: 100 }))
+      }
+      if (req.method !== "POST" || !path.endsWith("/v1/messages")) {
         res.writeHead(200, { "content-type": "application/json" })
         return res.end("{}")
       }
       const request = JSON.parse(body || "{}")
-      if (req.url.startsWith("/v1/messages/count_tokens")) {
-        res.writeHead(200, { "content-type": "application/json" })
-        return res.end(JSON.stringify({ input_tokens: 100 }))
-      }
       const messages = request.messages ?? []
       const last = messages[messages.length - 1] ?? { content: [] }
       const steering = texts(last).filter((t) => t.includes("sent a new message while you were working"))

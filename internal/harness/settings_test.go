@@ -11,7 +11,7 @@ import (
 func TestSettingsAreRefusedForAHarnessEgzoDoesNotConfigure(t *testing.T) {
 	problems := CheckSettings("custom", map[string]any{"a": 1})
 	if len(problems) != 1 || !strings.Contains(problems[0], "the custom harness takes none") ||
-		!strings.Contains(problems[0], "claude-code, codex, opencode") {
+		!strings.Contains(problems[0], "claude-code, codex, opencode, pi") {
 		t.Errorf("problems = %q", problems)
 	}
 	if problems := CheckSettings("custom", nil); problems != nil {
@@ -40,6 +40,8 @@ func TestSettingsMayNotSetAKeyEgzoOwns(t *testing.T) {
 		{"opencode", map[string]any{"plugins": []any{}}, []string{"plugins"}},
 		{"opencode", map[string]any{"mcp": map[string]any{"servers": map[string]any{"playwright": map[string]any{}}}}, []string{"mcp.servers.playwright"}},
 		{"opencode", map[string]any{"experimental": map[string]any{"location_idle_timeout": true}}, []string{"experimental.location_idle_timeout"}},
+		{"pi", map[string]any{"defaultModel": "claude-sonnet-5-5"}, []string{"settings: defaultModel is set by egzo", "model:"}},
+		{"pi", map[string]any{"defaultProvider": "anthropic"}, []string{"settings: defaultProvider is set by egzo", "model:"}},
 	} {
 		problems := strings.Join(CheckSettings(c.harness, c.settings), "\n")
 		for _, want := range c.want {
@@ -55,6 +57,7 @@ func TestSettingsBesideTheKeysEgzoOwnsAreTheTemplates(t *testing.T) {
 		"claude-code": {"permissions": map[string]any{"defaultMode": "bypassPermissions", "allow": []any{"Bash"}}, "env": map[string]any{"A": "b"}},
 		"codex":       {"approval_policy": "never", "mcp_servers": map[string]any{"mine": map[string]any{"url": "x"}}, "features": map[string]any{"web_search": true}, "sandbox_mode": "read-only"},
 		"opencode":    {"permissions": []any{}, "mcp": map[string]any{"servers": map[string]any{"mine": map[string]any{}}}, "experimental": map[string]any{"other": 1}, "share": "manual"},
+		"pi":          {"defaultThinkingLevel": "high", "retry": map[string]any{"maxRetries": 5}, "extensions": []any{"+./mine.ts"}, "quietStartup": true},
 	} {
 		if problems := CheckSettings(harness, settings); len(problems) != 0 {
 			t.Errorf("%s: problems = %q", harness, problems)

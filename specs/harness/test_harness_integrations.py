@@ -28,19 +28,22 @@ import pytest
 
 from support import UNATTENDED, agent, spec
 
-HARNESSES = ["claude-code", "opencode"]
+HARNESSES = ["claude-code", "opencode", "pi"]
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 STUB_PORT = 8124
 STUB_LOG = "/tmp/model-stub.log"
 # the templates whose harness talks to the scripted model: Claude Code reads its base URL from the environment, OpenCode from its config
-SCRIPTED = {"claude-code": "cc-scripted", "opencode": "oc-scripted"}
+SCRIPTED = {"claude-code": "cc-scripted", "opencode": "oc-scripted", "pi": "pi-mock"}
 ANTHROPIC = {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}
 OAUTH = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/CLAUDE_CODE_OAUTH_TOKEN"}}
 OAUTH_TOKEN = "sk-ant-oat01-egzo-spec-not-a-real-token-" + "0" * 40
 API_KEY = "sk-ant-egzo-spec-not-a-real-key-0000000000"
 # what each harness prints when its prompt is ready, and what must never appear before that
-PROMPT_READY = {"claude-code": rb"auto mode on|bypass permissions on|\? for shortcuts|shift\+tab to cycle", "opencode": rb"Ask anything"}
-BINARY = {"claude-code": "claude", "opencode": "opencode"}
+PROMPT_READY = {"claude-code": rb"auto mode on|bypass permissions on|\? for shortcuts|shift\+tab to cycle", "opencode": rb"Ask anything",
+                "pi": rb"\(auto\)|ctrl\+o more"}
+BINARY = {"claude-code": "claude", "opencode": "opencode", "pi": "pi"}
+# what pi records in its settings.json by itself at start: the version it last showed the changelog for (none on a fresh file)
+PI_OWN_STATE = {"lastChangelogVersion"}
 # the settings: of cc-settings: unattended, and a permission rule of the template's beside the workspaces egzo lists in the same object
 SIBLING_RULE = "Bash(echo sibling-rule)"
 CC_SETTINGS = {**UNATTENDED["claude-code"], "permissions": {**UNATTENDED["claude-code"]["permissions"], "allow": [SIBLING_RULE]}}
@@ -64,7 +67,7 @@ def sandbox(shared_project, engine, egzo):
     p = shared_project
     p.env.update({"ANTHROPIC_API_KEY": API_KEY, "CLAUDE_CODE_OAUTH_TOKEN": OAUTH_TOKEN})
     (p.root / "coder.md").write_text("Always answer in rhyme.\n")
-    cc, oc = engine.harness_image("claude-code", egzo.binary), engine.harness_image("opencode", egzo.binary)
+    cc, oc, pimg = engine.harness_image("claude-code", egzo.binary), engine.harness_image("opencode", egzo.binary), engine.harness_image("pi", egzo.binary)
     quick = {"inject": {"human_quiet": "1s"}}
     p.up(
         spec(
@@ -74,6 +77,11 @@ def sandbox(shared_project, engine, egzo):
             agents={
                 "claude-code": agent(harness="claude-code", image=cc, workspaces=["scratch"], **quick),
                 "opencode": agent(harness="opencode", image=oc, workspaces=["scratch"], **quick),
+                "pi": agent(harness="pi", image=pimg, workspaces=["scratch"], **quick),
+                "pi-two": agent(harness="pi", image=pimg, workspaces=["one", "two"]),
+                "pi-model": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", prompt="./coder.md"),
+                "pi-settings": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", settings={"defaultThinkingLevel": "high", "retry": {"maxRetries": 5}}),
+                "pi-mock": agent(harness="pi", image=pimg, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5", **quick),
                 "cc-two": agent(harness="claude-code", image=cc, workspaces=["one", "two"]),
                 "cc-model": agent(harness="claude-code", image=cc, model="claude-sonnet-5-5", prompt="./coder.md"),
                 "cc-settings": agent(harness="claude-code", image=cc, workspaces=["one", "two"], workdir="one", settings=CC_SETTINGS),
@@ -242,6 +250,28 @@ def render(output, rows, cols):
     return "\n".join("".join(line).rstrip() for line in grid).strip("\n")
 
 
+def read_screen(project, name, seconds=8):
+    """What the agent's TUI shows, rendered: attach's own warnings go to its stderr, dropped here, and what is left is what the TUI draws,
+    its recent output and then the repaint the holder asks of it for a client that attaches."""
+    argv = [project.egzo.binary, "agent", "attach", "--read-only", name]
+    environment = {**os.environ, **project.env}
+    environment.pop("EGZO_PROJECT_NAME", None)
+    client = pexpect.spawn("sh", ["-c", 'exec "$@" 2>/dev/null', "sh", *argv], cwd=project.root, env=environment,
+                           dimensions=(40, 140), timeout=60)
+    shown = b""
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        try:
+            shown += client.read_nonblocking(65536, timeout=1)
+        except pexpect.TIMEOUT:
+            continue
+        except pexpect.EOF:
+            break
+    client.send(b"\x1d")
+    client.expect(pexpect.EOF)
+    return render(shown.decode("utf-8", "replace"), 40, 140)
+
+
 def session_dump(engine, project, name):
     """What a harness that did not report its session shows: its events, its processes, OpenCode's log and its screen. Each part is
     best-effort, so a part that fails to read never hides the timeout."""
@@ -251,33 +281,12 @@ def session_dump(engine, project, name):
         except Exception as error:  # noqa: BLE001 - a diagnostic must not replace the failure it explains
             return f"(unreadable: {error!r})"
 
-    def screen():
-        # attach's own warnings go to its stderr, dropped here: what is left is what the TUI draws, its recent output and then
-        # the repaint the holder asks of it for a client that attaches
-        argv = [project.egzo.binary, "agent", "attach", "--read-only", name]
-        environment = {**os.environ, **project.env}
-        environment.pop("EGZO_PROJECT_NAME", None)
-        client = pexpect.spawn("sh", ["-c", 'exec "$@" 2>/dev/null', "sh", *argv], cwd=project.root, env=environment,
-                               dimensions=(40, 140), timeout=60)
-        shown = b""
-        deadline = time.time() + 8
-        while time.time() < deadline:
-            try:
-                shown += client.read_nonblocking(65536, timeout=1)
-            except pexpect.TIMEOUT:
-                continue
-            except pexpect.EOF:
-                break
-        client.send(b"\x1d")
-        client.expect(pexpect.EOF)
-        return render(shown.decode("utf-8", "replace"), 40, 140)
-
     log = "for f in $(ls -t $HOME/.local/share/opencode/log/*.log 2>/dev/null | head -2); do echo \"== $f\"; tail -60 \"$f\"; done"
     return "\n".join([
         "events:", part(lambda: "\n".join(json.dumps(e) for e in events(project) if e.get("agent_name") == name)),
         "processes:", part(lambda: in_instance(engine, project, name, "ps -eo pid,ppid,args").stdout),
         "OpenCode's log:", part(lambda: in_instance(engine, project, name, log).stdout),
-        "screen:", part(screen),
+        "screen:", part(lambda: read_screen(project, name)),
     ])
 
 
@@ -321,7 +330,7 @@ def test_the_harness_runs_as_the_invoking_user_in_its_workspace_with_no_real_cre
     )
     processes = [line.split("\t", 3) for line in in_instance(engine, p, name, listing).stdout.splitlines()]
     holders = {pid for pid, _, _, command in processes if command.startswith("/usr/local/bin/egzo agent run ")}
-    seen = "\n".join(f"{pid} (parent {ppid}) in {cwd}: {command}" for pid, ppid, cwd, command in processes if re.search("claude|opencode|egzo", command))
+    seen = "\n".join(f"{pid} (parent {ppid}) in {cwd}: {command}" for pid, ppid, cwd, command in processes if re.search("claude|opencode|egzo|pi", command))
     assert [cwd for _, ppid, cwd, _ in processes if ppid in holders] == ["/home/agent/workspace/scratch"], f"it starts in its workspace and stays up:\n{seen}"
     assert engine.instance(p.name, name).raw["State"]["Running"]
 
@@ -561,6 +570,43 @@ def test_opencode_config_is_the_templates_settings_with_egzos_keys(sandbox, engi
     assert again["share"] == "manual" and "theme" not in again, again
 
 
+def test_pi_is_configured_to_report_through_its_extension_and_reach_its_tools(sandbox, engine):
+    p = sandbox
+    default, model = (p.spawn(t, name, timeout=900) for t, name in (("pi", "pi-a"), ("pi-model", "pi-b")))
+    mcp = read_json(engine, p, default, "$HOME/.pi/agent/mcp.json")
+    server = mcp["mcpServers"]["egzo"]
+    assert server["url"] == "http://control:7777/mcp" and server["headers"]["Authorization"].startswith("Basic ")
+    assert server["exposure"] == "direct", "egzo's tools stay on the model's own tool list, not behind codemode"
+    assert mcp["mcpServers"]["playwright"]["command"] == "egzo" and mcp["mcpServers"]["playwright"]["args"] == ["agent", "browser"]
+    extension = in_instance(engine, p, default, "cat $HOME/.pi/agent/extensions/egzo.js").stdout
+    for want in ("session_start", "agent_start", "agent_settled", "project_trust", "input", "ui_prompt_start", "/v1/state"):
+        assert want in extension, f"the pi extension lacks {want}"
+    assert "tool_call" not in extension, "pi has no approval prompts, and egzo adds none"
+    told = read(engine, p, model, "$HOME/.egzo/instructions.md")
+    assert "Always answer in rhyme." in told and "get_message" in told
+    assert "EGZO_PERMISSIONS" not in env_of(engine, p, default)
+    settings = read_json(engine, p, default, "$HOME/.pi/agent/settings.json")
+    assert set(settings) <= PI_OWN_STATE, f"without settings: egzo writes no key into pi's settings.json: {settings}"
+
+
+def test_pi_generates_its_settings_json_from_the_templates_settings_at_every_start(sandbox, engine):
+    p = sandbox
+    name = p.spawn("pi-settings", "pi-set", timeout=900)
+    settings = read_json(engine, p, name, "$HOME/.pi/agent/settings.json")
+    assert settings["defaultThinkingLevel"] == "high" and settings["retry"] == {"maxRetries": 5}, settings
+    # a change saved there (from the TUI, or by anyone) lasts until the next start: the template wins
+    in_instance(engine, p, name, "node -e \"const f=process.env.HOME+'/.pi/agent/settings.json';const fs=require('fs');"
+                                 "const s=JSON.parse(fs.readFileSync(f));s.theme='light';s.defaultThinkingLevel='low';fs.writeFileSync(f,JSON.stringify(s))\"")
+    p.ok("agent stop", name, timeout=300)
+    p.ok("agent start", name, timeout=300)
+    settings = read_json(engine, p, name, "$HOME/.pi/agent/settings.json")
+    assert "theme" not in settings and settings["defaultThinkingLevel"] == "high", settings
+    assert set(settings) - {"defaultThinkingLevel", "retry"} <= PI_OWN_STATE, settings
+    # pi itself reads them: its footer names the model and the thinking level the settings chose
+    wait_until(lambda: re.search(r"• high\b", read_screen(p, name)), "pi's footer to show the thinking level from the settings", 120,
+               lambda: read_screen(p, name))
+
+
 def test_claude_code_gets_its_stand_in_for_a_subscription_token_in_the_oauth_variable(sandbox, engine):
     name = sandbox.spawn("cc-oauth", timeout=900)
     env = env_of(engine, sandbox, name)
@@ -632,6 +678,20 @@ def model_requests(engine, project, name):
     return [row for row in rows if "listening" not in row]
 
 
+def point_pi_at_the_stub(engine, project, name):
+    """Pi takes a provider's base URL from models.json, which egzo leaves alone; the scripted model stands in for Anthropic."""
+    script = (
+        "const fs=require('fs'),path=require('path');const dir=process.env.HOME+'/.pi/agent';fs.mkdirSync(dir,{recursive:true});"
+        "const p=path.join(dir,'models.json');let c={};try{c=JSON.parse(fs.readFileSync(p))}catch{};"
+        "c.providers={...(c.providers||{}),anthropic:{...(c.providers?.anthropic||{}),baseUrl:process.argv[1]}};"
+        "fs.writeFileSync(p,JSON.stringify(c,null,2))"
+    )
+    done = engine.exec(engine.instance(project.name, name).name, "node", "-e", script, f"http://127.0.0.1:{STUB_PORT}/v1")
+    assert done.returncode == 0, done.stderr
+    project.ok("restart", name, timeout=300)
+    assert read_json(engine, project, name, "$HOME/.pi/agent/models.json")["providers"]["anthropic"]["baseUrl"].endswith("/v1")
+
+
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt(sandbox, engine, harness):
     """The agent loop of the real harness, on a message: the model asks for a shell command and then for the egzo MCP tool list_messages,
@@ -657,6 +717,11 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
 
     wait_until(lambda: started_after(before), "the harness to report that its session started", 120,
                context=lambda: session_dump(engine, p, name))
+    if harness == "pi":
+        before = max((e["seq"] for e in events(p)), default=0)
+        point_pi_at_the_stub(engine, p, name)
+        wait_until(lambda: started_after(before), "the harness to report that its session started after the restart", 120,
+                   context=lambda: session_dump(engine, p, name))
     marker = "/home/agent/workspace/scratch/ran-by-the-model"
     start_model_stub(engine, p, name, f"touch {marker}")
     before = max((e["seq"] for e in events(p)), default=0)
