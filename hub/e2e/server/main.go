@@ -117,6 +117,9 @@ func run(scenario string) error {
 		return err
 	}
 	address := "http://" + hubListener.Addr().String()
+	// the provider sends a browser back to the hub's own callback only (it is on loopback, so the preview experiment signs in with the
+	// starter account's password)
+	provider.RedirectURIs = []string{address + "/auth/callback"}
 	urls, _ := publicurl.New(address, nil)
 	if os.Getenv("EGZO_E2E_HUB_ADDR") != "" { // behind the preview proxy: the address comes from the request
 		urls, _ = publicurl.New("", []string{"0.0.0.0/0", "::/0"})

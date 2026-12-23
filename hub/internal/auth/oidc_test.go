@@ -12,8 +12,11 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/oidctest"
 )
 
+// callbacks are the redirect URIs these tests sign in with, registered at the test provider.
+var callbacks = []string{"http://hub.example/auth/callback", "http://h/cb"}
+
 func TestALoginYieldsTheVerifiedIdentity(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	server := httptest.NewServer(provider.Handler())
 	defer server.Close()
 	provider.Issuer = server.URL
@@ -59,7 +62,7 @@ func serve(t *testing.T, provider *oidctest.Provider, path string) string {
 }
 
 func TestAWrongVerifierIsRefused(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	issuer := serve(t, provider, "")
 	o := auth.New(auth.Config{Issuer: issuer, ClientID: "hub", ClientSecret: "secret"})
 	authURL, _ := o.AuthCodeURL(context.Background(), "http://h/cb", "s", "n", auth.NewVerifier())
@@ -69,7 +72,7 @@ func TestAWrongVerifierIsRefused(t *testing.T) {
 }
 
 func TestAPublicClientSignsInWithPKCEAlone(t *testing.T) {
-	provider := oidctest.New("", "hub", "")
+	provider := oidctest.New("", "hub", "", callbacks...)
 	o := auth.New(auth.Config{Issuer: serve(t, provider, ""), ClientID: "hub"})
 	if claims, err := login(t, o, "alice"); err != nil || claims.Subject != "sub-alice" {
 		t.Errorf("claims = %+v, %v", claims, err)
@@ -78,7 +81,7 @@ func TestAPublicClientSignsInWithPKCEAlone(t *testing.T) {
 
 func TestTheClientAuthenticatesTheWayTheProviderLists(t *testing.T) {
 	for _, methods := range [][]string{{"client_secret_post"}, {"client_secret_basic"}, {"client_secret_basic", "client_secret_post"}, nil} {
-		provider := oidctest.New("", "hub", "secret")
+		provider := oidctest.New("", "hub", "secret", callbacks...)
 		provider.AuthMethods = methods
 		o := auth.New(auth.Config{Issuer: serve(t, provider, ""), ClientID: "hub", ClientSecret: "secret"})
 		if _, err := login(t, o, "alice"); err != nil {
@@ -88,7 +91,7 @@ func TestTheClientAuthenticatesTheWayTheProviderLists(t *testing.T) {
 }
 
 func TestClaimsMissingFromTheIDTokenAreReadFromUserinfo(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	provider.UserinfoOnly = true
 	provider.Profile = func(user string) map[string]any {
 		return map[string]any{"email": user + "@corp.com", "email_verified": "true", "name": "Alice A", "picture": "https://img.example/a.png"}
@@ -101,7 +104,7 @@ func TestClaimsMissingFromTheIDTokenAreReadFromUserinfo(t *testing.T) {
 }
 
 func TestUserinfoAboutAnotherSubjectIsIgnored(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	provider.UserinfoOnly = true
 	provider.UserinfoSubject = "sub-mallory"
 	o := auth.New(auth.Config{Issuer: serve(t, provider, ""), ClientID: "hub", ClientSecret: "secret"})
@@ -112,7 +115,7 @@ func TestUserinfoAboutAnotherSubjectIsIgnored(t *testing.T) {
 }
 
 func TestAnIssuerWithATrailingSlashIsMatchedExactly(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	issuer := serve(t, provider, "/") // Auth0's issuers end with a slash
 	if claims, err := login(t, auth.New(auth.Config{Issuer: issuer, ClientID: "hub", ClientSecret: "secret"}), "alice"); err != nil || claims.Issuer != issuer {
 		t.Errorf("claims = %+v, %v", claims, err)
@@ -143,7 +146,7 @@ func approve(t *testing.T, authURL, user string) string {
 }
 
 func TestALoginForAnotherNonceOrACodeUsedTwiceIsRefused(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	server := httptest.NewServer(provider.Handler())
 	defer server.Close()
 	provider.Issuer = server.URL
@@ -164,7 +167,7 @@ func TestALoginForAnotherNonceOrACodeUsedTwiceIsRefused(t *testing.T) {
 }
 
 func TestAWrongClientSecretIsRefused(t *testing.T) {
-	provider := oidctest.New("", "hub", "secret")
+	provider := oidctest.New("", "hub", "secret", callbacks...)
 	server := httptest.NewServer(provider.Handler())
 	defer server.Close()
 	provider.Issuer = server.URL

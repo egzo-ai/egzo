@@ -92,6 +92,10 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 	}))
 	t.Cleanup(r.server.Close)
 	r.linkURL = r.server.URL
+	provider.RedirectURIs = []string{r.server.URL + "/auth/callback"} // the hub's callback, at the address it is reached at
+	if r.public != "" {
+		provider.RedirectURIs = append(provider.RedirectURIs, strings.TrimSuffix(r.public, "/")+"/auth/callback")
+	}
 	app, err := web.New(r.hub, sso, web.Options{SSOName: "Corp", LinkURL: r.linkURL, PreviewDomain: r.previews, PreviewScheme: "http"}, urls, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		t.Fatal(err)
