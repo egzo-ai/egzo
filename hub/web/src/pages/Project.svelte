@@ -248,7 +248,6 @@
   <span title="harness">{d.harness}</span>
   {#if d.model}<span title="model">{d.model}</span>{/if}
   <span title="egress profile">{d.egress.profile}</span>
-  {#if d.permissions && d.permissions !== "bypass"}<span title="permissions: default in the project file">approval prompts on</span>{/if}
 {/snippet}
 
 {#snippet signInWarning(ts: TemplateServices)}

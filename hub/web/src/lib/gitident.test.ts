@@ -8,7 +8,7 @@ const template = (workspaces: Template["workspaces"]): Template => ({
   image: "",
   built: false,
   model: "",
-  permissions: "bypass",
+  settings: {},
   runtime: "",
   workspaces,
   egress: { profile: "default", allow: [], services: [], ssh: [] },

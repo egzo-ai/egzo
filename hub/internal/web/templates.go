@@ -44,15 +44,15 @@ func (r *snapshotRuntime) UnmarshalYAML(node *yaml.Node) error {
 type snapshotFile struct {
 	Config struct {
 		Agents map[string]struct {
-			Harness     string `yaml:"harness"`
-			Image       string `yaml:"image"`
-			Build       any    `yaml:"build"`
-			Egress      string `yaml:"egress"`
-			Workspaces  []struct{ Name, Mount, Mode string }
-			Model       string          `yaml:"model"`
-			Permissions string          `yaml:"permissions"`
-			Runtime     snapshotRuntime `yaml:"runtime"`
-			Ports       map[string]struct {
+			Harness    string `yaml:"harness"`
+			Image      string `yaml:"image"`
+			Build      any    `yaml:"build"`
+			Egress     string `yaml:"egress"`
+			Workspaces []struct{ Name, Mount, Mode string }
+			Model      string          `yaml:"model"`
+			Settings   map[string]any  `yaml:"settings"`
+			Runtime    snapshotRuntime `yaml:"runtime"`
+			Ports      map[string]struct {
 				Port     int    `yaml:"port"`
 				Protocol string `yaml:"protocol"`
 			} `yaml:"ports"`
@@ -73,16 +73,17 @@ type snapshotFile struct {
 }
 
 type templateJSON struct {
-	Name        string      `json:"name"`
-	Harness     string      `json:"harness"`
-	Image       string      `json:"image"`
-	Built       bool        `json:"built"`
-	Model       string      `json:"model"`
-	Permissions string      `json:"permissions"`
-	Runtime     string      `json:"runtime"` // the engine's OCI runtime its agents run under; empty for the engine's default
-	Workspaces  []mountJSON `json:"workspaces"`
-	Egress      egressJSON  `json:"egress"`
-	Ports       []portJSON  `json:"ports"`
+	Name    string `json:"name"`
+	Harness string `json:"harness"`
+	Image   string `json:"image"`
+	Built   bool   `json:"built"`
+	Model   string `json:"model"`
+	// Settings is the template's settings: block, as the harness gets it; empty for the harness's own defaults.
+	Settings   map[string]any `json:"settings"`
+	Runtime    string         `json:"runtime"` // the engine's OCI runtime its agents run under; empty for the engine's default
+	Workspaces []mountJSON    `json:"workspaces"`
+	Egress     egressJSON     `json:"egress"`
+	Ports      []portJSON     `json:"ports"`
 }
 
 type mountJSON struct {
@@ -133,6 +134,36 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
+// jsonSettings is the settings: block as JSON can carry it, never null: YAML reads a mapping with keys that are not strings (which `egzo
+// project check` refuses) as one JSON cannot hold, so such a key is written as a string.
+func jsonSettings(settings map[string]any) map[string]any {
+	out := make(map[string]any, len(settings))
+	for key, value := range settings {
+		out[key] = jsonValue(value)
+	}
+	return out
+}
+
+func jsonValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return jsonSettings(v)
+	case map[any]any:
+		out := make(map[string]any, len(v))
+		for key, item := range v {
+			out[fmt.Sprint(key)] = jsonValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = jsonValue(item)
+		}
+		return out
+	}
+	return value
+}
+
 // templates answers what each template of the project gives an agent, read from its spec snapshot.
 func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.User) {
 	spec, err := s.hub.Spec(r.Context(), user, r.PathValue("project"))
@@ -148,7 +179,7 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 	out := make([]templateJSON, 0, len(snap.Config.Agents))
 	for _, name := range sortedKeys(snap.Config.Agents) {
 		a := snap.Config.Agents[name]
-		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Permissions: a.Permissions, Runtime: a.Runtime.Name,
+		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Settings: jsonSettings(a.Settings), Runtime: a.Runtime.Name,
 			Workspaces: []mountJSON{}, Ports: []portJSON{}, Egress: egressJSON{Profile: a.Egress, Allow: []string{}, Services: []string{}, SSH: []string{}}}
 		for _, m := range a.Workspaces {
 			mj := mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode}
