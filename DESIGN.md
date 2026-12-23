@@ -739,7 +739,7 @@ egress:
 - Pinned-cert hosts cannot be injected (out of scope).
 
 ## Browser
-- The stock `claude-code` and `opencode` images carry Chromium (installed at build time in `/opt/ms-playwright`), the
+- The stock harness images (`claude-code`, `opencode`, `codex`, `pi`) carry Chromium (installed at build time in `/opt/ms-playwright`), the
   pinned `@playwright/mcp`, and `libnss3-tools`. No flavor, no recipe: a browser is a basic tool.
 - `egzo agent browser` (in-container role) builds the Playwright MCP configuration from the agent's environment (the
   proxy URL's credentials as separate fields, loopback bypassing the proxy, headless, isolated profile, no sandbox,

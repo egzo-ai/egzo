@@ -3,8 +3,8 @@
 
 """The browser every harness image carries: Chromium behind the Playwright MCP server, through the egress proxy.
 
-A browser is a basic tool, so it is built into the stock `claude-code` and `opencode` images and registered with the harness: no flavor of
-the image, no recipe. These specs drive it the way a harness does (they start the MCP server the harness configuration names and call its
+A browser is a basic tool, so it is built into the stock harness images (`claude-code`, `opencode` and `pi` here) and registered with
+the harness: no flavor of the image, no recipe. These specs drive it the way a harness does (they start the MCP server the harness configuration names and call its
 tools) and let the real Chromium reach real HTTPS sites through the real proxy, with nothing configured in the client but the project's
 egress profile. No model is called. The sites are the specs' own stand-in (sitekit.py) under the names example.com and httpbin.org, so
 the specs need no public internet.
@@ -23,14 +23,18 @@ from sitekit import make_certificates, serving, upstream
 from support import agent, spec
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
-HARNESSES = ["claude-code", "opencode"]
+HARNESSES = ["claude-code", "opencode", "pi"]
 PASSWORD = 's3cr"t p&ss=w0rd+/%'
 DEV_PAGE = "require('http').createServer((q, r) => r.end('<title>dev</title><h1>local dev page</h1>')).listen(8123)"
 # the files egzo generates whole at every start with the harness's MCP servers: Claude Code's is given with --mcp-config
-CONFIG_FILE = {"claude-code": "$HOME/.egzo/claude-mcp.json", "opencode": "$HOME/.config/opencode/opencode.json"}
+CONFIG_FILE = {"claude-code": "$HOME/.egzo/claude-mcp.json", "opencode": "$HOME/.config/opencode/opencode.json", "pi": "$HOME/.pi/agent/mcp.json"}
+# the harness's own process, and the key of its MCP servers in that file
+PROCESS = {"claude-code": "claude", "opencode": "opencode", "pi": "pi"}
+SERVERS_KEY = {"claude-code": "mcpServers", "opencode": "mcp.servers", "pi": "mcpServers"}
 OTHER_ENTRY = {
     "claude-code": {"type": "stdio", "command": "npx", "args": ["@playwright/mcp@latest", "--headless"], "env": {"A": "1"}},
     "opencode": {"type": "local", "command": ["npx", "@playwright/mcp"], "disabled": True},
+    "pi": {"command": "npx", "args": ["@playwright/mcp@latest", "--headless"], "env": {"A": "1"}},
 }
 MODEL_API = {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}
 
@@ -84,7 +88,9 @@ def servers_of(engine, project, name, harness):
     read = engine.exec(engine.instance(project.name, name).name, "sh", "-c", f"cat {CONFIG_FILE[harness]}")
     assert read.returncode == 0, read.stderr
     config = json.loads(read.stdout)
-    return config["mcpServers"] if harness == "claude-code" else config["mcp"]["servers"]
+    for key in SERVERS_KEY[harness].split("."):
+        config = config[key]
+    return config
 
 
 def launch_command(server):
@@ -109,7 +115,7 @@ def call_tools(engine, project, name, harness, calls):
 
 def network_report(engine, project, name, since):
     """What can make Chromium give up a navigation with net::ERR_NETWORK_CHANGED: the agent's addresses, links and resolver files as
-    it sees them, the engine's events since the navigation started, and who is on the agent's networks. Built only when a spec fails."""
+    it sees them, the engine's events since just before the spawn, and who is on the agent's networks. Built only when a spec fails."""
     try:
         return _network_report(engine, project, name, since)
     except Exception as error:  # a report that cannot be made must not hide the failure it explains
@@ -156,9 +162,9 @@ def set_server(engine, project, name, harness, entry):
     """Write the `playwright` entry into the harness configuration, for the restart that follows to find. The harness is frozen first, and
     stays so until that restart kills it, so it writes nothing over the edit."""
     container = engine.instance(project.name, name).name
-    frozen = engine.exec(container, "sh", "-c", "pkill -STOP -x claude || pkill -STOP -x opencode")
+    frozen = engine.exec(container, "pkill", "-STOP", "-x", PROCESS[harness])
     assert frozen.returncode == 0, "the harness is not running"
-    key = "mcpServers" if harness == "claude-code" else "mcp.servers"
+    key = SERVERS_KEY[harness]
     script = (
         "const fs=require('fs');const p=process.argv[1].replace('$HOME',process.env.HOME);const c=JSON.parse(fs.readFileSync(p));"
         f"c.{key}[process.argv[2]]=JSON.parse(process.argv[3]);fs.writeFileSync(p,JSON.stringify(c))"
@@ -167,11 +173,11 @@ def set_server(engine, project, name, harness, entry):
     assert done.returncode == 0, done.stderr
 
 
-def restarted(engine, project, name):
+def restarted(engine, project, name, harness):
     """Restart the instance and wait until its harness is running again, so its configuration has been written."""
     project.ok("restart", name)
     for _ in range(60):
-        if engine.exec(engine.instance(project.name, name).name, "sh", "-c", "pgrep -x claude || pgrep -x opencode").returncode == 0:
+        if engine.exec(engine.instance(project.name, name).name, "pgrep", "-x", PROCESS[harness]).returncode == 0:
             return
         time.sleep(0.5)
     pytest.fail("the harness did not come back")
@@ -225,7 +231,7 @@ def test_the_browser_is_part_of_the_image_registered_with_the_harness_and_browse
     # the file is generated whole at every start: whatever was written there since, egzo's browser server is what the next start writes
     registered = servers["playwright"]
     set_server(engine, p, name, harness, OTHER_ENTRY[harness])
-    restarted(engine, p, name)
+    restarted(engine, p, name, harness)
     assert servers_of(engine, p, name, harness)["playwright"] == registered and "egzo" in servers_of(engine, p, name, harness)
 
     # an image without a browser is not given a server that cannot start
@@ -236,7 +242,8 @@ def test_the_browser_is_part_of_the_image_registered_with_the_harness_and_browse
 
 def test_with_everything_audited_the_pages_the_browser_loads_are_logged_and_a_password_typed_in_a_form_is_the_placeholder(sandbox, engine):
     """The placeholder typed in a form is swapped in the field its service names (custtel stands for the password box), and only there:
-    the same text typed in a field the site echoes back (custname, as a user name box) reaches the site as it was typed."""
+    the same text typed in a field the site echoes back (custname, as a user name box) reaches the site as it was typed. The harness only
+names the browser's server (the spec above covers that for each one): the swap is the proxy's, so one harness's server stands for all."""
     p = sandbox
     since = int(time.time())
     wild = p.spawn("wild", timeout=900)

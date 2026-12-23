@@ -8,6 +8,7 @@
 //   "slow work"         two Bash calls that sleep (each needs an approval), then a closing text: a turn long enough to steer and to stop
 //   "use a subagent"    the Agent tool; the subagent (whose prompt starts "sub:") runs a Bash call that needs an approval
 //   "use an egzo tool"  the egzo MCP tool that lists messages (for a scripted MCP tool call)
+//   "use codemode"      pi's codemode tool, whose script runs a bash call of its own (touch /tmp/made-by-codemode): a nested call
 //   anything else       a short greeting
 // A background task's notification gets "Noted.", a request with no tools (a title) a title. Every request is a JSON line in the log: the
 // prompt, the tool results it carried, and the steering Claude Code gave the model with it ("The user sent a new message ...").
@@ -78,6 +79,10 @@ function script(request) {
   if (prompt === "use an egzo tool") {
     const egzo = tools.find((name) => name.endsWith("list_messages"))
     return { blocks: egzo ? [{ type: "tool_use", name: egzo, input: {} }] : [{ type: "text", text: "no egzo tool was offered" }] }
+  }
+  if (prompt === "use codemode") {
+    return { blocks: [{ type: "tool_use", name: "codemode",
+      input: { code: 'const r = await tools.bash({ command: "touch /tmp/made-by-codemode && echo nested" }); return r.output' } }] }
   }
   if (prompt === "ask me") {
     return { blocks: [{ type: "tool_use", name: "AskUserQuestion", input: { questions: [{ question: "Which color do you like?", header: "Color", multiSelect: false,

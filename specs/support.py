@@ -43,12 +43,12 @@ def agent(**fields):
 
 
 # The settings: a template gives each harness so that it runs tools without asking anyone, as docs/harnesses.md shows for an unattended
-# agent: the specs that let a scripted model run commands use them. Without them each harness runs with its own defaults.
+# agent: the specs that let a scripted model run commands use them. Without them each harness runs with its own defaults. pi needs none:
+# it has no approval prompts.
 UNATTENDED = {
     "claude-code": {"permissions": {"defaultMode": "bypassPermissions"}, "skipDangerousModePermissionPrompt": True},
     "codex": {"approval_policy": "never"},
     "opencode": {"permissions": [{"action": "*", "resource": "*", "effect": "allow"}]},
-    "pi": {},  # pi has no approval prompts: it runs tools unasked with its defaults
 }
 
 

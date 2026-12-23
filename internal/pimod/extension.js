@@ -6,6 +6,7 @@
 
 import http from "node:http"
 import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
 import {
   agentStartEvents,
   assistantEnded,
@@ -24,6 +25,9 @@ import {
 } from "./egzo-ahp-mapping.mjs"
 
 const SOCKET = '__EGZO_SOCKET__'
+// egzo names the main session when the agent first starts (pi --session-id): the chat is that session's. A session the person opens
+// after it in the TUI (/new, /resume, a fork) still works, but egzo does not report it, and the hub's prompts wait for the main one.
+const MAIN_FILE = (process.env.HOME || "/home/agent") + "/.egzo/main-session"
 const KEPT = 20000
 
 const boot = Math.random().toString(36).slice(2) + Date.now().toString(36)
@@ -34,6 +38,8 @@ let lost = 0
 let commandGen = 0
 let helperEpoch = ""
 let currentCtx = null
+// on: the session pi runs now is the main session, so its events are the chat's
+let on = false
 const state = newTurnState()
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -117,7 +123,7 @@ async function flush() {
   }
 }
 
-async function pollCommands(pi, ctx, gen) {
+async function pollCommands(pi, gen) {
   let after = 0
   for (;;) {
     if (gen !== commandGen) return
@@ -167,10 +173,24 @@ async function pollCommands(pi, ctx, gen) {
   }
 }
 
+function mainSession() {
+  try {
+    return readFileSync(MAIN_FILE, "utf8").trim()
+  } catch {
+    return ""
+  }
+}
+
 export default function (pi) {
   pi.on("session_start", async (_event, ctx) => {
-    currentCtx = ctx
     resetTurnState(state)
+    const main = mainSession()
+    on = !main || ctx.sessionManager.getSessionId() === main
+    if (!on) {
+      currentCtx = null
+      return
+    }
+    currentCtx = ctx
     emit({
       kind: "ready",
       session: ctx.sessionManager.getSessionId(),
@@ -180,20 +200,24 @@ export default function (pi) {
     const name = ctx.sessionManager.getSessionName?.() || pi.getSessionName?.()
     if (name) emit({ kind: "title", title: name })
     const gen = ++commandGen
-    void pollCommands(pi, ctx, gen)
+    void pollCommands(pi, gen)
   })
 
   pi.on("session_shutdown", async (event) => {
+    if (!on) return
+    on = false
     commandGen += 1
     emit({ kind: "sessionEnd", reason: event?.reason || "shutdown" })
     resetTurnState(state)
   })
 
   pi.on("session_info_changed", async (event) => {
+    if (!on) return
     if (event?.name) emit({ kind: "title", title: event.name })
   })
 
   pi.on("input", async (event) => {
+    if (!on) return { action: "continue" }
     state.lastInputSource = event.source || "interactive"
     const steering = inputSteeringEvent(state, event)
     if (steering) emit(steering)
@@ -201,6 +225,7 @@ export default function (pi) {
   })
 
   pi.on("before_agent_start", async (event) => {
+    if (!on) return
     if (event.messageType !== "user") return
     const started = beginPrompt(state, {
       text: event.prompt ?? "",
@@ -212,21 +237,25 @@ export default function (pi) {
   })
 
   pi.on("agent_start", async () => {
+    if (!on) return
     for (const event of agentStartEvents(state, { origin: originFor(state.lastInputSource), id: randomUUID(), now: Date.now() })) {
       emit(event)
     }
   })
 
   pi.on("turn_start", async (event) => {
+    if (!on) return
     const step = stepEvent(state, event.turnIndex)
     if (step) emit(step)
   })
 
   pi.on("message_update", async (event) => {
+    if (!on) return
     for (const update of messageUpdateEvents(state, event)) emit(update)
   })
 
   pi.on("message_end", async (event, ctx) => {
+    if (!on) return
     const message = event.message
     if (!assistantEnded(state, message)) return
     const window = Number(ctx.model?.contextWindow ?? ctx.getContextUsage?.()?.contextWindow ?? 0)
@@ -235,15 +264,18 @@ export default function (pi) {
   })
 
   pi.on("tool_execution_start", async (event) => {
+    if (!on) return
     for (const started of toolExecutionStartEvents(state, event, () => randomUUID())) emit(started)
   })
 
   pi.on("tool_execution_end", async (event) => {
+    if (!on) return
     const result = toolExecutionEndEvent(state, event)
     if (result) emit(result)
   })
 
   pi.on("agent_settled", async (event) => {
+    if (!on) return
     const ended = turnEndEvent(state, event.aborted, Date.now())
     if (ended) emit(ended)
   })

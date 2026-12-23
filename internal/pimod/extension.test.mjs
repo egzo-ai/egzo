@@ -2,16 +2,20 @@
 // Copyright (C) Neopeak Internet Solutions inc.
 
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 
-// Load the real extension.js with its socket placeholder replaced and the real mapping module beside it, as egzo writes both files.
-async function loadExtension(socketPath) {
+// Load the real extension.js with its socket placeholder replaced and the real mapping module beside it, as egzo writes both files. The
+// directory is also the home, with egzo's main session in .egzo/main-session.
+async function loadExtension(socketPath, main = 'egzo-main') {
   const dir = mkdtempSync(join(tmpdir(), 'egzo-pi-ext-'))
+  mkdirSync(join(dir, '.egzo'))
+  writeFileSync(join(dir, '.egzo', 'main-session'), main + '\n')
+  const home = process.env.HOME
   const extension = readFileSync(new URL('./extension.js', import.meta.url), 'utf8').replace(
     "'__EGZO_SOCKET__'",
     JSON.stringify(socketPath),
@@ -19,7 +23,9 @@ async function loadExtension(socketPath) {
   writeFileSync(join(dir, 'egzo-ahp.js'), extension)
   writeFileSync(join(dir, 'egzo-ahp-mapping.mjs'), readFileSync(new URL('./mapping.mjs', import.meta.url)))
   try {
+    process.env.HOME = dir
     const mod = await import(pathToFileURL(join(dir, 'egzo-ahp.js')).href)
+    process.env.HOME = home
     const handlers = new Map()
     const sent = []
     const pi = {
@@ -34,6 +40,7 @@ async function loadExtension(socketPath) {
     mod.default(pi)
     return { handlers, dir, sent }
   } catch (err) {
+    process.env.HOME = home
     rmSync(dir, { recursive: true, force: true })
     throw err
   }
@@ -147,5 +154,36 @@ test('a session shutdown reports the end of the session', async () => {
     await handlers.get('session_shutdown')({ reason: 'quit' })
     const ended = await helper.waitFor((e) => e.kind === 'sessionEnd')
     assert.equal(ended.reason, 'quit')
+  })
+})
+
+test('another session than the main one is not reported, and the main one is again when pi comes back to it', async () => {
+  const commands = []
+  await withExtension(commands, async (helper, { handlers, sent }) => {
+    await handlers.get('session_start')({}, ctx)
+    await helper.waitFor((e) => e.kind === 'ready')
+    // /new: pi ends the main session's runtime and starts another
+    await handlers.get('session_shutdown')({ reason: 'new' })
+    await helper.waitFor((e) => e.kind === 'sessionEnd' && e.reason === 'new')
+    const other = { ...ctx, sessionManager: { getSessionId: () => 'another', getSessionName: () => undefined } }
+    const seen = helper.events.length
+    sent.length = 0
+    await handlers.get('session_start')({ reason: 'new' }, other)
+    commands.push({ n: 1, op: 'prompt', text: 'for the main session' })  // a prompt from the hub meanwhile
+    await handlers.get('before_agent_start')({ messageType: 'user', prompt: 'typed in the other session' })
+    await handlers.get('agent_start')({})
+    await handlers.get('agent_settled')({ aborted: false })
+    await handlers.get('session_shutdown')({ reason: 'resume' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.deepEqual(helper.events.slice(seen), [], 'nothing of the other session reaches the chat')
+    assert.deepEqual(sent, [], 'the hub\'s prompts are not sent into another session')
+    // /resume back to the main session
+    await handlers.get('session_start')({ reason: 'resume' }, ctx)
+    const ready = await helper.waitFor((e) => e.kind === 'ready' && helper.events.indexOf(e) >= seen)
+    assert.equal(ready.session, 'egzo-main')
+    await helper.waitFor((e) => e.kind === 'commandResult')
+    assert.deepEqual(sent, [{ text: 'for the main session', options: undefined }])
+    await handlers.get('session_shutdown')({ reason: 'quit' })
+    await helper.waitFor((e) => e.kind === 'sessionEnd' && e.reason === 'quit')
   })
 })

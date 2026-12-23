@@ -9,12 +9,14 @@ pi's session events to the helper's normalized protocol and turns its commands i
 import json
 import os
 import queue
+import re
 import shlex
 import subprocess
 import threading
 import time
 from pathlib import Path
 
+import pexpect
 import pytest
 
 from hubkit import eventually
@@ -262,6 +264,79 @@ def test_the_chat_can_stop_a_turn_and_its_tools(chat, pi, engine):
     chat.dispatch({"type": "chat/turnCancelled", "turnId": turn})
     chat.action("chat/turnCancelled", 30, turnId=turn)
     assert eventually(lambda: in_instance(engine, pi, "pgrep -f '^sleep 6'").returncode != 0, seconds=20), "its command is stopped too"
+
+
+def test_a_call_a_codemode_script_makes_is_shown_in_the_turn_as_the_scripts_own(chat, pi, engine):
+    """pi's nested tool calls (a codemode script calling bash) carry the call that made them: the chat shows them in the turn, under the
+    codemode call, as AHP has it for work done within a turn by something other than the main loop."""
+    in_instance(engine, pi, "rm -f /tmp/made-by-codemode")
+    turn = chat.prompt("use codemode")
+
+    def nested(m):
+        a = m.get("params", {}).get("action", {}) if m.get("method") == "action" else {}
+        return a.get("type") == "chat/toolCallStart" and a.get("turnId") == turn and (a.get("_meta") or {}).get("subagent")
+
+    call = chat.wait(nested, 120, "the script's own bash call")["params"]["action"]
+    script = next(a for a in chat.actions(turn) if a["type"] == "chat/toolCallStart" and "codemode" in a.get("toolName", ""))
+    assert call["_meta"]["subagent"]["toolCallId"] == script["toolCallId"], f"the nested call names the codemode call: {call}"
+    assert call["toolCallId"].startswith(script["toolCallId"] + "/"), call
+    chat.action("chat/turnComplete", 120, turnId=turn)
+    assert in_instance(engine, pi, "test -e /tmp/made-by-codemode").returncode == 0, "the script's bash call ran"
+    assert "nested" in chat.said(turn), chat.said(turn)
+
+
+def screen(terminal, until, seconds=30):
+    """What the attached TUI draws, escape sequences taken out, until a pattern shows or the time is up."""
+    shown = b""
+    deadline = time.time() + seconds
+    while time.time() < deadline and not re.search(until, re.sub(rb"\x1b\[[0-9;?<>=]*[A-Za-z~]|\x1b.", b"", shown)):
+        try:
+            shown += terminal.read_nonblocking(65536, timeout=1)
+        except pexpect.TIMEOUT:
+            pass
+        except pexpect.EOF:
+            break
+    return re.sub(rb"\x1b\[[0-9;?<>=]*[A-Za-z~]|\x1b.", b"", shown).decode("utf-8", "replace")
+
+
+def test_a_session_the_person_opens_in_the_terminal_is_not_the_chats(chat, pi, engine):
+    """The chat is the main session's. /new in the TUI opens another one, which works but is not shown: its turn does not reach the chat.
+    A restart brings pi back to the main session, and the chat goes on there."""
+    turns = len(chat.state()["turns"])
+    asked = len(model_requests(engine, pi))
+    seen = len(chat.seen)
+    terminal = pi.pty("agent attach", NAME, dimensions=(40, 140), timeout=60)
+    try:
+        screen(terminal, rb"ctrl\+o more|\(auto\)", 30)
+        terminal.send("/new")
+        time.sleep(1)
+        terminal.send("\r")
+        time.sleep(3)
+        terminal.send("\x1b[200~tell me a story\x1b[201~")
+        time.sleep(0.5)
+        terminal.send("\r")
+        assert eventually(lambda: any(r["prompt"] == "tell me a story" for r in model_requests(engine, pi)[asked:]), seconds=60), \
+            "pi ran the turn typed in the new session: " + json.dumps(model_requests(engine, pi)[asked:])
+        time.sleep(5)  # its answer streams, a moment apart
+    finally:
+        terminal.send(b"\x1d")
+        terminal.expect(pexpect.EOF)
+    started = [m["params"]["action"] for m in chat.seen[seen:]
+               if m.get("method") == "action" and m["params"]["action"].get("type") == "chat/turnStarted"]
+    assert not started and len(chat.state()["turns"]) == turns, f"the other session's turn is not in the chat: {started}"
+    chat.close()
+    pi.ok("agent stop", NAME, timeout=300)
+    pi.ok("agent start", NAME, timeout=300)
+    start_stub(engine, pi)
+    again = eventually(lambda: _connect(engine, pi), seconds=120)
+    assert again, "the helper is back"
+    try:
+        assert again.session_state().get("provider") == "pi"
+        turn = again.prompt("tell me a story")
+        again.action("chat/turnComplete", 120, turnId=turn)
+        assert again.said(turn) == STORY, "the chat goes on in the main session after the restart"
+    finally:
+        again.close()
 
 
 def test_a_restart_keeps_the_main_session_and_its_chat(chat, pi, engine):

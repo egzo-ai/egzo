@@ -149,6 +149,9 @@ func TestAPiSessionIDIsValid(t *testing.T) {
 		}
 	}
 }
+
+// The answer is the shape pi 1.11's extension API documents for project_trust ({ trusted: "yes" | "no" | "undecided" }, docs/extensions.md);
+// test_pi_trusts_the_workspace_it_starts_in_and_reads_the_projects_own_settings checks it with the real TUI.
 func TestPiExtensionTrustsProjectsAndGatesNoToolCall(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

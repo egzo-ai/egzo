@@ -372,8 +372,8 @@ it covers and how the project it runs on is shared.
 | `harness/test_harness_happy_path.py` | every harness through the real proxy and a scripted model: ping, browser redirect, pinned system prompt, workspace and home |
 | `harness/test_harness_ahp.py` | AHP mode: the link's filter and main session, OpenCode, Claude Code and pi serving AHP |
 | `harness/test_harness_claude_ahp.py` | Claude Code's AHP chat with a scripted model: streaming, approvals, questions, steering, cancel, subagents, title, restart |
-| `harness/test_harness_pi_ahp.py` | pi's AHP chat with a scripted model: streaming, tool calls that run unasked, steering, cancel, restart |
-| `browser/test_browser.py` | the Chromium and Playwright MCP server built into both harness images, browsing through the proxy, a form login with a placeholder |
+| `harness/test_harness_pi_ahp.py` | pi's AHP chat with a scripted model: streaming, tool calls that run unasked, a codemode script's nested call, steering, cancel, another session opened in the TUI, restart |
+| `browser/test_browser.py` | the Chromium and Playwright MCP server built into the harness images (Claude Code, OpenCode, pi), browsing through the proxy, a form login with a placeholder |
 | `workspace/test_git_workspaces.py` | the base clone at `up`, a worktree per instance at spawn, fetch, `--reuse`, removal with the instance (clones from github.com) |
 
 ## Not covered

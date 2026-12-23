@@ -250,8 +250,8 @@ pages, `:` or Ctrl+K opens the command menu; single-key shortcuts can be turned 
 
 ## Rich UI
 
-An agent spawned with **Rich UI** (a checkbox of the spawn form, checked by default for a template whose harness has an AHP mode: OpenCode
-and Claude Code; for any other the box is disabled, cleared, and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
+An agent spawned with **Rich UI** (a checkbox of the spawn form, checked by default for a template whose harness has an AHP mode: OpenCode,
+Claude Code and pi; for any other the box is disabled, cleared, and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
 its first section: the conversation of its main session, live, the agent's answers as it writes them. The choice is made at spawn and
 kept for the agent's life; an agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers the **Terminal**
 button as the fallback. It works at a phone's width. After a spawn the agent's page opens (its chat for a Rich UI agent), and no terminal
@@ -260,7 +260,7 @@ opens on its own on a phone.
 - **What it shows.** The session's title; each prompt; the agent's answers, in Markdown (raw HTML is never rendered, images an answer
   names are links, not fetched); its reasoning, folded; its tool calls, one line each, which open on what the tool was called with (a
   shell command as the command), what it gave back and how it failed; and under each turn, how it ended, how long it took, the model and
-  the tokens it used. A tool that waits for an approval has **Approve** and **Deny** buttons. A question the agent asks (OpenCode's question tool, Claude Code's
+  the tokens it used. A tool that waits for an approval has **Approve** and **Deny** buttons (pi asks for none). A question the agent asks (OpenCode's question tool, Claude Code's
   AskUserQuestion, or a consent a tool needs, such as using a web search provider) shows in its turn with its choices: one click answers a single choice,
   otherwise **Submit** sends the answers, and **Dismiss** declines it. It can still be answered in the terminal instead; the chat then
   says it was answered.
@@ -283,12 +283,13 @@ opens on its own on a phone.
 - **Who sees what.** Whoever may see what the project's agents did (a user or more) may watch the chat; whoever may operate the agent (its
   starter, an administrator) may also send prompts, stop turns, approve tools and answer questions. Several people can have it open at once: it is not a seat, unlike the
   terminal.
-- **The terminal stays** for OpenCode and Claude Code: the same session is open in both, and what is typed in one shows in the other. egzo's own lines (the
+- **The terminal stays** for OpenCode, Claude Code and pi: the same session is open in both, and what is typed in one shows in the other. egzo's own lines (the
   messages announced to the agent) show in the chat as prompts, as above.
 - **One session.** The chat is the agent's main session, which the terminal starts on too: it is there from the agent's start, so an
   agent spawned without a task takes its first prompt from the chat. A session opened later in the terminal (`/new`)
-  works, but the hub does not show it, and the agent's activity follows the main session only. Answers stream, with OpenCode and with
-  Claude Code ([Claude Code in AHP mode](harnesses.md#claude-code-1)).
+  works, but the hub does not show it, and the agent's activity follows the main session only (pi runs one session at a time: its activity
+  is the session its terminal runs, and while that is another one the chat's prompts wait for the main one, and fail after 90 s). Answers stream, with OpenCode, Claude Code
+  ([Claude Code in AHP mode](harnesses.md#claude-code-1)) and pi ([pi in AHP mode](harnesses.md#pi-1)).
 - **What the hub reaches.** The chat and nothing else: through the link, the hub cannot read a file of the agent, open a terminal or touch
   another session ([AHP mode](reference/hub-link.md#ahp-mode)).
 
@@ -332,7 +333,7 @@ The **Archive** tab lists what was resolved, most recent first, with the answer 
 a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. There is no read or unread state.
 
 An agent that works for the person in the end (its principal: who spawned it, or for an agent's child the person its parent works for) that is **blocked** (its harness asked a question or a permission in its [Rich UI](#rich-ui) chat, such as
-OpenCode's question tool or Claude Code's `AskUserQuestion`) is a card too, for as long as it waits: the project and the agent, its status
+OpenCode's question tool or Claude Code's `AskUserQuestion`; a pi agent never is, since pi asks nothing) is a card too, for as long as it waits: the project and the agent, its status
 line, since when it is blocked, the text *Needs you in its chat.*, and a single action, **Open chat**. The question stays in the chat, where
 it is answered: the hub knows only the agent's activity, so the card has no answer buttons and no archive entry, and it leaves the inbox
 once the agent is no longer blocked. It counts in the badge.

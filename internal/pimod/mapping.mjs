@@ -49,24 +49,25 @@ export function newTurnState() {
   }
 }
 
-export function resetTurnState(state) {
-  state.activeTurn = null
+// clearTurnState forgets what belonged to a turn: its step, how its last assistant message ended, its tool calls and nested agents.
+function clearTurnState(state) {
   state.currentStep = 0
-  state.lastInputSource = "interactive"
   state.lastAssistant = { stop: undefined, error: undefined }
   state.toolBlocks = new Map()
   state.toolNames = new Map()
   state.nestedAgents = new Map()
 }
 
+export function resetTurnState(state) {
+  clearTurnState(state)
+  state.activeTurn = null
+  state.lastInputSource = "interactive"
+}
+
 export function beginPrompt(state, { text, origin, id, now }) {
   if (state.activeTurn) return undefined
   state.activeTurn = { id, text: text ?? "", origin, step: 0, started: now }
-  state.lastAssistant = { stop: undefined, error: undefined }
-  state.toolBlocks = new Map()
-  state.toolNames = new Map()
-  state.nestedAgents = new Map()
-  state.currentStep = 0
+  clearTurnState(state)
   return { kind: "prompt", text: state.activeTurn.text, origin: state.activeTurn.origin }
 }
 
@@ -159,11 +160,7 @@ export function turnEndEvent(state, aborted, now) {
     durationMs: Math.max(0, now - state.activeTurn.started),
   }
   state.activeTurn = null
-  state.currentStep = 0
-  state.lastAssistant = { stop: undefined, error: undefined }
-  state.toolBlocks = new Map()
-  state.toolNames = new Map()
-  state.nestedAgents = new Map()
+  clearTurnState(state)
   return event
 }
 
