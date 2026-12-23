@@ -67,8 +67,8 @@ func (claudeCode) ContainerEnv() map[string]string {
 	return map[string]string{"IS_SANDBOX": "1"}
 }
 
-// SettingsTarget: a template's settings: go to Claude Code's --settings, which wins over the user's settings.json without changing it.
-func (claudeCode) SettingsTarget() string { return "Claude Code's --settings" }
+// SettingsTarget: a template's settings: are written into Claude Code's settings.json, which egzo generates at every start.
+func (claudeCode) SettingsTarget() string { return "Claude Code's ~/.claude/settings.json" }
 
 // OwnedSettings are the keys egzo writes in Claude Code's settings.json.
 func (claudeCode) OwnedSettings() []OwnedSetting {
@@ -99,6 +99,10 @@ var claudeNotifications = []struct{ matcher, state string }{
 
 func stateCommand(state, reason string) string { return "egzo state " + state + " --reason " + reason }
 
+// Plan generates Claude Code's settings.json whole at every start: the template's settings: and egzo's own keys (its hooks, the model,
+// the workspaces). What Claude Code or a person wrote there since the last start is gone, and so is a settings.json an image shipped: the
+// template's settings: are where Claude Code's configuration goes. The MCP servers are in a file of egzo's own, given with --mcp-config.
+// ~/.claude.json is Claude Code's state (its account, caches and counters): egzo merges into it only what skips the first-run questions.
 func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	home := o.Home
 	trusted := map[string]any{}
@@ -120,26 +124,20 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		"hasCompletedOnboarding": true,
 		"customApiKeyResponses":  map[string]any{"approved": approved, "rejected": []any{}},
 		"projects":               trusted,
-		"mcpServers": map[string]any{
-			// Claude Code defers an MCP server's tools behind tool search unless told otherwise. egzo's tools stay on the model's own
-			// tool list, by the names the instructions use; the browser's many tools are left to tool search, where they take no context.
-			"egzo": map[string]any{
-				"type":       "http",
-				"url":        strings.TrimRight(o.ControlURL, "/") + "/mcp",
-				"headers":    map[string]any{"Authorization": o.Authorization},
-				"alwaysLoad": true,
-			},
+	}
+
+	// Claude Code defers an MCP server's tools behind tool search unless told otherwise. egzo's tools stay on the model's own tool list,
+	// by the names the instructions use; the browser's many tools are left to tool search, where they take no context.
+	servers := map[string]any{
+		"egzo": map[string]any{
+			"type":       "http",
+			"url":        strings.TrimRight(o.ControlURL, "/") + "/mcp",
+			"headers":    map[string]any{"Authorization": o.Authorization},
+			"alwaysLoad": true,
 		},
 	}
-	// The browser's server is egzo's to refresh or delete only when egzo wrote it (`egzo agent browser ...`).
-	statePath := filepath.Join(home, ".claude.json")
-	var replace [][]string
-	entry := map[string]any{"type": "stdio", "command": browserCommand[0], "args": toAny(browserCommand[1:]), "env": map[string]any{}}
-	if value, present, wholesale := o.browserServer(statePath, []string{"mcpServers"}, entry, ownsClaudeCodeBrowser); present {
-		state["mcpServers"].(map[string]any)["playwright"] = value
-		if wholesale {
-			replace = [][]string{{"mcpServers", "playwright"}}
-		}
+	if o.hasBrowser() {
+		servers["playwright"] = map[string]any{"type": "stdio", "command": browserCommand[0], "args": toAny(browserCommand[1:]), "env": map[string]any{}}
 	}
 
 	hooks := map[string]any{}
@@ -152,22 +150,13 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		notifications = append(notifications, map[string]any{"matcher": n.matcher, "hooks": []any{map[string]any{"type": "command", "command": stateCommand(n.state, reason)}}})
 	}
 	hooks["Notification"] = notifications
-	// No permission mode: Claude Code runs with its own default unless the template's settings: name one (permissions.defaultMode),
-	// which reach it with --settings below.
-	permissions := map[string]any{}
-	settings := map[string]any{"hooks": hooks}
+	// No permission mode: Claude Code runs with its own default unless the template's settings: name one (permissions.defaultMode).
+	owned := map[string]any{"hooks": hooks}
 	if len(o.Workspaces) > 1 {
-		extra := make([]any, 0, len(o.Workspaces))
-		for _, dir := range o.Workspaces {
-			extra = append(extra, dir)
-		}
-		permissions["additionalDirectories"] = extra
-	}
-	if len(permissions) > 0 {
-		settings["permissions"] = permissions
+		owned["permissions"] = map[string]any{"additionalDirectories": toAny(o.Workspaces)}
 	}
 	if o.Model != "" {
-		settings["model"] = o.Model
+		owned["model"] = o.Model
 	}
 
 	instructions := InstructionsFor(o)
@@ -175,12 +164,8 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	if len(command) == 0 {
 		command = []string{"claude"}
 	}
-	// The template's settings: go to --settings, as a file egzo writes: Claude Code puts them over the user's settings.json, which keeps
-	// what the user wrote, and a key taken out of the template is gone at the next start.
-	settingsPath := filepath.Join(home, ".egzo", "claude-settings.json")
-	if len(o.Settings) > 0 {
-		command = append(command, "--settings", settingsPath)
-	}
+	mcpPath := filepath.Join(home, ".egzo", "claude-mcp.json")
+	command = append(command, "--mcp-config", mcpPath)
 	if o.Model != "" {
 		command = append(command, "--model", o.Model)
 	}
@@ -192,21 +177,17 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		setup = append(setup, []string{command[0], "auth", "login"})
 	}
 
-	encode := func(value any) []byte { out, _ := json.MarshalIndent(value, "", "  "); return out }
 	plan := Plan{
 		Setup: setup,
 		Files: map[string]File{
-			statePath: {Content: encode(state), Mode: 0o600, Merge: true, Replace: replace},
-			filepath.Join(home, ".claude", "settings.json"): {Content: encode(settings), Mode: 0o644, Merge: true},
+			filepath.Join(home, ".claude.json"):             {Content: encodeJSON(state), Mode: 0o600, Merge: true},
+			filepath.Join(home, ".claude", "settings.json"): {Content: encodeJSON(generate(nil, o.Settings, owned)), Mode: 0o644},
+			// it holds the agent's credentials for control
+			mcpPath:            {Content: encodeJSON(map[string]any{"mcpServers": servers}), Mode: 0o600},
 			o.InstructionsFile: {Content: instructions},
 		},
 		Command:      command,
 		InterruptKey: "\x1b",
-	}
-	if len(o.Settings) > 0 {
-		plan.Files[settingsPath] = File{Content: encodeSettings(o.Settings), Mode: 0o644}
-	} else {
-		plan.Remove = append(plan.Remove, settingsPath)
 	}
 	c.planAHP(o, &plan)
 	return plan, nil

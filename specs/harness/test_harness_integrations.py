@@ -401,12 +401,17 @@ def test_claude_code_runs_with_its_own_permission_mode_trusts_its_workspaces_rep
         assert f"egzo state {reported} --reason {hook}" in commands, hook
     notifications = {group["matcher"]: [h["command"] for h in group["hooks"]] for group in settings["hooks"]["Notification"]}
     assert any("egzo state idle" in c for c in notifications["idle_prompt"]) and any("egzo state blocked" in c for c in notifications["permission_prompt|elicitation_dialog"])
-    server = state["mcpServers"]["egzo"]
+    # the MCP servers are in a file egzo generates, given with --mcp-config, not in Claude Code's state file
+    assert "--mcp-config /home/agent/.egzo/claude-mcp.json" in command, command
+    assert "mcpServers" not in state, "Claude Code's state file holds no server and no credential of egzo's"
+    servers = read_json(engine, p, scratch, "$HOME/.egzo/claude-mcp.json")["mcpServers"]
+    server = servers["egzo"]
     assert server["type"] == "http" and server["url"] == "http://control:7777/mcp" and server["headers"]["Authorization"].startswith("Basic ")
+    assert in_instance(engine, p, scratch, "stat -c %a $HOME/.egzo/claude-mcp.json").stdout.strip() == "600", "it holds the agent's credentials"
     # egzo's tools stay on the model's tool list, by the names the instructions use; the browser's stay behind tool search, where
     # Claude Code puts every MCP server's tools by default
     assert server["alwaysLoad"] is True
-    assert "alwaysLoad" not in state["mcpServers"].get("playwright", {})
+    assert "alwaysLoad" not in servers.get("playwright", {})
 
     # that the model gets egzo's instructions, and exactly what it gets, is pinned by test_harness_happy_path.py and project/test_project_start.py
 
@@ -422,25 +427,27 @@ def test_claude_code_runs_with_its_own_permission_mode_trusts_its_workspaces_rep
 
 
 
-def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_bypasses_permissions_when_they_say_so(sandbox, engine):
-    """settings: go to Claude Code verbatim, through --settings, over the user's settings.json, which egzo leaves without them. Bypass mode
-    as root needs IS_SANDBOX, which egzo always sets, and the dialog that asks to enable it is the template's to skip. The template's
-    keys win over the same keys in the user's settings.json, and Claude Code merges the two: a permission rule of the template's sits
-    beside the workspaces egzo lists in settings.json, in the same permissions object."""
+def test_claude_code_settings_are_the_templates_with_egzos_keys_and_bypass_permissions_when_they_say_so(sandbox, engine):
+    """egzo generates ~/.claude/settings.json whole at every start: the template's settings: verbatim, with egzo's own keys (its hooks, the
+    workspaces) in the same objects. Bypass mode as root needs IS_SANDBOX, which egzo always sets, and the dialog that asks to enable it is
+    the template's to skip. A change made to the file since, by a person, the agent or Claude Code, is gone at the next start: the
+    template wins."""
     p = sandbox
     name = p.spawn("cc-settings", "cc-s", timeout=900)
     command = cmdline(engine, p, name, "claude")
-    assert "--settings /home/agent/.egzo/claude-settings.json" in command, command
-    assert read_json(engine, p, name, "$HOME/.egzo/claude-settings.json") == CC_SETTINGS
-    user = read_json(engine, p, name, "$HOME/.claude/settings.json")
-    assert "defaultMode" not in user.get("permissions", {})
-    assert user["permissions"]["additionalDirectories"] == ["/home/agent/workspace/one", "/home/agent/workspace/two"], "egzo lists the workspaces"
+    assert "--settings" not in command, command
+    settings = read_json(engine, p, name, "$HOME/.claude/settings.json")
+    assert {key: value for key, value in settings.items() if key != "hooks"} == {
+        **CC_SETTINGS,
+        "permissions": {**CC_SETTINGS["permissions"], "additionalDirectories": ["/home/agent/workspace/one", "/home/agent/workspace/two"]},
+    }, settings
     assert "IS_SANDBOX=1" in engine.instance(p.name, name).raw["Config"]["Env"]
-    # the user's own file names another mode: the template's still wins
-    changed = in_instance(engine, p, name, "f=$HOME/.claude/settings.json; jq '.permissions.defaultMode = \"acceptEdits\"' $f > /tmp/s && cat /tmp/s > $f")
+    # a person or the agent names another mode in the file: the next start puts the template's back
+    changed = in_instance(engine, p, name, "f=$HOME/.claude/settings.json; jq '.permissions.defaultMode = \"acceptEdits\" | .theme = \"light\"' $f > /tmp/s && cat /tmp/s > $f")
     assert changed.returncode == 0, changed.stderr
     restart(engine, p, name, "claude")
-    assert read_json(engine, p, name, "$HOME/.claude/settings.json")["permissions"]["defaultMode"] == "acceptEdits", "egzo keeps the user's key"
+    again = read_json(engine, p, name, "$HOME/.claude/settings.json")
+    assert again["permissions"]["defaultMode"] == "bypassPermissions" and "theme" not in again, again
     client = p.pty("agent attach", name, dimensions=(40, 120), timeout=90)
     client.expect(PROMPT_READY["claude-code"], timeout=90)
     time.sleep(1)
@@ -449,7 +456,7 @@ def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_byp
     assert b"bypasspermissionson" in text, f"Claude Code is in the mode the template's settings name: {text[-2000:]!r}"
     for question in FIRST_RUN:
         assert not re.search(question.replace(rb" ", rb""), text), f"first-run prompt on screen: {question!r}"
-    # /permissions shows what Claude Code merged: the template's rule (Allow), and egzo's directories (Workspace, the last tab), which
+    # /permissions shows what Claude Code read: the template's rule (Allow), and egzo's directories (Workspace, the last tab), which
     # lists those outside the one it started in (workdir: one)
     client.send(b"/permissions")
     time.sleep(1)
@@ -461,31 +468,31 @@ def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_byp
         time.sleep(0.5)
     workspace = screen_text(drain(client, 3))
     assert b"Startedin:/home/agent/workspace/one" in workspace, workspace[-2000:]
-    assert b"/home/agent/workspace/two" in workspace, f"egzo's directory is still in Claude Code's permissions: {workspace[-2000:]!r}"
+    assert b"/home/agent/workspace/two" in workspace, f"egzo's directory is in Claude Code's permissions: {workspace[-2000:]!r}"
     client.send(b"\x1b")
     time.sleep(0.5)
     client.send(b"\x1d")
     client.expect(pexpect.EOF)
 
 
-def test_claude_code_drops_settings_a_template_no_longer_has_at_its_next_start(sandbox, engine):
-    """The file --settings reads is the template's, written at every start: one left in a kept home by settings: the template no longer
-    has is removed, and Claude Code runs with its own defaults again."""
+def test_claude_code_drops_a_setting_the_template_does_not_have_at_its_next_start(sandbox, engine):
+    """A key written into settings.json that the template does not have (a mode a person picked, or one an image shipped) is gone at the
+    next start, and Claude Code runs with its own defaults again."""
     p = sandbox
     name = p.spawn("cc-two", "cc-gone", timeout=900)
-    assert "--settings" not in cmdline(engine, p, name, "claude")
-    left = in_instance(engine, p, name, "mkdir -p $HOME/.egzo && echo '{\"permissions\": {\"defaultMode\": \"bypassPermissions\"}}' > $HOME/.egzo/claude-settings.json")
+    left = in_instance(engine, p, name, "f=$HOME/.claude/settings.json; "
+                                        "jq '.permissions.defaultMode = \"bypassPermissions\" | .skipDangerousModePermissionPrompt = true' $f > /tmp/s && cat /tmp/s > $f")
     assert left.returncode == 0, left.stderr
     restart(engine, p, name, "claude")
-    assert in_instance(engine, p, name, "test -e $HOME/.egzo/claude-settings.json").returncode != 0, "the old settings are removed"
-    assert "--settings" not in cmdline(engine, p, name, "claude")
+    settings = read_json(engine, p, name, "$HOME/.claude/settings.json")
+    assert "defaultMode" not in settings["permissions"] and "skipDangerousModePermissionPrompt" not in settings, settings
     client = p.pty("agent attach", name, dimensions=(40, 120), timeout=90)
     client.expect(PROMPT_READY["claude-code"], timeout=90)
     time.sleep(1)
     text = screen_text(client.before + client.after + drain(client, 3))
     client.send(b"\x1d")
     client.expect(pexpect.EOF)
-    assert b"bypasspermissionson" not in text, f"the old settings' mode is gone: {text[-2000:]!r}"
+    assert b"bypasspermissionson" not in text, f"the mode written into the file is gone: {text[-2000:]!r}"
 
 
 def test_opencode_runs_with_its_own_permissions_reports_through_a_plugin_and_reaches_its_tools(sandbox, engine):
@@ -515,29 +522,24 @@ def test_opencode_runs_with_its_own_permissions_reports_through_a_plugin_and_rea
 
 
 
-def test_opencode_takes_the_templates_settings_over_its_config_file(sandbox, engine):
-    """settings: go to OpenCode verbatim, in OPENCODE_CONFIG_CONTENT, which it merges over its config files: opencode.json keeps what the
-    user and egzo wrote, and the template's keys win (share, which egzo's opencode.json sets to disabled)."""
+def test_opencode_config_is_the_templates_settings_with_egzos_keys(sandbox, engine):
+    """egzo generates opencode.json whole at every start: its defaults, the template's settings: over them (share, which egzo's default
+    sets to disabled), and egzo's own keys in the same objects (its MCP server beside the template's). Nothing goes over the file in the
+    environment, so what OpenCode loads is that file. A change made to it since is gone at the next start: the template wins."""
     p = sandbox
     name = p.spawn("oc-settings", "oc-s", timeout=900)
-    content = json.loads(process_env(engine, p, name, "opencode")["OPENCODE_CONFIG_CONTENT"])
-    assert content == OC_SETTINGS
+    assert "OPENCODE_CONFIG_CONTENT" not in process_env(engine, p, name, "opencode")
     config = read_json(engine, p, name, "$HOME/.config/opencode/opencode.json")
-    assert "permissions" not in config and config["share"] == "disabled", "the template's settings stay out of the user's file"
-    assert "mine" not in config["mcp"]["servers"] and "egzo" in config["mcp"]["servers"]
-    # what OpenCode itself loads: its config sources, lowest precedence first. The template's settings are the inline
-    # document (OPENCODE_CONFIG_CONTENT has no path), after the user's opencode.json, so its share wins.
+    assert config["share"] == "manual" and config["permissions"] == OC_SETTINGS["permissions"], config
+    assert config["mcp"]["servers"]["mine"] == OC_SETTINGS["mcp"]["servers"]["mine"] and "egzo" in config["mcp"]["servers"]
+    # what OpenCode itself loads: its config sources, lowest precedence first; the generated file is the only one egzo gives it
     resolved = in_instance(engine, p, name, "opencode debug config")
     assert resolved.returncode == 0, resolved.stderr
     sources = json_document(resolved.stdout)
     documents = [s for s in sources if s.get("type") == "document"]
-    file_at = next(i for i, s in enumerate(documents) if s.get("path", "").endswith("/.config/opencode/opencode.json"))
-    inline_at = next(i for i, s in enumerate(documents) if "path" not in s)
-    assert documents[file_at]["info"]["share"] == "disabled", sources
-    assert inline_at > file_at, f"the template's settings load after the user's file, so they win: {sources}"
-    assert documents[inline_at]["info"] == OC_SETTINGS, sources
-    # OpenCode merges the two: the template's MCP server sits beside egzo's, in the same servers object. The TUI's service, which
-    # holds the template's settings, answers `opencode mcp list`; it lists its servers once it has connected them.
+    assert [s for s in documents if s.get("path", "").endswith("/.config/opencode/opencode.json")][0]["info"]["share"] == "manual", sources
+    assert not [s for s in documents if "path" not in s], f"no inline document over the file: {sources}"
+    # OpenCode loads both servers. The TUI's service answers `opencode mcp list`; it lists its servers once it has connected them.
     deadline, servers = time.time() + 120, ""
     while time.time() < deadline:
         servers = in_instance(engine, p, name, "opencode mcp list").stdout
@@ -545,6 +547,12 @@ def test_opencode_takes_the_templates_settings_over_its_config_file(sandbox, eng
             break
         time.sleep(3)
     assert re.search(r"✓ egzo\s+connected", servers) and re.search(r"✓ mine\s+connected", servers), servers
+    # a change made in the file is reset at the next start
+    changed = in_instance(engine, p, name, "f=$HOME/.config/opencode/opencode.json; jq '.share = \"auto\" | .theme = \"light\"' $f > /tmp/c && cat /tmp/c > $f")
+    assert changed.returncode == 0, changed.stderr
+    restart(engine, p, name, "opencode")
+    again = read_json(engine, p, name, "$HOME/.config/opencode/opencode.json")
+    assert again["share"] == "manual" and "theme" not in again, again
 
 
 def test_claude_code_gets_its_stand_in_for_a_subscription_token_in_the_oauth_variable(sandbox, engine):

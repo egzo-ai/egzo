@@ -54,6 +54,9 @@ Rules for a derived image:
   all, and is the better place for tools.
 - **Prefer the image to a runtime install.** Anything an agent installs into its home volume survives, but
   anything it installs system-wide does not, and an image gives every instance the same tools.
+- **The harness's config is the template's.** egzo generates the harness's config file at every start (Claude Code's
+  `~/.claude/settings.json`, Codex's `~/.codex/config.toml`, OpenCode's `~/.config/opencode/opencode.json`): one your image ships at
+  that path is replaced. Put that configuration in the template's [`settings:`](harnesses.md#settings).
 
 After changing the image tag, the template changes, so running instances become stale: `egzo project up`, `egzo agent rm`, spawn again.
 

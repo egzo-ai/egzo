@@ -30,7 +30,7 @@ func TestAHarnessRegistersTheBrowserNextToTheEgzoServerWhenTheImageHasOne(t *tes
 	o := withBrowser(options(t), true)
 
 	plan, _ := claudeCode{}.Plan(o, nil)
-	servers := get(t, decode(t, plan, filepath.Join(o.Home, ".claude.json")), "mcpServers")
+	servers := get(t, decode(t, plan, filepath.Join(o.Home, ".egzo", "claude-mcp.json")), "mcpServers")
 	want := `{"args":["agent","browser"],"command":"egzo","env":{},"type":"stdio"}`
 	if got := marshal(get(t, servers, "playwright")); got != want {
 		t.Errorf("claude-code server = %s, want %s", got, want)
@@ -48,198 +48,54 @@ func TestAHarnessRegistersTheBrowserNextToTheEgzoServerWhenTheImageHasOne(t *tes
 	if get(t, servers, "egzo") == nil {
 		t.Error("opencode: the egzo server is gone")
 	}
-}
 
-func TestAStaleBrowserServerIsRemovedFromAPersistedHomeAndWhatTheUserAddedStays(t *testing.T) {
-	cases := []struct {
-		name        string
-		integration Integration
-		path        []string
-		key         string
-		existing    string
-	}{
-		{"claude-code", claudeCode{}, []string{".claude.json"}, "mcpServers",
-			`{"mcpServers":{"playwright":{"type":"stdio","command":"egzo","args":["agent","browser"]},"mine":{"type":"stdio","command":"x"}}}`},
-		{"opencode", openCode{}, []string{".config", "opencode", "opencode.json"}, "mcp.servers",
-			`{"mcp":{"servers":{"playwright":{"type":"local","command":["egzo","agent","browser"]},"mine":{"type":"local","command":["x"]}}}}`},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			o := options(t)
-			path := filepath.Join(append([]string{o.Home}, c.path...)...)
-			os.MkdirAll(filepath.Dir(path), 0o755)
-			os.WriteFile(path, []byte(c.existing), 0o600)
-			servers := func() map[string]any {
-				var config map[string]any
-				data, _ := os.ReadFile(path)
-				json.Unmarshal(data, &config)
-				return at(config, c.key)
-			}
-
-			plan, _ := c.integration.Plan(withBrowser(o, false), nil)
-			if err := plan.Write(); err != nil {
-				t.Fatal(err)
-			}
-			if _, stale := servers()["playwright"]; stale {
-				t.Errorf("the stale playwright server is still there: %v", servers())
-			}
-			if servers()["mine"] == nil || servers()["egzo"] == nil {
-				t.Errorf("a server the user added, or egzo's own, is gone: %v", servers())
-			}
-
-			plan, _ = c.integration.Plan(withBrowser(o, true), nil)
-			if err := plan.Write(); err != nil {
-				t.Fatal(err)
-			}
-			if servers()["playwright"] == nil || servers()["mine"] == nil {
-				t.Errorf("the browser came back without the user's server: %v", servers())
-			}
-		})
+	plan, _ = codex{}.Plan(o, nil)
+	config := string(plan.Files[filepath.Join(o.Home, ".codex", "config.toml")].Content)
+	if !strings.Contains(config, "\n[mcp_servers.playwright]\nargs = [\"agent\",\"browser\"]\ncommand = \"egzo\"\n") {
+		t.Errorf("codex: no browser server in\n%s", config)
 	}
 }
 
-// browserCase is one harness, as a round trip through the file the plan merges into.
-type browserCase struct {
-	name        string
-	integration Integration
-	path        []string
-	key         string
-}
-
-var browserCases = []browserCase{
-	{"claude-code", claudeCode{}, []string{".claude.json"}, "mcpServers"},
-	{"opencode", openCode{}, []string{".config", "opencode", "opencode.json"}, "mcp.servers"},
-}
-
-// roundTrip writes existing (when not empty) where the harness keeps it, applies the plan and returns the servers.
-func roundTrip(t *testing.T, c browserCase, existing string, browser bool) map[string]any {
-	t.Helper()
-	o := options(t)
-	path := filepath.Join(append([]string{o.Home}, c.path...)...)
-	if existing != "" {
-		os.MkdirAll(filepath.Dir(path), 0o755)
-		os.WriteFile(path, []byte(existing), 0o600)
+// Configuration files are generated whole: a server that is in the file from an earlier run, egzo's or anyone's, is not there after
+// the next start unless egzo or the template writes it, and Claude Code's state file is never given one.
+func TestWithoutABrowserNoHarnessHasABrowserServerWhateverItsHomeHeld(t *testing.T) {
+	o := withBrowser(options(t), false)
+	old := map[string]string{
+		filepath.Join(o.Home, ".egzo", "claude-mcp.json"):             `{"mcpServers": {"playwright": {"command": "egzo", "args": ["agent", "browser"]}}}`,
+		filepath.Join(o.Home, ".config", "opencode", "opencode.json"): `{"mcp": {"servers": {"playwright": {"command": ["npx", "@playwright/mcp"]}, "mine": {"command": ["x"]}}}}`,
+		filepath.Join(o.Home, ".codex", "config.toml"):                "[mcp_servers.playwright]\ncommand = \"egzo\"\n",
 	}
-	plan, err := c.integration.Plan(withBrowser(o, browser), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := plan.Write(); err != nil {
-		t.Fatal(err)
-	}
-	var config map[string]any
-	data, _ := os.ReadFile(path)
-	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatal(err)
-	}
-	return at(config, c.key)
-}
-
-func TestAFreshHomeGetsTheBrowserServer(t *testing.T) {
-	want := map[string]string{
-		"claude-code": `{"args":["agent","browser"],"command":"egzo","env":{},"type":"stdio"}`,
-		"opencode":    `{"command":["egzo","agent","browser"],"type":"local"}`,
-	}
-	for _, c := range browserCases {
-		servers := roundTrip(t, c, "", true)
-		if got := marshal(servers["playwright"]); got != want[c.name] {
-			t.Errorf("%s: playwright = %s, want %s", c.name, got, want[c.name])
-		}
-		if servers["egzo"] == nil {
-			t.Errorf("%s: the egzo server is missing", c.name)
-		}
-	}
-}
-
-func TestAnEntryEgzoWroteIsReplacedWholesaleNotMerged(t *testing.T) {
-	existing := map[string]string{
-		"claude-code": `{"mcpServers":{"playwright":{"type":"stdio","command":"egzo","args":["agent","browser","--old"],"env":{"A":"1"}},"mine":{"command":"x"}}}`,
-		"opencode":    `{"mcp":{"servers":{"playwright":{"type":"local","command":["egzo","agent","browser","--old"],"disabled":true,"environment":{"A":"1"}},"mine":{"command":["x"]}}}}`,
-	}
-	want := map[string]string{
-		"claude-code": `{"args":["agent","browser"],"command":"egzo","env":{},"type":"stdio"}`,
-		"opencode":    `{"command":["egzo","agent","browser"],"type":"local"}`,
-	}
-	for _, c := range browserCases {
-		servers := roundTrip(t, c, existing[c.name], true)
-		if got := marshal(servers["playwright"]); got != want[c.name] {
-			t.Errorf("%s: playwright = %s, want %s", c.name, got, want[c.name])
-		}
-		if servers["mine"] == nil || servers["egzo"] == nil {
-			t.Errorf("%s: another server was touched: %v", c.name, servers)
-		}
-	}
-}
-
-func TestAServerTheUserWroteIsLeftAloneWhateverTheImageHas(t *testing.T) {
-	existing := map[string]string{
-		"claude-code": `{"mcpServers":{"playwright":{"type":"stdio","command":"npx","args":["@playwright/mcp@latest","--headless"],"env":{"A":"1"}}}}`,
-		"opencode":    `{"mcp":{"servers":{"playwright":{"type":"local","command":["npx","@playwright/mcp"],"disabled":true}}}}`,
-	}
-	for _, c := range browserCases {
-		for _, browser := range []bool{true, false} {
-			servers := roundTrip(t, c, existing[c.name], browser)
-			var want map[string]any
-			json.Unmarshal([]byte(existing[c.name]), &want)
-			if got, wanted := marshal(servers["playwright"]), marshal(at(want, c.key)["playwright"]); got != wanted {
-				t.Errorf("%s (browser %v): playwright = %s, want it untouched: %s", c.name, browser, got, wanted)
-			}
-			if servers["egzo"] == nil {
-				t.Errorf("%s: the egzo server is missing", c.name)
-			}
-		}
-	}
-}
-
-func TestWithoutABrowserOnlyAnEntryEgzoWroteIsDeleted(t *testing.T) {
-	for _, c := range browserCases {
-		fresh := roundTrip(t, c, "", false)
-		if _, present := fresh["playwright"]; present {
-			t.Errorf("%s: a server for a browser the image lacks: %v", c.name, fresh)
-		}
-	}
-	// the other test (a stale server is removed) covers the entry egzo wrote
-}
-
-func TestOnlyAnEntryThatLooksLikeEgzosOwnIsEgzos(t *testing.T) {
-	for _, c := range []struct {
-		name     string
-		entry    string
-		claude   bool
-		opencode bool
-	}{
-		{"egzo's own", `{"command":"egzo","args":["agent","browser"]}`, true, false},
-		{"egzo's own with more arguments", `{"command":"egzo","args":["agent","browser","--x"]}`, true, false},
-		{"egzo's own for OpenCode", `{"command":["egzo","agent","browser"]}`, false, true},
-		{"egzo's own for OpenCode with more", `{"command":["egzo","agent","browser","--x"]}`, false, true},
-		{"egzo with other arguments", `{"command":"egzo","args":["something","else"]}`, false, false},
-		{"egzo without arguments", `{"command":"egzo"}`, false, false},
-		{"egzo with other arguments for OpenCode", `{"command":["egzo","mine"]}`, false, false},
-		{"egzo alone for OpenCode", `{"command":["egzo"]}`, false, false},
-		{"egzo agent only", `{"command":["egzo","agent"]}`, false, false},
-		{"another program", `{"command":"npx","args":["agent","browser"]}`, false, false},
-		{"another program for OpenCode", `{"command":["npx","egzo","agent","browser"]}`, false, false},
-		{"not an object", `"egzo"`, false, false},
-		{"arguments of the wrong type", `{"command":"egzo","args":"agent browser"}`, false, false},
-	} {
-		var entry any
-		if err := json.Unmarshal([]byte(c.entry), &entry); err != nil {
+	for path, content := range old {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if got := ownsClaudeCodeBrowser(entry); got != c.claude {
-			t.Errorf("%s: Claude Code owns = %v, want %v", c.name, got, c.claude)
-		}
-		if got := ownsOpenCodeBrowser(entry); got != c.opencode {
-			t.Errorf("%s: OpenCode owns = %v, want %v", c.name, got, c.opencode)
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-}
-
-// at is the object at a dotted key of a decoded config ("mcp.servers").
-func at(config map[string]any, key string) map[string]any {
-	object := config
-	for _, part := range strings.Split(key, ".") {
-		object, _ = object[part].(map[string]any)
+	for _, integration := range []Integration{claudeCode{}, openCode{}, codex{}} {
+		plan, err := integration.Plan(o, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.Write(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return object
+	for path := range old {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "playwright") || strings.Contains(string(data), "mine") {
+			t.Errorf("%s keeps a server egzo does not write:\n%s", path, data)
+		}
+		if !strings.Contains(string(data), "egzo") {
+			t.Errorf("%s has no egzo server:\n%s", path, data)
+		}
+	}
+	state, _ := os.ReadFile(filepath.Join(o.Home, ".claude.json"))
+	if strings.Contains(string(state), "mcpServers") {
+		t.Errorf("egzo gives Claude Code's state file MCP servers: %s", state)
+	}
 }

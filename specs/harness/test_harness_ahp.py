@@ -98,9 +98,11 @@ def test_an_agent_spawned_in_ahp_mode_serves_ahp_inside_its_container(ahp, engin
     assert result, "egzo agent ahp reaches the plugin's server: " + bridge(engine, ahp, name, INIT, seconds=3).stderr
     assert result["protocolVersion"] == "1.0.0"
     assert result["serverInfo"]["name"] == "opencode-ahp"
-    # the user's opencode.json is left alone: the plugin comes through OpenCode's environment
+    # the plugin is in the opencode.json egzo generates, with this start's token, and only the agent reads it
     config = json.loads(in_instance(engine, ahp, name, "cat $HOME/.config/opencode/opencode.json").stdout)
-    assert "opencode-ahp" not in json.dumps(config)
+    (plugin,) = [p for p in config["plugins"] if "opencode-ahp" in p["package"]]
+    assert plugin["options"]["token"] == endpoint["token"] and plugin["options"]["host"] == "127.0.0.1"
+    assert in_instance(engine, ahp, name, "stat -c %a $HOME/.config/opencode/opencode.json").stdout.strip() == "600"
 
 
 def test_an_agent_spawned_without_it_has_no_ahp_server(ahp, engine):

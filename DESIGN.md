@@ -47,10 +47,15 @@ Rules:
    modes, Codex's `approval_policy`, OpenCode's rules, none at all for pi), and one egzo word
    translated into each of them did not generalize. So:
    - egzo picks no permission mode. A template's `settings:` is written verbatim into the harness's
-     own configuration, with the keys that harness documents, and wins over the user's own files
-     without rewriting them (Claude Code's `--settings`, Codex's `-c`, OpenCode's
-     `OPENCODE_CONFIG_CONTENT`). egzo does not translate or validate the keys inside, and promises
-     nothing about them: they follow the harness's version.
+     own configuration, with the keys that harness documents. egzo does not translate or validate
+     the keys inside, and promises nothing about them: they follow the harness's version.
+   - The harness's config file is generated whole at every start (#555): egzo's keys and the
+     template's `settings:`, merged in memory and written once (Claude Code's `settings.json`,
+     Codex's `config.toml`, OpenCode's `opencode.json`). No overlay over it, no merge into what an
+     earlier run left: egzo controls the sandbox, so what that file says is what the harness runs
+     with, and the template wins over a change made in the TUI or a file an image shipped. State
+     files (Claude Code's `~/.claude.json`, Codex's `auth.json`) are the harness's: egzo merges
+     only the few keys that skip the first-run questions.
    - The keys egzo writes into the same configuration (its MCP servers, hooks and plugins,
      instructions, AHP plumbing, the model) are egzo's: `project check` refuses them, and refuses
      `settings:` on a harness egzo does not configure. Everything else in `settings:` wins over
@@ -1033,14 +1038,15 @@ Decisions taken while building (reversible; each is covered by specs):
 - **Harness images** carry the egzo binary (`COPY --from=<egzo image>`), `HOME=/home/agent` (a volume
   `<project>_<agent>-home`, so `/resume` and settings survive recreating the agent) and
   `ENTRYPOINT egzo agent run --`. An integration (`internal/harness`) is pure: from the agent's definition it
-  produces files (merged into what the harness already keeps in the volume), a command line and the interrupt
-  key. Claude Code: `~/.claude.json` (onboarding done, each workspace trusted, the last 20 characters of the agent's stand-in in `ANTHROPIC_API_KEY`
-  pre-approved, the `egzo` MCP server), `~/.claude/settings.json` (hooks `egzo state <state> --reason <Name>`, the extra workspaces as
-  `permissions.additionalDirectories`), `--model`, `--append-system-prompt` with the platform instructions + the agent's prompt,
-  `--settings ~/.egzo/claude-settings.json` with the template's `settings:`, `IS_SANDBOX=1`. No permission mode of egzo's. OpenCode:
-  `opencode.json` (the MCP server, model, instructions), the template's `settings:` in `OPENCODE_CONFIG_CONTENT`, and a plugin that
-  reports `SessionStart` when it loads (OpenCode only creates a session on the first prompt), `UserPromptSubmit` from `chat.message` and
-  `Stop` from `session.idle`. Codex: `-c` overrides only, egzo's then the template's `settings:`, one for each value.
+  produces files (config files generated whole, a state file merged into), a command line and the interrupt
+  key. Claude Code: `~/.claude.json` merged into (onboarding done, each workspace trusted, the last 20 characters of the agent's stand-in
+  in `ANTHROPIC_API_KEY` pre-approved), `~/.claude/settings.json` generated (the template's `settings:`, hooks
+  `egzo state <state> --reason <Name>`, the extra workspaces as `permissions.additionalDirectories`, the model), `--mcp-config
+  ~/.egzo/claude-mcp.json` (the `egzo` MCP server, the browser's), `--model`, `--append-system-prompt` with the platform instructions +
+  the agent's prompt, `IS_SANDBOX=1`. No permission mode of egzo's. OpenCode: `opencode.json` generated (the template's `settings:`, the
+  MCP servers, model, instructions, the AHP plugin in AHP mode), and a plugin that reports `SessionStart` when it loads (OpenCode only
+  creates a session on the first prompt), `UserPromptSubmit` from `chat.message` and `Stop` from `session.idle`. Codex: `config.toml`
+  generated (egzo's defaults, the template's `settings:`, egzo's keys) and `--dangerously-bypass-hook-trust`.
 - **Messages and delivery** (`internal/control`, `internal/session`; the model is in "Messages"). The control
   sidecar keeps the messages and their states in memory, rebuilt from the event log, and derives the activity
   (`starting | idle | working | blocked`) from the states the harness reports (Claude Code's hooks run `egzo state`; OpenCode's plugin posts to `/v1/state`). The holder asks
