@@ -329,7 +329,8 @@ const MEMBERS = [['cv', 'owner'], ['mc', 'administrator'], ['pr', 'administrator
 /* ---------- terminal screens (example output) ---------- */
 const box = (w, lines, cls = 'fg-k') => {
   const top = `<span class="${cls}">╭${'─'.repeat(w)}╮</span>`, bot = `<span class="${cls}">╰${'─'.repeat(w)}╯</span>`;
-  const vis = (h) => [...h.replace(/<[^>]*>/g, '').replace(/&[a-z]+;/g, '_')].length;
+  // the visible width of a line of markup: parse it (a template runs nothing) and count the characters of its text
+  const vis = (h) => { const t = document.createElement('template'); t.innerHTML = h; return [...t.content.textContent].length; };
   return [top, ...lines.map(([html]) => `<span class="${cls}">│</span> ${html}${' '.repeat(Math.max(0, w - 1 - vis(html)))}<span class="${cls}">│</span>`), bot].join('\n');
 };
 // Non-ASCII glyphs get a fixed 1ch cell so fallback fonts can't break the grid (xterm does this natively).

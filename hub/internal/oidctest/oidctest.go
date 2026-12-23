@@ -36,6 +36,9 @@ type Provider struct {
 	UserinfoSubject string
 	// Profile gives the claims of a user beyond sub; by default user@example.com (verified), name and preferred_username user.
 	Profile func(user string) map[string]any
+	// RedirectURIs are the client's registered redirect URIs. As at a real provider, an authorization request whose redirect_uri
+	// is not one of them, exactly, is refused rather than sent back there.
+	RedirectURIs []string
 
 	key *rsa.PrivateKey
 
@@ -59,12 +62,13 @@ func (p *Provider) profile(user string) map[string]any {
 	return map[string]any{"email": user + "@example.com", "email_verified": true, "name": user, "preferred_username": user}
 }
 
-func New(issuer, clientID, clientSecret string) *Provider {
+// New makes a provider for one client, which may be sent back only to redirectURIs.
+func New(issuer, clientID, clientSecret string, redirectURIs ...string) *Provider {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		panic(err)
 	}
-	return &Provider{Issuer: issuer, ClientID: clientID, ClientSecret: clientSecret, key: key, codes: map[string]grant{}, tokens: map[string]string{}}
+	return &Provider{Issuer: issuer, ClientID: clientID, ClientSecret: clientSecret, RedirectURIs: redirectURIs, key: key, codes: map[string]grant{}, tokens: map[string]string{}}
 }
 
 func (p *Provider) Handler() http.Handler {
@@ -105,6 +109,10 @@ func (p *Provider) authorizeForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown client", http.StatusBadRequest)
 		return
 	}
+	if _, ok := p.registered(q.Get("redirect_uri")); !ok {
+		http.Error(w, "unregistered redirect_uri", http.StatusBadRequest)
+		return
+	}
 	fields := map[string]string{}
 	for _, k := range []string{"client_id", "redirect_uri", "state", "nonce", "response_type", "scope", "code_challenge", "code_challenge_method"} {
 		fields[k] = q.Get(k)
@@ -117,9 +125,15 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	user, redirect := r.Form.Get("user"), r.Form.Get("redirect_uri")
-	if r.Form.Get("client_id") != p.ClientID || user == "" || redirect == "" {
+	user := r.Form.Get("user")
+	if r.Form.Get("client_id") != p.ClientID || user == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	// The browser goes back to the registered URI, never to what the form says: the form only picks one.
+	redirect, ok := p.registered(r.Form.Get("redirect_uri"))
+	if !ok {
+		http.Error(w, "unregistered redirect_uri", http.StatusBadRequest)
 		return
 	}
 	challenge := ""
@@ -139,6 +153,16 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 	q.Set("state", r.Form.Get("state"))
 	target.RawQuery = q.Encode()
 	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+// registered returns the registered redirect URI that uri names exactly.
+func (p *Provider) registered(uri string) (string, bool) {
+	for _, registered := range p.RedirectURIs {
+		if registered == uri {
+			return registered, true
+		}
+	}
+	return "", false
 }
 
 func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
