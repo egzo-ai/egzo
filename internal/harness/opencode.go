@@ -186,7 +186,8 @@ func (o openCode) Plan(opts Options, args []string) (Plan, error) {
 	// The template's settings: go to OPENCODE_CONFIG_CONTENT, which OpenCode merges over its config files: they win over the
 	// opencode.json egzo merges into, which keeps what the user wrote, and a key taken out of the template is gone at the next start.
 	if len(opts.Settings) > 0 {
-		plan.Env = map[string]string{"OPENCODE_CONFIG_CONTENT": string(encodeSettings(opts.Settings))}
+		encoded, _ := json.Marshal(opts.Settings)
+		plan.Env = map[string]string{"OPENCODE_CONFIG_CONTENT": string(encoded)}
 	}
 	endpoint := filepath.Join(opts.Home, AHPEndpointFile)
 	if !opts.AHP || opts.Exists == nil || !opts.Exists(OpenCodeAHPPlugin) {
@@ -271,7 +272,9 @@ func openCodeAHPConfig(token string, settings map[string]any) string {
 	encoded, _ := json.Marshal(config)
 	if len(settings) > 0 {
 		merged, _ := MergeJSON(encodeSettings(settings), encoded)
-		return string(bytes.TrimSpace(merged))
+		var compact bytes.Buffer
+		_ = json.Compact(&compact, merged)
+		return compact.String()
 	}
 	return string(encoded)
 }
