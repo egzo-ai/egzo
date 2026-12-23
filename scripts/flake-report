@@ -23,8 +23,12 @@ issue number (#450, #451, #452, #453, #454, #467), or a line
 `flake-signature: <regex>` in the issue body. A failure matching a closed `flaky`
 issue after it was closed is flagged as a regression of that issue.
 
-Experimental cells (currently rootful `podman`) are excluded from the flake
-ranking and summaries by default; --include-experimental includes them.
+Cells listed in EXPERIMENTAL_CELLS are excluded from the flake ranking and
+summaries by default; --include-experimental includes them. The list holds only
+rootful `podman`, which has had no cell since it was dropped from CI (#252): its
+old artifacts would swamp the report. Every cell that runs today is ranked,
+the experimental docker-sysbox and podman-rootless included, since their
+pull-request jobs are required checks like every cell's.
 
 Usage:
   scripts/flake-report [--cache DIR] [--limit 300] [--top 30]
@@ -57,9 +61,12 @@ CELLS = (
 )
 SHARDS = ("smoke", "harness-ahp", "harness-tui", "project", "rest")
 
-# The matrix of .github/workflows/specs.yml marks rootful Podman experimental
-# and does not run it on pull requests (continue-on-error on main). It is kept
-# out of the flake ranking by default; --include-experimental puts it back.
+# Cells kept out of the flake ranking by default; --include-experimental puts them back.
+# Only rootful `podman`: it has no cell since it was dropped from CI (#252), and its old
+# artifacts, still in the window, would swamp the report. Not the `experimental` cells of
+# .github/workflows/specs.yml (docker-sysbox, podman-rootless): they cannot fail a run on
+# main, but their pull-request jobs are required checks like every cell's, so their flakes
+# are ranked with the rest.
 EXPERIMENTAL_CELLS = ("podman",)
 
 # Classification thresholds.
@@ -778,12 +785,12 @@ def render_markdown(report: dict, counts: dict) -> str:
         "probably real. A cell where a spec fails on 80% or more of at least 5 main runs is **broken "
         "on that cell** (platform-consistent), not a flake."
     )
-    if not report["include_experimental"]:
+    if not report["include_experimental"] and EXPERIMENTAL_CELLS:
         lines.append("")
         lines.append(
-            "Experimental cells (currently rootful `podman`, not a required pull-request check) "
-            "are excluded from the flake ranking and from the summaries below; pass "
-            "`--include-experimental` to include them. They have their own section."
+            "Rootful `podman`, which has had no cell since #252, is left out of the flake ranking "
+            "and of the summaries below; pass `--include-experimental` to include its old artifacts. "
+            "It has its own section."
         )
     lines.append("")
     lines.append("## Summary by cell")
@@ -794,7 +801,7 @@ def render_markdown(report: dict, counts: dict) -> str:
     lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for cell in sorted(counts["by_cell"]):
         c = counts["by_cell"][cell]
-        label = cell + (" (experimental)" if cell in EXPERIMENTAL_CELLS else "")
+        label = cell + (" (no cell since #252)" if cell in EXPERIMENTAL_CELLS else "")
         lines.append(
             f"| {label} | {c['artifacts']} | {c['testcases']} | {c['passed']} | {c['failed']} | "
             f"{c['skipped']} | {c['flaky']} | {c['broken']} | {c['consistent']} | {c['other']} |"
@@ -876,13 +883,13 @@ def render_markdown(report: dict, counts: dict) -> str:
     lines.append("")
     experimental = report["experimental"]
     if experimental:
-        lines.append("## Experimental cells")
+        lines.append("## Rootful Podman (no cell since #252)")
         lines.append("")
         if report["include_experimental"]:
-            lines.append("Experimental cells are included in the flake ranking (`--include-experimental`).")
+            lines.append("Its old artifacts are included in the flake ranking (`--include-experimental`).")
         else:
             lines.append(
-                "Experimental cells are excluded from the flake ranking and summaries "
+                "Its old artifacts are excluded from the flake ranking and summaries "
                 "(`--include-experimental` includes them)."
             )
         lines.append("")
@@ -984,8 +991,8 @@ def render_markdown(report: dict, counts: dict) -> str:
         "2% to <80%; broken on cell when it fails on >=80% of at least 5 main runs; consistent on a "
         "sha when it fails in every occurrence on that sha (no pass anywhere on that sha). "
         "Consistent-on-sha is checked before flaky; a PR failure is flaky only with same-sha pass "
-        "evidence on that cell. Experimental cells (rootful `podman`) are excluded from the ranking "
-        "and summaries unless `--include-experimental` is passed."
+        "evidence on that cell. Rootful `podman`, which has no cell any more, is excluded from the "
+        "ranking and summaries unless `--include-experimental` is passed."
     )
     lines.append(
         "- Signature: the first non-empty line of the JUnit failure message, with timestamps, "
@@ -1015,7 +1022,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--top", type=int, default=30, help="flaky specs in the top table (default 30)")
     parser.add_argument("--cache", default=DEFAULT_CACHE, help=f"download cache directory (default {DEFAULT_CACHE})")
     parser.add_argument("--jobs", type=int, default=8, help="parallel gh download workers (default 8)")
-    parser.add_argument("--include-experimental", action="store_true", help="include experimental cells (rootful podman) in the flake ranking")
+    parser.add_argument("--include-experimental", action="store_true", help="include rootful podman (no cell since #252; its old artifacts) in the flake ranking")
     parser.add_argument("--format", choices=("markdown", "json"), default="markdown")
     args = parser.parse_args(argv)
 

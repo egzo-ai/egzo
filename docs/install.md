@@ -4,8 +4,8 @@
 
 **Linux** with Docker is the supported host in 1.0: Docker on amd64 and arm64, with gVisor, or with Kata. Rootless Podman and
 sysbox are experimental: their CI cells run every spec but do not hold a release. Rootful Podman is unsupported in 1.0
-([Using Podman](podman.md)). The specs run on a set of reference platforms in CI: every pull request runs a smoke set on each of them, and the whole
-suite on gVisor, Kata and rootless Podman.
+([Using Podman](podman.md)). The specs run on a set of reference platforms in CI: every pull request runs a smoke set on each of
+them, and the whole suite on gVisor, Kata and rootless Podman.
 
 **Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
 

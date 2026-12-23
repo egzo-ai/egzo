@@ -7,8 +7,8 @@ only). Making that default sysbox's `sysbox-runc` is a decision for the host, an
 use.
 
 Sysbox is **experimental** in 1.0: its CI cell runs every spec but does not hold a release (below). The supported platforms are
-Docker on amd64 and arm64, gVisor and Kata. Sysbox works on **rootful Docker only**. On Podman it does not apply (sysbox is registered as a Docker runtime and
-needs root and systemd on the host), and a rootless engine cannot use it.
+Docker on amd64 and arm64, gVisor and Kata. Sysbox works on **rootful Docker only**. On Podman it does not apply (sysbox is
+registered as a Docker runtime and needs root and systemd on the host), and a rootless engine cannot use it.
 
 ## Why sysbox
 

@@ -101,7 +101,7 @@ Every cell is Ubuntu 26.04, so a green cell reads as "works on Ubuntu 26.04 for 
 for other distributions). Still open: red specs for unbuilt features against the required checks
 ([#135](https://github.com/egzo-ai/egzo/issues/135)).
 
-The README shows one badge per cell (podman left out, as it is not supported) from the last run on `main`. GitHub's own badge is per
+The README shows one badge per cell (rootful Podman has no cell) from the last run on `main`. GitHub's own badge is per
 workflow, and an experimental cell that fails does not fail the run, so the `badges` job of specs.yml reads the conclusion of each
 `specs (<cell>)` job, or of every `specs (<cell>, <shard>)` job of a sharded cell, from the API and writes a shields.io endpoint file
 per cell to the `badges` branch (`scripts/ci-badges.sh`).
@@ -130,13 +130,13 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   (an engine version), a new engine release, an online service the specs reach going away.
 - **The platforms supported in 1.0 are required; the others are `experimental`**
   ([#136](https://github.com/egzo-ai/egzo/issues/136), decided 2026-12-22). Required on `main`: `docker`, `docker-arm64`,
-  `docker-gvisor` and `docker-kata`, which lost the flag in `specs.yml` after four days without a flake (watch items:
-  [#450](https://github.com/egzo-ai/egzo/issues/450), [#509](https://github.com/egzo-ai/egzo/issues/509),
-  [#545](https://github.com/egzo-ai/egzo/issues/545)). Experimental: `docker-sysbox` and
-  `podman-rootless`, which run and show, and cannot fail the run. A cell that is not experimental holds every release (the release
-  gate reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the smoke set everywhere and
-  the security platforms' whole suite must pass. Rootful Podman (`podman`) is unsupported in 1.0 and has no cell
-  ([docs/podman.md](../docs/podman.md)).
+  `docker-gvisor` and `docker-kata`, which lost the flag in `specs.yml` after a clean history: arm64 had no flake from 2026-12-14
+  to 12-22, Kata none since 12-18, and gVisor none since 12-21 (watch items: [#450](https://github.com/egzo-ai/egzo/issues/450),
+  [#509](https://github.com/egzo-ai/egzo/issues/509), [#545](https://github.com/egzo-ai/egzo/issues/545)). Experimental:
+  `docker-sysbox` and `podman-rootless`, which run and show, and cannot fail the run. A cell that is not experimental holds every
+  release (the release gate reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the
+  smoke set everywhere and the security platforms' whole suite must pass. Rootful Podman (`podman`) is unsupported in 1.0 and has
+  no cell ([docs/podman.md](../docs/podman.md)).
 - **Serial.** Each cell runs the specs one at a time. Four `pytest-xdist` workers (`--dist loadfile`) were tried on the first
   runs: locally with Docker and gVisor they took 3 minutes instead of about 12, but 54 specs failed on `all predefined address
   pools have been fully subnetted` (every project and instance is a network and Docker's default pool holds about 30), and with
@@ -172,8 +172,8 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   one `docker buildx bake`), and the cells that are not experimental run on them. Only when they pass are the binaries taken out
   of the egzo images of both architectures, the multi-architecture indexes made from the pushed digests and signed, and the
   images tagged. A version is another build than `main`'s commit (the version is in the binary), which is why it is tested again.
-  `docker-arm64` holds the release on arm64. The archives live for a day: a job of a release re-run after that (`binaries`, `index`) fails at its download, and
-  the whole workflow is re-run instead.
+  `docker-arm64` holds the release on arm64. The archives live for a day: a job of a release re-run after that (`binaries`,
+  `index`) fails at its download, and the whole workflow is re-run instead.
   The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
 - **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
 
@@ -195,9 +195,10 @@ a PR failure is flaky only with same-sha pass evidence on that cell. **Broken on
 **Consistent failure on a sha** means it fails in every occurrence on that sha (no pass on that
 sha); that check comes before flaky, so a PR's real regression is not counted as a flake. Consistent
 failures are listed separately as probably real, and specs whose failure says `blocked on …` are
-marked intentionally red. Experimental cells (currently rootful `podman`) are excluded from the
-flake ranking, broken section, consistent section and summaries unless `--include-experimental` is
-given; they have a summary section of their own.
+marked intentionally red. Rootful `podman`, which has had no cell since #252, is excluded from
+the flake ranking, broken section, consistent section and summaries unless `--include-experimental`
+is given, so its old artifacts do not swamp the report. Every cell that runs today is ranked: the
+experimental `docker-sysbox` and `podman-rootless` too, as their pull-request jobs are required checks.
 
 Known issues come from the issues labelled `flaky`, read read-only from GitHub with
 `gh issue list --label flaky --state all`. Failures are matched by signature/mechanism: built-in
