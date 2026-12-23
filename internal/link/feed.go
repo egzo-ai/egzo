@@ -20,6 +20,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 // statusTail is how many lines of the log are read when the stream opens. The newest status line is among them unless the
@@ -87,11 +88,51 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 		if err != nil {
 			return err
 		}
+		if ok && hasLocalExposure(line) {
+			// the control sidecar says what an agent opened, not whether its relay publishes it: a relay that lost its network publishes
+			// nothing (#551), and the hub must not show a port that does not answer. A reading that fails keeps the line as it is.
+			if observed, err := stack.Observe(ctx, d.client, project); err == nil {
+				line = withoutUnpublished(line, stack.LocalPortsDown(observed))
+			}
+		}
 		if ok {
 			on(line)
 		}
 		return nil
 	})
+}
+
+func hasLocalExposure(line StatusLine) bool {
+	for _, a := range line.Agents {
+		for _, e := range a.Exposed {
+			if e.Where == hublink.WhereLocal {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// withoutUnpublished drops the local exposures of the agents whose relay does not publish them (stack.LocalPortsDown).
+func withoutUnpublished(line StatusLine, down map[string]bool) StatusLine {
+	if len(down) == 0 {
+		return line
+	}
+	agents := make([]AgentStatus, len(line.Agents))
+	for i, a := range line.Agents {
+		if down[a.ID] || down[a.Name] {
+			kept := []hublink.Exposure{}
+			for _, e := range a.Exposed {
+				if e.Where != hublink.WhereLocal {
+					kept = append(kept, e)
+				}
+			}
+			a.Exposed = kept
+		}
+		agents[i] = a
+	}
+	line.Agents = agents
+	return line
 }
 
 // FollowAudit follows the standard output of the project's proxy, where it writes its audit trail, one JSON event per line.

@@ -32,7 +32,10 @@ type Resource struct {
 	Health   string   // containers only
 	Networks []string // containers only: names of the networks it is attached to
 	// HostPorts are the ports a container publishes on the host, as it was created with them: they stay taken while it is stopped.
-	HostPorts  []int
+	HostPorts []int
+	// Published are the host ports the engine publishes for a running container now (NetworkSettings.Ports). It can lack some of HostPorts:
+	// a container that started without the network its ports are published on publishes none (#551).
+	Published  []int
 	Service    string
 	Kind       string
 	ConfigHash string
@@ -171,6 +174,14 @@ func Observe(ctx context.Context, c *engine.Client, project string) (Observed, e
 					}
 				}
 				if inspected.NetworkSettings != nil {
+					for _, bindings := range inspected.NetworkSettings.Ports {
+						for _, binding := range bindings {
+							if port, err := strconv.Atoi(binding.HostPort); err == nil && !slices.Contains(resource.Published, port) {
+								resource.Published = append(resource.Published, port)
+							}
+						}
+					}
+					sort.Ints(resource.Published)
 					for networkName := range inspected.NetworkSettings.Networks {
 						resource.Networks = append(resource.Networks, networkName)
 					}

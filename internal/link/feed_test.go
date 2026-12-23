@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func TestAStatusLineOfTheControlSidecarIsRead(t *testing.T) {
@@ -154,5 +155,25 @@ func TestAJobEventCarriesItsResourceLimits(t *testing.T) {
 	}
 	if event.Job.Resources != (config.Resources{CPUs: 1.5, Memory: "512m", Pids: 64}) {
 		t.Errorf("resources = %+v", event.Job.Resources)
+	}
+}
+
+func TestTheHubIsNotToldOfALocalPortTheRelayDoesNotPublish(t *testing.T) {
+	line, ok, err := parseStatusLine([]byte(`{"type":"status","v":1,"agents":[` +
+		`{"id":"i-1","name":"coder-1","exposed":[{"port":3000,"name":"app","protocol":"http","where":"hub","id":"abc"},` +
+		`{"port":5432,"name":"db","protocol":"tcp","where":"local","address":"box.lan:20002"}]},` +
+		`{"id":"i-2","name":"coder-2","exposed":[{"port":5432,"name":"db","protocol":"tcp","where":"local","address":"box.lan:20004"}]}]}`))
+	if err != nil || !ok || !hasLocalExposure(line) {
+		t.Fatal(line, ok, err)
+	}
+	got := withoutUnpublished(line, map[string]bool{"coder-1": true, "i-1": true})
+	if e := got.Agents[0].Exposed; len(e) != 1 || e[0].Where != hublink.WhereHub {
+		t.Errorf("coder-1's relay publishes nothing: only its preview stays, got %+v", e)
+	}
+	if e := got.Agents[1].Exposed; len(e) != 1 || e[0].Port != 5432 {
+		t.Errorf("coder-2's relay publishes: its local port stays, got %+v", e)
+	}
+	if len(line.Agents[0].Exposed) != 2 {
+		t.Error("the line read is left as it was")
 	}
 }
