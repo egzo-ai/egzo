@@ -87,10 +87,10 @@ The specs run on GitHub Actions, one fresh VM per reference platform (`.github/w
 | scenario | the host is | on a pull request | on `main` |
 |---|---|---|---|
 | `docker` | a typical rootful Docker host, no gVisor | smoke set | four shards, required |
-| `docker-arm64` | the same, on arm64 | smoke set | experimental |
-| `docker-gvisor` | Docker with `runsc` as the engine's default runtime | smoke set, four shards | four shards, experimental |
+| `docker-arm64` | the same, on arm64 | smoke set | required |
+| `docker-gvisor` | Docker with `runsc` as the engine's default runtime | smoke set, four shards | four shards, required |
 | `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | smoke set | experimental |
-| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | smoke set, four shards | four shards, experimental |
+| `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | smoke set, four shards | four shards, required |
 | `podman-rootless` | a rootless Podman host, no gVisor | smoke set, four shards | four shards, experimental |
 
 The smoke set is the specs marked `smoke` (`pytest -m smoke`): one or two per core area, about a minute on Docker. Every job a pull
@@ -99,7 +99,7 @@ request runs is a required check ([#373](https://github.com/egzo-ai/egzo/issues/
 
 Every cell is Ubuntu 26.04, so a green cell reads as "works on Ubuntu 26.04 for that platform" ([#139](https://github.com/egzo-ai/egzo/issues/139)
 for other distributions). Still open: red specs for unbuilt features against the required checks
-([#135](https://github.com/egzo-ai/egzo/issues/135)), and the other cells becoming required on `main` ([#136](https://github.com/egzo-ai/egzo/issues/136)).
+([#135](https://github.com/egzo-ai/egzo/issues/135)).
 
 The README shows one badge per cell (podman left out, as it is not supported) from the last run on `main`. GitHub's own badge is per
 workflow, and an experimental cell that fails does not fail the run, so the `badges` job of specs.yml reads the conclusion of each
@@ -128,12 +128,15 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   every push to `main`, after the merge, so what one platform rejects, or two pull requests that pass apart and break together,
   shows there. The nightly run catches what no push touched: a new runner image
   (an engine version), a new engine release, an online service the specs reach going away.
-- **Cells that are not proven are `experimental`**: they run and show, and cannot fail the run. `docker` is required from the
-  start. `docker-gvisor`, `docker-sysbox`, `docker-kata`, `podman-rootless` and `docker-arm64` lose the flag in `specs.yml`, one by one, after a clean history
-  ([#136](https://github.com/egzo-ai/egzo/issues/136)). A cell that is not experimental holds every release (the release gate
-  reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the smoke set everywhere and the
-  security platforms' whole suite must pass. Docker and rootless Podman are supported platforms.
-  Rootful Podman (`podman`) is unsupported in 1.0 and has no cell ([docs/podman.md](../docs/podman.md)).
+- **The platforms supported in 1.0 are required; the others are `experimental`**
+  ([#136](https://github.com/egzo-ai/egzo/issues/136), decided 2026-12-22). Required on `main`: `docker`, `docker-arm64`,
+  `docker-gvisor` and `docker-kata`, which lost the flag in `specs.yml` after four days without a flake (watch items:
+  [#450](https://github.com/egzo-ai/egzo/issues/450), [#509](https://github.com/egzo-ai/egzo/issues/509),
+  [#545](https://github.com/egzo-ai/egzo/issues/545)). Experimental: `docker-sysbox` and
+  `podman-rootless`, which run and show, and cannot fail the run. A cell that is not experimental holds every release (the release
+  gate reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the smoke set everywhere and
+  the security platforms' whole suite must pass. Rootful Podman (`podman`) is unsupported in 1.0 and has no cell
+  ([docs/podman.md](../docs/podman.md)).
 - **Serial.** Each cell runs the specs one at a time. Four `pytest-xdist` workers (`--dist loadfile`) were tried on the first
   runs: locally with Docker and gVisor they took 3 minutes instead of about 12, but 54 specs failed on `all predefined address
   pools have been fully subnetted` (every project and instance is a network and Docker's default pool holds about 30), and with
@@ -169,8 +172,7 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   one `docker buildx bake`), and the cells that are not experimental run on them. Only when they pass are the binaries taken out
   of the egzo images of both architectures, the multi-architecture indexes made from the pushed digests and signed, and the
   images tagged. A version is another build than `main`'s commit (the version is in the binary), which is why it is tested again.
-  The arm64 images and binary are released without a cell that holds the release on arm64 (`docker-arm64` is still experimental,
-  as before). The archives live for a day: a job of a release re-run after that (`binaries`, `index`) fails at its download, and
+  `docker-arm64` holds the release on arm64. The archives live for a day: a job of a release re-run after that (`binaries`, `index`) fails at its download, and
   the whole workflow is re-run instead.
   The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
 - **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.

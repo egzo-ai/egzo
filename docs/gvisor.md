@@ -6,7 +6,9 @@ Making that default gVisor's `runsc` is a decision for the host, and `egzo syste
 that has `runsc` as a runtime but not as its default can give it to some templates only, with `runtime: runsc`. ([Using sysbox](sysbox.md) and
 [Using Kata Containers](kata.md) cover the other sandboxed runtimes egzo supports.)
 
-gVisor is supported on Docker. On Podman it is untested.
+gVisor is supported on Docker, one of the platforms supported in 1.0 (with Docker on amd64 and arm64, and Kata; sysbox and
+rootless Podman are experimental). Its CI cell, `docker-gvisor`, runs the whole suite on every pull request and on `main`, and
+is required on both: a red `docker-gvisor` holds a release ([specs/README.md](../specs/README.md#in-ci)). On Podman it is untested.
 
 ## Why gVisor
 

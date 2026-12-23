@@ -1,6 +1,8 @@
 # Using Podman
 
-egzo works with **rootless Podman**, a supported platform. **Rootful Podman** is unsupported in 1.0, because of a netavark bug
+egzo works with **rootless Podman**, an experimental platform in 1.0: its CI cell, `podman-rootless`, runs every spec, is required
+on pull requests, and does not hold a release ([specs/README.md](../specs/README.md#in-ci)). The supported platforms in 1.0 are
+Docker on amd64 and arm64, gVisor and Kata. **Rootful Podman** is unsupported in 1.0, because of a netavark bug
 that makes outbound connections fail at random (below). Netavark has fixed it on its main branch, but no release has the fix yet
 (the latest, 2.1.0, does not). Rootful Podman can be supported once a netavark release ships it; this is tracked in
 [#2](https://github.com/egzo-ai/egzo/issues/2). Until then, use Docker or rootless Podman. egzo's CI has no rootful Podman cell.

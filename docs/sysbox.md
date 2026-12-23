@@ -6,7 +6,8 @@ template names another runtime for its agents ([`runtime:`](project-file.md#runt
 only). Making that default sysbox's `sysbox-runc` is a decision for the host, and `egzo system check` reports which runtime is in
 use.
 
-Sysbox is supported on **rootful Docker only**. On Podman it does not apply (sysbox is registered as a Docker runtime and
+Sysbox is **experimental** in 1.0: its CI cell runs every spec but does not hold a release (below). The supported platforms are
+Docker on amd64 and arm64, gVisor and Kata. Sysbox works on **rootful Docker only**. On Podman it does not apply (sysbox is registered as a Docker runtime and
 needs root and systemd on the host), and a rootless engine cannot use it.
 
 ## Why sysbox
@@ -146,7 +147,8 @@ they cost in a normal container. Two things are slower:
   scan `/proc` heavily pay a little more than in a plain container; ordinary file access is untouched.
 
 We have not measured these for egzo's workloads. The spec suite has a `docker-sysbox` reference platform for this host; its
-CI cell is experimental, like the gVisor one, until it has a clean history.
+CI cell is experimental: sysbox is experimental in 1.0, and a red `docker-sysbox` does not hold a release
+([specs/README.md](../specs/README.md#in-ci)). The supported platforms in 1.0 are Docker on amd64 and arm64, gVisor and Kata.
 
 ## If something fails
 
