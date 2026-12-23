@@ -175,17 +175,19 @@ def test_codex_reports_idle_once_ready_and_is_told_a_message_is_waiting(sandbox)
 
 
 def test_codex_config_is_written_again_at_every_start(sandbox, engine):
-    """What Codex, a person or the agent writes into config.toml (a model picked in the TUI, a notice already seen) is gone at the next
-    start, and Codex starts on the generated file without asking anything."""
+    """What a person or the agent writes into config.toml (a model picked in the TUI, a key of their own) is gone at the next start, and
+    Codex starts on the generated file without asking anything."""
     p = sandbox
     name = p.spawn("codex", "codex-3", timeout=900)
-    changed = in_instance(engine, p, name, "printf '\\n[tui]\\nscreen_reader_detection_done = true\\n' >> $HOME/.codex/config.toml && "
-                                           "sed -i 's/^approval_policy = .*/approval_policy = \"on-request\"/' $HOME/.codex/config.toml")
+    # a key of the user's (Codex writes some of its own state there at every start too, as [tui] screen_reader_detection_done, so the
+    # spec uses one it does not write) and a changed approval policy
+    changed = in_instance(engine, p, name, "sed -i 's/^approval_policy = .*/approval_policy = \"on-request\"\\nmodel_reasoning_summary = \"detailed\"/' "
+                                           "$HOME/.codex/config.toml && grep -q model_reasoning_summary $HOME/.codex/config.toml")
     assert changed.returncode == 0, changed.stderr
     p.ok("restart", name)
     wait_until(lambda: in_instance(engine, p, name, "pgrep -x codex").returncode == 0, "codex to start again", 120)
     config = codex_config(engine, p, name)
-    assert config["approval_policy"] == "never" and "tui" not in config, config
+    assert config["approval_policy"] == "never" and "model_reasoning_summary" not in config, config
     screen = screen_of(p, name)
     for question in FIRST_RUN:
         assert not re.search(question, screen), f"first-run screen: {question!r}"
