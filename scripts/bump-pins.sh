@@ -6,9 +6,10 @@
 # Without arguments it prints which are behind; with --pr it opens, or updates, one pull request per pin on a branch
 # bump/<pin>, from origin/main. .github/workflows/bump.yml runs it weekly with --pr.
 #
-# A release is only taken once it is COOLDOWN_DAYS old, so one that is pulled soon after it is published (a hijacked package) is
-# not proposed. A version that does not look like one (digits and dots, after a "v" the pin already has) or a digest that does
-# not look like one is never written into a file.
+# A release is only taken once its pin's cooldown is over (COOLDOWN_DAYS, 3 by default), so one that is pulled soon after it is
+# published (a hijacked package) is not proposed. The harness TUIs have no cooldown: they take the newest release. A version that
+# does not look like one (digits and dots, after a "v" the pin already has) or a digest that does not look like one is never written
+# into a file.
 #
 # Node is pinned with the hashes of its two builds (harness/base checks the download against them): a Node bump writes all three,
 # from SHASUMS256.txt once its signature checks against the Node release team's active keys (nodejs/release-keys). sysbox is the
@@ -26,14 +27,15 @@
 set -euo pipefail
 
 COOLDOWN_DAYS=${COOLDOWN_DAYS:-3}
-cutoff=$(( $(date +%s) - COOLDOWN_DAYS * 86400 ))
+now=$(date +%s)
 
-# NAME | files | source | what it is (for the commit and the pull request). NAME is the ARG or variable, or for a digest: source, the
-# name of its branch. Edits apply to every file; the pinned value is read from the first.
+# NAME | files | source | what it is (for the commit and the pull request) | cooldown in days (optional, COOLDOWN_DAYS by default;
+# 0 is no cooldown). NAME is the ARG or variable, or for a digest: source, the name of its branch. Edits apply to every file; the
+# pinned value is read from the first.
 PINS='
-CLAUDE_CODE_VERSION|harness/claude-code/Dockerfile|npm:@anthropic-ai/claude-code|Claude Code
-OPENCODE_VERSION|harness/opencode/Dockerfile|npm:@opencode/cli|OpenCode
-CODEX_VERSION|harness/codex/Dockerfile|npm:@openai/codex|Codex
+CLAUDE_CODE_VERSION|harness/claude-code/Dockerfile|npm:@anthropic-ai/claude-code|Claude Code|0
+OPENCODE_VERSION|harness/opencode/Dockerfile|npm:@opencode/cli|OpenCode|0
+CODEX_VERSION|harness/codex/Dockerfile|npm:@openai/codex|Codex|0
 PLAYWRIGHT_MCP_VERSION|harness/base/Dockerfile|npm:@playwright/mcp|Playwright MCP (and its Chromium)
 NODE_VERSION|harness/base/Dockerfile|node|Node
 GO_VERSION|Dockerfile hub/Dockerfile go.mod hub/go.mod tools/go.mod|go|Go
@@ -169,8 +171,15 @@ if $pr; then
 fi
 
 status=0
-while IFS='|' read -r arg files source label; do
+while IFS='|' read -r arg files source label pin_cooldown; do
 	[ -n "$arg" ] || continue
+	cooldown=${pin_cooldown:-$COOLDOWN_DAYS}
+	if ! [[ "$cooldown" =~ ^[0-9]+$ ]]; then
+		echo "$arg: cooldown '$cooldown' is not a number of days" >&2
+		status=1
+		continue
+	fi
+	cutoff=$(( now - cooldown * 86400 ))
 	read -r -a paths <<<"$files"
 	have=$(current "$arg" "$source" "${paths[0]}")
 	want=$(latest "$source" || true)
@@ -246,7 +255,12 @@ while IFS='|' read -r arg files source label; do
 	[[ "$source" = digest:* ]] && title="$label: digest ${want:7:12}"
 	git commit -q -m "$title" -m "Bumped by scripts/bump-pins.sh: $arg from $have to $want." -- "${paths[@]}"
 	git push -q -f origin "$branch"
-	body="\`$arg\` from $have to $want (\`${files}\`), at least $COOLDOWN_DAYS days after its release.
+	if [ "$cooldown" = 0 ]; then
+		delay="no cooldown"
+	else
+		delay="at least $cooldown days after its release"
+	fi
+	body="\`$arg\` from $have to $want (\`${files}\`), $delay.
 
 Opened by \`.github/workflows/bump.yml\`. The specs build the real images with it; merge when they pass, and it ships with the next release."
 	# The docs are not edited here: scripts/check-doc-pins.sh fails the pull request until the ones that state the version are, and
