@@ -18,7 +18,7 @@ func mustParse(t *testing.T, document string) *File {
 	return file
 }
 
-func TestExtendsMergesMappingsAndReplacesTheRest(t *testing.T) {
+func TestExtendsMergesLikeCompose(t *testing.T) {
 	file := mustParse(t, `
 agents:
   .base:
@@ -27,34 +27,111 @@ agents:
     workspaces: [repo, docs]
     env: { A: "1", B: "2" }
     settings:
-      permissions: { defaultMode: auto, allow: [Read] }
+      permissions: { defaultMode: auto, allow: [Read, Edit] }
+      hooks: [{ a: x }]
       theme: dark
   coder:
     extends: .base
-    workspaces: [repo]
+    model: claude-opus-5-5
+    workspaces: [docs, work]
     env: { B: "3", C: "4" }
     settings:
-      permissions: { allow: [Bash] }
+      permissions: { allow: [Bash, Read] }
+      hooks: [{ a: x }, { a: y }]
 workspaces:
   repo: {}
   docs: {}
+  work: {}
 `)
 	coder, ok := file.Agents["coder"]
 	if !ok {
 		t.Fatalf("no coder in %v", file.Agents)
 	}
-	if coder.Harness != "claude-code" || coder.Model != "claude-sonnet-5-5" {
-		t.Errorf("scalars not inherited: %+v", coder)
+	if coder.Harness != "claude-code" || coder.Model != "claude-opus-5-5" {
+		t.Errorf("a scalar is inherited or replaced: %+v", coder)
 	}
-	if !reflect.DeepEqual(coder.Workspaces, []string{"repo"}) {
-		t.Errorf("a sequence replaces: workspaces = %v", coder.Workspaces)
+	if !reflect.DeepEqual(coder.Workspaces, []string{"repo", "docs", "work"}) {
+		t.Errorf("lists combine, the parent's first, without duplicates: workspaces = %v", coder.Workspaces)
 	}
 	if !reflect.DeepEqual(coder.Env, map[string]string{"A": "1", "B": "3", "C": "4"}) {
 		t.Errorf("a mapping merges: env = %v", coder.Env)
 	}
-	want := map[string]any{"permissions": map[string]any{"defaultMode": "auto", "allow": []any{"Bash"}}, "theme": "dark"}
+	want := map[string]any{
+		"permissions": map[string]any{"defaultMode": "auto", "allow": []any{"Read", "Edit", "Bash"}},
+		"hooks":       []any{map[string]any{"a": "x"}, map[string]any{"a": "y"}},
+		"theme":       "dark",
+	}
 	if !reflect.DeepEqual(map[string]any(coder.Settings), want) {
-		t.Errorf("settings merge at every depth: %v, want %v", coder.Settings, want)
+		t.Errorf("settings merge at every depth, objects in a list compared whole: %v, want %v", coder.Settings, want)
+	}
+}
+
+func TestOverrideReplacesAndResetRemoves(t *testing.T) {
+	file := mustParse(t, `
+agents:
+  .base:
+    harness: custom
+    image: x
+    model: m
+    cap_add: [NET_ADMIN, SYS_PTRACE]
+    env: { A: "1", B: "2" }
+    settings: { theme: dark, keep: k, permissions: { allow: [Read] } }
+  a:
+    extends: .base
+    model: !reset
+    cap_add: !override [SYS_ADMIN]
+    env: !override { C: "3" }
+    settings: { theme: !reset null, permissions: { allow: !override [Bash] } }
+  b:
+    extends: .base
+    env: { A: null }
+`)
+	a := file.Agents["a"]
+	if a.Model != "" {
+		t.Errorf("model = %q, want removed", a.Model)
+	}
+	if !reflect.DeepEqual(a.CapAdd, []string{"SYS_ADMIN"}) || !reflect.DeepEqual(a.Env, map[string]string{"C": "3"}) {
+		t.Errorf("!override replaces: cap_add %v, env %v", a.CapAdd, a.Env)
+	}
+	want := map[string]any{"keep": "k", "permissions": map[string]any{"allow": []any{"Bash"}}}
+	if !reflect.DeepEqual(map[string]any(a.Settings), want) {
+		t.Errorf("settings = %v, want %v", a.Settings, want)
+	}
+	if env := file.Agents["b"].Env; len(env) != 2 || env["A"] != "" {
+		t.Errorf("a null is a value, not a removal: env = %v", env)
+	}
+}
+
+func TestEgressProfilesExtendWithTheSameMerge(t *testing.T) {
+	file := mustParse(t, `
+egress:
+  .base:
+    allow: [a.com, b.com]
+    services:
+      api: { hosts: [api.com], placeholder: K, headers: [X], credential: env/A }
+  default: { extends: .base }
+  tight:
+    extends: .base
+    allow: [b.com, c.com]
+    services:
+      api: { credential: env/B }
+  own:
+    extends: .base
+    services:
+      api: !override { hosts: [other.com], placeholder: K, headers: [X], credential: env/C }
+`)
+	if _, ok := file.Egress[".base"]; ok {
+		t.Error("a hidden profile is left")
+	}
+	tight := file.Egress["tight"]
+	if !reflect.DeepEqual(tight.Allow, []string{"a.com", "b.com", "c.com"}) {
+		t.Errorf("allow = %v", tight.Allow)
+	}
+	if api := tight.Services["api"].Def; api == nil || !reflect.DeepEqual(api.Hosts, []string{"api.com"}) || api.Credential.Secret != "env/B" {
+		t.Errorf("api = %+v", tight.Services["api"])
+	}
+	if api := file.Egress["own"].Services["api"].Def; api == nil || !reflect.DeepEqual(api.Hosts, []string{"other.com"}) {
+		t.Errorf("!override replaced nothing: %+v", api)
 	}
 }
 
@@ -99,33 +176,6 @@ agents:
 	}
 }
 
-func TestNullRemovesAnInheritedKey(t *testing.T) {
-	file := mustParse(t, `
-agents:
-  .base:
-    harness: custom
-    image: x
-    model: m
-    env: { A: "1", B: "2" }
-    settings: { theme: dark, keep: 1 }
-  a:
-    extends: .base
-    model: null
-    env: { A: null }
-    settings: { theme: ~ }
-`)
-	a := file.Agents["a"]
-	if a.Model != "" {
-		t.Errorf("model = %q, want removed", a.Model)
-	}
-	if !reflect.DeepEqual(a.Env, map[string]string{"B": "2"}) {
-		t.Errorf("env = %v", a.Env)
-	}
-	if _, ok := a.Settings["theme"]; ok || len(a.Settings) != 1 {
-		t.Errorf("settings = %v: a null removes the key, it is never handed to the harness", a.Settings)
-	}
-}
-
 func TestExtendsWorksThroughAliases(t *testing.T) {
 	file := mustParse(t, `
 agents:
@@ -160,6 +210,14 @@ func TestExtendsRejects(t *testing.T) {
 		{"unknown key in a hidden entry", "agents:\n  .b: { " + custom + ", bogus: 1 }\n", `egzo.yaml:2:36: agents..b: unknown key "bogus"`},
 		{"wrong type in a hidden entry", "agents:\n  .b: { " + custom + ", spawns: 1 }\n", `egzo.yaml:2: cannot unmarshal`},
 		{"inherited unknown key", "agents:\n  .b: { " + custom + ", bogus: 1 }\n  a: { extends: .b }\n", `unknown key "bogus"`},
+		{"string over an inherited service", "egress:\n  b: { services: { s: { hosts: [a.com] } } }\n  c: { extends: b, services: { s: env/K } }\n",
+			`egzo.yaml:3:35: egress.c.services.s: a single value cannot merge with the mapping it inherits: write !override before it to replace it, or { credential: env/K } to change only its credential`},
+		{"list over a mapping", "agents:\n  .b: { " + custom + ", env: { A: x } }\n  a: { extends: .b, env: [A] }\n", `agents.a.env: a list cannot merge with the mapping it inherits`},
+		{"override without extends", "agents:\n  a: { " + custom + ", cap_add: !override [X] }\n", `egzo.yaml:2:44: agents.a.cap_add: !override is only for a key an entry inherits through extends:`},
+		{"reset of a key not inherited", "agents:\n  .b: { " + custom + " }\n  a: { extends: .b, model: !reset }\n", `agents.a.model: !reset is only for a key an entry inherits`},
+		{"tag inside an override", "agents:\n  .b: { " + custom + ", env: { A: x } }\n  a: { extends: .b, env: !override { A: !reset } }\n", `agents.a.env.A: !reset is only for`},
+		{"tag outside the sections", "secret_key: !override main/k\n", `secret_key: !override is only for`},
+		{"another tag", "agents:\n  .b: { " + custom + " }\n  a: { extends: .b, model: !merge x }\n", `agents.a.model: unknown tag !merge: the file takes only !override and !reset`},
 		{"old extend on an egress profile", "egress:\n  a: { extend: default }\n", `egzo.yaml:2:8: egress.a: extend: was renamed extends:`},
 		{"old extend on a service", "egress:\n  default:\n    services:\n      c: { extend: claude, credential: { method: oauth } }\n", `extend: was renamed extends:`},
 		{"old extend on an agent", "agents:\n  a: { " + custom + ", extend: b }\n", `agents.a: extend: was renamed extends:`},

@@ -271,9 +271,9 @@ egress:
     services:
       anthropic: env/ANTHROPIC_API_KEY
   operator:
-    extends: default                 # one parent; allow lists are unioned
+    extends: default                # one parent; allow lists combine
     services:
-      github: env/GITHUB_TOKEN      # a string only sets the secret of an inherited or built-in service
+      github: env/GITHUB_TOKEN      # a string binds a secret to a built-in service
       deploy-api: { hosts: [api.deploy.example.com], credential: env/DEPLOY_TOKEN,
                     placeholder: DEPLOY_TOKEN, headers: [X-Api-Key] }
 
@@ -282,7 +282,9 @@ agents:
   releaser: { harness: claude-code, egress: operator }
 ```
 
-A child can add to what it inherits and cannot remove anything. Cycles and unknown parents are errors, as is a
+`extends:` merges as everywhere in the file ([merge rules](project-file.md#merge-rules)): `allow` combines, an inherited service merges key
+by key, so `deploy-api: { credential: env/OTHER }` changes only its secret, and `!override` or `!reset` replace or remove what is
+inherited. A plain string over an inherited service is an error. Cycles and unknown parents are errors, as is a
 service that uses a secret that no vault declares. Two services in one profile cannot share a host with different
 credentials, and two OAuth services in one profile cannot share a host or a token URL: the proxy would use one of them.
 

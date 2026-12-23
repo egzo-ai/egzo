@@ -326,7 +326,7 @@ def test_a_secret_binds_to_exact_hosts_never_to_a_wildcard(project, hosts, secre
 def test_a_secret_cannot_be_bound_to_an_inherited_wildcard_service(project):
     browse = {"browse": {"hosts": ["*"], "inspect": True}}
     project.resolved(spec(egress={"default": {"services": browse}, "other": {"extends": "default"}}))
-    document = spec(egress={"default": {"services": browse}, "other": {"extends": "default", "services": {"browse": "env/DEPLOY_TOKEN"}}})
+    document = spec(egress={"default": {"services": browse}, "other": {"extends": "default", "services": {"browse": {"credential": "env/DEPLOY_TOKEN"}}}})
     result = project.config(document)
     assert result.returncode != 0
     assert "browse" in result.stderr and "placeholder" in result.stderr
@@ -389,7 +389,7 @@ def test_two_services_sharing_a_host_with_different_credentials_are_ambiguous(pr
 # --- extends -----------------------------------------------------------------------------------
 
 
-def test_extend_unions_allow_and_merges_services(project):
+def test_extends_combines_allow_and_merges_services(project):
     resolved = project.resolved(
         spec(
             egress={
@@ -404,12 +404,12 @@ def test_extend_unions_allow_and_merges_services(project):
     assert set(profile(resolved, "default")["services"]) == {"anthropic"}
 
 
-def test_a_child_string_overrides_only_the_secret(project):
+def test_a_child_credential_overrides_only_the_secret(project):
     resolved = project.resolved(
         spec(
             egress={
                 "default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
-                "staging": {"extends": "default", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
+                "staging": {"extends": "default", "services": {"deploy-api": {"credential": "env/GITHUB_TOKEN"}}},
             }
         )
     )
@@ -419,43 +419,49 @@ def test_a_child_string_overrides_only_the_secret(project):
     assert service["headers"] == ["Authorization"]
 
 
-def test_a_child_object_replaces_the_inherited_definition(project):
+def test_a_child_string_over_an_inherited_definition_is_an_error(project):
+    """A string is a value and the inherited service a mapping: they do not merge. The message says what to write."""
+    result = project.config(spec(egress={
+        "default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
+        "staging": {"extends": "default", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
+    }))
+    assert result.returncode != 0
+    assert "egress.staging.services.deploy-api: a single value cannot merge with the mapping it inherits" in result.stderr, result.stderr
+    assert "!override" in result.stderr and "{ credential: env/GITHUB_TOKEN }" in result.stderr
+
+
+def test_a_child_definition_merges_into_the_inherited_one(project):
+    """Lists combine: to replace an inherited service whole, tag it !override (test_extends.py)."""
     resolved = project.resolved(
         spec(
             egress={
                 "default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
                 "staging": {
                     "extends": "default",
-                    "services": {
-                        "deploy-api": {
-                            "hosts": ["staging.deploy.example.com"],
-                            "placeholder": "DEPLOY_KEY",
-                            "headers": ["X-Key"],
-                            "credential": "env/DEPLOY_TOKEN",
-                        }
-                    },
+                    "services": {"deploy-api": {"hosts": ["staging.deploy.example.com"], "headers": ["X-Key"]}},
                 },
             }
         )
     )
     service = profile(resolved, "staging")["services"]["deploy-api"]
-    assert service["hosts"] == ["staging.deploy.example.com"]
-    assert service["headers"] == ["X-Key"]
+    assert service["hosts"] == [*DEPLOY_HOSTS, "staging.deploy.example.com"]
+    assert service["headers"] == ["Authorization", "X-Key"]
 
 
-def test_a_string_can_bind_a_secret_to_an_inherited_custom_service(project):
+def test_a_credential_can_bind_a_secret_to_an_inherited_custom_service(project):
     resolved = project.resolved(
         spec(
             egress={
                 "base": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
-                "operator": {"extends": "base", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
+                "operator": {"extends": "base", "services": {"deploy-api": {"credential": "env/GITHUB_TOKEN"}}},
             }
         )
     )
     assert profile(resolved, "operator")["services"]["deploy-api"]["credential"]["secret"] == "env/GITHUB_TOKEN"
 
 
-def test_a_child_cannot_remove_what_it_inherits(project):
+def test_an_empty_list_removes_nothing_it_inherits(project):
+    """A list combines with what it inherits: to remove it, !reset or !override (test_extends.py)."""
     resolved = project.resolved(
         spec(
             egress={
@@ -467,7 +473,7 @@ def test_a_child_cannot_remove_what_it_inherits(project):
     assert profile(resolved, "child")["allow"] == ["a.example.com"]
 
 
-def test_extend_cycles_are_rejected(project):
+def test_extends_cycles_are_rejected(project):
     result = project.config(spec(egress={"a": {"extends": "b"}, "b": {"extends": "a"}}))
     assert result.returncode != 0
     assert "cycle" in result.stderr.lower()
@@ -479,7 +485,7 @@ def test_an_unknown_parent_is_rejected(project):
     assert "ghost" in result.stderr
 
 
-def test_extend_takes_a_single_parent(project):
+def test_extends_takes_a_single_parent(project):
     result = project.config(spec(egress={"a": {}, "b": {}, "child": {"extends": ["a", "b"]}}))
     assert result.returncode != 0
 
@@ -531,7 +537,7 @@ def test_a_secret_bound_to_a_service_without_a_placeholder_is_an_error(project):
                     "plain": {"hosts": ["example.com"]},
                 }
             },
-            "other": {"extends": "default", "services": {"plain": "env/DEPLOY_TOKEN"}},
+            "other": {"extends": "default", "services": {"plain": {"credential": "env/DEPLOY_TOKEN"}}},
         },
     )
     result = project.config(document)
@@ -605,12 +611,12 @@ def test_an_agent_cannot_also_set_a_placeholder_variable_in_its_env(project):
     assert "SITE_PASSWORD" in result.stderr
 
 
-def test_a_string_can_bind_another_secret_to_an_inherited_placeholder_service(project):
+def test_a_credential_can_bind_another_secret_to_an_inherited_placeholder_service(project):
     resolved = project.resolved(
         spec(
             egress={
                 "base": {"services": {"login": login()}},
-                "operator": {"extends": "base", "services": {"login": "env/GITHUB_TOKEN"}},
+                "operator": {"extends": "base", "services": {"login": {"credential": "env/GITHUB_TOKEN"}}},
             }
         )
     )

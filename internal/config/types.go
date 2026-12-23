@@ -119,7 +119,6 @@ type Control struct{}
 
 // Profile is a named egress profile.
 type Profile struct {
-	Extend   string                  `yaml:"extends,omitempty"`
 	Allow    []string                `yaml:"allow,omitempty"`
 	Services map[string]ServiceEntry `yaml:"services,omitempty"`
 	SSH      map[string]SSHServer    `yaml:"ssh,omitempty"`
