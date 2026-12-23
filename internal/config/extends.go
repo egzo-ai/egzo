@@ -26,7 +26,9 @@ import (
 // names one entry, which may extend another.
 
 // extendingNouns are the sections whose entries may extend each other, with what an entry of each is called in messages.
-var extendingNouns = map[string]string{"egress": "egress profile", "workspaces": "workspace", "agents": "agent", "jobs": "job"}
+var extendingNouns = map[string]struct{ article, noun string }{
+	"egress": {"an", "egress profile"}, "workspaces": {"a", "workspace"}, "agents": {"an", "agent"}, "jobs": {"a", "job"},
+}
 
 const (
 	extendsKey  = "extends"
@@ -91,8 +93,10 @@ func (r *extendsResolver) resolveAll() {
 	for i := 0; i+1 < len(r.entries.Content); i += 2 {
 		name := r.entries.Content[i].Value
 		r.names = append(r.names, name)
-		if _, twice := r.byName[name]; !twice { // the decoder reports a name written twice
+		if first, twice := r.byName[name]; !twice {
 			r.byName[name] = r.entries.Content[i+1]
+		} else if strings.HasPrefix(name, ".") { // the decoder reports a concrete name written twice; a hidden one is gone before it reads
+			r.report(r.entries.Content[i], "%s: mapping key %q already defined at line %d", r.section, name, r.entries.Content[slices.Index(r.entries.Content, first)-1].Line)
 		}
 	}
 	for i := 0; i+1 < len(r.entries.Content); i += 2 {
@@ -112,7 +116,7 @@ func (r *extendsResolver) removeHidden() []string {
 			continue
 		}
 		if !names.Identifier(key.Value[1:]) {
-			r.report(key, "%s: %q: a hidden %s is a dot and a name, and a name is %s", r.section, key.Value, extendingNouns[r.section],
+			r.report(key, "%s: %q: a hidden %s is a dot and a name, and a name is %s", r.section, key.Value, extendingNouns[r.section].noun,
 				names.IdentifierRule)
 		}
 		unknownKeys(value, element, r.section+"."+key.Value, r.found)
@@ -139,14 +143,18 @@ func (r *extendsResolver) resolve(name string, chain []string) *yaml.Node {
 	path := r.section + "." + name
 	r.duplicateKeys(node, path)
 	own := *node
-	at := slices.Index(node.Content, parentKey)
-	own.Content = slices.Delete(slices.Clone(node.Content), at, at+2)
+	own.Content = nil
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != extendsKey { // a second extends: was reported as written twice
+			own.Content = append(own.Content, node.Content[i], node.Content[i+1])
+		}
+	}
 	resolved := &own
 	parent := deref(parentNode)
 	noun := extendingNouns[r.section]
 	switch _, exists := r.byName[parent.Value]; {
 	case parent.Kind != yaml.ScalarNode || parent.Tag != "!!str" || parent.Value == "":
-		r.report(parentNode, "%s: extends names another %s of %s", path, noun, r.section)
+		r.report(parentNode, "%s: extends names another %s of %s", path, noun.noun, r.section)
 	case slices.Contains(chain, parent.Value) || parent.Value == name:
 		cycle := append(slices.Clone(chain[slices.Index(append(chain, name), parent.Value):]), name, parent.Value)
 		r.report(parentNode, "%s: extends makes a cycle: %s", path, strings.Join(cycle, " -> "))
@@ -155,11 +163,7 @@ func (r *extendsResolver) resolve(name string, chain []string) *yaml.Node {
 		if guess := suggest(parent.Value, r.names); guess != "" {
 			hint = fmt.Sprintf(" (did you mean %q?)", guess)
 		}
-		article := "a"
-		if strings.ContainsRune("aeiou", rune(noun[0])) {
-			article = "an"
-		}
-		r.report(parentNode, "%s: extends %q, which is not %s %s%s", path, parent.Value, article, noun, hint)
+		r.report(parentNode, "%s: extends %q, which is not %s %s%s", path, parent.Value, noun.article, noun.noun, hint)
 	default:
 		if base := deref(r.resolve(parent.Value, append(chain, name))); base.Kind == yaml.MappingNode {
 			resolved = r.merge(base, &own, path)
@@ -312,8 +316,11 @@ func checkHiddenReferences(document *yaml.Node, hidden map[string][]string, foun
 		entries := mappingValue(document, ref.section)
 		for i := 0; entries != nil && entries.Kind == yaml.MappingNode && i+1 < len(entries.Content); i += 2 {
 			value := mappingValue(deref(entries.Content[i+1]), ref.key)
-			items := []*yaml.Node{value}
-			if ref.list && value != nil {
+			var items []*yaml.Node
+			switch {
+			case !ref.list:
+				items = []*yaml.Node{value}
+			case value != nil && value.Kind == yaml.SequenceNode:
 				items = value.Content
 			}
 			for _, item := range items {
@@ -321,9 +328,13 @@ func checkHiddenReferences(document *yaml.Node, hidden map[string][]string, foun
 				if item == nil || item.Kind != yaml.ScalarNode {
 					continue
 				}
-				if name, _, _ := strings.Cut(item.Value, ":"); slices.Contains(hidden[ref.target], name) { // a workspace has its mode: .w:ro
+				name := item.Value
+				if ref.target == "workspaces" {
+					name, _, _ = strings.Cut(name, ":") // a workspace is named with its mode: .w:ro
+				}
+				if slices.Contains(hidden[ref.target], name) {
 					*found = append(*found, located{item.Line, item.Column, fmt.Sprintf("%s.%s.%s: %q is a hidden %s: it can only be extended, "+
-						"and is never used itself", ref.section, entries.Content[i].Value, ref.key, name, extendingNouns[ref.target])})
+						"and is never used itself", ref.section, entries.Content[i].Value, ref.key, name, extendingNouns[ref.target].noun)})
 				}
 			}
 		}
