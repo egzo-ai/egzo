@@ -169,9 +169,7 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	}
 	mcpPath := filepath.Join(home, ".egzo", "claude-mcp.json")
 	command = append(command, "--mcp-config", mcpPath)
-	if o.Model != "" {
-		command = append(command, "--model", o.Model)
-	}
+	// No --model: the model is in settings.json, which Claude Code reads at every start, a resumed session's included.
 	command = append(command, "--append-system-prompt", string(instructions))
 
 	// A new agent of a project with a sign-in signs in before its TUI starts, once: the TUI never reads the refresh token.

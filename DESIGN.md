@@ -1042,7 +1042,7 @@ Decisions taken while building (reversible; each is covered by specs):
   key. Claude Code: `~/.claude.json` merged into (onboarding done, the auto-mode offer seen, each workspace trusted, the last 20
   characters of the agent's stand-in in `ANTHROPIC_API_KEY` pre-approved), `~/.claude/settings.json` generated (the template's `settings:`, hooks
   `egzo state <state> --reason <Name>`, the extra workspaces as `permissions.additionalDirectories`, the model), `--mcp-config
-  ~/.egzo/claude-mcp.json` (the `egzo` MCP server, the browser's), `--model`, `--append-system-prompt` with the platform instructions +
+  ~/.egzo/claude-mcp.json` (the `egzo` MCP server, the browser's), `--append-system-prompt` with the platform instructions +
   the agent's prompt, `IS_SANDBOX=1`. No permission mode of egzo's. OpenCode: `opencode.json` generated (the template's `settings:`, the
   MCP servers, model, instructions, the AHP plugin in AHP mode), and a plugin that reports `SessionStart` when it loads (OpenCode only
   creates a session on the first prompt), `UserPromptSubmit` from `chat.message` and `Stop` from `session.idle`. Codex: `config.toml`

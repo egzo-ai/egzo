@@ -80,7 +80,8 @@ def sandbox(shared_project, engine, egzo):
                 "cc-oauth": agent(harness="claude-code", image=cc, egress="oauth"),
                 "oc-model": agent(harness="opencode", image=oc, model="anthropic/claude-sonnet-5-5", prompt="./coder.md"),
                 "oc-settings": agent(harness="opencode", image=oc, settings=OC_SETTINGS),
-                "cc-scripted": agent(harness="claude-code", image=cc, workspaces=["scratch"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
+                "cc-scripted": agent(harness="claude-code", image=cc, workspaces=["scratch"], model="claude-sonnet-5-5",
+                                     env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
                                      settings=UNATTENDED["claude-code"], **quick),
                 # OpenCode takes a provider's base URL from its config, which is the template's settings:
                 "oc-scripted": agent(harness="opencode", image=oc, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5",
@@ -424,7 +425,9 @@ def test_claude_code_runs_with_its_own_permission_mode_trusts_its_workspaces_rep
         assert several_state["projects"][f"/home/agent/workspace/{workspace}"]["hasTrustDialogAccepted"] is True
         assert f"/home/agent/workspace/{workspace}" in several_settings["permissions"]["additionalDirectories"]
 
-    assert "--model claude-sonnet-5-5" in cmdline(engine, p, model, "claude")
+    # the model is in settings.json, the one place Claude Code reads it from (test_a_scripted_model... sees it ask for that model)
+    assert read_json(engine, p, model, "$HOME/.claude/settings.json")["model"] == "claude-sonnet-5-5"
+    assert "--model" not in cmdline(engine, p, model, "claude")
     text = read(engine, p, model, "$HOME/.egzo/instructions.md")
     assert "Always answer in rhyme." in text and "get_message" in text, "the prompt file is added to the instructions"
 
@@ -673,6 +676,7 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     assert any(t.endswith("list_messages") for t in offered), f"the egzo MCP tools are offered to the model: {offered}"
     placeholder = env_of(engine, p, name)["ANTHROPIC_API_KEY"]
     assert {r["key"] for r in turns} == {placeholder}, "every call to the model carries the stand-in egzo gave the harness"
+    assert {r["model"] for r in turns} == {"claude-sonnet-5-5"}, "the agent's turns ask for the template's model:"
 
     def turned_idle():
         after = [e for e in mine("state") if e["seq"] > before]
