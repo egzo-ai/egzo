@@ -434,7 +434,7 @@ def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_byp
     assert read_json(engine, p, name, "$HOME/.egzo/claude-settings.json") == CC_SETTINGS
     user = read_json(engine, p, name, "$HOME/.claude/settings.json")
     assert "defaultMode" not in user.get("permissions", {})
-    assert user["permissions"]["additionalDirectories"] == ["/workspace/one", "/workspace/two"], "egzo lists the workspaces"
+    assert user["permissions"]["additionalDirectories"] == ["/home/agent/workspace/one", "/home/agent/workspace/two"], "egzo lists the workspaces"
     assert "IS_SANDBOX=1" in engine.instance(p.name, name).raw["Config"]["Env"]
     # the user's own file names another mode: the template's still wins
     changed = in_instance(engine, p, name, "f=$HOME/.claude/settings.json; jq '.permissions.defaultMode = \"acceptEdits\"' $f > /tmp/s && cat /tmp/s > $f")
@@ -459,7 +459,7 @@ def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_byp
         client.send(b"\x1b[C")
         time.sleep(0.5)
     workspace = screen_text(drain(client, 3))
-    for directory in (b"/workspace/one", b"/workspace/two"):
+    for directory in (b"/home/agent/workspace/one", b"/home/agent/workspace/two"):
         assert directory in workspace, f"egzo's {directory!r} is still in Claude Code's permissions: {workspace[-2000:]!r}"
     client.send(b"\x1b")
     time.sleep(0.5)
