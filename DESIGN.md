@@ -1039,8 +1039,8 @@ Decisions taken while building (reversible; each is covered by specs):
   `<project>_<agent>-home`, so `/resume` and settings survive recreating the agent) and
   `ENTRYPOINT egzo agent run --`. An integration (`internal/harness`) is pure: from the agent's definition it
   produces files (config files generated whole, a state file merged into), a command line and the interrupt
-  key. Claude Code: `~/.claude.json` merged into (onboarding done, each workspace trusted, the last 20 characters of the agent's stand-in
-  in `ANTHROPIC_API_KEY` pre-approved), `~/.claude/settings.json` generated (the template's `settings:`, hooks
+  key. Claude Code: `~/.claude.json` merged into (onboarding done, the auto-mode offer seen, each workspace trusted, the last 20
+  characters of the agent's stand-in in `ANTHROPIC_API_KEY` pre-approved), `~/.claude/settings.json` generated (the template's `settings:`, hooks
   `egzo state <state> --reason <Name>`, the extra workspaces as `permissions.additionalDirectories`, the model), `--mcp-config
   ~/.egzo/claude-mcp.json` (the `egzo` MCP server, the browser's), `--model`, `--append-system-prompt` with the platform instructions +
   the agent's prompt, `IS_SANDBOX=1`. No permission mode of egzo's. OpenCode: `opencode.json` generated (the template's `settings:`, the

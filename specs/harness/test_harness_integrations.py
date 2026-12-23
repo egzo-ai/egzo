@@ -55,7 +55,7 @@ OC_SETTINGS = {**UNATTENDED["opencode"], "share": "manual", "mcp": {"servers": {
 FIRST_RUN = [
     rb"Choose the text style", rb"Let's get started", rb"Do you trust", rb"trust the files", rb"Yes, I trust",
     rb"Bypass Permissions mode", rb"WARNING: Claude Code running in Bypass", rb"Detected a custom API key",
-    rb"Select login method", rb"Paste code here", rb"Sign in", rb"Welcome to Claude Code",
+    rb"Select login method", rb"Paste code here", rb"Sign in", rb"Welcome to Claude Code", rb"auto mode your default",
 ]
 
 

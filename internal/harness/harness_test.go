@@ -182,8 +182,8 @@ func TestClaudeCodeGetsTheControlToolsOverMCPWithTheAgentsCredentials(t *testing
 	if _, present := state["mcpServers"]; present {
 		t.Errorf("Claude Code's state file is given MCP servers: %v", state)
 	}
-	if len(state) != 3 {
-		t.Errorf("state = %v: only onboarding, project trust and the key's approval", state)
+	if len(state) != 4 || state["hasSeenAutoDefaultNudge"] != true {
+		t.Errorf("state = %v: only onboarding and the auto mode question, project trust and the key's approval", state)
 	}
 }
 
