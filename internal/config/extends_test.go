@@ -225,6 +225,8 @@ func TestExtendsRejects(t *testing.T) {
 			`egzo.yaml:3:6: agents.a: !override is only for a key an entry inherits through extends:`},
 		{"extends written twice", "agents:\n  .b: { " + custom + " }\n  .c: { " + custom + " }\n  a: { extends: .b, extends: .c }\n",
 			`egzo.yaml:4:21: agents.a: mapping key "extends" already defined at line 4`},
+		{"a hidden entry written twice", "agents:\n  .b: { " + custom + " }\n  .b: { " + custom + " }\n",
+			`egzo.yaml:3:3: agents: mapping key ".b" already defined at line 2`},
 		{"a key written twice in an extending entry", "agents:\n  .b: { " + custom + " }\n  a: { extends: .b, model: m, model: n }\n",
 			`egzo.yaml:3:31: agents.a: mapping key "model" already defined at line 3`},
 		{"a key written twice in a merged mapping", "agents:\n  .b: { " + custom + ", env: { A: x } }\n  a: { extends: .b, env: { A: y, A: z } }\n",
@@ -258,5 +260,19 @@ func TestTwoProblemsOnOneNodeAreBothReported(t *testing.T) {
 	_, err := Parse([]byte("agents:\n  .b: { harness: custom, env: { A: x } }\n  a: { extends: .b, env: !foo [A] }\n"))
 	if err == nil || len(err.(Errors)) != 2 || !strings.Contains(err.Error(), "a list cannot merge") || !strings.Contains(err.Error(), "unknown tag !foo") {
 		t.Errorf("Parse = %v, want the conflict and the tag", err)
+	}
+}
+
+func TestADuplicateExtendsIsReportedOnce(t *testing.T) {
+	_, err := Parse([]byte("agents:\n  .b: { harness: custom }\n  .c: { harness: custom }\n  a: { extends: .b, extends: .c }\n"))
+	if err == nil || len(err.(Errors)) != 1 || !strings.Contains(err.Error(), `mapping key "extends" already defined`) {
+		t.Errorf("Parse = %v, want only the duplicate reported", err)
+	}
+}
+
+func TestAColonCutsOnlyAWorkspaceReference(t *testing.T) {
+	mustParse(t, "agents:\n  .b: { harness: custom }\n  a: { harness: custom, image: x, spawns: [.b:x] }\n")
+	if _, err := Parse([]byte("agents:\n  a: { harness: custom, image: x, spawns: {x: 1} }\n")); err != nil && strings.Contains(err.Error(), "hidden") {
+		t.Errorf("a list reference that is not a list: %v", err)
 	}
 }

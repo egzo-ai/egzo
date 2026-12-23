@@ -261,3 +261,9 @@ def test_a_tag_on_an_entry_itself_is_an_error(project):
 def test_a_key_written_twice_in_an_extending_entry_is_an_error(project):
     out = errors(project, "agents:\n  .b: { harness: custom }\n  .c: { harness: custom }\n  a:\n    extends: .b\n    extends: .c\n")
     assert 'egzo.yaml:6:5: agents.a: mapping key "extends" already defined at line 5' in out, out
+    assert "unknown key" not in out, out
+
+
+def test_a_hidden_entry_written_twice_is_an_error(project):
+    out = errors(project, "agents:\n  .b: { harness: custom }\n  .b: { harness: claude-code }\n  a:\n    extends: .b\n")
+    assert 'egzo.yaml:3:3: agents: mapping key ".b" already defined at line 2' in out, out

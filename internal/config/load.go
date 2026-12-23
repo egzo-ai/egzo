@@ -94,8 +94,11 @@ func Parse(data []byte) (*File, error) {
 		if path, problem, ok := strings.Cut(f.text, ": "); ok && !strings.Contains(path, " ") {
 			f.text = problem
 		}
-		defer func() { seen[f] = true }()
-		return seen[f]
+		if seen[f] {
+			return true
+		}
+		seen[f] = true
+		return false
 	})
 	errs := make(Errors, len(found))
 	for i, f := range found {

@@ -56,7 +56,7 @@ two of `anthropic`, `anthropic-oauth` and `claude`: [Claude Code](harnesses.md#c
 ## Your own services
 
 An object with `hosts` defines a service: its hosts, the variable its stand-in is given in, where the proxy swaps it, and the
-`credential`. An object without `hosts` binds a credential to a built-in or inherited service and names nothing else. An object
+`credential`. An object without `hosts` binds a credential to a built-in service and names nothing else. An object
 with `extends` is a built-in service under a name of yours (see [Several sign-ins](#several-sign-ins-to-one-built-in-service)).
 
 ```yaml
