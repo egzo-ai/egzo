@@ -63,7 +63,8 @@ agents:
 - **The template wins.** A change made in the TUI that the harness saves to that file (Claude Code's or Codex's `/model`, a theme), an
   edit by the agent or a person, and a config file a [custom image](images.md) ships at that path are all replaced at the next start.
   Put what should last in `settings:`. The harness's state files are not config: Claude Code's `~/.claude.json` keeps its account and
-  history, and egzo only marks onboarding done, trusts the workspaces and approves the agent's API key there. Codex's `auth.json`
+  history, and egzo only pre-answers its first-run questions there: onboarding done, the workspaces trusted, the agent's API key
+  approved, and the offer to make auto mode the default (which Claude Code makes once when `settings.json` names another mode) seen. Codex's `auth.json`
   keeps its sign-in.
 - **An unattended agent needs them.** Codex and Claude Code ask before some tool calls out of the box, and an agent spawned
   with nobody watching (by another agent, from the hub, by a script) then waits in its terminal, reported as blocked. Give

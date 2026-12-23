@@ -122,8 +122,11 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	}
 	state := map[string]any{
 		"hasCompletedOnboarding": true,
-		"customApiKeyResponses":  map[string]any{"approved": approved, "rejected": []any{}},
-		"projects":               trusted,
+		// Claude Code asks once whether to make auto mode the default when the user's settings.json names another mode (a template's
+		// bypassPermissions): a first-run question like onboarding, and one that would swallow the agent's first prompt.
+		"hasSeenAutoDefaultNudge": true,
+		"customApiKeyResponses":   map[string]any{"approved": approved, "rejected": []any{}},
+		"projects":                trusted,
 	}
 
 	// Claude Code defers an MCP server's tools behind tool search unless told otherwise. egzo's tools stay on the model's own tool list,
