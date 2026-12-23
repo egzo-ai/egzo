@@ -433,11 +433,17 @@ def test_opencode_takes_the_templates_settings_over_its_config_file(sandbox, eng
     assert content == {**UNATTENDED["opencode"], "share": "manual"}
     config = read_json(engine, p, name, "$HOME/.config/opencode/opencode.json")
     assert "permissions" not in config and config["share"] == "disabled", "the template's settings stay out of the user's file"
-    # what OpenCode itself resolved: the template's key over the file's
+    # what OpenCode itself loads: its config sources, lowest precedence first. The template's settings are the inline
+    # document (OPENCODE_CONFIG_CONTENT has no path), after the user's opencode.json, so its share wins.
     resolved = in_instance(engine, p, name, "opencode debug config")
     assert resolved.returncode == 0, resolved.stderr
-    merged = json.loads(resolved.stdout[resolved.stdout.index("{"):])
-    assert merged["share"] == "manual" and merged["permissions"] == UNATTENDED["opencode"]["permissions"], merged
+    sources = json.loads(resolved.stdout[resolved.stdout.index("["):])
+    documents = [s for s in sources if s.get("type") == "document"]
+    file_at = next(i for i, s in enumerate(documents) if s.get("path", "").endswith("/.config/opencode/opencode.json"))
+    inline_at = next(i for i, s in enumerate(documents) if "path" not in s)
+    assert documents[file_at]["info"]["share"] == "disabled", sources
+    assert inline_at > file_at, f"the template's settings load after the user's file, so they win: {sources}"
+    assert documents[inline_at]["info"] == {**UNATTENDED["opencode"], "share": "manual"}, sources
 
 
 def test_claude_code_gets_its_stand_in_for_a_subscription_token_in_the_oauth_variable(sandbox, engine):
