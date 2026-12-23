@@ -6,9 +6,10 @@
 `ahp`, which runs `egzo agent ahp` in the container, the way attach runs `egzo agent attach`: no new port, no new path into the container.
 
 Only a harness that has an AHP mode takes it: OpenCode, through egzo's fork of the opencode-ahp plugin, which runs inside OpenCode's own
-server and so sees the TUI's sessions, and Claude Code (issue #233), through egzo's own adapter, which runs next to the TUI with egzo's mod
-inside it, and submits what the hub sends in the TUI (test_harness_claude_ahp.py drives all of that with a scripted model). For both, the
-terminal stays. The link lets through only what concerns the chat of the agent's main session (the
+server and so sees the TUI's sessions; Claude Code (issue #233), through egzo's own adapter, which runs next to the TUI with egzo's mod
+inside it, and submits what the hub sends in the TUI (test_harness_claude_ahp.py drives all of that with a scripted model); and pi, through
+egzo's harness-agnostic AHP helper next to the TUI and pi's own extension inside it (test_harness_pi_ahp.py drives that with a scripted
+model). All three keep their terminal. The link lets through only what concerns the chat of the agent's main session (the
 first session its harness created): no file, no terminal, no changeset, no other session, and nothing that acts in the chat for a client that
 only watches. The images are the real ones; no model answers (the turn a message starts fails at the proxy), which is enough for a session and
 a turn to exist."""
@@ -32,7 +33,7 @@ INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
 def ahp(shared_project, engine, egzo, fake_hub):
     p = shared_project
     p.env.update({"ANTHROPIC_API_KEY": API_KEY})
-    oc, cc = engine.harness_image("opencode", egzo.binary), engine.harness_image("claude-code", egzo.binary)
+    oc, cc, pimg = engine.harness_image("opencode", egzo.binary), engine.harness_image("claude-code", egzo.binary), engine.harness_image("pi", egzo.binary)
     quick = {"inject": {"human_quiet": "1s"}}
     p.up(
         spec(
@@ -41,6 +42,7 @@ def ahp(shared_project, engine, egzo, fake_hub):
             agents={
                 "oc": agent(harness="opencode", image=oc, model="anthropic/claude-sonnet-5-5", **quick),
                 "cc": agent(harness="claude-code", image=cc, **quick),
+                "pi": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", **quick),
                 "plain": custom(engine.agent_image()),
             },
         ),
@@ -76,7 +78,8 @@ def test_only_a_harness_with_an_ahp_mode_takes_it_and_nothing_is_made_for_one_wi
     refused = ahp.run("agent", "spawn", "plain", "plain-ahp", "--ahp", timeout=300)
     assert refused.returncode != 0
     assert "has no AHP mode" in refused.stderr, refused.stderr
-    assert "opencode" in refused.stderr and "claude-code" in refused.stderr, "it says which harnesses have one: " + refused.stderr
+    assert "opencode" in refused.stderr and "claude-code" in refused.stderr and "pi" in refused.stderr, \
+        "it says which harnesses have one: " + refused.stderr
     assert "plain-ahp" not in ahp.instance_names(), "a refused spawn makes nothing"
 
 
@@ -117,8 +120,8 @@ def test_the_link_says_which_templates_have_an_ahp_mode_and_which_agents_are_in_
     if "oc-ahp" not in ahp.instance_names():
         ahp.spawn("oc", "oc-ahp", "--ahp", timeout=900)
     published = fake_hub.must(ahp.name, "published")
-    assert published["AHP"] == {"oc": {"Terminal": True}, "cc": {"Terminal": True}}, \
-        "OpenCode and Claude Code keep their terminal in AHP mode; the custom harness has no AHP mode"
+    assert published["AHP"] == {"oc": {"Terminal": True}, "cc": {"Terminal": True}, "pi": {"Terminal": True}}, \
+        "OpenCode, Claude Code and pi keep their terminal in AHP mode; the custom harness has no AHP mode"
     agents = {a["Name"]: a for a in fake_hub.must(ahp.name, "project")["Agents"]}
     assert agents["oc-ahp"].get("AHP") is True
     assert not agents.get("oc-plain", {}).get("AHP")
@@ -305,6 +308,32 @@ def test_claude_code_in_ahp_mode_serves_ahp_through_egzos_adapter(ahp, engine):
     # the TUI runs on it: Claude Code was started with the main session's id
     cmdlines = in_instance(engine, ahp, name, "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '").stdout
     assert f"--session-id {main}" in cmdlines, "the TUI starts on the main session"
+
+
+def test_pi_in_ahp_mode_serves_ahp_through_the_generic_helper(ahp, engine):
+    # pi has no AHP server either: egzo's harness-agnostic helper runs next to the TUI, and egzo's pi extension inside the TUI reaches
+    # it on a Unix socket. The main session is named before pi starts and its TUI opens it.
+    name = "pi-ahp"
+    ahp.ok("agent spawn", "pi", name, "--ahp", timeout=900)
+    instance = engine.instance(ahp.name, name)
+    assert instance.labels.get("ai.egzo.agent.ahp") == "1"
+    endpoint = json.loads(in_instance(engine, ahp, name, "cat $HOME/.egzo/ahp.json").stdout)
+    assert endpoint["url"] == "ws://127.0.0.1:8767/ahp", "the helper listens on the container's loopback only"
+    assert endpoint["token"] and in_instance(engine, ahp, name, "stat -c %a $HOME/.egzo/ahp.json").stdout.strip() == "600"
+    main = in_instance(engine, ahp, name, "cat $HOME/.egzo/main-session").stdout.strip()
+    assert re.fullmatch(r"egzo-[0-9a-f]{32}", main), f"egzo names pi's main session, as a session id pi takes: {main!r}"
+    extension = in_instance(engine, ahp, name, "cat $HOME/.pi/agent/extensions/egzo-ahp.js").stdout
+    assert "extension.sock" in extension and "pi.sendUserMessage" in extension and ".abort" in extension
+
+    def initialized():
+        answer = answer_to(messages(bridge(engine, ahp, name, INIT, seconds=3).stdout), 1)
+        return answer and answer.get("result")
+
+    result = eventually(initialized, seconds=120)
+    assert result, "egzo agent ahp reaches the helper: " + bridge(engine, ahp, name, INIT, seconds=3).stderr
+    assert result["protocolVersion"] == "1.0.0"
+    assert result["serverInfo"]["name"] == "egzo-ahp-helper"
+    assert sessions_in(engine, ahp, name) == [f"ahp-session:/{main}"]
 
 
 def test_the_hub_reaches_claude_codes_chat_and_what_it_sends_is_typed_into_the_tui(ahp, engine, fake_hub):

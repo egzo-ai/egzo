@@ -174,7 +174,8 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   images tagged. A version is another build than `main`'s commit (the version is in the binary), which is why it is tested again.
   `docker-arm64` holds the release on arm64. The archives live for a day: a job of a release re-run after that (`binaries`,
   `index`) fails at its download, and the whole workflow is re-run instead.
-  The Claude Code canary (`claude-code-canary.yml`) still builds its own images, with the Claude Code release it judges.
+  The Claude Code canary (`claude-code-canary.yml`) and the pi canary (`pi-canary.yml`) still build their own images, with the release
+  each judges.
 - **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
 
 ### Flake report
@@ -367,7 +368,11 @@ it covers and how the project it runs on is shared.
 | `proxy/test_proxy_isolation.py` | how an agent reaches the proxy, private addresses, Encrypted Client Hello (no internet needed) |
 | `proxy/test_proxy_egress.py` | profiles, the audit trail, `inspect` and wildcard services, bindings of instances |
 | `proxy/test_proxy_secrets.py` | injection, placeholders, rotation, refused secrets |
-| `harness/test_harness_integrations.py` | the Claude Code and OpenCode images: bypass, first-run state, state reports, MCP, the real TUIs |
+| `harness/test_harness_integrations.py` | the Claude Code, OpenCode and pi images: bypass, first-run state, state reports, MCP, the real TUIs |
+| `harness/test_harness_happy_path.py` | every harness through the real proxy and a scripted model: ping, browser redirect, pinned system prompt, workspace and home |
+| `harness/test_harness_ahp.py` | AHP mode: the link's filter and main session, OpenCode, Claude Code and pi serving AHP |
+| `harness/test_harness_claude_ahp.py` | Claude Code's AHP chat with a scripted model: streaming, approvals, questions, steering, cancel, subagents, title, restart |
+| `harness/test_harness_pi_ahp.py` | pi's AHP chat with a scripted model: streaming, tool calls, steering, cancel, restart |
 | `browser/test_browser.py` | the Chromium and Playwright MCP server built into both harness images, browsing through the proxy, a form login with a placeholder |
 | `workspace/test_git_workspaces.py` | the base clone at `up`, a worktree per instance at spawn, fetch, `--reuse`, removal with the instance (clones from github.com) |
 
@@ -392,4 +397,5 @@ and `egzo-harness-<harness>-docker`. A spec fails, naming the image, when the en
 $ EGZO_BIN=/path/to/egzo EGZO_SPEC_IMAGES='ghcr.io/egzo-ai/{}:x' specs/.venv/bin/pytest specs/harness/test_harness_codex.py
 ```
 
-`EGZO_SPEC_CLAUDE_CODE_VERSION` (the canary's: build the Claude Code image with another release) cannot be set with it.
+`EGZO_SPEC_CLAUDE_CODE_VERSION` and `EGZO_SPEC_PI_VERSION` (the canaries': build that harness image with another release) cannot be
+set with it.

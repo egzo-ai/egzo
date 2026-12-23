@@ -272,7 +272,7 @@ func TestPiGetsItsMcpInstructionsAndLeavesDefaultSettings(t *testing.T) {
 		t.Errorf("mcp.json carries the agent's credentials and has mode %v", mode)
 	}
 	plugin := string(plan.Files[filepath.Join(o.Home, ".pi", "agent", "extensions", "egzo.js")].Content)
-	for _, want := range []string{`state("idle"`, `state("working"`, `state("blocked"`, `"session_start"`, `"agent_start"`, `"agent_settled"`, `"project_trust"`, `"input"`, "/v1/state"} {
+	for _, want := range []string{`state("idle"`, `state("working"`, `state("blocked"`, `"session_start"`, `"agent_start"`, `"agent_settled"`, `"project_trust"`, `"input"`, `"tool_call"`, "EGZO_PERMISSIONS", "ctx.ui.confirm", "/v1/state"} {
 		if !strings.Contains(plugin, want) {
 			t.Errorf("the extension lacks %s", want)
 		}
@@ -448,7 +448,7 @@ func TestAnEmptyOrMissingStateFileIsNotCorruption(t *testing.T) {
 
 func TestEveryFileThatCarriesTheAgentsCredentialsIsPrivate(t *testing.T) {
 	options := Options{Agent: "coder", Home: "/home/agent", ControlURL: "http://control:7777", Authorization: "Basic abc", InstructionsFile: "/home/agent/.egzo/instructions.md"}
-	for _, name := range []string{"claude-code", "opencode"} {
+	for _, name := range []string{"claude-code", "opencode", "pi"} {
 		integration, _ := For(name)
 		plan, err := integration.Plan(options, nil)
 		if err != nil {

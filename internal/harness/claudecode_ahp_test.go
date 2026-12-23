@@ -25,7 +25,7 @@ func TestClaudeCodeHasAnAHPModeThatKeepsItsTerminal(t *testing.T) {
 	if !ok || !mode.Terminal {
 		t.Errorf("claude-code: %v %v", mode, ok)
 	}
-	if got := WithAHP(); !reflect.DeepEqual(got, []string{"claude-code", "opencode"}) {
+	if got := WithAHP(); !reflect.DeepEqual(got, []string{"claude-code", "opencode", "pi"}) {
 		t.Errorf("harnesses with an AHP mode: %v", got)
 	}
 }

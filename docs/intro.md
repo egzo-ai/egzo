@@ -2,7 +2,7 @@
 
 Egzo is Docker Compose for AI coding agents. You describe agents as **templates** in one `egzo.yaml`, start as many
 **instances** as you need, each in its own sandbox, and attach to any of them with the real TUI of the harness
-(Claude Code, OpenCode, Codex). Egzo does not re-render anything: detach, reattach, scrollback and keys behave as usual.
+(Claude Code, OpenCode, Codex, pi). Egzo does not re-render anything: detach, reattach, scrollback and keys behave as usual.
 
 Three ideas carry the design:
 
@@ -61,6 +61,6 @@ something misbehaves, see [troubleshooting](troubleshooting.md).
 ## Status
 
 Working on Docker: validation, `project up` / `agent spawn` / `agent rm` / `project down`, templates and instances, the egress proxy with
-credential injection, git workspaces, Claude Code, OpenCode and Codex, message delivery, declared ports, and the operator commands. Not yet:
-the `pi` harness; the Podman, gVisor and sysbox spec runs are reported in CI but are not required checks. A separate web UI, [the hub](hub.md), is built and is not part
+credential injection, git workspaces, Claude Code, OpenCode, Codex and pi, message delivery, declared ports, and the operator commands. Not yet:
+the Podman, gVisor and sysbox spec runs are reported in CI but are not required checks. A separate web UI, [the hub](hub.md), is built and is not part
 of the CLI. Binaries and images are published for Linux (amd64 and arm64), still as early 0.x releases ([1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1)).

@@ -34,6 +34,7 @@ PINS='
 CLAUDE_CODE_VERSION|harness/claude-code/Dockerfile|npm:@anthropic-ai/claude-code|Claude Code
 OPENCODE_VERSION|harness/opencode/Dockerfile|npm:@opencode/cli|OpenCode
 CODEX_VERSION|harness/codex/Dockerfile|npm:@openai/codex|Codex
+PI_VERSION|harness/pi/Dockerfile|npm:@earendil-works/pi-coding-agent|pi
 PLAYWRIGHT_MCP_VERSION|harness/base/Dockerfile|npm:@playwright/mcp|Playwright MCP (and its Chromium)
 NODE_VERSION|harness/base/Dockerfile|node|Node
 GO_VERSION|Dockerfile hub/Dockerfile go.mod hub/go.mod tools/go.mod|go|Go

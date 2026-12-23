@@ -62,6 +62,8 @@ func TestAStaleBrowserServerIsRemovedFromAPersistedHomeAndWhatTheUserAddedStays(
 			`{"mcpServers":{"playwright":{"type":"stdio","command":"egzo","args":["agent","browser"]},"mine":{"type":"stdio","command":"x"}}}`},
 		{"opencode", openCode{}, []string{".config", "opencode", "opencode.json"}, "mcp.servers",
 			`{"mcp":{"servers":{"playwright":{"type":"local","command":["egzo","agent","browser"]},"mine":{"type":"local","command":["x"]}}}}`},
+		{"pi", pi{}, []string{".pi", "agent", "mcp.json"}, "mcpServers",
+			`{"mcpServers":{"playwright":{"command":"egzo","args":["agent","browser"]},"mine":{"command":"x"}}}`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -109,6 +111,7 @@ type browserCase struct {
 var browserCases = []browserCase{
 	{"claude-code", claudeCode{}, []string{".claude.json"}, "mcpServers"},
 	{"opencode", openCode{}, []string{".config", "opencode", "opencode.json"}, "mcp.servers"},
+	{"pi", pi{}, []string{".pi", "agent", "mcp.json"}, "mcpServers"},
 }
 
 // roundTrip writes existing (when not empty) where the harness keeps it, applies the plan and returns the servers.
@@ -139,6 +142,7 @@ func TestAFreshHomeGetsTheBrowserServer(t *testing.T) {
 	want := map[string]string{
 		"claude-code": `{"args":["agent","browser"],"command":"egzo","env":{},"type":"stdio"}`,
 		"opencode":    `{"command":["egzo","agent","browser"],"type":"local"}`,
+		"pi":          `{"args":["agent","browser"],"command":"egzo"}`,
 	}
 	for _, c := range browserCases {
 		servers := roundTrip(t, c, "", true)
@@ -155,10 +159,12 @@ func TestAnEntryEgzoWroteIsReplacedWholesaleNotMerged(t *testing.T) {
 	existing := map[string]string{
 		"claude-code": `{"mcpServers":{"playwright":{"type":"stdio","command":"egzo","args":["agent","browser","--old"],"env":{"A":"1"}},"mine":{"command":"x"}}}`,
 		"opencode":    `{"mcp":{"servers":{"playwright":{"type":"local","command":["egzo","agent","browser","--old"],"disabled":true,"environment":{"A":"1"}},"mine":{"command":["x"]}}}}`,
+		"pi":          `{"mcpServers":{"playwright":{"command":"egzo","args":["agent","browser","--old"],"env":{"A":"1"}},"mine":{"command":"x"}}}`,
 	}
 	want := map[string]string{
 		"claude-code": `{"args":["agent","browser"],"command":"egzo","env":{},"type":"stdio"}`,
 		"opencode":    `{"command":["egzo","agent","browser"],"type":"local"}`,
+		"pi":          `{"args":["agent","browser"],"command":"egzo"}`,
 	}
 	for _, c := range browserCases {
 		servers := roundTrip(t, c, existing[c.name], true)
@@ -175,6 +181,7 @@ func TestAServerTheUserWroteIsLeftAloneWhateverTheImageHas(t *testing.T) {
 	existing := map[string]string{
 		"claude-code": `{"mcpServers":{"playwright":{"type":"stdio","command":"npx","args":["@playwright/mcp@latest","--headless"],"env":{"A":"1"}}}}`,
 		"opencode":    `{"mcp":{"servers":{"playwright":{"type":"local","command":["npx","@playwright/mcp"],"disabled":true}}}}`,
+		"pi":          `{"mcpServers":{"playwright":{"command":"npx","args":["@playwright/mcp@latest","--headless"],"env":{"A":"1"}}}}`,
 	}
 	for _, c := range browserCases {
 		for _, browser := range []bool{true, false} {
@@ -207,20 +214,21 @@ func TestOnlyAnEntryThatLooksLikeEgzosOwnIsEgzos(t *testing.T) {
 		entry    string
 		claude   bool
 		opencode bool
+		pi       bool
 	}{
-		{"egzo's own", `{"command":"egzo","args":["agent","browser"]}`, true, false},
-		{"egzo's own with more arguments", `{"command":"egzo","args":["agent","browser","--x"]}`, true, false},
-		{"egzo's own for OpenCode", `{"command":["egzo","agent","browser"]}`, false, true},
-		{"egzo's own for OpenCode with more", `{"command":["egzo","agent","browser","--x"]}`, false, true},
-		{"egzo with other arguments", `{"command":"egzo","args":["something","else"]}`, false, false},
-		{"egzo without arguments", `{"command":"egzo"}`, false, false},
-		{"egzo with other arguments for OpenCode", `{"command":["egzo","mine"]}`, false, false},
-		{"egzo alone for OpenCode", `{"command":["egzo"]}`, false, false},
-		{"egzo agent only", `{"command":["egzo","agent"]}`, false, false},
-		{"another program", `{"command":"npx","args":["agent","browser"]}`, false, false},
-		{"another program for OpenCode", `{"command":["npx","egzo","agent","browser"]}`, false, false},
-		{"not an object", `"egzo"`, false, false},
-		{"arguments of the wrong type", `{"command":"egzo","args":"agent browser"}`, false, false},
+		{"egzo's own", `{"command":"egzo","args":["agent","browser"]}`, true, false, true},
+		{"egzo's own with more arguments", `{"command":"egzo","args":["agent","browser","--x"]}`, true, false, true},
+		{"egzo's own for OpenCode", `{"command":["egzo","agent","browser"]}`, false, true, false},
+		{"egzo's own for OpenCode with more", `{"command":["egzo","agent","browser","--x"]}`, false, true, false},
+		{"egzo with other arguments", `{"command":"egzo","args":["something","else"]}`, false, false, false},
+		{"egzo without arguments", `{"command":"egzo"}`, false, false, false},
+		{"egzo with other arguments for OpenCode", `{"command":["egzo","mine"]}`, false, false, false},
+		{"egzo alone for OpenCode", `{"command":["egzo"]}`, false, false, false},
+		{"egzo agent only", `{"command":["egzo","agent"]}`, false, false, false},
+		{"another program", `{"command":"npx","args":["agent","browser"]}`, false, false, false},
+		{"another program for OpenCode", `{"command":["npx","egzo","agent","browser"]}`, false, false, false},
+		{"not an object", `"egzo"`, false, false, false},
+		{"arguments of the wrong type", `{"command":"egzo","args":"agent browser"}`, false, false, false},
 	} {
 		var entry any
 		if err := json.Unmarshal([]byte(c.entry), &entry); err != nil {
@@ -231,6 +239,9 @@ func TestOnlyAnEntryThatLooksLikeEgzosOwnIsEgzos(t *testing.T) {
 		}
 		if got := ownsOpenCodeBrowser(entry); got != c.opencode {
 			t.Errorf("%s: OpenCode owns = %v, want %v", c.name, got, c.opencode)
+		}
+		if got := ownsPiBrowser(entry); got != c.pi {
+			t.Errorf("%s: pi owns = %v, want %v", c.name, got, c.pi)
 		}
 	}
 }

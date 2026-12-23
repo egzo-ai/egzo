@@ -933,7 +933,7 @@ compatible socket but is not exercised by the current suite): `project init|up|d
 (`up --dry-run`, `check --resolved`), `agent spawn|ls|rm|start|stop|attach`, `message send|ls|reply`,
 `ps` (`--json`), `logs`, `exec`, `start|stop|restart`, `events`, `proxy log|rules`,
 `system check`, `version`, plus the in-container roles `egzo control`, `egzo proxy serve`, `egzo agent run|browser`,
-`egzo state`, `egzo prep`. Claude Code and OpenCode run as harness images (`harness/<name>/Dockerfile`, built on the
+`egzo state`, `egzo prep`. Claude Code, OpenCode, Codex and pi run as harness images (`harness/<name>/Dockerfile`, built on the
 shared `egzo-harness-base` image (`harness/base`: Node, git, the browser, the egzo entrypoint) with `make images`); `custom` runs any image.
 
 Decisions taken while building (reversible; each is covered by specs):
@@ -1097,12 +1097,11 @@ Decisions taken while building (reversible; each is covered by specs):
   change to agents or egress leaves the control sidecar as it is, so its config hash is in every snapshot since.
 
 Open, in the order they matter:
-1. **pi** is accepted as a harness name but has no image or integration. `custom` covers it for now.
-2. The engine matrix beyond Docker (rootless and rootful Podman, gVisor, sysbox) is not part of the current spec run;
+1. The engine matrix beyond Docker (rootless and rootful Podman, gVisor, sysbox) is not part of the current spec run;
    the specs were written for it and need a pass on those hosts. Rootful Podman loses outbound connectivity
    intermittently ([docs/podman.md](docs/podman.md)).
-3. `request_secret_access`, the optional mount of the user's own `~/.claude` settings.
-4. A real model call is never made by the specs; the end-to-end behaviour of a harness with a model (that a
+2. `request_secret_access`, the optional mount of the user's own `~/.claude` settings.
+3. A real model call is never made by the specs; the end-to-end behaviour of a harness with a model (that a
    reply comes back, that the Stop text reaches `say`) is unverified.
 
 ## Not in core: hub and web UI
