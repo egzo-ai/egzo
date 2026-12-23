@@ -9,7 +9,7 @@
       <text x="97" y="75" text-anchor="middle" fill="#475569">egzo agent run (no tmux)</text>
       <rect x="12" y="96" width="171" height="46" rx="6" fill="#fff" stroke="#94a3b8"/>
       <text x="97" y="116" text-anchor="middle" font-weight="600">real harness TUI</text>
-      <text x="97" y="131" text-anchor="middle" fill="#475569">bypass permission mode</text>
+      <text x="97" y="131" text-anchor="middle" fill="#475569">its own defaults + settings:</text>
       <rect x="12" y="152" width="171" height="42" rx="6" fill="#fff" stroke="#94a3b8"/>
       <text x="97" y="170" text-anchor="middle" font-weight="600">/home/agent/workspace/repo</text>
       <text x="97" y="185" text-anchor="middle" fill="#475569">own git worktree, pushes itself</text>
@@ -175,8 +175,8 @@
     <text x="1014" y="182" font-weight="600">Harnesses</text>
     <text x="1014" y="198" fill="#475569">Claude Code, OpenCode (images</text>
     <text x="1014" y="214" fill="#475569">egzo-harness-&lt;name&gt;); pi not yet</text>
-    <text x="1014" y="242" font-weight="600">Autonomous by default</text>
-    <text x="1014" y="258" fill="#475569">bypass mode; the sandbox is the boundary</text>
+    <text x="1014" y="242" font-weight="600">Harness defaults</text>
+    <text x="1014" y="258" fill="#475569">settings: to run unattended; sandboxed</text>
     <text x="1014" y="286" font-weight="600">Isolation</text>
     <text x="1014" y="302" fill="#475569">per-agent network, token and home;</text>
     <text x="1014" y="318" fill="#475569">optional gVisor runtime (runsc)</text>
