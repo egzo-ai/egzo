@@ -599,8 +599,18 @@ def test_pi_generates_its_settings_json_from_the_templates_settings_at_every_sta
                                  "const s=JSON.parse(fs.readFileSync(f));s.theme='light';s.defaultThinkingLevel='low';fs.writeFileSync(f,JSON.stringify(s))\"")
     p.ok("agent stop", name, timeout=300)
     p.ok("agent start", name, timeout=300)
-    settings = read_json(engine, p, name, "$HOME/.pi/agent/settings.json")
-    assert "theme" not in settings and settings["defaultThinkingLevel"] == "high", settings
+    # the container is up before egzo has written the plan in it: wait for the file of this start, not the one the last run left
+    def regenerated():
+        try:
+            settings = read_json(engine, p, name, "$HOME/.pi/agent/settings.json")
+        except (AssertionError, ValueError):
+            return None  # not there yet, or being written
+        return settings if "theme" not in settings else None
+
+    settings = wait_until(regenerated,
+                          "settings.json to be generated again at the start", 180,
+                          context=lambda: in_instance(engine, p, name, "cat $HOME/.pi/agent/settings.json").stdout)
+    assert settings["defaultThinkingLevel"] == "high" and settings["retry"] == {"maxRetries": 5}, settings
     assert set(settings) - {"defaultThinkingLevel", "retry"} <= PI_OWN_STATE, settings
     # pi itself reads them: its footer names the model and the thinking level the settings chose
     wait_until(lambda: re.search(r"• high\b", read_screen(p, name)), "pi's footer to show the thinking level from the settings", 120,
