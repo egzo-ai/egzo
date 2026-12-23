@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingLines } from "./settings";
+import { settingKeys, settingLines } from "./settings";
 
 describe("a template's settings", () => {
   it("are one line for each value, by its dotted key, sorted", () => {
@@ -14,5 +14,12 @@ describe("a template's settings", () => {
   });
   it("are none for the harness's defaults", () => {
     expect(settingLines({})).toEqual([]);
+  });
+  it("write a value or a key with a line break as JSON, on one line", () => {
+    expect(settingLines({ a: "x\nb: fake", "c\nd": 1 })).toEqual(['a: "x\\nb: fake"', '"c\\nd": 1']);
+  });
+  it("are counted by their top-level keys", () => {
+    expect(settingKeys({ permissions: { defaultMode: "default", allow: ["Bash"] }, skipDangerousModePermissionPrompt: true })).toBe(2);
+    expect(settingKeys({})).toBe(0);
   });
 });
