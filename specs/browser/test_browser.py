@@ -107,6 +107,33 @@ def call_tools(engine, project, name, harness, calls):
     return json.loads(ran.stdout)
 
 
+def network_report(engine, project, name, since):
+    """What can make Chromium give up a navigation with net::ERR_NETWORK_CHANGED: the agent's addresses, links and resolver files as
+    it sees them, the engine's events since the navigation started, and who is on the agent's networks. Built only when a spec fails."""
+    try:
+        return _network_report(engine, project, name, since)
+    except Exception as error:  # a report that cannot be made must not hide the failure it explains
+        return f"(no network report: {error!r})"
+
+
+def _network_report(engine, project, name, since):
+    container = engine.instance(project.name, name).name
+    inside = engine.exec(container, "sh", "-c",
+                         "date -u +%FT%T.%N; (ip -o addr || cat /proc/net/if_inet6) 2>&1; (ip -o link || ls /sys/class/net) 2>&1; "
+                         "stat -c '%n %y' /etc/hosts /etc/resolv.conf; echo '--- /etc/hosts'; cat /etc/hosts; echo '--- /etc/resolv.conf'; "
+                         "cat /etc/resolv.conf")
+    events = engine.run("events", "--since", str(since), "--until", str(int(time.time()) + 1),
+                        "--format", "{{json .}}", timeout=30)
+    networks = engine.run("inspect", "--format", "{{range $net, $_ := .NetworkSettings.Networks}}{{$net}} {{end}}", container)
+    report = [f"--- inside {container}:", inside.stdout + inside.stderr,
+              f"--- {engine.cli} events since {since} (before the spawn), now {time.time():.0f}:", (events.stdout + events.stderr)[-12000:],
+              f"--- {engine.cli} ps:", engine.run("ps", "-a", "--format", "{{.Names}} {{.Status}}").stdout]
+    for net in networks.stdout.split():
+        members = engine.run("network", "inspect", net, "--format", "{{json .}}")
+        report += [f"--- network {net}:", members.stdout[-4000:] + members.stderr]
+    return "\n".join(report)
+
+
 def navigate(url):
     return {"name": "browser_navigate", "arguments": {"url": url}}
 
@@ -211,9 +238,10 @@ def test_with_everything_audited_the_pages_the_browser_loads_are_logged_and_a_pa
     """The placeholder typed in a form is swapped in the field its service names (custtel stands for the password box), and only there:
     the same text typed in a field the site echoes back (custname, as a user name box) reaches the site as it was typed."""
     p = sandbox
+    since = int(time.time())
     wild = p.spawn("wild", timeout=900)
     (page,) = call_tools(engine, p, wild, "claude-code", [navigate("https://example.com/")])
-    assert "Page Title: Example Domain" in page["text"]
+    assert "Page Title: Example Domain" in page["text"], network_report(engine, p, wild, since)
     requests = [e for e in audit(p, "example.com", wild) if e["event"] == "request"]
     assert any(r["method"] == "GET" and r["path"] == "/" and r["status"] == 200 for r in requests)
     assert not [e for e in audit(p, "example.com", wild) if e.get("decision") == "deny" or e.get("mode") == "intercept"]
