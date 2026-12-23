@@ -15,6 +15,7 @@ A scripted model (fixtures/model_stub.mjs) stands in for the Anthropic API insid
 the proxy: it does not think, it answers the harness's turn with the tool calls a spec needs, so the real agent loop runs (a shell command, an
 egzo MCP tool) with no credential and no model."""
 
+import base64
 import json
 import os
 import re
@@ -117,17 +118,18 @@ def cmdline(engine, project, name, process):
 
 
 def process_env(engine, project, name, process):
-    """The environment of the harness's own process (see cmdline), which holds what egzo's plan added to the container's."""
+    """The environment of the harness's own process (see cmdline), which holds what egzo's plan added to the container's. It is read
+    whole (base64), since a value may hold newlines."""
     script = (
         f"for p in /proc/[0-9]*; do "
         f"[ \"$(cat \"$p/comm\" 2>/dev/null)\" = \"{process}\" ] || continue; "
         f"ppid=$(awk '/^PPid:/ {{print $2}}' \"$p/status\" 2>/dev/null); "
         f"[ -n \"$ppid\" ] && [ \"$(cat \"/proc/$ppid/comm\" 2>/dev/null)\" = \"{process}\" ] && continue; "
-        f"tr '\\0' '\\n' < \"$p/environ\" 2>/dev/null; break; "
+        f"base64 -w0 < \"$p/environ\" 2>/dev/null; break; "
         f"done"
     )
-    lines = in_instance(engine, project, name, script).stdout.splitlines()
-    return dict(line.split("=", 1) for line in lines if "=" in line)
+    raw = base64.b64decode(in_instance(engine, project, name, script).stdout.strip()).decode()
+    return dict(entry.split("=", 1) for entry in raw.split("\0") if "=" in entry)
 
 
 def env_of(engine, project, name):

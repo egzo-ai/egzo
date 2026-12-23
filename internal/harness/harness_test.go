@@ -217,6 +217,9 @@ func TestOpenCodeRunsWithItsOwnPermissionsAndGetsTheTemplatesSettingsInItsConfig
 	if got := plan.Env["OPENCODE_CONFIG_CONTENT"]; marshalString(t, got) != `{"permissions":[{"action":"*","effect":"allow","resource":"*"}],"share":"manual"}` {
 		t.Errorf("OPENCODE_CONFIG_CONTENT = %s", got)
 	}
+	if strings.Contains(plan.Env["OPENCODE_CONFIG_CONTENT"], "\n") {
+		t.Error("OPENCODE_CONFIG_CONTENT is one line, as an environment variable reads best")
+	}
 	config = decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
 	if _, present := config["permissions"]; present {
 		t.Errorf("opencode.json = %v: the template's settings stay out of the user's file", config)
