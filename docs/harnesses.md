@@ -66,7 +66,10 @@ agents:
 - **Bypass mode for Claude Code.** egzo always sets `IS_SANDBOX=1`, so `defaultMode: bypassPermissions` works when the agent
   runs as root. Claude Code asks once whether to enable bypass mode unless `skipDangerousModePermissionPrompt: true` is
   set: that one is yours to set, as above.
-- **The keys egzo owns** are refused by `egzo project check`, which says what to use instead:
+- **The keys egzo owns** are refused by `egzo project check`, which says what to use instead. Some of them egzo writes only in
+  one mode, and they are refused in every mode, so that a template stays valid whatever its agents run with: OpenCode's `plugins`
+  and `experimental.location_idle_timeout` (AHP mode), the `playwright` MCP server (an image with the browser), Claude Code's
+  `permissions.additionalDirectories` (two workspaces or more).
   - Claude Code: `hooks`, `model` (use `model:`), `permissions.additionalDirectories` (egzo lists the workspaces there).
   - Codex: `mcp_servers.egzo`, `mcp_servers.playwright`, `hooks`, `developer_instructions` (use `prompt:`), `projects`
     (egzo trusts the workspaces there), `model` (use `model:`), `features.use_agent_identity`.
@@ -76,6 +79,10 @@ agents:
   An object on the way to one of them may still be set (`mcp_servers.mine` for Codex, `permissions.allow` for Claude Code),
   but not replaced by something else. egzo's other values give way: Codex's `sandbox_mode`, `analytics.enabled` and
   `check_for_update_on_startup`, and OpenCode's `update` and `share`, are egzo's defaults, and a template that sets them wins.
+- **No variable egzo wires.** Claude Code's `env` and Codex's `shell_environment_policy.set` set environment variables, and
+  refuse the ones `env:` does (`HTTPS_PROXY`, `SSL_CERT_FILE`, `EGZO_*` and the others): they connect the agent to its sidecars.
+- **Keys are strings.** YAML reads `1:`, `true:` or `null:` as something else: quote such a key (`"1":`).
+- **Numbers stay as written**: `1.0` reaches the harness as a float, `1` as an integer.
 - **No secrets.** A value that looks like a secret is refused, as in `env:`: settings travel in the agent's environment
   (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.

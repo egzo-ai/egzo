@@ -140,6 +140,8 @@ func TestCodexGetsTheTemplatesSettingsAsOverridesThatWinOverItsDefaults(t *testi
 		"notify":                   []any{"notify-send", "done"},
 		"shell_environment_policy": map[string]any{"set": map[string]any{}},
 		"profiles":                 map[string]any{"deep": map[string]any{"list": []any{map[string]any{"a": 1.5}}}},
+		"ratio":                    json.Number("1.0"),
+		"scale":                    2.0,
 	}
 	plan, err := codex{}.Plan(o, nil)
 	if err != nil {
@@ -149,7 +151,7 @@ func TestCodexGetsTheTemplatesSettingsAsOverridesThatWinOverItsDefaults(t *testi
 	for _, want := range []string{
 		`approval_policy="never"`, `model_reasoning_effort="high"`, `sandbox_mode="workspace-write"`, "analytics.enabled=true",
 		`tools."web search".enabled=true`, `tools."web search".limit=3`, `notify=["notify-send","done"]`, "shell_environment_policy.set={}",
-		"profiles.deep.list=[{a=1.5}]", "check_for_update_on_startup=false",
+		"profiles.deep.list=[{a=1.5}]", "ratio=1.0", "scale=2.0", "check_for_update_on_startup=false",
 	} {
 		if !slices.Contains(set, want) {
 			t.Errorf("missing -c %s in %q", want, set)
