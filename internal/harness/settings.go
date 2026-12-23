@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -184,7 +185,12 @@ func tomlValue(value any) (string, error) {
 	case json.Number:
 		return v.String(), nil
 	case float64:
-		return json.Number(fmt.Sprint(v)).String(), nil
+		// a float stays a float: TOML reads 1 as an integer, and Codex refuses an integer where it wants a float
+		text := strconv.FormatFloat(v, 'g', -1, 64)
+		if !strings.ContainsAny(text, ".eE") {
+			text += ".0"
+		}
+		return text, nil
 	case int, int64:
 		return fmt.Sprint(v), nil
 	case []any:

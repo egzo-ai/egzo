@@ -283,7 +283,7 @@ def test_a_template_with_a_runtime_and_a_cpu_limit_needs_a_memory_limit(project)
 def test_permissions_is_removed_and_the_error_points_to_settings(project):
     result = project.config(spec(agents={"coder": agent(permissions="bypass")}))
     assert result.returncode != 0
-    assert 'unknown key "permissions"' in result.stderr and "removed" in result.stderr and "settings:" in result.stderr, result.stderr
+    assert "permissions: was removed" in result.stderr and "under settings:" in result.stderr, result.stderr
 
 
 def test_settings_are_carried_verbatim_into_the_resolved_template(project):
@@ -315,6 +315,25 @@ def test_settings_may_not_override_a_key_egzo_owns(project, harness, settings, k
     result = project.config(spec(agents={"coder": agent(harness=harness, settings=settings)}))
     assert result.returncode != 0
     assert f"settings: {key} is set by egzo and cannot be overridden" in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("harness, settings, key", [
+    ("claude-code", {"env": {"HTTPS_PROXY": "http://elsewhere:3128"}}, "env.HTTPS_PROXY"),
+    ("claude-code", {"env": {"EGZO_CONTROL_URL": "http://elsewhere"}}, "env.EGZO_CONTROL_URL"),
+    ("codex", {"shell_environment_policy": {"set": {"SSL_CERT_FILE": "/tmp/ca.pem"}}}, "shell_environment_policy.set.SSL_CERT_FILE"),
+])
+def test_settings_may_not_set_a_variable_egzo_wires_the_agent_with(project, harness, settings, key):
+    """A harness's own environment block (Claude Code's env, Codex's shell_environment_policy.set) takes no variable env: refuses."""
+    result = project.config(spec(agents={"coder": agent(harness=harness, settings=settings)}))
+    assert result.returncode != 0
+    assert f"settings: {key} is set by egzo to wire the agent to its sidecars and cannot be overridden" in result.stderr, result.stderr
+
+
+def test_settings_keys_must_be_strings(project):
+    project.write("agents:\n  coder:\n    harness: claude-code\n    settings:\n      1: one\n")
+    result = project.run("project", "check")
+    assert result.returncode != 0
+    assert 'egzo.yaml:5: settings: key 1 is not a string: quote it ("1")' in result.stdout + result.stderr, result
 
 
 def test_codex_settings_refuse_a_null_which_toml_cannot_hold(project):

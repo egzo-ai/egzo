@@ -8,6 +8,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -19,7 +20,7 @@ import (
 // null) and hands them over.
 type Settings map[string]any
 
-// UnmarshalYAML reads the block as JSON values: every key is a string, a number stays an integer or a float, a timestamp or any other
+// UnmarshalYAML reads the block as JSON values: every key is a string, a number stays an integer or a float as written (Number), a timestamp or any other
 // scalar YAML would turn into something else stays the string it was written as.
 func (s *Settings) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!null" {
@@ -53,6 +54,10 @@ func settingsValue(node *yaml.Node) (any, error) {
 			}
 			if key.Kind != yaml.ScalarNode {
 				return nil, fmt.Errorf("line %d: settings: a key must be a string", key.Line)
+			}
+			if key.Tag != "!!str" {
+				// YAML reads 1:, true: and null: as a number, a boolean and null; a harness's keys are strings
+				return nil, fmt.Errorf("line %d: settings: key %s is not a string: quote it (%q)", key.Line, key.Value, key.Value)
 			}
 			if _, twice := object[key.Value]; twice {
 				return nil, fmt.Errorf("line %d: settings: key %q is set twice", key.Line, key.Value)
@@ -89,17 +94,45 @@ func settingsValue(node *yaml.Node) (any, error) {
 			if err := node.Decode(&i); err != nil {
 				return nil, fmt.Errorf("line %d: settings: %s is not an integer a harness can read", node.Line, node.Value)
 			}
-			return i, nil
+			return Number(strconv.FormatInt(i, 10)), nil
 		case "!!float":
 			var f float64
 			if err := node.Decode(&f); err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
 				return nil, fmt.Errorf("line %d: settings: %s is not a number JSON can hold", node.Line, node.Value)
 			}
-			return f, nil
+			return floatNumber(f), nil
 		}
 		return node.Value, nil
 	}
 	return nil, fmt.Errorf("line %d: settings: not a value", node.Line)
+}
+
+// Number is a number of a settings: block, as JSON writes it, which keeps a float a float: 1.0 stays 1.0, never the integer 1 that a
+// float64 would be written as (Codex's TOML tells the two apart).
+type Number string
+
+// floatNumber writes f as JSON and TOML read a float: with a fraction or an exponent.
+func floatNumber(f float64) Number {
+	text := strconv.FormatFloat(f, 'g', -1, 64)
+	if !strings.ContainsAny(text, ".eE") {
+		text += ".0"
+	}
+	return Number(text)
+}
+
+// IsFloat says whether n is a float rather than an integer.
+func (n Number) IsFloat() bool { return strings.ContainsAny(string(n), ".eE") }
+
+// MarshalJSON writes n as the number it is.
+func (n Number) MarshalJSON() ([]byte, error) { return []byte(n), nil }
+
+// MarshalYAML writes n as a number (the snapshot), not as the string it is held in.
+func (n Number) MarshalYAML() (any, error) {
+	tag := "!!int"
+	if n.IsFloat() {
+		tag = "!!float"
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: string(n)}, nil
 }
 
 // checkSettings checks a template's settings: for its harness (harness.CheckSettings: a harness that takes some, no key egzo owns, a
@@ -111,6 +144,21 @@ func checkSettings(agent, harnessName string, settings Settings, p *problems) {
 	}
 	for _, problem := range harness.CheckSettings(harnessName, settings) {
 		p.addf("agent %q: %s", agent, problem)
+	}
+	// a block of the harness's own that sets the environment of the harness or of what it runs takes no variable env: may not set
+	if block, ok := settingsEnvBlocks[harnessName]; ok {
+		if vars, ok := lookupObject(settings, strings.Split(block, ".")); ok {
+			names := make([]string, 0, len(vars))
+			for name := range vars {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				if reservedEnvName(name) {
+					p.addf("agent %q: settings: %s.%s is set by egzo to wire the agent to its sidecars and cannot be overridden", agent, block, name)
+				}
+			}
+		}
 	}
 	var secrets []string
 	walkStrings(map[string]any(settings), "", func(key, last, value string) {
@@ -126,6 +174,23 @@ func checkSettings(agent, harnessName string, settings Settings, p *problems) {
 	for _, key := range secrets {
 		p.addf("agent %q: settings: %s looks like a secret; put it in a vault and bind it through an egress profile", agent, key)
 	}
+}
+
+// settingsEnvBlocks are the keys of a harness's settings that set environment variables: Claude Code's env (for the TUI and its tools)
+// and Codex's shell_environment_policy.set (for the commands it runs). OpenCode's config has none.
+var settingsEnvBlocks = map[string]string{"claude-code": "env", "codex": "shell_environment_policy.set"}
+
+// lookupObject is the object at path in settings, if there is one.
+func lookupObject(settings map[string]any, path []string) (map[string]any, bool) {
+	object := settings
+	for _, key := range path {
+		inner, ok := object[key].(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		object = inner
+	}
+	return object, true
 }
 
 // walkStrings calls fn on every string in value, with its dotted key and the last key on the way to it (a list's own key for its items).

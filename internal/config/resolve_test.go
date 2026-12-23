@@ -10,6 +10,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/egzo-ai/egzo/internal/harness"
 )
 
 // resolve parses and resolves a project file in dir, the way the CLI does. A file that names no secret key gets
@@ -172,6 +176,9 @@ agents:
       skipDangerousModePermissionPrompt: true
       cleanupPeriodDays: 30
       ratio: 0.5
+      version: 1.0
+      big: 1e3
+      mask: 0x1F
       since: 2026-12-23
       "1": one
       nothing: null
@@ -180,10 +187,37 @@ agents:
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"1":"one","cleanupPeriodDays":30,"nothing":null,"permissions":{"allow":["Bash","Read"],"defaultMode":"bypassPermissions"},` +
-		`"ratio":0.5,"since":"2026-12-23","skipDangerousModePermissionPrompt":true}`
+	want := `{"1":"one","big":1000.0,"cleanupPeriodDays":30,"mask":31,"nothing":null,"permissions":{"allow":["Bash","Read"],"defaultMode":"bypassPermissions"},` +
+		`"ratio":0.5,"since":"2026-12-23","skipDangerousModePermissionPrompt":true,"version":1.0}`
 	if string(got) != want {
 		t.Errorf("settings = %s\nwant %s", got, want)
+	}
+	// what the agent reads back from EGZO_SETTINGS keeps the float a float, for Codex's TOML
+	back, err := harness.ParseSettings(string(got))
+	if err != nil || back["version"] != json.Number("1.0") {
+		t.Errorf("EGZO_SETTINGS read back version = %#v (%v), want 1.0", back["version"], err)
+	}
+	// the snapshot is YAML: a number stays a number there, a float a float
+	snapshot, err := yaml.Marshal(resolved.Agents["coder"].Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"version: 1.0\n", "cleanupPeriodDays: 30\n", "mask: 31\n"} {
+		if !strings.Contains(string(snapshot), line) {
+			t.Errorf("snapshot settings have no %q:\n%s", line, snapshot)
+		}
+	}
+}
+
+func TestResolveRefusesSettingsKeysThatAreNotStrings(t *testing.T) {
+	for _, key := range []string{"1", "true", "null", "1.5"} {
+		t.Run(key, func(t *testing.T) {
+			_, err := Parse([]byte("agents:\n  a:\n    harness: claude-code\n    settings:\n      " + key + ": x\n"))
+			want := "egzo.yaml:5: settings: key " + key + " is not a string: quote it (\"" + key + "\")"
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Parse = %v, want %q", err, want)
+			}
+		})
 	}
 }
 
@@ -197,6 +231,11 @@ func TestResolveRefusesSettingsAHarnessCannotTakeOrThatOverrideEgzo(t *testing.T
 		{"owned codex", "agents:\n  a: { harness: codex, settings: { mcp_servers: { egzo: { url: x } } } }\n", []string{"settings: mcp_servers.egzo is set by egzo"}},
 		{"owned opencode", "agents:\n  a: { harness: opencode, settings: { instructions: [x] } }\n", []string{"settings: instructions is set by egzo"}},
 		{"codex null", "agents:\n  a: { harness: codex, settings: { approval_policy: null } }\n", []string{"settings: approval_policy: Codex's config is TOML, which has no null"}},
+		{"reserved env", "agents:\n  a: { harness: claude-code, settings: { env: { HTTPS_PROXY: x, EGZO_CONTROL_URL: y, MINE: z } } }\n", []string{
+			`agent "a": settings: env.EGZO_CONTROL_URL is set by egzo to wire the agent to its sidecars and cannot be overridden`,
+			`agent "a": settings: env.HTTPS_PROXY is set by egzo`}},
+		{"reserved codex env", "agents:\n  a: { harness: codex, settings: { shell_environment_policy: { set: { ssl_cert_file: x } } } }\n", []string{
+			`agent "a": settings: shell_environment_policy.set.ssl_cert_file is set by egzo`}},
 		{"secret value", "agents:\n  a: { harness: claude-code, settings: { env: { X: sk-0123456789abcdef0123 } } }\n", []string{`agent "a": settings: env.X looks like a secret`}},
 		{"secret by key", "agents:\n  a: { harness: opencode, settings: { provider: { x: { options: { apiKey: abcdefghijklmnop0123 } } } } }\n", []string{"settings: provider.x.options.apiKey looks like a secret"}},
 		{"secret in a list", "agents:\n  a: { harness: codex, settings: { notify: [ghp_0123456789abcdefghij0123] } }\n", []string{"settings: notify[0] looks like a secret"}},
