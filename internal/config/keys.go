@@ -99,6 +99,9 @@ func unknownKeyMessage(path, key string, valid map[string]reflect.Type) string {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	if removed := removedKeyMessage(path, key); removed != "" {
+		return prefix + removed
+	}
 	if hint := removedKeyHint(path, key); hint != "" {
 		return fmt.Sprintf("%sunknown key %q: %s (valid keys: %s)", prefix, key, hint, strings.Join(names, ", "))
 	}
@@ -111,16 +114,21 @@ func unknownKeyMessage(path, key string, valid map[string]reflect.Type) string {
 	return fmt.Sprintf("%sunknown key %q (valid keys: %s)", prefix, key, strings.Join(names, ", "))
 }
 
+// removedKeyMessage is the whole message for a key that egzo removed and whose replacement is not a key of the same place's list.
+func removedKeyMessage(path, key string) string {
+	if key == "permissions" && strings.HasPrefix(path, "agents.") && strings.Count(path, ".") == 1 {
+		return "permissions: was removed. Each harness runs with its own defaults; set the harness's own permission settings under " +
+			"settings: (docs/harnesses.md#settings)"
+	}
+	return ""
+}
+
 // removedKeyHint says what to do instead for a key that egzo no longer has and that people will still write.
 func removedKeyHint(path, key string) string {
 	if key == "path" && strings.HasPrefix(path, "workspaces.") && strings.Count(path, ".") == 1 {
 		name := strings.TrimPrefix(path, "workspaces.")
 		return fmt.Sprintf("workspaces live in engine volumes, not in a directory of the host: `egzo project up` makes the volume "+
 			"PROJECT_ws.%s, and the engine's own tools copy files into it (docs/workspaces.md)", name)
-	}
-	if key == "permissions" && strings.HasPrefix(path, "agents.") && strings.Count(path, ".") == 1 {
-		return "permissions: is removed: each harness runs with its own defaults, and a template sets the harness's own permission " +
-			"settings under settings:, with the keys that harness documents (docs/harnesses.md#settings)"
 	}
 	if path == "jobs" || strings.HasPrefix(path, "jobs.") {
 		// The settings that give an agent extra privileges are not for jobs: a job always runs with nothing extra.
