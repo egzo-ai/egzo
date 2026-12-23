@@ -599,14 +599,14 @@ def test_pi_trusts_the_workspace_it_starts_in_and_reads_the_projects_own_setting
     p = sandbox
     name = p.spawn("pi-mock", "pi-trust", timeout=900)
     project = "/home/agent/workspace/scratch/.pi"
-    made = in_instance(engine, p, name, f"mkdir -p {project} && echo '{{\"defaultThinkingLevel\": \"minimal\"}}' > {project}/settings.json")
+    made = in_instance(engine, p, name, f"mkdir -p {project} && echo '{{\"defaultThinkingLevel\": \"high\"}}' > {project}/settings.json")
     assert made.returncode == 0, made.stderr
     try:
         p.ok("agent stop", name, timeout=300)
         p.ok("agent start", name, timeout=300)
         def footer():
             screen = read_screen(p, name)
-            return screen if re.search(r"• minimal\b", screen) else None
+            return screen if re.search(r"• high\b", screen) else None
 
         shown = wait_until(footer, "pi's footer to show the thinking level of the project's settings", 120, lambda: read_screen(p, name))
         assert "Always trust" not in shown and "not trusted" not in shown, shown
