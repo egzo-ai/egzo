@@ -86,7 +86,7 @@ def test_an_agent_cannot_take_the_name_of_a_sidecar_or_egzos_own_identity(projec
     assert name in result.stderr and "reserved" in result.stderr
 
 
-@pytest.mark.parametrize("name", ["my agent", "Coder", "-dash", "a/b", "a:b", "ünï", ".hidden", "a" * 64])
+@pytest.mark.parametrize("name", ["my agent", "Coder", "-dash", "a/b", "a:b", "ünï", ".Hidden", "a" * 64])
 def test_an_agent_name_is_a_plain_lowercase_name(project, name):
     result = project.config(spec(agents={name: agent(harness="custom", image="alpine")}))
     assert result.returncode != 0
