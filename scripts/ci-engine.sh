@@ -44,7 +44,7 @@ docker-gvisor)
 	tmp=$(mktemp -d)
 	(
 		cd "$tmp"
-		curl -fsSL -O "$url/gvisor.tar.bz2" -O "$url/gvisor.tar.bz2.sha512"
+		curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -O "$url/gvisor.tar.bz2" -O "$url/gvisor.tar.bz2.sha512"
 		sha512sum -c gvisor.tar.bz2.sha512
 		mkdir x
 		tar -xjf gvisor.tar.bz2 -C x
@@ -98,7 +98,7 @@ docker-sysbox)
 	tmp=$(mktemp -d)
 	(
 		cd "$tmp"
-		curl -fsSL -o "$deb" "https://github.com/nestybox/sysbox/releases/download/v${SYSBOX_VERSION}/${deb}"
+		curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$deb" "https://github.com/nestybox/sysbox/releases/download/v${SYSBOX_VERSION}/${deb}"
 		echo "$sum  $deb" | sha256sum -c
 		# the package's postinst edits /etc/docker/daemon.json and its network settings with jq
 		sudo apt-get install -y jq
@@ -147,7 +147,7 @@ docker-kata)
 	# It unpacks under /opt/kata.
 	start=$(date +%s)
 	tmp=$(mktemp -d)
-	curl -fsSL -o "$tmp/kata.tar.zst" \
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$tmp/kata.tar.zst" \
 		"https://github.com/kata-containers/kata-containers/releases/download/${KATA_VERSION}/kata-static-${KATA_VERSION}-amd64.tar.zst"
 	echo "$KATA_SHA256_AMD64  $tmp/kata.tar.zst" | sha256sum -c
 	sudo tar --zstd -xf "$tmp/kata.tar.zst" -C / --exclude='*nvidia*' --exclude='*debug*' --exclude='*openvmm*' --exclude='*coco*' \
