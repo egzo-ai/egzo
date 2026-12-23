@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -82,8 +83,8 @@ agents:
   coder: { harness: claude-code }
 `)
 	agent := resolved.Agents["coder"]
-	if agent.Permissions != "bypass" {
-		t.Errorf("permissions = %q, want bypass", agent.Permissions)
+	if agent.Settings != nil {
+		t.Errorf("settings = %v, want none", agent.Settings)
 	}
 	if agent.Egress != "default" {
 		t.Errorf("egress = %q, want default", agent.Egress)
@@ -126,7 +127,7 @@ func TestResolveReportsEveryProblemAtOnce(t *testing.T) {
 	_, _, err := resolve(t, t.TempDir(), `
 agents:
   a: { harness: nope }
-  b: { permissions: weird }
+  b: { harness: claude-code, settings: { hooks: {}, model: x } }
 `)
 	if err == nil {
 		t.Fatal("expected problems")
@@ -144,7 +145,6 @@ func TestResolveAgentValidation(t *testing.T) {
 		{"harness is required", "agents:\n  a: {}\n", []string{"harness is required"}},
 		{"unknown harness", "agents:\n  a: { harness: gpt }\n", []string{`unknown harness "gpt"`}},
 		{"custom needs an image", "agents:\n  a: { harness: custom }\n", []string{"custom harness needs an image"}},
-		{"unknown permissions", "agents:\n  a: { harness: custom, image: x, permissions: yolo }\n", []string{`unknown permissions "yolo"`}},
 		{"agent names cannot contain a slash", "agents:\n  a/b: { harness: custom, image: x }\n", []string{"a name is 1 to 63 lowercase"}},
 		{"unknown egress profile", "agents:\n  a: { harness: custom, image: x, egress: nowhere }\n", []string{`egress profile "nowhere" is not defined`}},
 	}
@@ -153,14 +153,55 @@ func TestResolveAgentValidation(t *testing.T) {
 	}
 }
 
-func TestResolveAcceptsEveryPermissionAndHarness(t *testing.T) {
+func TestResolveAcceptsEveryHarness(t *testing.T) {
 	for _, harness := range HarnessNames() {
-		for _, permissions := range []string{"", "bypass", "default"} {
-			yaml := "agents:\n  a: { harness: " + harness + ", image: img, permissions: '" + permissions + "' }\n"
-			if _, _, err := resolve(t, t.TempDir(), yaml); err != nil {
-				t.Errorf("harness %s permissions %q: %v", harness, permissions, err)
-			}
+		yaml := "agents:\n  a: { harness: " + harness + ", image: img }\n"
+		if _, _, err := resolve(t, t.TempDir(), yaml); err != nil {
+			t.Errorf("harness %s: %v", harness, err)
 		}
+	}
+}
+
+func TestResolveCarriesSettingsVerbatimAsJSONValues(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), `
+agents:
+  coder:
+    harness: claude-code
+    settings:
+      permissions: { defaultMode: bypassPermissions, allow: [Bash, Read] }
+      skipDangerousModePermissionPrompt: true
+      cleanupPeriodDays: 30
+      ratio: 0.5
+      since: 2026-12-23
+      "1": one
+      nothing: null
+`)
+	got, err := json.Marshal(resolved.Agents["coder"].Settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"1":"one","cleanupPeriodDays":30,"nothing":null,"permissions":{"allow":["Bash","Read"],"defaultMode":"bypassPermissions"},` +
+		`"ratio":0.5,"since":"2026-12-23","skipDangerousModePermissionPrompt":true}`
+	if string(got) != want {
+		t.Errorf("settings = %s\nwant %s", got, want)
+	}
+}
+
+func TestResolveRefusesSettingsAHarnessCannotTakeOrThatOverrideEgzo(t *testing.T) {
+	for _, c := range []struct {
+		name, yaml string
+		want       []string
+	}{
+		{"custom", "agents:\n  a: { harness: custom, image: x, settings: { a: 1 } }\n", []string{`agent "a": settings: is for the harnesses egzo configures`, "the custom harness takes none"}},
+		{"owned", "agents:\n  a: { harness: claude-code, settings: { hooks: { Stop: [] } } }\n", []string{`agent "a": settings: hooks is set by egzo and cannot be overridden`}},
+		{"owned codex", "agents:\n  a: { harness: codex, settings: { mcp_servers: { egzo: { url: x } } } }\n", []string{"settings: mcp_servers.egzo is set by egzo"}},
+		{"owned opencode", "agents:\n  a: { harness: opencode, settings: { instructions: [x] } }\n", []string{"settings: instructions is set by egzo"}},
+		{"codex null", "agents:\n  a: { harness: codex, settings: { approval_policy: null } }\n", []string{"settings: approval_policy: Codex's config is TOML, which has no null"}},
+		{"secret value", "agents:\n  a: { harness: claude-code, settings: { env: { X: sk-0123456789abcdef0123 } } }\n", []string{`agent "a": settings: env.X looks like a secret`}},
+		{"secret by key", "agents:\n  a: { harness: opencode, settings: { provider: { x: { options: { apiKey: abcdefghijklmnop0123 } } } } }\n", []string{"settings: provider.x.options.apiKey looks like a secret"}},
+		{"secret in a list", "agents:\n  a: { harness: codex, settings: { notify: [ghp_0123456789abcdefghij0123] } }\n", []string{"settings: notify[0] looks like a secret"}},
+	} {
+		t.Run(c.name, func(t *testing.T) { wantProblems(t, t.TempDir(), c.yaml, c.want...) })
 	}
 }
 

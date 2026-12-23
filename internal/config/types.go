@@ -260,19 +260,20 @@ const (
 func (g *Git) Clone() bool { return g != nil && g.Layout == LayoutClone }
 
 type Agent struct {
-	Harness     string            `yaml:"harness"`
-	Image       string            `yaml:"image,omitempty"`
-	Build       *Build            `yaml:"build,omitempty"`
-	Runtime     *Runtime          `yaml:"runtime,omitempty"`
-	Workspaces  []string          `yaml:"workspaces,omitempty"`
-	Workdir     string            `yaml:"workdir,omitempty"`
-	Egress      string            `yaml:"egress,omitempty"`
-	Model       string            `yaml:"model,omitempty"`
-	Prompt      string            `yaml:"prompt,omitempty"`
-	Resources   Resources         `yaml:"resources,omitempty"`
-	Permissions string            `yaml:"permissions,omitempty"`
-	Env         map[string]string `yaml:"env,omitempty"`
-	Inject      *AgentInject      `yaml:"inject,omitempty"`
+	Harness    string    `yaml:"harness"`
+	Image      string    `yaml:"image,omitempty"`
+	Build      *Build    `yaml:"build,omitempty"`
+	Runtime    *Runtime  `yaml:"runtime,omitempty"`
+	Workspaces []string  `yaml:"workspaces,omitempty"`
+	Workdir    string    `yaml:"workdir,omitempty"`
+	Egress     string    `yaml:"egress,omitempty"`
+	Model      string    `yaml:"model,omitempty"`
+	Prompt     string    `yaml:"prompt,omitempty"`
+	Resources  Resources `yaml:"resources,omitempty"`
+	// Settings go verbatim into the harness's own configuration (see Settings).
+	Settings Settings          `yaml:"settings,omitempty"`
+	Env      map[string]string `yaml:"env,omitempty"`
+	Inject   *AgentInject      `yaml:"inject,omitempty"`
 	// Ports are the ports the agent may serve, by name: "5173/http", "5432/tcp" or "5432/udp".
 	Ports map[string]string `yaml:"ports,omitempty"`
 	// DropCapabilities: egzo drops every capability of the agent's container and sets no-new-privileges (the default, true).

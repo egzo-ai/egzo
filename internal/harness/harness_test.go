@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ func options(t *testing.T) Options {
 	home := t.TempDir()
 	return Options{
 		Agent: "coder", Home: home, Workspaces: []string{"/workspace/repo"}, Workdir: "/workspace/repo",
-		Bypass: true, ControlURL: "http://control:7777", Authorization: "Basic Y29kZXI6dG9rZW4=",
+		ControlURL: "http://control:7777", Authorization: "Basic Y29kZXI6dG9rZW4=",
 		InstructionsFile: filepath.Join(home, ".egzo", "instructions.md"),
 	}
 }
@@ -62,23 +63,28 @@ func TestTheHarnessesAreRegisteredAndUnknownOnesAreNot(t *testing.T) {
 	}
 }
 
-func TestClaudeCodeBypassesPermissionsAndSkipsEveryFirstRunQuestion(t *testing.T) {
+func TestClaudeCodeRunsWithItsOwnPermissionModeAndSkipsEveryFirstRunQuestion(t *testing.T) {
 	o := options(t)
 	plan, err := claudeCode{}.Plan(o, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	settings := decode(t, plan, filepath.Join(o.Home, ".claude", "settings.json"))
-	if settings["skipDangerousModePermissionPrompt"] != true {
-		t.Errorf("settings = %v", settings)
+	if _, present := settings["skipDangerousModePermissionPrompt"]; present {
+		t.Errorf("settings = %v: the bypass dialog is the template's to skip", settings)
 	}
-	// bypass comes from the flag: permissions.defaultMode in the settings makes Claude Code ask whether
-	// to make auto mode the default on its first start, and it must be gone (null deletes it on merge)
-	if value, present := get(t, settings, "permissions").(map[string]any)["defaultMode"]; !present || value != nil {
-		t.Errorf("permissions.defaultMode must be sent as null so the merge deletes it: %v", settings["permissions"])
+	if _, present := settings["permissions"]; present {
+		t.Errorf("settings = %v: no permission mode, not even a null that deletes the user's", settings)
 	}
-	if !strings.Contains(strings.Join(plan.Command, "\x00"), "--permission-mode\x00bypassPermissions") {
-		t.Errorf("command = %q", plan.Command)
+	line := strings.Join(plan.Command, " ")
+	if strings.Contains(line, "--permission-mode") || strings.Contains(line, "--settings") {
+		t.Errorf("command = %q: Claude Code's own default, and no --settings without settings:", plan.Command)
+	}
+	if !slices.Contains(plan.Remove, filepath.Join(o.Home, ".egzo", "claude-settings.json")) {
+		t.Errorf("remove = %v: the settings of an earlier run must not stay", plan.Remove)
+	}
+	if env := (claudeCode{}).ContainerEnv(); env["IS_SANDBOX"] != "1" || len(env) != 1 {
+		t.Errorf("env = %v: IS_SANDBOX always, and no key: the agent's stand-ins come from its services", env)
 	}
 	state := decode(t, plan, filepath.Join(o.Home, ".claude.json"))
 	if state["hasCompletedOnboarding"] != true {
@@ -102,24 +108,23 @@ func TestClaudeCodeBypassesPermissionsAndSkipsEveryFirstRunQuestion(t *testing.T
 	}
 }
 
-func TestClaudeCodeOptOutOfBypassIsExplicitSoItUndoesAnEarlierRun(t *testing.T) {
+func TestClaudeCodeGetsTheTemplatesSettingsWithItsSettingsFlag(t *testing.T) {
 	o := options(t)
-	o.Bypass = false
+	o.Settings = map[string]any{"permissions": map[string]any{"defaultMode": "bypassPermissions"}, "skipDangerousModePermissionPrompt": true}
 	plan, _ := claudeCode{}.Plan(o, nil)
+	path := filepath.Join(o.Home, ".egzo", "claude-settings.json")
+	if got := marshal(decode(t, plan, path)); got != `{"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}` {
+		t.Errorf("--settings file = %s", got)
+	}
+	if !strings.Contains(strings.Join(plan.Command, "\x00"), "--settings\x00"+path) {
+		t.Errorf("command = %q", plan.Command)
+	}
+	if slices.Contains(plan.Remove, path) {
+		t.Error("the plan removes the file it writes")
+	}
 	settings := decode(t, plan, filepath.Join(o.Home, ".claude", "settings.json"))
-	if permissions, _ := settings["permissions"].(map[string]any); permissions == nil || permissions["defaultMode"] != nil ||
-		settings["skipDangerousModePermissionPrompt"] != false {
-		t.Errorf("settings = %v: defaultMode is deleted (it makes Claude Code ask about auto mode)", settings)
-	}
-	line := strings.Join(plan.Command, " ")
-	if strings.Contains(line, "bypassPermissions") || !strings.Contains(line, "--permission-mode default") {
-		t.Errorf("an opt-out asks for the default mode on the command line, not bypass: %q", plan.Command)
-	}
-	if env := (claudeCode{}).ContainerEnv(false); env["IS_SANDBOX"] != "" {
-		t.Errorf("env = %v", env)
-	}
-	if env := (claudeCode{}).ContainerEnv(true); env["IS_SANDBOX"] != "1" || len(env) != 1 {
-		t.Errorf("env = %v: no key, the agent's stand-ins come from its services", env)
+	if _, present := settings["permissions"]; present {
+		t.Errorf("settings.json = %v: the template's settings stay out of the user's file", settings)
 	}
 }
 
@@ -197,19 +202,34 @@ func TestClaudeCodeCommandCarriesTheModelAndTheInstructions(t *testing.T) {
 	}
 }
 
-func TestOpenCodeAllowsEverythingOrDeletesWhatItAllowedBefore(t *testing.T) {
+func TestOpenCodeRunsWithItsOwnPermissionsAndGetsTheTemplatesSettingsInItsConfigContent(t *testing.T) {
 	o := options(t)
 	plan, _ := openCode{}.Plan(o, nil)
 	config := decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
-	if marshal(config["permissions"]) != `[{"action":"*","effect":"allow","resource":"*"}]` {
-		t.Errorf("config = %v", config)
+	if _, present := config["permissions"]; present {
+		t.Errorf("config = %v: OpenCode's own permissions", config)
 	}
-	o.Bypass = false
+	if _, present := plan.Env["OPENCODE_CONFIG_CONTENT"]; present {
+		t.Errorf("env = %v without settings:", plan.Env)
+	}
+	o.Settings = map[string]any{"permissions": []any{map[string]any{"action": "*", "resource": "*", "effect": "allow"}}, "share": "manual"}
 	plan, _ = openCode{}.Plan(o, nil)
-	config = decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
-	if value, present := config["permissions"]; !present || value != nil {
-		t.Errorf("an opt-out must send null so the merge deletes the key: %v", config)
+	if got := plan.Env["OPENCODE_CONFIG_CONTENT"]; marshalString(t, got) != `{"permissions":[{"action":"*","effect":"allow","resource":"*"}],"share":"manual"}` {
+		t.Errorf("OPENCODE_CONFIG_CONTENT = %s", got)
 	}
+	config = decode(t, plan, filepath.Join(o.Home, ".config", "opencode", "opencode.json"))
+	if _, present := config["permissions"]; present {
+		t.Errorf("opencode.json = %v: the template's settings stay out of the user's file", config)
+	}
+}
+
+func marshalString(t *testing.T, text string) string {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal([]byte(text), &value); err != nil {
+		t.Fatalf("%s is not JSON: %v", text, err)
+	}
+	return marshal(value)
 }
 
 func TestOpenCodeModelInstructionsAndControlTools(t *testing.T) {

@@ -4,6 +4,7 @@
 package harness
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,7 +34,7 @@ func TestCodexRunsWithEgzosSettingsOnItsCommandLineAndWritesNoConfig(t *testing.
 	}
 	set := overrides(plan.Command)
 	for _, want := range []string{
-		`approval_policy="never"`, `sandbox_mode="danger-full-access"`, "features.use_agent_identity=false", "check_for_update_on_startup=false",
+		`sandbox_mode="danger-full-access"`, "features.use_agent_identity=false", "check_for_update_on_startup=false",
 		`mcp_servers.egzo.url="http://control:7777/mcp"`, `mcp_servers.egzo.http_headers={Authorization="Basic Y29kZXI6dG9rZW4="}`,
 		`projects."/workspace/repo".trust_level="trusted"`,
 	} {
@@ -55,8 +56,10 @@ func TestCodexRunsWithEgzosSettingsOnItsCommandLineAndWritesNoConfig(t *testing.
 			t.Error("egzo writes the user's config.toml")
 		}
 	}
-	if def := (codex{}); slices.Contains(overrides(must(def.Plan(Options{Bypass: false}, nil)).Command), `approval_policy="never"`) {
-		t.Error("permissions: default still never asks")
+	for _, value := range set {
+		if strings.HasPrefix(value, "approval_policy=") {
+			t.Errorf("-c %s: Codex asks with its own default", value)
+		}
 	}
 }
 
@@ -86,7 +89,7 @@ func TestCodexGetsAnAuthFileOnlyWhenItHasNone(t *testing.T) {
 	if plan, _ = (codex{}).Plan(o, nil); len(plan.Files) != 0 {
 		t.Error("egzo replaced the auth.json Codex keeps")
 	}
-	if env := (codex{}).ContainerEnv(true); len(env) != 0 {
+	if env := (codex{}).ContainerEnv(); len(env) != 0 {
 		t.Errorf("the stand-ins come from the services: %v", env)
 	}
 }
@@ -123,5 +126,42 @@ func TestCodexPassesItsBrowserTheProxy(t *testing.T) {
 	want := `mcp_servers.playwright.env_vars=["HTTPS_PROXY","https_proxy","NO_PROXY","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE"]`
 	if !slices.Contains(set, want) {
 		t.Errorf("missing -c %s in %q", want, set)
+	}
+}
+
+func TestCodexGetsTheTemplatesSettingsAsOverridesThatWinOverItsDefaults(t *testing.T) {
+	o := options(t)
+	o.Settings = map[string]any{
+		"approval_policy":          "never",
+		"model_reasoning_effort":   "high",
+		"sandbox_mode":             "workspace-write",
+		"analytics":                map[string]any{"enabled": true},
+		"tools":                    map[string]any{"web search": map[string]any{"enabled": true, "limit": json.Number("3")}},
+		"notify":                   []any{"notify-send", "done"},
+		"shell_environment_policy": map[string]any{"set": map[string]any{}},
+		"profiles":                 map[string]any{"deep": map[string]any{"list": []any{map[string]any{"a": 1.5}}}},
+	}
+	plan, err := codex{}.Plan(o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := overrides(plan.Command)
+	for _, want := range []string{
+		`approval_policy="never"`, `model_reasoning_effort="high"`, `sandbox_mode="workspace-write"`, "analytics.enabled=true",
+		`tools."web search".enabled=true`, `tools."web search".limit=3`, `notify=["notify-send","done"]`, "shell_environment_policy.set={}",
+		"profiles.deep.list=[{a=1.5}]", "check_for_update_on_startup=false",
+	} {
+		if !slices.Contains(set, want) {
+			t.Errorf("missing -c %s in %q", want, set)
+		}
+	}
+	for _, unwanted := range []string{`sandbox_mode="danger-full-access"`, "analytics.enabled=false"} {
+		if slices.Contains(set, unwanted) {
+			t.Errorf("-c %s: the template's settings replace egzo's default", unwanted)
+		}
+	}
+	o.Settings = map[string]any{"oops": nil}
+	if _, err := (codex{}).Plan(o, nil); err == nil || !strings.Contains(err.Error(), "null") {
+		t.Errorf("a null reached the plan: %v", err)
 	}
 }

@@ -4,6 +4,7 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -27,7 +28,7 @@ func (openCode) ModelHosts() []string { return []string{"api.anthropic.com", "op
 
 // ContainerEnv carries nothing: the agent's stand-ins come in ANTHROPIC_API_KEY and OPENCODE_API_KEY, from the `anthropic` and
 // `opencode` services, which the proxy swaps for the keys.
-func (openCode) ContainerEnv(bool) map[string]string { return map[string]string{} }
+func (openCode) ContainerEnv() map[string]string { return map[string]string{} }
 
 // openCodePlugin reports OpenCode's life cycle to the control sidecar as egzo's states. It is an OpenCode 2 plugin: a default
 // export with a setup function, a hook on the prompt and the server's event stream.
@@ -162,11 +163,7 @@ func (o openCode) Plan(opts Options, args []string) (Plan, error) {
 		}
 	}
 	config["mcp"] = map[string]any{"servers": servers}
-	if opts.Bypass {
-		config["permissions"] = []any{map[string]any{"action": "*", "resource": "*", "effect": "allow"}}
-	} else {
-		config["permissions"] = nil // delete: what an earlier run allowed must not outlive the opt-out
-	}
+	// No permissions: OpenCode asks with its own defaults unless the template's settings: say otherwise.
 	if opts.Model != "" {
 		config["model"] = opts.Model
 	}
@@ -185,6 +182,11 @@ func (o openCode) Plan(opts Options, args []string) (Plan, error) {
 		Command:      command,
 		InterruptKey: "\x1b",
 		ReadyFile:    filepath.Join(opts.Home, ".egzo", "opencode-ready"),
+	}
+	// The template's settings: go to OPENCODE_CONFIG_CONTENT, which OpenCode merges over its config files: they win over the
+	// opencode.json egzo merges into, which keeps what the user wrote, and a key taken out of the template is gone at the next start.
+	if len(opts.Settings) > 0 {
+		plan.Env = map[string]string{"OPENCODE_CONFIG_CONTENT": string(encodeSettings(opts.Settings))}
 	}
 	endpoint := filepath.Join(opts.Home, AHPEndpointFile)
 	if !opts.AHP || opts.Exists == nil || !opts.Exists(OpenCodeAHPPlugin) {
@@ -228,7 +230,7 @@ func (o openCode) Plan(opts Options, args []string) (Plan, error) {
 		// first event, and the TUI shows it all the same: it is its session.
 		plan.Prompt = []string{"egzo", "agent", "ahp", "--prompt"}
 	}
-	plan.Env = map[string]string{"OPENCODE_CONFIG_CONTENT": openCodeAHPConfig(token), "EGZO_AHP_DIRECTORY": opts.Workdir}
+	plan.Env = map[string]string{"OPENCODE_CONFIG_CONTENT": openCodeAHPConfig(token, opts.Settings), "EGZO_AHP_DIRECTORY": opts.Workdir}
 	described, _ := json.Marshal(AHPEndpoint{
 		URL:         fmt.Sprintf("ws://127.0.0.1:%d%s", openCodeAHPPort, openCodeAHPPath),
 		Token:       token,
@@ -253,8 +255,9 @@ func (openCode) AHP() AHPMode { return AHPMode{Terminal: true} }
 // openCodeAHPConfig is what OpenCode is given in OPENCODE_CONFIG_CONTENT, which it merges over its config files, and which the background
 // service inherits from the TUI that starts it: the user's opencode.json is left alone. The plugin listens on the loopback only, asks for
 // the token, serves no terminal and no changeset (the hub shows the chat), and the project's location is never unloaded for being idle,
-// which would stop the listener (an AHP connection is not activity to OpenCode).
-func openCodeAHPConfig(token string) string {
+// which would stop the listener (an AHP connection is not activity to OpenCode). The template's settings are in it too: the keys egzo
+// sets here are its own (OwnedSettings), so the two never set the same key.
+func openCodeAHPConfig(token string, settings map[string]any) string {
 	config := map[string]any{
 		"experimental": map[string]any{"location_idle_timeout": false},
 		"plugins": []any{map[string]any{
@@ -266,7 +269,27 @@ func openCodeAHPConfig(token string) string {
 		}},
 	}
 	encoded, _ := json.Marshal(config)
+	if len(settings) > 0 {
+		merged, _ := MergeJSON(encodeSettings(settings), encoded)
+		return string(bytes.TrimSpace(merged))
+	}
 	return string(encoded)
+}
+
+// SettingsTarget: a template's settings: go to OPENCODE_CONFIG_CONTENT, which wins over opencode.json without changing it.
+func (openCode) SettingsTarget() string { return "OpenCode's OPENCODE_CONFIG_CONTENT" }
+
+// OwnedSettings are the keys egzo writes in OpenCode's config: its MCP servers, the instructions, the plugins and the AHP plumbing.
+// update and share are defaults in opencode.json: a template's settings: that set them win.
+func (openCode) OwnedSettings() []OwnedSetting {
+	return []OwnedSetting{
+		{"mcp.servers.egzo", "egzo's MCP server is how the agent reaches control"},
+		{"mcp.servers.playwright", "egzo registers the browser's MCP server"},
+		{"instructions", "egzo gives the agent its instructions there; use the template's prompt:"},
+		{"plugins", "egzo loads its AHP plugin there"},
+		{"experimental.location_idle_timeout", "egzo's AHP server needs it off"},
+		{"model", "use the template's model:"},
+	}
 }
 
 // validOpenCodeSession takes what OpenCode takes as a session id (Session.ID: it starts with "ses"), in the characters egzo writes and

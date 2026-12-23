@@ -118,6 +118,10 @@ func removedKeyHint(path, key string) string {
 		return fmt.Sprintf("workspaces live in engine volumes, not in a directory of the host: `egzo project up` makes the volume "+
 			"PROJECT_ws.%s, and the engine's own tools copy files into it (docs/workspaces.md)", name)
 	}
+	if key == "permissions" && strings.HasPrefix(path, "agents.") && strings.Count(path, ".") == 1 {
+		return "permissions: is removed: each harness runs with its own defaults, and a template sets the harness's own permission " +
+			"settings under settings:, with the keys that harness documents (docs/harnesses.md#settings)"
+	}
 	if path == "jobs" || strings.HasPrefix(path, "jobs.") {
 		// The settings that give an agent extra privileges are not for jobs: a job always runs with nothing extra.
 		switch key {
