@@ -52,6 +52,8 @@ type Config struct {
 type Host struct {
 	cfg  Config
 	main ahp.MainSession
+	// unstartedTurn, when set (by a test), replaces the package's unstartedTurn
+	unstartedTurn time.Duration
 
 	mu       sync.Mutex
 	provider string
@@ -1009,7 +1011,7 @@ func (h *Host) awaitTurnBinding(id string, n int, done <-chan commandResult, del
 	if !waiting {
 		return
 	}
-	deadline := time.Now().Add(unstartedTurn)
+	deadline := time.Now().Add(h.unstartedWait())
 	for time.Now().Before(deadline) {
 		h.mu.Lock()
 		waiting = h.live != nil && h.live.id == id && !h.live.bound
@@ -1027,7 +1029,16 @@ func (h *Host) awaitTurnBinding(id string, n int, done <-chan commandResult, del
 }
 
 // unstartedTurn is how long a prompt the harness took has to start a turn.
-var unstartedTurn = 30 * time.Second
+const unstartedTurn = 30 * time.Second
+
+// unstartedWait is unstartedTurn, or the shorter wait a test gave this Host. It is a field, not a package variable, so a test
+// that shortens it does not race the goroutines an earlier test's Host left running.
+func (h *Host) unstartedWait() time.Duration {
+	if h.unstartedTurn > 0 {
+		return h.unstartedTurn
+	}
+	return unstartedTurn
+}
 
 func (h *Host) promptWait(fallback time.Duration) time.Duration {
 	if h.cfg.PromptWait > 0 {
