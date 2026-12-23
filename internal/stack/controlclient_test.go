@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/client"
 
@@ -124,6 +125,7 @@ func (f *execEngine) serve(w http.ResponseWriter, r *http.Request) {
 		_ = rw.Flush()
 		f.mu.Lock()
 		stdout, stderr := append([]byte(nil), f.stdout...), append([]byte(nil), f.stderr...)
+		attachedStdin := len(f.calls) > 0 && f.calls[len(f.calls)-1].AttachStdin
 		f.mu.Unlock()
 		if len(stdout) > 0 {
 			_, _ = rw.Write(execFrame(1, stdout))
@@ -132,6 +134,13 @@ func (f *execEngine) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = rw.Write(execFrame(2, stderr))
 		}
 		_ = rw.Flush()
+		// Like the engine, read the client's stdin to its end (Exec half-closes the stream once the body is sent)
+		// before closing: closing a TCP connection with unread input resets it, and the client would read
+		// "connection reset by peer" instead of the end of the output it was given (#561).
+		if attachedStdin {
+			_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+			_, _ = io.Copy(io.Discard, rw)
+		}
 		_ = conn.Close()
 	case path == "/exec/exec-1/json" && r.Method == http.MethodGet:
 		f.mu.Lock()
