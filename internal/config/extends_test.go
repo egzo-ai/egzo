@@ -218,6 +218,17 @@ func TestExtendsRejects(t *testing.T) {
 		{"tag inside an override", "agents:\n  .b: { " + custom + ", env: { A: x } }\n  a: { extends: .b, env: !override { A: !reset } }\n", `agents.a.env.A: !reset is only for`},
 		{"tag outside the sections", "secret_key: !override main/k\n", `secret_key: !override is only for`},
 		{"another tag", "agents:\n  .b: { " + custom + " }\n  a: { extends: .b, model: !merge x }\n", `agents.a.model: unknown tag !merge: the file takes only !override and !reset`},
+		{"YAML's tag for a merge key", "agents:\n  .b: { " + custom + " }\n  a: { extends: .b, model: !!override x }\n", `agents.a.model: unknown tag !!override`},
+		{"a YAML tag that is not a core one", "agents:\n  a: { " + custom + ", model: !!foo x }\n", `unknown tag !!foo`},
+		{"a verbatim tag", "agents:\n  a: { " + custom + ", model: !<foo> x }\n", `unknown tag foo`},
+		{"a tag on the entry itself", "agents:\n  .b: { " + custom + " }\n  a: !override { extends: .b, model: m }\n",
+			`egzo.yaml:3:6: agents.a: !override is only for a key an entry inherits through extends:`},
+		{"extends written twice", "agents:\n  .b: { " + custom + " }\n  .c: { " + custom + " }\n  a: { extends: .b, extends: .c }\n",
+			`egzo.yaml:4:21: agents.a: mapping key "extends" already defined at line 4`},
+		{"a key written twice in an extending entry", "agents:\n  .b: { " + custom + " }\n  a: { extends: .b, model: m, model: n }\n",
+			`egzo.yaml:3:31: agents.a: mapping key "model" already defined at line 3`},
+		{"a key written twice in a merged mapping", "agents:\n  .b: { " + custom + ", env: { A: x } }\n  a: { extends: .b, env: { A: y, A: z } }\n",
+			`egzo.yaml:3:34: agents.a.env: mapping key "A" already defined at line 3`},
 		{"old extend on an egress profile", "egress:\n  a: { extend: default }\n", `egzo.yaml:2:8: egress.a: extend: was renamed extends:`},
 		{"old extend on a service", "egress:\n  default:\n    services:\n      c: { extend: claude, credential: { method: oauth } }\n", `extend: was renamed extends:`},
 		{"old extend on an agent", "agents:\n  a: { " + custom + ", extend: b }\n", `agents.a: extend: was renamed extends:`},
@@ -236,5 +247,16 @@ func TestAKeyAHiddenEntryGivesIsReportedOnce(t *testing.T) {
 	_, err := Parse([]byte("agents:\n  .b: { harness: custom, bogus: 1 }\n  a: { extends: .b }\n  c: { extends: .b }\n"))
 	if err == nil || len(err.(Errors)) != 1 {
 		t.Errorf("Parse = %v, want one error", err)
+	}
+}
+
+func TestCoreTagsAreFine(t *testing.T) {
+	mustParse(t, "agents:\n  a: { harness: custom, image: !!str x, env: !!map { A: !!str 1 }, cap_add: !!seq [] }\n")
+}
+
+func TestTwoProblemsOnOneNodeAreBothReported(t *testing.T) {
+	_, err := Parse([]byte("agents:\n  .b: { harness: custom, env: { A: x } }\n  a: { extends: .b, env: !foo [A] }\n"))
+	if err == nil || len(err.(Errors)) != 2 || !strings.Contains(err.Error(), "a list cannot merge") || !strings.Contains(err.Error(), "unknown tag !foo") {
+		t.Errorf("Parse = %v, want the conflict and the tag", err)
 	}
 }

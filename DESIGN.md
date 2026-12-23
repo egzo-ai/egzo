@@ -169,7 +169,7 @@ egress:                        # named profiles; an agent links to one (omitted 
       anthropic: main/anthropic/api-key
       github: main/github/token
   operator:
-    extend: default            # builds on another profile
+    extends: default           # builds on another profile
     services:
       deploy-api:              # an object defines a custom service
         hosts: [api.deploy.example.com]
@@ -535,7 +535,7 @@ egress:
         fields: [password]
 ```
 
-- Every agent whose profile has the service (after `extend`) gets `EXAMPLE_PASSWORD=egzo-ph-<32 hex>` in its
+- Every agent whose profile has the service (after `extends`) gets `EXAMPLE_PASSWORD=egzo-ph-<32 hex>` in its
   environment. The name must be a valid variable name that egzo does not set itself, and cannot also be in
   the agent's `env`. Every service with a secret has a `placeholder`; a service without one is an allowlist entry.
 - **Per instance, derived, never stored.** The stand-in is `egzo-ph-` and 16 bytes of an HMAC-SHA256, keyed with a key
@@ -602,7 +602,7 @@ egress:
   An agent links to exactly one profile with `egress: <name>`; omitted => `default`. If `default`
   is not defined, it denies everything. There is no `deny` key and no other default: anything not
   allowed is denied.
-- Profile keys: `extend` (one parent profile), `allow` (hostnames, `*.domain` globs, or `*`),
+- Profile keys: `extends` (one parent profile), `allow` (hostnames, `*.domain` globs, or `*`),
   `services` (map).
 - `allow: ["*"]` is how full internet access is granted; it is still proxied and audited, and
   stand-ins are still swapped only for hosts of services in the profile.
@@ -627,10 +627,10 @@ egress:
   `up`; a string is short for it) or `oauth` (`{ method: oauth, token_url, revoke_url }`: the tokens of a sign-in,
   captured and renewed by the proxy, see OAuth services). `secret:` on a service is gone (no backward compatibility).
 - `services` entries have two forms: a **string** `<vault>/<secret>` is short for `{ credential: <vault>/<secret> }`;
-  an **object** with `hosts` defines the service, an object **without** `hosts` binds a credential to a service that
-  already resolves (inherited via `extend`, or built-in) and may name nothing else. A binding's method must be the
+  an **object** with `hosts` defines the service, an object **without** `hosts` binds a credential to a built-in service
+  (over an inherited service, it merges into it: `extends` below) and may name nothing else. A binding's method must be the
   service's: a sign-in for an OAuth service, a secret for the others. There is no null form. An object with
-  **`extend: <built-in>`** is that built-in under another name (its hosts, paths, injection, token and revoke URLs,
+  **`extends: <built-in>`** is that built-in under another name (its hosts, paths, injection, token and revoke URLs,
   which follow egzo's), with its own `credential` (for OAuth, `method: oauth` alone), `paths` and `inspect`; other keys
   are refused, and only a built-in can be extended (a service of the profile already is in it). Its own name gives it its
   own sign-in: one Claude subscription per person, in a profile each.
@@ -653,13 +653,13 @@ egress:
   the system roots for the TLS it makes upstream (read at `up`, sent with the policy), and `private_hosts`, exact names
   it may reach at a private address (never loopback or link-local). For a service inside a company network; the OAuth
   specs put their stub provider behind it.
-- Name resolution for a service: the profile's own definition, then the `extend` chain, then the
+- Name resolution for a service: the profile's own definition (with what it inherits through `extends`), then the
   built-ins. Binding a service that has a `placeholder` with no secret is a validation error, and
   so is a secret on a service without one.
-- `extend` merge: `allow` lists are unioned; `services` are merged by name with the child winning:
-  a string overrides only the secret of the inherited definition (hosts, placeholder and headers kept), an
-  object replaces the definition entirely. A child cannot remove anything it inherits. One parent
-  only; cycles and unknown parents are errors.
+- `extends` is resolved when the file is read, with Compose's merge rules, as for every section (docs/project-file.md, "Merge
+  rules"): `allow` lists combine; `services` and `ssh` merge by name and key by key, so `{ credential: ... }` changes only the
+  secret of an inherited definition; `!override` replaces, `!reset` removes; a string over an inherited definition is an error.
+  One parent only; cycles and unknown parents are errors, and there is no implicit `default` to extend.
 - **Built-in services** ship with egzo as data. `anthropic-oauth` is for a Claude subscription token (`claude setup-token`, `sk-ant-oat…`), swapped in `Authorization`; the agent then gets its stand-in in `CLAUDE_CODE_OAUTH_TOKEN` instead of `ANTHROPIC_API_KEY`. A token bound to `anthropic`, or an API key to `anthropic-oauth`, is refused at `up`. `anthropic`: `api.anthropic.com`,
   `ANTHROPIC_API_KEY` in `x-api-key`; `github`: `github.com` and `api.github.com`, `GH_TOKEN` in `Authorization` (`gh`'s `token`, or the
   password of git's Basic credential, from `git_credential_helper` with `x-access-token`); `opencode`: `opencode.ai` under OpenCode's paths, `OPENCODE_API_KEY` in `Authorization`, for the key
@@ -671,9 +671,9 @@ egress:
   wildcard, no port), `port` (default 22), `user` (fixed here: the agent never picks the remote account), `key` (a
   `<vault>/<secret>` holding an unencrypted private key) and `host_key` (required: a `SHA256:` fingerprint or a public key line,
   and there is no value that means trust on first use). The name is a lowercase label (the agent's `Host` alias; not `root`).
-  No other key exists, so nothing weakens the checks. `extend` merges ssh servers by name, the child winning. A server opens no HTTPS
+  No other key exists, so nothing weakens the checks. `extends` merges ssh servers by name, key by key. A server opens no HTTPS
   host. `--resolved` shows the key's reference, never the key.
-- Reachability for an agent = its profile's `allow` plus the hosts of its services (after extend).
+- Reachability for an agent = its profile's `allow` plus the hosts of its services (after extends).
 - Validation: unknown profile, unknown parent, cycle, unknown service name (suggest close names),
   unknown vault secret, two services in one profile sharing a host with different credentials
   (ambiguous), and a warning when an agent's profile cannot reach its harness's provider host.

@@ -54,20 +54,14 @@ const defaultProfile = "default"
 type egressResolver struct {
 	file     *File
 	problems *problems
-	done     map[string]*ResolvedProfile
 	// secrets are the references the profiles make: each declares its secret.
 	secrets map[string]SecretRef
 }
 
-// resolveEgress resolves every profile, plus an empty default when none is defined: an
-// undefined default denies everything. It also returns the secrets the profiles refer to, by reference.
+// resolveEgress resolves every profile, each written whole once the file is read (extends: is resolved by Parse), plus an empty
+// default when none is defined: an undefined default denies everything. It also returns the secrets the profiles refer to, by reference.
 func resolveEgress(file *File, p *problems) (map[string]*ResolvedProfile, map[string]SecretRef) {
-	r := &egressResolver{
-		file:     file,
-		problems: p,
-		done:     map[string]*ResolvedProfile{},
-		secrets:  map[string]SecretRef{},
-	}
+	r := &egressResolver{file: file, problems: p, secrets: map[string]SecretRef{}}
 	names := []string{defaultProfile}
 	for name := range file.Egress {
 		if name != defaultProfile {
@@ -75,21 +69,14 @@ func resolveEgress(file *File, p *problems) (map[string]*ResolvedProfile, map[st
 		}
 	}
 	sort.Strings(names[1:])
+	resolved := map[string]*ResolvedProfile{}
 	for _, name := range names {
-		r.resolve(name)
+		resolved[name] = r.resolve(name, file.Egress[name])
 	}
-	return r.done, r.secrets
+	return resolved, r.secrets
 }
 
-func (r *egressResolver) resolve(name string) *ResolvedProfile {
-	if profile, ok := r.done[name]; ok {
-		return profile
-	}
-	definition, defined := r.file.Egress[name]
-	if !defined && name != defaultProfile {
-		return nil
-	}
-
+func (r *egressResolver) resolve(name string, definition Profile) *ResolvedProfile {
 	current := &ResolvedProfile{Services: map[string]*ResolvedService{}, SSH: map[string]*ResolvedSSH{}}
 
 	for _, entry := range definition.Allow {
@@ -114,7 +101,6 @@ func (r *egressResolver) resolve(name string) *ResolvedProfile {
 
 	r.applySSH(name, current, definition.SSH)
 	r.checkProfile(name, current)
-	r.done[name] = current
 	return current
 }
 
@@ -130,8 +116,8 @@ func (r *egressResolver) applyService(profile string, current *ResolvedProfile, 
 	r.defineService(profile, current, name, *entry.Def)
 }
 
-// bindService binds a credential to a service that already resolves, built in or inherited: a string (a secret
-// reference) or an object without hosts, which names only the credential.
+// bindService binds a credential to a built-in service: a string (a secret reference) or an object without hosts, which names only
+// the credential.
 func (r *egressResolver) bindService(profile string, current *ResolvedProfile, name string, entry ServiceEntry) {
 	credential := &Credential{Method: MethodSecret, Secret: entry.Ref, short: true}
 	if entry.Def != nil {
@@ -144,21 +130,16 @@ func (r *egressResolver) bindService(profile string, current *ResolvedProfile, n
 		copied := *entry.Def.Credential
 		credential = &copied
 	}
-	existing := current.Services[name]
-	if existing == nil {
-		builtin, ok := builtinService(name)
-		if !ok {
-			known := append(builtinNames(), serviceKeys(current)...)
-			if close := suggest(name, known); close != "" {
-				r.problems.addf("egress profile %q: unknown service %q (did you mean %q?)", profile, name, close)
-			} else {
-				r.problems.addf("egress profile %q: unknown service %q (built-in services: %s)", profile, name, strings.Join(builtinNames(), ", "))
-			}
-			return
+	existing, ok := builtinService(name)
+	if !ok {
+		if close := suggest(name, builtinNames()); close != "" {
+			r.problems.addf("egress profile %q: unknown service %q (did you mean %q?)", profile, name, close)
+		} else {
+			r.problems.addf("egress profile %q: unknown service %q (built-in services: %s)", profile, name, strings.Join(builtinNames(), ", "))
 		}
-		current.Services[name] = builtin
-		existing = builtin
+		return
 	}
+	current.Services[name] = existing
 	if !r.checkCredential(profile, name, credential) {
 		return
 	}
@@ -180,7 +161,7 @@ func (r *egressResolver) bindService(profile string, current *ResolvedProfile, n
 
 // extendService defines a service as a built-in one under another name: the built-in's hosts, paths, placeholder and
 // token URLs, which follow egzo's, with a credential, paths and inspect of its own. Under its own name it has its own
-// sign-in. Only a built-in can be extended: a service of the profile, its own or inherited, is in the profile already,
+// sign-in. Only a built-in can be extended: a service of the profile is in the profile already,
 // where a copy on its hosts would be ambiguous.
 func (r *egressResolver) extendService(profile string, current *ResolvedProfile, name string, def ServiceDef) {
 	parent, ok := builtinService(def.Extend)
