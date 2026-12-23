@@ -53,6 +53,10 @@ func TestParseRejects(t *testing.T) {
 		{"position", "name: x\nworkspaces:\n  w:\n    gti: x\n", `egzo.yaml:4:5: workspaces.w: unknown key "gti", did you mean "git"?`},
 		{"a removed key says what to do", "workspaces:\n  w:\n    path: x\n", "the volume PROJECT_ws.w"},
 		{"wrong type", "agents:\n  a:\n    harness: custom\n    workspaces: x\n", "egzo.yaml:4"},
+		{"permissions is removed", "agents:\n  a: { harness: custom, image: x, permissions: default }\n", `agents.a: unknown key "permissions": permissions: is removed: each harness runs with its own defaults`},
+		{"settings not a mapping", "agents:\n  a: { harness: codex, settings: [a] }\n", "egzo.yaml:2: settings must be a mapping"},
+		{"a setting twice", "agents:\n  a:\n    harness: codex\n    settings: { a: 1, a: 2 }\n", `settings: key "a" is set twice`},
+		{"a setting JSON cannot hold", "agents:\n  a: { harness: codex, settings: { a: .inf } }\n", "not a number JSON can hold"},
 		{"unknown service key", "egress:\n  default:\n    services:\n      x: { hosts: [a.com], bogus: 1 }\n", "unknown key"},
 	}
 	for _, c := range cases {

@@ -47,7 +47,7 @@ func (codex) SignInEnv(s SignIn) map[string]string {
 }
 
 // ContainerEnv carries nothing: the stand-in of an OpenAI API key comes in OPENAI_API_KEY, from the `openai` service.
-func (codex) ContainerEnv(bool) map[string]string { return map[string]string{} }
+func (codex) ContainerEnv() map[string]string { return map[string]string{} }
 
 // codexHooks are the hooks that report Codex's life cycle as egzo's states. Codex reads a hook's output: a Stop hook
 // that exits 0 must print JSON, so every one prints an empty object. SessionStart runs at the first prompt, not when the
@@ -61,25 +61,56 @@ var codexHooks = []struct{ event, state string }{
 	{"Stop", "idle"},
 }
 
-// Plan starts Codex with egzo's settings as `-c` overrides on its command line. Nothing is written into the user's
-// config.toml, which lives in the agent's home and keeps what the user put there; a setting removed from egzo is gone
-// at the next start. Hooks given this way are not ones a person reviewed, so Codex runs them only with
-// --dangerously-bypass-hook-trust: egzo wrote them, and they only report the agent's state.
+// SettingsTarget: a template's settings: are `-c` overrides on Codex's command line, which win over config.toml without changing it.
+func (codex) SettingsTarget() string { return "Codex's -c overrides" }
+
+// OwnedSettings are the keys of egzo's own overrides that a template may not replace. The others egzo sets (check_for_update_on_startup,
+// analytics.enabled, sandbox_mode) are defaults: a template's settings: that set them win.
+func (codex) OwnedSettings() []OwnedSetting {
+	return []OwnedSetting{
+		{"mcp_servers.egzo", "egzo's MCP server is how the agent reaches control"},
+		{"mcp_servers.playwright", "egzo registers the browser's MCP server"},
+		{"hooks", "egzo's hooks report the agent's state"},
+		{"developer_instructions", "egzo gives the agent its instructions there; use the template's prompt:"},
+		{"projects", "egzo trusts the agent's workspaces there"},
+		{"model", "use the template's model:"},
+		{"features.use_agent_identity", "an identity Codex would register and sign with is a credential the agent would hold"},
+	}
+}
+
+func (codex) checkSettingValue(_ string, value any) string {
+	if value == nil {
+		return "Codex's config is TOML, which has no null"
+	}
+	return ""
+}
+
+// codexDefaults are the overrides egzo starts Codex with unless the template's settings: set the same key: check_for_update_on_startup,
+// analytics.enabled and sandbox_mode (the container is the sandbox).
+var codexDefaults = []struct{ key, value string }{
+	{"check_for_update_on_startup", "false"},
+	{"analytics.enabled", "false"},
+	{"sandbox_mode", tomlString("danger-full-access")},
+}
+
+// Plan starts Codex with egzo's settings as `-c` overrides on its command line, then the template's settings: the same way. Nothing is
+// written into the user's config.toml, which lives in the agent's home and keeps what the user put there; a setting removed from egzo
+// or the template is gone at the next start. Hooks given this way are not ones a person reviewed, so Codex runs them only with
+// --dangerously-bypass-hook-trust: egzo wrote them, and they only report the agent's state. No approval_policy: Codex asks with its
+// own default unless the template's settings: say otherwise.
 func (c codex) Plan(o Options, args []string) (Plan, error) {
-	overrides := []string{
-		"check_for_update_on_startup=false",
+	var overrides []string
+	for _, setting := range codexDefaults {
+		if !hasSetting(o.Settings, strings.Split(setting.key, ".")) {
+			overrides = append(overrides, setting.key+"="+setting.value)
+		}
+	}
+	overrides = append(overrides,
 		"features.use_agent_identity=false", // an identity Codex would register and sign with is a credential the agent holds
-		"analytics.enabled=false",
-		"mcp_servers.egzo.url=" + tomlString(strings.TrimRight(o.ControlURL, "/")+"/mcp"),
-		"mcp_servers.egzo.http_headers={Authorization=" + tomlString(o.Authorization) + "}",
-		"sandbox_mode=" + tomlString("danger-full-access"), // the container is the sandbox
-		"developer_instructions=" + tomlString(string(InstructionsFor(o))),
-	}
-	if o.Bypass {
-		overrides = append(overrides, "approval_policy="+tomlString("never"))
-	} else {
-		overrides = append(overrides, "approval_policy="+tomlString("on-request"))
-	}
+		"mcp_servers.egzo.url="+tomlString(strings.TrimRight(o.ControlURL, "/")+"/mcp"),
+		"mcp_servers.egzo.http_headers={Authorization="+tomlString(o.Authorization)+"}",
+		"developer_instructions="+tomlString(string(InstructionsFor(o))),
+	)
 	if o.Model != "" {
 		overrides = append(overrides, "model="+tomlString(o.Model))
 	}
@@ -100,6 +131,11 @@ func (c codex) Plan(o Options, args []string) (Plan, error) {
 			"mcp_servers.playwright.args=["+strings.Join(tomlStrings(browserCommand[1:]), ",")+"]",
 			"mcp_servers.playwright.env_vars=["+strings.Join(tomlStrings(codexBrowserEnv), ",")+"]")
 	}
+	settings, err := tomlOverrides(o.Settings, "")
+	if err != nil {
+		return Plan{}, err
+	}
+	overrides = append(overrides, settings...)
 
 	command := append([]string{}, args...)
 	if len(command) == 0 {
@@ -119,7 +155,7 @@ func (c codex) Plan(o Options, args []string) (Plan, error) {
 	// from an earlier instance holds that instance's stand-in, which the proxy no longer swaps: it is written again.
 	authPath := filepath.Join(o.Home, ".codex", "auth.json")
 	key := o.env("OPENAI_API_KEY")
-	_, err := os.Stat(authPath)
+	_, err = os.Stat(authPath)
 	switch {
 	case os.IsNotExist(err) && o.env(EnvCodexAuth) != "":
 		files[authPath] = File{Content: []byte(o.env(EnvCodexAuth)), Mode: 0o600}

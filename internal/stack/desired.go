@@ -613,7 +613,6 @@ func agentContainer(
 	env["EGZO_TOKEN"] = token
 	env["EGZO_HARNESS"] = agent.Harness
 	env["EGZO_TEMPLATE"] = identity.Service
-	env["EGZO_PERMISSIONS"] = agent.Permissions
 	env["EGZO_HUMAN_QUIET"] = agent.Inject.HumanQuiet
 	env["EGZO_ACK_TIMEOUT"] = agent.Inject.AckTimeout
 	env["EGZO_IDLE_SIGNAL"] = agent.Inject.IdleSignal
@@ -622,7 +621,7 @@ func agentContainer(
 		env["EGZO_MODEL"] = agent.Model
 	}
 	if integration, ok := harness.For(agent.Harness); ok {
-		for key, value := range integration.ContainerEnv(agent.Permissions != "default") {
+		for key, value := range integration.ContainerEnv() {
 			env[key] = value
 		}
 	}
@@ -637,6 +636,13 @@ func agentContainer(
 	}
 	if prompt := in.Prompts[name]; prompt != "" {
 		env["EGZO_PROMPT"] = prompt
+	}
+	if len(agent.Settings) > 0 {
+		encoded, err := json.Marshal(agent.Settings)
+		if err != nil {
+			return spec, fmt.Errorf("agent %q: settings: %w", name, err)
+		}
+		env[harness.SettingsEnv] = string(encoded)
 	}
 	if len(agent.Ports) > 0 {
 		// only an agent with ports is told: the others learn nothing about them

@@ -2,8 +2,8 @@
 // Copyright (C) Neopeak Internet Solutions inc.
 
 // Package harness holds the integrations of the supported harnesses: what each one needs inside the
-// agent container to run in its native TUI with permissions bypassed, no first-run question, its
-// life cycle reported to the control sidecar, and the control tools in reach.
+// agent container to run in its native TUI with the harness's own defaults and the template's settings: block,
+// no first-run question, its life cycle reported to the control sidecar, and the control tools in reach.
 //
 // An integration is pure: it turns the agent's definition into files, environment and a command
 // line, so it is tested without a container. `egzo agent run` writes the result at container start.
@@ -44,8 +44,8 @@ type Options struct {
 	// instructions let it add a Co-authored-by: trailer: from GitNameEnv, GitEmailEnv and CoAuthorEnv.
 	GitName, GitEmail string
 	CoAuthor          bool
-	// Bypass is true unless the agent opted out with `permissions: default`.
-	Bypass bool
+	// Settings is the template's settings: block (SettingsEnv), for the harness's own configuration: nil when it has none.
+	Settings map[string]any
 	// AHP says the agent was spawned in AHP mode (AHPEnv): an integration that has one serves AHP, if its image carries what it needs.
 	AHP bool
 	// Exists says whether a path is in the container (os.Stat); nil means nothing is.
@@ -245,7 +245,7 @@ type Integration interface {
 	ReadyMarkers() []string
 	// ContainerEnv is what the agent container carries in its definition (so it shows in `inspect`), never a secret. The
 	// stand-ins of the agent's credentials come from its egress profile, in the variables its services name.
-	ContainerEnv(bypass bool) map[string]string
+	ContainerEnv() map[string]string
 	Plan(options Options, args []string) (Plan, error)
 }
 

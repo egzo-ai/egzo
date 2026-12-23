@@ -61,14 +61,22 @@ func claudeSignedIn(home string) bool {
 
 // ContainerEnv carries no key: the agent's stand-in for its API key comes in ANTHROPIC_API_KEY (the `anthropic` service), for a
 // subscription token in CLAUDE_CODE_OAUTH_TOKEN (`anthropic-oauth`), which Claude Code sends as a bearer token. A profile has at
-// most one of them, or the `claude` sign-in instead.
-func (claudeCode) ContainerEnv(bypass bool) map[string]string {
-	env := map[string]string{}
-	if bypass {
-		// Claude Code refuses bypass mode as root unless it is told it runs in a sandbox, which it does.
-		env["IS_SANDBOX"] = "1"
+// most one of them, or the `claude` sign-in instead. IS_SANDBOX says the container is a sandbox, which it is: Claude Code refuses
+// bypassPermissions as root without it, and a template's settings: may ask for that mode.
+func (claudeCode) ContainerEnv() map[string]string {
+	return map[string]string{"IS_SANDBOX": "1"}
+}
+
+// SettingsTarget: a template's settings: go to Claude Code's --settings, which wins over the user's settings.json without changing it.
+func (claudeCode) SettingsTarget() string { return "Claude Code's --settings" }
+
+// OwnedSettings are the keys egzo writes in Claude Code's settings.json.
+func (claudeCode) OwnedSettings() []OwnedSetting {
+	return []OwnedSetting{
+		{"hooks", "egzo's hooks report the agent's state"},
+		{"model", "use the template's model:"},
+		{"permissions.additionalDirectories", "egzo lists the agent's workspaces there"},
 	}
-	return env
 }
 
 // claudeHooks maps each Claude Code hook that reports the agent's life cycle to the state it means.
@@ -144,22 +152,19 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		notifications = append(notifications, map[string]any{"matcher": n.matcher, "hooks": []any{map[string]any{"type": "command", "command": stateCommand(n.state, reason)}}})
 	}
 	hooks["Notification"] = notifications
-	// The permission mode comes from the command line, not from `permissions.defaultMode` in the settings:
-	// with that setting (even "default") Claude Code asks on its first start "Make auto mode your default
-	// permission mode?", a question nobody is there to answer in an unattended agent. The key is removed
-	// (null deletes it when merging) so a home an earlier run configured does not keep asking either.
-	permissions := map[string]any{"defaultMode": nil}
-	settings := map[string]any{
-		"hooks":                             hooks,
-		"permissions":                       permissions,
-		"skipDangerousModePermissionPrompt": o.Bypass,
-	}
+	// No permission mode: Claude Code runs with its own default unless the template's settings: name one (permissions.defaultMode),
+	// which reach it with --settings below.
+	permissions := map[string]any{}
+	settings := map[string]any{"hooks": hooks}
 	if len(o.Workspaces) > 1 {
 		extra := make([]any, 0, len(o.Workspaces))
 		for _, dir := range o.Workspaces {
 			extra = append(extra, dir)
 		}
 		permissions["additionalDirectories"] = extra
+	}
+	if len(permissions) > 0 {
+		settings["permissions"] = permissions
 	}
 	if o.Model != "" {
 		settings["model"] = o.Model
@@ -170,11 +175,11 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 	if len(command) == 0 {
 		command = []string{"claude"}
 	}
-	if o.Bypass {
-		command = append(command, "--permission-mode", "bypassPermissions")
-	} else {
-		// explicit: Claude Code would otherwise make auto mode its default
-		command = append(command, "--permission-mode", "default")
+	// The template's settings: go to --settings, as a file egzo writes: Claude Code puts them over the user's settings.json, which keeps
+	// what the user wrote, and a key taken out of the template is gone at the next start.
+	settingsPath := filepath.Join(home, ".egzo", "claude-settings.json")
+	if len(o.Settings) > 0 {
+		command = append(command, "--settings", settingsPath)
 	}
 	if o.Model != "" {
 		command = append(command, "--model", o.Model)
@@ -197,6 +202,11 @@ func (c claudeCode) Plan(o Options, args []string) (Plan, error) {
 		},
 		Command:      command,
 		InterruptKey: "\x1b",
+	}
+	if len(o.Settings) > 0 {
+		plan.Files[settingsPath] = File{Content: encodeSettings(o.Settings), Mode: 0o644}
+	} else {
+		plan.Remove = append(plan.Remove, settingsPath)
 	}
 	c.planAHP(o, &plan)
 	return plan, nil

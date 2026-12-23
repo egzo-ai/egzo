@@ -218,7 +218,6 @@ func runAgent(args []string) error {
 		GitName:          os.Getenv(harness.GitNameEnv),
 		GitEmail:         os.Getenv(harness.GitEmailEnv),
 		CoAuthor:         os.Getenv(harness.CoAuthorEnv) == "1",
-		Bypass:           os.Getenv("EGZO_PERMISSIONS") != "default",
 		AHP:              os.Getenv(harness.AHPEnv) == "1",
 		Exists:           func(path string) bool { _, err := os.Stat(path); return err == nil },
 		ReadFile:         os.ReadFile,
@@ -238,6 +237,11 @@ func runAgent(args []string) error {
 		options.Authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(agent+":"+token))
 	}
 	options.Prompt = os.Getenv("EGZO_PROMPT")
+	settings, err := harness.ParseSettings(os.Getenv(harness.SettingsEnv))
+	if err != nil {
+		return err
+	}
+	options.Settings = settings
 	ports, err := harness.ParsePorts(os.Getenv(harness.PortsEnv))
 	if err != nil {
 		return err

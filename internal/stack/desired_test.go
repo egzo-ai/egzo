@@ -462,13 +462,14 @@ func TestHarnessAgentsCarryTheirIntegrationInTheirDefinition(t *testing.T) {
 	coder.Harness = "claude-code"
 	coder.Image = ""
 	coder.Model = "claude-sonnet-5-5"
-	coder.Permissions = "bypass"
+	coder.Settings = map[string]any{"permissions": map[string]any{"defaultMode": "bypassPermissions"}}
 	coder.Inject = config.ResolvedInject{HumanQuiet: "30s", AckTimeout: "60s", IdleSignal: "state", Quiescence: "5s"}
 	project.Agents["coder"] = coder
 	d := desire(t, project)
 	spec := findContainer(t, d, "proj-coder")
 	for _, want := range []string{
-		"EGZO_HARNESS=claude-code", "EGZO_TEMPLATE=coder", "EGZO_MODEL=claude-sonnet-5-5", "EGZO_PERMISSIONS=bypass", "IS_SANDBOX=1",
+		"EGZO_HARNESS=claude-code", "EGZO_TEMPLATE=coder", "EGZO_MODEL=claude-sonnet-5-5", "IS_SANDBOX=1",
+		`EGZO_SETTINGS={"permissions":{"defaultMode":"bypassPermissions"}}`,
 		"EGZO_HUMAN_QUIET=30s", "EGZO_ACK_TIMEOUT=60s", "EGZO_IDLE_SIGNAL=state", "EGZO_WORKSPACES=" + config.WorkspaceRoot + "/shared",
 	} {
 		if !slices.Contains(spec.Env, want) {
@@ -480,10 +481,16 @@ func TestHarnessAgentsCarryTheirIntegrationInTheirDefinition(t *testing.T) {
 			t.Errorf("a real-looking credential in the definition: %s", entry)
 		}
 	}
-	coder.Permissions = "default"
+	coder.Settings = nil
 	project.Agents["coder"] = coder
-	if slices.Contains(findContainer(t, desire(t, project), "proj-coder").Env, "IS_SANDBOX=1") {
-		t.Error("IS_SANDBOX is set although permissions are not bypassed")
+	env := findContainer(t, desire(t, project), "proj-coder").Env
+	if !slices.Contains(env, "IS_SANDBOX=1") {
+		t.Error("IS_SANDBOX is always set for Claude Code: the container is a sandbox")
+	}
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "EGZO_SETTINGS=") || strings.HasPrefix(entry, "EGZO_PERMISSIONS=") {
+			t.Errorf("%s without settings:", entry)
+		}
 	}
 }
 

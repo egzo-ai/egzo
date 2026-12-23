@@ -144,19 +144,20 @@ type ResolvedProxy struct {
 }
 
 type ResolvedAgent struct {
-	Harness     string            `yaml:"harness"`
-	Image       string            `yaml:"image,omitempty"`
-	Build       *ResolvedBuild    `yaml:"build,omitempty"`
-	Runtime     *Runtime          `yaml:"runtime,omitempty" json:",omitempty"` // nil: the engine's default
-	Workdir     string            `yaml:"workdir"`
-	Egress      string            `yaml:"egress"`
-	Workspaces  []Mount           `yaml:"workspaces"`
-	Model       string            `yaml:"model,omitempty"`
-	Prompt      string            `yaml:"prompt,omitempty"`
-	Resources   Resources         `yaml:"resources,omitempty"`
-	Permissions string            `yaml:"permissions"`
-	Env         map[string]string `yaml:"env,omitempty"`
-	Inject      ResolvedInject    `yaml:"inject"`
+	Harness    string         `yaml:"harness"`
+	Image      string         `yaml:"image,omitempty"`
+	Build      *ResolvedBuild `yaml:"build,omitempty"`
+	Runtime    *Runtime       `yaml:"runtime,omitempty" json:",omitempty"` // nil: the engine's default
+	Workdir    string         `yaml:"workdir"`
+	Egress     string         `yaml:"egress"`
+	Workspaces []Mount        `yaml:"workspaces"`
+	Model      string         `yaml:"model,omitempty"`
+	Prompt     string         `yaml:"prompt,omitempty"`
+	Resources  Resources      `yaml:"resources,omitempty"`
+	// Settings is the template's settings: block, for the harness's own configuration; nil when it has none.
+	Settings map[string]any    `yaml:"settings,omitempty" json:",omitempty"`
+	Env      map[string]string `yaml:"env,omitempty"`
+	Inject   ResolvedInject    `yaml:"inject"`
 	// Ports are the declared ports by name; nil when the template declares none.
 	Ports map[string]ResolvedPort `yaml:"ports,omitempty" json:",omitempty"`
 	// KeepCapabilities is drop_capabilities: false. Stored inverted so that the zero value, in a struct built in code or a template
@@ -658,9 +659,7 @@ func resolveAgent(
 		p.addf("agent %q: the custom harness needs an image or a build", name)
 	}
 	build := resolveBuild(name, agent, dir, p)
-	if agent.Permissions != "" && agent.Permissions != "bypass" && agent.Permissions != "default" {
-		p.addf("agent %q: unknown permissions %q (use bypass or default)", name, agent.Permissions)
-	}
+	checkSettings(name, agent.Harness, agent.Settings, p)
 	checkEnv(name, agent.Env, p)
 	if agent.Prompt != "" {
 		path := agent.Prompt
@@ -716,10 +715,6 @@ func resolveAgent(
 			"becoming root, so added capabilities would never reach it", name)
 	}
 
-	permissions := agent.Permissions
-	if permissions == "" {
-		permissions = "bypass"
-	}
 	return ResolvedAgent{
 		Harness:          agent.Harness,
 		Image:            agent.Image,
@@ -731,7 +726,7 @@ func resolveAgent(
 		Model:            agent.Model,
 		Prompt:           agent.Prompt,
 		Resources:        agent.Resources,
-		Permissions:      permissions,
+		Settings:         agent.Settings,
 		Env:              agent.Env,
 		Inject:           resolveInject(name, agent, p),
 		Ports:            resolvePorts(name, agent.Ports, resolved, p),

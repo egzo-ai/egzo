@@ -4,6 +4,7 @@
 package harness
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -143,5 +144,20 @@ func TestOpenCodeInAHPModeMakesTheMainSessionBeforeTheTUIStarts(t *testing.T) {
 	o.AHP = false
 	if typed, _ := (openCode{}).Plan(o, nil); typed.Prompt != nil {
 		t.Errorf("out of AHP mode, prompt = %v: lines are typed", typed.Prompt)
+	}
+}
+
+// In AHP mode OPENCODE_CONFIG_CONTENT carries the AHP plugin: the template's settings are merged into it, not lost.
+func TestOpenCodeInAHPModeKeepsTheTemplatesSettingsBesideItsPlugin(t *testing.T) {
+	o := ahpOptions(t)
+	o.Settings = map[string]any{"share": "manual", "experimental": map[string]any{"other": true}}
+	plan, _ := openCode{}.Plan(o, nil)
+	var content map[string]any
+	if err := json.Unmarshal([]byte(plan.Env["OPENCODE_CONFIG_CONTENT"]), &content); err != nil {
+		t.Fatal(err)
+	}
+	if content["share"] != "manual" || get(t, content, "experimental", "other") != true ||
+		get(t, content, "experimental", "location_idle_timeout") != false || content["plugins"] == nil {
+		t.Errorf("OPENCODE_CONFIG_CONTENT = %v", content)
 	}
 }
