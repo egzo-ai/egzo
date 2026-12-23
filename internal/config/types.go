@@ -119,7 +119,7 @@ type Control struct{}
 
 // Profile is a named egress profile.
 type Profile struct {
-	Extend   string                  `yaml:"extend,omitempty"`
+	Extend   string                  `yaml:"extends,omitempty"`
 	Allow    []string                `yaml:"allow,omitempty"`
 	Services map[string]ServiceEntry `yaml:"services,omitempty"`
 	SSH      map[string]SSHServer    `yaml:"ssh,omitempty"`
@@ -148,7 +148,7 @@ func (p *SSHPort) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // ServiceEntry is either a secret reference for a service that already resolves (Ref), or an object (Def): with
-// hosts, a definition; with extend, a built-in service under another name; without either, a binding of a credential
+// hosts, a definition; with extends, a built-in service under another name; without either, a binding of a credential
 // to a service that already resolves.
 type ServiceEntry struct {
 	Ref string
@@ -157,7 +157,7 @@ type ServiceEntry struct {
 
 type ServiceDef struct {
 	// Extend names the built-in service this one is, under its own name: its hosts, paths, placeholder and token URLs.
-	Extend     string      `yaml:"extend,omitempty"`
+	Extend     string      `yaml:"extends,omitempty"`
 	Hosts      []string    `yaml:"hosts"`
 	Credential *Credential `yaml:"credential,omitempty"`
 	// Paths limits the swap, or an OAuth service's token, to requests whose path starts with one of these prefixes (whole

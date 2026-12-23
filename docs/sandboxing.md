@@ -57,7 +57,7 @@ two of `anthropic`, `anthropic-oauth` and `claude`: [Claude Code](harnesses.md#c
 
 An object with `hosts` defines a service: its hosts, the variable its stand-in is given in, where the proxy swaps it, and the
 `credential`. An object without `hosts` binds a credential to a built-in or inherited service and names nothing else. An object
-with `extend` is a built-in service under a name of yours (see [Several sign-ins](#several-sign-ins-to-one-built-in-service)).
+with `extends` is a built-in service under a name of yours (see [Several sign-ins](#several-sign-ins-to-one-built-in-service)).
 
 ```yaml
 egress:
@@ -271,7 +271,7 @@ egress:
     services:
       anthropic: env/ANTHROPIC_API_KEY
   operator:
-    extend: default                 # one parent; allow lists are unioned
+    extends: default                 # one parent; allow lists are unioned
     services:
       github: env/GITHUB_TOKEN      # a string only sets the secret of an inherited or built-in service
       deploy-api: { hosts: [api.deploy.example.com], credential: env/DEPLOY_TOKEN,
@@ -288,7 +288,7 @@ credentials, and two OAuth services in one profile cannot share a host or a toke
 
 ### Several sign-ins to one built-in service
 
-`extend` on a service makes it a built-in one under another name: the built-in's hosts, paths, variable, headers and token URLs,
+`extends` on a service makes it a built-in one under another name: the built-in's hosts, paths, variable, headers and token URLs,
 which follow egzo's as they change. Under its own name it has its own sign-in (its own `egzo proxy logout` and status in
 `project check`), or its own secret. One Claude subscription per person, one profile each:
 
@@ -297,17 +297,17 @@ egress:
   shared:
     allow: [platform.claude.com, claude.ai]
   user1:
-    extend: shared
+    extends: shared
     services:
-      claude-user1: { extend: claude, credential: { method: oauth } }
+      claude-user1: { extends: claude, credential: { method: oauth } }
   user2:
-    extend: shared
+    extends: shared
     services:
-      claude-user2: { extend: claude, credential: { method: oauth } }
-      github-bot: { extend: github, credential: env/BOT_TOKEN }   # a secret service works the same
+      claude-user2: { extends: claude, credential: { method: oauth } }
+      github-bot: { extends: github, credential: env/BOT_TOKEN }   # a secret service works the same
 ```
 
-- Only `credential`, `paths` and `inspect` can be given next to `extend`; `hosts`, `placeholder`, `headers` and
+- Only `credential`, `paths` and `inspect` can be given next to `extends`; `hosts`, `placeholder`, `headers` and
   `git_credential_helper` are the built-in's. A sign-in's credential is `{ method: oauth }` alone: the token and revoke URLs are the built-in's.
 - Only a built-in service can be extended. A service of the profile, its own or inherited, is in the profile already,
   and a copy on its hosts would be ambiguous.

@@ -122,7 +122,7 @@ egress:
       prod: {host: a, user: u, key: env/KEY, host_key: `+goodFingerprint+`}
       db: {host: d, user: u, key: env/KEY, host_key: `+goodFingerprint+`}
   ops:
-    extend: default
+    extends: default
     ssh:
       prod: {host: b, user: admin, key: env/KEY, host_key: `+goodFingerprint+`}
 `)

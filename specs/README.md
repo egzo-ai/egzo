@@ -339,8 +339,8 @@ it covers and how the project it runs on is shared.
 | `test_schema.py` | validation of `egzo.yaml` (`egzo project check --resolved`), no users in files, no secrets in output, the `inject` section |
 | `test_jobs.py` | the `jobs:` map of job templates and a template's `jobs:`: their secrets and services, image, timeout, egress, runtime, resources |
 | `proxy/test_job_identity.py` | a job's proxy credential: minted for an approved request, its egress under the job template's profile, its one fetch of its secrets, per-job stand-ins, revoke |
-| `test_egress_ssh.py` | ssh servers in a profile: fields, the pinned host key, the key reference, extend |
-| `test_egress.py` | profiles, services (wildcards only without a secret), built-ins, extend, placeholders, by-host rules, reachability warnings |
+| `test_egress_ssh.py` | ssh servers in a profile: fields, the pinned host key, the key reference, extends |
+| `test_egress.py` | profiles, services (wildcards only without a secret), built-ins, extends, placeholders, by-host rules, reachability warnings |
 | `test_secrets.py` | vaults, the `env` and `pass` backends (with a stand-in `pass`) |
 | `test_workspaces.py` | the declaration of workspaces: volumes, no `path`, references, mounts, working directory |
 | `test_init.py` | `egzo project init`: the scaffolded file |

@@ -70,7 +70,7 @@ secret_key: env/KEY
 egress:
   default: {allow: [docs.example.org]}
   wide:
-    extend: default
+    extends: default
     services: {svc: {hosts: [api.test], placeholder: SVC_KEY, headers: [x-key], credential: env/S}}
 agents:
   coder: {harness: custom, image: x}

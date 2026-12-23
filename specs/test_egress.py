@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""Egress profiles in the project file: deny by default, services, extend, built-ins, validation. What the proxy does with them is in `proxy/`."""
+"""Egress profiles in the project file: deny by default, services, extends, built-ins, validation. What the proxy does with them is in `proxy/`."""
 
 import pytest
 
@@ -325,8 +325,8 @@ def test_a_secret_binds_to_exact_hosts_never_to_a_wildcard(project, hosts, secre
 
 def test_a_secret_cannot_be_bound_to_an_inherited_wildcard_service(project):
     browse = {"browse": {"hosts": ["*"], "inspect": True}}
-    project.resolved(spec(egress={"default": {"services": browse}, "other": {"extend": "default"}}))
-    document = spec(egress={"default": {"services": browse}, "other": {"extend": "default", "services": {"browse": "env/DEPLOY_TOKEN"}}})
+    project.resolved(spec(egress={"default": {"services": browse}, "other": {"extends": "default"}}))
+    document = spec(egress={"default": {"services": browse}, "other": {"extends": "default", "services": {"browse": "env/DEPLOY_TOKEN"}}})
     result = project.config(document)
     assert result.returncode != 0
     assert "browse" in result.stderr and "placeholder" in result.stderr
@@ -386,7 +386,7 @@ def test_two_services_sharing_a_host_with_different_credentials_are_ambiguous(pr
     assert DEPLOY_HOSTS[0] in result.stderr
 
 
-# --- extend ------------------------------------------------------------------------------------
+# --- extends -----------------------------------------------------------------------------------
 
 
 def test_extend_unions_allow_and_merges_services(project):
@@ -394,7 +394,7 @@ def test_extend_unions_allow_and_merges_services(project):
         spec(
             egress={
                 "default": {"allow": ["a.example.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}},
-                "coder": {"extend": "default", "allow": ["b.example.com"], "services": {"github": "env/GITHUB_TOKEN"}},
+                "coder": {"extends": "default", "allow": ["b.example.com"], "services": {"github": "env/GITHUB_TOKEN"}},
             }
         )
     )
@@ -409,7 +409,7 @@ def test_a_child_string_overrides_only_the_secret(project):
         spec(
             egress={
                 "default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
-                "staging": {"extend": "default", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
+                "staging": {"extends": "default", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
             }
         )
     )
@@ -425,7 +425,7 @@ def test_a_child_object_replaces_the_inherited_definition(project):
             egress={
                 "default": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
                 "staging": {
-                    "extend": "default",
+                    "extends": "default",
                     "services": {
                         "deploy-api": {
                             "hosts": ["staging.deploy.example.com"],
@@ -448,7 +448,7 @@ def test_a_string_can_bind_a_secret_to_an_inherited_custom_service(project):
         spec(
             egress={
                 "base": {"services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
-                "operator": {"extend": "base", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
+                "operator": {"extends": "base", "services": {"deploy-api": "env/GITHUB_TOKEN"}},
             }
         )
     )
@@ -460,7 +460,7 @@ def test_a_child_cannot_remove_what_it_inherits(project):
         spec(
             egress={
                 "default": {"allow": ["a.example.com"]},
-                "child": {"extend": "default", "allow": []},
+                "child": {"extends": "default", "allow": []},
             }
         )
     )
@@ -468,19 +468,19 @@ def test_a_child_cannot_remove_what_it_inherits(project):
 
 
 def test_extend_cycles_are_rejected(project):
-    result = project.config(spec(egress={"a": {"extend": "b"}, "b": {"extend": "a"}}))
+    result = project.config(spec(egress={"a": {"extends": "b"}, "b": {"extends": "a"}}))
     assert result.returncode != 0
     assert "cycle" in result.stderr.lower()
 
 
 def test_an_unknown_parent_is_rejected(project):
-    result = project.config(spec(egress={"child": {"extend": "ghost"}}))
+    result = project.config(spec(egress={"child": {"extends": "ghost"}}))
     assert result.returncode != 0
     assert "ghost" in result.stderr
 
 
 def test_extend_takes_a_single_parent(project):
-    result = project.config(spec(egress={"a": {}, "b": {}, "child": {"extend": ["a", "b"]}}))
+    result = project.config(spec(egress={"a": {}, "b": {}, "child": {"extends": ["a", "b"]}}))
     assert result.returncode != 0
 
 
@@ -531,7 +531,7 @@ def test_a_secret_bound_to_a_service_without_a_placeholder_is_an_error(project):
                     "plain": {"hosts": ["example.com"]},
                 }
             },
-            "other": {"extend": "default", "services": {"plain": "env/DEPLOY_TOKEN"}},
+            "other": {"extends": "default", "services": {"plain": "env/DEPLOY_TOKEN"}},
         },
     )
     result = project.config(document)
@@ -610,7 +610,7 @@ def test_a_string_can_bind_another_secret_to_an_inherited_placeholder_service(pr
         spec(
             egress={
                 "base": {"services": {"login": login()}},
-                "operator": {"extend": "base", "services": {"login": "env/GITHUB_TOKEN"}},
+                "operator": {"extends": "base", "services": {"login": "env/GITHUB_TOKEN"}},
             }
         )
     )

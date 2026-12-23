@@ -178,11 +178,11 @@ def test_a_live_sign_in_is_never_replaced_or_ended_by_an_agent(oauth_project, en
 
 
 def test_services_that_extend_one_built_in_keep_separate_sign_ins(live_project, engine, agent_image):
-    """`extend: claude` in two profiles, one Claude subscription per person: each service has its own sign-in, which a sign-in or a logout
+    """`extends: claude` in two profiles, one Claude subscription per person: each service has its own sign-in, which a sign-in or a logout
     through the other leaves alone (https://github.com/egzo-ai/egzo/issues/212). The stub answers as Anthropic."""
     p = live_project
     start = start_stub(engine, p, agent_image, ANTHROPIC)
-    user = {"extend": "claude", "credential": {"method": "oauth"}}
+    user = {"extends": "claude", "credential": {"method": "oauth"}}
     p.write(spec(proxy=UPSTREAM_ANTHROPIC, egress={"user1": {"services": {"claude-user1": user}}, "user2": {"services": {"claude-user2": user}}},
                  agents={"one": custom(agent_image, egress="user1"), "two": custom(agent_image, egress="user2")}))
     p.ok("project up", timeout=300)
