@@ -140,6 +140,15 @@ class Chat:
     def session_state(self):
         return self.ask("subscribe", {"channel": self.session})["result"]["snapshot"]["state"]
 
+    def approve(self, turn, title="Allow bash?"):
+        """Answers a pending tool call's confirmation in the chat, as the hub does, and returns the pending action."""
+        waiting = self.action("chat/toolCallReady", 60, turnId=turn, confirmationTitle=title)["action"]
+        call = waiting["toolCallId"]
+        self.dispatch({"type": "chat/toolCallConfirmed", "turnId": turn, "toolCallId": call, "approved": True, "confirmed": "user-action"})
+        echo = self.action("chat/toolCallConfirmed", 30, turnId=turn, toolCallId=call)
+        assert not echo.get("rejectionReason"), echo
+        return waiting
+
     def said(self, turn):
         out = ""
         for a in self.actions(turn):
@@ -161,7 +170,8 @@ def pi(shared_project, engine, egzo):
     p.up(
         spec(
             egress={"default": {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}},
-            agents={"pi": agent(harness="pi", image=img, model="anthropic/claude-sonnet-5-5", inject={"human_quiet": "1s"})},
+            agents={"pi": agent(harness="pi", image=img, model="anthropic/claude-sonnet-5-5", permissions="default",
+                                inject={"human_quiet": "1s"})},
         ),
         timeout=900,
     )
@@ -219,15 +229,29 @@ def test_a_tool_call_runs_and_shows_its_result(chat, pi, engine):
     turn = chat.prompt("run a command")
     chat.action("chat/toolCallStart", 60, turnId=turn)
     chat.action("chat/toolCallDelta", 60, turnId=turn)
-    chat.action("chat/toolCallReady", 60, turnId=turn)
+    waiting = chat.approve(turn)
+    assert waiting["toolInput"], waiting
     chat.action("chat/turnComplete", 120, turnId=turn)
     assert in_instance(engine, pi, "test -e /tmp/ran-by-the-model").returncode == 0, "the shell command ran"
     assert "Tool said: ran" in chat.said(turn), chat.said(turn)
 
 
+def test_a_tool_call_denied_in_the_chat_does_not_run(chat, pi, engine):
+    in_instance(engine, pi, "rm -f /tmp/ran-by-the-model")
+    turn = chat.prompt("run a command")
+    waiting = chat.action("chat/toolCallReady", 60, turnId=turn, confirmationTitle="Allow bash?")["action"]
+    call = waiting["toolCallId"]
+    chat.dispatch({"type": "chat/toolCallConfirmed", "turnId": turn, "toolCallId": call, "approved": False, "reason": "denied",
+                   "reasonMessage": "not in this spec"})
+    chat.action("chat/toolCallConfirmed", 30, turnId=turn, toolCallId=call)
+    chat.action("chat/turnComplete", 60, turnId=turn)
+    assert in_instance(engine, pi, "test -e /tmp/ran-by-the-model").returncode != 0, "a denied command does not run"
+
+
 def test_steering_reaches_the_model_during_the_turn_and_a_queued_message_runs_after_it(chat, pi, engine):
     turn = chat.prompt("slow work")
     chat.action("chat/toolCallStart", 60, turnId=turn)
+    chat.approve(turn)
     assert eventually(lambda: in_instance(engine, pi, "pgrep -f '^sleep 6'").returncode == 0, seconds=30), "the command runs"
     # a second prompt while the turn runs is refused: follow-ups are pending messages
     busy = f"spec-busy-{time.time_ns()}"
@@ -249,6 +273,7 @@ def test_steering_reaches_the_model_during_the_turn_and_a_queued_message_runs_af
 def test_the_chat_can_stop_a_turn_and_its_tools(chat, pi, engine):
     turn = chat.prompt("slow work")
     chat.action("chat/toolCallStart", 60, turnId=turn)
+    chat.approve(turn)
     assert eventually(lambda: in_instance(engine, pi, "pgrep -f '^sleep 6'").returncode == 0, seconds=30), "the command runs"
     chat.dispatch({"type": "chat/turnCancelled", "turnId": turn})
     chat.action("chat/turnCancelled", 30, turnId=turn)

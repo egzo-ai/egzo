@@ -185,9 +185,11 @@ agents:
 
 - **Tools, status and the browser.** pi has built-in MCP. egzo writes `~/.pi/agent/mcp.json`: the `egzo` server with the agent's
   credentials on the model's own tool list (`exposure: "direct"`), and the `playwright` server when the image has the browser, behind pi's
-  codemode. A user-level extension (`~/.pi/agent/extensions/egzo.js`) reports working and idle to control, answers project trust, and with
-  `permissions: default` asks in the TUI before every tool call (`tool_call` and `ctx.ui.confirm`). pi's default settings are left alone;
-  a template's `env:` can set `PI_OFFLINE: "1"` to quiet its catalog refresh and version check on a restricted profile.
+  codemode. A user-level extension (`~/.pi/agent/extensions/egzo.js`) reports working and idle to control and answers project trust in
+  bypass mode; with `permissions: default` it asks in the TUI before every tool call (`tool_call` and `ctx.ui.confirm`, MCP tools
+  included) and leaves project trust to pi's own prompt, so a repository's `.pi` extensions and settings are never loaded without the
+  person's answer. pi's default settings are left alone; a template's `env:` can set `PI_OFFLINE: "1"` to quiet its catalog refresh and
+  version check on a restricted profile.
 
 ## AHP mode
 
@@ -258,8 +260,9 @@ extension maps pi's session events to it and turns its commands into `pi.sendUse
   turn ends as they happen; the helper keeps the finished chat and title in `~/.egzo/ahp-state.json`. A restart restores it and goes on
   in the same session.
 - **Sending and stopping.** Prompts from the hub and egzo's own lines enter through AHP. A prompt while pi is busy is steering
-  (`deliverAs: "steer"`) or queued behind the turn; Stop calls pi's abort, which stops the turn and the tools it runs. pi has no approval
-  or question prompts in the chat: with `permissions: default`, pi asks about a tool call in its TUI, not in the chat.
+  (`deliverAs: "steer"`) or queued behind the turn; Stop calls pi's abort, which stops the turn and the tools it runs.
+- **Approvals.** With `permissions: default`, a tool call waits in the chat and in pi's TUI at once: the first answer wins and the other
+  dialog closes. That covers pi's own tools and its MCP tools, including calls a tool makes itself.
 - **Versions.** The extension uses pi's extension API, so the specs drive pi's chat with the real TUI and a scripted model on every pull
   request, with the version egzo's image pins, and every night with the newest release (`.github/workflows/pi-canary.yml`), so a release
   that breaks it is known before the pin moves.

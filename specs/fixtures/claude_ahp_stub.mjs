@@ -7,6 +7,7 @@
 //   "ask me"            an AskUserQuestion, then the answer it got
 //   "slow work"         two Bash calls that sleep (each needs an approval), then a closing text: a turn long enough to steer and to stop
 //   "use a subagent"    the Agent tool; the subagent (whose prompt starts "sub:") runs a Bash call that needs an approval
+//   "use an egzo tool"  the egzo MCP tool that lists messages (for pi's MCP permission gate)
 //   anything else       a short greeting
 // A background task's notification gets "Noted.", a request with no tools (a title) a title. Every request is a JSON line in the log: the
 // prompt, the tool results it carried, and the steering Claude Code gave the model with it ("The user sent a new message ...").
@@ -73,6 +74,10 @@ function script(request) {
   if (prompt === "tell me a story") return { blocks: [{ type: "thinking", thinking: "A short story will do." }, { type: "text", text: STORY }] }
   if (prompt === "run a command") {
     return { blocks: [{ type: "text", text: "Running it." }, shellCall("touch /tmp/ran-by-the-model && echo ran", "Make the marker")] }
+  }
+  if (prompt === "use an egzo tool") {
+    const egzo = tools.find((name) => name.endsWith("list_messages"))
+    return { blocks: egzo ? [{ type: "tool_use", name: egzo, input: {} }] : [{ type: "text", text: "no egzo tool was offered" }] }
   }
   if (prompt === "ask me") {
     return { blocks: [{ type: "tool_use", name: "AskUserQuestion", input: { questions: [{ question: "Which color do you like?", header: "Color", multiSelect: false,

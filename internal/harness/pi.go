@@ -60,8 +60,16 @@ async function state(name, report) {
   } catch {}
 }
 
+const permissions = () => process.env.EGZO_PERMISSIONS === "bypass" ? "bypass" : "default"
+const shownInput = (input) => {
+  const shown = JSON.stringify(input ?? {})
+  return shown.length > 400 ? shown.slice(0, 400) + "…" : shown
+}
+
 export default function (pi) {
-  pi.on("project_trust", async () => ({ trusted: "yes" }))
+  // Bypass mode keeps the fresh-instance behaviour: trust the project and start at the prompt. With permissions: default the person
+  // decides (pi's own defaultProjectTrust is ask), so a cloned repository's .pi extensions and settings are never loaded unasked.
+  pi.on("project_trust", async () => ({ trusted: permissions() === "bypass" ? "yes" : "undecided" }))
   pi.on("session_start", async () => {
     try { mkdirSync(dirname(readyFile), { recursive: true }); writeFileSync(readyFile, "ready\n") } catch {}
     await state("idle", { reason: "session_start" })
@@ -74,13 +82,20 @@ export default function (pi) {
     await state("working", { reason: "input", prompt: event.text ?? "" })
     return { action: "continue" }
   })
-  // Pi has no permission prompts of its own: with permissions: default, ask before every tool call in the TUI.
+  // Pi has no permission prompts of its own: with permissions: default, ask before every tool call. In AHP mode the AHP extension
+  // answers this by asking in the TUI and in the hub's chat at once; without it the TUI is the only place.
   pi.on("tool_call", async (event, ctx) => {
-    if ((process.env.EGZO_PERMISSIONS || "bypass") !== "default") return
+    if (permissions() !== "default") return
+    const ask = globalThis.__egzoAHPPermission
+    if (typeof ask === "function") {
+      try {
+        return await ask(event, ctx)
+      } catch {
+        return { block: true, reason: "egzo could not ask for this tool call's permission" }
+      }
+    }
     if (!ctx.hasUI) return { block: true, reason: "permissions: default needs a terminal to ask in" }
-    const shown = JSON.stringify(event.input ?? {})
-    const detail = shown.length > 400 ? shown.slice(0, 400) + "…" : shown
-    const ok = await ctx.ui.confirm("Allow " + event.toolName + "?", detail)
+    const ok = await ctx.ui.confirm("Allow " + event.toolName + "?", shownInput(event.input))
     if (!ok) return { block: true, reason: "The person denied this tool call in the terminal." }
   })
 }
@@ -131,8 +146,9 @@ func (p pi) Plan(o Options, args []string) (Plan, error) {
 	}
 	endpoint := filepath.Join(o.Home, AHPEndpointFile)
 	ahpExtension := filepath.Join(piDir, "extensions", "egzo-ahp.js")
+	ahpMapping := filepath.Join(piDir, "extensions", "egzo-ahp-mapping.mjs")
 	if !o.AHP {
-		plan.Remove = append(plan.Remove, endpoint, ahpExtension)
+		plan.Remove = append(plan.Remove, endpoint, ahpExtension, ahpMapping)
 		return plan, nil
 	}
 	// The main session is named now: pi --session-id opens it if it exists and creates it otherwise, so a restart continues it.
@@ -159,6 +175,7 @@ func (p pi) Plan(o Options, args []string) (Plan, error) {
 	})
 	plan.Files[endpoint] = File{Content: described, Mode: 0o600}
 	plan.Files[ahpExtension] = File{Content: pimod.Extension(AHPExtensionSocket(o.Home)), Mode: 0o644}
+	plan.Files[ahpMapping] = File{Content: pimod.Mapping(), Mode: 0o644}
 	plan.Background = []string{"egzo", "agent", "ahp-helper", "serve"}
 	return plan, nil
 }

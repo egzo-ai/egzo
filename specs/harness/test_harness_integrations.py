@@ -482,6 +482,17 @@ def test_pi_asks_in_the_tui_before_a_tool_call_with_permissions_default(sandbox,
     client.send(b"\x1d")
     client.expect(pexpect.EOF)
 
+    # pi's built-in MCP tools go through the same gate: egzo's own list_messages waits for a confirmation too.
+    before = max((e["seq"] for e in events(p)), default=0)
+    client = ask_in_tui("use an egzo tool")
+    shown = screen_until(client, "Allow mcp__egzo__list_messages?")
+    assert "Allow mcp__egzo__list_messages?" in shown, "the TUI asks before an MCP tool call: " + shown[-2000:]
+    wait_state("blocked", after=before)
+    client.send("\x1b[B\r")  # No
+    wait_state("idle", after=before, seconds=120)
+    client.send(b"\x1d")
+    client.expect(pexpect.EOF)
+
 
 def test_claude_code_gets_its_stand_in_for_a_subscription_token_in_the_oauth_variable(sandbox, engine):
     name = sandbox.spawn("cc-oauth", timeout=900)

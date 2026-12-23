@@ -59,8 +59,17 @@ jobs:
         run: |
           set -o pipefail
           ../specs/.venv/bin/pytest --engine docker \
-            harness/test_harness_pi_ahp.py harness/test_harness_ahp.py harness/test_harness_integrations.py harness/test_harness_happy_path.py \
-            -k "pi and not claude and not opencode and not codex" --junitxml=../specs-canary.xml 2>&1 | tee ../specs-canary.log
+            harness/test_harness_pi_ahp.py \
+            harness/test_harness_ahp.py::test_pi_in_ahp_mode_serves_ahp_through_the_generic_helper \
+            'harness/test_harness_integrations.py::test_the_harness_runs_as_the_invoking_user_in_its_workspace_with_no_real_credential_and_keeps_its_home[pi]' \
+            harness/test_harness_integrations.py::test_pi_is_configured_to_report_through_its_extension_and_reach_its_tools \
+            harness/test_harness_integrations.py::test_pi_asks_in_the_tui_before_a_tool_call_with_permissions_default \
+            'harness/test_harness_integrations.py::test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting[pi]' \
+            'harness/test_harness_integrations.py::test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt[pi]' \
+            'harness/test_harness_happy_path.py::test_a_harness_pinged_calls_home_through_the_proxy_and_shows_the_answer[pi]' \
+            'harness/test_harness_happy_path.py::test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect[pi]' \
+            'harness/test_harness_happy_path.py::test_a_harness_gives_its_model_exactly_the_pinned_system_prompt[pi]' \
+            --junitxml=../specs-canary.xml 2>&1 | tee ../specs-canary.log
       - name: Annotate the failure
         if: failure()
         run: |
