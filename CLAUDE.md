@@ -40,7 +40,7 @@ These were all asked for as fixes:
 | Wrote | Should be |
 |---|---|
 | `branch: the default`, `model: the harness's default` | `branch: default`, `model: default` |
-| `approval prompts: off · egzo's sandbox is the boundary` | `approval prompts: off` |
+| `settings: 2 keys · the harness's own configuration` | `settings: 2 keys` |
 | `a worktree for each agent, on its own branch` / `a clone of its own for each agent` | `git worktrees: on` / `off` (the meaning in a tooltip) |
 | `signed in; the proxy renews the token, which expires at 2026-12-19 10:48 UTC` | `expires: in 6 h` and an `auto-renews` chip |
 | `Agents made from it` (a heading on a template's page) | `Agents` |
@@ -62,7 +62,7 @@ These were all asked for as fixes:
 - A tooltip adds what the text does not say (`agent template: coder` on an agent's name), never the text again.
 - Do not give a single value a card or a panel of its own: make it a row of the card it belongs to (ports in Network).
 - Do not repeat what is always the same (a workspace's mount at `/workspace/<name>`): show it only when it differs.
-- Name real settings by what the person sees, with the project-file key in the tooltip (`approval prompts` for `permissions:`).
+- Name real settings by what the person sees, with the project-file key in the tooltip (`git worktrees` for `layout:`).
 - A label and its value line up in a grid (`dl.facts`); controls go on the row of the fact they change, not loose on the page.
 - The API sends states and facts (`state: "rejected"`, `rejectedStatus: 401`, `expires`), never sentences; the page words them
   (`lib/services.ts`, `stateNote`). Do not patch a server's sentence in the page.
