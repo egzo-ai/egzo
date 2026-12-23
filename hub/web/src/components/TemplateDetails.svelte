@@ -3,6 +3,7 @@
   // and its ports; then the services it reaches, as the project's Services page shows them.
   import type { CredentialService, Template, TemplateServices } from "../lib/types";
   import { templateRuntimeLabel } from "../lib/resources";
+  import { settingLines } from "../lib/settings";
   import ServicesTable from "./ServicesTable.svelte";
 
   let { project, detail, release = "", services, catalog = [], signInError = "" }: {
@@ -20,7 +21,8 @@
   const d = $derived(detail);
   // the stock image of a harness, as `egzo project up` pulls it unless EGZO_HARNESS_PREFIX moves it (docs/images.md)
   const stock = $derived(`ghcr.io/egzo-ai/egzo-harness-${d.harness}:${release && release !== "dev" ? release : "latest"}`);
-  const bypass = $derived(!d.permissions || d.permissions === "bypass");
+  // the template's settings: block, one line a value: what the harness gets on top of its own defaults
+  const settings = $derived(settingLines(d.settings ?? {}));
   // the services the profile names, and the model credential, in the project's order
   const names = $derived(new Set(services ? [...services.services, ...services.model] : d.egress.services));
   const own = $derived(catalog.filter((s) => names.has(s.name)));
@@ -42,9 +44,9 @@
       </dd>
       <dt>runtime</dt>
       <dd data-testid="template-runtime" title={d.runtime ? `runtime: ${d.runtime}` : "the engine's default runtime"}>{templateRuntimeLabel(d.runtime)}</dd>
-      <dt>approval prompts</dt>
-      <dd data-testid="template-prompts" title="permissions: {bypass ? 'bypass' : 'default'} in the project file">
-        {bypass ? "off" : "on"}
+      <dt>settings</dt>
+      <dd data-testid="template-settings" title={settings.length ? settings.join("\n") : "the harness's own defaults"}>
+        {settings.length ? `${settings.length} ${settings.length === 1 ? "key" : "keys"}` : "default"}
       </dd>
     </dl>
   </section>

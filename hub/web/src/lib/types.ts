@@ -357,7 +357,8 @@ export interface Template {
   image: string;
   built: boolean;
   model: string;
-  permissions: string;
+  /** The template's settings: block, as its harness gets it; empty for the harness's own defaults. */
+  settings: Record<string, unknown>;
   /** The engine's OCI runtime its agents run under (kata, runsc, ...); empty for the engine's default. */
   runtime: string;
   /** The workspaces it mounts; a git one says its repository (with no user or password in its address), branch and layout. */

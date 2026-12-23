@@ -1297,18 +1297,18 @@ func (e *Engine) Spec(ctx context.Context) ([]byte, error) {
 			harness, model, egress = "opencode", "claude-haiku-5-5", "locked"
 		}
 		a := config.ResolvedAgent{
-			Harness: harness, Workdir: "/workspace/repo", Egress: egress, Model: model, Permissions: "bypass",
+			Harness: harness, Workdir: "/workspace/repo", Egress: egress, Model: model,
 			Workspaces: []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}, {Name: "docs", Mount: "/workspace/docs", Mode: "ro"}},
 			Resources:  config.Resources{CPUs: 2, Memory: "4g"},
 			Env:        map[string]string{"LOG_LEVEL": "debug"},
 		}
 		if i%2 == 0 {
 			a.Ports = map[string]config.ResolvedPort{"web": {Port: 5173, Protocol: "http"}}
+			a.Settings = map[string]any{"permissions": map[string]any{"defaultMode": "bypassPermissions"}, "skipDangerousModePermissionPrompt": true}
 		} else {
 			// as the resolved snapshot writes it, and as the fake's resources say of its agents
 			a.Runtime = &config.Runtime{Name: "kata"}
 			a.Image = "registry.example/team/reviewer:1"
-			a.Permissions = "default"
 		}
 		if i == 2 {
 			a.Build = &config.ResolvedBuild{Context: "./planner", Dockerfile: "Dockerfile"}

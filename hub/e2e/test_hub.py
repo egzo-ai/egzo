@@ -1496,7 +1496,9 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(facts.locator("[data-workspace=docs]")).to_contain_text("git worktrees: off")
     expect(facts).not_to_contain_text("s3cret")
     expect(page.get_by_test_id("template-image")).to_contain_text("egzo-harness-claude-code")
-    expect(page.get_by_test_id("template-prompts")).to_have_text("off")
+    # the template's settings: as a count, every key and value in the tooltip
+    expect(page.get_by_test_id("template-settings")).to_have_text("2 keys")
+    expect(page.get_by_test_id("template-settings")).to_have_attribute("title", "permissions.defaultMode: bypassPermissions\nskipDangerousModePermissionPrompt: true")
     # the runtime is the template's: the engine's default here, a microVM for reviewer
     expect(page.get_by_test_id("template-runtime")).to_have_text("default")
     expect(facts).to_contain_text(re.compile(r"ports\s*web 5173/http"))  # in the Network card
@@ -1512,10 +1514,10 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     expect(page).to_have_url(re.compile(r"/p/[^/]+/t/coder/spawn$"))
     expect(page.get_by_test_id("spawn-form").get_by_label("Template", exact=True)).to_have_value("coder")
     page.get_by_test_id("spawn-form").get_by_role("link", name="Cancel").click()
-    # a template that names another runtime, asks before acting, and has an image of its own
+    # a template that names another runtime, runs its harness with its defaults, and has an image of its own
     page.goto(single_hub.url + single_hub.p("web") + "/t/reviewer")
     expect(page.get_by_test_id("template-runtime")).to_have_text("microvm")
-    expect(page.get_by_test_id("template-prompts")).to_have_text("on")
+    expect(page.get_by_test_id("template-settings")).to_have_text("default")
     expect(page.get_by_test_id("template-image")).to_contain_text("registry.example/team/reviewer:1")
     # a template built by egzo project up
     page.goto(single_hub.url + single_hub.p("web") + "/t/planner")
