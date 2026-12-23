@@ -148,6 +148,14 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 		}
 	}
 	markFresh(fresh, plan)
+	// Instance relays are not in the plan (instances are spawned, not declared), but a relay whose ports the engine no longer publishes is
+	// put right here, so `up` after a reboot that lost them brings them back (#551).
+	var repaired bool
+	if project.LocalPorts != nil {
+		if repaired, err = RepairRelays(ctx, c, project.Name, opts.DryRun, out); err != nil {
+			return err
+		}
+	}
 
 	snapshot, specHash, err := newSnapshot(project, desired)
 	if err != nil {
@@ -197,7 +205,7 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 			return err
 		}
 	}
-	if len(plan) == 0 && !pinnedImages && !built && !pushed && !stored && !published2 {
+	if len(plan) == 0 && !repaired && !pinnedImages && !built && !pushed && !stored && !published2 {
 		fmt.Fprintln(out, "nothing to do")
 	}
 	if !opts.DryRun {

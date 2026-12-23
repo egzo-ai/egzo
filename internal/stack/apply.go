@@ -531,6 +531,9 @@ type Exposure struct {
 	Address  string `json:"address"`
 }
 
+// LocalPortsNotPublished is what ps says of an instance whose relay does not publish its local ports.
+const LocalPortsNotPublished = "(local ports not published: egzo project up repairs them)"
+
 // Row is one container of a project as `egzo ps` shows it.
 type Row struct {
 	Name     string     `json:"name"`
@@ -577,6 +580,19 @@ func Rows(observed Observed, reported map[string]Report, published *Published) [
 				row.Activity, row.Exposed = "stopped", nil // nothing can reach it, and its next boot ends them
 			case row.Activity == "":
 				row.Activity = "starting"
+			}
+			if relay := relayOf(observed, r.Instance); relay != nil && r.State == "running" && !relayPublishes(*relay) {
+				// what the agent opened locally is not reachable: its relay publishes none of it, or not all (#551)
+				kept := row.Exposed[:0:0]
+				for _, e := range row.Exposed {
+					if e.Where != "local" {
+						kept = append(kept, e)
+					}
+				}
+				if len(kept) != len(row.Exposed) || len(relay.HostPorts) > 0 {
+					row.Status = strings.TrimSpace(row.Status + " " + LocalPortsNotPublished)
+				}
+				row.Exposed = kept
 			}
 			if published != nil {
 				row.Stale = Instance{Template: r.Service, TemplateHash: r.TemplateHash}.Stale(*published)

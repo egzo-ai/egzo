@@ -237,6 +237,47 @@ def test_the_address_is_the_same_after_stop_and_start_and_the_relay_stays_up(pro
     assert talk_tcp(first) == b"tcp:beta:hello\n"
 
 
+def ps_row(project, name):
+    return next(r for r in json.loads(project.ok("ps --json").stdout) if r["name"] == name)
+
+
+def test_a_relay_that_lost_its_network_is_not_shown_as_exposed_and_project_up_puts_it_back(project, engine, alpha):
+    """The engine can start a relay without the local_ports network (a start that failed at boot because the bind address was not there
+    yet makes Docker drop that endpoint, #551): it then publishes nothing. ps does not show its ports as exposed, and `project up` connects
+    it again, which publishes them, without restarting it."""
+    address = expose(alpha, "db")
+    assert talk_tcp(address) == b"tcp:alpha:hello\n"
+    relay = relay_of(engine, project, "alpha")
+    started = relay.raw["State"]["StartedAt"]
+    cut = engine.run("network", "disconnect", f"{project.name}_local_ports", relay.name)
+    assert cut.returncode == 0, cut.stderr
+    assert eventually(lambda: talk_tcp(address) == b"", seconds=10), "nothing is published without the network"
+    row = ps_row(project, "alpha")
+    assert not [e for e in row.get("exposed") or [] if e["where"] == "local"], f"ps does not claim a port nothing publishes: {row}"
+    assert "local ports not published" in row["status"], row
+    up = project.up()
+    assert f"connect network {project.name}_local_ports to {relay.name}" in up.stdout, up.stdout
+    relay = relay_of(engine, project, "alpha")
+    assert f"{project.name}_local_ports" in relay.raw["NetworkSettings"]["Networks"]
+    assert relay.raw["State"]["StartedAt"] == started, "the relay was not restarted"
+    assert eventually(lambda: talk_tcp(address) == b"tcp:alpha:hello\n", seconds=30), "the same address answers again"
+    row = ps_row(project, "alpha")
+    assert [e for e in row.get("exposed") or [] if e["where"] == "local"] and "not published" not in row["status"], row
+
+
+def test_a_relay_that_is_down_while_its_agent_runs_is_started_by_project_up(project, engine, alpha):
+    """A relay that failed to start at boot stays down; the agent runs on. `project up` starts it again."""
+    address = expose(alpha, "db")
+    relay = relay_of(engine, project, "alpha")
+    assert engine.run("stop", relay.name).returncode == 0
+    assert talk_tcp(address) == b""
+    assert "local ports not published" in ps_row(project, "alpha")["status"]
+    up = project.up()
+    assert f"start container {relay.name}" in up.stdout, up.stdout
+    assert eventually(lambda: talk_tcp(address) == b"tcp:alpha:hello\n", seconds=30)
+    assert project.up().stdout.strip().endswith("nothing to do"), "a relay that publishes its ports is left alone"
+
+
 # --- no way in for the agent ---------------------------------------------------------------------------------------------
 
 
