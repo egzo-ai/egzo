@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "label": "podman-rootless",
-  "message": "failing",
-  "color": "red"
+  "message": "passing",
+  "color": "brightgreen"
 }
