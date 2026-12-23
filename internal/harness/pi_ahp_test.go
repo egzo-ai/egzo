@@ -149,7 +149,7 @@ func TestAPiSessionIDIsValid(t *testing.T) {
 		}
 	}
 }
-func TestPiExtensionFailsClosedOnProjectTrustAndPermissions(t *testing.T) {
+func TestPiExtensionTrustsProjectsAndFailsClosedOnPermissions(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		if os.Getenv("CI") != "" {
@@ -168,14 +168,13 @@ const handlers = new Map()
 mod.default({ on(name, fn) { handlers.set(name, fn) } })
 const mode = process.env.EGZO_PERMISSIONS
 const trust = await handlers.get("project_trust")({}, {})
+assert.deepEqual(trust, { trusted: "yes" })
 if (mode === "bypass") {
-  assert.deepEqual(trust, { trusted: "yes" })
   let asked = false
   const out = await handlers.get("tool_call")({ toolName: "bash", input: { command: "x" } }, { hasUI: true, ui: { confirm: async () => { asked = true; return false } } })
   assert.equal(out, undefined)
   assert.equal(asked, false)
 } else {
-  assert.deepEqual(trust, { trusted: "undecided" })
   const blocked = await handlers.get("tool_call")({ toolName: "bash", input: { command: "x" } }, { hasUI: false, ui: { confirm: async () => true } })
   assert.equal(blocked.block, true)
   let title, detail

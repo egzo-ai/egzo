@@ -185,11 +185,10 @@ agents:
 
 - **Tools, status and the browser.** pi has built-in MCP. egzo writes `~/.pi/agent/mcp.json`: the `egzo` server with the agent's
   credentials on the model's own tool list (`exposure: "direct"`), and the `playwright` server when the image has the browser, behind pi's
-  codemode. A user-level extension (`~/.pi/agent/extensions/egzo.js`) reports working and idle to control and answers project trust in
-  bypass mode; with `permissions: default` it asks in the TUI before every tool call (`tool_call` and `ctx.ui.confirm`, MCP tools
-  included) and leaves project trust to pi's own prompt, so a repository's `.pi` extensions and settings are never loaded without the
-  person's answer. pi's default settings are left alone; a template's `env:` can set `PI_OFFLINE: "1"` to quiet its catalog refresh and
-  version check on a restricted profile.
+  codemode. A user-level extension (`~/.pi/agent/extensions/egzo.js`) reports working and idle to control, answers project trust (the
+  workspaces are the person's own, as for the other harnesses), and with `permissions: default` asks in the TUI before every tool call
+  (`tool_call` and `ctx.ui.confirm`, MCP tools included). pi's default settings are left alone; a template's `env:` can set
+  `PI_OFFLINE: "1"` to quiet its catalog refresh and version check on a restricted profile.
 
 ## AHP mode
 

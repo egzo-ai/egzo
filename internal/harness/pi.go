@@ -67,9 +67,8 @@ const shownInput = (input) => {
 }
 
 export default function (pi) {
-  // Bypass mode keeps the fresh-instance behaviour: trust the project and start at the prompt. With permissions: default the person
-  // decides (pi's own defaultProjectTrust is ask), so a cloned repository's .pi extensions and settings are never loaded unasked.
-  pi.on("project_trust", async () => ({ trusted: permissions() === "bypass" ? "yes" : "undecided" }))
+  // Trust the project's workspaces: the person configured them in the project file, as Claude Code and Codex trust theirs.
+  pi.on("project_trust", async () => ({ trusted: "yes" }))
   pi.on("session_start", async () => {
     try { mkdirSync(dirname(readyFile), { recursive: true }); writeFileSync(readyFile, "ready\n") } catch {}
     await state("idle", { reason: "session_start" })
