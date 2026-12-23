@@ -41,21 +41,28 @@ Rules:
    users can compare frameworks by attaching to each in the same way (`egzo agent attach <agent>`).
 7. **Progressive disclosure of config.** Level 1: a few lines. Level 2: full schema (vaults,
    egress, workspaces). Everything is denied unless declared.
-8. **Bypass mode is the default and a harness-integration requirement.** The sandbox (rootless/
+8. **Each harness runs with its own defaults; `settings:` is the way out (#548).** The sandbox (rootless/
    gVisor, isolated network, proxy, no real secrets in the agent) is the security boundary, not
-   the harness's permission prompts, and autonomous agents would otherwise block on a prompt
-   nobody sees. So:
-   - Every harness integration must pre-configure its native bypass/yolo mode (settings file, env,
-     flags) and a harness without one is not eligible for integration.
-   - Spec per harness: in a fresh container, a tool-using prompt completes with no permission
-     prompt reaching the TUI.
+   the harness's permission prompts. But each harness has its own permission model (Claude Code's
+   modes, Codex's `approval_policy`, OpenCode's rules, none at all for pi), and one egzo word
+   translated into each of them did not generalize. So:
+   - egzo picks no permission mode. A template's `settings:` is written verbatim into the harness's
+     own configuration, with the keys that harness documents, and wins over the user's own files
+     without rewriting them (Claude Code's `--settings`, Codex's `-c`, OpenCode's
+     `OPENCODE_CONFIG_CONTENT`). egzo does not translate or validate the keys inside, and promises
+     nothing about them: they follow the harness's version.
+   - The keys egzo writes into the same configuration (its MCP servers, hooks and plugins,
+     instructions, AHP plumbing, the model) are egzo's: `project check` refuses them, and refuses
+     `settings:` on a harness egzo does not configure. Everything else in `settings:` wins over
+     egzo's own values.
+   - An unattended agent needs its harness's bypass/yolo setting in `settings:`, and every integrated
+     harness must have one. The docs and the examples show them.
    - Harness-specific gotchas live in the integration, e.g. Claude Code refuses bypass as root
-     unless `IS_SANDBOX=1` (v1), so run as uid 1000 and/or set it, and seed its bypass-accepted flag.
+     unless `IS_SANDBOX=1`, which egzo always sets: the container is a sandbox.
    - Containment specs must not depend on the harness: they assume a hostile agent and assert the
      intended limits (no egress except via proxy, no secrets in the agent, no host access beyond what the file mounts).
-   - Prompts that remain are real questions to a human (e.g. Claude's AskUserQuestion), surfaced
-     via the `ask` path (a message to a person), never permission gates.
-   - Opt-out (`permissions: default`) exists per agent for users who want prompts.
+   - Prompts are the harness's: a blocked agent is reported as such, and only Claude Code's can be
+     answered from the hub's chat (AHP mode).
 
 Level 1 example:
 
@@ -186,7 +193,7 @@ agents:                        # templates: nothing runs until `egzo agent spawn
     model: claude-sonnet-5-5
     prompt: ./prompts/coder.md
     resources: { cpus: 2, memory: 4g, pids: 4096 }   # pids default 4096
-    permissions: bypass        # bypass (default) | default
+    settings: { permissions: { defaultMode: bypassPermissions } }   # the harness's own, verbatim
     env: { FOO: bar }          # non-secret only; validated, secret-looking values rejected
 
   reviewer:
@@ -1027,13 +1034,13 @@ Decisions taken while building (reversible; each is covered by specs):
   `<project>_<agent>-home`, so `/resume` and settings survive recreating the agent) and
   `ENTRYPOINT egzo agent run --`. An integration (`internal/harness`) is pure: from the agent's definition it
   produces files (merged into what the harness already keeps in the volume), a command line and the interrupt
-  key. Claude Code starts with `--permission-mode bypassPermissions`, never with `permissions.defaultMode` in the settings (which makes it ask on its first start whether to make auto mode the default; nobody is there to answer in an unattended agent, and an injected Enter would). Claude Code: `~/.claude.json` (onboarding done, each workspace trusted, the last 20 characters of the agent's stand-in in `ANTHROPIC_API_KEY`
-  pre-approved, the `egzo` MCP server), `~/.claude/settings.json` (its bypass prompt skipped, any earlier `defaultMode` removed, hooks
-  `egzo state <state> --reason <Name>`), `--model`, `--append-system-prompt` with the platform instructions + the agent's prompt,
-  `IS_SANDBOX=1`. OpenCode: `opencode.json` (`permission: {"*": "allow"}`, the MCP server, model,
-  instructions) and a plugin that reports `SessionStart` when it loads (OpenCode only creates a session on the
-  first prompt), `UserPromptSubmit` from `chat.message` and `Stop` from `session.idle`. `permissions: default`
-  undoes all of it explicitly, so an opt-out also fixes a home an earlier run configured.
+  key. Claude Code: `~/.claude.json` (onboarding done, each workspace trusted, the last 20 characters of the agent's stand-in in `ANTHROPIC_API_KEY`
+  pre-approved, the `egzo` MCP server), `~/.claude/settings.json` (hooks `egzo state <state> --reason <Name>`, the extra workspaces as
+  `permissions.additionalDirectories`), `--model`, `--append-system-prompt` with the platform instructions + the agent's prompt,
+  `--settings ~/.egzo/claude-settings.json` with the template's `settings:`, `IS_SANDBOX=1`. No permission mode of egzo's. OpenCode:
+  `opencode.json` (the MCP server, model, instructions), the template's `settings:` in `OPENCODE_CONFIG_CONTENT`, and a plugin that
+  reports `SessionStart` when it loads (OpenCode only creates a session on the first prompt), `UserPromptSubmit` from `chat.message` and
+  `Stop` from `session.idle`. Codex: `-c` overrides only, egzo's then the template's `settings:`, one for each value.
 - **Messages and delivery** (`internal/control`, `internal/session`; the model is in "Messages"). The control
   sidecar keeps the messages and their states in memory, rebuilt from the event log, and derives the activity
   (`starting | idle | working | blocked`) from the states the harness reports (Claude Code's hooks run `egzo state`; OpenCode's plugin posts to `/v1/state`). The holder asks

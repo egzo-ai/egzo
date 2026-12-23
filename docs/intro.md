@@ -6,8 +6,8 @@ Egzo is Docker Compose for AI coding agents. You describe agents as **templates*
 
 Three ideas carry the design:
 
-- **The sandbox is the security boundary.** Agents run in their harness's bypass mode and never stop to ask
-  permission. What limits the damage is where they run: a container of their own, on a network with no route out except
+- **The sandbox is the security boundary.** An agent can run in its harness's bypass mode, set in the template's
+  [`settings:`](harnesses.md#settings), and never stop to ask permission. What limits the damage is where it runs: a container of their own, on a network with no route out except
   through the egzo proxy, running as your uid, optionally under gVisor or sysbox.
 - **Secrets never reach the agent.** Credentials live in the proxy, which adds them to outgoing requests for the
   hosts you named. A compromised agent cannot leak credentials it does not have. It can still use them through the

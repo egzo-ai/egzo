@@ -252,7 +252,7 @@ An agent entry is a **template**; nothing runs until `egzo agent spawn`. See [ha
 ```yaml
 agents:
   coder:
-    harness: claude-code          # claude-code | opencode | custom (see harnesses.md)
+    harness: claude-code          # claude-code | opencode | codex | custom (see harnesses.md)
     image: registry.example/my-claude:1   # optional, see images.md
     # build: ./agent                      # or let `up` build it, instead of image: (images.md)
     workspaces: [repo]
@@ -260,7 +260,8 @@ agents:
     model: claude-sonnet-5-5
     prompt: ./prompts/coder.md    # the agent's standing instructions
     resources: { cpus: 2, memory: 4g, pids: 4096 }
-    permissions: bypass           # bypass (default) | default (the harness asks)
+    settings:                     # the harness's own settings, verbatim; see harnesses.md#settings
+      permissions: { defaultMode: bypassPermissions }
     env: { LOG_LEVEL: debug }     # plain settings; secret-looking values are rejected
     drop_capabilities: true       # default; false keeps the container's capabilities, see below
     cap_add: [SYS_ADMIN]          # optional, as in Compose; needs drop_capabilities: false and weakens isolation, see below
@@ -279,6 +280,14 @@ Every agent has `/tmp` and `/var/tmp` in a tmpfs, whatever its runtime: memory, 
 programs can run from it. With `resources.memory` each holds up to half of it, and what it holds counts toward the limit; without
 one, the kernel sizes it at half the memory of the host (of the VM under [Kata](kata.md#tmp-and-vartmp)). Its contents are gone when the agent's
 container restarts. A build that needs more temporary space than that can point `TMPDIR` into the home.
+
+### Settings
+
+`settings:` is written into the harness's own configuration, with the keys as that harness documents them; without it the
+harness runs with its own defaults, and egzo picks no permission mode. `egzo project check` refuses the keys egzo writes
+itself, `settings:` on the `custom` harness, and values that look like secrets. Which file each harness's block goes to,
+what each defaults to, and the settings an unattended agent needs: [harnesses](harnesses.md#settings). `permissions:`, which
+egzo had before, is gone: a file that still has it is refused, with a pointer here.
 
 ### Spawns
 
