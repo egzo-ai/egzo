@@ -345,13 +345,16 @@ extension maps pi's session events to it and turns its commands into `pi.sendUse
 - **The main session** is named when the agent first starts and kept in `~/.egzo/main-session` as `egzo-<id>`; pi starts on it
   (`pi --session-id`) and continues it after a restart. A template whose command already picks a session keeps its choice; a command that
   does not run pi's TUI is left alone.
+- **Other sessions are not the chat's.** A session opened in the terminal (`/new`, `/resume`, a fork) works, but the extension reports
+  nothing of it, and the hub's prompts wait for the main session: pi runs one session at a time, so a prompt sent while the terminal is
+  on another fails after 90 seconds. Coming back to the main session (`/resume`, or a restart of the agent) brings the chat back.
 - **The chat streams and is kept across restarts.** The extension reports prompts, thinking, answers, tool calls and results, usage and
   turn ends as they happen; the helper keeps the finished chat and title in `~/.egzo/ahp-state.json`. A restart restores it and goes on
   in the same session.
 - **Sending and stopping.** Prompts from the hub and egzo's own lines enter through AHP. A prompt while pi is busy is steering
   (`deliverAs: "steer"`) or queued behind the turn; Stop calls pi's abort, which stops the turn and the tools it runs.
-- **Tool calls** show in the chat as they run, with their input and result, including calls a tool makes itself; none waits for an
-  approval, since pi asks for none.
+- **Tool calls** show in the chat as they run, with their input and result, including calls a tool makes itself (a codemode script's,
+  shown under the codemode call); none waits for an approval, since pi asks for none.
 - **Versions.** The extension uses pi's extension API, so the specs drive pi's chat with the real TUI and a scripted model on every pull
   request, with the version egzo's image pins, and every night with the newest release (`.github/workflows/pi-canary.yml`), so a release
   that breaks it is known before the pin moves.

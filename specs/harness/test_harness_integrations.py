@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""The harness integrations: Claude Code and OpenCode as images egzo runs, in their native TUI.
+"""The harness integrations: Claude Code, OpenCode and pi as images egzo runs, in their native TUI.
 
-Every integration must: run the harness with its own defaults and the template's settings: on top (its keys are the harness's own, given
-verbatim), skip every first-run prompt, report its life cycle through states they report, reach the control sidecar's MCP tools, run as the
+Every integration must: run the harness with its own defaults and the template's settings: on top (its keys are the harness's own, written
+verbatim into the config file egzo generates at every start), skip every first-run prompt, report its life cycle through states they report, reach the control sidecar's MCP tools, run as the
 invoking user, and never hold a real credential.
 The images are the real ones from `harness/<name>/Dockerfile`; no model is called, so no credential is needed.
 
@@ -570,23 +570,45 @@ def test_opencode_config_is_the_templates_settings_with_egzos_keys(sandbox, engi
     assert again["share"] == "manual" and "theme" not in again, again
 
 
-def test_pi_is_configured_to_report_through_its_extension_and_reach_its_tools(sandbox, engine):
+def test_pi_reaches_egzos_tools_and_the_browser_and_reports_through_its_extension(sandbox, engine):
+    """pi's own MCP client connects to what egzo wrote in mcp.json (`pi mcp list` connects to every server and fails if one is not
+    connected), egzo's tools stay on the model's tool list, and the extension reports pi's session start to control."""
     p = sandbox
+    before = max((e["seq"] for e in events(p)), default=0)
     default, model = (p.spawn(t, name, timeout=900) for t, name in (("pi", "pi-a"), ("pi-model", "pi-b")))
+    listed = in_instance(engine, p, default, "pi mcp list")
+    assert listed.returncode == 0, f"pi connects to every server egzo gave it:\n{listed.stdout}{listed.stderr}"
+    assert "list_messages" in listed.stdout and "browser_navigate" in listed.stdout, listed.stdout
     mcp = read_json(engine, p, default, "$HOME/.pi/agent/mcp.json")
-    server = mcp["mcpServers"]["egzo"]
-    assert server["url"] == "http://control:7777/mcp" and server["headers"]["Authorization"].startswith("Basic ")
-    assert server["exposure"] == "direct", "egzo's tools stay on the model's own tool list, not behind codemode"
-    assert mcp["mcpServers"]["playwright"]["command"] == "egzo" and mcp["mcpServers"]["playwright"]["args"] == ["agent", "browser"]
+    assert mcp["mcpServers"]["egzo"]["exposure"] == "direct", "egzo's tools stay on the model's own tool list, not behind codemode"
+    wait_until(lambda: any(e["type"] == "state" and e.get("agent_name") == default and e["text"] == "idle" and e["seq"] > before
+                           for e in events(p)), "pi's extension to report that its session started", 120,
+               context=lambda: session_dump(engine, p, default))
     extension = in_instance(engine, p, default, "cat $HOME/.pi/agent/extensions/egzo.js").stdout
-    for want in ("session_start", "agent_start", "agent_settled", "project_trust", "input", "ui_prompt_start", "/v1/state"):
-        assert want in extension, f"the pi extension lacks {want}"
     assert "tool_call" not in extension, "pi has no approval prompts, and egzo adds none"
     told = read(engine, p, model, "$HOME/.egzo/instructions.md")
     assert "Always answer in rhyme." in told and "get_message" in told
     assert "EGZO_PERMISSIONS" not in env_of(engine, p, default)
     settings = read_json(engine, p, default, "$HOME/.pi/agent/settings.json")
     assert set(settings) <= PI_OWN_STATE, f"without settings: egzo writes no key into pi's settings.json: {settings}"
+
+
+def test_pi_trusts_the_workspace_it_starts_in_and_reads_the_projects_own_settings(sandbox, engine):
+    """A workspace with pi project settings (.pi/settings.json) makes pi ask whether to trust the project before it loads them. egzo's
+    extension answers project_trust as pi's extension API has it ({trusted: "yes"}): no trust dialog, and the project's settings apply."""
+    p = sandbox
+    name = p.spawn("pi-mock", "pi-trust", timeout=900)
+    project = "/home/agent/workspace/scratch/.pi"
+    made = in_instance(engine, p, name, f"mkdir -p {project} && echo '{{\"defaultThinkingLevel\": \"minimal\"}}' > {project}/settings.json")
+    assert made.returncode == 0, made.stderr
+    try:
+        p.ok("agent stop", name, timeout=300)
+        p.ok("agent start", name, timeout=300)
+        shown = wait_until(lambda: (screen := read_screen(p, name)) if re.search(r"• minimal\b", screen) else None,
+                           "pi's footer to show the thinking level of the project's settings", 120, lambda: read_screen(p, name))
+        assert "Always trust" not in shown and "not trusted" not in shown, shown
+    finally:
+        in_instance(engine, p, name, f"rm -rf {project}")
 
 
 def test_pi_generates_its_settings_json_from_the_templates_settings_at_every_start(sandbox, engine):
