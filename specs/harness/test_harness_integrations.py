@@ -3,12 +3,13 @@
 
 """The harness integrations: Claude Code and OpenCode as images egzo runs, in their native TUI.
 
-Every integration must (design: bypass mode is a requirement): pre-configure the harness's own bypass mode, skip every first-run prompt,
-report its life cycle through states they report, reach the control sidecar's MCP tools, run as the invoking user, and never hold a real credential.
+Every integration must: run the harness with its own defaults and the template's settings: on top (its keys are the harness's own, given
+verbatim), skip every first-run prompt, report its life cycle through states they report, reach the control sidecar's MCP tools, run as the
+invoking user, and never hold a real credential.
 The images are the real ones from `harness/<name>/Dockerfile`; no model is called, so no credential is needed.
 
 One project is up for the whole module, with a template for each way these specs set a harness up (a workspace, two, a model, a prompt,
-permissions left to the harness, a subscription token, a scripted model); an instance is spawned for what a spec reads, and removed after it.
+settings: that make it run unattended, a subscription token, a scripted model); an instance is spawned for what a spec reads, and removed after it.
 
 A scripted model (fixtures/model_stub.mjs) stands in for the Anthropic API inside the instance, on its own localhost, which never goes through
 the proxy: it does not think, it answers the harness's turn with the tool calls a spec needs, so the real agent loop runs (a shell command, an
@@ -24,7 +25,7 @@ from pathlib import Path
 import pexpect
 import pytest
 
-from support import agent, spec
+from support import UNATTENDED, agent, spec
 
 HARNESSES = ["claude-code", "opencode"]
 FIXTURES = Path(__file__).parent.parent / "fixtures"
@@ -37,7 +38,7 @@ OAUTH = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/
 OAUTH_TOKEN = "sk-ant-oat01-egzo-spec-not-a-real-token-" + "0" * 40
 API_KEY = "sk-ant-egzo-spec-not-a-real-key-0000000000"
 # what each harness prints when its prompt is ready, and what must never appear before that
-PROMPT_READY = {"claude-code": rb"bypass permissions on|\? for shortcuts", "opencode": rb"Ask anything"}
+PROMPT_READY = {"claude-code": rb"auto mode on|bypass permissions on|\? for shortcuts|shift\+tab to cycle", "opencode": rb"Ask anything"}
 BINARY = {"claude-code": "claude", "opencode": "opencode"}
 FIRST_RUN = [
     rb"Choose the text style", rb"Let's get started", rb"Do you trust", rb"trust the files", rb"Yes, I trust",
@@ -63,12 +64,13 @@ def sandbox(shared_project, engine, egzo):
                 "opencode": agent(harness="opencode", image=oc, workspaces=["scratch"], **quick),
                 "cc-two": agent(harness="claude-code", image=cc, workspaces=["one", "two"]),
                 "cc-model": agent(harness="claude-code", image=cc, model="claude-sonnet-5-5", prompt="./coder.md"),
-                "cc-asks": agent(harness="claude-code", image=cc, permissions="default"),
+                "cc-settings": agent(harness="claude-code", image=cc, settings=UNATTENDED["claude-code"]),
                 "cc-oauth": agent(harness="claude-code", image=cc, egress="oauth"),
                 "oc-model": agent(harness="opencode", image=oc, model="anthropic/claude-sonnet-5-5", prompt="./coder.md"),
-                "oc-asks": agent(harness="opencode", image=oc, permissions="default"),
-                "cc-scripted": agent(harness="claude-code", image=cc, workspaces=["scratch"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"}, **quick),
-                "oc-scripted": agent(harness="opencode", image=oc, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5", **quick),
+                "oc-settings": agent(harness="opencode", image=oc, settings={**UNATTENDED["opencode"], "share": "manual"}),
+                "cc-scripted": agent(harness="claude-code", image=cc, workspaces=["scratch"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
+                                     settings=UNATTENDED["claude-code"], **quick),
+                "oc-scripted": agent(harness="opencode", image=oc, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5", settings=UNATTENDED["opencode"], **quick),
                 "cc-shared": agent(harness="claude-code", image=cc, workspaces=["scratch", "two:ro"]),
                 "cc-ports": agent(harness="claude-code", image=cc, ports={"web": "5173/http", "db": "5432/tcp"}),
                 "emit": agent(harness="custom", image=engine.session_image(egzo.binary), env={"FAKE_TUI": "emit"}),
@@ -112,6 +114,20 @@ def cmdline(engine, project, name, process):
         f"done"
     )
     return in_instance(engine, project, name, script).stdout
+
+
+def process_env(engine, project, name, process):
+    """The environment of the harness's own process (see cmdline), which holds what egzo's plan added to the container's."""
+    script = (
+        f"for p in /proc/[0-9]*; do "
+        f"[ \"$(cat \"$p/comm\" 2>/dev/null)\" = \"{process}\" ] || continue; "
+        f"ppid=$(awk '/^PPid:/ {{print $2}}' \"$p/status\" 2>/dev/null); "
+        f"[ -n \"$ppid\" ] && [ \"$(cat \"/proc/$ppid/comm\" 2>/dev/null)\" = \"{process}\" ] && continue; "
+        f"tr '\\0' '\\n' < \"$p/environ\" 2>/dev/null; break; "
+        f"done"
+    )
+    lines = in_instance(engine, project, name, script).stdout.splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
 
 
 def env_of(engine, project, name):
@@ -309,16 +325,15 @@ def test_an_agent_is_told_its_directory_workspaces_and_one_without_workspaces_is
     assert "EGZO_WORKSPACE_INFO" not in env_of(engine, p, plain)
 
 
-def test_claude_code_is_configured_to_bypass_permissions_trust_its_workspaces_report_to_control_and_reach_its_tools(sandbox, engine):
+def test_claude_code_runs_with_its_own_permission_mode_trusts_its_workspaces_reports_to_control_and_reaches_its_tools(sandbox, engine):
     p = sandbox
-    scratch, two, model, asks = (p.spawn(t, name, timeout=900) for t, name in (("claude-code", "cc-a"), ("cc-two", "cc-b"), ("cc-model", "cc-c"), ("cc-asks", "cc-d")))
+    scratch, two, model = (p.spawn(t, name, timeout=900) for t, name in (("claude-code", "cc-a"), ("cc-two", "cc-b"), ("cc-model", "cc-c")))
 
     settings = read_json(engine, p, scratch, "$HOME/.claude/settings.json")
-    assert settings["skipDangerousModePermissionPrompt"] is True
-    # bypass comes from the flag: permissions.defaultMode in the settings makes Claude Code ask on its first start whether to make auto
-    # mode the default
-    assert "defaultMode" not in settings.get("permissions", {})
-    assert "--permission-mode bypassPermissions" in cmdline(engine, p, scratch, "claude")
+    # no permission mode from egzo: not on the command line, not in the settings, and no dialog skipped for a mode it did not pick
+    assert "defaultMode" not in settings.get("permissions", {}) and "skipDangerousModePermissionPrompt" not in settings
+    command = cmdline(engine, p, scratch, "claude")
+    assert "--permission-mode" not in command and "--settings" not in command, command
     state = read_json(engine, p, scratch, "$HOME/.claude.json")
     assert state["hasCompletedOnboarding"] is True and "IS_SANDBOX=1" in engine.instance(p.name, scratch).raw["Config"]["Env"]
     assert state["projects"]["/home/agent/workspace/scratch"]["hasTrustDialogAccepted"] is True
@@ -351,18 +366,41 @@ def test_claude_code_is_configured_to_bypass_permissions_trust_its_workspaces_re
     text = read(engine, p, model, "$HOME/.egzo/instructions.md")
     assert "Always answer in rhyme." in text and "get_message" in text, "the prompt file is added to the instructions"
 
-    asked = read_json(engine, p, asks, "$HOME/.claude/settings.json")
-    # the default mode comes from the flag too: permissions.defaultMode, even "default", makes Claude Code ask about auto mode
-    assert "defaultMode" not in asked.get("permissions", {}) and not asked.get("skipDangerousModePermissionPrompt")
-    assert "--permission-mode default" in cmdline(engine, p, asks, "claude")
-    assert "IS_SANDBOX=1" not in engine.instance(p.name, asks).raw["Config"]["Env"], "permissions: default keeps the harness prompts"
 
 
-def test_opencode_is_configured_to_allow_every_tool_report_through_a_plugin_and_reach_its_tools(sandbox, engine):
+def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_bypasses_permissions_when_they_say_so(sandbox, engine):
+    """settings: go to Claude Code verbatim, through --settings, over the user's settings.json, which egzo leaves without them. Bypass mode
+    as root needs IS_SANDBOX, which egzo always sets, and the dialog that asks to enable it is the template's to skip."""
     p = sandbox
-    default, model, asks = (p.spawn(t, name, timeout=900) for t, name in (("opencode", "oc-a"), ("oc-model", "oc-b"), ("oc-asks", "oc-c")))
+    name = p.spawn("cc-settings", "cc-s", timeout=900)
+    command = cmdline(engine, p, name, "claude")
+    assert "--settings /home/agent/.egzo/claude-settings.json" in command, command
+    assert read_json(engine, p, name, "$HOME/.egzo/claude-settings.json") == UNATTENDED["claude-code"]
+    assert "defaultMode" not in read_json(engine, p, name, "$HOME/.claude/settings.json").get("permissions", {})
+    assert "IS_SANDBOX=1" in engine.instance(p.name, name).raw["Config"]["Env"]
+    client = p.pty("agent attach", name, dimensions=(40, 120), timeout=90)
+    client.expect(PROMPT_READY["claude-code"], timeout=90)
+    time.sleep(1)
+    screen = client.before + client.after
+    try:
+        while True:
+            screen += client.read_nonblocking(65536, timeout=1)
+    except (pexpect.TIMEOUT, pexpect.EOF):
+        pass
+    client.send(b"\x1d")
+    client.expect(pexpect.EOF)
+    text = re.sub(rb"\s+", b" ", re.sub(rb"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.", b" ", screen))
+    assert b"bypass permissions on" in text, f"Claude Code is in the mode the settings name: {text[-2000:]!r}"
+    for question in FIRST_RUN:
+        assert not re.search(question, text), f"first-run prompt on screen: {question!r}"
+
+
+def test_opencode_runs_with_its_own_permissions_reports_through_a_plugin_and_reaches_its_tools(sandbox, engine):
+    p = sandbox
+    default, model = (p.spawn(t, name, timeout=900) for t, name in (("opencode", "oc-a"), ("oc-model", "oc-b")))
     config = read_json(engine, p, default, "$HOME/.config/opencode/opencode.json")
-    assert config["permissions"] == [{"action": "*", "resource": "*", "effect": "allow"}]
+    assert "permissions" not in config and "permission" not in config, "OpenCode's own permissions"
+    assert "OPENCODE_CONFIG_CONTENT" not in process_env(engine, p, default, "opencode"), "no settings:, nothing over its config"
     server = config["mcp"]["servers"]["egzo"]
     assert server["type"] == "remote" and server["url"] == "http://control:7777/mcp" and server["headers"]["Authorization"].startswith("Basic ")
     # egzo's tools stay on the model's own tool list, by the names the instructions use; the browser's many tools stay behind Code Mode's
@@ -382,8 +420,22 @@ def test_opencode_is_configured_to_allow_every_tool_report_through_a_plugin_and_
     assert env["ANTHROPIC_API_KEY"].startswith("egzo-ph-"), "the agent's stand-in, which the proxy swaps on api.anthropic.com"
     assert "OPENCODE_API_KEY" not in env, "a profile without the opencode service gives no stand-in for it"
 
-    asked = read_json(engine, p, asks, "$HOME/.config/opencode/opencode.json")
-    assert "permissions" not in asked and "permission" not in asked, "permissions: default keeps the prompts"
+
+
+def test_opencode_takes_the_templates_settings_over_its_config_file(sandbox, engine):
+    """settings: go to OpenCode verbatim, in OPENCODE_CONFIG_CONTENT, which it merges over its config files: opencode.json keeps what the
+    user and egzo wrote, and the template's keys win (share, which egzo's opencode.json sets to disabled)."""
+    p = sandbox
+    name = p.spawn("oc-settings", "oc-s", timeout=900)
+    content = json.loads(process_env(engine, p, name, "opencode")["OPENCODE_CONFIG_CONTENT"])
+    assert content == {**UNATTENDED["opencode"], "share": "manual"}
+    config = read_json(engine, p, name, "$HOME/.config/opencode/opencode.json")
+    assert "permissions" not in config and config["share"] == "disabled", "the template's settings stay out of the user's file"
+    # what OpenCode itself resolved: the template's key over the file's
+    resolved = in_instance(engine, p, name, "opencode debug config")
+    assert resolved.returncode == 0, resolved.stderr
+    merged = json.loads(resolved.stdout[resolved.stdout.index("{"):])
+    assert merged["share"] == "manual" and merged["permissions"] == UNATTENDED["opencode"]["permissions"], merged
 
 
 def test_claude_code_gets_its_stand_in_for_a_subscription_token_in_the_oauth_variable(sandbox, engine):
@@ -472,7 +524,7 @@ def point_opencode_at_the_stub(engine, project, name):
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt(sandbox, engine, harness):
     """The agent loop of the real harness, on a message: the model asks for a shell command and then for the egzo MCP tool list_messages,
-    and the harness runs both without asking anyone (bypass mode works), reaches control's MCP server (its tools are offered to the model
+    and the harness runs both without asking anyone (the template's settings: make it run unattended), reaches control's MCP server (its tools are offered to the model
     by name), sends the placeholder key egzo gave it, and reports working and then idle, never blocked. The browser's tools are left out:
     a harness may not have registered the browser's MCP server by its first turn; test_harness_happy_path.py's browser spec waits for them."""
     p = sandbox

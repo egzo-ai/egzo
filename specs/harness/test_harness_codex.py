@@ -48,7 +48,9 @@ def sandbox(shared_project, engine, egzo):
             },
             workspaces={"scratch": {}},
             agents={
-                "codex": agent(harness="codex", image=image, egress="key", workspaces=["scratch"], **quick),
+                # the unattended setting docs/harnesses.md shows, and one egzo has no key of its own for
+                "codex": agent(harness="codex", image=image, egress="key", workspaces=["scratch"],
+                               settings={"approval_policy": "never", "model_reasoning_effort": "high"}, **quick),
                 "signs-in": agent(harness="codex", image=image, egress="chatgpt", workspaces=["scratch"]),
                 "stubbed": agent(harness="codex", image=image, egress="stub", workspaces=["scratch"]),
                 "both": agent(harness="codex", image=image, egress="both", workspaces=["scratch"]),
@@ -123,7 +125,7 @@ def wait_until(check, what, timeout):
     raise AssertionError(f"timed out waiting for {what}")
 
 
-def test_codex_with_an_api_key_starts_ready_with_egzos_settings_and_its_stand_in_for_the_key(sandbox, engine):
+def test_codex_with_an_api_key_starts_ready_with_egzos_settings_the_templates_and_its_stand_in_for_the_key(sandbox, engine):
     p = sandbox
     name = p.spawn("codex", "codex-1", timeout=900)
     assert in_instance(engine, p, name, "codex --version").returncode == 0
@@ -136,8 +138,11 @@ def test_codex_with_an_api_key_starts_ready_with_egzos_settings_and_its_stand_in
 
     command = codex_cmdline(engine, p, name)
     assert "--dangerously-bypass-hook-trust" in command
-    for setting in ('approval_policy="never"', "features.use_agent_identity=false", "check_for_update_on_startup=false",
+    for setting in ("features.use_agent_identity=false", "check_for_update_on_startup=false",
                     'projects."/home/agent/workspace/scratch".trust_level="trusted"'):
+        assert setting in command, f"{setting} not in {command}"
+    # the template's settings:, as -c overrides of their own
+    for setting in ('approval_policy="never"', 'model_reasoning_effort="high"'):
         assert setting in command, f"{setting} not in {command}"
     assert any(s.startswith("mcp_servers.egzo.url=") for s in command)
     config = in_instance(engine, p, name, "cat $HOME/.codex/config.toml 2>/dev/null || true").stdout
@@ -184,6 +189,7 @@ def test_a_new_codex_agent_gets_the_stand_ins_of_the_projects_sign_in(sandbox, e
     assert tokens["refresh_token"] == held["refresh_token"], "the stand-in of the project's sign-in, not a new one"
     assert tokens["access_token"].split(".")[2].startswith("egzo-") and tokens["id_token"].split(".")[2].startswith("egzo-")
     assert all(token not in json.dumps(r) for r in p.stub.requests() for token in tokens.values()), "a stand-in never reaches the provider"
+    assert not [s for s in codex_cmdline(engine, p, second) if s.startswith("approval_policy=")], "without settings:, Codex's own default"
     screen = screen_of(p, second)
     assert not re.search(rb"Sign in with", screen), "with the project's sign-in, Codex starts signed in"
     assert IDP not in in_instance(engine, p, second, "cat $HOME/.codex/auth.json").stdout

@@ -19,7 +19,7 @@ import pytest
 from oauthkit import ANTHROPIC, UPSTREAM_ANTHROPIC, sign_in_claude, start_stub, stop_stub
 from support import agent, spec
 
-READY = rb"bypass permissions on|\? for shortcuts"
+READY = rb"auto mode on|\? for shortcuts|shift\+tab to cycle"
 LOGIN = rb"/login|Select login method|Not logged in"
 SCOPE = "user:inference user:profile user:sessions:claude_code user:mcp_servers"  # what the stub grants
 CREDENTIAL_VARIABLES = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN")

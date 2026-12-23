@@ -42,6 +42,15 @@ def agent(**fields):
     return definition
 
 
+# The settings: a template gives each harness so that it runs tools without asking anyone, as docs/harnesses.md shows for an unattended
+# agent: the specs that let a scripted model run commands use them. Without them each harness runs with its own defaults.
+UNATTENDED = {
+    "claude-code": {"permissions": {"defaultMode": "bypassPermissions"}, "skipDangerousModePermissionPrompt": True},
+    "codex": {"approval_policy": "never"},
+    "opencode": {"permissions": [{"action": "*", "resource": "*", "effect": "allow"}]},
+}
+
+
 def custom(image, **fields):
     """An agent that runs any image as given: the stand-in for a harness in specs that need a running container."""
     return agent(harness="custom", image=image, **fields)

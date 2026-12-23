@@ -11,8 +11,8 @@ with the version harness/claude-code/Dockerfile pins, and with any other one (EG
 to the latest release). Each spec is one thing the chat does; together they are all of it.
 
 The client is the hub's own bridge, `egzo agent ahp`, run in the instance and kept open (the link's filter, which sits between the two on the
-hub's side, has specs of its own in test_harness_ahp.py). The agent asks for approvals (permissions left to Claude Code), so they can be
-given in the chat."""
+hub's side, has specs of its own in test_harness_ahp.py). The agent asks for approvals (its settings: set Claude Code's
+permissions.defaultMode to default), so they can be given in the chat."""
 
 import json
 import os
@@ -177,7 +177,7 @@ def claude(shared_project, engine, egzo):
     p.up(
         spec(
             egress={"default": {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}},
-            agents={"cc": agent(harness="claude-code", image=cc, permissions="default", env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
+            agents={"cc": agent(harness="claude-code", image=cc, settings={"permissions": {"defaultMode": "default"}}, env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
                                 inject={"human_quiet": "1s"})},
         ),
         timeout=900,
