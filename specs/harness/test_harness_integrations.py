@@ -76,7 +76,7 @@ def sandbox(shared_project, engine, egzo):
                 "opencode": agent(harness="opencode", image=oc, workspaces=["scratch"], **quick),
                 "cc-two": agent(harness="claude-code", image=cc, workspaces=["one", "two"]),
                 "cc-model": agent(harness="claude-code", image=cc, model="claude-sonnet-5-5", prompt="./coder.md"),
-                "cc-settings": agent(harness="claude-code", image=cc, workspaces=["one", "two"], settings=CC_SETTINGS),
+                "cc-settings": agent(harness="claude-code", image=cc, workspaces=["one", "two"], workdir="one", settings=CC_SETTINGS),
                 "cc-oauth": agent(harness="claude-code", image=cc, egress="oauth"),
                 "oc-model": agent(harness="opencode", image=oc, model="anthropic/claude-sonnet-5-5", prompt="./coder.md"),
                 "oc-settings": agent(harness="opencode", image=oc, settings=OC_SETTINGS),
@@ -449,7 +449,8 @@ def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_byp
     assert b"bypasspermissionson" in text, f"Claude Code is in the mode the template's settings name: {text[-2000:]!r}"
     for question in FIRST_RUN:
         assert not re.search(question.replace(rb" ", rb""), text), f"first-run prompt on screen: {question!r}"
-    # /permissions shows what Claude Code merged: the template's rule (Allow), and egzo's directories (Workspace, the last tab)
+    # /permissions shows what Claude Code merged: the template's rule (Allow), and egzo's directories (Workspace, the last tab), which
+    # lists those outside the one it started in (workdir: one)
     client.send(b"/permissions")
     time.sleep(1)
     client.send(b"\r")
@@ -459,8 +460,8 @@ def test_claude_code_takes_the_templates_settings_with_its_settings_flag_and_byp
         client.send(b"\x1b[C")
         time.sleep(0.5)
     workspace = screen_text(drain(client, 3))
-    for directory in (b"/home/agent/workspace/one", b"/home/agent/workspace/two"):
-        assert directory in workspace, f"egzo's {directory!r} is still in Claude Code's permissions: {workspace[-2000:]!r}"
+    assert b"Startedin:/home/agent/workspace/one" in workspace, workspace[-2000:]
+    assert b"/home/agent/workspace/two" in workspace, f"egzo's directory is still in Claude Code's permissions: {workspace[-2000:]!r}"
     client.send(b"\x1b")
     time.sleep(0.5)
     client.send(b"\x1d")
