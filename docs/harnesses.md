@@ -13,8 +13,8 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
 
 ## What every integration does
 
-- **Bypass mode is the default.** The harness is configured to run without permission prompts, because the sandbox is
-  the boundary. `permissions: default` on an agent turns the harness's prompts back on, for people who want them.
+- **The harness's own defaults.** egzo picks no permission mode: each harness asks, or not, as it does out of the box.
+  A template's [`settings:`](#settings) set the harness's own permission settings, and any other setting it documents.
 - **No first-run friction.** Onboarding, theme and workspace-trust dialogs are pre-answered, so a fresh instance
   starts at a prompt.
 - **Credentials stay out.** The harness gets the agent's own stand-in where it reads its key, and the proxy swaps it for
@@ -27,6 +27,59 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
   OpenCode 2 behind Code Mode (one `execute` tool that runs a script). egzo keeps its own tools on the list by name (`alwaysLoad` for Claude
   Code, `codemode: false` for OpenCode), and leaves the browser's behind them.
 - **Persistent home.** Each instance has a home volume, so conversations survive recreating the container.
+
+## Settings
+
+`settings:` on a template is written into the harness's own configuration, with the keys exactly as that harness documents
+them. egzo does not translate or check what is inside: a key the harness does not know is the harness's to ignore or refuse.
+egzo promises nothing about what goes in `settings:`, since that follows each harness's version (the image pins it), not
+egzo's.
+
+```yaml
+agents:
+  coder:
+    harness: claude-code
+    settings:
+      permissions: { defaultMode: bypassPermissions }
+      skipDangerousModePermissionPrompt: true
+  reviewer:
+    harness: codex
+    settings: { approval_policy: never, model_reasoning_effort: high }
+  open:
+    harness: opencode
+    settings:
+      permissions: [{ action: "*", resource: "*", effect: allow }]
+```
+
+| harness | where `settings:` go | its defaults without them |
+|---|---|---|
+| `claude-code` | `--settings`: a file egzo writes, `~/.egzo/claude-settings.json`, which Claude Code puts over `~/.claude/settings.json` | auto mode: Claude Code checks each tool call and asks for the risky ones |
+| `codex` | `-c key=value` overrides on its command line, one for each value (TOML), after egzo's own | `approval_policy` as Codex defaults it: it asks before running commands it does not trust |
+| `opencode` | `OPENCODE_CONFIG_CONTENT`, which OpenCode merges over `opencode.json` (with the AHP plugin in [AHP mode](#ahp-mode)) | OpenCode's permission defaults |
+
+- **They win, and your files stay yours.** Each way above takes precedence over the harness's config files in the agent's
+  home without rewriting them, and a key taken out of `settings:` is gone at the next start of the agent.
+- **An unattended agent needs them.** Codex and Claude Code ask before some tool calls out of the box, and an agent spawned
+  with nobody watching (by another agent, from the hub, by a script) then waits in its terminal, reported as blocked. Give
+  such a template the settings above, which let the harness run every tool without asking: the container is the sandbox
+  ([security](security.md)). Only Claude Code's questions can be answered from the hub's chat ([AHP mode](#claude-code-1)).
+- **Bypass mode for Claude Code.** egzo always sets `IS_SANDBOX=1`, so `defaultMode: bypassPermissions` works when the agent
+  runs as root. Claude Code asks once whether to enable bypass mode unless `skipDangerousModePermissionPrompt: true` is
+  set: that one is yours to set, as above.
+- **The keys egzo owns** are refused by `egzo project check`, which says what to use instead:
+  - Claude Code: `hooks`, `model` (use `model:`), `permissions.additionalDirectories` (egzo lists the workspaces there).
+  - Codex: `mcp_servers.egzo`, `mcp_servers.playwright`, `hooks`, `developer_instructions` (use `prompt:`), `projects`
+    (egzo trusts the workspaces there), `model` (use `model:`), `features.use_agent_identity`.
+  - OpenCode: `mcp.servers.egzo`, `mcp.servers.playwright`, `instructions` (use `prompt:`), `plugins`,
+    `experimental.location_idle_timeout`, `model` (use `model:`).
+
+  An object on the way to one of them may still be set (`mcp_servers.mine` for Codex, `permissions.allow` for Claude Code),
+  but not replaced by something else. egzo's other values give way: Codex's `sandbox_mode`, `analytics.enabled` and
+  `check_for_update_on_startup`, and OpenCode's `update` and `share`, are egzo's defaults, and a template that sets them wins.
+- **No secrets.** A value that looks like a secret is refused, as in `env:`: settings travel in the agent's environment
+  (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
+- **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
+- `custom` (and `pi`, until it has an integration) refuses `settings:`.
 
 ## Claude Code
 
@@ -154,16 +207,16 @@ agents:
   A profile with OAuth services and none for `chatgpt.com` gives Codex no sign-in: `egzo project check` warns, unless the
   profile has an API key for `api.openai.com`.
 - **An API key** goes to the built-in `openai` service; the agent's `auth.json` holds its stand-in, the one in `OPENAI_API_KEY`.
-- **Settings.** egzo starts Codex with its settings on the command line (`-c`): no approval prompts (`permissions:
-  default` restores them), Codex's own sandbox off (the container is the sandbox), the workspaces trusted, the `egzo` MCP
-  server, the state hooks, egzo's instructions as `developer_instructions`, no update check, and
-  `features.use_agent_identity=false` (an identity Codex registers and signs with would be a credential the agent holds).
-  Your `~/.codex/config.toml` in the agent's home is left alone.
+- **egzo's settings.** egzo starts Codex with its settings on the command line (`-c`): Codex's own sandbox off (the
+  container is the sandbox), the workspaces trusted, the `egzo` MCP server, the state hooks, egzo's instructions as
+  `developer_instructions`, no update check, and `features.use_agent_identity=false` (an identity Codex registers and signs
+  with would be a credential the agent holds). No `approval_policy`: Codex asks with its own default unless the template's
+  [`settings:`](#settings) say `approval_policy: never`, as an unattended agent needs. Your `~/.codex/config.toml` in the
+  agent's home is left alone.
 - **Hooks.** Codex runs a hook only once a person has reviewed it, unless it is started with
   `--dangerously-bypass-hook-trust`. egzo starts it so, for the hooks it gives on the command line; hooks you add yourself
   run under the same flag.
-- `model:` is passed as `-c model=...`; effort is Codex's `model_reasoning_effort`, which `env` cannot set: put it in the
-  agent's `~/.codex/config.toml`.
+- `model:` is passed as `-c model=...`; effort is Codex's `model_reasoning_effort`, which goes in `settings:`.
 
 ## AHP mode
 
@@ -204,7 +257,7 @@ a Unix socket. Nothing else changes in your Claude Code settings, and your own p
   every prompt with where it came from: typed in the terminal, sent from the hub, egzo's own lines, steering typed during a turn, a
   background task's notification (shown by its summary). The helper keeps the chat's finished turns and title in
   `~/.egzo/ahp-state.json`: after a restart the chat has its history back.
-- **Approvals and questions.** A tool call that waits for a permission (without `permissions: bypass`), and every question Claude Code
+- **Approvals and questions.** A tool call that waits for a permission (in a mode that asks), and every question Claude Code
   asks (`AskUserQuestion`, in any mode), wait in the chat and in the TUI at once: the mod answers Claude Code's PermissionRequest from
   the chat, the TUI's dialog stays open meanwhile, and the first answer wins. One answered in the terminal shows in the chat as answered.
 - **Subagents.** A subagent's tool calls are in the turn, under the subagent's task (`Explore the parser › Shell`, and in the call's
@@ -224,8 +277,8 @@ a Unix socket. Nothing else changes in your Claude Code settings, and your own p
 
 ```yaml
 agents:
-  claude: { harness: claude-code, workspaces: [repo] }
-  open:   { harness: opencode,    workspaces: [repo] }
+  claude: { harness: claude-code, workspaces: [repo], settings: { permissions: { defaultMode: bypassPermissions }, skipDangerousModePermissionPrompt: true } }
+  open:   { harness: opencode,    workspaces: [repo], settings: { permissions: [{ action: "*", resource: "*", effect: allow }] } }
 ```
 
 ```console

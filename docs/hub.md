@@ -9,8 +9,8 @@ spawned with the CLI shows up in the hub.
 A project's **Agents** page (titled **Agent templates**) is by template: each template the project publishes, with its harness, model and egress profile, then the
 agents made from it, or "none made from it yet". On a phone each agent is a card. **Template details** (the gear by its name, or the
 template in an agent's details) opens the template's page (`/p/{project}/t/{template}`): what it gives each agent, as cards (harness,
-model, image, runtime, and whether the harness's approval prompts are on: off with `permissions: bypass`, the default, since egzo's sandbox is the
-boundary; each workspace with its git repository, branch and whether its agents get git worktrees; the egress profile, every host it allows and the ports), its services as
+model, image, runtime, and its [`settings:`](harnesses.md#settings): `default` when it has none, so the harness runs with its own defaults,
+or how many keys it sets, each key and value in the tooltip; each workspace with its git repository, branch and whether its agents get git worktrees; the egress profile, every host it allows and the ports), its services as
 the Services page shows them, the agents made from it, and **Spawn** of that template. The image is the template's own, the custom project
 image `egzo project up` builds, or the harness's stock image (`ghcr.io/egzo-ai/egzo-harness-<harness>:<release>`). A user or password
 written in a repository's address is never shown. A

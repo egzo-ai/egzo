@@ -1,7 +1,7 @@
 # The security model
 
-Egzo's bet: **the sandbox, not the harness's permission prompts, is the security boundary.** Agents run in bypass
-mode and do not stop to ask. This page says what that does and does not protect. The mechanics are in [sandboxing](sandboxing.md), [workspaces](workspaces.md)
+Egzo's bet: **the sandbox, not the harness's permission prompts, is the security boundary.** egzo runs each harness with its
+own defaults, and a template's [`settings:`](harnesses.md#settings) can put it in bypass mode, so that it does not stop to ask. This page says what that does and does not protect. The mechanics are in [sandboxing](sandboxing.md), [workspaces](workspaces.md)
 and [messaging](messaging.md).
 
 ## What egzo enforces

@@ -135,6 +135,9 @@ instance id is in `child.actor == "agent:" + parent.instanceID` and whose princi
 parent's name is another instance id and owns none of the children the earlier one left. There is no separate parent
 label: the actor is the parent's id.
 
+Nobody watches a spawned agent's terminal, so give the template it is spawned from the [`settings:`](harnesses.md#settings) that let its
+harness run tools without asking: with its harness's defaults it may stop at a permission prompt and be reported as blocked.
+
 The control sidecar checks the policy and ownership and hands the request to the project's link, which does it and tells the hub through
 the events feed (`agent.spawn`, `agent.start`, `agent.stop`, `agent.rm`), for its audit log: it works only in a project linked to a hub.
 The tools check the policy and ownership at once, and a refusal is an error; otherwise they answer `accepted` and a request from `egzo`

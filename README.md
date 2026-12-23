@@ -126,12 +126,20 @@ agents:
     workspaces: [repo]
     prompt: ./prompts/architect.md   # "You are a senior software architect..."
     spawns: [coder]                  # it may start coders, to hand them the work
+    settings:                        # Claude Code's own settings: run tools without asking, the sandbox is the boundary
+      permissions: { defaultMode: bypassPermissions }
+      skipDangerousModePermissionPrompt: true
 
   coder:
     harness: opencode
     workspaces: [repo]
     prompt: ./prompts/coder.md       # "Make no mistake"
+    settings:                        # OpenCode's own: nobody watches a spawned coder, so it never stops to ask
+      permissions: [{ action: "*", resource: "*", effect: allow }]
 ```
+
+Without `settings:` each harness runs with its own defaults and may stop to ask before a tool call
+([settings](docs/harnesses.md#settings)).
 
 Each `agents:` entry is a template: `egzo project up` starts the infra, `egzo agent spawn` starts a throwaway agent.
 
