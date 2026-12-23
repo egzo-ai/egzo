@@ -1,0 +1,86 @@
+name: pi canary
+
+# pi's integration uses its extension API and MCP configuration, which pi moves quickly. The specs that drive all of it with the real
+# TUI (specs/harness/test_harness_pi_ahp.py and the pi specs) run on every pull request with the version harness/pi/Dockerfile pins, so
+# the weekly bump of that pin (bump.yml) is tested before it merges. This runs them every night with the newest release instead, so a
+# release that breaks the integration is known before the pin moves, and by hand with any version.
+on:
+  schedule:
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: pi version (an npm version or tag)
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: pi canary (${{ inputs.version || 'latest' }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+      - name: The platform (docker)
+        run: |
+          set -o pipefail
+          scripts/ci-engine.sh docker 2>&1 | tee engine-canary.log
+      - name: Build egzo and install the specs' dependencies
+        run: |
+          make build
+          python -m venv specs/.venv
+          specs/.venv/bin/pip install -r specs/requirements.txt
+      # The version a tag stands for, so the run says which release it judged.
+      - name: The pi release
+        id: release
+        env:
+          WANTED: ${{ inputs.version || 'latest' }}
+        run: |
+          version=$(curl -fsSL "https://registry.npmjs.org/@earendil-works/pi-coding-agent/$WANTED" | jq -r .version)
+          case "$version" in *[!0-9A-Za-z.+-]*|'') echo "not a version: $version" >&2; exit 1;; esac
+          pinned=$(sed -n 's/^ARG PI_VERSION=//p' harness/pi/Dockerfile)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "pi $version (egzo pins $pinned)" >> "$GITHUB_STEP_SUMMARY"
+      - name: The pi specs with pi ${{ steps.release.outputs.version }}
+        working-directory: specs
+        env:
+          EGZO_BIN: ${{ github.workspace }}/bin/egzo
+          EGZO_SPEC_PI_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -o pipefail
+          ../specs/.venv/bin/pytest --engine docker \
+            harness/test_harness_pi_ahp.py \
+            harness/test_harness_ahp.py::test_pi_in_ahp_mode_serves_ahp_through_the_generic_helper \
+            'harness/test_harness_integrations.py::test_the_harness_runs_as_the_invoking_user_in_its_workspace_with_no_real_credential_and_keeps_its_home[pi]' \
+            harness/test_harness_integrations.py::test_pi_is_configured_to_report_through_its_extension_and_reach_its_tools \
+            harness/test_harness_integrations.py::test_pi_generates_its_settings_json_from_the_templates_settings_at_every_start \
+            'harness/test_harness_integrations.py::test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting[pi]' \
+            'harness/test_harness_integrations.py::test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egzo_tool_with_no_prompt[pi]' \
+            'harness/test_harness_happy_path.py::test_a_harness_pinged_calls_home_through_the_proxy_and_shows_the_answer[pi]' \
+            'harness/test_harness_happy_path.py::test_a_harness_opens_a_page_in_its_browser_and_follows_the_redirect[pi]' \
+            'harness/test_harness_happy_path.py::test_a_harness_gives_its_model_exactly_the_pinned_system_prompt[pi]' \
+            --junitxml=../specs-canary.xml 2>&1 | tee ../specs-canary.log
+      - name: Annotate the failure
+        if: failure()
+        run: |
+          scripts/ci-annotate.sh "pi canary platform" engine-canary.log tail
+          scripts/ci-annotate.sh "pi canary ${{ steps.release.outputs.version }}" specs-canary.log specs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pi-canary
+          path: |
+            specs-canary.log
+            specs-canary.xml
+            engine-canary.log
+          if-no-files-found: warn

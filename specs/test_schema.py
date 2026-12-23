@@ -310,6 +310,8 @@ def test_settings_are_refused_on_the_custom_harness(project):
     ("opencode", {"instructions": ["./more.md"]}, "instructions"),
     ("opencode", {"mcp": {"servers": {"egzo": {"type": "remote"}}}}, "mcp.servers.egzo"),
     ("opencode", {"plugins": []}, "plugins"),
+    ("pi", {"defaultModel": "claude-opus-5-5"}, "defaultModel"),
+    ("pi", {"defaultProvider": "anthropic"}, "defaultProvider"),
 ])
 def test_settings_may_not_override_a_key_egzo_owns(project, harness, settings, key):
     result = project.config(spec(agents={"coder": agent(harness=harness, settings=settings)}))

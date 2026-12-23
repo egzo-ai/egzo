@@ -60,9 +60,9 @@ through the hub.
 
 ## Features
 
-- **Claude Code, OpenCode and Codex.** More harnesses planned.
+- **Claude Code, OpenCode, Codex and pi.** More harnesses planned.
 - **[Real TUIs](docs/managing-projects.md).** The harness's own interface, in your terminal or in the web UI. Or a [chat](docs/hub.md#rich-ui)
-  in the web UI, for OpenCode and Claude Code.
+  in the web UI, for OpenCode, Claude Code and pi.
 - **[Templates and instances](docs/project-file.md).** Declare an agent once, spawn as many instances as you need, each with its
   own container, network and workspace.
 - **[Isolation by default](docs/security.md).** List the files your agents can reach.

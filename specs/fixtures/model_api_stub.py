@@ -67,6 +67,8 @@ def next_call(request):
         return "ToolSearch", {"query": "select:mcp__playwright__browser_navigate", "max_results": 1}
     if "execute" in names:
         return "execute", {"code": f"return await tools.playwright.browser_navigate({{ url: {json.dumps(URL)} }})"}
+    if "codemode" in names:
+        return "codemode", {"code": f"return await tools.mcp__playwright__browser_navigate({{ url: {json.dumps(URL)} }})"}
     if "exec" in names:
         return "exec", f"text(JSON.stringify(await tools.mcp__playwright__browser_navigate({{ url: {json.dumps(URL)} }})))"
     return None

@@ -54,6 +54,16 @@ func TestAHarnessRegistersTheBrowserNextToTheEgzoServerWhenTheImageHasOne(t *tes
 	if !strings.Contains(config, "\n[mcp_servers.playwright]\nargs = [\"agent\",\"browser\"]\ncommand = \"egzo\"\n") {
 		t.Errorf("codex: no browser server in\n%s", config)
 	}
+
+	plan, _ = pi{}.Plan(o, nil)
+	servers = get(t, decode(t, plan, filepath.Join(o.Home, ".pi", "agent", "mcp.json")), "mcpServers")
+	want = `{"args":["agent","browser"],"command":"egzo"}`
+	if got := marshal(get(t, servers, "playwright")); got != want {
+		t.Errorf("pi server = %s, want %s", got, want)
+	}
+	if get(t, servers, "egzo") == nil {
+		t.Error("pi: the egzo server is gone")
+	}
 }
 
 // Configuration files are generated whole: a server that is in the file from an earlier run, egzo's or anyone's, is not there after
@@ -64,6 +74,7 @@ func TestWithoutABrowserNoHarnessHasABrowserServerWhateverItsHomeHeld(t *testing
 		filepath.Join(o.Home, ".egzo", "claude-mcp.json"):             `{"mcpServers": {"playwright": {"command": "egzo", "args": ["agent", "browser"]}}}`,
 		filepath.Join(o.Home, ".config", "opencode", "opencode.json"): `{"mcp": {"servers": {"playwright": {"command": ["npx", "@playwright/mcp"]}, "mine": {"command": ["x"]}}}}`,
 		filepath.Join(o.Home, ".codex", "config.toml"):                "[mcp_servers.playwright]\ncommand = \"egzo\"\n",
+		filepath.Join(o.Home, ".pi", "agent", "mcp.json"):             `{"mcpServers": {"playwright": {"command": "egzo", "args": ["agent", "browser"]}, "mine": {"command": "x"}}}`,
 	}
 	for path, content := range old {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -73,7 +84,7 @@ func TestWithoutABrowserNoHarnessHasABrowserServerWhateverItsHomeHeld(t *testing
 			t.Fatal(err)
 		}
 	}
-	for _, integration := range []Integration{claudeCode{}, openCode{}, codex{}} {
+	for _, integration := range []Integration{claudeCode{}, openCode{}, codex{}, pi{}} {
 		plan, err := integration.Plan(o, nil)
 		if err != nil {
 			t.Fatal(err)

@@ -173,8 +173,8 @@
     <text x="1014" y="138" fill="#475569">short-lived prep container through the</text>
     <text x="1014" y="154" fill="#475569">proxy; directory workspaces; :ro</text>
     <text x="1014" y="182" font-weight="600">Harnesses</text>
-    <text x="1014" y="198" fill="#475569">Claude Code, OpenCode (images</text>
-    <text x="1014" y="214" fill="#475569">egzo-harness-&lt;name&gt;); pi not yet</text>
+    <text x="1014" y="198" fill="#475569">Claude Code, OpenCode, Codex, pi</text>
+    <text x="1014" y="214" fill="#475569">(images egzo-harness-&lt;name&gt;)</text>
     <text x="1014" y="242" font-weight="600">Harness defaults</text>
     <text x="1014" y="258" fill="#475569">settings: to run unattended; sandboxed</text>
     <text x="1014" y="286" font-weight="600">Isolation</text>

@@ -252,7 +252,7 @@ An agent entry is a **template**; nothing runs until `egzo agent spawn`. See [ha
 ```yaml
 agents:
   coder:
-    harness: claude-code          # claude-code | opencode | codex | custom (see harnesses.md)
+    harness: claude-code          # claude-code | opencode | codex | pi | custom (see harnesses.md)
     image: registry.example/my-claude:1   # optional, see images.md
     # build: ./agent                      # or let `up` build it, instead of image: (images.md)
     workspaces: [repo]

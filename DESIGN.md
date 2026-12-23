@@ -51,17 +51,18 @@ Rules:
      the keys inside, and promises nothing about them: they follow the harness's version.
    - The harness's config file is generated whole at every start (#555): egzo's keys and the
      template's `settings:`, merged in memory and written once (Claude Code's `settings.json`,
-     Codex's `config.toml`, OpenCode's `opencode.json`). No overlay over it, no merge into what an
-     earlier run left: egzo controls the sandbox, so what that file says is what the harness runs
-     with, and the template wins over a change made in the TUI or a file an image shipped. State
-     files (Claude Code's `~/.claude.json`, Codex's `auth.json`) are the harness's: egzo merges
-     only the few keys that skip the first-run questions.
+     Codex's `config.toml`, OpenCode's `opencode.json`, pi's `settings.json`). No overlay over it,
+     no merge into what an earlier run left: egzo controls the sandbox, so what that file says is
+     what the harness runs with, and the template wins over a change made in the TUI or a file an
+     image shipped. State files (Claude Code's `~/.claude.json`, Codex's `auth.json`) are the
+     harness's: egzo merges only the few keys that skip the first-run questions. pi's `trust.json`
+     and sessions are pi's, and egzo does not touch them.
    - The keys egzo writes into the same configuration (its MCP servers, hooks and plugins,
      instructions, AHP plumbing, the model) are egzo's: `project check` refuses them, and refuses
      `settings:` on a harness egzo does not configure. Everything else in `settings:` wins over
      egzo's own values.
    - An unattended agent needs its harness's bypass/yolo setting in `settings:`, and every integrated
-     harness must have one. The docs and the examples show them.
+     harness must have one (pi needs none: it never asks, and egzo adds no prompt to it). The docs and the examples show them.
    - Harness-specific gotchas live in the integration, e.g. Claude Code refuses bypass as root
      unless `IS_SANDBOX=1`, which egzo always sets: the container is a sandbox.
    - Containment specs must not depend on the harness: they assume a hostile agent and assert the
@@ -190,7 +191,7 @@ workspaces:                    # project-scoped; referenced by name from agents
 
 agents:                        # templates: nothing runs until `egzo agent spawn <name>`
   coder:
-    harness: claude-code       # claude-code | opencode | pi | custom
+    harness: claude-code       # claude-code | opencode | codex | pi | custom
     image: ghcr.io/egzo-ai/egzo-harness-claude-code
     workspaces: [repo, scratch] # at /home/agent/workspace/<name>; 2+ => workdir is /home/agent/workspace
     egress: default            # profile name; omitted => default
@@ -945,7 +946,7 @@ compatible socket but is not exercised by the current suite): `project init|up|d
 (`up --dry-run`, `check --resolved`), `agent spawn|ls|rm|start|stop|attach`, `message send|ls|reply`,
 `ps` (`--json`), `logs`, `exec`, `start|stop|restart`, `events`, `proxy log|rules`,
 `system check`, `version`, plus the in-container roles `egzo control`, `egzo proxy serve`, `egzo agent run|browser`,
-`egzo state`, `egzo prep`. Claude Code and OpenCode run as harness images (`harness/<name>/Dockerfile`, built on the
+`egzo state`, `egzo prep`. Claude Code, OpenCode, Codex and pi run as harness images (`harness/<name>/Dockerfile`, built on the
 shared `egzo-harness-base` image (`harness/base`: Node, git, the browser, the egzo entrypoint) with `make images`); `custom` runs any image.
 
 Decisions taken while building (reversible; each is covered by specs):
@@ -1110,12 +1111,11 @@ Decisions taken while building (reversible; each is covered by specs):
   change to agents or egress leaves the control sidecar as it is, so its config hash is in every snapshot since.
 
 Open, in the order they matter:
-1. **pi** is accepted as a harness name but has no image or integration. `custom` covers it for now.
-2. The engine matrix beyond Docker (rootless and rootful Podman, gVisor, sysbox) is not part of the current spec run;
+1. The engine matrix beyond Docker (rootless and rootful Podman, gVisor, sysbox) is not part of the current spec run;
    the specs were written for it and need a pass on those hosts. Rootful Podman loses outbound connectivity
    intermittently ([docs/podman.md](docs/podman.md)).
-3. `request_secret_access`, the optional mount of the user's own `~/.claude` settings.
-4. A real model call is never made by the specs; the end-to-end behaviour of a harness with a model (that a
+2. `request_secret_access`, the optional mount of the user's own `~/.claude` settings.
+3. A real model call is never made by the specs; the end-to-end behaviour of a harness with a model (that a
    reply comes back, that the Stop text reaches `say`) is unverified.
 
 ## Not in core: hub and web UI

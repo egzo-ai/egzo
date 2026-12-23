@@ -8,8 +8,8 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
 | `claude-code` | Claude Code (`claude`) | built, with hooks and MCP |
 | `opencode` | OpenCode (`opencode`) | built, with hooks (a plugin) and MCP |
 | `codex` | Codex (`codex`) | built, with hooks and MCP; a ChatGPT sign-in or an OpenAI API key |
+| `pi` | pi (`pi`) | built, with an extension and MCP; no approval prompts |
 | `custom` | any image | runs as given; no integration (see [images](images.md)) |
-| `pi` | pi | accepted as a name, no image or integration yet |
 
 ## What every integration does
 
@@ -19,13 +19,13 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
   starts at a prompt.
 - **Credentials stay out.** The harness gets the agent's own stand-in where it reads its key, and the proxy swaps it for
   the real one ([how](security.md#how-secret-injection-works)). A request without the stand-in gets no credential.
-- **Status and messages.** Each harness reports (Claude Code and Codex through hooks, OpenCode through a plugin) when the agent is working or idle, and an `egzo` MCP server gives it the tools
-  to answer requests, ask a person, and message another agent. Messages ([messaging](messaging.md)) are announced by a short line typed into
-  the terminal; the agent fetches the content with a tool.
+- **Status and messages.** Each harness reports (Claude Code and Codex through hooks, OpenCode through a plugin, pi through an extension)
+  when the agent is working or idle, and an `egzo` MCP server gives it the tools to answer requests, ask a person, and message another agent.
+  Messages ([messaging](messaging.md)) are announced by a short line typed into the terminal; the agent fetches the content with a tool.
 - **A browser.** Chromium and the Playwright MCP server are in the image and registered with the harness ([browsing](browser.md)).
-  Both harnesses keep an MCP server's tools off the model's tool list unless told otherwise: Claude Code behind tool search (`ToolSearch`),
-  OpenCode 2 behind Code Mode (one `execute` tool that runs a script). egzo keeps its own tools on the list by name (`alwaysLoad` for Claude
-  Code, `codemode: false` for OpenCode), and leaves the browser's behind them.
+  The harnesses keep an MCP server's tools off the model's tool list unless told otherwise: Claude Code behind tool search (`ToolSearch`),
+  OpenCode 2 behind Code Mode (one `execute` tool that runs a script), pi behind its codemode tool. egzo keeps its own tools on the list by
+  name (`alwaysLoad` for Claude Code, `codemode: false` for OpenCode, `exposure: "direct"` for pi), and leaves the browser's behind them.
 - **Persistent home.** Each instance has a home volume, so conversations survive recreating the container.
 
 ## Settings
@@ -49,6 +49,9 @@ agents:
     harness: opencode
     settings:
       permissions: [{ action: "*", resource: "*", effect: allow }]
+  thinker:
+    harness: pi
+    settings: { defaultThinkingLevel: high, retry: { maxRetries: 5 } }
 ```
 
 | harness | the file egzo generates | its defaults without them |
@@ -56,6 +59,7 @@ agents:
 | `claude-code` | `~/.claude/settings.json` (its MCP servers in `~/.egzo/claude-mcp.json`, given with `--mcp-config`) | auto mode: Claude Code checks each tool call and asks for the risky ones |
 | `codex` | `~/.codex/config.toml` | `approval_policy` as Codex defaults it: it asks before running commands it does not trust |
 | `opencode` | `~/.config/opencode/opencode.json` (with the AHP plugin in [AHP mode](#ahp-mode)) | OpenCode's permission defaults |
+| `pi` | `~/.pi/agent/settings.json` (its MCP servers in `~/.pi/agent/mcp.json`) | no approval prompts: pi runs every tool call unasked |
 
 - **The file is generated whole at every start.** egzo writes the harness's config file from its own keys and the template's
   `settings:`, merged in memory, and writes nothing over it (no `--settings`, no `-c`, no `OPENCODE_CONFIG_CONTENT`). What you read in
@@ -65,8 +69,8 @@ agents:
   Put what should last in `settings:`. The harness's state files are not config: Claude Code's `~/.claude.json` keeps its account and
   history, and egzo only pre-answers its first-run questions there: onboarding done, the workspaces trusted, the agent's API key
   approved, and the offer to make auto mode the default (which Claude Code makes once when `settings.json` names another mode) seen. Codex's `auth.json`
-  keeps its sign-in.
-- **An unattended agent needs them.** Codex and Claude Code ask before some tool calls out of the box, and an agent spawned
+  keeps its sign-in. pi's `trust.json` and its sessions are pi's, and egzo leaves them alone.
+- **An unattended agent needs them.** Codex and Claude Code ask before some tool calls out of the box (pi never asks), and an agent spawned
   with nobody watching (by another agent, from the hub, by a script) then waits in its terminal, reported as blocked. Give
   such a template the settings above, which let the harness run every tool without asking: the container is the sandbox
   ([security](security.md)). Only Claude Code's questions can be answered from the hub's chat ([AHP mode](#claude-code-1)).
@@ -82,6 +86,10 @@ agents:
     (egzo trusts the workspaces there), `model` (use `model:`), `features.use_agent_identity`.
   - OpenCode: `mcp.servers.egzo`, `mcp.servers.playwright`, `instructions` (use `prompt:`), `plugins`,
     `experimental.location_idle_timeout`, `model` (use `model:`).
+  - pi: `defaultModel` and `defaultProvider` (use `model:`, in pi's `provider/model` form). egzo writes no key of its own in pi's
+    `settings.json`: its MCP servers are in `mcp.json`, its extensions are files in `~/.pi/agent/extensions/`, and its instructions
+    are `--append-system-prompt`. `extensions` is yours, but an entry that turns off `builtin:mcp` or excludes egzo's
+    extension files cuts the agent off from egzo's tools or its status.
 
   An object on the way to one of them may still be set (`mcp_servers.mine` for Codex, `permissions.allow` for Claude Code),
   but not replaced by something else. egzo's other values give way: Codex's `sandbox_mode`, `analytics.enabled` and
@@ -93,7 +101,7 @@ agents:
 - **No secrets.** A value that looks like a secret is refused, as in `env:`: settings travel in the agent's environment
   (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
-- `custom` (and `pi`, until it has an integration) refuses `settings:`.
+- `custom` refuses `settings:`.
 - **Agents from before generated config files** must be re-spawned: `egzo agent rm NAME` (which removes the home), then
   `egzo agent spawn`. Their home keeps Claude Code's MCP servers egzo used to write in `~/.claude.json`, which take precedence over
   the ones egzo now gives it with `--mcp-config`. (A `~/.egzo/claude-settings.json` an earlier version wrote may also be left there,
@@ -235,12 +243,48 @@ agents:
   `--dangerously-bypass-hook-trust`. egzo starts it so, for the hooks it writes into `config.toml`.
 - `model:` is written as `model` in `config.toml`; effort is Codex's `model_reasoning_effort`, which goes in `settings:`.
 
+## pi
+
+The image carries pi. It works with the providers pi supports, with the provider's key through the matched service; egzo passes `model:`
+as `--model`, in pi's `provider/model` form.
+
+```yaml
+egress:
+  default:
+    allow: [platform.claude.com]
+    services:
+      anthropic: env/ANTHROPIC_API_KEY
+
+agents:
+  coder:
+    harness: pi
+    model: anthropic/claude-sonnet-5-5
+```
+
+- **Tools, status and the browser.** pi has built-in MCP. egzo writes `~/.pi/agent/mcp.json`: the `egzo` server with the agent's
+  credentials on the model's own tool list (`exposure: "direct"`), and the `playwright` server when the image has the browser, behind pi's
+  codemode. A user-level extension (`~/.pi/agent/extensions/egzo.js`) reports working and idle to control, answers project trust (the
+  workspaces are the person's own, as for the other harnesses). A template's `env:` can set `PI_OFFLINE: "1"` to quiet its catalog
+  refresh and version check on a restricted profile.
+- **`settings.json` is generated at every start**, from the template's [`settings:`](#settings) alone (egzo writes none of its keys
+  there), and `mcp.json` with it. What pi saves there from the TUI lasts until the next start: a default model or thinking level set
+  from `/model` or the thinking selector, `/settings` (the theme and the rest), the notices dismissed, and the packages `pi install`
+  adds. Install packages in the [image](images.md), or list them in `settings:` (`packages`), which pi installs at start when the
+  agent's profile reaches their registry. pi records the version it last showed
+  the changelog for in the same file, so a fresh file at each start means pi never shows its changelog. Project trust
+  (`trust.json`) and sessions are in files of their own, which egzo leaves alone.
+- **What pi does not do.**
+  - **No approval prompts.** pi runs every tool call without asking, and egzo adds no prompt of its own: the container is the
+    sandbox ([security](security.md)). An agent never shows as blocked on a tool call, and the hub's chat has nothing to approve.
+  - **No background tasks reported.** A command pi leaves running in the background does not keep the agent working: when its turn
+    ends the agent reports idle (#550).
+
 ## AHP mode
 
 `egzo agent spawn <template> --ahp` (or **Rich UI** in the hub) serves the chat of the agent's main session over the Agent Host Protocol,
 inside its container, on its loopback, with a token made anew at each start. `egzo agent ahp`, inside the container, carries it over stdin
-and stdout; the project's link runs it for the hub ([AHP mode](reference/hub-link.md#ahp-mode)). OpenCode and Claude Code have an AHP
-mode, and keep their terminal in it; the hub sees the same protocol from both. A harness without one (Codex, custom) refuses `--ahp`.
+and stdout; the project's link runs it for the hub ([AHP mode](reference/hub-link.md#ahp-mode)). OpenCode, Claude Code and pi have an AHP
+mode, and keep their terminal in it; the hub sees the same protocol from all three. A harness without one (Codex, custom) refuses `--ahp`.
 
 ### OpenCode
 
@@ -291,6 +335,27 @@ from the template ([settings](#settings)), and plugins it enables still load.
   all of the above with the real TUI and a scripted model on every pull request, with the version egzo's image pins, and every night with
   the newest release (`.github/workflows/claude-code-canary.yml`), so a release that breaks it is known before the pin moves.
 
+### pi
+
+pi has no AHP server: egzo's harness-agnostic AHP helper runs next to its TUI (`egzo agent ahp-helper serve`), and egzo's pi extension
+(`~/.pi/agent/extensions/egzo-ahp.js`) inside the TUI reaches the helper over a Unix socket. The helper serves AHP and owns the chat; the
+extension maps pi's session events to it and turns its commands into `pi.sendUserMessage` (a prompt, or steering during a turn) and
+`ctx.abort()` (Stop). No terminal keys are forwarded.
+
+- **The main session** is named when the agent first starts and kept in `~/.egzo/main-session` as `egzo-<id>`; pi starts on it
+  (`pi --session-id`) and continues it after a restart. A template whose command already picks a session keeps its choice; a command that
+  does not run pi's TUI is left alone.
+- **The chat streams and is kept across restarts.** The extension reports prompts, thinking, answers, tool calls and results, usage and
+  turn ends as they happen; the helper keeps the finished chat and title in `~/.egzo/ahp-state.json`. A restart restores it and goes on
+  in the same session.
+- **Sending and stopping.** Prompts from the hub and egzo's own lines enter through AHP. A prompt while pi is busy is steering
+  (`deliverAs: "steer"`) or queued behind the turn; Stop calls pi's abort, which stops the turn and the tools it runs.
+- **Tool calls** show in the chat as they run, with their input and result, including calls a tool makes itself; none waits for an
+  approval, since pi asks for none.
+- **Versions.** The extension uses pi's extension API, so the specs drive pi's chat with the real TUI and a scripted model on every pull
+  request, with the version egzo's image pins, and every night with the newest release (`.github/workflows/pi-canary.yml`), so a release
+  that breaks it is known before the pin moves.
+
 ## Trying two side by side
 
 ```yaml
@@ -312,7 +377,7 @@ Each gets its own worktree, so the two results can be compared as branches.
 Each harness has an image, `ghcr.io/egzo-ai/egzo-harness-<name>:<egzo version>`. Build them from the repository with
 `make images`, or point egzo at another registry with `EGZO_HARNESS_PREFIX`. If an image cannot be pulled, `egzo agent spawn`
 stops and names the image and the `image:` override. See [Overriding base images](images.md), and [installing](install.md)
-for building them. `pi` waits on MCP support: see [below](#a-harness-needs-mcp).
+for building them.
 
 ## A harness needs MCP
 
@@ -321,11 +386,7 @@ egzo's agent-facing verbs (`list_messages`, `get_message`, `resolve`, `update`, 
 sidecar at `http://control:7777/mcp`. So a harness has to be able to talk MCP over streamable HTTP, with a
 fixed header for the agent's credentials, to be integrated.
 
-- **Claude Code**, **OpenCode** and **Codex**, the integrated harnesses, all do, and the specs cover it
-  (`harness/test_harness_integrations.py`: the `egzo` MCP server is in each one's configuration).
-- **pi** (Mario Zechner's coding agent) has no MCP support, deliberately: its design leaves it out, and
-  people reach MCP servers through a bridge (`mcporter` or an extension). It is still an accepted harness
-  name in `egzo.yaml`, but it has no image and no integration, so it cannot be used today.
+- **Claude Code**, **OpenCode**, **Codex** and **pi**, the integrated harnesses, all do, and the specs cover it
+  (`harness/test_harness_integrations.py`: the `egzo` MCP server is in each one's configuration). pi has built-in MCP over stdio and
+  streamable HTTP since 1.11; its servers are in `~/.pi/agent/mcp.json`.
 - `custom` runs any image and has no MCP guarantee: the image author provides whatever the agent needs.
-
-A harness without MCP could be supported later through a command-line front end over the same verbs: [#154](https://github.com/egzo-ai/egzo/issues/154).
