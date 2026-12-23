@@ -80,6 +80,9 @@ agents:
   (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
 - `custom` (and `pi`, until it has an integration) refuses `settings:`.
+- **Agents from before `settings:`** keep the bypass settings egzo used to write in their home (Claude Code's
+  `skipDangerousModePermissionPrompt`, OpenCode's allow-all rule). To get the harness's defaults, re-spawn them:
+  `egzo agent rm NAME` (which removes the home), then `egzo agent spawn`.
 
 ## Claude Code
 
