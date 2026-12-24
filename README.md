@@ -6,13 +6,7 @@
 [![license](https://img.shields.io/github/license/egzo-ai/egzo)](LICENSE)
 
 > [!NOTE]
-> **Project status:** egzo is in active development. Expect some breaking changes as we work toward a 1.0 release.
-> The core CLI tool and web UI are stable enough for testing and non-production work.
-> See [the 1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1) for details.
-
-> [!NOTE]
-> Egzo now runs Claude Code, Codex, OpenCode and pi, with [gVisor](docs/gvisor.md) or [Kata Containers](docs/kata.md) for extra isolation.
-> Agents can spawn their own agents, and the hub shows them as a live org chart. We are nearing 1.0.
+> Egzo is in active development and getting close to [1.0](https://github.com/egzo-ai/egzo/milestone/1).
 > [I am looking for beta testers!](https://github.com/egzo-ai/egzo/discussions/209)
 
 ![The egzo hub: a dealer agent spawned with a task starts a randomizer and two players, the randomizer asks to approve its shuffle command, the answer comes from the inbox, and the Graph shows each agent's status](assets/hub.gif)
@@ -53,11 +47,11 @@ through the hub.
 - **[Templates and instances](docs/project-file.md).** Declare an agent once, spawn as many instances as you need, each with its
   own container, network and workspace.
 - **[Isolation by default](docs/security.md).** List the files your agents can reach.
-- **[gVisor and Kata](docs/install.md#pick-an-engine).** Supported, for additional security. Under
+- **[gVisor and Kata](docs/install.md#pick-an-engine).** Optional, for stronger isolation. Under
   [Kata](docs/kata.md), each agent is a VM with its own kernel, and can run Docker inside it. Sysbox and rootless Podman are
   experimental.
 - **[Built-in HTTPS and SSH proxy](docs/sandboxing.md).** List the services your agents can reach, everything else is denied by default.
-- **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak passwords and tokens they don't have access to.
+- **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak tokens they never see.
 - **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, environment variables or a `.env` file. More password managers planned.
 - **[Git integration](docs/workspaces.md).** A worktree or a [full clone](docs/workspaces.md#clone-mode) per agent, and multiple repos per agent.
 - **[Messaging](docs/messaging.md).** User to agent, agent to agent and agent to user. Through the hub's [inbox](docs/hub.md#the-inbox) too.
@@ -113,7 +107,8 @@ agents:
     workspaces: [repo]
     prompt: ./prompts/architect.md   # "You are a senior software architect..."
     spawns: [coder]                  # it may start coders, to hand them the work
-    settings:                        # Claude Code settings: never ask before running a tool
+    # It's a sandbox, we can remove the annoying permission prompts and let it go full throttle.
+    settings:                        # Claude Code's settings
       permissions: { defaultMode: bypassPermissions }
       skipDangerousModePermissionPrompt: true
 
@@ -121,7 +116,7 @@ agents:
     harness: opencode
     workspaces: [repo]
     prompt: ./prompts/coder.md       # "Make no mistake"
-    settings:                        # OpenCode settings: never ask either
+    settings:                        # same for OpenCode
       permissions: [{ action: "*", resource: "*", effect: allow }]
 ```
 
