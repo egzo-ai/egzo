@@ -55,9 +55,16 @@ A local port goes through a small relay, a container of its own that lives as lo
 and `agent start` and a reboot, and `agent rm` frees it. Between `stop` and `start` a connection just fails. The agent's own network stays internal.
 The relay turns away whatever comes from the agent, so an agent reaches nothing through it. Closing a port (`unexpose`) stops new connections; ones that are open last until they close.
 
-If the bind address is not on the host yet when the engine starts the relay, at boot for example, the relay can come up without publishing
-anything. `egzo ps` then shows no local port for that agent and says `local ports not published`, and the hub shows none either.
-`egzo project up` reconnects or starts the relay; it does not restart it or the agent.
+The bind address must be on the host when the engine starts at boot. If it is not, the relay fails to start, and the engine can drop
+its `local_ports` network ([#551](https://github.com/egzo-ai/egzo/issues/551)); on the next boot it runs publishing nothing. `egzo ps` then
+shows no local port that the relay does not publish and says `local ports not published`, and the hub shows none of them either (it can
+take until the agent's next status for the hub to show them again once repaired). `egzo project up` repairs the relay without restarting
+it or the agent:
+
+- a relay off the `local_ports` network is connected to it, then started if it is down;
+- a relay that is down is started;
+- a relay that runs on the network but publishes only some of its ports is disconnected and connected again, which drops the connections
+  open through it.
 
 `egzo ps` lists what is open under `PORTS` (`web:hub,db:local`), and `egzo ps --json` has the address of each. See [messaging](messaging.md#ports-an-agent-opens)
 for what an agent is told, and [security](security.md) for what a local port gives away.

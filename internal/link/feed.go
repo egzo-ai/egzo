@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -83,23 +84,50 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 	if len(list) == 0 {
 		return ErrNoProject{Name: project}
 	}
+	relays := relayReading{read: func() (stack.Unpublished, error) {
+		observed, err := stack.ObserveRelays(ctx, d.client, project)
+		return stack.UnpublishedByRelays(observed), err
+	}}
 	return followLines(ctx, d, list[0].ID, container.LogsOptions{ShowStdout: true, Follow: true, Tail: statusTail}, func(raw []byte) error {
 		line, ok, err := parseStatusLine(raw)
 		if err != nil {
 			return err
 		}
-		if ok && hasLocalExposure(line) {
+		if !ok {
+			return nil
+		}
+		if hasLocalExposure(line) {
 			// the control sidecar says what an agent opened, not whether its relay publishes it: a relay that lost its network publishes
 			// nothing (#551), and the hub must not show a port that does not answer. A reading that fails keeps the line as it is.
-			if observed, err := stack.Observe(ctx, d.client, project); err == nil {
-				line = withoutUnpublished(line, stack.LocalPortsDown(observed))
+			if down, err := relays.get(time.Now()); err == nil {
+				line = withoutUnpublished(line, down)
 			}
 		}
-		if ok {
-			on(line)
-		}
+		on(line)
 		return nil
 	})
+}
+
+// relayFreshness is how long a reading of the relays serves: the lines of the tail read on following come at once and share one.
+const relayFreshness = 3 * time.Second
+
+// relayReading is the last reading of what the relays do not publish, read again once it is older than relayFreshness.
+type relayReading struct {
+	read func() (stack.Unpublished, error)
+	at   time.Time
+	down stack.Unpublished
+}
+
+func (r *relayReading) get(now time.Time) (stack.Unpublished, error) {
+	if r.down != nil && now.Sub(r.at) < relayFreshness {
+		return r.down, nil
+	}
+	down, err := r.read()
+	if err != nil {
+		return nil, err
+	}
+	r.at, r.down = now, down
+	return down, nil
 }
 
 func hasLocalExposure(line StatusLine) bool {
@@ -113,22 +141,16 @@ func hasLocalExposure(line StatusLine) bool {
 	return false
 }
 
-// withoutUnpublished drops the local exposures of the agents whose relay does not publish them (stack.LocalPortsDown).
-func withoutUnpublished(line StatusLine, down map[string]bool) StatusLine {
+// withoutUnpublished drops the local exposures on ports their agent's relay does not publish (stack.Unpublished).
+func withoutUnpublished(line StatusLine, down stack.Unpublished) StatusLine {
 	if len(down) == 0 {
 		return line
 	}
 	agents := make([]AgentStatus, len(line.Agents))
 	for i, a := range line.Agents {
-		if down[a.ID] || down[a.Name] {
-			kept := []hublink.Exposure{}
-			for _, e := range a.Exposed {
-				if e.Where != hublink.WhereLocal {
-					kept = append(kept, e)
-				}
-			}
-			a.Exposed = kept
-		}
+		a.Exposed = slices.DeleteFunc(slices.Clone(a.Exposed), func(e hublink.Exposure) bool {
+			return e.Where == hublink.WhereLocal && (down.Hides(a.ID, e.Port, e.Protocol) || down.Hides(a.Name, e.Port, e.Protocol))
+		})
 		agents[i] = a
 	}
 	line.Agents = agents

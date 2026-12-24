@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/go-connections/nat"
 
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/gitident"
@@ -33,9 +35,11 @@ type Resource struct {
 	Networks []string // containers only: names of the networks it is attached to
 	// HostPorts are the ports a container publishes on the host, as it was created with them: they stay taken while it is stopped.
 	HostPorts []int
-	// Published are the host ports the engine publishes for a running container now (NetworkSettings.Ports). It can lack some of HostPorts:
-	// a container that started without the network its ports are published on publishes none (#551).
-	Published  []int
+	// Bindings are the ports a container was made to publish (HostConfig.PortBindings), and Published those the engine publishes for it
+	// now (NetworkSettings.Ports). Published can lack some of Bindings: a container that started without the network its ports are
+	// published on publishes none (#551).
+	Bindings   []PortBinding
+	Published  []PortBinding
 	Service    string
 	Kind       string
 	ConfigHash string
@@ -124,9 +128,46 @@ func (o *Observed) take(r Resource, err error) {
 
 // Observe lists every container, network and volume labelled as belonging to project.
 func Observe(ctx context.Context, c *engine.Client, project string) (Observed, error) {
-	var observed Observed
 	f := projectFilter(project)
+	observed, err := observeContainers(ctx, c, f)
+	if err != nil {
+		return observed, err
+	}
 
+	networks, err := c.API.NetworkList(ctx, network.ListOptions{Filters: f})
+	if err != nil {
+		return observed, fmt.Errorf("list networks: %w", err)
+	}
+	for _, item := range networks {
+		observed.take(resourceFrom("network", item.ID, item.Name, item.Labels))
+	}
+
+	volumes, err := c.API.VolumeList(ctx, volume.ListOptions{Filters: f})
+	if err != nil {
+		return observed, fmt.Errorf("list volumes: %w", err)
+	}
+	for _, item := range volumes.Volumes {
+		observed.take(resourceFrom("volume", item.Name, item.Name, item.Labels))
+	}
+
+	sort.Slice(observed.Resources, func(i, j int) bool {
+		a, b := observed.Resources[i], observed.Resources[j]
+		return a.Type+a.Name < b.Type+b.Name
+	})
+	return observed, nil
+}
+
+// ObserveRelays lists only the project's relays: what a reader of their published ports needs, at the cost of one listing and an
+// inspect per relay.
+func ObserveRelays(ctx context.Context, c *engine.Client, project string) (Observed, error) {
+	f := projectFilter(project)
+	f.Add("label", engine.LabelKind+"="+kindRelay)
+	return observeContainers(ctx, c, f)
+}
+
+// observeContainers lists and inspects the containers the filters name.
+func observeContainers(ctx context.Context, c *engine.Client, f filters.Args) (Observed, error) {
+	var observed Observed
 	containers, err := c.API.ContainerList(ctx, container.ListOptions{All: true, Filters: f})
 	if err != nil {
 		return observed, fmt.Errorf("list containers: %w", err)
@@ -157,36 +198,7 @@ func Observe(ctx context.Context, c *engine.Client, project string) (Observed, e
 			resource.Created = time.Unix(item.Created, 0)
 			resource.Image, resource.ImageID = item.Image, item.ImageID
 			if inspected, err := c.API.ContainerInspect(ctx, item.ID); err == nil {
-				resource.ImageID = inspected.Image
-				if inspected.Config != nil {
-					resource.Image = inspected.Config.Image
-				}
-				if inspected.State != nil && inspected.State.Health != nil {
-					resource.Health = inspected.State.Health.Status
-				}
-				if inspected.HostConfig != nil {
-					for _, bindings := range inspected.HostConfig.PortBindings {
-						for _, binding := range bindings {
-							if port, err := strconv.Atoi(binding.HostPort); err == nil {
-								resource.HostPorts = append(resource.HostPorts, port)
-							}
-						}
-					}
-				}
-				if inspected.NetworkSettings != nil {
-					for _, bindings := range inspected.NetworkSettings.Ports {
-						for _, binding := range bindings {
-							if port, err := strconv.Atoi(binding.HostPort); err == nil && !slices.Contains(resource.Published, port) {
-								resource.Published = append(resource.Published, port)
-							}
-						}
-					}
-					sort.Ints(resource.Published)
-					for networkName := range inspected.NetworkSettings.Networks {
-						resource.Networks = append(resource.Networks, networkName)
-					}
-					sort.Strings(resource.Networks)
-				}
+				inspectedInto(&resource, inspected)
 			}
 			found[i] = resource
 		}()
@@ -195,28 +207,53 @@ func Observe(ctx context.Context, c *engine.Client, project string) (Observed, e
 	for i := range found {
 		observed.take(found[i], ignored[i])
 	}
-
-	networks, err := c.API.NetworkList(ctx, network.ListOptions{Filters: f})
-	if err != nil {
-		return observed, fmt.Errorf("list networks: %w", err)
-	}
-	for _, item := range networks {
-		observed.take(resourceFrom("network", item.ID, item.Name, item.Labels))
-	}
-
-	volumes, err := c.API.VolumeList(ctx, volume.ListOptions{Filters: f})
-	if err != nil {
-		return observed, fmt.Errorf("list volumes: %w", err)
-	}
-	for _, item := range volumes.Volumes {
-		observed.take(resourceFrom("volume", item.Name, item.Name, item.Labels))
-	}
-
-	sort.Slice(observed.Resources, func(i, j int) bool {
-		a, b := observed.Resources[i], observed.Resources[j]
-		return a.Type+a.Name < b.Type+b.Name
-	})
 	return observed, nil
+}
+
+// inspectedInto adds what an inspect says of a container. Its state is the inspect's: read in the same answer as the ports, it cannot
+// say running of a container whose ports were read stopped.
+func inspectedInto(resource *Resource, inspected container.InspectResponse) {
+	resource.ImageID = inspected.Image
+	if inspected.Config != nil {
+		resource.Image = inspected.Config.Image
+	}
+	if inspected.State != nil {
+		if inspected.State.Status != "" {
+			resource.State = string(inspected.State.Status)
+		}
+		if inspected.State.Health != nil {
+			resource.Health = inspected.State.Health.Status
+		}
+	}
+	if inspected.HostConfig != nil {
+		resource.Bindings = bindingsOf(inspected.HostConfig.PortBindings)
+		for _, b := range resource.Bindings {
+			resource.HostPorts = append(resource.HostPorts, b.HostPort)
+		}
+	}
+	if inspected.NetworkSettings != nil {
+		resource.Published = bindingsOf(inspected.NetworkSettings.Ports)
+		for networkName := range inspected.NetworkSettings.Networks {
+			resource.Networks = append(resource.Networks, networkName)
+		}
+		sort.Strings(resource.Networks)
+	}
+}
+
+// bindingsOf reads a port map, sorted.
+func bindingsOf(ports nat.PortMap) []PortBinding {
+	var out []PortBinding
+	for port, bindings := range ports {
+		for _, binding := range bindings {
+			if hostPort, err := strconv.Atoi(binding.HostPort); err == nil {
+				out = append(out, PortBinding{Port: port.Int(), Protocol: port.Proto(), HostIP: binding.HostIP, HostPort: hostPort})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b PortBinding) int {
+		return cmp.Or(cmp.Compare(a.Port, b.Port), cmp.Compare(a.Protocol, b.Protocol), cmp.Compare(a.HostPort, b.HostPort), cmp.Compare(a.HostIP, b.HostIP))
+	})
+	return out
 }
 
 // CheckOwnership refuses to work when the project name is already used by a project that was

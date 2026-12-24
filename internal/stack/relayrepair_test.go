@@ -8,35 +8,53 @@ import (
 	"testing"
 )
 
-func relayCase(agentState, relayState string, networks []string, hostPorts, published []int) Observed {
+// The relay of coder-1 is made to publish 3000/tcp on 192.0.2.10:30001 and 5432/tcp on 192.0.2.10:30002.
+var (
+	web = PortBinding{Port: 3000, Protocol: "tcp", HostIP: "192.0.2.10", HostPort: 30001}
+	db  = PortBinding{Port: 5432, Protocol: "tcp", HostIP: "192.0.2.10", HostPort: 30002}
+)
+
+func relayCase(agentState, relayState string, networks []string, published ...PortBinding) Observed {
 	return Observed{Resources: []Resource{
-		{Type: "container", Name: "p-coder-1-agent-1", Kind: kindAgent, Instance: "coder-1", State: agentState},
+		{Type: "container", Name: "p-coder-1-agent-1", Kind: kindAgent, Instance: "coder-1", InstanceID: "i-1", State: agentState},
 		{Type: "container", Name: "p-coder-1-relay-1", ID: "r1", Kind: kindRelay, Instance: "coder-1", State: relayState,
-			Networks: networks, HostPorts: hostPorts, Published: published},
+			Networks: networks, Bindings: []PortBinding{web, db}, HostPorts: []int{30001, 30002}, Published: published},
 	}}
 }
 
+var (
+	both     = []string{"p_coder-1", "p_local_ports"}
+	inner    = []string{"p_coder-1"}
+	connect  = "connect network p_local_ports to p-coder-1-relay-1"
+	start    = "start container p-coder-1-relay-1"
+	dropping = "disconnect network p_local_ports from p-coder-1-relay-1"
+)
+
 func TestARelayThatLostItsLocalPortsNetworkIsConnectedAgainWithoutARestart(t *testing.T) {
-	both := []string{"p_coder-1", "p_local_ports"}
 	cases := []struct {
 		name     string
 		observed Observed
 		want     []string
 	}{
-		{"publishes everything", relayCase("running", "running", both, []int{30001, 30002}, []int{30001, 30002}), nil},
-		{"lost the network (#551)", relayCase("running", "running", []string{"p_coder-1"}, []int{30001}, nil),
-			[]string{"connect network p_local_ports to p-coder-1-relay-1"}},
-		{"on the network, publishing too little", relayCase("running", "running", both, []int{30001, 30002}, []int{30001}),
-			[]string{"disconnect network p_local_ports from p-coder-1-relay-1", "connect network p_local_ports to p-coder-1-relay-1"}},
-		{"failed to start at boot", relayCase("running", "exited", both, []int{30001}, nil), []string{"start container p-coder-1-relay-1"}},
-		{"its agent is stopped", relayCase("exited", "exited", []string{"p_coder-1"}, []int{30001}, nil), nil},
+		{"publishes everything", relayCase("running", "running", both, web, db), nil},
+		{"lost the network (#551)", relayCase("running", "running", inner), []string{connect}},
+		{"on the network, publishing too little", relayCase("running", "running", both, web), []string{dropping, connect}},
+		{"publishing on another address", relayCase("running", "running", both, web,
+			PortBinding{Port: 5432, Protocol: "tcp", HostIP: "0.0.0.0", HostPort: 30002}), []string{dropping, connect}},
+		{"publishing the other protocol", relayCase("running", "running", both, web,
+			PortBinding{Port: 5432, Protocol: "udp", HostIP: "192.0.2.10", HostPort: 30002}), []string{dropping, connect}},
+		{"failed to start at boot, still on the network", relayCase("running", "exited", both), []string{start}},
+		{"failed to start at boot and lost the network (#551)", relayCase("running", "exited", inner), []string{connect, start}},
+		{"its agent is stopped", relayCase("exited", "exited", inner), nil},
 	}
 	for _, c := range cases {
 		var got []string
-		for _, a := range relayRepairs(c.observed, "p") {
-			got = append(got, a.String())
-			if a.ID != "r1" {
-				t.Errorf("%s: %s does not name the relay's container", c.name, a)
+		for _, repair := range relayRepairs(c.observed, "p") {
+			for _, step := range repair.steps {
+				got = append(got, step.String())
+				if step.ID != "r1" {
+					t.Errorf("%s: %s does not name the relay's container", c.name, step)
+				}
 			}
 		}
 		if !reflect.DeepEqual(got, c.want) {
@@ -45,10 +63,23 @@ func TestARelayThatLostItsLocalPortsNetworkIsConnectedAgainWithoutARestart(t *te
 	}
 }
 
+func TestABindingWithNoAddressIsServedOnAnyAddress(t *testing.T) {
+	want := PortBinding{Port: 3000, Protocol: "tcp", HostPort: 30001}
+	for _, ip := range []string{"0.0.0.0", "::", "192.0.2.10"} {
+		if !(PortBinding{Port: 3000, Protocol: "tcp", HostIP: ip, HostPort: 30001}).serves(want) {
+			t.Errorf("%s serves a binding that asked for no address", ip)
+		}
+	}
+	if (PortBinding{Port: 3000, Protocol: "tcp", HostIP: "192.0.2.10", HostPort: 30009}).serves(want) {
+		t.Error("another host port does not serve it")
+	}
+}
+
 func TestPsDoesNotShowALocalPortTheRelayDoesNotPublish(t *testing.T) {
 	report := map[string]Report{"coder-1": {Activity: "idle", Exposed: []Exposure{
-		{Name: "web", Port: 3000, Where: "local", Address: "http://192.0.2.10:30001/"},
-		{Name: "app", Port: 8080, Where: "hub", Address: "https://x.example/"},
+		{Name: "web", Port: 3000, Protocol: "http", Where: "local", Address: "http://192.0.2.10:30001/"},
+		{Name: "db", Port: 5432, Protocol: "tcp", Where: "local", Address: "192.0.2.10:30002"},
+		{Name: "app", Port: 8080, Protocol: "http", Where: "hub", Address: "https://x.example/"},
 	}}}
 	rowOf := func(observed Observed) Row {
 		for _, row := range Rows(observed, report, nil) {
@@ -59,30 +90,38 @@ func TestPsDoesNotShowALocalPortTheRelayDoesNotPublish(t *testing.T) {
 		t.Fatal("no row for coder-1")
 		return Row{}
 	}
-	broken := rowOf(relayCase("running", "running", []string{"p_coder-1"}, []int{30001}, nil))
-	if len(broken.Exposed) != 1 || broken.Exposed[0].Where != "hub" {
-		t.Errorf("exposed = %v, want only the hub's port", broken.Exposed)
+	names := func(row Row) (out []string) {
+		for _, e := range row.Exposed {
+			out = append(out, e.Name)
+		}
+		return out
 	}
-	if broken.Status != LocalPortsNotPublished {
-		t.Errorf("status = %q", broken.Status)
+	broken := rowOf(relayCase("running", "running", inner))
+	if got := names(broken); !reflect.DeepEqual(got, []string{"app"}) || broken.Status != LocalPortsNotPublished {
+		t.Errorf("a relay that publishes nothing: exposed = %v, status = %q", got, broken.Status)
 	}
-	fine := rowOf(relayCase("running", "running", []string{"p_coder-1", "p_local_ports"}, []int{30001}, []int{30001}))
-	if len(fine.Exposed) != 2 || fine.Status != "" {
-		t.Errorf("a relay that publishes its ports: exposed = %v, status = %q", fine.Exposed, fine.Status)
+	partial := rowOf(relayCase("running", "running", both, web))
+	if got := names(partial); !reflect.DeepEqual(got, []string{"web", "app"}) || partial.Status != LocalPortsNotPublished {
+		t.Errorf("a relay that publishes web only: exposed = %v, status = %q", got, partial.Status)
+	}
+	fine := rowOf(relayCase("running", "running", both, web, db))
+	if got := names(fine); len(got) != 3 || fine.Status != "" {
+		t.Errorf("a relay that publishes its ports: exposed = %v, status = %q", got, fine.Status)
 	}
 }
 
-func TestTheInstancesWhoseLocalPortsAreDownAreNamedByNameAndID(t *testing.T) {
-	down := relayCase("running", "running", []string{"p_coder-1"}, []int{30001}, nil)
-	down.Resources[0].InstanceID = "i-1"
-	if got := LocalPortsDown(down); !reflect.DeepEqual(got, map[string]bool{"coder-1": true, "i-1": true}) {
-		t.Errorf("a relay that lost its network: %v", got)
+func TestWhatARelayDoesNotPublishIsNamedByInstanceNameAndID(t *testing.T) {
+	partial := relayCase("running", "running", both, web)
+	for _, down := range []Unpublished{UnpublishedPorts(partial), UnpublishedByRelays(Observed{Resources: partial.Resources[1:]})} {
+		if !down.Hides("coder-1", 5432, "tcp") || down.Hides("coder-1", 3000, "http") || down.Hides("coder-1", 5432, "udp") {
+			t.Errorf("only db is down: %v", down)
+		}
 	}
-	for _, observed := range []Observed{
-		relayCase("running", "running", []string{"p_coder-1", "p_local_ports"}, []int{30001}, []int{30001}),
-		relayCase("exited", "exited", []string{"p_coder-1"}, []int{30001}, nil),
-	} {
-		if got := LocalPortsDown(observed); len(got) != 0 {
+	if !UnpublishedPorts(partial).Hides("i-1", 5432, "tcp") {
+		t.Error("an instance is also named by its id")
+	}
+	for _, observed := range []Observed{relayCase("running", "running", both, web, db), relayCase("exited", "exited", inner)} {
+		if got := UnpublishedPorts(observed); len(got) != 0 {
 			t.Errorf("nothing is down: %v", got)
 		}
 	}
