@@ -245,12 +245,21 @@ def test_a_relay_that_lost_its_network_is_not_shown_as_exposed_and_project_up_pu
     """The engine can start a relay without the local_ports network (a start that failed at boot because the bind address was not there
     yet makes Docker drop that endpoint, #551): it then publishes nothing. ps does not show its ports as exposed, and `project up` connects
     it again, which publishes them, without restarting it."""
+    if engine.cli == "podman" and engine.rootless:
+        pytest.skip("rootless Podman forwards a published port through any network of the relay: one without local_ports still publishes")
     address = expose(alpha, "db")
     assert talk_tcp(address) == b"tcp:alpha:hello\n"
     relay = relay_of(engine, project, "alpha")
     started = relay.raw["State"]["StartedAt"]
     cut = engine.run("network", "disconnect", f"{project.name}_local_ports", relay.name)
     assert cut.returncode == 0, cut.stderr
+    try:
+        check_lost_network_is_repaired(project, engine, address, relay, started)
+    finally:  # the project is shared with the specs that follow: give the relay its network back whatever happened
+        engine.run("network", "connect", f"{project.name}_local_ports", relay.name)
+
+
+def check_lost_network_is_repaired(project, engine, address, relay, started):
     assert eventually(lambda: talk_tcp(address) == b"", seconds=10), "nothing is published without the network"
     row = ps_row(project, "alpha")
     assert not [e for e in row.get("exposed") or [] if e["where"] == "local"], f"ps does not claim a port nothing publishes: {row}"
