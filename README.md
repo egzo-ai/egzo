@@ -5,27 +5,14 @@
 [![release](https://img.shields.io/github/v/release/egzo-ai/egzo?sort=semver)](https://github.com/egzo-ai/egzo/releases)
 [![license](https://img.shields.io/github/license/egzo-ai/egzo)](LICENSE)
 
-The specs on each reference platform, from the last run on main (every merge, and nightly). Every pull request runs a smoke set on
-each of them, and the whole suite on gVisor, Kata and rootless Podman. Supported in 1.0, each holding a release:
-
-[![docker](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-arm64](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-arm64.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-
-Experimental, a failure does not hold a release:
-
-[![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-
 > [!NOTE]
 > **Project status:** egzo is in active development. Expect some breaking changes as we work toward a 1.0 release.
 > The core CLI tool and web UI are stable enough for testing and non-production work.
 > See [the 1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1) for details.
 
 > [!NOTE]
-> Egzo 0.19.0 runs agents in [Kata Containers](docs/kata.md) microVMs, and since 0.18 agents can spawn agents of their own, which the
-> hub draws as a live org chart. We are nearing feature completion for 1.0.
+> Egzo now runs Claude Code, Codex, OpenCode and pi, with [gVisor](docs/gvisor.md) or [Kata Containers](docs/kata.md) for extra isolation.
+> Agents can spawn their own agents, and the hub shows them as a live org chart. We are nearing 1.0.
 > [I am looking for beta testers!](https://github.com/egzo-ai/egzo/discussions/209)
 
 ![The egzo hub: a dealer agent spawned with a task starts a randomizer and two players, the randomizer asks to approve its shuffle command, the answer comes from the inbox, and the Graph shows each agent's status](assets/hub.gif)
@@ -126,7 +113,7 @@ agents:
     workspaces: [repo]
     prompt: ./prompts/architect.md   # "You are a senior software architect..."
     spawns: [coder]                  # it may start coders, to hand them the work
-    settings:                        # Claude Code's own settings: run tools without asking, the sandbox is the boundary
+    settings:                        # Claude Code settings: never ask before running a tool
       permissions: { defaultMode: bypassPermissions }
       skipDangerousModePermissionPrompt: true
 
@@ -134,7 +121,7 @@ agents:
     harness: opencode
     workspaces: [repo]
     prompt: ./prompts/coder.md       # "Make no mistake"
-    settings:                        # OpenCode's own: nobody watches a spawned coder, so it never stops to ask
+    settings:                        # OpenCode settings: never ask either
       permissions: [{ action: "*", resource: "*", effect: allow }]
 ```
 
@@ -188,16 +175,24 @@ Docker sbx and OpenShell are sandboxes. Scion is more an orchestration platform.
 
 Egzo needs a working Docker or Podman engine.
 
-Supported in 1.0: every release passes the whole spec suite on each of them, on every merge and nightly too.
+Supported:
 
 - Docker engine on Linux (amd64 and arm64)
 - Docker with [gVisor](docs/install.md#using-gvisor)
 - Docker with [Kata Containers](docs/install.md#using-kata-containers)
 
-Experimental: the whole suite runs on every merge and nightly, and a failure does not hold a release.
+[![docker](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-arm64](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-arm64.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+
+Experimental:
 
 - Rootless Podman on Linux
 - Docker with [sysbox](docs/install.md#using-sysbox)
+
+[![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+[![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
 All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
 
