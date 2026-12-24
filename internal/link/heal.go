@@ -102,8 +102,8 @@ func (h *relayHealer) note(at time.Time, claimed []healTarget, health stack.Rela
 		}
 	}
 	for key, t := range h.tries {
-		present := health.Present[t.target.ID] || health.Present[t.target.Name]
-		down := len(health.Unpublished[t.target.ID]) > 0 || len(health.Unpublished[t.target.Name]) > 0
+		k := t.target.key() // by id when the status gives one: a name taken again is another instance's
+		present, down := health.Present[k], len(health.Unpublished[k]) > 0
 		switch {
 		case !present:
 			delete(h.tries, key) // the instance is gone
@@ -159,6 +159,13 @@ func (h *relayHealer) done(at time.Time, due []healTarget, results []stack.Relay
 		h.tries[target.key()] = t
 	}
 	return warn
+}
+
+// pending says whether the healer follows a relay: a claim to confirm, or a relay it tried.
+func (h *relayHealer) pending() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.seen) > 0 || len(h.tries) > 0 || h.busy
 }
 
 // healer is the project's relayHealer, made on first use.

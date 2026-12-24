@@ -100,6 +100,11 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 		// the control sidecar says what an agent opened, not whether its relay publishes it: a relay that lost its network publishes
 		// nothing (#551). The hub must not show a port that does not answer, and the link heals what it can. A reading that fails keeps
 		// the line as it is. Every line is read against the relays, so the healer also hears of a port no longer claimed.
+		// a line with no local port is read only while the healer has something to follow: a project without local ports reads nothing.
+		if !hasLocalExposure(line) && !d.healer(project).pending() {
+			on(line)
+			return nil
+		}
 		if health, err := relays.get(time.Now()); err == nil {
 			d.heal(ctx, project, relays.at, line, health, os.Stderr)
 			if hasLocalExposure(line) {
@@ -114,24 +119,22 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 // relayFreshness is how long a reading of the relays serves: the lines of the tail read on following come at once and share one.
 const relayFreshness = 3 * time.Second
 
-// relayReading is the last reading of the relays, read again once it is older than relayFreshness.
+// relayReading is the last reading of the relays, read again once it is older than relayFreshness. A reading that failed serves as long:
+// the lines of a tail do not each try again.
 type relayReading struct {
 	read   func() (stack.RelayHealth, error)
 	at     time.Time
 	health stack.RelayHealth
+	err    error
 	known  bool
 }
 
 func (r *relayReading) get(now time.Time) (stack.RelayHealth, error) {
-	if r.known && now.Sub(r.at) < relayFreshness {
-		return r.health, nil
+	if !r.known || now.Sub(r.at) >= relayFreshness {
+		r.health, r.err = r.read()
+		r.at, r.known = now, true
 	}
-	health, err := r.read()
-	if err != nil {
-		return stack.RelayHealth{}, err
-	}
-	r.at, r.health, r.known = now, health, true
-	return health, nil
+	return r.health, r.err
 }
 
 func hasLocalExposure(line StatusLine) bool {

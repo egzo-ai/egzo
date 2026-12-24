@@ -200,4 +200,14 @@ func TestTheLinesOfATailShareOneReadingOfTheRelays(t *testing.T) {
 	if reads != 2 {
 		t.Error("a line that comes later reads them again")
 	}
+	failing := relayReading{read: func() (stack.RelayHealth, error) { reads++; return stack.RelayHealth{}, errors.New("engine away") }}
+	reads = 0
+	for i := range 100 {
+		if _, err := failing.get(now.Add(time.Duration(i) * time.Millisecond)); err == nil {
+			t.Fatal("the error is kept")
+		}
+	}
+	if reads != 1 {
+		t.Errorf("a reading that failed is tried again %d times by one tail", reads)
+	}
 }
