@@ -179,6 +179,9 @@ def test_codex_config_is_written_again_at_every_start(sandbox, engine):
     Codex starts on the generated file without asking anything."""
     p = sandbox
     name = p.spawn("codex", "codex-3", timeout=900)
+    # Codex rewrites config.toml as it starts (it adds its own [tui] state), so an edit made before its TUI is drawn can be written over.
+    # The edit is made once Codex is up: then only the restart can remove it.
+    screen_of(p, name)
     # a key of the user's (Codex writes some of its own state there at every start too, as [tui] screen_reader_detection_done, so the
     # spec uses one it does not write) and a changed approval policy
     changed = in_instance(engine, p, name, "sed -i 's/^approval_policy = .*/approval_policy = \"on-request\"\\nmodel_reasoning_summary = \"detailed\"/' "
