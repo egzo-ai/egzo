@@ -66,6 +66,12 @@ it or the agent:
 - a relay that runs on the network but publishes only some of its ports is disconnected and connected again, which drops the connections
   open through it.
 
+A project linked to a [hub](hub.md) heals its relays by itself once `up` has run: when an agent has opened a local port that its relay
+still does not publish a few seconds later, the link connects the relay to `local_ports` and starts it, under the project's lock, and says
+so in its log (`docker logs <project>-link-1`). If the engine refuses (the bind address is still missing), the link warns once and tries
+again later, waiting longer each time, up to every 5 minutes. The link never disconnects a running relay: one that publishes only some of
+its ports waits for `egzo project up`.
+
 `egzo ps` lists what is open under `PORTS` (`web:hub,db:local`), and `egzo ps --json` has the address of each. See [messaging](messaging.md#ports-an-agent-opens)
 for what an agent is told, and [security](security.md) for what a local port gives away.
 
@@ -122,6 +128,9 @@ After a restart of the machine or the engine, run `egzo project up`. A project d
 its key in memory only, and egzo reads secrets from your vault when you run a command. `up` starts the sidecars, reloads the policy and opens the link's
 key. A linked project is back on its hub as it was, with the same key and owner: nobody registers it again. Until then the link waits `locked`, which
 `egzo ps` shows, and the hub shows the project offline. Agents stay stopped until you, or the hub, start them.
+
+With a hub link running, a relay that came up without its local ports heals by itself (see [opening a dev server](#opening-an-agents-dev-server));
+without one, `egzo project up` repairs it.
 
 How `up` gets run is yours to arrange, by hand or from your own boot script.
 

@@ -72,6 +72,8 @@ type Engine struct {
 	abouts map[string]about  // what each control sidecar said of itself, by container id
 	images map[string]string // the release that built each agent's image, by image id: an image does not change
 	limits map[string]limits // each agent's runtime and limits, by container id: a container's do not change
+
+	healers map[string]*relayHealer // by project, made on first use
 }
 
 // about is what a control sidecar answered to /v1/about: ErrNoAbout is an answer, another error is not and is asked again.

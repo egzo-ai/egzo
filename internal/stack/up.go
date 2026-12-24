@@ -152,9 +152,11 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	// put right here, so `up` after a reboot that lost them brings them back (#551).
 	var repaired bool
 	if project.LocalPorts != nil {
-		if repaired, err = RepairRelays(ctx, c, project.Name, opts.DryRun, out); err != nil {
+		repairs, err := RepairRelays(ctx, c, project.Name, RelayRepairOptions{DryRun: opts.DryRun}, out)
+		if err != nil {
 			return err
 		}
+		repaired = len(repairs) > 0
 	}
 
 	snapshot, specHash, err := newSnapshot(project, desired)

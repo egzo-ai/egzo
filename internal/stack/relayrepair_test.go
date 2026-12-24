@@ -49,7 +49,7 @@ func TestARelayThatLostItsLocalPortsNetworkIsConnectedAgainWithoutARestart(t *te
 	}
 	for _, c := range cases {
 		var got []string
-		for _, repair := range relayRepairs(c.observed, "p") {
+		for _, repair := range relayRepairs(c.observed, "p", false) {
 			for _, step := range repair.steps {
 				got = append(got, step.String())
 				if step.ID != "r1" {
@@ -123,6 +123,33 @@ func TestWhatARelayDoesNotPublishIsNamedByInstanceNameAndID(t *testing.T) {
 	for _, observed := range []Observed{relayCase("running", "running", both, web, db), relayCase("exited", "exited", inner)} {
 		if got := UnpublishedPorts(observed); len(got) != 0 {
 			t.Errorf("nothing is down: %v", got)
+		}
+	}
+}
+
+func TestARepairNobodyAskedForNeverDisconnectsARunningRelay(t *testing.T) {
+	cases := []struct {
+		name     string
+		observed Observed
+		want     []string
+	}{
+		{"lost the network (#551)", relayCase("running", "running", inner), []string{connect}},
+		{"on the network, publishing too little", relayCase("running", "running", both, web), nil},
+		{"failed to start at boot and lost the network (#551)", relayCase("running", "exited", inner), []string{connect, start}},
+		{"failed to start at boot, still on the network", relayCase("running", "exited", both), []string{start}},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, repair := range relayRepairs(c.observed, "p", true) {
+			if repair.instance != "coder-1" {
+				t.Errorf("%s: the repair is of %q", c.name, repair.instance)
+			}
+			for _, step := range repair.steps {
+				got = append(got, step.String())
+			}
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: repairs = %q, want %q", c.name, got, c.want)
 		}
 	}
 }

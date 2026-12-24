@@ -86,15 +86,16 @@ type brokenRelay struct {
 
 // relayRepair is what puts back one relay's published ports, in order.
 type relayRepair struct {
-	relay Resource
-	steps []Action
+	instance string
+	relay    Resource
+	steps    []Action
 }
 
 // relayRepairs puts back the published ports of the relays of running instances, without restarting any. A relay that is not on the
 // local_ports network is connected to it first: started without it, it would run publishing nothing (#551). A relay on it that runs and
 // still publishes too little is disconnected and connected again, which makes the engine publish its ports again and drops the
-// connections open through it. A relay that is not running is then started.
-func relayRepairs(observed Observed, project string) []relayRepair {
+// connections open through it; with keepConnections it is left as it is. A relay that is not running is then started.
+func relayRepairs(observed Observed, project string, keepConnections bool) []relayRepair {
 	localPorts := LocalPortsNetwork(project)
 	var repairs []relayRepair
 	for _, b := range brokenRelays(observed) {
@@ -104,41 +105,68 @@ func relayRepairs(observed Observed, project string) []relayRepair {
 		switch {
 		case !slices.Contains(relay.Networks, localPorts):
 			steps = append(steps, connect)
-		case relay.State == "running":
+		case relay.State == "running" && !keepConnections:
 			steps = append(steps, Action{Verb: "disconnect", Type: "network", Name: localPorts, Peer: relay.Name, ID: relay.ID}, connect)
 		}
 		if relay.State != "running" {
 			steps = append(steps, Action{Verb: "start", Type: "container", Name: relay.Name, ID: relay.ID})
 		}
-		repairs = append(repairs, relayRepair{relay: relay, steps: steps})
+		if len(steps) > 0 {
+			repairs = append(repairs, relayRepair{instance: b.agent.Instance, relay: relay, steps: steps})
+		}
 	}
 	return repairs
 }
 
-// RepairRelays makes the relays of the project's running instances publish their ports again (relayRepairs), and says whether it tried
-// anything. A repair the engine refuses (the bind address is still missing) is a warning that names the relay: it does not keep the rest
-// of the project down, and the next `up` tries again. It is one function so that what watches the project can call it too.
-func RepairRelays(ctx context.Context, c *engine.Client, project string, dryRun bool, out io.Writer) (bool, error) {
+// RelayRepairOptions say how RepairRelays goes about it.
+type RelayRepairOptions struct {
+	// DryRun only says what it would do.
+	DryRun bool
+	// KeepConnections never disconnects a running relay, which would drop the connections open through it: a relay that runs on the
+	// network and publishes too little is left to `project up`. For a repair nobody asked for, such as the link's.
+	KeepConnections bool
+	// Instances, when set, are the only instances whose relay is repaired.
+	Instances []string
+}
+
+// RelayRepaired is how the repair of one instance's relay went: Err is the step the engine refused, nil when it took every step.
+type RelayRepaired struct {
+	Instance string
+	Relay    string
+	Err      error
+}
+
+// RepairRelays makes the relays of the project's running instances publish their ports again (relayRepairs), and says what it tried.
+// A repair the engine refuses (the bind address is still missing) is a warning that names the relay: it does not keep the rest of the
+// project down, and the next `up` tries again. It is one function for `up` and for the link, which heals relays by itself. The caller
+// holds the project's lock.
+func RepairRelays(ctx context.Context, c *engine.Client, project string, opts RelayRepairOptions, out io.Writer) ([]RelayRepaired, error) {
 	observed, err := Observe(ctx, c, project)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	repairs := relayRepairs(observed, project)
-	for _, repair := range repairs {
-		if dryRun {
+	var done []RelayRepaired
+	for _, repair := range relayRepairs(observed, project, opts.KeepConnections) {
+		if opts.Instances != nil && !slices.Contains(opts.Instances, repair.instance) {
+			continue
+		}
+		result := RelayRepaired{Instance: repair.instance, Relay: repair.relay.Name}
+		if opts.DryRun {
 			for _, step := range repair.steps {
 				fmt.Fprintf(out, "would %s\n", step)
 			}
-			continue
+		} else {
+			result.Err = repairRelay(ctx, c, repair, out)
 		}
-		repairRelay(ctx, c, repair, out)
+		done = append(done, result)
 	}
-	return len(repairs) > 0, nil
+	return done, nil
 }
 
-// repairRelay runs one relay's steps. A disconnect that fails does not stop the connect that follows: the relay may be off the network
-// already. A connect that fails stops the start: a relay started without the network runs publishing nothing, which is what is repaired.
-func repairRelay(ctx context.Context, c *engine.Client, repair relayRepair, out io.Writer) {
+// repairRelay runs one relay's steps, and returns the error of the one that stopped it. A disconnect that fails does not stop the
+// connect that follows: the relay may be off the network already. A connect that fails stops the start: a relay started without the
+// network runs publishing nothing, which is what is repaired.
+func repairRelay(ctx context.Context, c *engine.Client, repair relayRepair, out io.Writer) error {
 	for _, step := range repair.steps {
 		fmt.Fprintln(out, step)
 		var err error
@@ -155,9 +183,10 @@ func repairRelay(ctx context.Context, c *engine.Client, repair relayRepair, out 
 		}
 		fmt.Fprintf(out, "warning: %s: %v (is the local_ports bind address on the host?)\n", step, err)
 		if step.Verb != "disconnect" {
-			return
+			return fmt.Errorf("%s: %w", step, err)
 		}
 	}
+	return nil
 }
 
 // Unpublished are the local ports of running instances that their relay does not publish, by instance name and by instance id. What an

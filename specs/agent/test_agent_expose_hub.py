@@ -131,6 +131,44 @@ def test_a_local_exposure_is_not_served_as_a_preview(linked, fake_hub, shared_pr
     unexpose(linked, "dev")
 
 
+def relay_of(engine, project, name):
+    return next((c for c in engine.containers(project.name) if c.labels.get("ai.egzo.kind") == "relay" and c.labels.get("ai.egzo.instance") == name), None)
+
+
+def test_a_relay_that_failed_at_boot_heals_by_itself_while_the_link_runs(linked, fake_hub, shared_project, engine):
+    """What a boot without the local_ports bind address leaves (#551): the relay down and off local_ports. With the link running, nobody
+    runs `project up`: the hub is not shown the port while nothing publishes it, and the link connects the relay and starts it, after two
+    readings a few seconds apart, and says so in its log. The hub is then shown the port again."""
+    expose(linked, "dev", where="local")
+    relay = relay_of(engine, shared_project, linked.name)
+    local_ports = f"{shared_project.name}_local_ports"
+
+    def shown():
+        lines = fake_hub.feed(shared_project.name, "status")
+        agents = lines[-1]["Agents"] if lines else []
+        return [e for a in agents if a["Name"] == linked.name for e in a.get("Exposed") or [] if e["Port"] == 3102 and e["Where"] == "local"]
+
+    def healed():
+        raw = relay_of(engine, shared_project, linked.name).raw
+        published = [b for bindings in (raw["NetworkSettings"].get("Ports") or {}).values() for b in bindings or []]
+        return raw["State"]["Running"] and local_ports in raw["NetworkSettings"]["Networks"] and published
+
+    assert eventually(shown, seconds=45)
+    assert engine.run("stop", relay.name).returncode == 0
+    try:
+        cut = engine.run("network", "disconnect", local_ports, relay.name)
+        assert cut.returncode == 0, cut.stderr
+        assert eventually(lambda: not shown(), seconds=60), "the hub is not shown a port nothing publishes"
+        assert eventually(healed, seconds=150), "the link connected the relay and started it, without `project up`"
+        assert eventually(shown, seconds=60), "the hub is shown the port again"
+        logs = engine.run("logs", f"{shared_project.name}-link-1")
+        assert f"relay of {linked.name}: repaired without `project up`" in logs.stdout + logs.stderr, logs.stderr[-2000:]
+    finally:  # the project is shared with the specs that follow
+        engine.run("network", "connect", local_ports, relay.name)
+        engine.run("start", relay.name)
+        unexpose(linked, "dev")
+
+
 def address(worker, name="app"):
     """The address a preview has now, or "" when the project has none."""
     return worker.tool("expose", name=name, where="hub").get("structuredContent", {}).get("address", "")
