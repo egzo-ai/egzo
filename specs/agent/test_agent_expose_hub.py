@@ -164,10 +164,10 @@ def test_a_relay_that_failed_at_boot_heals_by_itself_while_the_link_runs(linked,
         logs = engine.run("logs", f"{shared_project.name}-link-1")
         assert f"relay of {linked.name}: repaired without `project up`" in logs.stdout + logs.stderr, logs.stderr[-2000:]
     finally:  # the project is shared with the specs that follow: put the relay back as it was, whatever happened
+        unexpose(linked, "dev")
         if local_ports not in relay_of(engine, shared_project, linked.name).raw["NetworkSettings"]["Networks"]:
             assert engine.run("network", "connect", local_ports, relay.name).returncode == 0
         assert engine.run("start", relay.name).returncode == 0
-        unexpose(linked, "dev")
 
 
 def address(worker, name="app"):

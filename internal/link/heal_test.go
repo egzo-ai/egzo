@@ -109,8 +109,36 @@ func TestANameTakenAgainIsAnotherInstance(t *testing.T) {
 	h.done(t0.Add(5*time.Second), due, nil, nil)
 	again := healTarget{ID: "i-2", Name: "coder-1"}
 	h.note(t0.Add(6*time.Second), []healTarget{again}, offTheNetwork)
-	if due, _ := h.note(t0.Add(11*time.Second), []healTarget{again}, offTheNetwork); !reflect.DeepEqual(due, []healTarget{again}) {
+	// i-1 is gone; the new coder-1 (i-2) has a relay off the network
+	newOne := stack.RelayHealth{Unpublished: stack.Unpublished{"coder-1": db, "i-2": db},
+		Present: map[string]bool{"coder-1": true, "i-2": true}, Healable: map[string]bool{"coder-1": true, "i-2": true}}
+	if due, _ := h.note(t0.Add(11*time.Second), []healTarget{again}, newOne); !reflect.DeepEqual(due, []healTarget{again}) {
 		t.Errorf("the new coder-1 owes nothing to the old one's backoff: %v", due)
+	}
+	if _, ok := h.tries[coder1.key()]; ok {
+		t.Errorf("the old coder-1 is forgotten: %v", h.tries)
+	}
+}
+
+func TestTheHealerSaysWhenItHasSomethingToFollow(t *testing.T) {
+	h := newRelayHealer()
+	if h.pending() {
+		t.Error("a new healer follows nothing")
+	}
+	t0 := time.Now()
+	h.note(t0, []healTarget{coder1}, offTheNetwork)
+	if !h.pending() {
+		t.Error("a claim to confirm")
+	}
+	due, _ := h.note(t0.Add(5*time.Second), []healTarget{coder1}, offTheNetwork)
+	h.done(t0.Add(5*time.Second), due, nil, nil)
+	h.note(t0.Add(6*time.Second), nil, offTheNetwork)
+	if !h.pending() {
+		t.Error("a relay tried that does not publish yet, claimed or not")
+	}
+	h.note(t0.Add(7*time.Second), nil, publishing)
+	if h.pending() {
+		t.Error("nothing once it publishes")
 	}
 }
 
