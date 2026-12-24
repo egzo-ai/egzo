@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,6 +101,7 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 			// the control sidecar says what an agent opened, not whether its relay publishes it: a relay that lost its network publishes
 			// nothing (#551), and the hub must not show a port that does not answer. A reading that fails keeps the line as it is.
 			if down, err := relays.get(time.Now()); err == nil {
+				d.heal(ctx, project, relays.at, brokenOf(line, down), os.Stderr)
 				line = withoutUnpublished(line, down)
 			}
 		}
