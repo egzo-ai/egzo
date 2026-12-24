@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -531,7 +532,7 @@ type Exposure struct {
 	Address  string `json:"address"`
 }
 
-// LocalPortsNotPublished is what ps says of an instance whose relay does not publish its local ports.
+// LocalPortsNotPublished is what ps says of a running instance whose relay does not publish all its local ports.
 const LocalPortsNotPublished = "(local ports not published: egzo project up repairs them)"
 
 // Row is one container of a project as `egzo ps` shows it.
@@ -581,18 +582,13 @@ func Rows(observed Observed, reported map[string]Report, published *Published) [
 			case row.Activity == "":
 				row.Activity = "starting"
 			}
-			if relay := relayOf(observed, r.Instance); relay != nil && r.State == "running" && !relayPublishes(*relay) {
-				// what the agent opened locally is not reachable: its relay publishes none of it, or not all (#551)
-				kept := row.Exposed[:0:0]
-				for _, e := range row.Exposed {
-					if e.Where != "local" {
-						kept = append(kept, e)
-					}
-				}
-				if len(kept) != len(row.Exposed) || len(relay.HostPorts) > 0 {
-					row.Status = strings.TrimSpace(row.Status + " " + LocalPortsNotPublished)
-				}
-				row.Exposed = kept
+			if missing := unpublishedOf(observed, r); len(missing) > 0 {
+				// what the agent opened locally on a port its relay does not publish is not reachable (#551)
+				down := Unpublished{r.Instance: missing}
+				row.Exposed = slices.DeleteFunc(slices.Clone(row.Exposed), func(e Exposure) bool {
+					return e.Where == "local" && down.Hides(r.Instance, e.Port, e.Protocol)
+				})
+				row.Status = strings.TrimSpace(row.Status + " " + LocalPortsNotPublished)
 			}
 			if published != nil {
 				row.Stale = Instance{Template: r.Service, TemplateHash: r.TemplateHash}.Stale(*published)
@@ -645,4 +641,15 @@ func Age(d time.Duration) string {
 		return fmt.Sprintf("%dh", int(d.Hours()))
 	}
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
+}
+
+// unpublishedOf are the ports the relay of a running instance does not publish.
+func unpublishedOf(observed Observed, agent Resource) []PortBinding {
+	if agent.State != "running" {
+		return nil
+	}
+	if relay := relayOf(observed, agent.Instance); relay != nil {
+		return unpublished(*relay)
+	}
+	return nil
 }

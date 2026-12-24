@@ -19,17 +19,37 @@ import (
 // network: when a start fails because the bind address is not there yet (Docker started before the host's address at boot), Docker drops
 // the relay's endpoint on it, and the next start joins only the instance's network, publishing nothing and saying nothing (#551).
 
-// relayPublishes says whether a relay publishes every host port it was made with.
-func relayPublishes(relay Resource) bool {
-	if relay.State != "running" {
+// PortBinding is one port a container publishes on the host: its own port and protocol, and the host's address and port.
+type PortBinding struct {
+	Port     int
+	Protocol string // tcp or udp
+	HostIP   string // empty or a wildcard for every address
+	HostPort int
+}
+
+// serves says whether a binding the engine reports publishes the one a container was made with: the same ports and protocol, and the
+// same address when one was asked for.
+func (b PortBinding) serves(want PortBinding) bool {
+	if b.Port != want.Port || b.Protocol != want.Protocol || b.HostPort != want.HostPort {
 		return false
 	}
-	for _, port := range relay.HostPorts {
-		if !slices.Contains(relay.Published, port) {
-			return false
+	return wildcardIP(want.HostIP) || b.HostIP == want.HostIP
+}
+
+func wildcardIP(ip string) bool { return ip == "" || ip == "0.0.0.0" || ip == "::" }
+
+// unpublished are the bindings a relay was made with that the engine does not publish now: all of them while it is not running.
+func unpublished(relay Resource) []PortBinding {
+	if relay.State != "running" {
+		return relay.Bindings
+	}
+	var missing []PortBinding
+	for _, want := range relay.Bindings {
+		if !slices.ContainsFunc(relay.Published, func(b PortBinding) bool { return b.serves(want) }) {
+			missing = append(missing, want)
 		}
 	}
-	return true
+	return missing
 }
 
 // relayOf is the relay of an instance, if it has one.
@@ -42,82 +62,145 @@ func relayOf(observed Observed, instance string) *Resource {
 	return nil
 }
 
-// relayRepairs is what puts back the published ports of the relays of running instances: a relay that is not running is started, one
-// that is not on the local_ports network is connected to it, and one that is on it and still publishes too little is connected again,
-// which makes the engine publish its ports. None restarts the relay. The relay of a stopped instance is left alone: it stopped with it.
-func relayRepairs(observed Observed, project string) []Action {
-	localPorts := LocalPortsNetwork(project)
-	var actions []Action
+// brokenRelays are the relays of running instances that do not publish all their ports, with what they miss. The relay of a stopped
+// instance is left out: it stopped with it.
+func brokenRelays(observed Observed) []brokenRelay {
+	var broken []brokenRelay
 	for _, agent := range observed.Resources {
 		if agent.Type != "container" || agent.Kind != kindAgent || agent.State != "running" {
 			continue
 		}
-		relay := relayOf(observed, agent.Instance)
-		if relay == nil || relayPublishes(*relay) {
-			continue
-		}
-		switch {
-		case relay.State != "running":
-			actions = append(actions, Action{Verb: "start", Type: "container", Name: relay.Name, ID: relay.ID})
-		case slices.Contains(relay.Networks, localPorts):
-			actions = append(actions,
-				Action{Verb: "disconnect", Type: "network", Name: localPorts, Peer: relay.Name, ID: relay.ID},
-				Action{Verb: "connect", Type: "network", Name: localPorts, Peer: relay.Name, ID: relay.ID})
-		default:
-			actions = append(actions, Action{Verb: "connect", Type: "network", Name: localPorts, Peer: relay.Name, ID: relay.ID})
+		if relay := relayOf(observed, agent.Instance); relay != nil {
+			if missing := unpublished(*relay); len(missing) > 0 {
+				broken = append(broken, brokenRelay{relay: *relay, agent: agent, missing: missing})
+			}
 		}
 	}
-	return actions
+	return broken
+}
+
+type brokenRelay struct {
+	relay, agent Resource
+	missing      []PortBinding
+}
+
+// relayRepair is what puts back one relay's published ports, in order.
+type relayRepair struct {
+	relay Resource
+	steps []Action
+}
+
+// relayRepairs puts back the published ports of the relays of running instances, without restarting any. A relay that is not on the
+// local_ports network is connected to it first: started without it, it would run publishing nothing (#551). A relay on it that runs and
+// still publishes too little is disconnected and connected again, which makes the engine publish its ports again and drops the
+// connections open through it. A relay that is not running is then started.
+func relayRepairs(observed Observed, project string) []relayRepair {
+	localPorts := LocalPortsNetwork(project)
+	var repairs []relayRepair
+	for _, b := range brokenRelays(observed) {
+		relay := b.relay
+		connect := Action{Verb: "connect", Type: "network", Name: localPorts, Peer: relay.Name, ID: relay.ID}
+		var steps []Action
+		switch {
+		case !slices.Contains(relay.Networks, localPorts):
+			steps = append(steps, connect)
+		case relay.State == "running":
+			steps = append(steps, Action{Verb: "disconnect", Type: "network", Name: localPorts, Peer: relay.Name, ID: relay.ID}, connect)
+		}
+		if relay.State != "running" {
+			steps = append(steps, Action{Verb: "start", Type: "container", Name: relay.Name, ID: relay.ID})
+		}
+		repairs = append(repairs, relayRepair{relay: relay, steps: steps})
+	}
+	return repairs
 }
 
 // RepairRelays makes the relays of the project's running instances publish their ports again (relayRepairs), and says whether it tried
 // anything. A repair the engine refuses (the bind address is still missing) is a warning that names the relay: it does not keep the rest
-// of the project down, and the next `up` tries again.
+// of the project down, and the next `up` tries again. It is one function so that what watches the project can call it too.
 func RepairRelays(ctx context.Context, c *engine.Client, project string, dryRun bool, out io.Writer) (bool, error) {
 	observed, err := Observe(ctx, c, project)
 	if err != nil {
 		return false, err
 	}
-	actions := relayRepairs(observed, project)
-	failed := map[string]bool{}
-	for _, a := range actions {
-		if failed[a.Peer+a.Name] {
-			continue
-		}
-		fmt.Fprintln(out, a)
+	repairs := relayRepairs(observed, project)
+	for _, repair := range repairs {
 		if dryRun {
+			for _, step := range repair.steps {
+				fmt.Fprintf(out, "would %s\n", step)
+			}
 			continue
 		}
-		switch a.Verb {
-		case "start":
-			err = c.API.ContainerStart(ctx, a.ID, container.StartOptions{})
-		case "disconnect":
-			err = c.API.NetworkDisconnect(ctx, a.Name, a.ID, true)
-		case "connect":
-			err = c.API.NetworkConnect(ctx, a.Name, a.ID, &network.EndpointSettings{})
-		}
-		if err != nil {
-			failed[a.Peer+a.Name] = true
-			fmt.Fprintf(out, "warning: %s: %v (is the local_ports bind address on the host?)\n", a, err)
-		}
+		repairRelay(ctx, c, repair, out)
 	}
-	return len(actions) > 0, nil
+	return len(repairs) > 0, nil
 }
 
-// LocalPortsDown are the running instances whose relay does not publish their local ports, by instance name and by instance id: what
-// they say is open for the local machine is not reachable, and nothing should say it is. RepairRelays is what puts them back.
-func LocalPortsDown(observed Observed) map[string]bool {
-	down := map[string]bool{}
-	for _, agent := range observed.Resources {
-		if agent.Type != "container" || agent.Kind != kindAgent || agent.State != "running" {
+// repairRelay runs one relay's steps. A disconnect that fails does not stop the connect that follows: the relay may be off the network
+// already. A connect that fails stops the start: a relay started without the network runs publishing nothing, which is what is repaired.
+func repairRelay(ctx context.Context, c *engine.Client, repair relayRepair, out io.Writer) {
+	for _, step := range repair.steps {
+		fmt.Fprintln(out, step)
+		var err error
+		switch step.Verb {
+		case "start":
+			err = c.API.ContainerStart(ctx, step.ID, container.StartOptions{})
+		case "disconnect":
+			err = c.API.NetworkDisconnect(ctx, step.Name, step.ID, true)
+		case "connect":
+			err = c.API.NetworkConnect(ctx, step.Name, step.ID, &network.EndpointSettings{})
+		}
+		if err == nil {
 			continue
 		}
-		if relay := relayOf(observed, agent.Instance); relay != nil && !relayPublishes(*relay) {
-			down[agent.Instance] = true
-			if agent.InstanceID != "" {
-				down[agent.InstanceID] = true
+		fmt.Fprintf(out, "warning: %s: %v (is the local_ports bind address on the host?)\n", step, err)
+		if step.Verb != "disconnect" {
+			return
+		}
+	}
+}
+
+// Unpublished are the local ports of running instances that their relay does not publish, by instance name and by instance id. What an
+// instance says is open for the local machine on one of them is not reachable, and nothing should say it is. RepairRelays puts them back.
+type Unpublished map[string][]PortBinding
+
+// UnpublishedPorts reads them from what Observe saw.
+func UnpublishedPorts(observed Observed) Unpublished {
+	down := Unpublished{}
+	for _, b := range brokenRelays(observed) {
+		down.add(b.agent.Instance, b.agent.InstanceID, b.missing)
+	}
+	return down
+}
+
+// UnpublishedByRelays reads them from the relays alone (ObserveRelays): for a reader that knows the instances it asks about run, as the
+// control sidecar's status says of an instance with an open port.
+func UnpublishedByRelays(observed Observed) Unpublished {
+	down := Unpublished{}
+	for _, relay := range observed.Resources {
+		if relay.Type == "container" && relay.Kind == kindRelay {
+			if missing := unpublished(relay); len(missing) > 0 {
+				down.add(relay.Instance, relay.InstanceID, missing)
 			}
 		}
 	}
 	return down
+}
+
+func (u Unpublished) add(instance, id string, missing []PortBinding) {
+	if instance != "" {
+		u[instance] = missing
+	}
+	if id != "" {
+		u[id] = missing
+	}
+}
+
+// Hides says whether a port an instance (by name or id) opened for the local machine is one its relay does not publish. protocol is the
+// declared one: http goes over tcp.
+func (u Unpublished) Hides(instance string, port int, protocol string) bool {
+	if protocol != "udp" {
+		protocol = "tcp"
+	}
+	return slices.ContainsFunc(u[instance], func(b PortBinding) bool { return b.Port == port && b.Protocol == protocol })
 }

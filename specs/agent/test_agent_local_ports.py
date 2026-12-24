@@ -279,12 +279,40 @@ def test_a_relay_that_is_down_while_its_agent_runs_is_started_by_project_up(proj
     address = expose(alpha, "db")
     relay = relay_of(engine, project, "alpha")
     assert engine.run("stop", relay.name).returncode == 0
-    assert talk_tcp(address) == b""
-    assert "local ports not published" in ps_row(project, "alpha")["status"]
-    up = project.up()
-    assert f"start container {relay.name}" in up.stdout, up.stdout
-    assert eventually(lambda: talk_tcp(address) == b"tcp:alpha:hello\n", seconds=30)
-    assert project.up().stdout.strip().endswith("nothing to do"), "a relay that publishes its ports is left alone"
+    try:
+        assert talk_tcp(address) == b""
+        assert "local ports not published" in ps_row(project, "alpha")["status"]
+        up = project.up()
+        assert f"start container {relay.name}" in up.stdout, up.stdout
+        assert eventually(lambda: talk_tcp(address) == b"tcp:alpha:hello\n", seconds=30)
+        assert project.up().stdout.strip().endswith("nothing to do"), "a relay that publishes its ports is left alone"
+    finally:  # the project is shared with the specs that follow
+        engine.run("start", relay.name)
+
+
+def test_a_relay_that_failed_at_boot_and_lost_its_network_is_connected_before_it_is_started(project, engine, alpha):
+    """What a boot without the bind address leaves (#551): the relay is down and the engine dropped its endpoint on local_ports. Started as
+    it is, it would run publishing nothing; `project up` connects it first, then starts it, and one `up` is enough."""
+    address = expose(alpha, "db")
+    relay = relay_of(engine, project, "alpha")
+    local_ports = f"{project.name}_local_ports"
+    assert engine.run("stop", relay.name).returncode == 0
+    try:
+        cut = engine.run("network", "disconnect", local_ports, relay.name)
+        assert cut.returncode == 0, cut.stderr
+        assert talk_tcp(address) == b""
+        assert "local ports not published" in ps_row(project, "alpha")["status"]
+        lines = project.up().stdout.splitlines()
+        connect, start = f"connect network {local_ports} to {relay.name}", f"start container {relay.name}"
+        assert connect in lines and start in lines and lines.index(connect) < lines.index(start), lines
+        assert local_ports in relay_of(engine, project, "alpha").raw["NetworkSettings"]["Networks"]
+        assert eventually(lambda: talk_tcp(address) == b"tcp:alpha:hello\n", seconds=30), "one up is enough"
+        row = ps_row(project, "alpha")
+        assert [e for e in row.get("exposed") or [] if e["where"] == "local"] and "not published" not in row["status"], row
+        assert project.up().stdout.strip().endswith("nothing to do")
+    finally:  # the project is shared with the specs that follow
+        engine.run("network", "connect", local_ports, relay.name)
+        engine.run("start", relay.name)
 
 
 # --- no way in for the agent ---------------------------------------------------------------------------------------------
