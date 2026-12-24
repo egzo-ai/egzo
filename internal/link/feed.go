@@ -85,9 +85,9 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 	if len(list) == 0 {
 		return ErrNoProject{Name: project}
 	}
-	relays := relayReading{read: func() (stack.Unpublished, error) {
+	relays := relayReading{read: func() (stack.RelayHealth, error) {
 		observed, err := stack.ObserveRelays(ctx, d.client, project)
-		return stack.UnpublishedByRelays(observed), err
+		return stack.RelayHealthOf(observed, project), err
 	}}
 	return followLines(ctx, d, list[0].ID, container.LogsOptions{ShowStdout: true, Follow: true, Tail: statusTail}, func(raw []byte) error {
 		line, ok, err := parseStatusLine(raw)
@@ -97,12 +97,13 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 		if !ok {
 			return nil
 		}
-		if hasLocalExposure(line) {
-			// the control sidecar says what an agent opened, not whether its relay publishes it: a relay that lost its network publishes
-			// nothing (#551), and the hub must not show a port that does not answer. A reading that fails keeps the line as it is.
-			if down, err := relays.get(time.Now()); err == nil {
-				d.heal(ctx, project, relays.at, brokenOf(line, down), os.Stderr)
-				line = withoutUnpublished(line, down)
+		// the control sidecar says what an agent opened, not whether its relay publishes it: a relay that lost its network publishes
+		// nothing (#551). The hub must not show a port that does not answer, and the link heals what it can. A reading that fails keeps
+		// the line as it is. Every line is read against the relays, so the healer also hears of a port no longer claimed.
+		if health, err := relays.get(time.Now()); err == nil {
+			d.heal(ctx, project, relays.at, line, health, os.Stderr)
+			if hasLocalExposure(line) {
+				line = withoutUnpublished(line, health.Unpublished)
 			}
 		}
 		on(line)
@@ -113,23 +114,24 @@ func (d *Engine) FollowStatus(ctx context.Context, project string, on func(Statu
 // relayFreshness is how long a reading of the relays serves: the lines of the tail read on following come at once and share one.
 const relayFreshness = 3 * time.Second
 
-// relayReading is the last reading of what the relays do not publish, read again once it is older than relayFreshness.
+// relayReading is the last reading of the relays, read again once it is older than relayFreshness.
 type relayReading struct {
-	read func() (stack.Unpublished, error)
-	at   time.Time
-	down stack.Unpublished
+	read   func() (stack.RelayHealth, error)
+	at     time.Time
+	health stack.RelayHealth
+	known  bool
 }
 
-func (r *relayReading) get(now time.Time) (stack.Unpublished, error) {
-	if r.down != nil && now.Sub(r.at) < relayFreshness {
-		return r.down, nil
+func (r *relayReading) get(now time.Time) (stack.RelayHealth, error) {
+	if r.known && now.Sub(r.at) < relayFreshness {
+		return r.health, nil
 	}
-	down, err := r.read()
+	health, err := r.read()
 	if err != nil {
-		return nil, err
+		return stack.RelayHealth{}, err
 	}
-	r.at, r.down = now, down
-	return down, nil
+	r.at, r.health, r.known = now, health, true
+	return health, nil
 }
 
 func hasLocalExposure(line StatusLine) bool {

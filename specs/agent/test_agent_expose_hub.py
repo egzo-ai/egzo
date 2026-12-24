@@ -139,7 +139,6 @@ def test_a_relay_that_failed_at_boot_heals_by_itself_while_the_link_runs(linked,
     """What a boot without the local_ports bind address leaves (#551): the relay down and off local_ports. With the link running, nobody
     runs `project up`: the hub is not shown the port while nothing publishes it, and the link connects the relay and starts it, after two
     readings a few seconds apart, and says so in its log. The hub is then shown the port again."""
-    expose(linked, "dev", where="local")
     relay = relay_of(engine, shared_project, linked.name)
     local_ports = f"{shared_project.name}_local_ports"
 
@@ -153,9 +152,10 @@ def test_a_relay_that_failed_at_boot_heals_by_itself_while_the_link_runs(linked,
         published = [b for bindings in (raw["NetworkSettings"].get("Ports") or {}).values() for b in bindings or []]
         return raw["State"]["Running"] and local_ports in raw["NetworkSettings"]["Networks"] and published
 
-    assert eventually(shown, seconds=45)
-    assert engine.run("stop", relay.name).returncode == 0
     try:
+        expose(linked, "dev", where="local")
+        assert eventually(shown, seconds=45)
+        assert engine.run("stop", relay.name).returncode == 0
         cut = engine.run("network", "disconnect", local_ports, relay.name)
         assert cut.returncode == 0, cut.stderr
         assert eventually(lambda: not shown(), seconds=60), "the hub is not shown a port nothing publishes"
@@ -163,9 +163,10 @@ def test_a_relay_that_failed_at_boot_heals_by_itself_while_the_link_runs(linked,
         assert eventually(shown, seconds=60), "the hub is shown the port again"
         logs = engine.run("logs", f"{shared_project.name}-link-1")
         assert f"relay of {linked.name}: repaired without `project up`" in logs.stdout + logs.stderr, logs.stderr[-2000:]
-    finally:  # the project is shared with the specs that follow
-        engine.run("network", "connect", local_ports, relay.name)
-        engine.run("start", relay.name)
+    finally:  # the project is shared with the specs that follow: put the relay back as it was, whatever happened
+        if local_ports not in relay_of(engine, shared_project, linked.name).raw["NetworkSettings"]["Networks"]:
+            assert engine.run("network", "connect", local_ports, relay.name).returncode == 0
+        assert engine.run("start", relay.name).returncode == 0
         unexpose(linked, "dev")
 
 

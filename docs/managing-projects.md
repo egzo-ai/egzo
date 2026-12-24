@@ -67,7 +67,8 @@ it or the agent:
   open through it.
 
 A project linked to a [hub](hub.md) heals its relays by itself once `up` has run: when an agent has opened a local port that its relay
-still does not publish a few seconds later, the link connects the relay to `local_ports` and starts it, under the project's lock, and says
+still does not publish in two of the agent's status updates at least 5 seconds apart (within about a minute: an idle agent's status comes
+every 30 seconds), the link connects the relay to `local_ports` and starts it, under the project's lock, and says
 so in its log (`docker logs <project>-link-1`). If the engine refuses (the bind address is still missing), the link warns once and tries
 again later, waiting longer each time, up to every 5 minutes. The link never disconnects a running relay: one that publishes only some of
 its ports waits for `egzo project up`.

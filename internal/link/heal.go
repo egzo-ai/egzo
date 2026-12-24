@@ -5,6 +5,7 @@ package link
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/stack"
 )
 
@@ -40,63 +42,98 @@ func healBackoff(tries int) time.Duration {
 	return min(wait, 5*time.Minute)
 }
 
-// relayHealer decides which relays to repair, from the readings it is told of. Its decisions are by instance name.
+// relayHealer decides which relays to repair, from the readings it is told of. What it keeps is by instance id (by name for an instance
+// whose status has none): a name taken again later is another instance, with nothing of the old one's.
 type relayHealer struct {
 	mu    sync.Mutex
-	seen  map[string]time.Time // the first reading that showed the relay broken
-	tries map[string]healTries
-	busy  bool // a repair is under way: no other starts
+	seen  map[string]time.Time // the first reading in which the instance claimed a port its relay could be healed of
+	tries map[string]healTries // the relays tried, until a reading shows them publishing everything, or gone
+	busy  bool                 // a repair is under way: no other starts
 }
 
 type healTries struct {
+	target healTarget
 	count  int
 	next   time.Time
 	warned bool
 }
 
+// healTarget is an instance whose relay may be healed.
+type healTarget struct{ ID, Name string }
+
+func (t healTarget) key() string { return cmp.Or(t.ID, t.Name) }
+
 func newRelayHealer() *relayHealer {
 	return &relayHealer{seen: map[string]time.Time{}, tries: map[string]healTries{}}
 }
 
-// note takes a reading made at at, in which broken are the instances whose relay does not publish a port they opened. It returns the
-// ones to repair now, and the ones that were tried and publish again.
-func (h *relayHealer) note(at time.Time, broken []string) (due, healed []string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for name := range h.seen {
-		if !slices.Contains(broken, name) {
-			delete(h.seen, name)
+// claims are the agents of a status line that say they opened a local port their relay does not publish, and whose relay a repair that
+// never disconnects it can heal (down, or off local_ports). Such an agent runs. A relay that runs on the network and publishes too little
+// is no claim: the link leaves it to `project up`.
+func claims(line StatusLine, health stack.RelayHealth) []healTarget {
+	var out []healTarget
+	for _, a := range line.Agents {
+		if !health.Healable[a.ID] && !health.Healable[a.Name] {
+			continue
+		}
+		for _, e := range a.Exposed {
+			if e.Where == hublink.WhereLocal && (health.Unpublished.Hides(a.ID, e.Port, e.Protocol) || health.Unpublished.Hides(a.Name, e.Port, e.Protocol)) {
+				out = append(out, healTarget{ID: a.ID, Name: a.Name})
+				break
+			}
 		}
 	}
-	for name := range h.tries {
-		if !slices.Contains(broken, name) {
-			healed = append(healed, name)
-			delete(h.tries, name)
+	return out
+}
+
+// note takes a reading made at at: claimed are the claims of a status line read against it (claims), and health what the relays say.
+// It returns the instances to repair now, and the names of those tried whose relay publishes everything again. Whether a relay healed is
+// what the relays say, whether or not its agent still claims a port: an agent that closed its port does not heal its relay.
+func (h *relayHealer) note(at time.Time, claimed []healTarget, health stack.RelayHealth) (due []healTarget, healed []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	keys := map[string]bool{}
+	for _, c := range claimed {
+		keys[c.key()] = true
+	}
+	for key := range h.seen {
+		if !keys[key] {
+			delete(h.seen, key) // no claim in this reading: the next one starts over
+		}
+	}
+	for key, t := range h.tries {
+		present := health.Present[t.target.ID] || health.Present[t.target.Name]
+		down := len(health.Unpublished[t.target.ID]) > 0 || len(health.Unpublished[t.target.Name]) > 0
+		switch {
+		case !present:
+			delete(h.tries, key) // the instance is gone
+		case !down:
+			healed = append(healed, t.target.Name)
+			delete(h.tries, key)
 		}
 	}
 	slices.Sort(healed)
-	for _, name := range broken {
-		first, ok := h.seen[name]
+	for _, c := range claimed {
+		first, ok := h.seen[c.key()]
 		if !ok {
-			h.seen[name] = at
+			h.seen[c.key()] = at
 			continue
 		}
-		if at.Sub(first) < healConfirm || at.Before(h.tries[name].next) {
+		if at.Sub(first) < healConfirm || at.Before(h.tries[c.key()].next) {
 			continue
 		}
-		due = append(due, name)
+		due = append(due, c)
 	}
 	if h.busy || len(due) == 0 {
 		return nil, healed
 	}
-	slices.Sort(due)
 	h.busy = true
 	return due, healed
 }
 
 // done says how a repair of due ended at at. It returns the ones that failed for the first time: those are warned of, and later
 // failures are not. A repair skipped because the project's lock is held is no try.
-func (h *relayHealer) done(at time.Time, due []string, results []stack.RelayRepaired, err error) (warn []string) {
+func (h *relayHealer) done(at time.Time, due []healTarget, results []stack.RelayRepaired, err error) (warn []healTarget) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.busy = false
@@ -104,21 +141,22 @@ func (h *relayHealer) done(at time.Time, due []string, results []stack.RelayRepa
 	if errors.As(err, &locked) {
 		return nil
 	}
-	for _, name := range due {
+	for _, target := range due {
 		failed := err != nil
 		for _, r := range results {
-			if r.Instance == name && r.Err != nil {
+			if r.Instance == target.Name && r.Err != nil {
 				failed = true
 			}
 		}
-		t := h.tries[name]
+		t := h.tries[target.key()]
+		t.target = target
 		t.count++
 		t.next = at.Add(healBackoff(t.count))
 		if failed && !t.warned {
 			t.warned = true
-			warn = append(warn, name)
+			warn = append(warn, target)
 		}
-		h.tries[name] = t
+		h.tries[target.key()] = t
 	}
 	return warn
 }
@@ -138,24 +176,11 @@ func (d *Engine) healer(project string) *relayHealer {
 	return h
 }
 
-// brokenOf are the agents of a status line that say they opened a local port their relay does not publish: such an agent runs.
-func brokenOf(line StatusLine, down stack.Unpublished) []string {
-	var broken []string
-	for _, a := range line.Agents {
-		for _, e := range a.Exposed {
-			if e.Where == "local" && (down.Hides(a.ID, e.Port, e.Protocol) || down.Hides(a.Name, e.Port, e.Protocol)) {
-				broken = append(broken, a.Name)
-				break
-			}
-		}
-	}
-	return broken
-}
-
-// heal takes a reading of the relays made at at and repairs what is due, in the background: following the status goes on meanwhile.
-func (d *Engine) heal(ctx context.Context, project string, at time.Time, broken []string, log io.Writer) {
+// heal reads a status line against a reading of the relays made at at, and repairs what is due in the background: following the status
+// goes on meanwhile.
+func (d *Engine) heal(ctx context.Context, project string, at time.Time, line StatusLine, health stack.RelayHealth, log io.Writer) {
 	h := d.healer(project)
-	due, healed := h.note(at, broken)
+	due, healed := h.note(at, claims(line, health), health)
 	for _, name := range healed {
 		fmt.Fprintf(log, "relay of %s: publishes its local ports again\n", name)
 	}
@@ -163,22 +188,26 @@ func (d *Engine) heal(ctx context.Context, project string, at time.Time, broken 
 		return
 	}
 	go func() {
-		results, said, err := d.repairRelays(ctx, project, due)
+		names := make([]string, len(due))
+		for i, t := range due {
+			names[i] = t.Name
+		}
+		results, said, err := d.repairRelays(ctx, project, names)
 		warn := h.done(time.Now(), due, results, err)
 		for _, r := range results {
 			if r.Err == nil {
 				fmt.Fprintf(log, "relay of %s: repaired without `project up`: %s\n", r.Instance, said[r.Instance])
 			}
 		}
-		for _, name := range warn {
+		for _, target := range warn {
 			why := err
 			for _, r := range results {
-				if r.Instance == name && r.Err != nil {
+				if r.Instance == target.Name && r.Err != nil {
 					why = r.Err
 				}
 			}
 			fmt.Fprintf(log, "warning: relay of %s: not repaired: %v (is the local_ports bind address on the host?); "+
-				"the link tries again, up to every 5 minutes, and says nothing more until it is repaired\n", name, why)
+				"the link tries again, up to every 5 minutes, and says nothing more until it is repaired\n", target.Name, why)
 		}
 	}()
 }
@@ -199,15 +228,20 @@ func (d *Engine) repairRelays(ctx context.Context, project string, instances []s
 			fmt.Fprintf(os.Stderr, "warning: the project lock was not released: %v\n", releaseErr)
 		}
 	}()
+	var out bytes.Buffer
+	results, err = stack.RepairRelays(ctx, d.client, project, stack.RelayRepairOptions{KeepConnections: true, Instances: instances}, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 	said = map[string]string{}
-	for _, name := range instances {
-		var out bytes.Buffer
-		repaired, err := stack.RepairRelays(ctx, d.client, project, stack.RelayRepairOptions{KeepConnections: true, Instances: []string{name}}, &out)
-		if err != nil {
-			return results, said, err
+	for _, r := range results {
+		var steps []string
+		for _, step := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+			if strings.HasSuffix(step, " "+r.Relay) {
+				steps = append(steps, step)
+			}
 		}
-		results = append(results, repaired...)
-		said[name] = strings.ReplaceAll(strings.TrimSpace(out.String()), "\n", "; ")
+		said[r.Instance] = strings.Join(steps, "; ")
 	}
 	return results, said, nil
 }
