@@ -202,18 +202,37 @@ func UnpublishedPorts(observed Observed) Unpublished {
 	return down
 }
 
-// UnpublishedByRelays reads them from the relays alone (ObserveRelays): for a reader that knows the instances it asks about run, as the
-// control sidecar's status says of an instance with an open port.
-func UnpublishedByRelays(observed Observed) Unpublished {
-	down := Unpublished{}
+// RelayHealth is what the relays alone (ObserveRelays) say, by instance name and by instance id: for a reader that knows the instances it
+// asks about run, as the control sidecar's status says of an instance with an open port.
+type RelayHealth struct {
+	// Unpublished are the ports each relay does not publish.
+	Unpublished Unpublished
+	// Present are the instances that have a relay.
+	Present map[string]bool
+	// Healable are the instances whose relay does not publish all its ports and is down or off local_ports: what a repair that never
+	// disconnects a running relay (KeepConnections) can put back.
+	Healable map[string]bool
+}
+
+// RelayHealthOf reads RelayHealth from the project's relays.
+func RelayHealthOf(observed Observed, project string) RelayHealth {
+	health := RelayHealth{Unpublished: Unpublished{}, Present: map[string]bool{}, Healable: map[string]bool{}}
+	localPorts := LocalPortsNetwork(project)
 	for _, relay := range observed.Resources {
-		if relay.Type == "container" && relay.Kind == kindRelay {
-			if missing := unpublished(relay); len(missing) > 0 {
-				down.add(relay.Instance, relay.InstanceID, missing)
+		if relay.Type != "container" || relay.Kind != kindRelay {
+			continue
+		}
+		keys := slices.DeleteFunc([]string{relay.Instance, relay.InstanceID}, func(k string) bool { return k == "" })
+		missing := unpublished(relay)
+		for _, k := range keys {
+			health.Present[k] = true
+			if len(missing) > 0 {
+				health.Unpublished[k] = missing
+				health.Healable[k] = relay.State != "running" || !slices.Contains(relay.Networks, localPorts)
 			}
 		}
 	}
-	return down
+	return health
 }
 
 func (u Unpublished) add(instance, id string, missing []PortBinding) {

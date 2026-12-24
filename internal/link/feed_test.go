@@ -186,7 +186,7 @@ func TestTheHubIsNotToldOfALocalPortTheRelayDoesNotPublish(t *testing.T) {
 
 func TestTheLinesOfATailShareOneReadingOfTheRelays(t *testing.T) {
 	reads := 0
-	r := relayReading{read: func() (stack.Unpublished, error) { reads++; return stack.Unpublished{}, nil }}
+	r := relayReading{read: func() (stack.RelayHealth, error) { reads++; return stack.RelayHealth{}, nil }}
 	now := time.Now()
 	for i := range 100 {
 		if _, err := r.get(now.Add(time.Duration(i) * time.Millisecond)); err != nil {

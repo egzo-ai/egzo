@@ -112,7 +112,7 @@ func TestPsDoesNotShowALocalPortTheRelayDoesNotPublish(t *testing.T) {
 
 func TestWhatARelayDoesNotPublishIsNamedByInstanceNameAndID(t *testing.T) {
 	partial := relayCase("running", "running", both, web)
-	for _, down := range []Unpublished{UnpublishedPorts(partial), UnpublishedByRelays(Observed{Resources: partial.Resources[1:]})} {
+	for _, down := range []Unpublished{UnpublishedPorts(partial), RelayHealthOf(Observed{Resources: partial.Resources[1:]}, "p").Unpublished} {
 		if !down.Hides("coder-1", 5432, "tcp") || down.Hides("coder-1", 3000, "http") || down.Hides("coder-1", 5432, "udp") {
 			t.Errorf("only db is down: %v", down)
 		}
@@ -150,6 +150,30 @@ func TestARepairNobodyAskedForNeverDisconnectsARunningRelay(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: repairs = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestTheRelaysAloneSayWhichCanBeHealedWithoutADisconnect(t *testing.T) {
+	cases := []struct {
+		name     string
+		observed Observed
+		down     bool
+		healable bool
+	}{
+		{"publishes everything", relayCase("running", "running", both, web, db), false, false},
+		{"lost the network (#551)", relayCase("running", "running", inner), true, true},
+		{"down, on the network", relayCase("running", "exited", both), true, true},
+		{"running on the network, publishing too little", relayCase("running", "running", both, web), true, false},
+	}
+	for _, c := range cases {
+		relays := Observed{Resources: c.observed.Resources[1:]}
+		relays.Resources[0].InstanceID = "i-1"
+		health := RelayHealthOf(relays, "p")
+		for _, key := range []string{"coder-1", "i-1"} {
+			if !health.Present[key] || (len(health.Unpublished[key]) > 0) != c.down || health.Healable[key] != c.healable {
+				t.Errorf("%s, by %s: present=%v unpublished=%v healable=%v", c.name, key, health.Present[key], health.Unpublished[key], health.Healable[key])
+			}
 		}
 	}
 }
