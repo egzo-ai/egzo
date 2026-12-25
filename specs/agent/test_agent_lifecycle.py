@@ -95,6 +95,37 @@ def test_rm_removes_an_instance_whole_and_refuses_what_it_should(sandbox, engine
     assert engine.instance(sandbox.name, "coder-2") is None
 
 
+def test_rm_dry_run_with_names_says_what_it_would_remove_and_removes_nothing(sandbox, engine):
+    for name in ("d1", "d2"):
+        sandbox.spawn("coder", name)
+    sandbox.ok("stop d1")
+    before = {name: leftovers(engine, sandbox, name) for name in ("d1", "d2")}
+    assert all(before.values())
+
+    def unchanged():
+        assert engine.instance(sandbox.name, "d1").raw["State"]["Running"] is False
+        assert engine.instance(sandbox.name, "d2").raw["State"]["Running"] is True
+        assert {name: leftovers(engine, sandbox, name) for name in ("d1", "d2")} == before
+
+    assert sandbox.ok("agent rm d1 --dry-run").stdout == "would remove d1\n"
+    unchanged()
+    assert sandbox.ok("agent rm d1 d2 --force --dry-run").stdout == "would remove d1\nwould remove d2\n"
+    unchanged()
+    lines = sandbox.ok("agent rm d1 --dry-run --json").stdout.splitlines()
+    assert lines[0] == "would remove d1" and json.loads(lines[1]) == {"removed": []}, "as with a filter"
+    unchanged()
+
+    # what the real command refuses, the dry run refuses with the same error
+    for names in ("d1 d2", "d1 ghost", "coder"):
+        dry, real = sandbox.sh(f"agent rm {names} --dry-run"), sandbox.sh(f"agent rm {names}")
+        assert real.returncode != 0 and (dry.returncode, dry.stderr) == (real.returncode, real.stderr), names
+        assert dry.stdout == "", names
+    unchanged()
+
+    sandbox.ok("agent rm d1")
+    assert engine.instance(sandbox.name, "d1") is None and not leftovers(engine, sandbox, "d1")
+
+
 def test_a_removed_name_is_spawned_again_with_nothing_of_the_old_instance(sandbox, engine):
     sandbox.spawn("coder", "again")
     assert in_instance(engine, sandbox, "again", "echo old > /tmp/marker").returncode == 0
