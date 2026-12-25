@@ -299,8 +299,11 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_id);
 `
 
-// ErrOldSchema is returned by Open for a database made by another version of the hub.
+// ErrOldSchema is returned by Open for a database made by an older version of the hub.
 var ErrOldSchema = errors.New("the database was made by another version of the hub")
+
+// ErrNewerSchema is returned by Open for a database made by a newer hub, as after a rollback.
+var ErrNewerSchema = errors.New("the database was made by a newer version of the hub")
 
 // Open opens (and creates) the database at path; ":memory:" gives a private one for tests.
 func Open(path string) (*Store, error) {
@@ -318,6 +321,9 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	if err := prepare(db); err != nil {
 		_ = db.Close() // best effort: the error above is the one to report
+		if errors.Is(err, ErrNewerSchema) {
+			return nil, fmt.Errorf("%w: upgrade the hub (%s is unchanged)", err, path)
+		}
 		if errors.Is(err, ErrOldSchema) {
 			return nil, fmt.Errorf("%w: remove %s and start again (before 1.0 the hub has no migrations)", err, path)
 		}
@@ -334,6 +340,9 @@ func prepare(db *sql.DB) error {
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables); err != nil {
 		return err
+	}
+	if tables > 0 && version > schemaVersion {
+		return ErrNewerSchema
 	}
 	if tables > 0 && version != schemaVersion {
 		return ErrOldSchema

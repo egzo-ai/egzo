@@ -574,8 +574,9 @@ All settings are environment variables. The compose file passes the common ones 
 The hub does not terminate TLS. Behind a proxy set `EGZO_TRUSTED_PROXIES`, so the login redirect and the cookies use the right
 address and scheme.
 
-The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
-refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
+The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by an older version
+refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). One made by
+a newer version, as after a rollback, it refuses too and leaves unchanged: upgrade the hub. This
 release moves the schema to version 14 (every reference to an agent is its instance id, and the hub keeps the agents it has seen, removed
 ones too), so an existing `hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
 again on each browser.
