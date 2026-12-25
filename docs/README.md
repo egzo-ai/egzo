@@ -36,6 +36,10 @@ detail, and the executable specs in `specs/` are the status report.
 15. [The security model](security.md): what is enforced and what is not
 16. [Troubleshooting](troubleshooting.md)
 
+## Similar projects
+
+- [Alternatives](alternatives.md): other sandboxes and orchestrators, and how egzo compares (work in progress)
+
 ## Reference
 
 How things work inside, for maintainers and the curious; moved from the design pages of the old roadmap.

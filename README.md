@@ -165,6 +165,7 @@ main inspiration, and this is what I wanted to improve:
 | **License** | AGPL-3.0-only | proprietary | Apache-2.0 (sandbox part) | Apache-2.0 | Apache-2.0 |
 
 Docker sbx and OpenShell are sandboxes. Scion is more an orchestration platform. With Egzo I am attempting to do both.
+More of them in [Alternatives](docs/alternatives.md).
 
 ## Supported platforms
 
