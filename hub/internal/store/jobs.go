@@ -135,7 +135,8 @@ func scanJob(row interface{ Scan(...any) error }) (Job, error) {
 }
 
 // SaveJob records a job request or an update to it. Every job.* event carries a full snapshot, so the record is upserted as it
-// stands; only the hub's own timestamps and the decision's actor are kept across updates.
+// stands; only the hub's own timestamps and the decision's actor are kept across updates. A pending request brings its own files, even
+// none, so that verified files never stand under another request; later states carry none and keep them.
 func (s *Store) SaveJob(ctx context.Context, j Job) error {
 	if j.Created.IsZero() {
 		j.Created = time.Now().UTC()
@@ -150,7 +151,7 @@ func (s *Store) SaveJob(ctx context.Context, j Job) error {
 			reference = excluded.reference, request = excluded.request, egress = excluded.egress, timeout = excluded.timeout, runtime = excluded.runtime,
 			resources = excluded.resources,
 			command = excluded.command, files = excluded.files,
-			bundle = CASE WHEN excluded.bundle != '{}' AND excluded.bundle != '' THEN excluded.bundle ELSE jobs.bundle END,
+			bundle = CASE WHEN excluded.state = 'pending' OR (excluded.bundle != '{}' AND excluded.bundle != '') THEN excluded.bundle ELSE jobs.bundle END,
 			secrets = excluded.secrets, services = excluded.services,
 			state = excluded.state,
 			reason = CASE WHEN excluded.reason != '' THEN excluded.reason ELSE jobs.reason END,
