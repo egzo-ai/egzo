@@ -12,7 +12,7 @@ itself.
 
 - With `EGZO_ADMIN_PASSWORD` set, that is the password, saved at every start: the environment is the source of truth. Changing it
   signs out whoever signed in with the old one.
-- Unset, the hub makes one on the first start and prints it **once** on standard output. Later starts print nothing.
+- Unset, the hub keeps the password it has saved. With none saved, it does not start, and says to set one.
 - At every start the hub makes sure `admin` exists, is enabled and is an operator.
 - After a few failed tries in a row the account waits a little longer before each next one (the hub is not meant to face the
   internet, so there is no lockout and no limit per address).

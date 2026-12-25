@@ -31,7 +31,10 @@ func main() {
 		return
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(log); err != nil {
+	if err := run(log); errors.Is(err, hub.ErrNoAdminPassword) {
+		fmt.Fprint(os.Stderr, noPassword)
+		os.Exit(1)
+	} else if err != nil {
 		log.Error("egzo-hub stopped", "err", err)
 		os.Exit(1)
 	}
@@ -59,12 +62,8 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	generated, err := h.SetupSignIn(context.Background(), hub.SignInOptions{LocalLogin: cfg.LocalLogin, AdminPassword: cfg.AdminPassword, Issuer: cfg.OIDCIssuer})
-	if err != nil {
+	if err := h.SetupSignIn(context.Background(), hub.SignInOptions{LocalLogin: cfg.LocalLogin, AdminPassword: cfg.AdminPassword, Issuer: cfg.OIDCIssuer}); err != nil {
 		return err
-	}
-	if generated != "" {
-		printPassword(generated)
 	}
 	var sso web.Authenticator
 	if cfg.OIDCIssuer != "" {
@@ -131,18 +130,8 @@ func newServer(addr string, handler http.Handler, read time.Duration) *http.Serv
 	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: min(10*time.Second, read), ReadTimeout: read, IdleTimeout: 2 * time.Minute}
 }
 
-// printPassword shows the starter account's new password, once, on standard output: it is not kept anywhere else in clear.
-func printPassword(password string) {
-	fmt.Printf(`
-==================================================================
-  egzo hub: the starter account was given a password.
-
-    username: %s
-    password: %s
-
-  It is shown this once. To choose it instead, or to reset it,
-  set EGZO_ADMIN_PASSWORD and restart.
-==================================================================
-
-`, store.StarterUsername, password)
-}
+// noPassword is what a hub that stops with hub.ErrNoAdminPassword prints.
+const noPassword = `egzo hub: set a password for the admin account.
+Put it in .env, then start the hub again:
+  EGZO_ADMIN_PASSWORD=<your password>
+`

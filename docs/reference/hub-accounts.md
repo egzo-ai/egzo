@@ -62,11 +62,11 @@ The starter account's username is `admin`, set directly and not generated.
   operator (it creates or repairs it as needed), then settles its password:
   - `EGZO_ADMIN_PASSWORD` **set**: it is saved as the password, on every start. The environment is the source of truth. When
     it differs from the saved one, every password session ends: rotating a leaked password locks the holder out.
-  - `EGZO_ADMIN_PASSWORD` **unset**, and `admin` has **no** password: the hub generates one (26 random characters) and prints it
-    **once** on standard output, in a clearly marked block.
-  - `EGZO_ADMIN_PASSWORD` **unset**, and `admin` **has** a password: left as it is. Nothing is printed.
+  - `EGZO_ADMIN_PASSWORD` **unset**, and `admin` has **no** password: the hub exits with an error that says to set
+    the variable. It never makes one up, so no password ends up in a log.
+  - `EGZO_ADMIN_PASSWORD` **unset**, and `admin` **has** a password: left as it is.
 - **It is for starting out and demos.** The hub has no page to change a password, to make local users or to reset one. The
-  password is whatever the environment says, or the generated one.
+  password is whatever the environment says, or the one saved from it earlier.
 - **`EGZO_LOCAL_LOGIN=false`** removes the password form and `POST /auth/login`, and makes nothing: an `admin` that already exists
   keeps its row and its identities, and signs in through them. Password sessions end at start. It needs OIDC configured: with `false` and no issuer the hub
   refuses to start. `EGZO_ADMIN_PASSWORD` set together with `false` is ignored, with a warning in the log.
@@ -77,7 +77,7 @@ The starter account's username is `admin`, set directly and not generated.
   can sign in as an operator. The hub starts and says so in the log, naming the issuer and the fix (the break-glass below).
 - **Break-glass** is the same two variables: set `EGZO_LOCAL_LOGIN=true` and `EGZO_ADMIN_PASSWORD` and restart. It works when the
   password is lost or the provider is gone, with no subcommand and no editing of the database. This closes the gap in
-  [Settings](../hub.md#settings). The password has to be set: with it unset and an old one in place, nothing is printed.
+  [Settings](../hub.md#settings). The password has to be set: with it unset, an old one stays as it is.
 - **Hashing.** argon2id with the library's recommended parameters, encoded with them so they can be raised later.
 - **The login page** is a page of the SPA over `POST /auth/login` (username, password), with the SSO button below it when OIDC is
   configured (`EGZO_OIDC_NAME`, default "SSO"). Same session cookie as the OIDC path, same lifetime. A failure says "wrong
@@ -195,9 +195,3 @@ the provider's keys, identity is issuer plus `sub`. To be generic enough without
 - **Reachability.** The hub (server side) and the browser both need the issuer. Documented as the first thing to check.
 - **Not in scope.** Groups or roles from claims (roles stay in the hub), RP-initiated logout (signing out ends the hub session
   only), back-channel logout, more than one issuer at a time (the schema allows it), SAML.
-
-## Printing the starter password
-
-Printing a secret to the log is the convention (Jenkins, Pi-hole) and the quick start relies on it, but logs get shipped. The
-mitigation is printing only when there is no password yet. Whoever wants no secret in the log sets `EGZO_ADMIN_PASSWORD`, or
-connects an identity provider and sets `EGZO_LOCAL_LOGIN=false`.

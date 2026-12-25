@@ -558,7 +558,7 @@ All settings are environment variables. The compose file passes the common ones 
 | `EGZO_PUBLIC_URL` | required, unless `EGZO_LINK_URL` is set | the address people use, and the one projects name unless `EGZO_LINK_URL` says another. Unset, the address people use is derived from the request |
 | `EGZO_LINK_URL` | `EGZO_PUBLIC_URL` | the address projects name in `hub:`, exactly: a link's proof is for it |
 | `EGZO_LINK_LISTEN` | none | a listener for the link endpoint alone, like `:8443`; the link endpoint then leaves the UI's port |
-| `EGZO_ADMIN_PASSWORD` | none | the starter account's password, saved at every start; unset, one is made and printed once |
+| `EGZO_ADMIN_PASSWORD` | none | the starter account's password, saved at every start; required until one is saved, unless `EGZO_LOCAL_LOGIN` is `false` |
 | `EGZO_LOCAL_LOGIN` | `true` | the starter account's password sign-in; `false` needs single sign-on |
 | `EGZO_OIDC_ISSUER` | none | single sign-on: the provider's issuer, exactly |
 | `EGZO_OIDC_CLIENT_ID`, `EGZO_OIDC_CLIENT_SECRET` | | the client registered at the provider; the secret is optional (a public client uses PKCE) |

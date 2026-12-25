@@ -12,12 +12,12 @@ import (
 )
 
 // restart sets the sign-in up again, as a new start of the hub with these settings, and returns what it logged.
-func (r *rig) restart(o SignInOptions) (generated, logged string, err error) {
+func (r *rig) restart(o SignInOptions) (logged string, err error) {
 	r.t.Helper()
 	var buf bytes.Buffer
 	r.hub.log = slog.New(slog.NewTextHandler(&buf, nil))
-	generated, err = r.hub.SetupSignIn(ctx, o)
-	return generated, buf.String(), err
+	err = r.hub.SetupSignIn(ctx, o)
+	return buf.String(), err
 }
 
 func (r *rig) count(table string) int {
@@ -27,23 +27,40 @@ func (r *rig) count(table string) int {
 	return map[string]int{"users": len(users), "identities": len(identities)}[table]
 }
 
-func TestWithNoPasswordSetTheStarterAccountGetsOneOnceAndKeepsIt(t *testing.T) {
+func TestWithNoPasswordSavedOrSetTheHubDoesNotStart(t *testing.T) {
 	s, _ := store.Open(":memory:")
 	defer s.Close()
 	h := New(s, nil, FeedOptions{})
-	generated, err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: true})
-	if err != nil || len(generated) < 24 {
-		t.Fatalf("first start: %q %v", generated, err)
+	for range 2 { // the refused start saves none, so the next one is refused too
+		if err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: true}); !errors.Is(err, ErrNoAdminPassword) {
+			t.Fatalf("a start with no password: %v", err)
+		}
 	}
-	if _, err := h.PasswordLogin(ctx, "admin", generated); err != nil {
-		t.Fatalf("the printed password does not sign in: %v", err)
+	if err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: true, AdminPassword: "chosen"}); err != nil {
+		t.Fatalf("a start with the password set: %v", err)
 	}
-	again, err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: true})
-	if err != nil || again != "" {
-		t.Errorf("a second start printed a password again: %q %v", again, err)
+	if _, err := h.PasswordLogin(ctx, "admin", "chosen"); err != nil {
+		t.Errorf("the password set does not sign in: %v", err)
 	}
-	if _, err := h.PasswordLogin(ctx, "ADMIN", generated); err != nil {
+}
+
+func TestASavedPasswordIsKeptWhenTheVariableIsUnset(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.restart(SignInOptions{LocalLogin: true, Issuer: testIssuer}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.hub.PasswordLogin(ctx, "ADMIN", "admin-password"); err != nil {
 		t.Errorf("the password changed on a restart, or the username is case-sensitive: %v", err)
+	}
+}
+
+func TestWithLocalLoginOffNoPasswordIsNeeded(t *testing.T) {
+	s, _ := store.Open(":memory:")
+	defer s.Close()
+	s.EnsureStarter(ctx) // an operator with no password
+	h := New(s, nil, FeedOptions{})
+	if err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: false, Issuer: testIssuer}); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -51,15 +68,15 @@ func TestTheEnvironmentPasswordIsSavedAtEveryStartAndAChangeEndsPasswordSessions
 	r := newRig(t)
 	admin := r.operator()
 	token, _ := r.store.NewSession(ctx, admin.ID, store.MethodPassword, "", time.Hour)
-	if _, _, err := r.restart(SignInOptions{LocalLogin: true, AdminPassword: "admin-password", Issuer: testIssuer}); err != nil {
+	if _, err := r.restart(SignInOptions{LocalLogin: true, AdminPassword: "admin-password", Issuer: testIssuer}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.store.SessionUser(ctx, token); err != nil {
 		t.Error("the same password ended the sessions")
 	}
-	generated, logged, err := r.restart(SignInOptions{LocalLogin: true, AdminPassword: "rotated", Issuer: testIssuer})
-	if err != nil || generated != "" || !strings.Contains(logged, "admin password changed") {
-		t.Fatalf("rotate: %q %q %v", generated, logged, err)
+	logged, err := r.restart(SignInOptions{LocalLogin: true, AdminPassword: "rotated", Issuer: testIssuer})
+	if err != nil || !strings.Contains(logged, "admin password changed") {
+		t.Fatalf("rotate: %q %v", logged, err)
 	}
 	if _, err := r.store.SessionUser(ctx, token); err == nil {
 		t.Error("a password session survived the rotation")
@@ -109,7 +126,7 @@ func TestWithLocalLoginOffThereIsNoPasswordAndItsSessionsEnd(t *testing.T) {
 	admin := r.operator()
 	token, _ := r.store.NewSession(ctx, admin.ID, store.MethodPassword, "", time.Hour)
 	r.store.LinkIdentity(ctx, admin.ID, testIssuer, "admin-sub", store.Profile{})
-	_, logged, err := r.restart(SignInOptions{LocalLogin: false, AdminPassword: "ignored", Issuer: testIssuer})
+	logged, err := r.restart(SignInOptions{LocalLogin: false, AdminPassword: "ignored", Issuer: testIssuer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,11 +148,11 @@ func TestAHubThatNobodyCouldManageDoesNotStartAndALockoutIsReported(t *testing.T
 	s, _ := store.Open(":memory:")
 	defer s.Close()
 	h := New(s, nil, FeedOptions{})
-	if _, err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: false, Issuer: testIssuer}); !errors.Is(err, ErrNoOperator) || !strings.Contains(err.Error(), "EGZO_LOCAL_LOGIN=true") {
+	if err := h.SetupSignIn(ctx, SignInOptions{LocalLogin: false, Issuer: testIssuer}); !errors.Is(err, ErrNoOperator) || !strings.Contains(err.Error(), "EGZO_LOCAL_LOGIN=true") {
 		t.Errorf("a fresh hub with local login off: %v", err)
 	}
 	r := newRig(t)
-	_, logged, err := r.restart(SignInOptions{LocalLogin: false, Issuer: testIssuer})
+	logged, err := r.restart(SignInOptions{LocalLogin: false, Issuer: testIssuer})
 	if err != nil || !strings.Contains(logged, "no operator has an account at the configured login provider") || !strings.Contains(logged, testIssuer) {
 		t.Errorf("no lockout warning: %v %s", err, logged)
 	}
@@ -146,7 +163,7 @@ func TestChangingTheIssuerEndsTheSessionsOfTheOldOne(t *testing.T) {
 	alice := r.login("alice")
 	_, identity, _, _ := r.hub.IdentityLogin(ctx, testIssuer, "alice", store.Profile{}, "")
 	token, _ := r.store.NewSession(ctx, alice.ID, store.MethodIdentity, identity, time.Hour)
-	_, logged, err := r.restart(SignInOptions{LocalLogin: true, AdminPassword: "admin-password", Issuer: "https://new.example.com"})
+	logged, err := r.restart(SignInOptions{LocalLogin: true, AdminPassword: "admin-password", Issuer: "https://new.example.com"})
 	if err != nil || !strings.Contains(logged, testIssuer) || !strings.Contains(logged, "https://new.example.com") {
 		t.Fatalf("%v %s", err, logged)
 	}

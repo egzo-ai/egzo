@@ -86,7 +86,7 @@ func TestWithLocalLoginOffThereIsNoPasswordSignIn(t *testing.T) {
 	admin := r.userID("admin")
 	r.store.LinkIdentity(ctx, admin, r.provider.URL, "sub-boss", store.Profile{})
 	r.signIn.LocalLogin = false // as a restart with EGZO_LOCAL_LOGIN=false
-	if _, err := r.hub.SetupSignIn(ctx, r.signIn); err != nil {
+	if err := r.hub.SetupSignIn(ctx, r.signIn); err != nil {
 		t.Fatal(err)
 	}
 	b := r.browser()

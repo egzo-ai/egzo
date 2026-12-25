@@ -102,6 +102,3 @@ var dummyHash = sync.OnceValue(func() string {
 func CheckNoPassword(password string) {
 	_, _ = CheckPassword(dummyHash(), password)
 }
-
-// NewPassword makes a random password: 26 characters of base32, 130 bits.
-func NewPassword() string { return rand.Text() }
