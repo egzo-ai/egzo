@@ -381,6 +381,8 @@ owners** approve or deny that request; agents are never approvers.
   view and recorded with who made it, when, and that hash (and, for a denial, the optional `denied_reason`), in the job's record
   and the project's audit log. Approve calls the link's `approve_job`; Deny calls `deny_job` with the `denied_reason`, which goes
   back to the agent as a message. A link whose project does not have `jobs` on refuses both.
+  The hub refuses to approve a request whose files it could not verify against the request hash, as when a newer egzo hashes
+  something this hub does not know. Deny still works: upgrade the hub, and have the agent ask again.
 - **Kill.** A running job has **Kill job**, which calls `kill_job` with the job id, the request hash it was approved with and the
   acting person; the link kills the container and the agent is told who stopped it. It is for admins and owners too. The
   approval (**who** and **when**) stays separate from the end: a job killed by a person or by its timeout records the killer

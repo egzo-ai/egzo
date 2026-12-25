@@ -80,12 +80,11 @@ func (h *Hub) handleJobEvent(ctx context.Context, project string, event links.Ev
 		Command: j.Command, Files: j.Files, Secrets: j.Secrets, Services: j.Services, State: state, Reason: reason, DeniedReason: deniedReason,
 		Description: description, Exit: j.Exit, OutputHash: j.OutputHash, HasExit: state == hublink.JobDone || state == hublink.JobKilled,
 		Created: at, Updated: at}
-	// A job.request carries the bundle: keep it only after it verifies against the request hash it is covered by.
-	if state == hublink.JobPending && len(j.Bundle) > 0 {
-		if j.Request != "" && hublink.JobEventHash(*j, j.Bundle) == j.Request {
-			job.Bundle = maps.Clone(j.Bundle)
-		} else {
-			h.log.Warn("a job request's bundle does not match its request hash; not kept", "project", project, "job", job.ID)
+	// A job.request carries the bundle, which cleanJobEvent keeps only when it matches the request hash.
+	if state == hublink.JobPending {
+		job.Bundle = maps.Clone(j.Bundle)
+		if len(job.Bundle) == 0 {
+			h.log.Warn("a job request's files could not be verified against its request hash; it cannot be approved", "project", project, "job", job.ID)
 		}
 	}
 	if state == hublink.JobDone || state == hublink.JobKilled {
@@ -325,6 +324,10 @@ func (h *Hub) jobAction(ctx context.Context, user store.User, project, id, reque
 	}
 	if request == "" || request != job.Request {
 		return store.Job{}, nil, refuse(ConflictError{Text: "The job request is not the one you saw: its hash differs."}, "the request hash does not match")
+	}
+	if action == "job.approve" && len(job.Bundle) == 0 {
+		return store.Job{}, nil, refuse(ConflictError{Text: "The hub could not verify this job's files, so it cannot be approved. Deny it and " +
+			"have the agent ask again. If the project runs a newer egzo, upgrade the hub first."}, "the job's files are not verified")
 	}
 	err = h.call(ctx, project, func(ctx context.Context, e links.Engine) error {
 		jobCtx, cancel := context.WithTimeout(ctx, jobDecisionLimit)
