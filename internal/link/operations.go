@@ -59,8 +59,8 @@ func (d *Engine) FollowOperations(ctx context.Context, project string, on func(O
 }
 
 // Operate does one operation as the agent that asked: what it spawns has the actor agent:<parent instance id> and the parent's
-// principal, and what it starts, stops or removes must have both, so a later agent of the parent's name owns nothing. It returns the
-// target agent's instance id and name.
+// principal, and what it starts, stops or removes must have both, so a later agent of the parent's name owns nothing. What it spawns is in
+// AHP mode when the parent is and its own harness has the mode. It returns the target agent's instance id and name.
 func (d *Engine) Operate(ctx context.Context, project string, op Operation) (agentID, agentName string, err error) {
 	_, parent, err := d.instance(ctx, project, op.ParentID)
 	if err != nil || parent.Principal == "" || parent.InstanceID == "" {
@@ -69,7 +69,8 @@ func (d *Engine) Operate(ctx context.Context, project string, op Operation) (age
 	actor := "agent:" + parent.InstanceID
 	if op.Verb == "spawn" {
 		spawned, err := d.spawnResult(ctx, project, stack.SpawnRequest{Template: op.Template, Name: op.Name, Actor: actor, Principal: parent.Principal,
-			StarterName: parent.Instance, Subject: op.Subject, Task: op.Task, Unattended: true, GitIdentity: parent.GitIdentity}, func(string) {})
+			StarterName: parent.Instance, Subject: op.Subject, Task: op.Task, Unattended: true, ParentAHP: parent.AHP,
+			GitIdentity: parent.GitIdentity}, func(string) {})
 		if err != nil {
 			return "", "", err
 		}

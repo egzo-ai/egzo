@@ -17,14 +17,19 @@ a turn to exist."""
 import json
 import re
 import time
+from pathlib import Path
 
 import pexpect
 import pytest
 
+from agentapi import Agent
 from hubkit import eventually
-from support import agent, custom, spec
+from support import UNATTENDED, agent, custom, spec
 
 API_KEY = "sk-ant-egzo-spec-not-a-real-key-0000000000"
+STUB = Path(__file__).parent.parent / "fixtures" / "claude_ahp_stub.mjs"
+STUB_PORT = 8127
+STUB_LOG = "/tmp/ahp-stub.log"
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"channel": "ahp-root://", "clientId": "egzo-spec", "protocolVersions": ["1.0.0"], "initialSubscriptions": ["ahp-root://"]}}
 
@@ -44,6 +49,11 @@ def ahp(shared_project, engine, egzo, fake_hub):
                 "cc": agent(harness="claude-code", image=cc, **quick),
                 "pi": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", **quick),
                 "plain": custom(engine.agent_image()),
+                # agents that spawn another of their own template, with a scripted model inside the container and nobody to approve a tool
+                "cc-team": agent(harness="claude-code", image=cc, spawns=["self"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
+                                 settings={"permissions": {"allow": ["mcp__egzo"]}}, **quick),
+                "oc-team": agent(harness="opencode", image=oc, spawns=["self"], model="anthropic/claude-sonnet-5-5",
+                                 settings={**UNATTENDED["opencode"], "provider": {"anthropic": {"options": {"baseURL": f"http://127.0.0.1:{STUB_PORT}/v1"}}}}, **quick),
             },
         ),
         timeout=900,
@@ -122,7 +132,8 @@ def test_the_link_says_which_templates_have_an_ahp_mode_and_which_agents_are_in_
     if "oc-ahp" not in ahp.instance_names():
         ahp.spawn("oc", "oc-ahp", "--ahp", timeout=900)
     published = fake_hub.must(ahp.name, "published")
-    assert published["AHP"] == {"oc": {"Terminal": True}, "cc": {"Terminal": True}, "pi": {"Terminal": True}}, \
+    assert published["AHP"] == {"oc": {"Terminal": True}, "cc": {"Terminal": True}, "pi": {"Terminal": True},
+                                "cc-team": {"Terminal": True}, "oc-team": {"Terminal": True}}, \
         "OpenCode, Claude Code and pi keep their terminal in AHP mode; the custom harness has no AHP mode"
     agents = {a["Name"]: a for a in fake_hub.must(ahp.name, "project")["Agents"]}
     assert agents["oc-ahp"].get("AHP") is True
@@ -403,3 +414,46 @@ def test_a_claude_code_agent_in_ahp_mode_keeps_its_main_session_and_its_chat_acr
         "the adapter reads the main session's transcript again: the chat has its turns"
     cmdlines = in_instance(engine, ahp, name, "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '").stdout
     assert f"--resume {main}" in cmdlines, "the TUI resumes the main session"
+
+
+def start_stub(engine, project, name):
+    container = engine.instance(project.name, name).name
+    copied = engine.put_file(container, STUB, "/tmp/claude_ahp_stub.mjs")
+    assert copied.returncode == 0, copied.stderr
+    engine.exec(container, "node", "/tmp/claude_ahp_stub.mjs", str(STUB_PORT), STUB_LOG, detach=True)
+
+
+def prompts_in(ahp, fake_hub, engine, name):
+    """The prompts of the turns the hub's chat shows of an agent."""
+    main = in_instance(engine, ahp, name, "cat $HOME/.egzo/main-session").stdout.strip()
+    state = chat_state(ahp, fake_hub, engine, name, f"ahp-chat:/{main}") or {}
+    return [t["message"]["text"] for t in state.get("turns", [])]
+
+
+@pytest.mark.parametrize("template", ["cc-team", "oc-team"])
+def test_a_child_an_agent_in_ahp_mode_spawns_takes_its_task_and_answers_its_parent_in_its_chat(ahp, engine, fake_hub, template):
+    # The child inherits AHP mode and is unattended: its task is a message, and the line that announces it is a turn of its main session,
+    # through its AHP server (OpenCode) or typed into its TUI (Claude Code). The model of both agents is scripted: it fetches the message
+    # the line names, and resolves it.
+    parent, child = f"{template}-boss", f"{template}-kid"
+    ahp.ok("agent spawn", template, parent, "--ahp", timeout=900)
+    start_stub(engine, ahp, parent)
+    boss = Agent(engine, ahp, parent)
+    accepted = boss.tool("spawn_agent", template="self", name=child, subject="Open issues", task="list the open issues and tell me")
+    assert not accepted.get("isError"), accepted
+    assert eventually(lambda: child in ahp.instance_names() and engine.instance(ahp.name, child).raw["State"]["Running"], seconds=120)
+    start_stub(engine, ahp, child)
+    kid = Agent(engine, ahp, child)
+    assert kid.container.labels.get("ai.egzo.agent.ahp") == "1"
+
+    sent = lambda: [e for e in fake_hub.feed(ahp.name, "events") if e["Type"] == "message"]
+    task = eventually(lambda: [m for m in sent() if m["To"] == kid.id_address and m["Kind"] == "request"], seconds=60)[0]
+    answer = eventually(lambda: [m for m in sent() if m["Kind"] == "resolution" and m["Re"] == task["ID"]], seconds=120)
+    assert answer, f"the child answers its task; its terminal: {tui_text(ahp, child)}"
+    assert (answer[0]["Actor"], answer[0]["To"], answer[0]["Text"]) == (kid.id_address, boss.id_address, "all done")
+
+    in_kid = eventually(lambda: [p for p in prompts_in(ahp, fake_hub, engine, child) if task["ID"] in p], seconds=60)
+    assert in_kid, f"the task's line is a turn of the child's chat: {prompts_in(ahp, fake_hub, engine, child)}"
+    in_boss = eventually(lambda: [p for p in prompts_in(ahp, fake_hub, engine, parent) if "reply to your earlier request" in p], seconds=120)
+    assert in_boss, f"the parent hears of the answer in its own chat: {prompts_in(ahp, fake_hub, engine, parent)}"
+    ahp.ok("agent rm --force", parent, child, timeout=300)

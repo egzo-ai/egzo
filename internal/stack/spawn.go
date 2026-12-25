@@ -43,6 +43,8 @@ type SpawnRequest struct {
 	// AHP spawns the agent in AHP mode: its harness serves the chat of its main session over the Agent Host Protocol, which the project's
 	// link carries to the hub. Only a harness that has an AHP mode takes it, and the instance keeps it for its life.
 	AHP bool
+	// ParentAHP says the parent agent is in AHP mode: its child is too when its harness has one, and is spawned without it when not.
+	ParentAHP bool
 	// GitIdentity is the commit identity fixed at spawn (user.name / user.email through GIT_CONFIG_COUNT) and whether the agent's
 	// instructions may add a Co-authored-by: trailer. Nil when no identity is set; ignored for a template without a git workspace.
 	GitIdentity *gitident.Identity
@@ -156,11 +158,9 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	if err := checkStart(req, actor); err != nil {
 		return Spawned{}, err
 	}
-	if req.AHP {
-		if _, ok := harness.AHPModeOf(template.Agent.Harness); !ok {
-			return Spawned{}, fmt.Errorf("template %q runs %s, which has no AHP mode (harnesses with one: %s)", req.Template,
-				template.Agent.Harness, strings.Join(harness.WithAHP(), ", "))
-		}
+	ahp, err := ahpMode(req, template.Agent.Harness)
+	if err != nil {
+		return Spawned{}, err
 	}
 
 	if runtime := template.Agent.Runtime; runtime != nil {
@@ -181,7 +181,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		gitIdentity = nil // only an agent whose template has a git workspace gets a commit identity
 	}
 	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,
-		Unattended: req.Unattended, AHP: req.AHP, GitIdentity: gitIdentity}
+		Unattended: req.Unattended, AHP: ahp, GitIdentity: gitIdentity}
 	// The resources first: their specs do not depend on the token, which only exists once the instance is
 	// registered, and the registration must wait until the network has decided who wins a race.
 	desired, err := DesireInstance(view, dir, published.inputs(instances, map[string]string{}, nil), name, identity)
@@ -247,6 +247,17 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		return Spawned{}, err
 	}
 	return spawned, nil
+}
+
+// ahpMode says whether the instance is spawned in AHP mode. Asked for, it needs a harness that has one; inherited from the parent, it
+// applies only where the harness has one.
+func ahpMode(req SpawnRequest, harnessName string) (bool, error) {
+	_, has := harness.AHPModeOf(harnessName)
+	if req.AHP && !has {
+		return false, fmt.Errorf("template %q runs %s, which has no AHP mode (harnesses with one: %s)", req.Template, harnessName,
+			strings.Join(harness.WithAHP(), ", "))
+	}
+	return req.AHP || req.ParentAHP && has, nil
 }
 
 // spawnPlan is everything spawnSteps needs.

@@ -253,7 +253,8 @@ pages, `:` or Ctrl+K opens the command menu; single-key shortcuts can be turned 
 An agent spawned with **Rich UI** (a checkbox of the spawn form, checked by default for a template whose harness has an AHP mode: OpenCode,
 Claude Code and pi; for any other the box is disabled, cleared, and says the Agent Host Protocol is unsupported for its harness) has a **Chat** tab,
 its first section: the conversation of its main session, live, the agent's answers as it writes them. The choice is made at spawn and
-kept for the agent's life; an agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers the **Terminal**
+kept for the agent's life; an agent [another agent spawned](messaging.md#agents-that-spawn-agents) has the Rich UI when its parent has
+it and its harness offers it. An agent without it has the Chat tab too, which says the Rich UI is chosen at spawn and offers the **Terminal**
 button as the fallback. It works at a phone's width. After a spawn the agent's page opens (its chat for a Rich UI agent), and no terminal
 opens on its own on a phone.
 
