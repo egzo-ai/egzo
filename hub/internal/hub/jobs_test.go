@@ -119,38 +119,40 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	}
 	carol, _ = r.store.User(ctx, carol.ID)
 	web.SetAgent(agent("coder-1", "operator"))
-	web.PushEvent(jobEvent("job.request", "j1", "coder-1", "agent:"+fake.IDOf("coder-1"), hublink.JobPending, ""))
+	event := jobRequestWith("j1", "coder-1", map[string]string{"deploy.sh": "#!/bin/sh\ntrue\n"}, "deploy the release")
+	hash := event.Job.Request
+	web.PushEvent(event)
 	eventually(t, "the request", func() bool {
 		j, _ := r.store.JobByID(ctx, id, "j1")
 		return j.State == hublink.JobPending && j.Request != ""
 	})
 
-	if err := r.hub.ApproveJob(ctx, bob, id, "j1", "the-request-hash"); !errors.Is(err, ErrForbidden) {
+	if err := r.hub.ApproveJob(ctx, bob, id, "j1", hash); !errors.Is(err, ErrForbidden) {
 		t.Errorf("a user approving: %v", err)
 	}
-	if err := r.hub.ApproveJob(ctx, carol, id, "j1", "the-request-hash"); !errors.Is(err, ErrForbidden) {
+	if err := r.hub.ApproveJob(ctx, carol, id, "j1", hash); !errors.Is(err, ErrForbidden) {
 		t.Errorf("an operator without a role approving: %v", err)
 	}
 	var conflict ConflictError
 	if err := r.hub.ApproveJob(ctx, alice, id, "j1", "another-hash"); !errors.As(err, &conflict) || !strings.Contains(err.Error(), "hash") {
 		t.Errorf("a wrong hash: %v", err)
 	}
-	if err := r.hub.ApproveJob(ctx, alice, id, "j1", "the-request-hash"); err != nil {
+	if err := r.hub.ApproveJob(ctx, alice, id, "j1", hash); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if calls := web.Calls(); !contains(calls, "approve_job j1 the-request-hash user:"+alice.ID) {
+	if calls := web.Calls(); !contains(calls, "approve_job j1 "+hash+" user:"+alice.ID) {
 		t.Errorf("the link heard %q", calls)
 	}
 	job, _ := r.store.JobByID(ctx, id, "j1")
-	if job.State != hublink.JobApproved || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() || job.Request != "the-request-hash" {
+	if job.State != hublink.JobApproved || job.Actor != "user:"+alice.ID || job.DecidedAt.IsZero() || job.Request != hash {
 		t.Errorf("the recorded decision = %+v", job)
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 20)
-	if len(entries) == 0 || entries[0].Action != "job.approve" || entries[0].Actor != "user:"+alice.ID || !entries[0].Allowed || !strings.Contains(entries[0].Detail, "the-request-hash") {
+	if len(entries) == 0 || entries[0].Action != "job.approve" || entries[0].Actor != "user:"+alice.ID || !entries[0].Allowed || !strings.Contains(entries[0].Detail, hash) {
 		t.Errorf("audit = %+v", entries[:1])
 	}
 	// A decided job cannot be approved again.
-	if err := r.hub.ApproveJob(ctx, alice, id, "j1", "the-request-hash"); !errors.As(err, &conflict) {
+	if err := r.hub.ApproveJob(ctx, alice, id, "j1", hash); !errors.As(err, &conflict) {
 		t.Errorf("a second approval: %v", err)
 	}
 
@@ -187,7 +189,7 @@ func TestDecisionsAreForAdminsAndOwnersBoundToTheHashAndRecorded(t *testing.T) {
 	if err := r.hub.KillJob(ctx, alice, id, "j3", "wrong"); !errors.As(err, &conflict) {
 		t.Errorf("a wrong hash kill: %v", err)
 	}
-	if err := r.hub.KillJob(ctx, alice, id, "j1", "the-request-hash"); !errors.As(err, &conflict) {
+	if err := r.hub.KillJob(ctx, alice, id, "j1", hash); !errors.As(err, &conflict) {
 		t.Errorf("killing an approved, not running, job: %v", err)
 	}
 	if err := r.hub.KillJob(ctx, alice, id, "j3", "the-request-hash"); err != nil {
@@ -528,19 +530,17 @@ func TestBundlesAreKeptForDeniedAndCancelledRequests(t *testing.T) {
 
 func TestAJobBundleOrOutputThatDoesNotMatchItsHashIsNotKept(t *testing.T) {
 	r := newRig(t)
-	r.link("web", "coder")
+	web := r.link("web", "coder")
 	id := r.id("web")
 	event := jobRequestWith("bad-bundle", "coder-1", map[string]string{"run.sh": "#!/bin/sh\ntrue\n"}, "a reason")
 	event.Job.Request = strings.Repeat("0", 64)
-	if err := r.hub.handleEvent(ctx, id, event); err != nil {
-		t.Fatal(err)
-	}
+	web.PushEvent(event)
+	eventually(t, "the bad request", func() bool { j, _ := r.store.JobByID(ctx, id, "bad-bundle"); return j.State == hublink.JobPending })
 	job, _ := r.store.JobByID(ctx, id, "bad-bundle")
 	if len(job.Bundle) != 0 {
 		t.Errorf("a bundle that does not match the request hash was kept: %+v", job.Bundle)
 	}
 
-	web := r.fakes["web"]
 	web.PushEvent(jobRequestWith("bad-output", "coder-1", map[string]string{"run.sh": "x"}, "ok"))
 	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "bad-output"); return j.State == hublink.JobPending })
 	done := jobEvent("job.done", "bad-output", "coder-1", "egzo", hublink.JobDone, "")
@@ -553,6 +553,108 @@ func TestAJobBundleOrOutputThatDoesNotMatchItsHashIsNotKept(t *testing.T) {
 	}
 	if job.OutputHash != strings.Repeat("1", 64) {
 		t.Errorf("the output hash was not kept: %q", job.OutputHash)
+	}
+}
+
+func TestAJobWhoseFilesTheHubCouldNotVerifyIsDeniedButNotApproved(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	web.SetAgent(agent("coder-1", "operator"))
+
+	for name, edit := range map[string]func(*hublink.JobEvent){
+		"another-hash": func(j *hublink.JobEvent) { j.Request = strings.Repeat("0", 64) },
+		"no-files":     func(j *hublink.JobEvent) { j.Bundle = nil },
+	} {
+		event := jobRequestWith(name, "coder-1", map[string]string{"deploy.sh": "#!/bin/sh\ntrue\n"}, "deploy the release")
+		edit(event.Job)
+		web.PushEvent(event)
+		eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, name); return j.State == hublink.JobPending })
+
+		var conflict ConflictError
+		err := r.hub.ApproveJob(ctx, alice, id, name, event.Job.Request)
+		if !errors.As(err, &conflict) || !strings.Contains(err.Error(), "could not verify this job's files") || !strings.Contains(err.Error(), "upgrade the hub") {
+			t.Errorf("%s: approving = %v", name, err)
+		}
+		if calls := web.Calls(); slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "approve_job "+name) }) {
+			t.Errorf("%s: the link was asked to approve: %q", name, calls)
+		}
+		if job, _ := r.store.JobByID(ctx, id, name); job.State != hublink.JobPending {
+			t.Errorf("%s: after the refusal the job is %s", name, job.State)
+		}
+		entries, _ := r.store.AuditOf(ctx, id, 20)
+		if len(entries) == 0 || entries[0].Action != "job.approve" || entries[0].Allowed || entries[0].Actor != "user:"+alice.ID ||
+			entries[0].AgentID != fake.IDOf("coder-1") || entries[0].Detail != "refused: the job's files are not verified" {
+			t.Errorf("%s: audit = %+v", name, entries)
+		}
+		if err := r.hub.DenyJob(ctx, alice, id, name, event.Job.Request, "cannot read it"); err != nil {
+			t.Errorf("%s: denying = %v", name, err)
+		}
+	}
+}
+
+func TestAJobWithTwoSpacesInAnArgumentKeepsItsFilesAndIsApproved(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	web.SetAgent(agent("coder-1", "operator"))
+	event := jobRequestWith("spaces", "coder-1", map[string]string{"deploy.sh": "#!/bin/sh\ntrue\n"}, "deploy the release")
+	event.Job.Command = []string{"./deploy.sh", "a  b", "c\td "}
+	event.Job.Request = hublink.JobEventHash(*event.Job, event.Job.Bundle)
+	web.PushEvent(event)
+	eventually(t, "the request", func() bool { j, _ := r.store.JobByID(ctx, id, "spaces"); return j.State == hublink.JobPending })
+	if job, _ := r.store.JobByID(ctx, id, "spaces"); job.Bundle["deploy.sh"] == "" || !slices.Equal(job.Command, []string{"./deploy.sh", "a b", "c d"}) {
+		t.Errorf("the job = %+v", job)
+	}
+	if err := r.hub.ApproveJob(ctx, alice, id, "spaces", event.Job.Request); err != nil {
+		t.Errorf("approving = %v", err)
+	}
+}
+
+func TestAJobRequestCutByCleaningKeepsNoFiles(t *testing.T) {
+	long := strings.Repeat("x", hublink.MaxJobArgBytes+1)
+	many := func(n int) []string { return slices.Repeat([]string{"x"}, n) }
+	files := map[string]string{"deploy.sh": "#!/bin/sh\ntrue\n"}
+	for name, edit := range map[string]func(*hublink.JobEvent){
+		"template":    func(j *hublink.JobEvent) { j.Template = long },
+		"reference":   func(j *hublink.JobEvent) { j.Reference = long },
+		"egress":      func(j *hublink.JobEvent) { j.Egress = long },
+		"timeout":     func(j *hublink.JobEvent) { j.Timeout = long },
+		"runtime":     func(j *hublink.JobEvent) { j.Runtime = long },
+		"memory":      func(j *hublink.JobEvent) { j.Resources.Memory = long },
+		"cpus":        func(j *hublink.JobEvent) { j.Resources.CPUs = -1 },
+		"pids":        func(j *hublink.JobEvent) { j.Resources.Pids = -1 },
+		"description": func(j *hublink.JobEvent) { j.Description = long },
+		"argument":    func(j *hublink.JobEvent) { j.Command = []string{"./deploy.sh", long} },
+		"arguments":   func(j *hublink.JobEvent) { j.Command = many(hublink.MaxJobCommandArgs + 1) },
+		"secret":      func(j *hublink.JobEvent) { j.Secrets = []string{long} },
+		"secrets":     func(j *hublink.JobEvent) { j.Secrets = many(hublink.MaxJobAllowList + 1) },
+		"services":    func(j *hublink.JobEvent) { j.Services = many(hublink.MaxJobAllowList + 1) },
+		"files": func(j *hublink.JobEvent) {
+			j.Bundle = map[string]string{}
+			for i := range hublink.MaxJobFiles + 1 {
+				j.Bundle[strings.Repeat("f", i+1)] = "x"
+			}
+		},
+	} {
+		job := *jobRequestWith("cut", "coder-1", files, "deploy the release").Job
+		edit(&job)
+		job.Request = hublink.JobEventHash(job, job.Bundle)
+		if kept := cleanJobEvent(job); len(kept.Bundle) != 0 {
+			t.Errorf("%s: a request that was cut kept its files", name)
+		}
+	}
+	// the longest request control accepts is not cut
+	job := *jobRequestWith("full", "coder-1", files, strings.Repeat("d", hublink.MaxJobReason)).Job
+	job.Command = append(slices.Repeat([]string{strings.Repeat("x", hublink.MaxJobArgBytes)}, hublink.MaxJobCommandArgs-1), "x")
+	job.Secrets, job.Services = many(hublink.MaxJobAllowList), many(hublink.MaxJobAllowList)
+	job.Request = hublink.JobEventHash(job, job.Bundle)
+	if kept := cleanJobEvent(job); len(kept.Bundle) != 1 {
+		t.Error("a request at control's limits lost its files")
 	}
 }
 

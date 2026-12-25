@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -223,9 +224,9 @@ func cleanList(list []string, limit, size int) []string {
 }
 
 // cleanJobEvent keeps of a job event what the hub keeps and the approval view shows: names, the command, the description, any
-// denial or end reason, the bundle's file names and (on a request) its verified contents, and the clipped output with its hash. A
-// secret's value is never a field of the event; the output can still hold one the job printed, so it is kept only for the
-// project's admins and owners to see.
+// denial or end reason, the bundle's file names and (on a request) its contents when they match the request hash, and the clipped output
+// with its hash. A secret's value is never a field of the event; the output can still hold one the job printed, so it is kept only
+// for the project's admins and owners to see.
 func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
 	deniedReason := word(j.DeniedReason, hublink.MaxJobReason)
 	reason := word(j.Reason, maxText)
@@ -242,10 +243,25 @@ func cleanJobEvent(j hublink.JobEvent) *hublink.JobEvent {
 		Output: cleanJobOutput(j.Output, hublink.MaxJobOutputTotal)}
 	out.Command = cleanList(j.Command, hublink.MaxJobCommandArgs, hublink.MaxJobArgBytes)
 	out.Files = cleanList(j.Files, hublink.MaxJobFiles, maxJobField)
-	out.Bundle = cleanJobBundle(j.Bundle)
 	out.Secrets = cleanList(j.Secrets, hublink.MaxJobAllowList, maxJobField)
 	out.Services = cleanList(j.Services, hublink.MaxJobAllowList, maxJobField)
+	// The request hash covers what the link sent, so it is checked before cleaning, which may collapse an argument's whitespace.
+	if bundle := cleanJobBundle(j.Bundle); bundle != nil && jobUncut(j, out) && hublink.JobEventHash(j, bundle) == j.Request {
+		out.Bundle = bundle
+	}
 	return &out
+}
+
+// jobUncut says whether cleaning cut nothing of what the request hash covers, besides the files: every list whole, every text at its full
+// length, the limits as they were. Collapsed whitespace and stripped control characters are no cut. An approver would see only part of a
+// request that was cut, so its files are not kept and it cannot be approved.
+func jobUncut(j, cleaned hublink.JobEvent) bool {
+	line := func(kept, sent string) bool { return kept == termsafe.Line(sent) }
+	return line(cleaned.Template, j.Template) && line(cleaned.Reference, j.Reference) && line(cleaned.Egress, j.Egress) &&
+		line(cleaned.Timeout, j.Timeout) && line(cleaned.Runtime, j.Runtime) && line(cleaned.Resources.Memory, j.Resources.Memory) &&
+		cleaned.Resources.CPUs == j.Resources.CPUs && cleaned.Resources.Pids == j.Resources.Pids &&
+		cleaned.Description == termsafe.Block(j.Description) && slices.EqualFunc(cleaned.Command, j.Command, line) &&
+		slices.EqualFunc(cleaned.Secrets, j.Secrets, line) && slices.EqualFunc(cleaned.Services, j.Services, line)
 }
 
 // cleanJobOutput keeps a job's clipped output as it came when it is within its limit; a peer's overlong output is clipped to fit.
@@ -257,7 +273,7 @@ func cleanJobOutput(text string, limit int) string {
 }
 
 // cleanJobBundle keeps a bundle only if it is one a request may carry: paths inside the bundle, UTF-8 contents, and the limits
-// control checks. A missing or invalid bundle is nil, and the hub's verification of its hash then refuses it.
+// control checks. A missing or invalid bundle is nil.
 func cleanJobBundle(bundle map[string]string) map[string]string {
 	if len(bundle) == 0 || len(bundle) > hublink.MaxJobFiles {
 		return nil
