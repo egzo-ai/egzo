@@ -234,19 +234,27 @@ func removeInstances(ctx context.Context, cmd *cobra.Command, s *session, names 
 // unless worktrees says to delete them, with no check for work in them: what was committed stays on the branch
 // egzo/NAME in the base clone either way.
 func removeObserved(ctx context.Context, cmd *cobra.Command, s *session, observed stack.Observed, names []string, force, worktrees bool) ([]string, error) {
+	if err := checkRemovable(s, observed, names, force); err != nil {
+		return nil, err
+	}
+	return stack.RemoveInstances(ctx, s.engine, observed, s.prepEnv(ctx), s.Resolved.Name, s.Dir, names, true, worktrees, cmd.ErrOrStderr())
+}
+
+// checkRemovable says why `egzo agent rm` refuses these names: one is not an instance, or is running without force.
+func checkRemovable(s *session, observed stack.Observed, names []string, force bool) error {
 	for _, name := range names {
 		instance, ok := observed.Instance(name)
 		if !ok {
 			if _, isTemplate := s.Resolved.Agents[name]; isTemplate {
-				return nil, fmt.Errorf("%s is a template, not an instance: nothing to remove (instances: %s; `egzo agent spawn %s` makes one)", name, strings.Join(observed.InstanceNames(), ", "), name)
+				return fmt.Errorf("%s is a template, not an instance: nothing to remove (instances: %s; `egzo agent spawn %s` makes one)", name, strings.Join(observed.InstanceNames(), ", "), name)
 			}
-			return nil, fmt.Errorf("no instance %q in this project (instances: %s)", name, strings.Join(observed.InstanceNames(), ", "))
+			return fmt.Errorf("no instance %q in this project (instances: %s)", name, strings.Join(observed.InstanceNames(), ", "))
 		}
 		if instance.State == "running" && !force {
-			return nil, fmt.Errorf("instance %q is running: stop it first (egzo stop %s) or use --force", name, name)
+			return fmt.Errorf("instance %q is running: stop it first (egzo stop %s) or use --force", name, name)
 		}
 	}
-	return stack.RemoveInstances(ctx, s.engine, observed, s.prepEnv(ctx), s.Resolved.Name, s.Dir, names, true, worktrees, cmd.ErrOrStderr())
+	return nil
 }
 
 func newAgentRmCommand(opts *options) *cobra.Command {
@@ -265,7 +273,9 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 			"\n" +
 			"Instead of names, a filter removes every instance that matches any of them: --stopped (not running),\n" +
 			"--stale (their template changed or is gone) and --older-than DURATION (created longer ago). It lists what\n" +
-			"it would remove and asks first (--yes does not, --dry-run only lists).",
+			"it would remove and asks first (--yes does not).\n" +
+			"\n" +
+			"With names or a filter, --dry-run lists what would be removed and changes nothing.",
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			filtered := stopped || stale || olderThan != 0
@@ -286,7 +296,16 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			removed, err := removeInstances(ctx, cmd, s, args, force, worktrees)
+			var removed []string
+			if dryRun {
+				if err = checkRemovable(s, s.observed, args, force); err == nil {
+					for _, name := range args {
+						fmt.Fprintf(cmd.OutOrStdout(), "would remove %s\n", name)
+					}
+				}
+			} else {
+				removed, err = removeInstances(ctx, cmd, s, args, force, worktrees)
+			}
 			if asJSON {
 				if removed == nil {
 					removed = []string{}
@@ -302,7 +321,7 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 	cmd.Flags().BoolVar(&stopped, "stopped", false, "instances that are not running")
 	cmd.Flags().BoolVar(&stale, "stale", false, "instances whose template changed or is gone")
 	cmd.Flags().DurationVar(&olderThan, "older-than", 0, "instances created longer ago than this (a duration like 24h)")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "with a filter, list what would be removed and change nothing")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "list what would be removed and change nothing")
 	cmd.Flags().BoolVar(&yes, "yes", false, "with a filter, do not ask before removing")
 	cmd.Flags().BoolVar(&asJSON, "json", false, `print {"removed": [names]}`)
 	return cmd

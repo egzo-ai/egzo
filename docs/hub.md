@@ -381,6 +381,8 @@ owners** approve or deny that request; agents are never approvers.
   view and recorded with who made it, when, and that hash (and, for a denial, the optional `denied_reason`), in the job's record
   and the project's audit log. Approve calls the link's `approve_job`; Deny calls `deny_job` with the `denied_reason`, which goes
   back to the agent as a message. A link whose project does not have `jobs` on refuses both.
+  The hub refuses to approve a request whose files it could not verify against the request hash, as when a newer egzo hashes
+  something this hub does not know. Deny still works: upgrade the hub, and have the agent ask again.
 - **Kill.** A running job has **Kill job**, which calls `kill_job` with the job id, the request hash it was approved with and the
   acting person; the link kills the container and the agent is told who stopped it. It is for admins and owners too. The
   approval (**who** and **when**) stays separate from the end: a job killed by a person or by its timeout records the killer
@@ -559,7 +561,7 @@ All settings are environment variables. The compose file passes the common ones 
 | `EGZO_PUBLIC_URL` | required, unless `EGZO_LINK_URL` is set | the address people use, and the one projects name unless `EGZO_LINK_URL` says another. Unset, the address people use is derived from the request |
 | `EGZO_LINK_URL` | `EGZO_PUBLIC_URL` | the address projects name in `hub:`, exactly: a link's proof is for it |
 | `EGZO_LINK_LISTEN` | none | a listener for the link endpoint alone, like `:8443`; the link endpoint then leaves the UI's port |
-| `EGZO_ADMIN_PASSWORD` | none | the starter account's password, saved at every start; unset, one is made and printed once |
+| `EGZO_ADMIN_PASSWORD` | none | the starter account's password, saved at every start; required until one is saved, unless `EGZO_LOCAL_LOGIN` is `false` |
 | `EGZO_LOCAL_LOGIN` | `true` | the starter account's password sign-in; `false` needs single sign-on |
 | `EGZO_OIDC_ISSUER` | none | single sign-on: the provider's issuer, exactly |
 | `EGZO_OIDC_CLIENT_ID`, `EGZO_OIDC_CLIENT_SECRET` | | the client registered at the provider; the secret is optional (a public client uses PKCE) |
@@ -575,8 +577,9 @@ All settings are environment variables. The compose file passes the common ones 
 The hub does not terminate TLS. Behind a proxy set `EGZO_TRUSTED_PROXIES`, so the login redirect and the cookies use the right
 address and scheme.
 
-The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by another version
-refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). This
+The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by an older version
+refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). One made by
+a newer version, as after a rollback, it refuses too and leaves unchanged: upgrade the hub. This
 release moves the schema to version 14 (every reference to an agent is its instance id, and the hub keeps the agents it has seen, removed
 ones too), so an existing `hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
 again on each browser.

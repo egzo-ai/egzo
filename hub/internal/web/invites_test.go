@@ -132,7 +132,7 @@ func TestALocalAccountFromAnInviteSignsItsOwnerIn(t *testing.T) {
 func TestLocalAccountsNeedLocalLogin(t *testing.T) {
 	r := newRig(t)
 	code := r.invite(store.Invite{CreatedBy: r.userID("admin")})
-	if _, err := r.hub.SetupSignIn(ctx, hub.SignInOptions{Issuer: r.signIn.Issuer}); err != nil {
+	if err := r.hub.SetupSignIn(ctx, hub.SignInOptions{Issuer: r.signIn.Issuer}); err != nil {
 		t.Fatal(err)
 	}
 	b := r.browser()
