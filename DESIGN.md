@@ -366,7 +366,7 @@ operation (an importable package, not CLI code).
     egzo agent spawn reviewer pr-88 -m "Review PR 88" --wait [--timeout D]   # exit codes as `send --wait`
     egzo ps                                       # instances, with TEMPLATE, ACTOR, AGE, STALE
     egzo agent attach issue-412 | send | logs | exec | start | stop | restart   # by instance name
-    egzo agent rm issue-412 [--force]
+    egzo agent rm issue-412 [--force] [--dry-run]
     egzo agent rm [--stopped] [--stale] [--older-than D] [--dry-run] [--yes]
 
 There are no parameters: an instance is a template, a name and an optional first message. What differs per task is
