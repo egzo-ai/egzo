@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // Event is one entry of the typed event stream. Every client, whether the CLI, the hub or a chat
@@ -356,6 +358,13 @@ func (s *store) activity(agent string) string {
 	return s.latest[agent].Activity
 }
 
+// backgroundTasks is what an agent said it left running. It is in the last activity event.
+func (s *store) backgroundTasks(agent string) []hublink.BackgroundTask {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.latest[agent].BackgroundTasks
+}
+
 // interruptPending reports whether an interrupt was requested for an agent and not yet handed over.
 func (s *store) interruptPending(agent string) bool {
 	s.mu.Lock()
@@ -376,6 +385,8 @@ type AgentStatus struct {
 	Waiting  bool       `json:"waiting"`
 	Updated  time.Time  `json:"updated"`
 	Exposed  []Exposure `json:"exposed,omitempty"`
+	// BackgroundTasks is what the agent left running when its turn ended: only an idle agent has any.
+	BackgroundTasks []hublink.BackgroundTask `json:"background_tasks,omitempty"`
 }
 
 func (s *store) statuses() map[string]AgentStatus {

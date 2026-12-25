@@ -191,6 +191,8 @@ agent as a reply, announced in its terminal like any message. An answer is final
 - `WAITING`: it has asked a question nobody answered.
 - `ACTOR`: who started the agent: `operator`, `user:<id>`, or `agent:<parent instance id>` for an agent's child.
 
+An agent with [background tasks](harnesses.md#background-tasks) running is `idle` here: the hub shows the tasks.
+
 Hooks (Claude Code) or a plugin (OpenCode) provide the activity ([harnesses](harnesses.md)). For a `custom` image, quiet output means idle.
 
 ## Limits

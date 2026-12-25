@@ -28,6 +28,22 @@ func TestAStatusLineOfTheControlSidecarIsRead(t *testing.T) {
 	}
 }
 
+func TestAStatusLineCarriesTheBackgroundTasksWhereTheSidecarSaysThem(t *testing.T) {
+	line := `{"type":"status","v":1,"reason":"change","interval":30,"agents":[` +
+		`{"id":"01JAB3C4D5E6F7G8H9JKMNPQRS","name":"coder-1","activity":"idle","background_tasks":[{"type":"shell","text":"make test"}]},` +
+		`{"id":"01JAB3C4D5E6F7G8H9JKMNPQRT","name":"coder-2","activity":"idle"}]}`
+	got, ok, err := parseStatusLine([]byte(line))
+	if err != nil || !ok || len(got.Agents) != 2 {
+		t.Fatalf("line = %+v ok=%v err=%v", got, ok, err)
+	}
+	if tasks := got.Agents[0].BackgroundTasks; len(tasks) != 1 || tasks[0].Type != "shell" || tasks[0].Text != "make test" {
+		t.Errorf("tasks = %+v", tasks)
+	}
+	if tasks := got.Agents[1].BackgroundTasks; tasks != nil {
+		t.Errorf("a sidecar that does not say has none: %+v", tasks)
+	}
+}
+
 func TestAnEmptyListOfAgentsIsAListSoAReaderReplacesWhatItKnew(t *testing.T) {
 	got, ok, _ := parseStatusLine([]byte(`{"type":"status","v":1,"reason":"start","interval":30,"agents":[]}`))
 	if !ok || got.Agents == nil || len(got.Agents) != 0 {

@@ -308,6 +308,7 @@
   .dot { fill: var(--status-stopped); }
   .dot[data-s="working"] { fill: var(--status-running); }
   .dot[data-s="idle"], .dot[data-s="done"] { fill: none; stroke: var(--status-running); }
+  .dot[data-s="idle-tasks"] { fill: var(--status-running); fill-opacity: .4; stroke: var(--status-running); }
   .dot[data-s="running"] { fill: var(--status-running); }
   .dot[data-s="starting"] { fill: var(--status-starting); }
   .dot[data-s="waiting"] { fill: var(--status-waiting); }

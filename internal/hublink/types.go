@@ -91,6 +91,8 @@ type Agent struct {
 	Status   string
 	Open     int
 	Waiting  bool
+	// BackgroundTasks is what an idle agent left running, which the hub fills from the status feed, as Activity.
+	BackgroundTasks []BackgroundTask `json:",omitempty"`
 	// Actor is the `actor` label: who spawned it, an address: agent:<instance id>, user:<id> or operator. The actor of an agent's
 	// child is its parent's instance id.
 	Actor string
@@ -165,6 +167,8 @@ type AgentStatus struct {
 	Waiting  bool
 	Updated  time.Time
 	Exposed  []Exposure
+	// BackgroundTasks is what an idle agent left running, where its harness reports it. Only shown: a side that does not know it ignores it.
+	BackgroundTasks []BackgroundTask `json:",omitempty"`
 }
 
 // What a declared port speaks. A hub serves `http` as a preview; `tcp` and `udp` are local only.

@@ -6,8 +6,11 @@ package control
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // Agent activity, derived from the states the harness reports (`egzo state`) and from the session
@@ -24,20 +27,51 @@ const (
 
 var activities = map[string]bool{activityPreparing: true, activityStarting: true, activityIdle: true, activityWorking: true, activityBlocked: true}
 
+// activityData is the data of an activity event: what an idle agent left running.
+type activityData struct {
+	BackgroundTasks []hublink.BackgroundTask `json:"background_tasks,omitempty"`
+}
+
 // setActivity records a change of activity; an unchanged activity is not an event.
 func (s *server) setActivity(agent, state string) error {
-	if s.events.activity(agent) == state {
+	return s.setActivityAndTasks(agent, state, nil)
+}
+
+// setActivityAndTasks records a change of activity or of the background tasks of an idle agent. The tasks only inform people: nothing is
+// decided by them. A nil tasks says nothing of them, and an agent that stays idle keeps the ones it has (Claude Code's idle_prompt, which
+// repeats `idle` a minute after the turn). An agent that is not idle has none.
+func (s *server) setActivityAndTasks(agent, state string, tasks *[]hublink.BackgroundTask) error {
+	known := s.events.backgroundTasks(agent)
+	var data activityData
+	if state == activityIdle {
+		data.BackgroundTasks = known
+		if tasks != nil {
+			data.BackgroundTasks = hublink.CleanBackgroundTasks(*tasks)
+		}
+	}
+	if s.events.activity(agent) == state && slices.Equal(known, data.BackgroundTasks) {
 		return nil
 	}
-	_, err := s.events.append(Event{Type: "activity", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, Text: state})
+	event := Event{Type: "activity", AgentID: agent, AgentName: s.agentName(agent), Actor: "agent:" + agent, Text: state}
+	if len(data.BackgroundTasks) > 0 {
+		event.Data, _ = json.Marshal(data) // strings: it cannot fail
+	}
+	_, err := s.events.append(event)
 	return err
 }
 
-// onState updates the agent's activity from a state its harness reported.
-func (s *server) onState(agent, state string) error {
+// onState updates the agent's activity from a state its harness reported, with its background tasks when the report has them.
+func (s *server) onState(agent, state string, tasks *[]hublink.BackgroundTask) error {
 	s.deliveryMu.Lock()
 	defer s.deliveryMu.Unlock()
-	return s.setActivity(agent, state)
+	return s.setActivityAndTasks(agent, state, tasks)
+}
+
+// forgetBackgroundTasks is for a sandbox that starts again: what an earlier boot left running is gone, whatever its harness reports next.
+func (s *server) forgetBackgroundTasks(agent string) error {
+	s.deliveryMu.Lock()
+	defer s.deliveryMu.Unlock()
+	return s.setActivityAndTasks(agent, s.events.activity(agent), &[]hublink.BackgroundTask{})
 }
 
 type claimResult struct {
@@ -205,6 +239,9 @@ func (a *agentAPI) activity(w http.ResponseWriter, r *http.Request, agent string
 		// IfUnset makes it apply only when nothing is known about the agent yet: the holder's "starting",
 		// which may arrive after the harness's own first report and must not undo it.
 		IfUnset bool `json:"if_unset"`
+		// BackgroundTasks is as in a state report. With {"state":"idle","if":"idle"} a harness says a task started or ended between two
+		// turns, and cannot make an agent that works idle.
+		BackgroundTasks *[]hublink.BackgroundTask `json:"background_tasks"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !activities[body.State] || (body.If != "" && !activities[body.If]) {
 		http.Error(w, "expected {\"state\": preparing|starting|idle|working|blocked}", http.StatusBadRequest)
@@ -216,7 +253,7 @@ func (a *agentAPI) activity(w http.ResponseWriter, r *http.Request, agent string
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if err := a.server.setActivity(agent, body.State); err != nil {
+	if err := a.server.setActivityAndTasks(agent, body.State, body.BackgroundTasks); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

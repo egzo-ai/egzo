@@ -535,7 +535,8 @@ The hub does not poll. Each project's link pushes what changed, on one outbound 
   removed, within a fraction of a second, and when its templates change, within a minute.
 - **The status feed.** The control sidecar of every project writes the agents' status to its log, as JSON lines on standard output (a line
   when something changes, and one every 30 seconds). The link follows that log and pushes each line, and what the sidebar, Home and the
-  project pages show an agent doing (working, idle, blocked, waiting on a question, its status line) is the newest one.
+  project pages show an agent doing (working, idle, blocked, waiting on a question, its status line, the
+  [background tasks](harnesses.md#background-tasks) of an idle one) is the newest one.
 - **The audit trail.** The proxy of every project writes its audit trail to its log the same way, and the link pushes it for the **Network**
   tab. A link that connects again sends it from the time of the last event the hub handled.
 - **A link retries** with a delay that grows from one second to a minute, and so do its feeds.

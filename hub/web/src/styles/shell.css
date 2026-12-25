@@ -319,7 +319,7 @@ html[data-keyboard] .app { min-height: 0; }
 /* an agent's name and its pills (stale, denied), and its activity pills, wrap rather than being cut off */
 .table.agentcols td:nth-child(1) { white-space: normal; overflow-wrap: anywhere; }
 .table.agentcols .act { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.table.agentcols .act > .pill { flex: none; }
+.table.agentcols .act > .pill, .table.agentcols .act > .tasks { flex: none; }
 .table.agentcols .act > .status, .table.agentcols .act > [data-testid] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .table.agentcols .c-agent { width: 22%; }
 /* the activity column takes what the others leave: its pill, then the agent's status line */

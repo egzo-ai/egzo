@@ -199,8 +199,17 @@ export interface AgentBrief {
   activity: string;
   status: string;
   waiting: boolean;
+  backgroundTasks?: BackgroundTask[];
   /** The hub's open task on it, running or a failure not dismissed. */
   task?: TaskBrief;
+}
+
+/** Work an idle agent left running, as its harness reports it. */
+export interface BackgroundTask {
+  /** What the harness calls it: shell, subagent, monitor. */
+  type: string;
+  /** Its description, or its command. */
+  text: string;
 }
 
 /** How far the agents' activity can be trusted: the status the control sidecar logs, followed by the hub. */
@@ -254,6 +263,7 @@ export interface Agent {
   activity: string;
   status: string;
   waiting: boolean;
+  backgroundTasks?: BackgroundTask[];
   stale: boolean;
   creator: ActorRef;
   createdAt: string;
@@ -605,7 +615,7 @@ export interface GraphTraffic {
  * them in its chat (waitsInChat). */
 export interface Graph {
   people: { id: string; name: string; role?: string }[];
-  agents: { id: string; name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; task?: TaskBrief; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
+  agents: { id: string; name: string; template: string; state: string; activity: string; status?: string; waiting?: boolean; backgroundTasks?: BackgroundTask[]; task?: TaskBrief; waitingOnYou?: number; waitingOnJob?: number; waitsInChat?: boolean; spawnedBy: string; principal?: string }[];
   messages: GraphTraffic[];
   /** agent: the agent's id */
   hosts: { agent: string; host: string; conns: number; denied: number }[];

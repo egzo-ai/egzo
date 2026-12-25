@@ -40,14 +40,15 @@ type statusLogLine struct {
 	Reason   string
 	Interval int
 	Agents   []struct {
-		ID       string             `json:"id"`
-		Name     string             `json:"name"`
-		Status   string             `json:"status"`
-		Activity string             `json:"activity"`
-		Open     int                `json:"open"`
-		Waiting  bool               `json:"waiting"`
-		Updated  time.Time          `json:"updated"`
-		Exposed  []hublink.Exposure `json:"exposed"`
+		ID              string                   `json:"id"`
+		Name            string                   `json:"name"`
+		Status          string                   `json:"status"`
+		Activity        string                   `json:"activity"`
+		Open            int                      `json:"open"`
+		Waiting         bool                     `json:"waiting"`
+		Updated         time.Time                `json:"updated"`
+		Exposed         []hublink.Exposure       `json:"exposed"`
+		BackgroundTasks []hublink.BackgroundTask `json:"background_tasks"`
 	}
 }
 
@@ -69,7 +70,8 @@ func parseStatusLine(line []byte) (StatusLine, bool, error) {
 	}
 	out := StatusLine{Time: raw.Time, Reason: raw.Reason, Interval: time.Duration(raw.Interval) * time.Second, Agents: []AgentStatus{}}
 	for _, a := range raw.Agents {
-		out.Agents = append(out.Agents, AgentStatus{ID: a.ID, Name: a.Name, Status: a.Status, Activity: a.Activity, Open: a.Open, Waiting: a.Waiting, Updated: a.Updated, Exposed: a.Exposed})
+		out.Agents = append(out.Agents, AgentStatus{ID: a.ID, Name: a.Name, Status: a.Status, Activity: a.Activity, Open: a.Open, Waiting: a.Waiting, Updated: a.Updated, Exposed: a.Exposed,
+			BackgroundTasks: a.BackgroundTasks})
 	}
 	return out, true, nil
 }

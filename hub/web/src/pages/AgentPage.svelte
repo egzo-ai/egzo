@@ -4,7 +4,7 @@
   import { errorText, toast } from "../lib/app.svelte";
   import { operate } from "../lib/agentops";
   import { taskDoing, taskFailedLabel } from "../lib/format";
-  import { agentStatus } from "../lib/agentstatus";
+  import { agentStatus, tasksRunning } from "../lib/agentstatus";
   import StatusDot from "../components/StatusDot.svelte";
   import { poll, type Poll } from "../lib/live";
   import { href, navigate, type AgentTab } from "../lib/router.svelte";
@@ -41,6 +41,7 @@
 
   const a = $derived(data?.agent);
   const status = $derived(a ? agentStatus(a) : null);
+  const tasks = $derived(tasksRunning(a?.backgroundTasks));
   // the project does not have the agent while it is being made, or once a spawn failed: it has a task and no state
   const made = $derived(!!a?.state);
   // the project removed it: its page keeps its history, and another agent may have its name since
@@ -148,6 +149,7 @@
           <nav class="crumbs" aria-label="Breadcrumb"><a href={href.project(project)}>{data.project.name}</a> / <a href={href.project(project)}>Agents</a> /</nav>
           <h1 class="h-page agent-h">{#if status}<StatusDot kind={status.kind} title={status.label} />{/if}{a.name}</h1>
           {#if status && (made || a.task)}<Pill kind={status.kind} label={status.label} title={status.title} testid={a.task ? "task" : "activity"} />{/if}
+          {#if tasks}<span class="muted" data-testid="background-tasks" title={tasks.title}>{tasks.label}</span>{/if}
           {@render warnings()}
         </div>
         <!-- its details are a panel of their own: a column where there is room, a drawer over the page where there is not -->

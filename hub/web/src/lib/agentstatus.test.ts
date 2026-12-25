@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentStatus } from "./agentstatus";
+import { agentStatus, tasksRunning } from "./agentstatus";
 
 const agent = (over: object = {}) => ({ running: true, state: "running", activity: "idle", waiting: false, status: "reading the code", ...over });
 
@@ -40,6 +40,12 @@ describe("one agent status for every view", () => {
     expect(agentStatus(agent({ activity: "stopped" }))).toMatchObject({ kind: "stopped", label: "stopped" });
     expect(agentStatus(agent({ activity: "error" }))).toMatchObject({ kind: "error", label: "error" });
     expect(agentStatus(agent({ activity: "idle" }))).toMatchObject({ kind: "idle", label: "idle" });
+    const backgroundTasks = [{ type: "shell", text: "Run the Docker specs" }, { type: "subagent", text: "Review the parser" }];
+    expect(agentStatus(agent({ backgroundTasks }))).toMatchObject({ kind: "idle-tasks", label: "idle" });
+    expect(agentStatus(agent({ backgroundTasks: [] }))).toMatchObject({ kind: "idle", label: "idle" });
+    expect(tasksRunning(backgroundTasks)).toEqual({ label: "2 tasks running", title: "shell: Run the Docker specs\nsubagent: Review the parser" });
+    expect(tasksRunning(backgroundTasks.slice(0, 1))?.label).toBe("1 task running");
+    expect([tasksRunning([]), tasksRunning(undefined)]).toEqual([null, null]);
     expect(agentStatus(agent({ activity: "preparing" }))).toMatchObject({ kind: "starting", label: "starting" });
     expect(agentStatus(agent({ activity: "starting" }))).toMatchObject({ kind: "starting", label: "starting" });
     // a running agent whose status cannot be read is just running: never "starting", which it is not known to be

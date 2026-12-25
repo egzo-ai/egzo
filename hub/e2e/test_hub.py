@@ -597,6 +597,25 @@ def test_the_page_follows_the_agent_without_reloading(single_hub, page):
     expect(page.locator(".pill[data-s=waiting]")).to_have_count(0)
 
 
+def test_an_idle_agent_shows_what_it_left_running(single_hub, page):
+    tasks = [{"type": "shell", "text": "Run the Docker specs"}, {"type": "subagent", "text": "Review the parser"}]
+    single_hub.world("set-agent", project="web", agent="coder-1", state="idle", tasks=tasks)
+    sign_in(page, single_hub, "admin")
+    projects_table(page).get_by_role("link", name="web").click()
+    row = page.locator("tr[data-agent=coder-1]")
+    expect(row.locator(".pill[data-s=idle-tasks]")).to_have_text("idle")
+    expect(row.get_by_test_id("background-tasks")).to_have_text("2 tasks running")
+    expect(row.get_by_test_id("background-tasks")).to_have_attribute("title", "shell: Run the Docker specs\nsubagent: Review the parser")
+    expect(page.locator("[data-testid=side-agent][data-agent=coder-1] .dot")).to_have_attribute("data-s", "idle-tasks")
+    row.get_by_role("link", name="coder-1").click()
+    expect(page.get_by_test_id("activity")).to_have_text("idle")
+    page.get_by_test_id("details-toggle").click()
+    expect(page.get_by_test_id("background-task")).to_have_text(["shell Run the Docker specs", "subagent Review the parser"])
+    single_hub.world("set-agent", project="web", agent="coder-1", state="idle")
+    expect(page.get_by_test_id("background-task")).to_have_count(0, timeout=8000)
+    expect(page.locator("[data-testid=side-agent][data-agent=coder-1] .dot")).to_have_attribute("data-s", "idle")
+
+
 def test_there_is_no_messaging_in_the_web_ui(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.a("coder-1"))
