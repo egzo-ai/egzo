@@ -163,6 +163,34 @@ def test_reported_states_drive_the_activity_of_an_agent(view):
         assert view.activity(name) == expected, f"after {body}"
 
 
+def test_an_idle_agent_keeps_the_background_tasks_it_reported_until_it_says_otherwise_or_starts_again(view):
+    """A harness reports what still runs with `idle` (#550): a list replaces the last one, and `idle` without a list says nothing of the
+    tasks. They go when the agent works, and when it restarts. The agent is idle all along: `ps` shows no other activity."""
+    name = view.spawn()
+    view.wait_activity(name, "idle")  # once its harness says the session started
+    shell, other = {"type": "shell", "text": "Run the Docker specs"}, {"type": "subagent", "text": "Review the parser"}
+
+    def tasks():
+        rows = [e for e in view.events() if e["type"] == "activity" and e.get("agent_name") == name]
+        return rows[-1].get("data", {}).get("background_tasks", [])
+
+    steps = [
+        ({"state": "idle", "background_tasks": [shell, other]}, "idle", [shell, other]),
+        ({"state": "idle", "reason": "idle_prompt"}, "idle", [shell, other]),
+        ({"state": "idle", "background_tasks": [other]}, "idle", [other]),
+        ({"state": "idle", "background_tasks": []}, "idle", []),
+        ({"state": "idle", "background_tasks": [shell]}, "idle", [shell]),
+        ({"state": "working"}, "working", []),
+        ({"state": "idle"}, "idle", []),
+        ({"state": "idle", "background_tasks": [shell]}, "idle", [shell]),
+    ]
+    for body, activity, expected in steps:
+        assert view.api(name).call("POST", "/v1/state", body)[0] == 204, body
+        assert (view.activity(name), tasks()) == (activity, expected), f"after {body}"
+    view.project.ok("restart", name)
+    wait_for(lambda: tasks() == [], "the tasks to go with the restart")
+
+
 def test_an_unknown_state_is_refused(view):
     name = view.spawn("plain")
     api = view.api(name)

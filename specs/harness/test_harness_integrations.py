@@ -26,6 +26,7 @@ from pathlib import Path
 import pexpect
 import pytest
 
+from conftest import LABEL_PREFIX
 from support import UNATTENDED, agent, spec
 
 HARNESSES = ["claude-code", "opencode", "pi"]
@@ -695,12 +696,12 @@ def test_the_real_tui_reports_idle_and_is_told_a_message_is_waiting(sandbox, eng
     assert "TOP-SECRET-PAYLOAD" not in json.dumps(typed)
 
 
-def start_model_stub(engine, project, name, command):
-    """Run the scripted model in the instance; its shell step runs `command`."""
+def start_model_stub(engine, project, name, command, *options):
+    """Run the scripted model in the instance; its shell step runs `command`, in the background with the option `background`."""
     container = engine.instance(project.name, name).name
     copied = engine.put_file(container, FIXTURES / "model_stub.mjs", "/tmp/model_stub.mjs")
     assert copied.returncode == 0, copied.stderr
-    engine.exec(container, "node", "/tmp/model_stub.mjs", str(STUB_PORT), STUB_LOG, command, detach=True)
+    engine.exec(container, "node", "/tmp/model_stub.mjs", str(STUB_PORT), STUB_LOG, command, *options, detach=True)
     wait_until(lambda: model_requests(engine, project, name) is not None, "the scripted model to listen", 20)
 
 
@@ -787,3 +788,44 @@ def test_a_scripted_model_drives_the_real_tui_through_a_shell_command_and_an_egz
     states = [e["text"] for e in mine("state") if e["seq"] > before]
     assert "working" in states, f"the harness reports working while it works: {states}"
     assert "blocked" not in states, f"nothing asked for a permission: {states}"
+
+
+def reported(engine, project, name):
+    """What control's newest status line says of an agent: what a hub reads."""
+    control = next(c for c in engine.containers(project.name) if c.labels.get(f"{LABEL_PREFIX}service") == "control")
+    lines = [json.loads(line) for line in engine.run("logs", control.name).stdout.splitlines() if line.strip()]
+    return next((a for a in lines[-1]["agents"] if a["name"] == name), {}) if lines else {}
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "opencode"])
+def test_an_idle_agent_shows_the_shell_it_left_running_until_it_ends_and_still_gets_its_messages(sandbox, engine, harness):
+    """The harnesses that report background tasks (#550). The scripted model starts a shell in the background and ends its turn: the agent is
+    idle, with that task. A message still reaches it, and the task is still there after the turn it starts. The task goes with the shell."""
+    p = sandbox
+    name = p.spawn(SCRIPTED[harness], f"{harness}-background", timeout=900)
+    told = lambda: f"the newest status: {json.dumps(reported(engine, p, name))}\n" + session_dump(engine, p, name)
+    wait_until(lambda: reported(engine, p, name).get("activity") == "idle", "the harness to report that its session started", 120, context=told)
+    assert "background_tasks" not in reported(engine, p, name), "an agent with no task says nothing of tasks"
+    finish = "/home/agent/finish-the-task"
+    command = f"until test -f {finish}; do sleep 0.5; done"
+    start_model_stub(engine, p, name, command, "background")
+
+    def idle_with_the_task():
+        status = reported(engine, p, name)
+        return status.get("activity") == "idle" and status.get("background_tasks")
+
+    def prompted(message):
+        return any(message in e["data"]["prompt"] for e in events(p) if e["type"] == "state" and e.get("agent_name") == name and e.get("data", {}).get("prompt"))
+
+    p.ok("message send", name, "run the scripted check")
+    tasks = wait_until(idle_with_the_task, "the agent to be idle with its task", 120, context=told)
+    assert len(tasks) == 1 and tasks[0]["type"] == "shell" and tasks[0]["text"] in (command, "Run the command the spec asked for"), tasks
+
+    asked = len(model_requests(engine, p, name))
+    second = p.ok("message send", name, "are you there?").stdout.split()[1]
+    wait_until(lambda: prompted(second), "a message to reach the idle agent while its task runs", 90, context=told)
+    wait_until(lambda: len(model_requests(engine, p, name)) > asked, "the turn the message starts", 60, context=told)
+    assert wait_until(idle_with_the_task, "the agent to be idle with its task again", 60, context=told) == tasks
+
+    assert in_instance(engine, p, name, f"touch {finish}").returncode == 0
+    wait_until(lambda: (s := reported(engine, p, name)).get("activity") == "idle" and "background_tasks" not in s, "the task to go once its shell ended", 60, context=told)
