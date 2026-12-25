@@ -67,6 +67,34 @@ func TestTheStatusOfAnAgentReachesTheProjectListThroughTheFeedAndFollowsChanges(
 	})
 }
 
+func TestTheBackgroundTasksOfAnAgentAreShownWhileItIsIdleAndItsFeedIsLive(t *testing.T) {
+	r := newRig(t)
+	f := r.link("web", "coder")
+	op, id := r.operator(), r.id("web")
+	tasks := func() int { got, _ := r.agentOf(op, id, "coder-1"); return len(got.BackgroundTasks) }
+	a := running("coder-1", "idle")
+	a.BackgroundTasks = []links.BackgroundTask{{Type: "shell", Text: "make\x1b[2J test"}}
+	f.SetAgent(a)
+	eventually(t, "the tasks to arrive", func() bool { return tasks() == 1 })
+	got, _ := r.agentOf(op, id, "coder-1")
+	if got.Activity != "idle" || strings.ContainsRune(got.BackgroundTasks[0].Text, 0x1b) {
+		t.Errorf("agent = %+v", got)
+	}
+	// a link or a sidecar from before the tasks says nothing of them: the agent is plainly idle
+	f.SetAgent(running("coder-1", "idle"))
+	eventually(t, "an idle agent with no tasks", func() bool { got, _ := r.agentOf(op, id, "coder-1"); return got.Activity == "idle" && tasks() == 0 })
+	f.SetAgent(a)
+	eventually(t, "the tasks to be back", func() bool { return tasks() == 1 })
+	a.State = "exited" // what the sidecar last said of it still has the tasks
+	f.SetAgent(a)
+	eventually(t, "a stopped agent with no tasks", func() bool { got, _ := r.agentOf(op, id, "coder-1"); return got.Activity == "stopped" && tasks() == 0 })
+	a.State = "running"
+	f.SetAgent(a)
+	eventually(t, "the tasks to be back", func() bool { return tasks() == 1 })
+	f.SetServices(links.Service{Name: "control", State: "exited"}, links.Service{Name: "proxy", State: "running"})
+	eventually(t, "no tasks from a feed that is not live", func() bool { return tasks() == 0 })
+}
+
 func TestAnAgentWhoseStateTheFeedCannotSayIsUnknownAndNeverStarting(t *testing.T) {
 	r := newRig(t)
 	f := fake.New("web", "laptop", "coder")

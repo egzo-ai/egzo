@@ -313,11 +313,12 @@ type command struct {
 	Subject string `json:"subject"`
 	Kind    string `json:"kind"` // a message's (op message-event): request when empty
 	// a message's (op message-event): what it is part of, and the answers it offers
-	Re      string   `json:"re"`
-	Choices []string `json:"choices"`
-	Port    int      `json:"port"`
-	Waiting bool     `json:"waiting"`
-	Actor   string   `json:"actor"`
+	Re      string                 `json:"re"`
+	Choices []string               `json:"choices"`
+	Port    int                    `json:"port"`
+	Waiting bool                   `json:"waiting"`
+	Tasks   []links.BackgroundTask `json:"tasks"` // what an idle agent left running
+	Actor   string                 `json:"actor"`
 	// the template an agent is made from (op set-agent), "coder" when empty
 	Template string `json:"template"`
 	// an agent's commit identity (op set-agent), and whether its instructions may add a Co-authored-by: trailer
@@ -494,7 +495,7 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				id = a.ID
 			}
 			e.SetAgent(links.Agent{Name: c.Agent, ID: id, Template: orDefault(c.Template, "coder"), State: container, Activity: orDefault(c.State, "idle"),
-				Status: c.Text, Waiting: c.Waiting, Actor: actor, Principal: principal, GitName: c.GitName, GitEmail: c.GitEmail, GitCoAuthor: c.GitCoAuthor,
+				Status: c.Text, Waiting: c.Waiting, BackgroundTasks: c.Tasks, Actor: actor, Principal: principal, GitName: c.GitName, GitEmail: c.GitEmail, GitCoAuthor: c.GitCoAuthor,
 				Created: time.Now()})
 		case "rm-agent": // the agent is removed, as `egzo agent rm` would: the hub keeps its history
 			e.RemoveAgent(c.Agent)

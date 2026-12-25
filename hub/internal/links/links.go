@@ -97,6 +97,7 @@ type (
 	StatusLine       = hublink.StatusLine
 	AgentStatus      = hublink.AgentStatus
 	Exposure         = hublink.Exposure
+	BackgroundTask   = hublink.BackgroundTask
 	Event            = hublink.Event
 	Workspace        = hublink.Workspace
 	Worktree         = hublink.Worktree

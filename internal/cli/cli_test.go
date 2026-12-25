@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/agentclient"
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // keyed is what every project file needs: a secret key, in a vault. Nothing reads it unless a test checks secrets.
@@ -241,5 +243,26 @@ func TestAStateGivesUpWhenTheSidecarNeverAnswersWithinTheBudget(t *testing.T) {
 	}
 	if time.Since(started) > 2*time.Second {
 		t.Error("the state report held the harness up")
+	}
+}
+
+func TestTheRunningTasksAreReadFromClaudeCodesStopHook(t *testing.T) {
+	// as Claude Code 2.1.357 gives it: a task that ended, and a scheduled wake-up, are not running tasks
+	stop := `{"hook_event_name":"Stop","last_assistant_message":"done","background_tasks":[` +
+		`{"id":"b1","type":"shell","status":"running","description":"Run the Docker specs","command":"make specs"},` +
+		`{"id":"b2","type":"shell","status":"running","description":"","command":"sleep 15"},` +
+		`{"id":"b3","type":"shell","status":"completed","description":"Build","command":"make"}],"session_crons":[{"id":"c1"}]}`
+	got := runningTasks([]byte(stop))
+	want := []hublink.BackgroundTask{{Type: "shell", Text: "Run the Docker specs"}, {Type: "shell", Text: "sleep 15"}}
+	if got == nil || !slices.Equal(*got, want) {
+		t.Errorf("tasks = %+v, want %+v", got, want)
+	}
+	if none := runningTasks([]byte(`{"hook_event_name":"Stop","background_tasks":[]}`)); none == nil || len(*none) != 0 {
+		t.Errorf("a turn that left nothing running says so: %+v", none)
+	}
+	for _, input := range []string{`{"hook_event_name":"Notification","notification_type":"idle_prompt"}`, `{"background_tasks":null}`, `{"background_tasks":"x"}`, `no json`} {
+		if said := runningTasks([]byte(input)); said != nil {
+			t.Errorf("%s says nothing of the tasks, got %+v", input, *said)
+		}
 	}
 }

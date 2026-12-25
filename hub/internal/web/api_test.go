@@ -297,6 +297,27 @@ func TestAnAgentWaitingOnAQuestion(t *testing.T) {
 	}
 }
 
+func TestTheBackgroundTasksOfAnIdleAgentAreInTheAPIAndAbsentWithoutAny(t *testing.T) {
+	r := newRig(t)
+	r.link("web", "coder")
+	a := agent("coder-1", "operator")
+	a.BackgroundTasks = []links.BackgroundTask{{Type: "shell", Text: "Run the Docker specs"}}
+	r.fakes["web"].SetAgent(a)
+	r.fakes["web"].SetAgent(agent("coder-2", "operator"))
+	b := r.browser()
+	b.signIn("admin")
+	one := func(name string) map[string]any {
+		_, v := b.get("/p/" + r.id("web") + "/a/" + fake.IDOf(name))
+		return v["agent"].(map[string]any)
+	}
+	if tasks := list(one("coder-1"), "backgroundTasks"); len(tasks) != 1 || tasks[0]["type"] != "shell" || tasks[0]["text"] != "Run the Docker specs" {
+		t.Errorf("tasks = %v", tasks)
+	}
+	if got := one("coder-2"); got["activity"] != "idle" || got["backgroundTasks"] != nil {
+		t.Errorf("an agent with none = %v", got)
+	}
+}
+
 func TestStateChangingRequestsNeedTheOriginAndJSON(t *testing.T) {
 	r := newRig(t)
 	r.link("web", "coder")

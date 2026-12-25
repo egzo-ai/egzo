@@ -206,6 +206,9 @@ func (s *store) index(event Event) {
 	case "activity":
 		entry := s.latest[event.AgentID]
 		entry.ID, entry.Name, entry.Activity = event.AgentID, event.AgentName, event.Text
+		var data activityData
+		_ = json.Unmarshal(event.Data, &data) // most activities have none
+		entry.BackgroundTasks = data.BackgroundTasks
 		if entry.Updated.Before(event.Time) {
 			entry.Updated = event.Time
 		}

@@ -28,6 +28,23 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
   name (`alwaysLoad` for Claude Code, `codemode: false` for OpenCode, `exposure: "direct"` for pi), and leaves the browser's behind them.
 - **Persistent home.** Each instance has a home volume, so conversations survive recreating the container.
 
+## Background tasks
+
+An agent can end its turn with work it started still running: a shell in the background, a subagent. It is idle, and gets its messages as
+any idle agent. Where the harness reports that work, the [hub](hub.md) shows it beside `idle`: `1 task running` in the agent list, and
+each task with its type and its description, or its command when it has none, in the agent's details.
+
+| harness | reports background tasks |
+|---|---|
+| `claude-code` | yes, at the end of each turn; scheduled wake-ups are not tasks |
+| `opencode` | yes, at the end of each turn and when a task starts or ends between turns |
+| `codex`, `pi`, `custom` | no: the agent shows plain `idle` |
+
+- **A task's command can be shown to anyone who can see the agent** in the hub, and it is in the control sidecar's log and in `egzo events`.
+  Keep secrets off command lines; an egzo agent has only stand-ins for its credentials.
+- egzo shows what the harness reports and looks for no process itself. Up to 32 tasks are shown, each cut at 200 characters.
+- With Claude Code, a turn that is interrupted reports no tasks, and a task stopped between two turns stays listed until the next turn ends.
+
 ## Settings
 
 `settings:` on a template is written into the harness's own configuration, with the keys exactly as that harness documents

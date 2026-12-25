@@ -4,6 +4,7 @@
 package control
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -264,7 +266,7 @@ func (a *agentAPI) access(w http.ResponseWriter, r *http.Request, agent string) 
 }
 
 func (a *agentAPI) boot(w http.ResponseWriter, r *http.Request, agent string) {
-	if err := a.server.boot(agent); err != nil {
+	if err := cmp.Or(a.server.forgetBackgroundTasks(agent), a.server.boot(agent)); err != nil {
 		fail(w, err)
 		return
 	}
@@ -319,6 +321,8 @@ func (a *agentAPI) state(w http.ResponseWriter, r *http.Request, agent string) {
 	}
 	var body struct {
 		State string `json:"state"`
+		// BackgroundTasks is what still runs now that the turn is over, from a harness that reports it: absent says nothing of it.
+		BackgroundTasks *[]hublink.BackgroundTask `json:"background_tasks"`
 	}
 	if json.Unmarshal(payload, &body) != nil || !activities[body.State] || body.State == activityPreparing { // preparing is `egzo agent run`'s, before any harness
 		http.Error(w, "state is one of starting, idle, working, blocked", http.StatusBadRequest)
@@ -331,7 +335,7 @@ func (a *agentAPI) state(w http.ResponseWriter, r *http.Request, agent string) {
 			return
 		}
 	}
-	if err := a.server.onState(agent, body.State); err != nil {
+	if err := a.server.onState(agent, body.State, body.BackgroundTasks); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -383,11 +387,13 @@ func (s *server) reportStatus(agent, text string) error {
 	return err
 }
 
-// othersOf lists the other agents of the project with what the control sidecar knows of each.
+// othersOf lists the other agents of the project with what the control sidecar knows of each, but for their background tasks: those are for
+// people, and a task's command may say more than an agent has told its peers.
 func (s *server) othersOf(agent string) []AgentStatus {
 	out := []AgentStatus{}
 	for _, status := range s.agentStatuses() {
 		if status.ID != agent {
+			status.BackgroundTasks = nil
 			out = append(out, status)
 		}
 	}

@@ -208,18 +208,20 @@ func (s *Server) identitiesOf(list []store.Identity) []identityJSON {
 }
 
 type agentJSON struct {
-	ID         string    `json:"id"` // what every reference and address of it is: a spawn that has not made it yet has none
-	Name       string    `json:"name"`
-	Template   string    `json:"template"`
-	State      string    `json:"state"`
-	Running    bool      `json:"running"`
-	Activity   string    `json:"activity"`
-	Status     string    `json:"status"`
-	Waiting    bool      `json:"waiting"`
-	Stale      bool      `json:"stale"`
-	Creator    actorJSON `json:"creator"`
-	CreatedAt  time.Time `json:"createdAt"`
-	CanOperate bool      `json:"canOperate"`
+	ID       string `json:"id"` // what every reference and address of it is: a spawn that has not made it yet has none
+	Name     string `json:"name"`
+	Template string `json:"template"`
+	State    string `json:"state"`
+	Running  bool   `json:"running"`
+	Activity string `json:"activity"`
+	Status   string `json:"status"`
+	Waiting  bool   `json:"waiting"`
+	// BackgroundTasks is what an idle agent left running, where its harness reports it.
+	BackgroundTasks []hublink.BackgroundTask `json:"backgroundTasks,omitempty"`
+	Stale           bool                     `json:"stale"`
+	Creator         actorJSON                `json:"creator"`
+	CreatedAt       time.Time                `json:"createdAt"`
+	CanOperate      bool                     `json:"canOperate"`
 	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace: read-only.
 	GitIdentity *gitIdentityJSON `json:"gitIdentity,omitempty"`
 	Holder      *actorJSON       `json:"holder"` // who holds its terminal, null when nobody
@@ -326,7 +328,7 @@ func taskOf(t hub.Task, n *namer) taskJSON {
 
 func (s *Server) agentOf(project string, a hub.AgentView, n *namer) agentJSON {
 	j := agentJSON{ID: a.ID, Name: a.Name, Template: a.Template, State: a.State, Running: a.Running(), Activity: a.Activity, Status: a.Status,
-		Waiting: a.Waiting, Stale: a.Stale, Creator: n.ref(project, a.Actor), CreatedAt: a.Created, CanOperate: a.CanOperate,
+		Waiting: a.Waiting, BackgroundTasks: a.BackgroundTasks, Stale: a.Stale, Creator: n.ref(project, a.Actor), CreatedAt: a.Created, CanOperate: a.CanOperate,
 		Denied: a.Denied, Previews: previewsOf(a.Previews), Task: taskViewOf(a.Task, n), RichUI: a.AHP, ImageRelease: a.ImageRelease}
 	if a.GitName != "" && a.GitEmail != "" {
 		j.GitIdentity = &gitIdentityJSON{Name: a.GitName, Email: a.GitEmail, CoAuthor: a.GitCoAuthor}
@@ -491,14 +493,15 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 		return
 	}
 	type agent struct {
-		ID       string         `json:"id"`
-		Name     string         `json:"name"`
-		Template string         `json:"template"`
-		Running  bool           `json:"running"`
-		Activity string         `json:"activity"`
-		Status   string         `json:"status"`
-		Waiting  bool           `json:"waiting"`
-		Task     *hub.TaskBrief `json:"task,omitempty"` // the hub's open task on it, running or a failure not dismissed
+		ID              string                   `json:"id"`
+		Name            string                   `json:"name"`
+		Template        string                   `json:"template"`
+		Running         bool                     `json:"running"`
+		Activity        string                   `json:"activity"`
+		Status          string                   `json:"status"`
+		Waiting         bool                     `json:"waiting"`
+		BackgroundTasks []hublink.BackgroundTask `json:"backgroundTasks,omitempty"`
+		Task            *hub.TaskBrief           `json:"task,omitempty"` // the hub's open task on it, running or a failure not dismissed
 	}
 	type project struct {
 		ID        string       `json:"id"`
@@ -529,7 +532,7 @@ func (s *Server) projects(w http.ResponseWriter, r *http.Request, user store.Use
 		}
 		for _, a := range ref.Project.Agents {
 			p.Agents = append(p.Agents, agent{ID: a.ID, Name: a.Name, Template: a.Template, Running: a.Running(), Activity: a.Activity, Status: a.Status, Waiting: a.Waiting,
-				Task: tasks[a.ID]})
+				BackgroundTasks: a.BackgroundTasks, Task: tasks[a.ID]})
 		}
 		out.Projects = append(out.Projects, p)
 	}

@@ -64,20 +64,38 @@ function mine(event) {
   return !id || id === main
 }
 
-async function state(name, report) {
+// The jobs that run (shells, subagents), by id, and the sessions in the middle of a turn. An event does not say whether a job is in the
+// background: one of a session whose turn is over is. Control shortens what it keeps; the cuts here keep a report within what it reads.
+const jobs = new Map()
+const turns = new Set()
+function backgroundTasks() {
+  return [...jobs.values()].filter((job) => !turns.has(job.sessionID)).slice(0, 32)
+    .map((job) => ({ type: job.kind, text: (job.description || job.title || job.command || "").slice(0, 400) }))
+}
+// jobChanged follows a job, and says whether the tasks of an idle agent changed: a job of a turn is reported when the turn ends.
+function jobChanged(job) {
+  if (!job?.id || (ahp && main && job.sessionID !== main)) return false
+  const known = jobs.has(job.id)
+  if (job.status === "running") jobs.set(job.id, job)
+  else jobs.delete(job.id)
+  return known !== jobs.has(job.id) && !turns.has(job.sessionID)
+}
+
+async function post(path, body) {
   if (!base || !agent || !token) return
   try {
-    await fetch(base + "/v1/state", {
+    await fetch(base + path, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         authorization: "Basic " + Buffer.from(agent + ":" + token).toString("base64"),
       },
-      body: JSON.stringify({ state: name, ...report }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(2000),
     })
   } catch {}
 }
+const state = (name, report) => post("/v1/state", { state: name, ...report })
 
 export default {
   id: "egzo",
@@ -105,11 +123,20 @@ export default {
           switch (event.type) {
             // A turn that ends is session.execution.*: OpenCode 2 declares session.idle and session.status but does not send them
             // (anomalyco/opencode#55358); they are handled for the day it does.
+            case "session.execution.started":
+              turns.add(sessionOf(event))
+              break
             case "session.execution.succeeded":
             case "session.execution.failed":
             case "session.execution.interrupted":
             case "session.idle":
-              await state("idle", { reason: event.type })
+              turns.delete(sessionOf(event))
+              await state("idle", { reason: event.type, background_tasks: backgroundTasks() })
+              break
+            // A job that starts or ends between two turns changes what an idle agent shows, never its activity: "if" keeps an agent that
+            // works working.
+            case "experimental.job.updated":
+              if (jobChanged(event.data?.info)) await post("/v1/activity", { state: "idle", if: "idle", background_tasks: backgroundTasks() })
               break
             case "session.status":
               if ((event.properties?.status?.type ?? event.properties?.status) === "idle") await state("idle", { reason: event.type })

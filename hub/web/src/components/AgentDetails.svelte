@@ -79,6 +79,9 @@
             {#if a.task?.state === "running" && a.task.step}
               <span><span class="k">doing</span> <span class="v" data-testid="task-step">{a.task.step}</span></span>
             {/if}
+            {#each a.backgroundTasks ?? [] as t}
+              <span data-testid="background-task" title="running in the background"><span class="k">{t.type}</span> <span class="v">{t.text}</span></span>
+            {/each}
           </div>
         </section>
         {#if resources || a.holder || running}

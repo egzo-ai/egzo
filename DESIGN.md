@@ -862,6 +862,10 @@ The holder asks the control sidecar when the terminal is ready; control answers 
   resolved) and `waiting` (it has asked a question that is not answered). An agent that asked something
   usually ends its turn and goes `idle`, so `waiting` must not hold announcements back, or the answer
   could never arrive.
+- **Background tasks** (#550) are what an idle agent left running, `[{type, text}]`, from a harness that reports it (Claude Code's `Stop` hook,
+  OpenCode's `experimental.job.updated`). There is no activity for them and nothing is decided by them: the agent is `idle` and is announced
+  its messages. They are in the data of the `activity` event. A list replaces the last one, `idle` without a list keeps it, and any other
+  activity or a new boot ends it.
 - `egzo ps` shows ACTIVITY, OPEN and WAITING next to the status line.
 - Signals: the state a harness reports in egzo's own words (`idle`, `working`, `blocked`, with a `reason` for people that the
   control never reads). Claude Code's hooks run `egzo state <state> --reason <hook>`; the mapping from its hook names (and its
@@ -1082,7 +1086,7 @@ Decisions taken while building (reversible; each is covered by specs):
   that writes to both streams, reports `fail` for a driver that cannot be read back (`none`, Podman's `passthrough`), and
   `warn` when it cannot tell (see docs/troubleshooting.md, "Container logs").
   **The control sidecar logs JSON, one object per line, on two streams.** Standard output carries only the agents'
-  status: `{"type":"status","v":1,"time","project","reason","interval","agents":[{agent,status,activity,open,waiting,updated}]}`,
+  status: `{"type":"status","v":1,"time","project","reason","interval","agents":[{agent,status,activity,open,waiting,updated,background_tasks?}]}`,
   written when something changes (`reason: "change"`, coalesced over 300 ms, and only when what a reader sees changed), when the sidecar
   comes up (`start`), and every `interval` seconds (30 by default, `EGZO_STATUS_INTERVAL` on the sidecar sets it) as a
   `heartbeat` that repeats the whole state, so a reader that joins late has the current state from the last line and can tell a silent sidecar
@@ -1092,7 +1096,7 @@ Decisions taken while building (reversible; each is covered by specs):
 - **Messaging contract** (control sidecar). Agent API on `http://control:7777` (HTTP basic: instance id and
   its token, in `EGZO_CONTROL_URL`, `EGZO_AGENT` and `EGZO_TOKEN`; `EGZO_AGENT_NAME` is the display name): `GET|POST /v1/messages`,
   `GET /v1/messages/{id}`, `POST /v1/messages/{id}/resolve|update|ask`, `GET /v1/agents`, `POST /v1/status`,
-  `/v1/state` (`{state, reason?}`), `/v1/activity`, `/v1/claim`, and MCP at `/mcp` with the tools `list_messages`, `get_message`,
+  `/v1/state` (`{state, reason?, background_tasks?}`), `/v1/activity`, `/v1/claim`, and MCP at `/mcp` with the tools `list_messages`, `get_message`,
   `resolve`, `update`, `ask`, `message`, `status` and `agents`. An agent can only act as itself and only sees
   messages addressed to it (an unknown id and someone else's answer alike: "no such message"), and the agent port
   serves no operator verb. Operator API (unix socket, exec only): `GET /events?after=&agent=<instance id>&follow=1`,

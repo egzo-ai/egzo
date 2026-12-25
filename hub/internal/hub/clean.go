@@ -161,6 +161,7 @@ func cleanStatus(line links.StatusLine) links.StatusLine {
 		}
 		if corenames.InstanceID(a.ID) && corenames.Instance(a.Name) {
 			a.Status, a.Activity, a.Exposed = word(a.Status, maxText), word(a.Activity, maxWord), cleanExposures(a.Exposed)
+			a.BackgroundTasks = hublink.CleanBackgroundTasks(a.BackgroundTasks)
 			agents = append(agents, a)
 		}
 	}

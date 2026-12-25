@@ -235,12 +235,16 @@ func (h *Hub) overlay(reg store.Registration, p links.Project) (links.Project, F
 	agents := make([]links.Agent, len(p.Agents))
 	for i, a := range p.Agents {
 		agents[i] = a
+		agents[i].BackgroundTasks = nil // only what a live feed says of an agent that runs
 		switch {
 		case !a.Running():
 			agents[i].Activity, agents[i].Waiting, agents[i].Status, agents[i].Open = "stopped", false, "", 0
 		case f != nil && feed.State == FeedLive:
 			if s, ok := f.agents[a.ID]; ok {
 				agents[i].Activity, agents[i].Status, agents[i].Open, agents[i].Waiting = s.Activity, s.Status, s.Open, s.Waiting
+				if s.Activity == "idle" {
+					agents[i].BackgroundTasks = s.BackgroundTasks
+				}
 			} else {
 				agents[i].Activity, agents[i].Status, agents[i].Open, agents[i].Waiting = "starting", "", 0, false
 			}

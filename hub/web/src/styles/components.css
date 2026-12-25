@@ -69,8 +69,8 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .pill[data-s="running"]::before { content: "●"; }
 .pill[data-s="working"]  { --c: var(--status-running); --c-soft: var(--status-running-soft); }
 .pill[data-s="working"]::before { content: "▶"; font-size: 8px; animation: pulse 1.4s var(--ease-out) infinite; }
-.pill[data-s="idle"]     { --c: var(--status-running); --c-soft: transparent; }
-.pill[data-s="idle"]::before { content: "○"; }
+.pill[data-s="idle"], .pill[data-s="idle-tasks"] { --c: var(--status-running); --c-soft: transparent; }
+.pill[data-s="idle"]::before, .pill[data-s="idle-tasks"]::before { content: "○"; }
 .pill[data-s="done"]     { --c: var(--status-running); --c-soft: transparent; }
 .pill[data-s="done"]::before { content: "✓"; font-size: 11px; }
 .pill[data-s="waiting"]  { --c: var(--status-waiting); --c-soft: var(--status-waiting-soft); font-weight: var(--weight-bold); }
@@ -97,8 +97,10 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 /* Status dot alone (tabs, dense lists). Always paired with an accessible name.
    Full = active, needs attention, or stopped; outline = running and at rest (idle) or done. All dots are square. */
 .dot { --c: var(--status-stopped); width: 8px; height: 8px; border-radius: 1px; background: var(--c); flex: none; display: inline-block; }
-.dot[data-s="running"], .dot[data-s="working"], .dot[data-s="idle"], .dot[data-s="done"] { --c: var(--status-running); }
+.dot[data-s="running"], .dot[data-s="working"], .dot[data-s="idle"], .dot[data-s="idle-tasks"], .dot[data-s="done"] { --c: var(--status-running); }
 .dot[data-s="idle"], .dot[data-s="done"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
+/* idle with background tasks running: the idle box, half full */
+.dot[data-s="idle-tasks"] { background: linear-gradient(to top, var(--c) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--c); }
 .dot[data-s="waiting"] { --c: var(--status-waiting); }
 .dot[data-s="error"] { --c: var(--status-error); }
 .dot[data-s="warn"] { --c: var(--status-warn); }

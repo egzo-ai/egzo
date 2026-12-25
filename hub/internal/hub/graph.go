@@ -12,6 +12,7 @@ import (
 
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/proxy"
 )
 
@@ -40,19 +41,20 @@ type GraphPerson struct {
 // line; WaitingOnYou counts its requests and questions to the user who asked for the graph that are not resolved, and one more when it waits
 // on them in its chat (WaitsInChat: it works for them in the end, and it is blocked).
 type GraphAgent struct {
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	Template     string     `json:"template"`
-	State        string     `json:"state"`
-	Activity     string     `json:"activity"`
-	Status       string     `json:"status,omitempty"`
-	Waiting      bool       `json:"waiting,omitempty"`
-	WaitingOnYou int        `json:"waitingOnYou,omitempty"`
-	WaitingOnJob int        `json:"waitingOnJob,omitempty"` // how many of WaitingOnYou are job approvals (#367)
-	WaitsInChat  bool       `json:"waitsInChat,omitempty"`
-	SpawnedBy    string     `json:"spawnedBy"`
-	Principal    string     `json:"principal,omitempty"`
-	Task         *TaskBrief `json:"task,omitempty"`
+	ID              string                   `json:"id"`
+	Name            string                   `json:"name"`
+	Template        string                   `json:"template"`
+	State           string                   `json:"state"`
+	Activity        string                   `json:"activity"`
+	Status          string                   `json:"status,omitempty"`
+	Waiting         bool                     `json:"waiting,omitempty"`
+	BackgroundTasks []hublink.BackgroundTask `json:"backgroundTasks,omitempty"`
+	WaitingOnYou    int                      `json:"waitingOnYou,omitempty"`
+	WaitingOnJob    int                      `json:"waitingOnJob,omitempty"` // how many of WaitingOnYou are job approvals (#367)
+	WaitsInChat     bool                     `json:"waitsInChat,omitempty"`
+	SpawnedBy       string                   `json:"spawnedBy"`
+	Principal       string                   `json:"principal,omitempty"`
+	Task            *TaskBrief               `json:"task,omitempty"`
 }
 
 // GraphHost is a host an agent reached (Agent is its id): its connections in what the hub keeps of the proxy's log, and the refusals not fixed since.
@@ -111,7 +113,7 @@ func (h *Hub) Graph(ctx context.Context, user store.User, project string) (Graph
 			waiting++
 		}
 		g.Agents = append(g.Agents, GraphAgent{ID: a.ID, Name: a.Name, Template: a.Template, State: a.State, Activity: a.Activity, Status: a.Status,
-			Waiting: a.Waiting, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal, Task: tasks[a.ID]})
+			Waiting: a.Waiting, BackgroundTasks: a.BackgroundTasks, WaitingOnYou: waiting, WaitingOnJob: jobWait, WaitsInChat: chat, SpawnedBy: a.Actor, Principal: a.Principal, Task: tasks[a.ID]})
 		for _, who := range []string{a.Actor, a.Principal} {
 			if who != "" && !strings.HasPrefix(who, "agent:") {
 				people[who] = true

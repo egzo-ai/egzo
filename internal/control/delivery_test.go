@@ -5,9 +5,14 @@ package control
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func (r *rig) report(agent, payload string) {
@@ -309,5 +314,100 @@ func TestAgentsAreListedWithActivityAndStatus(t *testing.T) {
 	decode(t, response, &agents)
 	if len(agents) != 2 || agents[0].Name != "coder" || agents[0].Status != "parsing" || agents[0].Activity != "working" || agents[1].Name != "reviewer" {
 		t.Errorf("agents = %+v", agents)
+	}
+}
+
+// tasksOf is the background tasks of an agent, by their text, as the status line and the operator's API have them.
+func (r *rig) tasksOf(agent string) []string {
+	r.t.Helper()
+	var texts []string
+	for _, status := range r.srv.agentStatuses() {
+		if status.ID == testID(agent) {
+			for _, task := range status.BackgroundTasks {
+				texts = append(texts, task.Type+" "+task.Text)
+			}
+		}
+	}
+	return texts
+}
+
+func TestAnIdleAgentKeepsItsBackgroundTasksUntilAReportSaysOtherwise(t *testing.T) {
+	r := newRig(t)
+	one, two := `{"type":"shell","text":"sleep 1"}`, `{"type":"subagent","text":"review"}`
+	steps := []struct {
+		path, payload, activity string
+		want                    []string
+	}{
+		{"/v1/state", `{"state":"idle","background_tasks":[` + one + `,` + two + `]}`, "idle", []string{"shell sleep 1", "subagent review"}},
+		{"/v1/state", `{"state":"idle","reason":"idle_prompt"}`, "idle", []string{"shell sleep 1", "subagent review"}},
+		{"/v1/activity", `{"state":"idle","if":"idle","background_tasks":[` + two + `]}`, "idle", []string{"subagent review"}},
+		{"/v1/state", `{"state":"idle","background_tasks":[]}`, "idle", nil},
+		{"/v1/state", `{"state":"idle","background_tasks":[` + one + `]}`, "idle", []string{"shell sleep 1"}},
+		{"/v1/state", `{"state":"working","background_tasks":[` + one + `]}`, "working", nil},
+		// a task that ends or starts while the agent works must not make it idle: it would be typed at in the middle of its turn
+		{"/v1/activity", `{"state":"idle","if":"idle","background_tasks":[` + one + `]}`, "working", nil},
+		{"/v1/state", `{"state":"idle"}`, "idle", nil},
+		{"/v1/state", `{"state":"idle","background_tasks":[` + one + `]}`, "idle", []string{"shell sleep 1"}},
+		{"/v1/boot", ``, "idle", nil},
+	}
+	for _, step := range steps {
+		response := r.asAgent("coder", "POST", step.path, step.payload)
+		response.Body.Close()
+		if response.StatusCode != 204 {
+			t.Fatalf("%s %s: status %d", step.path, step.payload, response.StatusCode)
+		}
+		if got := r.srv.events.activity(testID("coder")); got != step.activity {
+			t.Errorf("after %s %s: activity %q, want %q", step.path, step.payload, got, step.activity)
+		}
+		if got := r.tasksOf("coder"); !slices.Equal(got, step.want) {
+			t.Errorf("after %s %s: tasks %q, want %q", step.path, step.payload, got, step.want)
+		}
+	}
+}
+
+func TestBackgroundTasksAreBoundedAndAnUnchangedListIsNotAnEvent(t *testing.T) {
+	r := newRig(t)
+	task := `{"type":"shell","text":"one\nline ` + strings.Repeat("é", 500) + `"}`
+	payload := `{"state":"idle","background_tasks":[` + strings.Repeat(task+",", 49) + task + `]}`
+	r.report("coder", payload)
+	r.report("coder", payload)
+	got := r.srv.events.backgroundTasks(testID("coder"))
+	if len(got) != hublink.MaxBackgroundTasks || utf8.RuneCountInString(got[0].Text) != 200 || !strings.HasPrefix(got[0].Text, "one line é") {
+		t.Errorf("%d tasks, the first %+v", len(got), got[0])
+	}
+	count := 0
+	for _, event := range r.srv.events.all() {
+		if event.Type == "activity" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("%d activity events, want 1", count)
+	}
+}
+
+func TestAnIdleAgentWithBackgroundTasksIsAnnouncedItsMessages(t *testing.T) {
+	r := newRig(t)
+	r.report("coder", `{"state":"idle","background_tasks":[{"type":"shell","text":"sleep 1"}]}`)
+	id := r.request("coder", "hello")
+	if got := r.claim("coder", time.Minute); len(got.IDs) != 1 || got.IDs[0] != id {
+		t.Errorf("claim = %+v, want %s", got, id)
+	}
+}
+
+func TestBackgroundTasksOutliveTheSidecarAndAreNotToldToOtherAgents(t *testing.T) {
+	r := newRig(t)
+	r.report("coder", `{"state":"idle","background_tasks":[{"type":"shell","text":"sleep 1"}]}`)
+	again, err := openStore(filepath.Dir(r.srv.events.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.backgroundTasks(testID("coder")); len(got) != 1 || got[0].Text != "sleep 1" {
+		t.Errorf("after a restart of the sidecar: %+v", got)
+	}
+	for _, status := range r.srv.othersOf(testID("reviewer")) {
+		if status.BackgroundTasks != nil {
+			t.Errorf("another agent is told %+v", status.BackgroundTasks)
+		}
 	}
 }

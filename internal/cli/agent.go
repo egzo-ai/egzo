@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/browser"
 	"github.com/egzo-ai/egzo/internal/gitprep"
 	"github.com/egzo-ai/egzo/internal/harness"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/portforward"
 	"github.com/egzo-ai/egzo/internal/proxy"
 	sess "github.com/egzo-ai/egzo/internal/session"
@@ -462,6 +464,9 @@ func newStateCommand() *cobra.Command {
 								report[field] = value
 							}
 						}
+						if tasks := runningTasks(data); tasks != nil {
+							report["background_tasks"] = append([]hublink.BackgroundTask{}, hublink.CleanBackgroundTasks(*tasks)...) // none is [], not null
+						}
 					}
 				case <-time.After(2 * time.Second):
 				}
@@ -479,6 +484,26 @@ func newStateCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "why, in a few words, for people (shown by `egzo ps`)")
 	return cmd
+}
+
+// runningTasks reads what still runs from the input of Claude Code's Stop hook: its `background_tasks` that are running. Its
+// scheduled wake-ups are in another field (session_crons) and are no task. nil when the input has no such field, as every other hook's.
+func runningTasks(input []byte) *[]hublink.BackgroundTask {
+	var event struct {
+		BackgroundTasks *[]struct {
+			Type, Status, Description, Command string
+		} `json:"background_tasks"`
+	}
+	if json.Unmarshal(input, &event) != nil || event.BackgroundTasks == nil {
+		return nil
+	}
+	running := []hublink.BackgroundTask{}
+	for _, task := range *event.BackgroundTasks {
+		if task.Status == "running" {
+			running = append(running, hublink.BackgroundTask{Type: task.Type, Text: cmp.Or(task.Description, task.Command)})
+		}
+	}
+	return &running
 }
 
 var validStates = map[string]bool{"starting": true, "idle": true, "working": true, "blocked": true}
