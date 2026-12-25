@@ -595,6 +595,65 @@ func TestAJobWhoseFilesTheHubCouldNotVerifyIsDeniedButNotApproved(t *testing.T) 
 	}
 }
 
+func TestALaterPendingEventDoesNotKeepTheFilesOfTheEarlierRequest(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.Admin)
+	web.SetAgent(agent("coder-1", "operator"))
+	request := func(name string) links.Event {
+		return jobRequestWith(name, "coder-1", map[string]string{"deploy.sh": "#!/bin/sh\ntrue\n"}, "deploy the release")
+	}
+	// push sends an event and waits until the hub has kept it, told by the time it carries
+	at := time.Now().Truncate(time.Millisecond)
+	push := func(event links.Event) store.Job {
+		t.Helper()
+		at = at.Add(time.Second)
+		event.Time = at
+		web.PushEvent(event)
+		var job store.Job
+		eventually(t, "the event", func() bool { job, _ = r.store.JobByID(ctx, id, event.ID); return job.Updated.Equal(event.Time) })
+		return job
+	}
+
+	for name, edit := range map[string]func(*hublink.JobEvent){
+		"another-hash":    func(j *hublink.JobEvent) { j.Request = strings.Repeat("0", 64) },
+		"another-command": func(j *hublink.JobEvent) { j.Command = []string{"./deploy.sh", "--force"} },
+	} {
+		if job := push(request(name)); len(job.Bundle) != 1 {
+			t.Fatalf("%s: the valid request has no files: %+v", name, job)
+		}
+		later := request(name)
+		edit(later.Job)
+		later.Job.Bundle = nil
+		push(later)
+		var conflict ConflictError
+		if err := r.hub.ApproveJob(ctx, alice, id, name, later.Job.Request); !errors.As(err, &conflict) || !strings.Contains(err.Error(), "could not verify this job's files") {
+			t.Errorf("%s: approving = %v", name, err)
+		}
+		if calls := web.Calls(); slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "approve_job "+name) }) {
+			t.Errorf("%s: the link was asked to approve: %q", name, calls)
+		}
+		if err := r.hub.DenyJob(ctx, alice, id, name, later.Job.Request, ""); err != nil {
+			t.Errorf("%s: denying = %v", name, err)
+		}
+	}
+
+	// the same request twice, as a link may send it again, is approved, and the approved job keeps its files
+	twice := request("twice")
+	push(twice)
+	push(twice)
+	if err := r.hub.ApproveJob(ctx, alice, id, "twice", twice.Job.Request); err != nil {
+		t.Errorf("approving a request sent twice = %v", err)
+	}
+	approved := request("twice")
+	approved.Type, approved.Job.State, approved.Job.Bundle = "job.approved", hublink.JobApproved, nil
+	if job := push(approved); job.State != hublink.JobApproved || len(job.Bundle) != 1 {
+		t.Errorf("the approved job = %+v", job)
+	}
+}
+
 func TestAJobWithTwoSpacesInAnArgumentKeepsItsFilesAndIsApproved(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
