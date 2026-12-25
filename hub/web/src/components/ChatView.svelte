@@ -9,14 +9,14 @@
   import { getDraft, setDraft } from "../lib/drafts";
   import { apply, contextOf, emptyChat, messages, modelName, newTurnId, pendingOf, ROOT, running, turnsOf, withSnapshot, type Chat, type SteerView } from "../lib/richchat";
   import { contextText, contextTip, usagePercent, usageTone } from "../lib/resources";
-  import type { ChatMessage } from "../lib/types";
+  import type { BackgroundTask, ChatMessage } from "../lib/types";
   import { workspace } from "../lib/workspace.svelte";
   import "@fontsource-variable/inter/wght.css";
   import ChatPrompt from "./chat/ChatPrompt.svelte";
   import ChatTurn from "./chat/ChatTurn.svelte";
   import ConnectionStatus, { type ConnectionState } from "./ConnectionStatus.svelte";
 
-  let { project, agent, name }: { project: string; agent: string; name: string } = $props();
+  let { project, agent, name, tasks = [] }: { project: string; agent: string; name: string; tasks?: BackgroundTask[] } = $props();
 
   let chat = $state<Chat>(emptyChat());
   let readOnly = $state(true);
@@ -465,6 +465,14 @@
         </form>
       {/if}
 
+      {#if tasks.length}
+        <ul class="tasks" data-testid="chat-tasks" aria-label="Running in the background">
+          {#each tasks as t}
+            <li data-testid="chat-task" title={t.text}><span class="k">{t.type}</span> <span class="t">{t.text}</span></li>
+          {/each}
+        </ul>
+      {/if}
+
       <div class="meta">
         {#if model}<span class="model" data-testid="chat-model" title="the model of the last turn">{model}</span>{/if}
         {#if context}
@@ -516,6 +524,11 @@
   .note[data-tone="down"] { background: var(--status-unreachable-soft); }
   .note button { font: inherit; font-size: 13px; color: var(--text); background: transparent; border: 1px solid var(--border-strong); border-radius: 999px; padding: 2px 12px; cursor: pointer; }
   .readonly { margin: 0; text-align: center; font-size: 14px; color: var(--text-3); padding: 14px 0 4px; }
+  /* what an idle agent left running: a few rows, then the list scrolls, so the composer stays on a phone's screen */
+  .tasks { list-style: none; margin: 0; padding: 0 16px; min-width: 0; max-height: 92px; overflow-y: auto; overscroll-behavior: contain; font-size: 13px; line-height: 20px; color: var(--text-2); }
+  .tasks li { display: flex; gap: 8px; min-width: 0; }
+  .tasks .k { flex: none; color: var(--text-3); }
+  .tasks .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 0 10px; min-height: 20px; }
   /* the model call's context usage: a gauge of the model's window, the tokens written on it; used tokens only when the window is unknown */
   .context { flex: none; display: inline-flex; align-items: center; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }

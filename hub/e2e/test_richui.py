@@ -867,6 +867,63 @@ def test_the_chat_fits_a_phone(single_hub, page):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "the page scrolls sideways on a phone"
 
 
+def leave_running(hub, agent, tasks):
+    """The rich agent is idle with these background tasks. set-agent makes the agent anew, without its chat: rich-agent gives it back."""
+    hub.world("set-agent", project="web", agent=agent, state="idle", tasks=tasks)
+    hub.world("rich-agent", project="web", agent=agent)
+
+
+def test_the_chat_shows_what_an_idle_agent_left_running_under_its_prompt(hub, page, new_person):
+    long = "docker run --rm " + "--volume /a/long/path:/another/long/path " * 4 + "specs"
+    two = [{"type": "shell", "text": long}, {"type": "subagent", "text": "Review the parser"}]
+    sign_in(page, hub, "admin")
+    leave_running(hub, "tasked", two)
+    prompt, tasks = chat(page).get_by_label("Prompt"), chat(page).get_by_test_id("chat-task")
+    for width, height in ((1280, 800), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        open_chat(page, hub, "tasked")
+        expect(tasks).to_have_text([f"shell {long}", "subagent Review the parser"])
+        expect(tasks.first).to_have_attribute("title", long)
+        form, rows, status = prompt.locator("xpath=ancestor::form").bounding_box(), chat(page).get_by_test_id("chat-tasks").bounding_box(), chat(page).get_by_test_id("chat-status").bounding_box()
+        assert form["y"] + form["height"] <= rows["y"] and rows["y"] + rows["height"] <= status["y"], (form, rows, status)
+        # the long one is cut to a line, as high as the short one, and the page is no wider for it
+        assert tasks.first.bounding_box()["height"] == tasks.last.bounding_box()["height"]
+        assert tasks.first.locator(".t").evaluate("e => e.scrollWidth > e.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"the page scrolls sideways at {width}"
+        # the details have them too: a column on a desktop, a drawer on a phone
+        panel = page.get_by_test_id("agent-panel")
+        if not panel.is_visible():
+            page.get_by_test_id("details-toggle").click()
+        details = panel.get_by_test_id("background-task")
+        expect(details).to_have_text([f"shell {long}", "subagent Review the parser"])
+        for row in details.all():
+            expect(row).to_be_in_viewport(ratio=1)
+        panel.get_by_role("button", name="Hide details").click()
+
+    # someone who may only watch has them under the line that says so
+    bob = new_person("bob")
+    hub.world("grant", project="web", user="bob", role="user")
+    open_chat(bob, hub, "tasked")
+    expect(chat(bob).get_by_test_id("chat-task")).to_have_count(2)
+    line, rows = chat(bob).get_by_test_id("chat-readonly").bounding_box(), chat(bob).get_by_test_id("chat-tasks").bounding_box()
+    assert line["y"] + line["height"] <= rows["y"], (line, rows)
+
+    # as many as an agent can report leave the prompt on a phone's screen, and the list scrolls to the last
+    leave_running(hub, "tasked", [{"type": "shell", "text": f"job {i}"} for i in range(32)])
+    expect(tasks).to_have_count(32, timeout=8000)
+    expect(prompt).to_be_in_viewport(ratio=1)
+    assert chat(page).get_by_test_id("chat-tasks").bounding_box()["height"] < 100
+    expect(tasks.last).not_to_be_in_viewport()
+    tasks.last.scroll_into_view_if_needed()
+    expect(tasks.last).to_be_in_viewport()
+    expect(prompt).to_be_in_viewport(ratio=1)
+
+    # none: nothing is left of the list
+    leave_running(hub, "tasked", [])
+    expect(chat(page).get_by_test_id("chat-tasks")).to_have_count(0, timeout=8000)
+    expect(prompt).to_be_visible()
+
+
 def test_a_prompt_works_on_a_hub_served_over_plain_http(single_hub, page):
     # A hub on a private network is often plain http at a LAN address, which is not a secure context: crypto.randomUUID is not there.
     # The test server is on 127.0.0.1, which is one, so the page is made to look like the other.
