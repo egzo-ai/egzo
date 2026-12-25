@@ -64,6 +64,7 @@ For building your own sandbox rather than running an agent as is. All three run 
 |---|---|---|---|
 | [Scion](https://github.com/GoogleCloudPlatform/scion) | teams of agents, with a hub; egzo's main inspiration | a container each: Docker, Podman, Kubernetes, more | Apache-2.0 |
 | [OpenHands](https://github.com/OpenHands/OpenHands) | web control center for coding agents and automations | your machine, Docker, VMs or their cloud | MIT |
+| [Orca](https://github.com/stablyai/orca) | desktop IDE for running many agents, with mobile apps and bots | your machine, SSH hosts or cloud VMs, a worktree each | MIT |
 | [Paseo](https://github.com/getpaseo/paseo) | desktop, web and native mobile apps for many harnesses | your machine, a worktree each | Apache-2.0 |
 | [CloudCLI](https://github.com/siteboon/claudecodeui) | web and mobile UI for your agent sessions | your machine; Docker Sandboxes (experimental) | AGPL-3.0 |
 | [AgentOS](https://github.com/saadnvd1/agent-os) | mobile-first web UI, tasks that end in a pull request | your machine, a worktree each | MIT |
