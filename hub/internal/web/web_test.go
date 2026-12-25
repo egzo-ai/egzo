@@ -74,7 +74,7 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 		o(r)
 	}
 	r.hub = hub.New(s, nil, hub.FeedOptions{Flush: 5 * time.Millisecond, Silent: 150 * time.Millisecond, PublicURL: "https://hub.example.test", PushClient: r.pushClient})
-	if _, err := r.hub.SetupSignIn(ctx, r.signIn); err != nil {
+	if err := r.hub.SetupSignIn(ctx, r.signIn); err != nil {
 		t.Fatal(err)
 	}
 	urls, _ := publicurl.New(r.public, nil)

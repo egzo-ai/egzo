@@ -26,6 +26,8 @@ var (
 	ErrNoLocalLogin = errors.New("signing in with a password is turned off")
 	// ErrNoOperator stops the start of a hub that nobody could manage.
 	ErrNoOperator = errors.New("no operator can sign in")
+	// ErrNoAdminPassword stops the start of a hub with local login on whose starter account has no password and was given none.
+	ErrNoAdminPassword = errors.New("the admin account has no password: set EGZO_ADMIN_PASSWORD")
 
 	ErrDisabled      = store.ErrDisabled
 	ErrCannotDisable = store.ErrOperator
@@ -49,19 +51,19 @@ func (h *Hub) SignIn() SignInOptions {
 }
 
 // SetupSignIn settles the ways in at start. With local login on, the starter account exists, is enabled and is an operator, and
-// its password is EGZO_ADMIN_PASSWORD when that is set (a changed password ends the password sessions), else the one it has, else
-// a new one, which is returned so the caller prints it once. With it off, password sessions end. Sessions made with an identity
-// of another issuer than the configured one end. A hub with local login off and no operator does not start.
-func (h *Hub) SetupSignIn(ctx context.Context, o SignInOptions) (generated string, err error) {
+// its password is EGZO_ADMIN_PASSWORD when that is set (a changed password ends the password sessions), else the one it has.
+// With neither, the hub does not start (ErrNoAdminPassword). With local login off, password sessions end. Sessions made with an
+// identity of another issuer than the configured one end. A hub with local login off and no operator does not start.
+func (h *Hub) SetupSignIn(ctx context.Context, o SignInOptions) error {
 	h.signIn = o
 	if o.LocalLogin {
 		admin, err := h.store.EnsureStarter(ctx)
 		if err != nil {
-			return "", err
+			return err
 		}
 		hash, err := h.store.PasswordHash(ctx, admin.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return "", err
+			return err
 		}
 		password := o.AdminPassword
 		switch {
@@ -73,27 +75,24 @@ func (h *Hub) SetupSignIn(ctx context.Context, o SignInOptions) (generated strin
 				h.log.Info("the admin password changed (EGZO_ADMIN_PASSWORD): its password sessions end")
 			}
 			if err := h.savePassword(ctx, admin.ID, password); err != nil {
-				return "", err
+				return err
 			}
 		case hash == "":
-			generated = auth.NewPassword()
-			if err := h.savePassword(ctx, admin.ID, generated); err != nil {
-				return "", err
-			}
+			return ErrNoAdminPassword
 		}
 	} else {
 		if o.AdminPassword != "" {
 			h.log.Warn("EGZO_ADMIN_PASSWORD is ignored: EGZO_LOCAL_LOGIN is false")
 		}
 		if ended, err := h.store.EndPasswordSessions(ctx); err != nil {
-			return "", err
+			return err
 		} else if len(ended) > 0 {
 			h.log.Info("local login is off: password sessions ended", "sessions", len(ended))
 		}
 	}
 	issuers, ended, err := h.store.EndSessionsNotAt(ctx, o.Issuer)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if len(issuers) > 0 {
 		h.log.Warn("sessions made with another login provider ended: its accounts cannot sign in any more", "previous", strings.Join(issuers, ", "), "configured", o.Issuer, "sessions", len(ended))
@@ -101,21 +100,21 @@ func (h *Hub) SetupSignIn(ctx context.Context, o SignInOptions) (generated strin
 	if !o.LocalLogin {
 		operators, err := h.store.CountOperators(ctx)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if operators == 0 {
-			return "", fmt.Errorf("%w: the database has no operator and local login is off. Start with EGZO_LOCAL_LOGIN=true, sign in as admin, link %s, then turn it off", ErrNoOperator, o.Issuer)
+			return fmt.Errorf("%w: the database has no operator and local login is off. Start with EGZO_LOCAL_LOGIN=true, sign in as admin, link %s, then turn it off", ErrNoOperator, o.Issuer)
 		}
 		reachable, err := h.store.OperatorsWithIdentityAt(ctx, o.Issuer)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if reachable == 0 {
 			h.log.Error("no operator has an account at the configured login provider, so nobody can sign in as an operator. "+
 				"To get in: set EGZO_LOCAL_LOGIN=true and EGZO_ADMIN_PASSWORD, restart, sign in as admin", "issuer", o.Issuer)
 		}
 	}
-	return generated, nil
+	return nil
 }
 
 func (h *Hub) savePassword(ctx context.Context, userID, password string) error {

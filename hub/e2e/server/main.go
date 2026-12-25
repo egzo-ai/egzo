@@ -113,7 +113,7 @@ func run(scenario string) error {
 	go serve(providerListener, provider.Handler())
 
 	// the starter account signs in with this password; everyone else through the test provider
-	if _, err := h.SetupSignIn(ctx, hub.SignInOptions{LocalLogin: true, AdminPassword: "e2e-admin-password", Issuer: issuer}); err != nil {
+	if err := h.SetupSignIn(ctx, hub.SignInOptions{LocalLogin: true, AdminPassword: "e2e-admin-password", Issuer: issuer}); err != nil {
 		return err
 	}
 	address := "http://" + hubListener.Addr().String()

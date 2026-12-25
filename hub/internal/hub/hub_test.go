@@ -34,7 +34,7 @@ func newRig(t *testing.T) *rig {
 	t.Cleanup(func() { s.Close() })
 	r := &rig{t: t, store: s, fakes: map[string]*fake.Engine{}}
 	r.hub = New(s, nil, flushing)
-	if _, err := r.hub.SetupSignIn(ctx, SignInOptions{LocalLogin: true, AdminPassword: "admin-password", Issuer: testIssuer}); err != nil {
+	if err := r.hub.SetupSignIn(ctx, SignInOptions{LocalLogin: true, AdminPassword: "admin-password", Issuer: testIssuer}); err != nil {
 		t.Fatal(err)
 	}
 	return r

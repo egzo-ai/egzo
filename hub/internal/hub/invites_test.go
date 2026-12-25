@@ -200,7 +200,7 @@ func TestALocalAccountComesFromAnInvite(t *testing.T) {
 func TestLocalAccountsAreOffWithLocalLogin(t *testing.T) {
 	r := newRig(t)
 	code := r.invited()
-	if _, err := r.hub.SetupSignIn(ctx, SignInOptions{LocalLogin: false, Issuer: testIssuer}); err != nil {
+	if err := r.hub.SetupSignIn(ctx, SignInOptions{LocalLogin: false, Issuer: testIssuer}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.hub.RegisterLocal(ctx, code, "sam", "correct horse battery"); !errors.Is(err, ErrNoLocalLogin) {

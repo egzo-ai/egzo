@@ -36,10 +36,3 @@ func TestTheParametersAreReadFromTheHash(t *testing.T) {
 		t.Errorf("old parameters: %v %v", ok, err)
 	}
 }
-
-func TestNewPasswordsAreLongAndDiffer(t *testing.T) {
-	a, b := auth.NewPassword(), auth.NewPassword()
-	if a == b || len(a) < 24 {
-		t.Errorf("%q %q", a, b)
-	}
-}
