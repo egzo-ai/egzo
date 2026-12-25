@@ -26,6 +26,8 @@ def document(engine, egzo, hub):
     return spec(hub={"url": hub.url, "ca": str(hub.ca)}, agents={
         "lead": agent(harness="custom", image=image, env={"FAKE_TUI": "cat"}, spawns=["self", "worker"]),
         "worker": worker,
+        # a harness with an AHP mode, in the fake TUI's image: what is specified here is the mode, not the chat (harness/test_harness_ahp.py)
+        "rich": agent(harness="opencode", image=image, env={"FAKE_TUI": "cat"}, spawns=["self", "worker"]),
     })
 
 
@@ -107,7 +109,7 @@ def test_agents_lists_the_templates_what_each_may_spawn_and_who_each_agent_works
     assert listed["you"]["started_by"]["id"] == "user:7"
     assert listed["you"]["can_spawn"] == ["lead", "worker"]
     templates = {t["name"]: t for t in listed["templates"]}
-    assert set(templates) == {"lead", "worker"}
+    assert set(templates) == {"lead", "worker", "rich"}
     assert templates["lead"]["can_spawn"] == ["lead", "worker"]
     assert templates["worker"]["can_spawn"] == []
 
@@ -169,6 +171,43 @@ def test_the_children_stay_when_their_parent_is_removed_and_still_work_for_its_p
     assert "w3" in tree.instance_names()
     assert labels(engine, tree, "w3")[f"{LABEL_PREFIX}principal"] == "user:7", "the principal holds without the parent"
     tree.ok("agent rm --force w3")
+
+
+def in_ahp_mode(engine, project, name):
+    """Whether an instance was spawned in AHP mode: its label, which the link reads, and what its own container is told, which agree."""
+    instance = engine.instance(project.name, name)
+    label = instance.labels.get(f"{LABEL_PREFIX}agent.ahp") == "1"
+    assert ("EGZO_AHP=1" in instance.raw["Config"]["Env"]) == label, "the label and the environment agree"
+    return label
+
+
+def test_the_child_of_an_agent_in_ahp_mode_is_in_ahp_mode_and_so_is_its_own_child(tree, fake_hub, engine):
+    fake_hub.must(tree.name, "spawn", Template="rich", Name="rich-1", Actor="user:7", AHP=True)
+    for parent, child in (("rich-1", "rich-2"), ("rich-2", "rich-3")):
+        caller = Agent(engine, tree, parent)
+        assert spawn(caller, "self", child)[1] is None
+        outcome(fake_hub, tree, caller, f"Spawned {child}")
+        assert in_ahp_mode(engine, tree, child), f"{child} has its parent's mode"
+        assert hub_agent(fake_hub, tree, child).get("AHP") is True, "the hub sees it, and shows its chat"
+
+
+def test_a_child_whose_harness_has_no_ahp_mode_is_spawned_without_it(tree, fake_hub, engine):
+    if "rich-1" not in tree.instance_names():
+        fake_hub.must(tree.name, "spawn", Template="rich", Name="rich-1", Actor="user:7", AHP=True)
+    parent = Agent(engine, tree, "rich-1")
+    assert spawn(parent, "worker", "plain-child")[1] is None
+    outcome(fake_hub, tree, parent, "Spawned plain-child")
+    assert not in_ahp_mode(engine, tree, "plain-child")
+    assert not hub_agent(fake_hub, tree, "plain-child").get("AHP")
+
+
+def test_the_child_of_an_agent_not_in_ahp_mode_is_not_either(tree, fake_hub, engine):
+    fake_hub.must(tree.name, "spawn", Template="rich", Name="terminal-1", Actor="user:7")
+    parent = Agent(engine, tree, "terminal-1")
+    assert spawn(parent, "self", "terminal-2")[1] is None
+    outcome(fake_hub, tree, parent, "Spawned terminal-2")
+    assert not in_ahp_mode(engine, tree, "terminal-2"), "its harness has an AHP mode, its parent does not use it"
+    assert not hub_agent(fake_hub, tree, "terminal-2").get("AHP")
 
 
 def test_after_the_link_restarts_a_spawn_is_carried_out_and_told(tree, fake_hub, engine):

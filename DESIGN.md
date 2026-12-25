@@ -1194,7 +1194,8 @@ What it shows is in [docs/hub.md](docs/hub.md). The decisions behind it:
   AHP host runs in the agent's container (for OpenCode, egzo's fork of the opencode-ahp plugin inside OpenCode's own server, so the TUI
   and the chat share the session); `egzo agent ahp` bridges it to stdio, and the link carries it as the verb `ahp`, behind a filter that
   keeps the main session's chat and nothing else. Each harness declares whether it has an AHP mode, and one thing about it: whether the
-  terminal stays. One session per agent, by ignoring the others: the main session is named when the agent first starts, the harness makes it then and its
+  terminal stays. An agent another agent spawns is in AHP mode when its parent's container is and its own harness has the mode; there is
+  no parameter for it. One session per agent, by ignoring the others: the main session is named when the agent first starts, the harness makes it then and its
   TUI starts on it (OpenCode's TUI shows a session it is started on only if the session is there before it), so the chat has a session
   before anybody types. Below the hub's
   chat interface, the code says "AHP mode", never "Rich UI". Claude Code ([#233](https://github.com/egzo-ai/egzo/issues/233)) has no AHP

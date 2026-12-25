@@ -81,3 +81,25 @@ func TestASpawnsGitIdentityIsValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestAChildHasItsParentsAHPModeWhereItsHarnessHasOne(t *testing.T) {
+	for _, c := range []struct {
+		req     SpawnRequest
+		harness string
+		want    bool
+		ok      bool
+	}{
+		{SpawnRequest{ParentAHP: true}, "claude-code", true, true},
+		{SpawnRequest{ParentAHP: true}, "opencode", true, true},
+		{SpawnRequest{ParentAHP: true}, "pi", true, true},
+		{SpawnRequest{ParentAHP: true}, "codex", false, true},
+		{SpawnRequest{ParentAHP: true}, "custom", false, true},
+		{SpawnRequest{}, "claude-code", false, true},
+		{SpawnRequest{AHP: true}, "claude-code", true, true},
+		{SpawnRequest{AHP: true}, "codex", false, false}, // asked for, not inherited: refused
+	} {
+		if got, err := ahpMode(c.req, c.harness); got != c.want || (err == nil) != c.ok {
+			t.Errorf("%+v on %s: %v, %v; want %v, ok %v", c.req, c.harness, got, err, c.want, c.ok)
+		}
+	}
+}

@@ -129,7 +129,8 @@ other. `agents` is the one list: it shows every template with `can_spawn` (what 
 `can_spawn`, and marks each agent it spawned with `spawned_by_you`. A harness without MCP spawns with `POST /v1/agents`.
 The new agent's `actor` is `agent:<parent instance id>` (`egzo ps`, `ACTOR`), its `ai.egzo.principal` its parent's
 (`user:<id>` or `operator`, copied down the tree, so in the hub the person who started the first agent owns the whole
-tree), it has its own template's access, it gets the task as a request from its parent's address, unattended, and it
+tree), it has its own template's access, it has a [Rich UI](hub.md#rich-ui) chat when its parent has one and its
+harness offers it (otherwise only its terminal), it gets the task as a request from its parent's address, unattended, and it
 stays when its parent is removed. Ownership is by instance id and principal: a child belongs to the parent whose
 instance id is in `child.actor == "agent:" + parent.instanceID` and whose principal is the child's. A later agent of the
 parent's name is another instance id and owns none of the children the earlier one left. There is no separate parent

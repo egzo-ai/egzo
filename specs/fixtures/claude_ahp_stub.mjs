@@ -9,6 +9,7 @@
 //   "use a subagent"    the Agent tool; the subagent (whose prompt starts "sub:") runs a Bash call that needs an approval
 //   "use an egzo tool"  the egzo MCP tool that lists messages (for a scripted MCP tool call)
 //   "use codemode"      pi's codemode tool, whose script runs a bash call of its own (touch /tmp/made-by-codemode): a nested call
+//   "[check ]egzo message m…"  egzo's line: fetches the message (get_message), resolves it when it is a request, then says so
 //   anything else       a short greeting
 // A background task's notification gets "Noted.", a request with no tools (a title) a title. Every request is a JSON line in the log: the
 // prompt, the tool results it carried, and the steering Claude Code gave the model with it ("The user sent a new message ...").
@@ -67,6 +68,13 @@ function script(request) {
   if (prompt.startsWith("sub:")) {
     if (done.length > 0) return { blocks: [{ type: "text", text: "Subagent done." }] }
     return { blocks: [shellCall("touch /tmp/made-by-the-subagent && echo from the subagent", "The subagent's step")] }
+  }
+  const announced = prompt.match(/^(?:check )?egzo message (m[0-9a-f]{32})/)
+  if (announced) {
+    const egzo = (name, input) => ({ type: "tool_use", name: tools.find((tool) => tool.endsWith(name)) ?? name, input: { id: announced[1], ...input } })
+    if (done.length === 0) return { blocks: [egzo("get_message", {})] }
+    if (/"kind":\s*"request"/.test(done[0])) return { blocks: [egzo("resolve", { text: "all done", outcome: "done" })] }
+    return { blocks: [{ type: "text", text: "Handled." }] }
   }
   if (done.length > 0) {
     if (done[0].trim() === "first") return { blocks: [shellCall("sleep 6; touch /tmp/slow-work; echo second", "Wait more")] }
