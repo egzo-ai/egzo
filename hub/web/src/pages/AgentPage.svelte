@@ -188,7 +188,7 @@
 
     {#if shown === "chat" && !overseeing}
       {#if a.richUI && a.running && !offline}
-        <div class="chat-host">{#await chatView() then m}<m.default {project} {agent} name={a.name} />{/await}</div>
+        <div class="chat-host">{#await chatView() then m}<m.default {project} {agent} name={a.name} tasks={a.backgroundTasks} />{/await}</div>
       {:else if busy && a.task}
         <!-- a spawn that runs, or a start or stop of one that does not: what it is doing, and where -->
         <div class="chat-blank" data-testid="chat-blank"><div>
