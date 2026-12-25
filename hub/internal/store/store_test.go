@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -75,6 +77,31 @@ func TestADatabaseOfAnotherVersionIsRefusedAndANewOneIsMade(t *testing.T) {
 	}
 	if _, err := Open(filepath.Join(t.TempDir(), "new.db")); err != nil {
 		t.Errorf("a new database: %v", err)
+	}
+}
+
+func TestADatabaseOfANewerHubIsRefusedUntouchedAndSaysToUpgradeTheHub(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Open(path)
+	if !errors.Is(err, ErrNewerSchema) || !strings.Contains(err.Error(), "upgrade the hub") || strings.Contains(err.Error(), "remove") {
+		t.Errorf("a newer database: %v", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the refused database was changed (%v)", err)
 	}
 }
 
