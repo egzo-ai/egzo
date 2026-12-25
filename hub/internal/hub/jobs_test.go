@@ -595,7 +595,7 @@ func TestAJobWhoseFilesTheHubCouldNotVerifyIsDeniedButNotApproved(t *testing.T) 
 	}
 }
 
-func TestALaterPendingEventDoesNotKeepTheFilesOfTheEarlierRequest(t *testing.T) {
+func TestALaterPendingEventDoesNotKeepTheFilesOrDescriptionOfTheEarlierRequest(t *testing.T) {
 	r := newRig(t)
 	web := r.link("web", "coder")
 	id := r.id("web")
@@ -649,8 +649,16 @@ func TestALaterPendingEventDoesNotKeepTheFilesOfTheEarlierRequest(t *testing.T) 
 	}
 	approved := request("twice")
 	approved.Type, approved.Job.State, approved.Job.Bundle = "job.approved", hublink.JobApproved, nil
-	if job := push(approved); job.State != hublink.JobApproved || len(job.Bundle) != 1 {
+	approved.Job.Description = ""
+	if job := push(approved); job.State != hublink.JobApproved || len(job.Bundle) != 1 || job.Description != "deploy the release" {
 		t.Errorf("the approved job = %+v", job)
+	}
+
+	// a later request with an empty description, which its hash covers, does not show the earlier one
+	push(request("undescribed"))
+	undescribed := jobRequestWith("undescribed", "coder-1", map[string]string{"deploy.sh": "#!/bin/sh\ntrue\n"}, "")
+	if job := push(undescribed); len(job.Bundle) != 1 || job.Description != "" {
+		t.Errorf("the request without a description = %+v", job)
 	}
 }
 
