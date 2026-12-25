@@ -1,14 +1,14 @@
 // A stand-in for the Anthropic Messages API that does not think: it scripts the turn of a harness's agent loop.
-//   node model_stub.mjs <port> <log> <command>
+//   node model_stub.mjs <port> <log> <command> [background]
 // A request that offers a shell tool (Claude Code's `Bash`, OpenCode's `shell`) is the agent's turn. The stub answers with one
 // tool call per step, chosen by how many of its own tool calls the conversation already holds a result for: the shell tool
-// running <command>, then the egzo MCP tool list_messages, then a closing text. Any other request (a title, a quota check) gets
+// running <command> (in the background with `background`, by the flag the tool has for it), then the egzo MCP tool list_messages, then a closing text. Any other request (a title, a quota check) gets
 // a short text. Every request is logged as one JSON line: the path, the key it carried, the tools it offered (with what each
 // says it is and takes, for a failure to show), the step, and the results of the stub's own calls.
 import fs from "node:fs"
 import http from "node:http"
 
-const [port, log, command] = process.argv.slice(2)
+const [port, log, command, background] = process.argv.slice(2)
 const PREFIX = "toolu_egzo_spec_"
 const SHELLS = ["bash", "shell"]
 
@@ -30,6 +30,7 @@ function shellInput(tool) {
   const fields = Object.keys(tool.input_schema?.properties ?? {})
   const input = { [["command", "cmd", "script"].find((f) => fields.includes(f)) ?? "command"]: command }
   if (fields.includes("description")) input.description = "Run the command the spec asked for"
+  if (background) input[["run_in_background", "background"].find((f) => fields.includes(f)) ?? "background"] = true
   return input
 }
 
