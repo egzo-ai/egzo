@@ -114,6 +114,9 @@ func (p pi) Plan(o Options, args []string) (Plan, error) {
 			filepath.Join(piDir, "extensions", "egzo.js"): {Content: []byte(piExtension), Mode: 0o644},
 			o.InstructionsFile:                            {Content: InstructionsFor(o)},
 		},
+		// pi's lock on settings.json is a directory next to it. One left by a pi that was killed counts as held for 10 seconds, and the pi
+		// starting now would then run without the template's settings. No pi runs yet, so any lock there is left over.
+		Remove:       []string{filepath.Join(piDir, "settings.json.lock")},
 		Command:      command,
 		InterruptKey: "\x1b",
 		ReadyFile:    filepath.Join(o.Home, ".egzo", "pi-ready"),

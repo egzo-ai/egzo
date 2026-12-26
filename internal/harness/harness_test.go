@@ -357,6 +357,26 @@ func TestPiGetsItsMcpInstructionsAndAnEmptySettingsFileWithoutSettings(t *testin
 	}
 }
 
+func TestPiStartsWithoutTheSettingsLockAKilledPiLeft(t *testing.T) {
+	o := options(t)
+	lock := filepath.Join(o.Home, ".pi", "agent", "settings.json.lock") // proper-lockfile's lock: an empty directory
+	if err := os.MkdirAll(lock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, start := range []string{"with a lock left", "with none"} {
+		plan, err := pi{}.Plan(o, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.Write(); err != nil {
+			t.Fatalf("%s: %v", start, err)
+		}
+		if _, err := os.Stat(lock); !os.IsNotExist(err) {
+			t.Errorf("%s: the lock is there when pi starts (%v): pi would ignore its settings", start, err)
+		}
+	}
+}
+
 func TestPiGeneratesItsSettingsJSONWholeFromTheTemplatesSettingsAtEveryStart(t *testing.T) {
 	o := options(t)
 	dir := filepath.Join(o.Home, ".pi", "agent")
@@ -394,7 +414,7 @@ func TestPiGeneratesItsSettingsJSONWholeFromTheTemplatesSettingsAtEveryStart(t *
 		t.Errorf("trust.json = %s: pi's state is left alone", got)
 	}
 	for _, path := range plan.Remove {
-		if strings.Contains(path, "settings") {
+		if strings.Contains(path, "settings") && path != filepath.Join(dir, "settings.json.lock") {
 			t.Errorf("remove = %v: there is no record of the settings to keep or remove", plan.Remove)
 		}
 	}
