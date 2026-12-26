@@ -432,6 +432,36 @@ func TestAFeatureTheProjectTurnedOffIsRefusedWhateverTheHubAsks(t *testing.T) {
 	}
 }
 
+func TestTheLinkReportsEmptyFeaturesUntilAnApprovedHubConnectsAndAfterItEnds(t *testing.T) {
+	var reports [][]string
+	e := &Engine{controlCall: func(_ context.Context, _, method, path string, body []byte) ([]byte, error) {
+		if method != "PUT" || path != "/v1/features" {
+			t.Errorf("%s %s", method, path)
+			return nil, nil
+		}
+		var bodyJSON struct {
+			Features []string `json:"features"`
+		}
+		if err := json.Unmarshal(body, &bodyJSON); err != nil {
+			t.Errorf("features body: %v", err)
+			return nil, nil
+		}
+		reports = append(reports, bodyJSON.Features)
+		return nil, nil
+	}}
+	l := New(Options{Project: "web", Hub: "https://hub", Engine: e})
+	ctx := context.Background()
+	l.pushFeatures(ctx)
+	l.rememberFeatures([]string{hublink.FeatureCore})
+	l.pushFeatures(ctx)
+	l.rememberFeatures(nil)
+	l.pushFeatures(ctx)
+	want := [][]string{{}, {hublink.FeatureCore}, {}}
+	if len(reports) != len(want) || !slices.EqualFunc(reports, want, slices.Equal) {
+		t.Errorf("reports = %v, want %v", reports, want)
+	}
+}
+
 func TestAPreviewAddressIsHandedOnOnlyWhenPreviewsAreInUse(t *testing.T) {
 	v := hublink.Verdict{State: hublink.StateApproved, Features: hublink.Features, Preview: "https://%s.example.net/"}
 	if got := previewOf(v, New(Options{}).offers()); got != v.Preview {

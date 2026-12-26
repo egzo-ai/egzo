@@ -87,11 +87,13 @@ type Link struct {
 
 	exposed map[string]map[int]string // the protocol of what each agent exposes, as the latest status line says
 
-	// featuresMu guards features and featuresKnown: the features in use with the hub, as the last approved verdict said. Control
-	// gets them, so run_job can refuse a request no hub could decide before a person is asked.
-	featuresMu    sync.Mutex
-	features      []string
-	featuresKnown bool
+	// featuresMu guards features: the features in use with the hub, as the last approved verdict said. Empty when no hub has
+	// approved the project, or the connection is gone. Control gets them, so run_job can refuse a request no hub could decide
+	// before a person is asked.
+	featuresMu sync.Mutex
+	features   []string
+	// featuresPush serialises reports to control, so the last state remembered is the one it ends with.
+	featuresPush sync.Mutex
 	// jobsCtx is the life of the link's work on its own: a job that was approved keeps running while the hub connection comes
 	// and goes, and ends with the process.
 	jobsCtx context.Context
@@ -481,6 +483,8 @@ func (l *Link) connect(ctx context.Context, asked *registering) error {
 			approval.Store(nil)
 			stopServing()
 			stopServing = nil
+			l.rememberFeatures(nil)
+			go l.pushFeatures(ctx)
 		}
 	}
 	defer endServing()

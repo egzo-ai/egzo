@@ -45,7 +45,7 @@ def has_no_hub(worker, name="app"):
     if not result.get("isError"):
         return False
     text = result["content"][0]["text"]
-    return "no hub" in text or "hub does not support previews" in text
+    return "no hub" in text or "hub does not support previews" in text or "not connected to its hub" in text
 
 
 def unexpose(worker, *names):

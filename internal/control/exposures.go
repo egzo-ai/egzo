@@ -275,12 +275,14 @@ func (s *server) expose(agent, name, where string) (Exposure, error) {
 			return Exposure{}, conflict("%s is %s, and only http ports are served by a hub: use where=local", name, port.Protocol)
 		case template == "":
 			switch {
+			case !s.hubNamed():
+				return Exposure{}, conflict("no hub serves this project: use where=local, if the project has local ports")
 			case hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeaturePreviews):
 				return Exposure{}, conflict("previews are turned off by this project: use where=local, if the project has local ports")
-			case s.hubNamed():
-				return Exposure{}, conflict("this hub does not support previews: use where=local, if the project has local ports")
+			case !s.hubConnected():
+				return Exposure{}, conflict("the project is not connected to its hub: use where=local, if the project has local ports")
 			default:
-				return Exposure{}, conflict("no hub serves this project: use where=local, if the project has local ports")
+				return Exposure{}, conflict("this hub does not support previews: use where=local, if the project has local ports")
 			}
 		}
 	case WhereLocal:
@@ -452,6 +454,13 @@ func (s *server) hubNamed() bool {
 		}
 	}
 	return false
+}
+
+// hubConnected says whether an approved hub is connected now: the link reports the features in use with it, core among them,
+// only while it is. Empty features say it is not registered, not connected yet, or offline.
+func (s *server) hubConnected() bool {
+	features, known := s.linkFeatures()
+	return known && slices.Contains(features, hublink.FeatureCore)
 }
 
 // previewTemplate is the address template, "" when no hub serves the project.

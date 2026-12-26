@@ -54,22 +54,24 @@ API](hub-api.md) is what the web app talks to. The design and its reasons are in
 
 ## Quick start
 
-[`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) in egzo-examples runs the hub on this machine, with Docker and its compose plugin:
+[`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) in egzo-examples runs the hub on this machine in one `docker run`,
+with a random admin password:
 
 ```sh
-git clone https://github.com/egzo-ai/egzo-examples.git
-cd egzo-examples/hub/demo
-cp .env.example .env            # set EGZO_ADMIN_PASSWORD; EGZO_LINK_URL is the address projects name in `hub:`
-docker compose up -d
+PW=$(openssl rand -hex 12); docker run -d --rm --name egzo-hub-demo -p 8080:8080 \
+  -e EGZO_PUBLIC_URL=http://localhost:8080 \
+  -e EGZO_ADMIN_PASSWORD="$PW" \
+  -v egzo-hub-data:/data \
+  ghcr.io/egzo-ai/egzo-hub:0.23.0 && echo "admin password: $PW"
 ```
 
-Open http://localhost:8080 and sign in as `admin` with that password ([the starter account](hub-access.md#the-starter-account)). `admin` is an
-operator, who may connect projects and [invite people](hub-access.md#invites). Then link a project, on the same machine or any other that
-reaches the hub, by adding the hub's link address to its file (on this machine, Docker's bridge gateway: a project's link runs in a container,
-where `localhost` is the link itself; [its README](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) has the address for rootless Podman):
+Open http://localhost:8080 and sign in as `admin` with the password it printed ([the starter account](hub-access.md#the-starter-account)). `admin` is an
+operator, who may connect projects and [invite people](hub-access.md#invites). The port is published on every address of this machine so a
+project's link can reach it: anyone who reaches it can sign in, over plain `http://`. Stop it with `docker stop egzo-hub-demo`; the database stays
+in the `egzo-hub-data` volume. Then link a project on this machine by adding the hub's address to its file:
 
 ```yaml
-hub: http://172.17.0.1:8080
+hub: http://localhost:8080
 ```
 
 ```console
@@ -80,7 +82,11 @@ link: not registered: run `egzo project register`
 
 In the hub, open **Settings, Links** and click **Link a project**. Run `egzo project register` and paste the code it shows. See
 [Linking a project](#linking-a-project). Over plain `http://` anyone on the way can pose as the hub and read the code, and `project check`
-warns: use https for anything but a trial. The hub's other settings are in [Settings](#settings). For a team, see
+warns: use https for anything but a trial.
+
+On rootless Podman, where Docker's `localhost` host-gateway alias does not apply, run the hub with
+`-e EGZO_LINK_URL=http://host.containers.internal:8080` as well, and name that address in the project's `hub:`; `EGZO_PUBLIC_URL` stays
+`http://localhost:8080`. The hub's other settings are in [Settings](#settings). For a team, see
 [the example with Caddy and GitHub](#example-caddy-and-github).
 
 ## Example: Caddy and GitHub
