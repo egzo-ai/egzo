@@ -32,12 +32,20 @@ def git(project, *args):
     subprocess.run(["git", *args], cwd=project.root, check=True, capture_output=True)
 
 
+def origin_host(project):
+    result = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=project.root, capture_output=True, text=True)
+    origin = result.stdout.strip()
+    if not origin:
+        return "github.com"  # the placeholder the wizard shows
+    if origin.startswith("git@"):
+        return origin[len("git@"):].split(":", 1)[0]
+    return urllib.parse.urlparse(origin).hostname or ""
+
+
 def is_github(project, typed):
     if typed:
         return urllib.parse.urlparse(typed).hostname == "github.com"
-    result = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=project.root, capture_output=True, text=True)
-    origin = result.stdout.strip()
-    return not origin or "github.com" in origin
+    return origin_host(project) == "github.com"
 
 
 class Wizard:
@@ -130,7 +138,7 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
         assert "Anthropic API key?" not in output
     if harness == "opencode":
         assert services == {"anthropic": "env/ANTHROPIC_API_KEY"}
-        assert "models.opencode.ai" in document["egress"]["default"]["allow"]
+        assert document["egress"]["default"]["allow"][0] == "models.opencode.ai"
         assert "Anthropic API key?" in output
         assert API_KEY in (project.root / ".env").read_text()
         assert API_KEY not in (project.root / "egzo.yaml").read_text()
@@ -282,7 +290,7 @@ def test_wizard_asks_for_a_github_token_only_for_github_repositories(project):
     assert wizard.child.exitstatus == 0, output
     assert "GitHub token?" not in output
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
-    assert "gitlab.com" in document["egress"]["default"]["allow"]
+    assert document["egress"]["default"]["allow"] == ["gitlab.com"]
     assert "github" not in document["egress"]["default"]["services"]
     assert project.sh("project check").returncode == 0
 
@@ -290,7 +298,7 @@ def test_wizard_asks_for_a_github_token_only_for_github_repositories(project):
 def test_wizard_allows_a_github_repository_without_a_token(project):
     run_wizard(project, token="")
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
-    assert "github.com" in document["egress"]["default"]["allow"]
+    assert document["egress"]["default"]["allow"] == ["github.com"]
     assert "github" not in document["egress"]["default"]["services"]
     check = project.sh("project check")
     assert check.returncode == 0 and "cannot reach github.com" not in check.stdout
@@ -299,8 +307,7 @@ def test_wizard_allows_a_github_repository_without_a_token(project):
 def test_wizard_allows_the_package_registry_hosts_chosen(project):
     run_wizard(project, registries=(0, 1, 2, 3, 4))
     allow = yaml.safe_load((project.root / "egzo.yaml").read_text())["egress"]["default"]["allow"]
-    for host in REGISTRY_HOSTS:
-        assert host in allow
+    assert set(REGISTRY_HOSTS) <= set(allow)
     assert project.sh("project check").returncode == 0
 
 
@@ -308,7 +315,7 @@ def test_wizard_does_not_guess_package_registries_from_the_directory(project):
     (project.root / "package.json").write_text("{}\n")
     run_wizard(project)
     allow = yaml.safe_load((project.root / "egzo.yaml").read_text())["egress"]["default"]["allow"]
-    assert not any(host in allow for host in REGISTRY_HOSTS)
+    assert not (set(REGISTRY_HOSTS) & set(allow))
 
 
 def test_ctrl_c_during_the_questions_leaves_no_files(project):
