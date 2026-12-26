@@ -4,6 +4,7 @@
 package session
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"path/filepath"
@@ -30,9 +31,13 @@ func TestAClientWaitsForTheSessionOfAStartingAgent(t *testing.T) {
 		}
 		listening <- l
 	})
-	conn, err := dialSession(path)
+	var shown bytes.Buffer
+	conn, err := dialSession(path, &shown)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if shown.String() != waitingNotice+clearNotice {
+		t.Errorf("shown = %q", shown.String())
 	}
 	_ = conn.Close()
 	_ = (<-listening).Close()
@@ -42,7 +47,7 @@ func TestAClientGivesUpOnAContainerWithoutASession(t *testing.T) {
 	saved := startWait
 	startWait = 50 * time.Millisecond
 	defer func() { startWait = saved }()
-	if _, err := dialSession(filepath.Join(t.TempDir(), "agent.sock")); err == nil {
+	if _, err := dialSession(filepath.Join(t.TempDir(), "agent.sock"), nil); err == nil {
 		t.Error("connected to nothing")
 	}
 }
