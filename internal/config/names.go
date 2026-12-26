@@ -89,14 +89,28 @@ func validBranch(branch string) bool {
 	return true
 }
 
+// gitURLProblem reports why raw cannot be a git workspace's URL, or "".
+func gitURLProblem(raw string) string {
+	if !strings.HasPrefix(strings.ToLower(raw), "https://") {
+		return fmt.Sprintf("git url %q must be an https URL; ssh URLs and local paths are not supported", redact(raw))
+	}
+	parsed, err := url.Parse(raw)
+	switch {
+	case err != nil || parsed.Host == "":
+		return "git url is not a valid URL"
+	case parsed.User != nil:
+		return "the git url must not contain credentials: bind a token to the github service of an egress profile instead"
+	}
+	return ""
+}
+
+// CheckGitURL reports why raw cannot be a git workspace's URL, or "".
+func CheckGitURL(raw string) string { return gitURLProblem(raw) }
+
 // checkGit validates a git source: https only, no credentials in the URL, a real branch name, a known layout.
 func checkGit(name string, git *Git, p *problems) {
-	if !strings.HasPrefix(strings.ToLower(git.URL), "https://") {
-		p.addf("workspace %q: git url %q must be an https URL; ssh URLs and local paths are not supported", name, redact(git.URL))
-	} else if parsed, err := url.Parse(git.URL); err != nil || parsed.Host == "" {
-		p.addf("workspace %q: git url is not a valid URL", name)
-	} else if parsed.User != nil {
-		p.addf("workspace %q: the git url must not contain credentials: bind a token to the github service of an egress profile instead", name)
+	if problem := gitURLProblem(git.URL); problem != "" {
+		p.addf("workspace %q: %s", name, problem)
 	}
 	if git.Branch != "" && !validBranch(git.Branch) {
 		p.addf("workspace %q: %q is not a valid git branch name", name, git.Branch)

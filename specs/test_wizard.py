@@ -15,6 +15,7 @@ import yaml
 HARNESSES = ["claude-code", "codex", "opencode", "pi"]
 API_KEY = "sk-ant-fake-wizard-key-0123456789"
 GH_TOKEN = "ghp_fakewizardtoken0123456789"
+DEFAULT_REPO = "https://github.com/acme/app.git"
 REGISTRY_HOSTS = [
     "registry.npmjs.org",
     "pypi.org",
@@ -32,11 +33,13 @@ def git(project, *args):
     subprocess.run(["git", *args], cwd=project.root, check=True, capture_output=True)
 
 
-def origin_host(project):
+def origin_value(project):
     result = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=project.root, capture_output=True, text=True)
-    origin = result.stdout.strip()
-    if not origin:
-        return "github.com"  # the placeholder the wizard shows
+    return result.stdout.strip()
+
+
+def origin_host(project):
+    origin = origin_value(project)
     if origin.startswith("git@"):
         return origin[len("git@"):].split(":", 1)[0]
     return urllib.parse.urlparse(origin).hostname or ""
@@ -45,7 +48,7 @@ def origin_host(project):
 def is_github(project, typed):
     if typed:
         return urllib.parse.urlparse(typed).hostname == "github.com"
-    return origin_host(project) == "github.com"
+    return origin_value(project) == "" or origin_host(project) == "github.com"
 
 
 class Wizard:
@@ -102,7 +105,9 @@ def drive(project, *, harness="claude-code", key=API_KEY, repo=None, token="", f
     wizard.choose("Agent?", HARNESSES.index(harness))
     if harness in ("opencode", "pi"):
         wizard.type("Anthropic API key?", key)
-    wizard.type("Git repository?", repo or "")
+    if repo is None:
+        repo = "" if origin_value(project) else DEFAULT_REPO
+    wizard.type("Git repository?", repo)
     if github is None:
         github = is_github(project, repo)
     if github:
@@ -139,14 +144,16 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
     if harness == "opencode":
         assert services == {"anthropic": "env/ANTHROPIC_API_KEY"}
         assert document["egress"]["default"]["allow"][0] == "models.opencode.ai"
-        assert "Anthropic API key?" in output
+        assert "Anthropic API key?" in output and "[hidden]" in output
+        assert "(OpenCode and pi only; hidden)" not in output
         assert API_KEY in (project.root / ".env").read_text()
         assert API_KEY not in (project.root / "egzo.yaml").read_text()
         assert API_KEY not in output
     if harness == "pi":
         assert services == {"anthropic": "env/ANTHROPIC_API_KEY"}
         assert "platform.claude.com" not in (project.root / "egzo.yaml").read_text()
-        assert "Anthropic API key?" in output
+        assert "Anthropic API key?" in output and "[hidden]" in output
+        assert "(OpenCode and pi only; hidden)" not in output
         assert API_KEY in (project.root / ".env").read_text()
         assert API_KEY not in (project.root / "egzo.yaml").read_text()
         assert API_KEY not in output
@@ -213,6 +220,26 @@ def test_wizard_points_the_workspace_at_the_origin_over_https(project):
     git(project, "init", "-q")
     git(project, "remote", "add", "origin", "git@github.com:acme/shop.git")
     run_wizard(project)
+    document = yaml.safe_load((project.root / "egzo.yaml").read_text())
+    assert document["workspaces"]["repo"]["git"]["url"] == "https://github.com/acme/shop.git"
+
+
+def test_wizard_asks_again_for_a_bad_repository_url_and_converts_ssh(project):
+    wizard = Wizard(project)
+    wizard.choose("Agent?", 0)
+    wizard.expect("Git repository?")
+    wizard.child.send(b"acme/shop\r")
+    wizard.expect("must be an https URL")
+    wizard.expect("Git repository?")
+    wizard.child.send(b"git@github.com:acme/shop.git\r")
+    wizard.expect("GitHub token?")
+    wizard.child.send(b"\r")
+    wizard.choose("Internet access?", 0)
+    wizard.registries()
+    output = wizard.finish()
+    assert wizard.child.exitstatus == 0, output
+    assert "(github.com only; hidden)" not in output
+    assert "[hidden, enter to skip]" in output
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     assert document["workspaces"]["repo"]["git"]["url"] == "https://github.com/acme/shop.git"
 
