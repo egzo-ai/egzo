@@ -63,7 +63,7 @@ egzo project register
 
 ## Spawn an agent
 
-In the hub, open the project and click **Spawn agent**; fill in the form and click **Spawn**. The agent's page opens with its terminal.
+In the hub, open the project and click **Spawn agent**; fill in the form and click **Spawn**. The agent's page opens with its terminal. In a Claude Code agent, run `/login` there and choose your Claude subscription; the proxy keeps the sign-in.
 
 Or spawn it from the project folder:
 
