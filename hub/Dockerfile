@@ -34,6 +34,6 @@ EXPOSE 8080 8081
 # The hub answers /healthz when it is listening and ready to serve. The image's own health check lets Docker,
 # Compose (`--wait`) and orchestrators wait for it; EGZO_HUB_LISTEN may name another port.
 HEALTHCHECK --interval=2s --timeout=2s --start-period=30s --retries=15 \
-    CMD p="${EGZO_HUB_LISTEN:-:8080}"; wget -q -O /dev/null "http://127.0.0.1:${p##*:}/healthz" || exit 1
+    CMD unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy; p="${EGZO_HUB_LISTEN:-:8080}"; wget -q -O /dev/null "http://127.0.0.1:${p##*:}/healthz" || exit 1
 
 ENTRYPOINT ["/egzo-hub"]
