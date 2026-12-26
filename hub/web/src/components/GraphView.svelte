@@ -318,7 +318,7 @@
   .dot[data-s="gone"], .dot[data-s="neutral"] { fill: none; stroke: var(--text-3); }
   .agent-name { display: inline-flex; align-items: center; gap: 6px; }
   .dot[data-s="unreachable"] { fill: none; stroke: var(--status-unreachable); stroke-dasharray: 2 2; }
-  .dot[data-s="working"], .dot[data-s="starting"] { animation: dot-pulse 1.4s var(--ease-out) infinite; }
+  .dot[data-s="working"], .dot[data-s="starting"], .dot[data-s="idle-tasks"] { animation: dot-pulse 1.4s var(--ease-out) infinite; }
   @keyframes dot-pulse { 50% { opacity: 0.35; } }
   @media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
   .e { cursor: pointer; transition: opacity var(--dur-base); }

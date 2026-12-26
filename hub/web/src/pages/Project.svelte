@@ -246,7 +246,6 @@
                 <li class="agent-card" data-agent={a.name} aria-busy={busy}>
                   <div class="l1"><span class="nm">{@render namePills(a)}</span>{#if a.task}<Pill kind={st.kind} label={st.label} title={st.title} testid="task" />{/if}{@render actions(a)}</div>
                   {#if a.status || a.task}<div class="st">{@render statusLine(a)}</div>{/if}
-                  {#if a.backgroundTasks?.length}<div class="l3">{@render background(a)}</div>{/if}
                   {#if showResources && a.running && resources[a.id]}<div class="l3"><ResourceCells r={resources[a.id]} tag="span" /></div>{/if}
                   <div class="foot"><span class="ports">{@render ports(a)}</span><span class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></span></div>
                 </li>

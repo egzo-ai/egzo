@@ -1,5 +1,6 @@
 <script lang="ts">
   // The chat's connection to its agent, not the agent's status: a round hollow dot and plain words, never a status pill.
+  // Connected is the disc alone; the words show when there is something to say.
   export type ConnectionState = "connected" | "connecting" | "waiting" | "reconnecting";
 
   let { state, testid = "chat-status" }: { state: ConnectionState; testid?: string } = $props();
@@ -12,7 +13,7 @@
   };
 </script>
 
-<span class="connection" data-state={state} data-testid={testid} role="status"><span class="disc" aria-hidden="true"></span>{words[state]}</span>
+<span class="connection" data-state={state} data-testid={testid} role="status" title={words[state]}><span class="disc" aria-hidden="true"></span><span class:sr-only={state === "connected"}>{words[state]}</span></span>
 
 <style>
   .connection { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
