@@ -12,8 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // exposing is a project of one agent, web, that declares an http port, a tcp port and a udp port. Local ports are on, with room for two.
@@ -141,40 +139,13 @@ func TestExposeIsRefusedWhenItCouldNotWork(t *testing.T) {
 	refusedWith(t, err, "local ports are off")
 }
 
-func TestAPortOpenedForAHubThatIsNotConnectedSaysSo(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		known    bool
-		features []string
-	}{
-		{"never reported", false, nil},
-		{"offline", true, []string{}},
-		{"an older hub without core", true, []string{hublink.FeatureMessages}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := exposing(t)
-			if err := os.WriteFile(filepath.Join(s.dir, "templates.json"), []byte(`{"Templates":{"web":{"Hub":true}}}`), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			s.featuresMu.Lock()
-			s.features, s.featuresKnown = tc.features, tc.known
-			s.featuresMu.Unlock()
-			_, err := s.expose(testID("web"), "app", WhereHub)
-			refusedWith(t, err, "not connected to its hub", "where=local")
-		})
-	}
-}
-
-func TestAPortOpenedForAConnectedHubWithoutPreviewsSaysTheHubHasNone(t *testing.T) {
+func TestAPortOpenedForAHubThatServesNoPreviewsSaysSo(t *testing.T) {
 	s := exposing(t)
 	if err := os.WriteFile(filepath.Join(s.dir, "templates.json"), []byte(`{"Templates":{"web":{"Hub":true}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s.featuresMu.Lock()
-	s.features, s.featuresKnown = []string{hublink.FeatureCore}, true
-	s.featuresMu.Unlock()
 	_, err := s.expose(testID("web"), "app", WhereHub)
-	refusedWith(t, err, "hub does not support previews", "where=local")
+	refusedWith(t, err, "this project's hub serves no previews now", "not connected", "no preview domain", "where=local")
 }
 
 func TestAPortOpenedForAProjectThatTurnedPreviewsOffSaysSo(t *testing.T) {
