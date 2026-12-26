@@ -30,28 +30,3 @@ func TestSecretStateForPass(t *testing.T) {
 		t.Errorf("not on PATH: %v", err)
 	}
 }
-
-func TestEnvWarningIsPrintedOncePerCommand(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "egzo.yaml")
-	body := "name: p\nsecret_key: env/TOKEN\n"
-	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	read, write, _ := os.Pipe()
-	saved := os.Stderr
-	os.Stderr = write
-	opts := &options{file: file}
-	_, err1 := loadProject(opts)
-	_, err2 := loadProject(opts)
-	os.Stderr = saved
-	write.Close()
-	buf := make([]byte, 4096)
-	n, _ := read.Read(buf)
-	if err1 != nil || err2 != nil {
-		t.Fatal(err1, err2)
-	}
-	if got := strings.Count(string(buf[:n]), EnvBackendWarning); got != 1 {
-		t.Errorf("warning printed %d times: %q", got, buf[:n])
-	}
-}

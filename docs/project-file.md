@@ -150,9 +150,9 @@ your store).
 ### env
 
 **`env`** is the built-in vault: `env/NAME` reads the environment variable `NAME` from your shell or, as Docker Compose
-does, from the `.env` file next to `egzo.yaml`. It is not declared, and `env` cannot be the name of a declared vault. It works, and egzo warns each time (`Using ENV var based secret backend is not
-recommended.`): any process of yours can read an environment variable or a file in clear, and they tend to end up in
-shell history, dotfiles and backups. It is fine for a quick try.
+does, from the `.env` file next to `egzo.yaml`. It is not declared, and `env` cannot be the name of a declared vault. An encrypted
+password store like `pass` is better, and `egzo project check` recommends it: any process of yours can read an environment
+variable or a file in clear.
 
 ```yaml
 egress:

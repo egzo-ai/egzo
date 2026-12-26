@@ -37,9 +37,6 @@ func projectFile(opts *options) (string, error) {
 	return config.FindFile(cwd)
 }
 
-// EnvBackendWarning is printed once per command by any command that loads a project that reads a secret from the env vault.
-const EnvBackendWarning = "Using ENV var based secret backend is not recommended."
-
 // loadProject reads egzo.yaml from the current directory and resolves it.
 func loadProject(opts *options) (*project, error) {
 	path, err := projectFile(opts)
@@ -64,15 +61,6 @@ func loadProject(opts *options) (*project, error) {
 	resolved, warnings, err := config.Resolve(file, name, dir)
 	if err != nil {
 		return nil, err
-	}
-	if !opts.envWarned {
-		for _, secret := range resolved.Secrets {
-			if secret.Backend == config.EnvBackend {
-				opts.envWarned = true
-				fmt.Fprintln(os.Stderr, EnvBackendWarning)
-				break
-			}
-		}
 	}
 	warnings = append(warnings, stack.SignInWarnings(resolved)...)
 	return &project{Dir: dir, Resolved: resolved, Warnings: warnings}, nil
