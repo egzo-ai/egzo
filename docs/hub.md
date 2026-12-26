@@ -267,6 +267,7 @@ opens on its own on a phone.
 - **egzo's lines.** A message reaches the agent as egzo's line ("check egzo message m… and handle the request for me."). The chat shows
   the message instead, as a card: who sent it, its kind and its subject ([the record of messages](#the-record-of-messages)). A message
   the hub never had shows as what the line announces, in a person's words, with the message's id cut short.
+- **Connection.** Under the prompt box, a green circle while the chat is connected; in any other state words say which.
 - **Context.** Under the prompt box, beside the model and the connection status, a gauge shows the context of the agent's latest
   main-conversation model call: the input tokens it used against the model's context window (`12k / 200k`), amber from 70% and red
   from 90%, the exact counts and share in its tooltip. The window is the one the harness reports with the usage

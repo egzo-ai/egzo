@@ -69,7 +69,7 @@
   {/if}
   <div class="details-body">
     {#if data && a}
-      <!-- the facts in groups: what it does now, what it uses, where it comes from, how it commits; then what it serves -->
+      <!-- the facts in groups: what it does now, where it comes from, how it commits; then what it serves, what it uses, and its background tasks -->
       <div class="groups" data-testid="details">
         <section class="group" aria-labelledby="dg-state">
           <h3 class="h-section" id="dg-state">Status</h3>
@@ -79,25 +79,8 @@
             {#if a.task?.state === "running" && a.task.step}
               <span><span class="k">doing</span> <span class="v" data-testid="task-step">{a.task.step}</span></span>
             {/if}
-            {#each a.backgroundTasks ?? [] as t}
-              <span data-testid="background-task" title="running in the background"><span class="k">{t.type}</span> <span class="v">{t.text}</span></span>
-            {/each}
           </div>
         </section>
-        {#if resources || a.holder || running}
-          <section class="group" aria-labelledby="dg-res">
-            <h3 class="h-section" id="dg-res">Resources</h3>
-            <div class="metaline">
-              {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal</span> <span class="v"><Actor actor={a.holder} you /></span></span>
-              {:else if running}<span data-testid="presence"><span class="k">terminal</span> <span class="v muted">free</span></span>{/if}
-              {#if resources}
-                <span data-testid="runtime" title={resources.runtime}><span class="k">runtime</span> <span class="v">{runtimeLabel(resources.runtime)}</span></span>
-                <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
-                <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
-              {/if}
-            </div>
-          </section>
-        {/if}
         <section class="group" aria-labelledby="dg-origin">
           <h3 class="h-section" id="dg-origin">Origin</h3>
           <div class="metaline">
@@ -119,6 +102,29 @@
         {/if}
       </div>
       {#if a.previews?.length}<Previews agent={a.name} previews={a.previews} off={featureOff(data.project, "previews")} />{/if}
+      {#if resources || a.holder || running}
+        <section class="group" aria-labelledby="dg-res">
+          <h3 class="h-section" id="dg-res">Resources</h3>
+          <div class="metaline">
+            {#if a.holder}<span class="presence" data-live data-testid="presence"><span class="k">terminal</span> <span class="v"><Actor actor={a.holder} you /></span></span>
+            {:else if running}<span data-testid="presence"><span class="k">terminal</span> <span class="v muted">free</span></span>{/if}
+            {#if resources}
+              <span data-testid="runtime" title={resources.runtime}><span class="k">runtime</span> <span class="v">{runtimeLabel(resources.runtime)}</span></span>
+              <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
+              <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
+            {/if}
+          </div>
+        </section>
+      {/if}
+      <!-- last: tasks come and go, and must not move the rest -->
+      {#if a.backgroundTasks?.length}
+        <section class="group" aria-labelledby="dg-tasks">
+          <h3 class="h-section" id="dg-tasks">Background tasks</h3>
+          <ul class="bg-tasks">
+            {#each a.backgroundTasks as t}<li data-testid="background-task"><span class="k">{t.type}</span><span class="t">{t.text}</span></li>{/each}
+          </ul>
+        </section>
+      {/if}
     {:else}
       <p class="muted">Loading…</p>
     {/if}

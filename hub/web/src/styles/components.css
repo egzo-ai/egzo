@@ -99,8 +99,9 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .dot { --c: var(--status-stopped); width: 8px; height: 8px; border-radius: 1px; background: var(--c); flex: none; display: inline-block; }
 .dot[data-s="running"], .dot[data-s="working"], .dot[data-s="idle"], .dot[data-s="idle-tasks"], .dot[data-s="done"] { --c: var(--status-running); }
 .dot[data-s="idle"], .dot[data-s="done"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
-/* idle with background tasks running: the idle box, half full */
-.dot[data-s="idle-tasks"] { background: linear-gradient(to top, var(--c) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--c); }
+/* idle with background tasks running: the idle box, its level going up and down */
+.dot[data-s="idle-tasks"] { background: linear-gradient(var(--c), var(--c)) bottom / 100% 50% no-repeat; box-shadow: inset 0 0 0 1.5px var(--c); animation: level 1.6s ease-in-out infinite alternate; }
+@keyframes level { from { background-size: 100% 25%; } to { background-size: 100% 70%; } }
 .dot[data-s="waiting"] { --c: var(--status-waiting); }
 .dot[data-s="error"] { --c: var(--status-error); }
 .dot[data-s="warn"] { --c: var(--status-warn); }

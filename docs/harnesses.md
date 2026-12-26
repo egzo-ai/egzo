@@ -31,9 +31,10 @@ session holder (`egzo agent run`), so what you see on `egzo agent attach` is the
 ## Background tasks
 
 An agent can end its turn with work it started still running: a shell in the background, a subagent. It is idle, and gets its messages as
-any idle agent. Where the harness reports that work, the [hub](hub.md) shows it beside `idle`: `1 task running` in the agent list, and
-each task with its type and its description, or its command when it has none, in the agent's details and under the prompt box of its
-[chat](hub.md#rich-ui).
+any idle agent. Where the harness reports that work, the [hub](hub.md) shows it: the icon of the idle agent is half full and its level
+moves (it stays still for a person whose system asks for reduced motion), `1 task running` is beside `idle` in the agent list and on the
+agent's page, but not at a phone's width, and the agent's details list each task last, with its type and its description, or its command when
+it has none.
 
 | harness | reports background tasks |
 |---|---|

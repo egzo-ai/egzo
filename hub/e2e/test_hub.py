@@ -598,22 +598,49 @@ def test_the_page_follows_the_agent_without_reloading(single_hub, page):
 
 
 def test_an_idle_agent_shows_what_it_left_running(single_hub, page):
-    tasks = [{"type": "shell", "text": "Run the Docker specs"}, {"type": "subagent", "text": "Review the parser"}]
-    single_hub.world("set-agent", project="web", agent="coder-1", state="idle", tasks=tasks)
+    long = "docker run --rm " + "--volume /a/long/path:/another/long/path " * 4 + "specs"
+    tasks = [{"type": "shell", "text": long}, {"type": "subagent", "text": "Review the parser"}]
+    single_hub.world("set-agent", project="web", agent="coder-1", state="idle", tasks=tasks, gitName="Ada Lovelace", gitEmail="ada@example.com")
+    single_hub.world("expose", project="web", agent="coder-1", port=3000, text="shop")
     sign_in(page, single_hub, "admin")
     projects_table(page).get_by_role("link", name="web").click()
     row = page.locator("tr[data-agent=coder-1]")
     expect(row.locator(".pill[data-s=idle-tasks]")).to_have_text("idle")
     expect(row.get_by_test_id("background-tasks")).to_have_text("2 tasks running")
-    expect(row.get_by_test_id("background-tasks")).to_have_attribute("title", "shell: Run the Docker specs\nsubagent: Review the parser")
-    expect(page.locator("[data-testid=side-agent][data-agent=coder-1] .dot")).to_have_attribute("data-s", "idle-tasks")
+    expect(row.get_by_test_id("background-tasks")).to_have_attribute("title", f"shell: {long}\nsubagent: Review the parser")
+    dot = page.locator("[data-testid=side-agent][data-agent=coder-1] .dot")
+    expect(dot).to_have_attribute("data-s", "idle-tasks")
     row.get_by_role("link", name="coder-1").click()
     expect(page.get_by_test_id("activity")).to_have_text("idle")
+    expect(page.get_by_test_id("background-tasks")).to_have_text("2 tasks running")
     page.get_by_test_id("details-toggle").click()
-    expect(page.get_by_test_id("background-task")).to_have_text(["shell Run the Docker specs", "subagent Review the parser"])
+    # the tasks are last: they come and go, and must not move the rest
+    panel, listed = page.get_by_test_id("agent-panel"), page.get_by_test_id("background-task")
+    expect(panel.locator(".h-section")).to_have_text(["Details", "Status", "Origin", "Git", "Previews", "Resources", "Background tasks"])
+    expect(listed.locator(".t")).to_have_text([long, "Review the parser"])
+    # the icon's level and the light under each task move, but not for someone who asked for less motion
+    light = "e => getComputedStyle(e, '::after').animationName"
+    expect(dot).to_have_css("animation-name", "level")
+    assert listed.first.evaluate(light) == "task-running"
+    page.emulate_media(reduced_motion="reduce")
+    expect(dot).to_have_css("animation-name", "none")
+    assert listed.first.evaluate(light) == "none"
+
+    # on a phone the list has the icon and no count, and a long text wraps in the drawer
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(single_hub.url + single_hub.p("web"))
+    card = page.locator("li.agent-card[data-agent=coder-1]")
+    expect(card.locator(".dot[data-s=idle-tasks]")).to_be_visible()
+    expect(card).not_to_contain_text("running")
+    page.goto(single_hub.url + single_hub.a("coder-1"))
+    page.get_by_test_id("details-toggle").click()
+    assert listed.first.bounding_box()["height"] > 2 * listed.last.bounding_box()["height"]
+    assert panel.evaluate("e => e.scrollWidth <= e.clientWidth"), "the details scroll sideways"
+
     single_hub.world("set-agent", project="web", agent="coder-1", state="idle")
-    expect(page.get_by_test_id("background-task")).to_have_count(0, timeout=8000)
-    expect(page.locator("[data-testid=side-agent][data-agent=coder-1] .dot")).to_have_attribute("data-s", "idle")
+    expect(listed).to_have_count(0, timeout=8000)
+    expect(panel.get_by_text("Background tasks")).to_have_count(0)
+    expect(page.get_by_test_id("mbar-agent-status").locator(".dot")).to_have_attribute("data-s", "idle")
 
 
 def test_there_is_no_messaging_in_the_web_ui(single_hub, page):
@@ -1550,9 +1577,9 @@ def test_the_agents_page_is_by_template_and_the_templates_page_is_gone(single_hu
     # an agent's details name its template, with a link to its page
     page.goto(single_hub.url + single_hub.a("coder-1"))
     page.get_by_test_id("details-toggle").click()
-    details = page.get_by_test_id("details")
-    # in groups: its status line whole, without a label; what it uses, its terminal first; where it comes from
-    expect(details.get_by_role("heading", level=3)).to_have_text(["Status", "Resources", "Origin"])
+    details = page.get_by_test_id("agent-panel")
+    # in groups: its status line whole, without a label; where it comes from; what it uses, its terminal first
+    expect(details.get_by_role("heading", level=3)).to_have_text(["Status", "Origin", "Resources"])
     expect(details.get_by_test_id("status")).to_be_visible()
     expect(details.get_by_test_id("presence")).to_have_text(re.compile(r"terminal\s*free"))
     details.get_by_role("link", name="coder").click()
@@ -1671,7 +1698,7 @@ def test_each_agent_says_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_a
     # the same on the agent's own page
     page.goto(single_hub.url + single_hub.a("coder-1"))
     page.get_by_test_id("details-toggle").click()
-    details = page.get_by_test_id("details")
+    details = page.get_by_test_id("agent-panel")
     expect(details.get_by_test_id("runtime")).to_have_text("runtime docker")
     expect(details.get_by_test_id("runtime")).to_have_attribute("title", "docker/runc")
     memory = details.get_by_test_id("memory")

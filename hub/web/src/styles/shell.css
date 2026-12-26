@@ -392,6 +392,16 @@ html[data-keyboard] .app { min-height: 0; }
   column-gap: var(--space-2); row-gap: 4px; align-items: baseline; }
 .details-body .metaline > .usage .k { grid-area: k; }
 .details-body .metaline > .usage .v { grid-area: v; }
+/* background tasks: what kind, then the whole text, which can be a long command */
+.details-body .bg-tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); font-size: var(--text-xs); }
+.details-body .bg-tasks li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2); }
+.details-body .bg-tasks .k { color: var(--text-3); }
+.details-body .bg-tasks .t { color: var(--text); overflow-wrap: anywhere; }
+/* still running: a light goes slowly along a line under each task */
+.details-body .bg-tasks li::after { content: ""; grid-column: 1 / -1; height: 2px; border-radius: 999px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 55%, transparent), transparent) 150% 0 / 40% 100% no-repeat var(--surface-3); animation: task-running 3s linear infinite; }
+@keyframes task-running { from { background-position-x: -67%; } to { background-position-x: 167%; } }
+@media (prefers-reduced-motion: reduce) { .details-body .bg-tasks li::after { animation: none; background-position-x: 50%; } }
 .details-body .metaline .gauge { grid-area: g; height: 3px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .details-body .metaline .gauge i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .details-body .metaline .gauge[data-tone="warn"] i { background: var(--status-warn); }
@@ -399,7 +409,7 @@ html[data-keyboard] .app { min-height: 0; }
 /* a preview is part of these details, not a card inside them */
 .details-body .panel { border: 0; border-radius: 0; background: none; }
 .details-body .panel > header { height: auto; padding: 0; border: 0; }
-.details-body .groups + .panel { padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.details-body .groups + .panel, .details-body > .group { padding-top: var(--space-3); border-top: 1px solid var(--border); }
 .details-body .panel > .pad { padding: 0; }
 .details-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3); border-bottom: 1px solid var(--border); }
 .details-actions .grow { flex: 1; }
