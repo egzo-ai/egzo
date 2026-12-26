@@ -63,7 +63,7 @@ egzo project register
 
 ## Spawn an agent
 
-In the hub, open the project and click **Spawn agent**; fill in the form and click **Spawn**. The agent's page opens with its terminal. In a Claude Code agent, run `/login` there and choose your Claude subscription; the proxy keeps the sign-in.
+In the hub, open the project and click **Spawn agent**; fill in the form and click **Spawn**. The agent's page opens on **Chat** while **Rich UI** is checked (the default for Claude Code); click **Terminal** in its details, or uncheck **Rich UI** before spawning to have the terminal open by itself. In a Claude Code agent, run `/login` there and choose your Claude subscription; the proxy keeps the sign-in.
 
 Or spawn it from the project folder:
 
@@ -75,19 +75,21 @@ egzo agent spawn claude --attach
 
 ## Stop and clean up
 
+Stop the project from its folder, while the hub is still running to hear that it is gone:
+
+```sh
+egzo project down --force
+```
+
+That keeps the workspace volumes. `docker volume ls --filter label=ai.egzo.project` lists them, and `docker volume rm` removes them.
+
 Stop the hub; its database stays in the `egzo-hub-data` volume:
 
 ```sh
 docker stop egzo-hub-demo
 ```
 
-Stop the project from its folder:
-
-```sh
-egzo project down --force
-```
-
-That keeps the workspace volumes. `docker volume ls --filter label=ai.egzo.project` lists them, and `docker volume rm` removes them. To remove the hub's database as well:
+To remove the hub's database as well:
 
 ```sh
 docker volume rm egzo-hub-data
