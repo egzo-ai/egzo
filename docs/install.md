@@ -4,7 +4,7 @@
 
 egzo runs on **Linux**, amd64 and arm64, with Docker or Podman: [pick an engine](#pick-an-engine) says which setups are supported.
 
-**Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
+**Distributions:** egzo is tested on Ubuntu 26.04. Other distributions with a supported engine likely work, but are untested.
 
 **Planned:** Windows through WSL2 (the Linux binary inside a WSL2 distro, with Docker Desktop) and macOS (with Docker
 Desktop, Colima or OrbStack). Neither is supported yet; see
@@ -94,22 +94,22 @@ configured are used without complaint. Others than these may well work.
 
 | engine | status |
 |---|---|
-| Docker (rootful), amd64 and arm64 | supported; the engine the specs run against; use this first |
+| Docker (rootful), amd64 and arm64 | supported; use this first |
 | Docker with [gVisor](gvisor.md) | supported; a kernel in user space between the agents and the host, at some cost in speed |
 | Docker with [Kata Containers](kata.md) | supported; a VM with a kernel of its own for each agent |
 | Docker with [sysbox](sysbox.md) | experimental; a user namespace per container, so root in a container is not root on the host |
 | [Rootless Podman](podman.md#rootless-podman) | experimental |
 | [Rootful Podman](podman.md#rootful-podman-outbound-connections-fail-at-random) | unsupported |
-| Rootless Docker | not in the test suite; see below |
+| Rootless Docker | not tested regularly; see below |
 
-**Supported** setups pass egzo's whole specification suite before every release. **Experimental** ones run the same suite, and a failure
-there does not hold a release.
+**Supported** setups are fully tested before every release. **Experimental** ones are tested too, but a release may come out with
+something that does not work on them.
 
 Agents run as your uid and gid on a rootful engine, and as container root, which is your uid on the host, on a rootless one
 ([who owns an agent's files](podman.md#who-owns-an-agents-files)). egzo never mounts the engine socket into an agent. Anything that can reach the engine
 socket is root-equivalent on a rootful engine, so a rootless engine is the safer host.
 
-**Rootless Docker** is not in the test suite. It has been tried by hand (Docker 29.1.3, `dockerd-rootless-setuptool.sh`): `egzo system
+**Rootless Docker** is not tested regularly. It has been tried by hand (Docker 29.1.3, `dockerd-rootless-setuptool.sh`): `egzo system
 check` passes, and agents clone and write their workspaces with the same file ownership as on rootless Podman. Point `DOCKER_HOST` at
 `unix://$XDG_RUNTIME_DIR/docker.sock`.
 
@@ -141,7 +141,7 @@ your choice (journald is common). Two things follow.
 
 ## Building from source
 
-For development, or to run something that is not released. You need Go 1.27 or later, Docker (to build images) and `make`:
+To run a version that is not released. You need Go 1.27 or later, Docker (to build images) and `make`:
 
 ```console
 $ git clone https://github.com/egzo-ai/egzo && cd egzo
