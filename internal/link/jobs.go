@@ -229,24 +229,23 @@ func (d *Engine) PushFeatures(ctx context.Context, project string, features []st
 	return err
 }
 
-// rememberFeatures keeps the features in use, for the pushes after a control restart. Empty means no approved hub is connected.
+// rememberFeatures keeps the features in use, for the pushes after a control restart. A verdict without jobs keeps them without
+// jobs: the hub that comes back is the one control will be told about.
 func (l *Link) rememberFeatures(features []string) {
 	l.featuresMu.Lock()
-	l.features = append([]string{}, features...)
+	l.features, l.featuresKnown = append([]string{}, features...), true
 	l.featuresMu.Unlock()
 }
 
-// pushFeatures sends control the features in use. An empty list says no hub has approved the project, or it is not connected now:
-// control then fails closed (run_job says the hub link has not reported its features) until an approved connection says otherwise.
+// pushFeatures sends control the features in use. Before a hub has approved the project, there is nothing to say: control fails
+// closed (run_job says the link has not reported its features yet), and the link follows the jobs until a verdict arrives.
 func (l *Link) pushFeatures(ctx context.Context) {
-	if l.options.Engine == nil {
+	l.featuresMu.Lock()
+	features, known := append([]string{}, l.features...), l.featuresKnown
+	l.featuresMu.Unlock()
+	if !known {
 		return
 	}
-	l.featuresPush.Lock()
-	defer l.featuresPush.Unlock()
-	l.featuresMu.Lock()
-	features := append([]string{}, l.features...)
-	l.featuresMu.Unlock()
 	push, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer stop()
 	if err := l.options.Engine.PushFeatures(push, l.options.Project, features); err != nil && ctx.Err() == nil {
