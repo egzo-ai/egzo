@@ -53,6 +53,8 @@ func TestOriginURL(t *testing.T) {
 		{"scp style becomes https", "git@github.com:acme/app.git", "https://github.com/acme/app.git"},
 		{"scp style without user", "github.com:acme/app", "https://github.com/acme/app.git"},
 		{"ssh urls become https", "ssh://git@github.com/acme/app.git", "https://github.com/acme/app.git"},
+		{"ssh urls drop the ssh port", "ssh://git@gitlab.com:2222/a/b.git", "https://gitlab.com/a/b.git"},
+		{"http urls give no default", "http://x.com/a", ""},
 		{"local paths give no default", "/srv/git/app.git", ""},
 		{"relative paths give no default", "../app", ""},
 	}
@@ -340,6 +342,8 @@ func TestNormalizeRepoURL(t *testing.T) {
 		"https://alice:ghp_secret@github.com/acme/app.git": "https://github.com/acme/app.git",
 		"git@github.com:acme/shop.git":                     "https://github.com/acme/shop.git",
 		"ssh://git@github.com/acme/shop.git":               "https://github.com/acme/shop.git",
+		"ssh://git@gitlab.com:2222/a/b.git":                "https://gitlab.com/a/b.git",
+		"http://x.com/a":                                   "http://x.com/a",
 		"acme/shop":                                        "acme/shop",
 	}
 	for in, want := range cases {
