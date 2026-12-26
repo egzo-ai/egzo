@@ -190,6 +190,7 @@ func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSp
 		Init:           &spec.Init,
 		Runtime:        spec.Runtime,
 		Resources:      container.Resources{NanoCPUs: spec.NanoCPUs, Memory: spec.Memory, MemorySwap: spec.MemorySwap},
+		ExtraHosts:     spec.ExtraHosts,
 	}
 	confine(host, spec)
 	if spec.PidsLimit > 0 {
@@ -233,7 +234,7 @@ func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSp
 		if err != nil {
 			return "", err
 		}
-		host.ExtraHosts = hosts
+		host.ExtraHosts = append(host.ExtraHosts, hosts...)
 	}
 	networking := &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{spec.Network: {}}}
 

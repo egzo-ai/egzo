@@ -139,6 +139,24 @@ func TestExposeIsRefusedWhenItCouldNotWork(t *testing.T) {
 	refusedWith(t, err, "local ports are off")
 }
 
+func TestAPortOpenedForALinkedHubWithoutPreviewsSaysTheHubHasNone(t *testing.T) {
+	s := exposing(t)
+	if err := os.WriteFile(filepath.Join(s.dir, "templates.json"), []byte(`{"Templates":{"web":{"Hub":true}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.expose(testID("web"), "app", WhereHub)
+	refusedWith(t, err, "hub does not support previews", "where=local")
+}
+
+func TestAPortOpenedForAProjectThatTurnedPreviewsOffSaysSo(t *testing.T) {
+	s := exposing(t)
+	if err := os.WriteFile(filepath.Join(s.dir, "templates.json"), []byte(`{"Templates":{"web":{"Hub":true}},"FeaturesOff":["previews"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.expose(testID("web"), "app", WhereHub)
+	refusedWith(t, err, "turned off by this project", "where=local")
+}
+
 func TestAPortIsOpenForOneAudienceAtATime(t *testing.T) {
 	s := exposing(t)
 	hubTemplate(t, s, "https://%s.example.net/")
