@@ -75,7 +75,7 @@ To read the script first, or download the binary by hand, see [Installation](doc
 
 Then clone [egzo-examples](https://github.com/egzo-ai/egzo-examples) and follow it: a first project with one Claude Code agent
 ([`projects/simple`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/simple)), then a hub to try on this machine
-([`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo)). In a repository of your own, `egzo project wizard` asks a few questions, writes a project file and prints the next commands.
+([`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo)). In a repository of your own, `egzo project init` writes a project file like it.
 
 ## Web UI
 
