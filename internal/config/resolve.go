@@ -855,7 +855,7 @@ func secretKeyHelp(vaults map[string]ResolvedVault, project string) string {
 	return fmt.Sprintf("Declare a vault and name a key in it:\n  vaults:\n    main: { backend: pass }\n  secret_key: main/egzo/%s-key\nthen make the key:\n  openssl rand -hex 32 | pass insert --multiline egzo/%s-key", project, project)
 }
 
-// SecretKeyCommand is the command that makes the secret key ref names, for `project init` to print.
+// SecretKeyCommand is the command that makes the secret key ref names, for `project wizard` to print.
 func SecretKeyCommand(backend, name string) string {
 	if backend == EnvBackend {
 		return fmt.Sprintf("export %s=$(openssl rand -hex 32)", name)
