@@ -1711,6 +1711,61 @@ def test_each_agent_says_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_a
     expect(cpu.get_by_role("progressbar")).to_have_attribute("data-tone", "ok")
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+def test_the_agents_keep_their_height_and_place_when_late_resources_come(single_hub, browser, width):
+    """Until the project answers, a running agent has empty gauges of the same size: nothing moves when they fill."""
+    single_hub.world("set-agent", project="web", agent="coder-2", template="coder", text="after the first")
+    single_hub.world("set-agent", project="web", agent="coder-1", state="working", text="a task",
+                     tasks=[{"type": "bash", "text": "make test"}])
+    context = browser.new_context(viewport={"width": width, "height": 844})
+    page = context.new_page()
+    sign_in_phone(page, single_hub)
+    held = []
+    page.route("**/resources", lambda route: held.append(route))
+
+    def boxes(selector):
+        return page.locator(selector).evaluate_all("els => els.map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height] })")
+
+    # the list: coder-1 gets its usage, coder-2 is one the project does not report
+    listed = "[data-testid=agents] [data-agent], [data-testid=agents] .c-res"
+    page.goto(single_hub.url + single_hub.p("web"))
+    coder, other = (page.locator(f"[data-testid=agents] [data-agent={name}]") for name in ("coder-1", "coder-2"))
+    expect(coder.locator(".vgauge[data-loading]")).to_have_count(2)
+    expect(other.locator(".vgauge[data-loading]")).to_have_count(2)
+    expect(page.locator("[data-testid=agents] [data-agent=reviewer-1] [data-loading]")).to_have_count(0)
+    before = boxes(listed)
+    assert len(before) >= 7, before
+    held.pop().continue_()
+    expect(coder.get_by_role("progressbar", name="mem")).to_contain_text("312MiB")
+    assert boxes(listed) == before
+    # nothing more is on its way for coder-2: a dash, not a gauge that loads forever
+    expect(page.locator("[data-testid=agents] [data-loading]")).to_have_count(0)
+    expect(other.locator(".c-res").first).to_contain_text("—")
+
+    # the details: what is under the gauges stays where it is
+    rows = "[data-testid=agent-panel] .metaline > span, [data-testid=background-task]"
+    page.goto(single_hub.url + single_hub.a("coder-1") + "/activity")
+    details = page.get_by_test_id("agent-panel")
+    page.get_by_test_id("details-toggle").wait_for()
+    if not details.is_visible():
+        page.get_by_test_id("details-toggle").click()
+    expect(details.locator(".gauge[data-loading]")).to_have_count(2)
+    before = boxes(rows)
+    held.pop().continue_()
+    expect(details.get_by_test_id("memory")).to_have_text("memory 312MiB / 4GiB")
+    assert boxes(rows) == before
+    context.close()
+
+
+def test_a_failed_read_of_the_resources_does_not_look_like_loading(single_hub, page):
+    sign_in(page, single_hub, "admin")
+    page.route("**/resources", lambda route: route.fulfill(status=502, json={"error": "no answer"}))
+    page.goto(single_hub.url + single_hub.p("web"))
+    coder = page.locator("[data-testid=agents] [data-agent=coder-1]")
+    expect(coder.locator(".c-res")).to_have_text(["—", "—"])
+    expect(page.locator("[data-loading]")).to_have_count(0)
+
+
 def test_the_details_are_a_column_beside_a_wide_page_and_a_drawer_on_a_phone(single_hub, page):
     """The details are beside the page where there is room for a column, open by default; on a phone they are a drawer behind an icon, shut."""
     sign_in(page, single_hub, "admin")
