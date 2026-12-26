@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/gitident"
 )
 
 // snapshotRuntime is a template's runtime in the spec snapshot. The resolved project stores it as a mapping of its name and settings
@@ -52,6 +53,7 @@ type snapshotFile struct {
 			Model      string          `yaml:"model"`
 			Settings   map[string]any  `yaml:"settings"`
 			Runtime    snapshotRuntime `yaml:"runtime"`
+			Spawns     []string        `yaml:"spawns"`
 			Ports      map[string]struct {
 				Port     int    `yaml:"port"`
 				Protocol string `yaml:"protocol"`
@@ -72,6 +74,18 @@ type snapshotFile struct {
 	} `yaml:"config"`
 }
 
+// wantsGitIdentity says whether the spawn form asks for a commit identity for a template: core keeps it by the same rule.
+func (f snapshotFile) wantsGitIdentity(template string) bool {
+	return gitident.Wanted(template, func(name string) bool {
+		for _, m := range f.Config.Agents[name].Workspaces {
+			if f.Config.Workspaces[m.Name].Git != nil {
+				return true
+			}
+		}
+		return false
+	}, func(name string) []string { return f.Config.Agents[name].Spawns })
+}
+
 type templateJSON struct {
 	Name    string `json:"name"`
 	Harness string `json:"harness"`
@@ -84,6 +98,8 @@ type templateJSON struct {
 	Workspaces []mountJSON    `json:"workspaces"`
 	Egress     egressJSON     `json:"egress"`
 	Ports      []portJSON     `json:"ports"`
+	// GitIdentity says a spawn takes a commit identity: the template has a git workspace, or can spawn one that has.
+	GitIdentity bool `json:"gitIdentity"`
 }
 
 type mountJSON struct {
@@ -179,7 +195,7 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 	out := make([]templateJSON, 0, len(snap.Config.Agents))
 	for _, name := range sortedKeys(snap.Config.Agents) {
 		a := snap.Config.Agents[name]
-		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Settings: jsonSettings(a.Settings), Runtime: a.Runtime.Name,
+		t := templateJSON{Name: name, Harness: a.Harness, Image: a.Image, Built: a.Build != nil, Model: a.Model, Settings: jsonSettings(a.Settings), Runtime: a.Runtime.Name, GitIdentity: snap.wantsGitIdentity(name),
 			Workspaces: []mountJSON{}, Ports: []portJSON{}, Egress: egressJSON{Profile: a.Egress, Allow: []string{}, Services: []string{}, SSH: []string{}}}
 		for _, m := range a.Workspaces {
 			mj := mountJSON{Name: m.Name, Mount: m.Mount, Mode: m.Mode}

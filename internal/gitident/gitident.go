@@ -64,6 +64,25 @@ func Validate(i Identity) error {
 	return nil
 }
 
+// Wanted reports whether an agent of a template gets a commit identity: its template has a git workspace, or can spawn, itself or
+// through what it spawns, one that has. An agent with no git workspace keeps the identity only to give it to its children. spawns
+// lists what a template may spawn, as in the project file; self, or any name that leads back, adds nothing.
+func Wanted(template string, hasGit func(string) bool, spawns func(string) []string) bool {
+	seen := map[string]bool{template: true}
+	for next := []string{template}; len(next) > 0; next = next[1:] {
+		if hasGit(next[0]) {
+			return true
+		}
+		for _, name := range spawns(next[0]) {
+			if !seen[name] {
+				seen[name] = true
+				next = append(next, name)
+			}
+		}
+	}
+	return false
+}
+
 func validateName(name string) error {
 	if len(name) > MaxName || !utf8.ValidString(name) || strings.TrimSpace(name) != name || strings.ContainsAny(name, "\n\r") ||
 		strings.ContainsFunc(name, unicode.IsControl) {

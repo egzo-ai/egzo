@@ -47,8 +47,8 @@ const (
 	LabelAgentAHP        = LabelPrefix + "agent.ahp"
 	LabelAgentWorkspaces = LabelPrefix + "agent.workspaces"
 	// LabelAgentGitName, LabelAgentGitEmail and LabelAgentGitCoAuthor are an agent's commit identity and whether its instructions may
-	// add a Co-authored-by: trailer ("1" when yes). They are on the container only, fixed at spawn, and apply only to a template
-	// with a git workspace.
+	// add a Co-authored-by: trailer ("1" when yes). They are on the container only, fixed at spawn. On an agent with no
+	// git workspace they are only what it gives the agents it spawns.
 	LabelAgentGitName     = LabelPrefix + "agent.git.name"
 	LabelAgentGitEmail    = LabelPrefix + "agent.git.email"
 	LabelAgentGitCoAuthor = LabelPrefix + "agent.git.coauthor"

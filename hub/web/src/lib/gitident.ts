@@ -1,18 +1,13 @@
 // The commit identity a hub user gives an agent at spawn: prefilled from their profile, shown as a read-only summary, editable for
-// this agent on demand, and fixed from then on. It applies only to templates whose workspaces include a git workspace, and reaches
-// git through user.name/user.email.
+// this agent on demand, and fixed from then on. The hub says which templates take one
+// (Template.gitIdentity). It reaches git through user.name/user.email.
 
-import type { Template, User } from "./types";
+import type { User } from "./types";
 
 export interface SpawnGitIdentity {
   name: string;
   email: string;
   coAuthor: boolean;
-}
-
-/** Whether an agent of the template gets a commit identity: its workspaces include a git workspace. */
-export function templateHasGit(template: Template | null | undefined): boolean {
-  return !!template?.workspaces?.some((w) => !!w.git);
 }
 
 /** The identity a spawn dialog starts with: the signed-in person's profile name and email, and the Accept agent's Co-Authored-By box checked. */

@@ -92,7 +92,7 @@ func TestAnInstanceWithAGitIdentityCarriesItAsLabelsAndItsInstructions(t *testin
 	}
 }
 
-func TestAGitIdentityIsOnlyForATemplateWithAGitWorkspace(t *testing.T) {
+func TestAGitIdentityIsForATemplateWithAGitWorkspaceOrThatCanSpawnOne(t *testing.T) {
 	gitTemplates := Published{Templates: map[string]Template{
 		"coder": {Workspaces: map[string]config.ResolvedWorkspace{"repo": {Git: &config.Git{URL: "https://example.com/r.git"}}}},
 		"docs":  {Workspaces: map[string]config.ResolvedWorkspace{"docs": {}}},
@@ -103,6 +103,13 @@ func TestAGitIdentityIsOnlyForATemplateWithAGitWorkspace(t *testing.T) {
 	}
 	if templateHasGitWorkspace(gitTemplates.Templates["docs"]) || templateHasGitWorkspace(gitTemplates.Templates["bare"]) {
 		t.Error("a template without a git workspace has one")
+	}
+	gitTemplates.Templates["planner"] = Template{Agent: config.ResolvedAgent{Spawns: []string{"docs", "coder"}}}
+	if !wantsGitIdentity(gitTemplates, "coder") || !wantsGitIdentity(gitTemplates, "planner") {
+		t.Error("a template with a git workspace, or that can spawn one with it, keeps no identity")
+	}
+	if wantsGitIdentity(gitTemplates, "docs") || wantsGitIdentity(gitTemplates, "bare") {
+		t.Error("a template that has no use for an identity keeps one")
 	}
 }
 

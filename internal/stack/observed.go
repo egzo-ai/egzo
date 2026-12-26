@@ -56,7 +56,7 @@ type Resource struct {
 	AHP bool
 	// Principal is who an instance's container works for in the end (engine.LabelPrincipal), when it says so in a form egzo writes.
 	Principal string
-	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace, from the agent's labels.
+	// GitIdentity is the commit identity fixed at spawn, for the agent or only for those it spawns, from the agent's labels.
 	GitIdentity *gitident.Identity
 	// Image is what the container was made from, as it was named, and ImageID the image itself: a tag can name another image since.
 	Image, ImageID string

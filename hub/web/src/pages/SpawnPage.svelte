@@ -3,7 +3,7 @@
   import { app, errorText } from "../lib/app.svelte";
   import { autoOpensTerminal, richUIPrechecked } from "../lib/agententry";
   import { featureOff } from "../lib/features";
-  import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing, templateHasGit } from "../lib/gitident";
+  import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing } from "../lib/gitident";
   import { poll } from "../lib/live";
   import { suggestName } from "../lib/names";
   import { href, navigate } from "../lib/router.svelte";
@@ -57,10 +57,10 @@
   // the Rich UI needs the template's harness to have an AHP mode: the box shows for every template, disabled and cleared where it has none
   const richUIOffered = $derived(!!project?.richUI?.[form.template]);
   // the commit identity is offered only for a template with a git workspace, and only when the link has git-identity
-  const hasGit = $derived(templateHasGit(templates?.find((t) => t.name === form.template)));
+  const takesGit = $derived(!!templates?.find((t) => t.name === form.template)?.gitIdentity);
   const gitIdentityOff = $derived(featureOff(project, "git-identity"));
   const ahpOff = $derived(featureOff(project, "ahp-preview"));
-  const gitError = $derived(hasGit && !gitIdentityOff ? gitIdentityError(form.gitName.trim(), form.gitEmail.trim()) : "");
+  const gitError = $derived(takesGit && !gitIdentityOff ? gitIdentityError(form.gitName.trim(), form.gitEmail.trim()) : "");
   const gitDefaultsInvalid = $derived(startsGitIdentityEditing(initialGitIdentity(app.user)));
   function cancelGitEdit() {
     const git = initialGitIdentity(app.user);
@@ -103,12 +103,12 @@
         available = await api.templates(id).catch(() => null);
         if (available) templates = available;
       }
-      const gitTemplate = templateHasGit(available?.find((t) => t.name === form.template));
+      const takesGit = !!available?.find((t) => t.name === form.template)?.gitIdentity;
       const gitName = form.gitName.trim(), gitEmail = form.gitEmail.trim();
-      if (gitTemplate && !gitIdentityOff && gitIdentityError(gitName, gitEmail)) return;
+      if (takesGit && !gitIdentityOff && gitIdentityError(gitName, gitEmail)) return;
       const unattended = form.unattended; // nobody opens the terminal of an agent that runs alone
       const richUI = form.richUI && richUIOffered;
-      const git = gitTemplate && !gitIdentityOff ? { name: gitName, email: gitEmail, coAuthor: form.coAuthor } : undefined;
+      const git = takesGit && !gitIdentityOff ? { name: gitName, email: gitEmail, coAuthor: form.coAuthor } : undefined;
       const task = await api.spawn(id, form.template, form.name.trim(), form.task.trim(), unattended, richUI, git);
       followTask(id, task, (ended) => {
         const made = ended.agent.kind === "agent" ? ended.agent.id : undefined;
@@ -159,7 +159,7 @@
               {#if ahpOff}<span class="help" data-testid="ahp-off">{ahpOff}</span>{:else if !richUIOffered}<span class="help">Agent Host Protocol is required for this feature. Currently unsupported for {templates?.find((t) => t.name === form.template)?.harness || "this template"}.</span>{/if}</span></label>
           <label class="check-row"><input type="checkbox" bind:checked={form.unattended} data-testid="unattended" />
             <span><span class="check-title">Unattended</span><span class="help">Instruct the agent that you will not watch the chat.</span></span></label>
-          {#if hasGit}
+          {#if takesGit}
             {#if gitIdentityOff}
               <div class="git-block" data-testid="git-identity">
                 <div class="git-head"><h3 class="git-heading">Git author</h3></div>

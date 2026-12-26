@@ -1,27 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing, templateHasGit } from "./gitident";
-import type { Template, User } from "./types";
-
-const template = (workspaces: Template["workspaces"]): Template => ({
-  name: "coder",
-  harness: "claude-code",
-  image: "",
-  built: false,
-  model: "",
-  settings: {},
-  runtime: "",
-  workspaces,
-  egress: { profile: "default", allow: [], services: [], ssh: [] },
-  ports: [],
-});
+import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing } from "./gitident";
+import type { User } from "./types";
 
 describe("the spawn dialog's git identity", () => {
-  it("is offered only for a template with a git workspace", () => {
-    expect(templateHasGit(template([{ name: "docs", mount: "/workspace/docs", mode: "ro" }]))).toBe(false);
-    expect(templateHasGit(template([{ name: "repo", mount: "/workspace/repo", mode: "rw", git: { url: "https://example.com/r.git", layout: "worktree" } }]))).toBe(true);
-    expect(templateHasGit(null)).toBe(false);
-  });
-
   it("starts from the person's profile name and email, with Accept agent's Co-Authored-By checked", () => {
     const user = { name: "Alice Example", email: "alice@example.com" } as User;
     expect(initialGitIdentity(user)).toEqual({ name: "Alice Example", email: "alice@example.com", coAuthor: true });
