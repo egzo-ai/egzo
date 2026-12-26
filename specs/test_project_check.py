@@ -17,7 +17,7 @@ def test_check_of_a_valid_project_prints_ok_lines_and_exits_zero(project):
     result = project.sh("project check", env={"TOKEN": "a-secret"})
     assert result.returncode == 0, result.stdout + result.stderr
     lines = [line for line in result.stdout.splitlines() if line.strip()]
-    assert all(re.match(r"(ok|warn|fail)\s", line) for line in lines), result.stdout
+    assert all(re.match(r"(ok|info|warn|fail)\s", line) for line in lines), result.stdout
     assert any(line.startswith("ok") and "egzo.yaml" in line for line in lines)
     assert any(line.startswith("ok") and "env/TOKEN" in line for line in lines)
 

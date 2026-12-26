@@ -41,7 +41,7 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 		Use:   "check",
 		Short: "Check egzo.yaml and the secrets it names",
 		Long: "Check the project: that egzo.yaml is valid, and that every secret it refers to can be read (never printing a\n" +
-			"value). Each line starts with ok, warn or fail; egzo exits non-zero when any check fails: an invalid file,\n" +
+			"value). Each line starts with ok, info, warn or fail; egzo exits non-zero when any check fails: an invalid file,\n" +
 			"a secret that is missing, empty or unreadable. What `egzo project up` would change is shown, and is not an\n" +
 			"error. --resolved prints the configuration with its defaults filled in and reads no secret.",
 		Args: cobra.NoArgs,
