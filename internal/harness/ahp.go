@@ -4,6 +4,7 @@
 package harness
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // AHP mode: the agent's harness serves the Agent Host Protocol (https://github.com/microsoft/agent-host-protocol) inside its own container,
@@ -76,6 +78,22 @@ func ReadAHPEndpoint(home string) (AHPEndpoint, error) {
 	}
 	return endpoint, nil
 }
+
+// WaitAHPEndpoint is ReadAHPEndpoint for an agent spawned in AHP mode, which may have just started: the endpoint is written once the
+// agent is prepared (its clones, its certificates), so it waits for it.
+func WaitAHPEndpoint(ctx context.Context, home string, wait time.Duration) (AHPEndpoint, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		endpoint, err := ReadAHPEndpoint(home)
+		if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
+			return endpoint, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// ForgetAHPEndpoint removes what an earlier boot wrote: its token is not this boot's.
+func ForgetAHPEndpoint(home string) { _ = os.Remove(filepath.Join(home, AHPEndpointFile)) }
 
 // newAHPToken makes the credential of one run of an AHP server.
 func newAHPToken() string {
