@@ -158,6 +158,8 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
         assert API_KEY not in (project.root / "egzo.yaml").read_text()
         assert API_KEY not in output
     assert "egzo project up" in output and f"egzo agent spawn {harness.replace('-code', '')} --attach" in output
+    assert "left/right to choose, enter to continue" in output
+    assert "space to tick, enter to continue" in output
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
