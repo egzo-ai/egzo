@@ -1,12 +1,13 @@
 <script lang="ts">
-  // What an agent uses, as two cells of the agents table, memory then CPU (docs/hub.md, "Resources"); a dash until the link said. A running
+  // What an agent uses, as two cells of the agents table, memory then CPU (docs/hub.md, "Resources"). A running
   // agent's use is a gauge of its limit, as on its page; one that does not run has its limit. Its runtime is its template's: the
   // template's page and the agent's details say it.
   import { cpuText, memoryAmount, memoryText, share, usagePercent, usageTone } from "../lib/resources";
   import type { AgentResources } from "../lib/types";
 
-  // tag: td in the table, span on a phone's card, where no column header names them
-  let { r, tag = "td" }: { r: AgentResources | undefined; tag?: "td" | "span" } = $props();
+  // tag: td in the table, span on a phone's card, where no column header names them. loading: the link has not answered yet, so each gauge
+  // is an empty one of the same size; without it, no r is a dash: nothing is on its way
+  let { r, tag = "td", loading = false }: { r: AgentResources | undefined; tag?: "td" | "span"; loading?: boolean } = $props();
   const labelled = $derived(tag === "span");
   const memoryPct = $derived(r ? usagePercent(r.usage?.memory, r.memory) : null);
   // CPU as a share of what it may use, 100% its whole allocation; with no limit, of one CPU, as docker stats says it
@@ -29,5 +30,9 @@
     {:else}{labelled ? "cpu " : ""}{r.cpus ? `limit ${cpuLimit(r.cpus)}` : "no limit"}{/if}
   </svelte:element>
 {:else}
-  <svelte:element this={tag} class="muted c-res">—</svelte:element><svelte:element this={tag} class="muted c-res">—</svelte:element>
+  {#each ["mem", "cpu"] as label (label)}
+    <svelte:element this={tag} class="muted res c-res" aria-busy={loading || undefined}>
+      <span class="vmeter">{#if labelled}<span class="k">{label}</span>{/if}{#if loading}<span class="vgauge" data-loading></span>{:else}—{/if}</span>
+    </svelte:element>
+  {/each}
 {/if}

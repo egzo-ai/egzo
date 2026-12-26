@@ -63,11 +63,18 @@
   const overseeing = $derived(data?.project.role === "overseer");
   // its runtime, limits and usage (docs/hub.md, "Resources"), read again every minute while the page is visible, and when it starts or stops
   let resources = $state<AgentResources | null>(null);
+  let resourcesAnswered = $state(false); // a read ended, well or not: without resources then, none are on their way
   const readsResources = $derived(made && !removed && !offline && !featureOff(data?.project, "resources"));
   let resourcesPoll: Poll | null = null; // not state: the effects below do not follow it
   $effect(() => {
     if (!readsResources) return;
-    const p = (resourcesPoll = poll(async () => { resources = (await api.resources(project)).find((r) => r.agent === agent) ?? null; }, resourcesEvery));
+    const p = (resourcesPoll = poll(async () => {
+      try {
+        resources = (await api.resources(project)).find((r) => r.agent === agent) ?? null;
+      } finally {
+        resourcesAnswered = true;
+      }
+    }, resourcesEvery));
     return () => { p(); resourcesPoll = null; };
   });
   const running = $derived(!!a?.running);
@@ -118,11 +125,13 @@
     agentView.agent = agent;
     agentView.data = data;
     agentView.resources = resources;
+    agentView.resourcesLoading = readsResources && !resourcesAnswered;
   });
   onDestroy(() => {
     if (agentView.project === project && agentView.agent === agent) {
       agentView.data = null;
       agentView.resources = null;
+      agentView.resourcesLoading = false;
     }
   });
 

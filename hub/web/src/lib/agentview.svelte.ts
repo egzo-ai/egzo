@@ -8,4 +8,6 @@ export const agentView = $state<{
   agent: string;
   data: AgentAnswer | null;
   resources: AgentResources | null;
-}>({ project: "", agent: "", data: null, resources: null });
+  /** The first read of its resources has not ended yet. */
+  resourcesLoading: boolean;
+}>({ project: "", agent: "", data: null, resources: null, resourcesLoading: false });
