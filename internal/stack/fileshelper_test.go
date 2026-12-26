@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/client"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
@@ -217,8 +219,93 @@ func matches(c *helperContainer, args filters.Args) bool {
 	return true
 }
 
-func helperEnv(context.Context) (PrepEnv, error) {
-	return PrepEnv{Image: "egzo:test", User: "1000:1000"}, nil
+func helperEnv(context.Context) (Published, error) {
+	return Published{Image: "egzo:test", User: "1000:1000"}, nil
+}
+
+func TestAnExternalVolumeOpensThroughItsPublishedTemplateWithAProjectQualifiedHelperName(t *testing.T) {
+	c, fake := newHelperEngine(t)
+	fake.volumes["nas-media"] = map[string]string{"driver": "local"}
+	source := func(context.Context) (Published, error) {
+		return Published{
+			Image: "egzo:test", User: "1000:1000",
+			Templates: map[string]Template{"writer": {Workspaces: map[string]config.ResolvedWorkspace{"media": {Volume: "nas-media"}}}},
+		}, nil
+	}
+	target := FilesTarget{Workspace: "media"}
+	id, err := FileHelper(context.Background(), c, source, "proj", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	helper := fake.containers[id]
+	if helper == nil || helper.name != "files.proj.nas-media-files" {
+		t.Fatalf("helper = %+v, want files.proj.nas-media-files", helper)
+	}
+	if !slices.Equal(helper.volumes, []string{"nas-media"}) {
+		t.Errorf("mounts %v, want nas-media", helper.volumes)
+	}
+	if err := RemoveFileHelpers(context.Background(), c, "proj", []string{"nas-media"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(fake.removed, "files.proj.nas-media-files") {
+		t.Errorf("removed %v, want the external volume's helper", fake.removed)
+	}
+}
+
+func TestAnExternalVolumeThatIsEgzosOwnIsRefused(t *testing.T) {
+	c, fake := newHelperEngine(t)
+	fake.volumes["owned"] = map[string]string{engine.LabelProject: "other", engine.LabelKind: "workspace"}
+	source := func(context.Context) (Published, error) {
+		return Published{
+			Image: "egzo:test", User: "1000:1000",
+			Templates: map[string]Template{"writer": {Workspaces: map[string]config.ResolvedWorkspace{"media": {Volume: "owned"}}}},
+		}, nil
+	}
+	if _, err := FileHelper(context.Background(), c, source, "proj", FilesTarget{Workspace: "media"}); err == nil || !strings.Contains(err.Error(), "egzo's own") {
+		t.Fatalf("err = %v, want a refusal of an egzo volume", err)
+	}
+	if len(fake.containers) != 0 {
+		t.Errorf("containers = %d, want none", len(fake.containers))
+	}
+}
+
+func TestAnExternalVolumeNameFromPublishedTemplatesMustBeAVolumeName(t *testing.T) {
+	c, fake := newHelperEngine(t)
+	source := func(context.Context) (Published, error) {
+		return Published{
+			Image: "egzo:test", User: "1000:1000",
+			Templates: map[string]Template{"writer": {Workspaces: map[string]config.ResolvedWorkspace{"media": {Volume: "../host/path"}}}},
+		}, nil
+	}
+	if _, err := FileHelper(context.Background(), c, source, "proj", FilesTarget{Workspace: "media"}); err == nil || !strings.Contains(err.Error(), "not an engine volume name") {
+		t.Fatalf("err = %v, want a refusal of a path as a volume name", err)
+	}
+	if len(fake.containers) != 0 {
+		t.Errorf("containers = %d, want none", len(fake.containers))
+	}
+}
+
+func TestCheckExternalVolumesNamesTheWorkspaceAndRefusesMissingAndEgzosVolumes(t *testing.T) {
+	c, fake := newHelperEngine(t)
+	fake.volumes["external"] = map[string]string{"driver": "local"}
+	if err := CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{
+		"media": {Volume: "external"}, "docs": {},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{"media": {Volume: "missing"}})
+	if err == nil || !strings.Contains(err.Error(), `"media"`) || !strings.Contains(err.Error(), `"missing"`) || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("missing volume err = %v", err)
+	}
+	fake.volumes["owned"] = map[string]string{engine.LabelProject: "other"}
+	err = CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{"media": {Volume: "owned"}})
+	if err == nil || !strings.Contains(err.Error(), `"media"`) || !strings.Contains(err.Error(), "egzo's own") {
+		t.Errorf("egzo volume err = %v", err)
+	}
+	err = CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{"media": {Volume: "/srv/data"}})
+	if err == nil || !strings.Contains(err.Error(), `"media"`) || !strings.Contains(err.Error(), "not an engine volume name") {
+		t.Errorf("path volume err = %v", err)
+	}
 }
 
 func TestConnectionsThatMakeAHelperAtOnceShareItAndRemoveNothing(t *testing.T) {

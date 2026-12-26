@@ -234,11 +234,13 @@ func (e *ServiceEntry) UnmarshalYAML(node *yaml.Node) error {
 	return fmt.Errorf("line %d: a service must be a secret reference like vault/SECRET, or a definition", node.Line)
 }
 
-// Workspace declares a workspace of the project. Without git it is an empty directory kept in an engine volume;
-// with git, a base clone and, per instance, a worktree of it or a clone of its own (Git.Layout), each in a volume. Nothing of it is on the
-// host.
+// Workspace declares a workspace of the project. Without git or volume it is an empty directory kept in an engine volume;
+// with git, a base clone and, per instance, a worktree of it or a clone of its own (Git.Layout), each in a volume; with
+// volume, an existing engine volume that egzo never creates, changes or removes. Nothing of it is on the host.
 type Workspace struct {
 	Git *Git `yaml:"git,omitempty"`
+	// Volume is the name of an existing engine volume to mount as this workspace.
+	Volume string `yaml:"volume,omitempty"`
 }
 
 type Git struct {

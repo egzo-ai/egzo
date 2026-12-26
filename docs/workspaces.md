@@ -1,7 +1,7 @@
 # Workspaces
 
 A workspace is something the agents work in. It is declared once, at the top of the project file, and belongs to the
-project: any number of agents may list it. There are two kinds. The short version is in
+project: any number of agents may list it. There are three kinds. The short version is in
 [the project file](project-file.md); for the egress side of cloning see [sandboxing](sandboxing.md).
 
 ```yaml
@@ -11,8 +11,10 @@ workspaces:
   shop:                                  # a git repository
     git: { url: https://github.com/acme/shop.git, branch: main }
   docs: {}                               # a directory egzo keeps
+  media:                                 # an existing engine volume
+    volume: nas-media
 agents:
-  coder: { harness: claude-code, workspaces: [shop, "docs:ro"] }
+  coder: { harness: claude-code, workspaces: [shop, "docs:ro", "media:ro"] }
 ```
 
 An agent lists declared names only (`name` or `name:ro`); a path in an agent's list is an error that says to declare
@@ -87,6 +89,50 @@ $ docker run --rm -v myproj_ws.docs:/w alpine chown -R 1000:1000 /w/notes    # r
 (`podman create --user 1000:1000 ...`, or `--user 0:0` rootless) and nothing needs handing over.
 
 [The hub's Files page](hub.md#files) shows a workspace and downloads its files, read only.
+
+## Existing engine volumes
+
+A workspace can name a volume that already exists in the engine, made with Docker or Podman, with any driver and options:
+
+```console
+$ docker volume create -d local -o type=none -o o=bind -o device=/mnt/nas/media nas-media
+```
+
+```yaml
+workspaces:
+  media:
+    volume: nas-media
+agents:
+  coder: { harness: claude-code, workspaces: [media] }
+  reviewer: { harness: claude-code, workspaces: ["media:ro"] }
+```
+
+`volume:` is the engine's volume name: letters, digits, `_`, `.` and `-`, starting with a letter or digit (at least two
+characters); a host path is refused. It cannot be combined with `git:`. Every agent that lists the workspace sees the
+volume at `/home/agent/workspace/<name>`, and `:ro` makes it read-only for that agent.
+
+egzo never creates, labels, chowns or removes an existing engine volume. `egzo project up` and `egzo agent spawn` refuse
+a missing volume, naming the workspace and the volume, and a volume that carries any `ai.egzo.*` label, before they
+create anything. The engine mounts it with no-copy, so nothing of the image is copied into an empty volume. `egzo project
+down` and `egzo agent rm` leave the volume and its content alone. Several workspaces and projects may name the same
+volume.
+
+**File permissions.** egzo never changes what is in the volume or who owns it: the agent's user needs access to the
+files. Agents run as the user in the table above, the invoking user on a rootful engine and container root (`0:0`, which
+is you on the host) on a rootless one. A file owned by another uid, or a directory the agent's user cannot traverse or
+write, is refused or read-only until you hand it to that user with a container that runs as root of the engine. A
+bind-backed volume over your own files on a rootful engine needs no change: agents run as you. On Podman, the engine
+still hands the root of a new empty volume to the container's user and matches the mount target's permissions on its
+first mount, `nocopy` or not; a volume that already holds files is left as it is.
+
+The [hub's Files page](hub.md#files) shows the volume read-only, like any shared directory workspace. There is no
+`subpath`: the whole volume is mounted (create a volume on the subfolder instead), and `readonly:` is not a workspace
+setting; `:ro` on an agent's reference does it.
+
+```console
+$ docker run --rm -u 1000:1000 -v nas-media:/w alpine sh -c 'echo hello > /w/hello'   # rootless: -u 0:0
+$ docker run --rm -v nas-media:/w alpine cat /w/hello
+```
 
 ## Git workspaces
 

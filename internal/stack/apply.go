@@ -28,6 +28,7 @@ import (
 	"github.com/docker/docker/api/types/strslice"
 	"github.com/docker/docker/api/types/volume"
 
+	egzoconfig "github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
@@ -194,6 +195,19 @@ func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSp
 	host.Tmpfs = spec.Tmpfs
 	host.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyMode(spec.Restart)}
 	for _, m := range spec.Mounts {
+		if m.NoCopy {
+			// An existing engine volume is mounted through HostConfig.Binds with "nocopy": Podman's
+			// Docker-compatible API ignores Mount.VolumeOptions.NoCopy, while both engines honor this.
+			if m.Bind || !egzoconfig.ValidVolumeName(m.Source) || strings.ContainsAny(m.Target, ":,\r\n") {
+				return "", fmt.Errorf("cannot build the no-copy bind mount of %q at %q", m.Source, m.Target)
+			}
+			mode := "rw,nocopy"
+			if m.ReadOnly {
+				mode = "ro,nocopy"
+			}
+			host.Binds = append(host.Binds, m.Source+":"+m.Target+":"+mode)
+			continue
+		}
 		kind := mount.TypeVolume
 		if m.Bind {
 			kind = mount.TypeBind
