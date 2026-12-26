@@ -1,0 +1,186 @@
+---
+import '@fontsource-variable/jetbrains-mono';
+import '@fontsource/martian-mono/latin-600.css';
+import { Image } from 'astro:assets';
+import { Code } from 'astro:components';
+import agentsDesktop from '../assets/agents-desktop.png';
+import agentsPhone from '../assets/agents-phone.png';
+import inboxPhone from '../assets/inbox-phone.png';
+import agentsYaml from '../snippets/agents.yaml?raw';
+import egressYaml from '../snippets/egress.yaml?raw';
+
+const github = 'https://github.com/egzo-ai/egzo';
+const title = 'egzo: sandbox your coding agents, run them from your phone';
+const description =
+  'Egzo runs Claude Code, Codex, OpenCode and pi in containers that reach only what you allow, with a self-hosted web UI that works on your phone.';
+const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
+const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' } as const;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="wrap top">
+      <a class="logo" href="/"><img src="/favicon.svg" alt="" width="26" height="26" /> egzo</a>
+      <nav><a href="/docs/">Docs</a> <a href={github}>GitHub</a></nav>
+    </header>
+
+    <main>
+      <section class="wrap split hero">
+        <div>
+          <h1>Sandbox your coding agents. Run them from your phone.</h1>
+          <p class="lead">{description}</p>
+          <pre class="install" tabindex="0"><code>{install}</code></pre>
+          <p class="actions"><a class="button" href="/docs/intro/">Get started</a> <a href={github}>View on GitHub</a></p>
+          <p class="note">Linux, with Docker. Open source, AGPL-3.0.</p>
+        </div>
+        <Image class="phone" src={inboxPhone} width={390} densities={[1, 2]} loading="eager"
+          alt="The hub's inbox on a phone: a planner asks whether to start the coders, a coder asks which database to use, each with buttons to answer" />
+      </section>
+
+      <section class="wrap split" id="sandboxing">
+        <div>
+          <h2>Every agent in its own sandbox</h2>
+          <p>
+            Turn off the permission prompts. Each agent runs in a container of its own, and everything you did not list is
+            denied.
+          </p>
+          <dl>
+            <dt>Agents</dt>
+            <dd><a href="/docs/harnesses/">Claude Code, Codex, OpenCode and pi</a>, each with its real terminal UI.</dd>
+            <dt>Network</dt>
+            <dd>Only the hosts you allow, through <a href="/docs/sandboxing/">egzo's proxy</a>.</dd>
+            <dt>Secrets</dt>
+            <dd>The proxy adds <a href="/docs/security/#how-secret-injection-works">your credentials</a> to requests. Agents never see them.</dd>
+            <dt>Files</dt>
+            <dd>Only the <a href="/docs/workspaces/">workspaces</a> you give them.</dd>
+            <dt>Isolation</dt>
+            <dd>Docker, or <a href="/docs/gvisor/">gVisor</a>, or a VM per agent with <a href="/docs/kata/">Kata</a>.</dd>
+          </dl>
+        </div>
+        <Code code={egressYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
+      </section>
+
+      <section class="wrap" id="web-ui">
+        <div class="intro">
+          <h2>Your agents, on any screen</h2>
+          <p>
+            Agents keep working after you leave your desk. <a href="/docs/hub/">The hub</a> is a web UI you host yourself, and it
+            is built for phones as much as for desktops.
+          </p>
+        </div>
+        <div class="screens">
+          <Image class="desktop" src={agentsDesktop} width={960} densities={[1, 1.5]}
+            alt="The hub on a desktop: a project's agents by template, with what each one is doing" />
+          <Image class="phone" src={agentsPhone} width={300} densities={[1, 2]}
+            alt="The same agents on a phone, each as a card" />
+        </div>
+        <ul class="points">
+          <li><strong>Answer from the inbox.</strong> Agents offer choices, and one tap unblocks them.</li>
+          <li><strong>Get notified.</strong> Install it as an app, and a push notification tells you when an agent needs you.</li>
+          <li><strong>Chat or terminal.</strong> Chat with Claude Code, OpenCode and pi, or open any agent's terminal.</li>
+          <li><strong>See what they build.</strong> Open <a href="/docs/hub/#previews">a preview</a> of the web app an agent is working on.</li>
+        </ul>
+      </section>
+
+      <section class="wrap split" id="projects">
+        <div>
+          <h2>One file for the whole project</h2>
+          <p>
+            <a href="/docs/project-file/">egzo.yaml</a> describes your repositories, your agents and what they may do. Commit it,
+            and <code>egzo project up</code> does the rest.
+          </p>
+          <dl>
+            <dt>Templates</dt>
+            <dd>Declare an agent once, and start as many as you need.</dd>
+            <dt>Teams</dt>
+            <dd>Agents <a href="/docs/messaging/">message each other</a>, and start the agents you let them start.</dd>
+            <dt>Git</dt>
+            <dd>A <a href="/docs/workspaces/">worktree or a clone</a> for each agent, so they do not step on each other.</dd>
+            <dt>Machines</dt>
+            <dd>Projects on different machines connect to one hub.</dd>
+          </dl>
+        </div>
+        <Code code={agentsYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
+      </section>
+
+      <section class="wrap end">
+        <h2>Try it</h2>
+        <pre class="install" tabindex="0"><code>{install}</code></pre>
+        <p class="actions"><a class="button" href="/docs/intro/">Get started</a> <a href="https://github.com/egzo-ai/egzo-examples">Example projects</a></p>
+      </section>
+    </main>
+  </body>
+</html>
+
+<style>
+  /* Colours and fonts: hub/web/design/tokens.css. Orange is never text on a light background. */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #000000);
+    --panel: light-dark(#f4f4f4, #0f0f0f);
+    --text: light-dark(#0b1212, #f5f5f5);
+    --text-2: light-dark(#4a5353, #b3b3b3);
+    --border: light-dark(#d9d9d9, #262626);
+    --accent: #ff9500;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 1rem/1.65 'JetBrains Mono Variable', monospace; color: var(--text); background: var(--bg); }
+  .wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.25rem; }
+  section { padding-block: clamp(3rem, 8vw, 6rem); }
+  h1, h2, .logo { font-family: 'Martian Mono', monospace; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
+  h1 { margin: 0; font-size: clamp(1.75rem, 4.2vw, 2.75rem); line-height: 1.2; }
+  h2 { margin: 0 0 1rem; font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.25; }
+  p { margin: 0 0 1rem; text-wrap: pretty; }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: inherit; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
+  a:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .top { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
+  .logo { display: flex; align-items: center; gap: 0.6rem; font-size: 1.2rem; text-decoration: none; }
+  nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem; }
+  .button { padding: 0.65rem 1.1rem; border-radius: 4px; background: var(--accent); color: #140a00; font-weight: 700; text-decoration: none; }
+  .button:hover { background: #ffaa33; }
+
+  .split { display: grid; gap: 2.5rem clamp(2rem, 6vw, 5rem); align-items: center; }
+  .split > * { min-width: 0; }
+  .hero { padding-top: clamp(1.5rem, 4vw, 3rem); }
+  .lead { margin-top: 1.5rem; font-size: 1.1rem; color: var(--text-2); }
+  .note { font-size: 0.875rem; color: var(--text-2); }
+  .phone { width: 100%; max-width: 22rem; margin-inline: auto; border: 1px solid light-dark(#0b1212, #6b6b6b); border-radius: 1.75rem; }
+
+  pre { margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; font: 0.875rem/1.7 'JetBrains Mono Variable', monospace; }
+  pre code { font: inherit; }
+  .install { margin-block: 1.75rem; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .split :global(.astro-code) { background-color: var(--panel) !important; margin: 0; padding: 1.1rem 1.25rem; border: 1px solid var(--border); border-radius: 6px; font: 0.85rem/1.7 'JetBrains Mono Variable', monospace; }
+  .split :global(.astro-code code) { font: inherit; }
+
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.75rem 1.5rem; margin: 1.75rem 0 0; }
+  dt { font-weight: 700; }
+  dd { margin: 0; color: var(--text-2); }
+  dd a { color: var(--text); }
+
+  .intro { max-width: 42rem; }
+  .screens { position: relative; margin-block: 2.5rem; }
+  .desktop { display: none; border: 1px solid light-dark(#0b1212, #6b6b6b); border-radius: 8px; }
+  .points { display: grid; gap: 1.25rem 3rem; margin: 0; padding: 0; list-style: none; color: var(--text-2); }
+  .points strong { color: var(--text); }
+  .points a { color: var(--text); }
+
+  @media (min-width: 52rem) {
+    .split { grid-template-columns: 1fr 1fr; }
+    .hero { grid-template-columns: 1.5fr 1fr; }
+    .points { grid-template-columns: 1fr 1fr; }
+    .screens { padding-bottom: 3rem; }
+    .desktop { display: block; width: 84%; }
+    .screens .phone { position: absolute; right: 0; bottom: 0; width: 25%; border-radius: 1.25rem; }
+  }
+</style>
