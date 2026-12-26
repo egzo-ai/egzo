@@ -243,7 +243,7 @@ func wizardYAML(answers wizardAnswers) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "secret_key: env/%s     # seals what egzo keeps at rest; env/ is the environment or .env\n", scaffoldSecretKey)
 	if answers.hubURL != "" {
-		fmt.Fprintf(&b, "hub: %s\n", answers.hubURL)
+		fmt.Fprintf(&b, "hub: %q\n", answers.hubURL)
 	}
 	b.WriteString("\negress:\n  default:                      # everything not allowed here is denied\n")
 	if allow := wizardAllow(answers); len(allow) > 0 {
