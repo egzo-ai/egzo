@@ -252,6 +252,42 @@ func TestAnExternalVolumeOpensThroughItsPublishedTemplateWithAProjectQualifiedHe
 	}
 }
 
+func TestTwoProjectsNamingTheSameVolumeGetDifferentHelpersAndRemovingOneLeavesTheOthers(t *testing.T) {
+	c, fake := newHelperEngine(t)
+	fake.volumes["shared"] = map[string]string{"driver": "local"}
+	source := func(context.Context) (Published, error) {
+		return Published{
+			Image: "egzo:test", User: "1000:1000",
+			Templates: map[string]Template{"writer": {Workspaces: map[string]config.ResolvedWorkspace{"media": {Volume: "shared"}}}},
+		}, nil
+	}
+	target := FilesTarget{Workspace: "media"}
+	pID, err := FileHelper(context.Background(), c, source, "p", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qID, err := FileHelper(context.Background(), c, source, "q", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pHelper, qHelper := fake.containers[pID], fake.containers[qID]
+	if pHelper == nil || qHelper == nil || pHelper.name == qHelper.name {
+		t.Fatalf("helpers p=%+v q=%+v, want different names", pHelper, qHelper)
+	}
+	if pHelper.name != "files.p.shared-files" || qHelper.name != "files.q.shared-files" {
+		t.Errorf("helper names p=%q q=%q", pHelper.name, qHelper.name)
+	}
+	if err := RemoveFileHelpers(context.Background(), c, "p", []string{"shared"}); err != nil {
+		t.Fatal(err)
+	}
+	if fake.containers[qID] == nil {
+		t.Error("removing project p's helper removed project q's")
+	}
+	if fake.containers[pID] != nil {
+		t.Error("project p's helper is still there")
+	}
+}
+
 func TestAnExternalVolumeThatIsEgzosOwnIsRefused(t *testing.T) {
 	c, fake := newHelperEngine(t)
 	fake.volumes["owned"] = map[string]string{engine.LabelProject: "other", engine.LabelKind: "workspace"}

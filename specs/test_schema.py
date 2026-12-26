@@ -186,7 +186,7 @@ def test_an_unknown_key_says_where_it_is_and_what_the_valid_keys_are(project):
     result = project.config(spec(workspaces={"repo": {"git": {"url": "https://github.com/acme/shop.git"}, "mode": "clone"}}))
     assert result.returncode != 0
     assert 'egzo.yaml:' in result.stderr
-    assert 'workspaces.repo: unknown key "mode" (valid keys: git)' in result.stderr
+    assert 'workspaces.repo: unknown key "mode" (valid keys: git, volume)' in result.stderr
     assert "worktree" not in result.stderr  # no story about what the key used to do
 
 

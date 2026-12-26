@@ -248,10 +248,10 @@ def test_agent_rm_and_down_leave_the_existing_volume_and_its_content(live_projec
         name = p.spawn("writer")
         wrote = in_agent(engine, p, name, "echo keep > /home/agent/workspace/media/keep.txt")
         assert wrote.returncode == 0, wrote.stderr
-        p.ok("agent", "rm", "--force", name)
+        p.ok("agent rm --force", name)
         assert engine.volume_exists(volume)
         assert engine.in_volumes({volume: "/w"}, "cat /w/keep.txt").stdout == "keep\n"
-        p.ok("project", "down", "--force")
+        p.ok("project down --force")
         assert engine.volume_exists(volume), "down left the existing engine volume"
         assert engine.in_volumes({volume: "/w"}, "cat /w/keep.txt").stdout == "keep\n"
     finally:
