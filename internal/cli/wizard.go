@@ -307,11 +307,15 @@ func normalizeRepoURL(raw string) string {
 	}
 	if strings.HasPrefix(lower, "ssh://") {
 		parsed, err := neturl.Parse(raw)
-		if err == nil && parsed.Host != "" {
+		if err == nil && parsed.Hostname() != "" {
 			parsed.Scheme = "https"
 			parsed.User = nil
+			parsed.Host = parsed.Hostname()
 			return parsed.String()
 		}
+		return raw
+	}
+	if strings.Contains(raw, "://") {
 		return raw
 	}
 	if m := scpURL.FindStringSubmatch(raw); m != nil && !strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, ".") {
