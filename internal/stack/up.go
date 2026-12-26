@@ -66,6 +66,9 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckOwnership(observed, project.Name, dir); err != nil {
 		return err
 	}
+	if err := CheckExternalVolumes(ctx, c, project.Workspaces); err != nil {
+		return err
+	}
 	if value := os.Getenv("EGZO_UPSTREAM_RESOLVES"); value != "" && value != "0" && value != "1" {
 		return errors.New("EGZO_UPSTREAM_RESOLVES must be 1 or unset")
 	}

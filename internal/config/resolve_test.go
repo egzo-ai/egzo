@@ -441,15 +441,45 @@ func TestResolveWorkspaces(t *testing.T) {
 		}
 	})
 
+	t.Run("an existing engine volume is kept as the workspace's volume and changes no empty workspace", func(t *testing.T) {
+		resolved, _ := mustResolve(t, dir, "workspaces:\n  media: { volume: nas-media }\n  docs: {}\n")
+		if got := resolved.Workspaces["media"]; got.Git != nil || got.Volume != "nas-media" {
+			t.Errorf("media = %+v", got)
+		}
+		if got := resolved.Workspaces["docs"]; got != (ResolvedWorkspace{}) {
+			t.Errorf("docs = %+v, want the empty workspace", got)
+		}
+		if encoded, err := json.Marshal(resolved.Workspaces["docs"]); err != nil || strings.Contains(string(encoded), "Volume") {
+			t.Errorf("empty workspace JSON = %s, %v: an empty volume must be omitted from template hashes", encoded, err)
+		}
+	})
+
+	t.Run("a volume workspace can be read-only", func(t *testing.T) {
+		resolved, _ := mustResolve(t, dir, "workspaces:\n  media: { volume: nas-media }\nagents:\n  a: { harness: custom, image: x, workspaces: ['media:ro'] }\n")
+		if got := resolved.Agents["a"].Workspaces[0]; got != (Mount{Name: "media", Mount: WorkspaceRoot + "/media", Mode: "ro"}) {
+			t.Errorf("mount = %+v", got)
+		}
+	})
+
 	cases := []struct {
 		name, yaml, want string
 	}{
 		{"bad name", "workspaces:\n  'a:b': {}\n", "a name is 1 to 63 lowercase"},
 		{"ssh url", "workspaces:\n  w: { git: { url: 'git@github.com:o/r.git' } }\n", "must be an https URL"},
 		{"local path url", "workspaces:\n  w: { git: { url: /srv/repo } }\n", "must be an https URL"},
+		{"volume with git", "workspaces:\n  w: { git: { url: 'https://github.com/o/r.git' }, volume: data }\n", "cannot be combined with git"},
+		{"volume as absolute path", "workspaces:\n  w: { volume: /srv/data }\n", "not an engine volume name"},
+		{"volume as relative path", "workspaces:\n  w: { volume: ./data }\n", "not an engine volume name"},
+		{"volume with a slash", "workspaces:\n  w: { volume: dir/data }\n", "not an engine volume name"},
+		{"volume starting with a dot", "workspaces:\n  w: { volume: .hidden }\n", "not an engine volume name"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { wantProblems(t, dir, c.yaml, c.want) })
+	}
+	for _, valid := range []string{"nas-media", "a_b.c-d", "A1", "data_2"} {
+		t.Run("valid volume "+valid, func(t *testing.T) {
+			mustResolve(t, dir, "workspaces:\n  w: { volume: "+valid+" }\n")
+		})
 	}
 
 	t.Run("https scheme is case insensitive", func(t *testing.T) {

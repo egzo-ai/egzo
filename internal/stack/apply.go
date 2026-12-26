@@ -26,8 +26,8 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/strslice"
-	"github.com/docker/docker/api/types/volume"
 
+	egzoconfig "github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/termsafe"
 )
@@ -93,7 +93,9 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 	case "create volume":
 		for _, spec := range desired.Volumes {
 			if spec.Name == action.Name {
-				_, err := c.API.VolumeCreate(ctx, volume.CreateOptions{Name: spec.Name, Labels: spec.Identity.Labels()})
+				// ensureVolume inspects first: Docker's VolumeCreate silently returns an existing volume of that
+				// name, which would adopt a user's volume, chown it and let an undo delete it.
+				_, err := ensureVolume(ctx, c, spec.Name, spec.Identity)
 				return err
 			}
 		}
@@ -120,7 +122,11 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 func removeContainer(ctx context.Context, c *engine.Client, id string) error {
 	timeout := stopTimeoutSeconds
 	_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
-	return c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	err := c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	if cerrdefs.IsNotFound(err) {
+		return nil // already gone: a file helper may have removed itself after the listing
+	}
+	return err
 }
 
 // confine sets what a container may do: every capability dropped and no-new-privileges, unless an agent's template says otherwise with
@@ -194,6 +200,19 @@ func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSp
 	host.Tmpfs = spec.Tmpfs
 	host.RestartPolicy = container.RestartPolicy{Name: container.RestartPolicyMode(spec.Restart)}
 	for _, m := range spec.Mounts {
+		if m.NoCopy {
+			// An existing engine volume is mounted through HostConfig.Binds with "nocopy": Podman's
+			// Docker-compatible API ignores Mount.VolumeOptions.NoCopy, while both engines honor this.
+			if m.Bind || !egzoconfig.ValidVolumeName(m.Source) || strings.ContainsAny(m.Target, ":,\r\n") {
+				return "", fmt.Errorf("cannot build the no-copy bind mount of %q at %q", m.Source, m.Target)
+			}
+			mode := "rw,nocopy"
+			if m.ReadOnly {
+				mode = "ro,nocopy"
+			}
+			host.Binds = append(host.Binds, m.Source+":"+m.Target+":"+mode)
+			continue
+		}
 		kind := mount.TypeVolume
 		if m.Bind {
 			kind = mount.TypeBind

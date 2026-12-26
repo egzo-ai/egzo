@@ -10,6 +10,7 @@ egzo gives one, so no repository has to be cloned: the git workspace's remote is
 fails to clone its base, says so and goes on, and the remote is still the one the project names. No spec here reaches the internet."""
 
 import json
+import time
 
 import pytest
 
@@ -25,10 +26,18 @@ REPO = "https://code.test/team/repo.git"  # .test is reserved: it names nothing,
 @pytest.fixture(scope="module")
 def linked(shared_project, engine, fake_hub):
     p = shared_project
+    media = f"{p.name}-media"
+    assert engine.run("volume", "create", media).returncode == 0
+    seeded = engine.in_volumes(
+        {media: "/w"},
+        "mkdir -p /w/folder && printf 'external\\n' > /w/note.txt && printf 'inside\\n' > /w/folder/inner.txt && chmod -R a+rX /w",
+    )
+    assert seeded.returncode == 0, seeded.stderr
     p.up(spec(hub={"url": fake_hub.url, "ca": str(fake_hub.ca)}, egress={"default": {"allow": ["example.com"]}},
-              workspaces={"docs": {}, "repo": {"git": {"url": REPO, "branch": "master"}}, "own": {"git": {"url": REPO, "layout": "clone"}}},
+              workspaces={"docs": {}, "repo": {"git": {"url": REPO, "branch": "master"}}, "own": {"git": {"url": REPO, "layout": "clone"}},
+                          "media": {"volume": media}},
               agents={"writer": custom(engine.agent_image(), workspaces=["docs"]), "coder": custom(engine.agent_image(), workspaces=["repo"]),
-                      "solo": custom(engine.agent_image(), workspaces=["own"])}))
+                      "solo": custom(engine.agent_image(), workspaces=["own"]), "archivist": custom(engine.agent_image(), workspaces=["media"])}))
     p.ok("project register", input=fake_hub.code("alice") + "\n")
     assert eventually(lambda: fake_hub.verb(p.name, "workspaces").get("result") is not None, seconds=TIMEOUT), "the link never came"
     made = engine.in_volumes({p.volume("docs"): "/w"}, (
@@ -41,7 +50,14 @@ def linked(shared_project, engine, fake_hub):
     assert engine.run("volume", "create", *[a for label in labels for a in ("--label", label)], worktree).returncode == 0
     assert engine.in_volumes({worktree: "/w"}, "printf 'not committed\\n' > /w/wip.txt && chmod a+r /w/wip.txt").returncode == 0
     # a clone has no volume of its own: it is a directory of the instance's home, and the hub lists the instance from its agent
-    return p
+    yield p
+    for _ in range(20):
+        result = p.run("project", "down", "--force")
+        if result.returncode == 0 or "another egzo command" not in result.stderr and "removal of container" not in result.stderr:
+            break
+        time.sleep(0.25)
+    assert result.returncode == 0, result.stderr
+    engine.run("volume", "rm", "-f", media)
 
 
 def files(fake_hub, project, path, workspace="docs", instance="", method="GET", headers=""):
@@ -129,3 +145,20 @@ def test_a_base_clone_does_not_open_and_a_removed_agents_worktree_does(linked, f
     status, _, body = files(fake_hub, linked, "/wip.txt", workspace="repo", instance=GONE_ID)
     assert (status, body) == (200, "not committed\n")
     assert isinstance(files(fake_hub, linked, "/", workspace="../x"), str)
+
+
+def test_an_existing_engine_volume_is_listed_and_read_like_a_directory_and_its_helper_names_the_project(linked, fake_hub, engine):
+    listed = {w["Name"]: w for w in fake_hub.must(linked.name, "workspaces")}
+    assert listed["media"]["Kind"] == "directory" and listed["media"]["Worktrees"] == []
+    status, fields, body = files(fake_hub, linked, "/note.txt", workspace="media")
+    assert (status, body) == (200, "external\n") and fields["content-type"] == "application/octet-stream"
+    listing = json.loads(files(fake_hub, linked, "/", workspace="media")[2])
+    assert sorted(e["name"] for e in listing["entries"]) == ["folder", "note.txt"]
+    assert files(fake_hub, linked, "/folder/inner.txt", workspace="media")[2] == "inside\n"
+    status, fields, _ = files(fake_hub, linked, "/note.txt", workspace="media", method="PUT", headers="Content-Length: 0\r\n")
+    assert status == 405 and fields["allow"] == "GET, HEAD"
+    media = f"{linked.name}-media"
+    [helper] = [h for h in helpers(engine, linked) if h.labels.get(f"{LABEL_PREFIX}workspace") == "media"]
+    assert linked.name in helper.name and media in helper.name, "two projects may name the same volume: the helper holds the project"
+    [mount] = [m for m in helper.raw["Mounts"] if m.get("Name") == media]
+    assert mount["Destination"] == "/w" and mount["RW"] is False
