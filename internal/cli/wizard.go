@@ -39,14 +39,14 @@ var wizardHarnesses = []wizardHarness{
 		label:   "Claude Code",
 		agent:   "claude",
 		service: `      claude: { credential: { method: oauth } }   # a Claude subscription: sign in from Claude Code (/login)`,
-		signIn:  "then sign in with your Claude subscription where Claude Code asks (/login): the proxy keeps the sign-in, and every agent after the first starts signed in",
+		signIn:  "Sign in with your Claude subscription where Claude Code asks (/login): the proxy keeps the sign-in, and every agent after the first starts signed in",
 	},
 	{
 		name:    "codex",
 		label:   "Codex",
 		agent:   "codex",
 		service: `      chatgpt: { credential: { method: oauth } }   # a ChatGPT sign-in: choose "Sign in with Device Code"`,
-		signIn:  `then sign in with your ChatGPT account in the agent: choose "Sign in with Device Code"`,
+		signIn:  `Sign in with your ChatGPT account in the agent: choose "Sign in with Device Code"`,
 	},
 	{
 		name:     "opencode",
@@ -141,9 +141,6 @@ func runWizard(dir string, cmd *cobra.Command) error {
 	for _, message := range secrets.messages {
 		fmt.Fprintln(out, message)
 	}
-	if answers.harness.signIn != "" {
-		fmt.Fprintln(out, answers.harness.signIn)
-	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Next:")
 	fmt.Fprintln(out, "  egzo project up")
@@ -152,6 +149,9 @@ func runWizard(dir string, cmd *cobra.Command) error {
 		fmt.Fprintf(out, "Then spawn an agent in the hub, or with: egzo agent spawn %s --attach\n", answers.harness.agent)
 	} else {
 		fmt.Fprintf(out, "Then spawn an agent with: egzo agent spawn %s --attach\n", answers.harness.agent)
+	}
+	if answers.harness.signIn != "" {
+		fmt.Fprintln(out, answers.harness.signIn)
 	}
 	return nil
 }
