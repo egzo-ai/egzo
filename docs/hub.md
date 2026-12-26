@@ -122,13 +122,7 @@ release each project's link said it runs at its latest connection. One older tha
 the project's machine and run `egzo project up` there. A development build (`dev`) is never marked. The project, in turn, shows which release
 its hub runs: `egzo ps` and `egzo project check` say `linked to https://hub.example.org (egzo 1.0.0) as …`.
 
-**A project of an incompatible egzo.** A hub and a link with no version of `core` in common, or of another protocol version, refuse each other at the
-handshake ([Versions and features](reference/hub-link.md#versions-and-features)). The project is then marked **incompatible**, with a banner on its page that says which
-side refused, why and which side to upgrade, until one of its connections is held again. The project's link says the same in `egzo ps` and
-`egzo project check` (which fails), and dials again once a minute, so that an upgraded hub is found by itself; after upgrading the project,
-`egzo project up` makes it dial at once. The mark is kept in the hub's memory: after a restart of the hub it comes back at the link's next dial.
-
-**A feature that is off.** A hub and a link of different releases that do speak one protocol use the features both have, and only those
+**A feature that is off.** A hub and a link of different releases work together, with the features both have
 ([Features](reference/hub-link.md#features)). A feature one side lacks is off, and nothing else is: the project's page shows a **Features
 off** banner that names each one and which side to upgrade, Settings, Links shows **N off**, and what needs it says so instead of asking the
 link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp-preview`, no git identity without `git-identity`, no files without `files`, no terminal
@@ -212,7 +206,7 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   browser, when the user is removed, and when the push service reports the endpoint gone (`404` or `410`). A `401` or `403` is
   logged as a likely VAPID or configuration problem and does not delete the device. A disabled user receives no pushes.
   Subscriptions are per user and browser: another person signing in on the same browser sees notifications as off until they turn
-  them on for their account, and a browser subscription made with another VAPID key (for example before `hub.db` was replaced) is
+  them on for their account, and a browser subscription made with another VAPID key is
   replaced when you enable notifications again. Pushes carry the `Topic: egzo-inbox` header (so an offline device holds only the
   latest one) and `Urgency: normal`.
 - **Endpoints.** The hub only sends pushes to `https` URLs and never follows redirects. Without a proxy it refuses private,
@@ -538,10 +532,6 @@ All settings are environment variables. The compose file passes the common ones 
 
 The hub does not terminate TLS. Behind a proxy set `EGZO_TRUSTED_PROXIES`, so the login redirect and the cookies use the right
 address and scheme.
-
-The database, `hub.db`, records its schema version, and a hub refuses to start on one of another version, which it leaves unchanged. For a
-newer one, as after a rollback, upgrade the hub. An older one has to be removed: users and roles are then set up again, every project
-registers again, and people opt in to notifications again on each browser.
 
 ## Previews
 
