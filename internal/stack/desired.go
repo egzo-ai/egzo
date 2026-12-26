@@ -116,6 +116,10 @@ type ContainerSpec struct {
 	Runtime string `json:",omitempty"`
 	// Sysctls are the namespaced kernel settings the container starts with (sidecarSysctls for every sidecar).
 	Sysctls map[string]string `json:",omitempty"`
+	// ExtraHosts are extra /etc/hosts lines (NAME:IP) a container gets, besides the sidecar hosts agents and jobs get. The engine
+	// resolves the special IP host-gateway to the address of the host the engine runs on (Docker), so a link can dial a hub whose
+	// address is localhost.
+	ExtraHosts []string `json:",omitempty"`
 	// Entrypoint replaces the image's entrypoint when SetEntrypoint is true (a job runs egzo's helper, then the bundle's command,
 	// and not whatever the image would have started). An empty Entrypoint with SetEntrypoint clears it.
 	Entrypoint    []string        `json:",omitempty"`
@@ -189,6 +193,9 @@ type Inputs struct {
 	UpstreamProxy string
 	// UpstreamResolves is EGZO_UPSTREAM_RESOLVES: the upstream proxy resolves destination names itself.
 	UpstreamResolves string
+	// LinkHostGateway is whether the engine resolves the special ExtraHosts IP host-gateway to the host the engine runs on (Docker).
+	// It lets a project whose hub is named localhost reach the host from the link's container.
+	LinkHostGateway bool
 }
 
 // The proxy and link keep their sockets in a tmpfs at /run/egzo, under a tmpfs of their own at /run. Both are for

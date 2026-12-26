@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -102,6 +103,12 @@ func linkUser(socket LinkSocket) string {
 	return "65532:" + socket.Group
 }
 
+// hubOnLocalhost says whether the project names its hub as localhost, which inside the link's container is not the host.
+func hubOnLocalhost(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && strings.EqualFold(u.Hostname(), "localhost")
+}
+
 func desireLink(project *config.Resolved, in Inputs, identity engine.Identity) (NetworkSpec, VolumeSpec, ContainerSpec, error) {
 	network := NetworkSpec{Name: project.Name + "_link", Identity: identity}
 	state := VolumeSpec{Name: project.Name + "_link", Identity: identity}
@@ -116,6 +123,10 @@ func desireLink(project *config.Resolved, in Inputs, identity engine.Identity) (
 		}
 		env = append(env, "EGZO_HUB_CA="+string(ca))
 	}
+	var extraHosts []string
+	if in.LinkHostGateway && hubOnLocalhost(project.Hub.URL) {
+		extraHosts = []string{"localhost:host-gateway"}
+	}
 	return network, state, ContainerSpec{
 		Name:         project.Name + "-link-1",
 		Image:        in.Image,
@@ -126,6 +137,7 @@ func desireLink(project *config.Resolved, in Inputs, identity engine.Identity) (
 		MemorySwap:   linkMemory,
 		PidsLimit:    linkPids,
 		Env:          env,
+		ExtraHosts:   extraHosts,
 		Mounts: []MountSpec{
 			{Source: state.Name, Target: linkState},
 			{Source: in.LinkSocket.Path, Target: LinkEngineSocket, Bind: true},

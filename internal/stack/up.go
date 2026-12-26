@@ -116,7 +116,8 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 
 	fresh := map[string]bool{} // resources created by this run: nothing can be stored in them yet
 	inputs := Inputs{Image: opts.Image, User: AgentUser(c), HarnessPrefix: opts.HarnessPrefix, Instances: observed.InstanceNames(),
-		UpstreamProxy: os.Getenv("EGZO_UPSTREAM_PROXY"), UpstreamResolves: os.Getenv("EGZO_UPSTREAM_RESOLVES")}
+		UpstreamProxy: os.Getenv("EGZO_UPSTREAM_PROXY"), UpstreamResolves: os.Getenv("EGZO_UPSTREAM_RESOLVES"),
+		LinkHostGateway: !c.IsPodman()}
 	switch {
 	case project.Hub != nil && opts.DryRun:
 		inputs.LinkSocket = observedLinkSocket(ctx, c, project.Name)
