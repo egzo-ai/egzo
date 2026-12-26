@@ -71,7 +71,7 @@ The hub does not terminate TLS, so something in front has to, on both the hub's 
   public server, so a hub on a LAN or a tailnet can have it, and only the domain lands in the Certificate Transparency logs. A team with its own CA uses it
   instead, and every viewer's browser trusts its root;
 - **a wildcard DNS record** to it, and the name forwarded to `EGZO_PREVIEW_LISTEN`, keeping `Host` or setting `X-Forwarded-Host`;
-- **WebSockets passed through**, for hot reload. Caddy does it as it is; nginx needs the `Upgrade` and `Connection` lines above;
+- **WebSockets passed through**, for hot reload. Caddy does it as it is; nginx needs the `Upgrade` and `Connection` lines in [Reaching it](#reaching-it);
 - **`EGZO_TRUSTED_PROXIES`** set to it.
 
 Do not publish the hub's own ports past it.
