@@ -235,4 +235,4 @@ $ docker volume rm myproj_ws.shop.base
 Workspaces used to be directories on your machine (`path:`, `./workspaces/<name>`). `path:` is gone, with an error that
 says so. Copy what you need into the new volumes ([above](#directory-workspaces)); a git workspace is
 cloned again by `egzo project up`, and the branches `egzo/<instance>` your old base held can be pushed from it
-before you delete it. The `workspaces/` and `.egzo/` entries `egzo project init` added to `.gitignore` can go.
+before you delete it. The `workspaces/` and `.egzo/` entries older versions added to `.gitignore` can go.

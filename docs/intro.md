@@ -48,15 +48,15 @@ does not give you.
 ## A first run
 
 ```console
-$ egzo project init --harness claude-code     # scaffolds egzo.yaml, and the project's secret key in .env
+$ egzo project wizard                       # asks a few questions, writes egzo.yaml and .env
 $ egzo project up
 $ egzo agent spawn claude --attach          # the real Claude Code, in a sandbox: sign in with /login
 ```
 
-Detach with `Ctrl-]`; `egzo agent attach <name>` comes back. `egzo project init` fills the repository URL from your git `origin`;
-check the generated file before `egzo project up` (it leaves `TODO` comments where it had to guess). Next: [the project
-file](project-file.md), then [managing projects](managing-projects.md) and [sandboxing agents](sandboxing.md). If
-something misbehaves, see [troubleshooting](troubleshooting.md).
+Detach with `Ctrl-]`; `egzo agent attach <name>` comes back. `egzo project wizard` fills the repository URL from your git
+`origin`, asks for the agent and its credentials, and writes the project's secrets in `.env`. Check the generated file
+before `egzo project up`. Next: [the project file](project-file.md), then [managing projects](managing-projects.md) and
+[sandboxing agents](sandboxing.md). If something misbehaves, see [troubleshooting](troubleshooting.md).
 
 ## Status
 

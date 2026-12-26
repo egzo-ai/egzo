@@ -31,7 +31,7 @@ func newProjectCommand(opts *options) *cobra.Command {
 		Use:   "project",
 		Short: "Create, bring up, check and take down the project",
 	}
-	cmd.AddCommand(newInitCommand(), newUpCommand(opts), newDownCommand(opts), newProjectCheckCommand(opts), newRotateCACommand(opts), newUnlockCommand(opts), newRegisterCommand(opts))
+	cmd.AddCommand(newWizardCommand(), newUpCommand(opts), newDownCommand(opts), newProjectCheckCommand(opts), newRotateCACommand(opts), newUnlockCommand(opts), newRegisterCommand(opts))
 	return group(cmd)
 }
 
