@@ -7,9 +7,8 @@ What the proxy does for an agent, in order: it checks the proxy credential the a
 cannot use another's profile), allows only port 443, checks the host against the profile, refuses private and
 internal addresses, and then either tunnels the connection or, for hosts with a credential, terminates TLS with the
 project's own CA, adds the credential and forwards. A tunnel is checked too: the TLS server name must be the approved
-host (an allowed name cannot front for another one), and a client that sends Encrypted Client Hello, which would hide the
-name, is not tunneled but terminated like a credential host (this is what a browser does, see [browsing](browser.md)).
-Every decision is logged.
+host (an allowed name cannot front for another one), and a client that hides the name is terminated like a credential host
+([the proxy and TLS](security.md#the-proxy-and-tls)). Every decision is logged.
 
 Nothing reaches an agent from outside either, except the ports its template [declares](project-file.md#ports), and only once the agent opens one
 for the [hub](hub.md) or, in a project with [`local_ports`](project-file.md#local-ports), for the machine. The agent's network stays internal.
@@ -74,25 +73,28 @@ A credential has a `method`. `secret` reads a secret from a vault at `egzo proje
 is short for `credential: { method: secret, secret: env/DEPLOY_TOKEN }`. `oauth` is the tokens of a sign-in, which the
 proxy captures and renews (see [OAuth services](#oauth-services)).
 
-The proxy swaps the stand-in for the secret only in the headers and fields the service names (see
-[placeholders](#secrets-the-agent-has-to-type-placeholders)). In a header the stand-in can be anywhere (`Bearer <stand-in>`,
-`token <stand-in>`, the raw key), or it can be the password of an `Authorization: Basic` header. That header is
-`base64(user:password)`: the proxy decodes it, swaps a password that is the stand-in, and encodes it again, keeping the user.
-A request without the stand-in goes as it was sent, with no credential. A service without a `placeholder` is a plain
-allowlist entry and cannot have a secret.
+The proxy swaps the stand-in for the secret only in the headers and [fields](#secrets-the-agent-has-to-type-placeholders) the service
+names, wherever it is in a header, a Basic password included ([how](security.md#how-secret-injection-works)). A service without a
+`placeholder` is a plain allowlist entry and cannot have a secret.
 
-For a git host, `git_credential_helper: { username: <user> }` makes egzo configure git's credential helper for the service's
-hosts, answering that user and the stand-in, which git sends as `Authorization: Basic`. The built-in `github` is that,
-written out in the [project file](project-file.md#egress-profiles):
+A built-in service is a shortcut: each can be written out as a service of your own. `github: main/github/token` is exactly:
 
 ```yaml
-      gitlab:
-        hosts: [gitlab.example.com]
-        credential: env/GITLAB_TOKEN
-        placeholder: GITLAB_TOKEN
-        headers: [Authorization]
-        git_credential_helper: { username: oauth2 }
+      github:
+        hosts: [github.com, api.github.com]
+        credential: main/github/token
+        placeholder: GH_TOKEN               # gh reads it, and sends `Authorization: token $GH_TOKEN`
+        headers: [Authorization]            # the only place the proxy swaps it
+        git_credential_helper:              # egzo configures git's credential helper for the hosts
+          username: x-access-token          # it answers this user and $GH_TOKEN as the password
 ```
+
+- `git_credential_helper` makes egzo configure git's credential helper for each of the service's hosts, in the agent's
+  environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`). Asked for a credential, it answers
+  `username` and the agent's stand-in, which git sends as `Authorization: Basic`. egzo's own git jobs for the workspaces (the
+  base clone, the fetch before a worktree) get the same.
+- It needs a `placeholder` and `Authorization` in `headers`. `username` is letters, digits and `. _ @ + -`: what the
+  git host expects for a token, such as `x-access-token` for GitHub or `oauth2` for GitLab.
 
 When the API lives under a path of a host that also serves a website or a console, say so with `paths`. The stand-in is then
 swapped only in the requests under one of them:
@@ -120,8 +122,7 @@ swapped only in the requests under one of them:
   credential the least privilege it can work with. There is no rule by method.
 
 The built-in `opencode` service swaps only on the paths OpenCode sends its key to ([harnesses.md](harnesses.md#opencode)).
-`github` swaps on every path of its hosts: `github.com` is also GitHub's website, and git over HTTPS sends
-its requests under `/<owner>/<repo>.git/`, so a prefix there would be a list of repositories: see [below](#a-secret-goes-to-every-path-of-its-hosts-unless-the-service-has-paths).
+`github` swaps on every path of its hosts: see [below](#a-secret-goes-to-every-path-of-its-hosts-unless-the-service-has-paths).
 
 Service `hosts` take the patterns `allow` takes (`host`, `*.domain`, `*`), **but only for a service without a secret**: a
 secret binds to exact hosts, because a wildcard would hand it to every subdomain, including ones somebody else controls.
@@ -190,8 +191,7 @@ egress:
 - **The first sign-in is anyone's.** While a service has no sign-in (a new project, or right after a logout or a sign-in that
   ended), the first agent that signs in through the proxy sets it, with whatever account it chooses, and every agent of the project then
   uses that account. An untrusted agent could take that place with an account of its own, and read what the other agents send the
-  provider. Sign in from an agent you trust before you spawn untrusted ones, and again after a logout before they run. This is a known
-  limit for 1.0.
+  provider. Sign in from an agent you trust before you spawn untrusted ones, and again after a logout before they run.
 
 A service of your own takes the same credential, with its token URL. The token URL's host is reached through the service:
 the proxy answers the token and revoke URLs, and passes the rest of that host without any token.
@@ -255,10 +255,9 @@ The value is encoded the way the place needs (form, JSON, raw or Basic in a head
 another agent, the stand-in stays a meaningless string. It lasts as long as the instance, even if you rotate the secret,
 and changes with the project's secret key.
 
-The proxy has to read a request body to find the stand-in in a field, so a request to the host of a service with `fields`
-whose body is compressed or larger than 1 MiB is refused with a message saying so (`413` or `415`, the `415` with
-`Accept-Encoding: identity`, as RFC 9110 has it), always, not sometimes. A service with only `headers` does not read
-bodies: use one for a host that takes uploads.
+The proxy has to read a request body to find the stand-in in a field, so the host of a service with `fields` takes no compressed or large
+body ([limits](#request-bodies-to-the-host-of-a-service-with-fields)). A service with only `headers` does not read bodies: use one for a
+host that takes uploads.
 
 Some clients cannot be served this way: see [Limits of secret injection](#limits-of-secret-injection).
 
@@ -353,11 +352,8 @@ What happens: the agent signs in to the proxy with an identity egzo makes for th
   handshake timeout, keepalive failures or an hour without data. A proxy restart ends live ssh sessions.
 - A key with a passphrase is refused by `egzo project up`; FIDO (`sk-`) keys are not supported.
 
-The harness images carry the ssh client. An image of your own needs `openssh-client`; run `egzo agent ssh-setup` at its start if its
-entrypoint is not `egzo agent run`. A job image needs `openssh-client` too when the job's profile names ssh servers: `egzo job
-run` writes the job's identity (derived from its proxy token) and an ssh config for the profile's servers into
-`/run/egzo/ssh/.ssh`, and gives it to the job as `HOME`, only when there are ssh servers. The job's sessions are audited as the
-job (`job` and `job_template`), and revoking or expiring its credential closes live sessions too. See [images](images.md).
+The harness images carry the ssh client; [an image of your own](images.md#ssh-in-an-image-of-your-own) needs it. A job whose profile names
+servers reaches them the same way ([jobs](jobs.md#ssh-to-servers)).
 
 ## A company network: `proxy.upstream`
 
@@ -422,11 +418,6 @@ where its service says ([how](security.md#how-secret-injection-works)). That cov
 password of HTTP Basic authentication, and a password in a form. It does not cover everything a client can do with a
 secret, and in each case below the agent is not given the secret to work around it: the feature does not work.
 
-The proxy adds a credential only to a request with the agent's stand-in in it. What this does not stop: anything the agent
-runs can read the stand-in from its environment and use it through the proxy, so a prompt-injected agent can still use
-every credential of its profile. It stops what reaches the proxy as the agent without the stand-in: a page in the
-browser, an install script or a container that is not given the agent's environment.
-
 ### Signed requests (HMAC, AWS SigV4, signed URLs, JWTs the client mints)
 
 A client that signs a request uses the secret to compute the signature, and the signature covers the method, the
@@ -460,8 +451,7 @@ with the project CA. These do not get their stand-ins swapped, or do not work at
 - Clients that do not read the CA bundle egzo provides. Chromium uses its own NSS database, not `SSL_CERT_FILE`: the
   harness images import the project CA there (`egzo agent run`, needs `certutil`), and a browser in an image of your
   own needs the same. Java uses its own keystore; some Python HTTP libraries bundle their own CA list. They reject the
-  proxy's certificate for any host that has a credential, is inspected, or that the client reaches with Encrypted Client
-  Hello (see [Browsing](browser.md)).
+  proxy's certificate for any host whose [TLS the proxy terminates](security.md#the-proxy-and-tls).
 - Clients that pin certificates, for the same reason.
 - Anything that is not HTTPS on port 443: SSH, raw TCP, plain HTTP (refused), UDP, a database protocol. A git remote
   over SSH cannot use a secret from egzo; git over HTTPS can.
@@ -476,9 +466,7 @@ to the host of a service with `fields` that does not fit those limits is **refus
 This is deliberate. Forwarding the request with the stand-in still in it would make some requests work and others
 fail with nothing to tell them apart, which is worse than a clear refusal. The rule depends only on the request, so
 the same request always has the same outcome. The cost is that such a host cannot take big uploads: use a service with
-only `headers` for it, or send the upload to another host. Raising the limit, or scanning the
-stream instead of buffering it (a fixed-length stand-in can be found in a stream, but then the request has to be
-sent chunked, which some servers refuse), is possible if a real use-case needs it.
+only `headers` for it, or send the upload to another host.
 
 ### What the agent sees when it fails
 
@@ -487,74 +475,36 @@ header), and the request fails the way a wrong password fails. A body the proxy 
 instead (see above). `egzo proxy log` shows the request on an intercepted
 host; it never shows a body.
 
-### If a use needs one of these
-
-If a real use-case needs one of these, the likely fixes are on the proxy side (re-signing for a named scheme), added for
-that scheme only, with specs. Per-client problems with the CA
-are image problems and belong in the image ([images](images.md)).
-
 ### A secret goes to every path of its hosts, unless the service has `paths`
 
 A service binds a secret to hosts, and without `paths` the proxy applies it to every request an agent sends to one of
 them. That is harmless when the host only serves an API. It is not when the host is also the vendor's website or console,
 because the agent can then send the secret to pages and endpoints that have nothing to do with the API it was given for.
 
-#### Where it applies today
+Among the built-in services:
 
-- **`github`** (`github.com` and `api.github.com`). git over HTTPS needs `github.com`, which is also the website: the token
-  goes with every request to it, a pull request page as well as `git push`.
-- **Your own services**, whenever the host serves more than its API, until you give them `paths`.
+- **`github`** goes to every path: `github.com` is git over HTTPS and also the website, so the token goes with a pull request page as well
+  as `git push`. A prefix there would have to list the repositories (`/<owner>/<repo>.git/`).
+- **`chatgpt`** is limited to `/backend-api/`, where Codex's calls go.
+- **`opencode`** (`opencode.ai`, also the website and the Console) is limited to the paths OpenCode 2 sends its key to: the model calls
+  under `/inference/` and `/zen/`, the workspace's config at `/console/api/v2/config` (the header that routes the model calls to the
+  workspace, the models it turned off, its policies) and the hosted web search at `/console/api/websearch`. The device sign-in
+  (`/console/auth/`) is not covered: egzo binds a key. A Console config can carry voice and MCP servers that take the key too, under a
+  base URL it gives; one not under these paths gets the stand-in.
+- **`anthropic`** and **`anthropic-oauth`** need no limit: `api.anthropic.com` serves the API and nothing else.
 
-Limited to their API's path already: **`chatgpt`** (`chatgpt.com`, the built-in OAuth service), under `/backend-api/`,
-where Codex's calls go.
-
-Planned: **`openrouter`** (`openrouter.ai`, [#148](https://github.com/egzo-ai/egzo/issues/148)), whose API is under `/api/v1/`, on the same host as the website.
-
-Limited to their API's paths already: **`opencode`** (`opencode.ai`, also the OpenCode website, its documentation and the
-Console), under `/inference/` and `/zen/` (the model calls, Zen and Go), `/console/api/v2/config` and
-`/console/api/websearch` (below).
-
-`anthropic` and `anthropic-oauth` (`api.anthropic.com`) are not affected: the host serves the API and nothing else.
-
-#### What it costs
-
-The secret only ever goes to the host it was bound to, which belongs to the party that issued it. It does not reach a third
-party. What follows:
+The secret only ever goes to the host it was bound to, which belongs to the party that issued it, never to a third party. What follows:
 
 - **The website's own logs and analytics may see it.** They sit behind the same name as the API.
-- **The agent can use it on any endpoint of the host,** not only the one it was meant for. A prompt-injected agent can call
-  the GitHub web endpoints with the token, and whatever the credential allows is
-  what it can do. The credential's own permissions are the only limit.
-
-#### What to do about it now
-
-Give the credential the least privilege it can work with. egzo cannot narrow it, the issuer can:
-
-- **GitHub.** A fine-grained token limited to the repositories the agents work on, with only the permissions they need
-  (contents, pull requests), not a classic token with the `repo` scope.
-
-#### What `paths` leaves
-
-- **`opencode`.** The paths are the ones OpenCode 2 sends its key to (anomalyco/opencode,
-  `packages/core/src/plugin/provider/opencode.ts`): the model calls under `/inference/` (and `/zen/`, where they went before
-  and where the Go usage meter is), and two Console calls. OpenCode fetches the workspace's config from
-  `/console/api/v2/config` at start and every minute: it carries the header that routes the model calls to the workspace,
-  the models the workspace turned off and its policies. Without the key there the Console answers 401, OpenCode reports
-  the connection as signed out and runs without them. `/console/api/websearch` is the hosted web search, which OpenCode
-  offers when that config enables it. The device sign-in (`/console/auth/`) is not covered: egzo binds a key. A Console
-  config can carry voice and MCP servers that take the key too, under a base URL it gives; one not under these paths
-  gets the stand-in.
-- **`github`.** git over HTTPS to `github.com` sends its requests under `/<owner>/<repo>.git/`, so the prefix would have to
-  name the repositories, and the list would then be the access policy. It stays unlimited, with a least-privilege token.
-- A path rule is not an authorization rule: an endpoint under the prefix can still do more than the agent needs. It narrows
-  the exposure, it does not replace a least-privilege credential.
+- **The agent can use it on any endpoint of the host,** not only the one it was meant for: the credential's own permissions are the only
+  limit. Give it the least privilege it can work with. On GitHub, that is a fine-grained token limited to the repositories the agents
+  work on, with only the permissions they need (contents, pull requests), not a classic token with the `repo` scope.
 
 ## What the sandbox does not allow
 
 - **Raw TCP, UDP, ping, DNS to other servers; ssh anywhere else.** Only HTTPS through the proxy, and ssh to the servers a profile names
-  ([above](#ssh-to-servers)). A git remote of a workspace must be HTTPS: the base clone (`egzo project up`) and the fetch before each worktree (`egzo agent spawn`) run in short-lived prep containers on a network the proxy serves, so they need the git host in `allow` and, for a private repository, a service with `git_credential_helper` (the built-in `github`), whose stand-in and credential helper they get as an agent does; `egzo project check` warns about a template whose profile does not reach the git host.
-- **Pinned-certificate clients.** A host with a credential is intercepted with the project CA; a client that
-  pins certificates will fail on it.
+  ([above](#ssh-to-servers)). A git remote of a workspace must be HTTPS, and its host in the profile ([workspaces](workspaces.md#git-workspaces)).
+- **Pinned-certificate clients**, on a host with a credential.
 - **Agent-to-agent traffic.** Agents never share a network. They talk only through the control sidecar (`egzo message send`,
   the `message` tool).
 
@@ -580,7 +530,7 @@ Each event is one step of one connection:
   signature): `agent_id` always means proved. People read names by resolving the id through the live agents; `egzo proxy log`
   shows the ids.
 - A job has no agent: `job` is the job's id, and `job_template` the job template that gave it its profile and allowlists
-  ([jobs](project-file.md#jobs)). Its events carry them where an agent's carry `agent_id`.
+  ([jobs](jobs.md)). Its events carry them where an agent's carry `agent_id`.
 - `claimed_agent_id` is the agent instance id the client sent in its proxy credentials, right or wrong: on wrong
   credentials it is the only agent reference (https only; an ssh client sends none). `claimed_job` is the job id the
   client sent on a job's fetch, right or wrong: a denied job credential is still audited with its id, where `job` means
@@ -600,7 +550,7 @@ Each event is one step of one connection:
 
 | protocol | event | meaning |
 |---|---|---|
-| `https` | `connect` | the decision about a CONNECT. Allowed, its `mode` says how: `tunnel` (the proxy sees the host name, never the traffic), `inject` (a service may swap a stand-in for a credential), `inspect` (`inspect: true`), or `intercept` (the client sent Encrypted Client Hello, [browsing](browser.md)). Denied: not in the profile, not port 443, a private address, a TLS server name that differs from the host, wrong proxy credentials, too many connections. An error: the host did not answer, or the client left |
+| `https` | `connect` | the decision about a CONNECT. Allowed, its `mode` says how: `tunnel` (the proxy sees the host name, never the traffic), `inject` (a service may swap a stand-in for a credential), `inspect` (`inspect: true`), or `intercept` (the client sent [Encrypted Client Hello](security.md#the-proxy-and-tls)). Denied: not in the profile, not port 443, a private address, a TLS server name that differs from the host, wrong proxy credentials, too many connections. An error: the host did not answer, or the client left |
 | `https` | `handshake` | the client's TLS handshake with the proxy failed on a terminated host: it does not trust the project CA |
 | `https` | `request` | one request to a terminated host: method, path (never the query), status, and the credentials that went with it; or a request refused (another host, a stand-in that cannot be swapped, a path that could climb out of a service's `paths`) or failed upstream |
 | `http` | `fetch` | a job asking the proxy for the secrets of the request it was approved for: `allow` once, with the secret `secrets` names, or `deny` (another request's hash, a second fetch, an expired or revoked credential; `claimed_job` names the id it sent). The request is plain HTTP on the instance's own network: it reaches no host, and the proxy never publishes that port |

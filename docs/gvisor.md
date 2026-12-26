@@ -6,9 +6,7 @@ Making that default gVisor's `runsc` is a decision for the host, and `egzo syste
 that has `runsc` as a runtime but not as its default can give it to some templates only, with `runtime: runsc`. ([Using sysbox](sysbox.md) and
 [Using Kata Containers](kata.md) cover the other sandboxed runtimes egzo supports.)
 
-gVisor is supported on Docker, one of the platforms supported in 1.0 (with Docker on amd64 and arm64, and Kata; sysbox and
-rootless Podman are experimental). Its CI cell, `docker-gvisor`, runs the whole suite on every pull request and on `main`, and
-is required on both: a red `docker-gvisor` holds a release ([specs/README.md](../specs/README.md#in-ci)). On Podman it is untested.
+gVisor is [supported](install.md#pick-an-engine) on Docker. On Podman it is untested.
 
 ## Why gVisor
 
@@ -82,16 +80,9 @@ on the host, so what gVisor could add around it is small. A project that is not 
 
 ## Known differences
 
-Found on runsc release-20261012 (2026-10-17). Ctrl-D is a gVisor bug, not an egzo one, and is open; the rest is explained below.
+Found on runsc release-20261012. Ctrl-D is a gVisor bug, not an egzo one, and is open; the rest is explained below.
 
 egzo runs a harness's TUI on a pty it creates inside the container (the session holder, `egzo agent run`).
-
-### OpenCode's TUI did not start on runsc release-20260921
-
-On release-20260921 OpenCode wrote a burst of terminal palette queries and drew nothing more, on any pty made inside the sandbox (even
-`script -qfc opencode /dev/null`); on a pty made by the engine (`docker exec -it`) it drew. On **release-20261012** it draws on both, and
-the specs pass. So a gVisor older than that cannot run OpenCode under egzo; Claude Code worked on both. Nothing is marked in the specs: the
-CI installs the release pinned in `scripts/ci-engine.sh` (`GVISOR_VERSION`), and the weekly bump workflow proposes the newest one.
 
 ### Ctrl-D at the start of a line does not end a program's input
 
@@ -118,5 +109,4 @@ between the containers of one sandbox. The spec
 ### Files copied with `docker cp` are not there
 
 gVisor keeps its own view of the container's root filesystem: a file `docker cp` writes into a running gVisor container is not visible
-inside it. The specs that copied a helper script (`browser`, `proxy` isolation) now write it through the container's own shell
-(`Engine.put_file`). Copying into a workspace goes into an engine volume, which gVisor does see.
+inside it. Write it through the container's own shell instead (`egzo exec`). Copying into a workspace goes into an engine volume, which gVisor does see.

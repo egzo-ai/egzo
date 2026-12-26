@@ -15,7 +15,7 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 | image cannot be pulled | the error names the image and the `image:` override. `make images`, or set `EGZO_HARNESS_PREFIX` ([installing](install.md), [images](images.md)). |
 | `runtime "NAME", which the engine does not have` | A template's `runtime:` names a runtime the engine does not list. `egzo system check` lists the engine's runtimes; register it with the engine, or fix the name ([runtime](project-file.md#runtime)). |
 | `all predefined address pools have been fully subnetted` | every project and every agent instance is a network of its own, and Docker's default pools hold about 30 networks for the whole engine, other projects included. Remove networks you do not use (`docker network prune`), or give Docker more room: `"default-address-pools": [{"base": "10.10.0.0/16", "size": 24}]` in `/etc/docker/daemon.json`, then restart Docker. |
-| `disk: had no effect` | the template's `runtime:` is not Kata (or its disks could not be made, as the message says): the agent works, and its home is an ordinary folder, with its workspaces in it. `disk:` is for Kata only ([runtime](project-file.md#runtime)). |
+| `disk: had no effect` | the template's `runtime:` is not Kata (or its disks could not be made, as the message says): the agent works, and its home is an ordinary folder, with its workspaces in it. `disk:` is for Kata only ([disks](kata.md#disks-disk)). |
 | `agent spawn --reuse` says a volume is a disk image and a container mounts it | a disk is mounted by one container at a time: remove the container it names, then spawn again. |
 | after a restart of the host, a Kata agent's home is empty | the registrations of its disks went with `/run`: stop it, and start it with `egzo start NAME` or after `egzo project up`, which write them again. Its files are still in its image. |
 | `agent spawn` says a worktree volume or a branch exists | an earlier instance of that name left it (`agent rm` keeps worktrees): `egzo agent spawn --reuse` continues with it, or delete the volume it names with `docker volume rm`; the branch `egzo/NAME` stays in the base clone until you delete it there. |
@@ -23,7 +23,7 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 | "another egzo command is changing this project" | one command at a time changes a project (a lease in the engine). Wait; if that command was killed, the next command takes the lease over at once when it ran on this boot in the same pid namespace; otherwise `egzo project unlock` removes it, or it expires after 30 minutes. |
 | my files are not on my machine | workspaces are engine volumes: [the hub's Files page](hub.md#files) shows and downloads them, and `docker cp` through a container that mounts the volume copies files in and out ([workspaces](workspaces.md#directory-workspaces)). |
 | `egzo ps` says the control sidecar is `older than this egzo` | the project's sidecars are of the egzo that brought it up last; this one is newer, and the sidecar may lack what it uses (`lacks …`). `egzo project up` brings them to this egzo; `egzo system check` lists every project on the engine that needs it ([versions and features](reference/hub-link.md#versions-and-features)). |
-| an agent says `image of egzo 0.9.0; this egzo is 1.0.0` in `egzo ps` | its image was built by another egzo (the label `ai.egzo.release`): it runs, and a new spawn of a newer image brings it level. |
+| an agent says `image of egzo 1.0.0; this egzo is 1.1.0` in `egzo ps` | its image was built by another egzo (the label `ai.egzo.release`): it runs, and a new spawn of a newer image brings it level. |
 | a git workspace has no base clone | `egzo project up` could not clone it (it printed why): allow the host and give the profile the `github` service, then `egzo project up` again. |
 
 ## The agent cannot reach something
@@ -85,14 +85,12 @@ $ egzo events               # the typed event stream
 
 The control sidecar writes JSON lines. The agents' status goes to standard output, one `{"type":"status",...}` line when
 something changes and one every 30 seconds; anything control has to complain about goes to standard error as
-`{"time","level","msg",...}`. To see only the problems: `docker logs PROJECT-control-1 >/dev/null` (or `podman logs`). The logs use the
-engine's default logging: if `egzo logs` prints nothing for a container that should have said something, run
+`{"time","level","msg",...}`. To see only the problems: `docker logs PROJECT-control-1 >/dev/null` (or `podman logs`). If `egzo logs` prints nothing for a container that should have said something, run
 `egzo system check` and read its `logs` line.
 
 ## Container logs
 
-egzo does not choose a log driver: every container it makes uses the engine's default ([Install](install.md)). egzo reads those
-logs back, for `egzo logs`, the git jobs, and the agents' status the hub follows, so the default must be readable.
+egzo uses the engine's default log driver, and reads the logs back, so the default must be readable ([logging](install.md#logging)).
 `egzo system check` fails on a driver it cannot read, warns when it cannot tell, and warns about a `json-file` with no size limit.
 When the hub cannot follow the status log, it shows the project's agents as **running** with a banner that says why; the terminal,
 start, stop and remove still work, only live activity and the "waiting" question are missing.
@@ -114,9 +112,8 @@ Known not to work:
 
 ## Known problems
 
-- **Rootful Podman** is unsupported in 1.0: outbound connections fail at random ([Using Podman](podman.md)).
+- **Rootful Podman** is unsupported: outbound connections fail at random ([Using Podman](podman.md)).
 - **A pi agent reports idle while a command it started in the background still runs** ([#550](https://github.com/egzo-ai/egzo/issues/550)),
   and pi never asks before a tool call ([pi](harnesses.md#pi)).
-- **The specs run on Ubuntu 26.04 only**, and only Docker is a required check ([#136](https://github.com/egzo-ai/egzo/issues/136), [#139](https://github.com/egzo-ai/egzo/issues/139)).
 
 Please report anything else with the output of `egzo system check` and `egzo version`.

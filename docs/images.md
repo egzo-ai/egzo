@@ -34,9 +34,7 @@ binary matches the CLI (`egzo version`; the stock images are tagged with it).
 The stock images already carry a browser ([browsing](browser.md)): Chromium, the Playwright MCP server (`playwright-mcp` on the
 `PATH`) and `certutil`. The harness registers the browser only when `playwright-mcp` is on the `PATH`, and `egzo agent run`
 adds the project CA to Chromium's store when `certutil` is, so an image built `FROM` a stock one has both. An image that
-removes them has no browser server rather than one that cannot start. The browser adds about 710 MB to the image
-uncompressed (about 220 MB to what is pulled) on top of the bare harness. The images are built for linux/amd64 and
-linux/arm64 from the same Dockerfile, but the browser has only been tried on amd64.
+removes them has no browser server rather than one that cannot start.
 
 Rules for a derived image:
 
@@ -130,8 +128,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ```
 
-Both variables name an image at the CLI's version, so an extended image keeps matching the CLI. `EGZO_HARNESS_PREFIX` moves
-both names, for a team that mirrors the stock images. Keep the variant's `ENTRYPOINT`: it starts the daemon before the
+Keep the variant's `ENTRYPOINT`: it starts the daemon before the
 harness.
 
 ## Pin it
@@ -203,11 +200,12 @@ $ make images                   # builds egzo, egzo-harness-{claude-code,opencod
 $ EGZO_HARNESS_PREFIX=registry.example/team egzo agent spawn coder
 ```
 
-`EGZO_HARNESS_PREFIX` moves where the default names are looked up, so a team can mirror the stock images.
+`EGZO_HARNESS_PREFIX` moves where the default names are looked up (the `EGZO_HARNESS_IMAGE` build arguments too), so a team can mirror
+the stock images.
 
 **The release that built an image.** The egzo image and the harness images carry the label `ai.egzo.release`, the egzo release that
 built them (`VERSION`, which `make images` and the release build pass), and an image `FROM` one of them inherits it. `egzo ps` points out an
-agent whose image another egzo built (`image of egzo 0.9.0; this egzo is 1.0.0`), and the hub shows it on the agent: a hint, never a
+agent whose image another egzo built (`image of egzo 1.0.0; this egzo is 1.1.0`), and the hub shows it on the agent: a hint, never a
 refusal; a new spawn of a newer image is the fix. An image without the label says nothing.
 
 ## The `custom` harness

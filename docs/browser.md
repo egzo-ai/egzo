@@ -32,10 +32,8 @@ egress:
       pages: { hosts: ["*"], inspect: true }       # every request: method, path, status (never the query or a body)
 ```
 
-A service host may be `host`, `*.domain` or `*`, **only when the service holds no secret**: a `placeholder`
-is for exact hosts, because `*.example.com` would hand the secret to every subdomain, including ones somebody else
-controls. `egzo project check --resolved` refuses it. `*.domain` covers the names below the domain, not the domain itself. Because a
-wildcard service is an allowlist entry too, it also lets the agent reach what it covers.
+Only a service that holds no secret can have a wildcard host ([your own services](sandboxing.md#your-own-services)). It is an allowlist
+entry too: it lets the agent reach what it covers.
 
 ## Logging in to a site
 
@@ -48,12 +46,10 @@ a page that hashes the password in the browser, or that posts the form as multip
 
 ## What the proxy does for a browser
 
-Chromium sends an *Encrypted Client Hello* extension with every connection. A proxy that tunnels cannot tell a harmless one
-from one that hides the real destination, so egzo does not tunnel it: for a client that sends it, the proxy terminates TLS
-with the project CA, as it does for a host with `inspect`, and fetches the page itself, checking the site's real
-certificate. Clients that do not send it (curl, git, Node, Python) are tunneled as before. The harness images trust the
-project CA in Chromium's own store, so this needs nothing from you. In the log (`egzo proxy log`) such a connection shows
-as a `connect` with the mode `intercept` and then a `close` with the bytes that went through, not as one line per request. A host with `inspect: true` is terminated for every client and logs each request instead.
+Chromium sends an *Encrypted Client Hello* extension with every connection, so the proxy terminates its TLS with the project CA instead of
+tunneling it ([the proxy and TLS](security.md#the-proxy-and-tls)). The harness images trust the project CA in Chromium's own store, so this
+needs nothing from you. In the log (`egzo proxy log`) such a connection shows as a `connect` with the mode `intercept` and then a `close`
+with the bytes that went through, not as one line per request. A host with `inspect: true` logs each request instead.
 
 Everything Chromium sends reaches the proxy as the agent, Chromium's own background requests included (push messaging,
 update checks): `egzo agent browser` gives Chromium a forwarder on `127.0.0.1` that adds the agent's credentials. So those

@@ -3,12 +3,12 @@
 A harness is the coding agent that runs inside the container. Egzo runs the real TUI of each one behind a small
 session holder (`egzo agent run`), so what you see on `egzo agent attach` is the tool itself.
 
-| `harness:` | Tool | Status |
+| `harness:` | Tool | Integration |
 |---|---|---|
-| `claude-code` | Claude Code (`claude`) | built, with hooks and MCP |
-| `opencode` | OpenCode (`opencode`) | built, with hooks (a plugin) and MCP |
-| `codex` | Codex (`codex`) | built, with hooks and MCP; a ChatGPT sign-in or an OpenAI API key |
-| `pi` | pi (`pi`) | built, with an extension and MCP; no approval prompts |
+| `claude-code` | Claude Code (`claude`) | integrated, with hooks and MCP |
+| `opencode` | OpenCode (`opencode`) | integrated, with hooks (a plugin) and MCP |
+| `codex` | Codex (`codex`) | integrated, with hooks and MCP; a ChatGPT sign-in or an OpenAI API key |
+| `pi` | pi (`pi`) | integrated, with an extension and MCP; no approval prompts |
 | `custom` | any image | runs as given; no integration (see [images](images.md)) |
 
 ## What every integration does
@@ -121,10 +121,6 @@ agents:
   (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
 - `custom` refuses `settings:`.
-- **Agents from before generated config files** must be re-spawned: `egzo agent rm NAME` (which removes the home), then
-  `egzo agent spawn`. Their home keeps Claude Code's MCP servers egzo used to write in `~/.claude.json`, which take precedence over
-  the ones egzo now gives it with `--mcp-config`. (A `~/.egzo/claude-settings.json` an earlier version wrote may also be left there,
-  unused.)
 
 ## Claude Code
 
@@ -296,7 +292,7 @@ agents:
   - **No approval prompts.** pi runs every tool call without asking, and egzo adds no prompt of its own: the container is the
     sandbox ([security](security.md)). An agent never shows as blocked on a tool call, and the hub's chat has nothing to approve.
   - **No background tasks reported.** A command pi leaves running in the background does not keep the agent working: when its turn
-    ends the agent reports idle (#550).
+    ends the agent reports idle ([#550](https://github.com/egzo-ai/egzo/issues/550)).
 
 ## AHP mode
 
@@ -322,7 +318,7 @@ The stock image carries the plugin; an image without it has no AHP server, and `
 
 ### Claude Code
 
-Claude Code has no AHP server: egzo's harness-agnostic AHP helper is one ([#233](https://github.com/egzo-ai/egzo/issues/233)). It is part
+Claude Code has no AHP server: egzo's harness-agnostic AHP helper is one. It is part
 of the `egzo` binary (`egzo agent ahp-helper`), which `egzo agent run` starts next to the TUI and starts again if it stops. The TUI
 stays, and is the agent. The helper reaches into it through egzo's Claude Code mod: a plugin egzo writes to
 `~/.egzo/claude-mod` and the TUI loads (`claude --plugin-dir`), which runs inside Claude Code's own process and talks to the helper over
@@ -350,7 +346,7 @@ from the template ([settings](#settings)), and plugins it enables still load.
   turn's next step), and what a person had half typed in the box is put back. Enter waits while an approval or a question is open in the
   TUI. A queued message waits in the helper until the turn ends. **Stop** presses Esc, which stops the turn and the tools it runs.
   egzo's own lines (the task, the announcements of messages) are typed as they are without AHP mode, and are in the chat the same way.
-- **Versions.** The mod uses Claude Code's mod API, which is newer than its settings hooks and not yet a stable contract. The specs drive
+- **Versions.** The mod uses Claude Code's mod API, which Claude Code does not promise to keep stable. The specs drive
   all of the above with the real TUI and a scripted model on every pull request, with the version egzo's image pins, and every night with
   the newest release (`.github/workflows/claude-code-canary.yml`), so a release that breaks it is known before the pin moves.
 
@@ -396,10 +392,8 @@ Each gets its own worktree, so the two results can be compared as branches.
 
 ## Images
 
-Each harness has an image, `ghcr.io/egzo-ai/egzo-harness-<name>:<egzo version>`. Build them from the repository with
-`make images`, or point egzo at another registry with `EGZO_HARNESS_PREFIX`. If an image cannot be pulled, `egzo agent spawn`
-stops and names the image and the `image:` override. See [Overriding base images](images.md), and [installing](install.md)
-for building them.
+Each harness has an image, `ghcr.io/egzo-ai/egzo-harness-<name>:<egzo version>`. To add tools to one, build it yourself or pull it from a
+mirror: [overriding base images](images.md).
 
 ## A harness needs MCP
 

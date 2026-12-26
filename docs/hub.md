@@ -30,21 +30,16 @@ name, for instance) until whoever may operate the agent dismisses it, and the ag
 asked and how they went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed. Every task of the
 project, with all else done on it, is in its **Audit log** (under **Advanced**, for admins and owners).
 
-For a template with a git workspace, or that can [spawn](workspaces.md#commit-identity) one that has, the spawn dialog ends with a **Git author** block. In view mode it shows your profile's name and
+For a template with a git workspace, or that can spawn one that has, the spawn dialog ends with a **Git author** block: the
+[commit identity](workspaces.md#commit-identity) the agent gets. In view mode it shows your profile's name and
 email as `Name <email>` and the co-author line `✓ Accept agent's Co-Authored-By` (muted `✗ Accept agent's Co-Authored-By` when
 unchecked). **Edit** beside the heading opens edit mode in place: **Name:** and **Email:** fields and the checkbox
 **Accept agent's Co-Authored-By** (checked by default). **Cancel** beside the heading returns to view mode and restores the defaults,
 discarding edits. If the profile has only one of its name and email, or either is malformed, the block starts in edit mode with the
-validation error and no **Cancel**. The link sets `user.name` and `user.email` through `GIT_CONFIG_*` in the agent's environment,
-leaving the repository's own config alone. Checked, the agent's instructions allow a `Co-authored-by:` trailer; unchecked, they forbid
-one. Either way they say to commit under the configured identity and not to change it. The identity is fixed at spawn (an agent spawned
-by an agent inherits its parent's, including a spawn-time override) and an agent's details show it read-only. A spawn from the CLI
-without a hub sets no identity; to change an agent's identity, spawn another. The link must have the `git-identity` feature
-([Features](reference/hub-link.md#features)).
+validation error and no **Cancel**.
 
 What is rarely needed is under **Advanced**, the last entry of the project's menu: the project's health, the **Spec** it last applied
-and, for admins and owners, its **Audit log** of who did what on the project, allowed or refused (at `/p/{project}/audit`). The
-project has no Activity page any more; its old address, `/p/{project}/activity`, opens the agents.
+and, for admins and owners, its **Audit log** of who did what on the project, allowed or refused (at `/p/{project}/audit`).
 
 ![Two agents' terminals side by side in the hub: one waiting on a question, one answering](../assets/hub-terminals.png)
 
@@ -125,7 +120,7 @@ is offline shows only its name and host until it connects, since what it pushed 
 **Which egzo a project runs.** The project list, each project's page (next to its host, and in Health) and Settings, Links show the egzo
 release each project's link said it runs at its latest connection. One older than the hub's own release is marked **older**: upgrade egzo on
 the project's machine and run `egzo project up` there. A development build (`dev`) is never marked. The project, in turn, shows which release
-its hub runs: `egzo ps` and `egzo project check` say `linked to https://hub.example.org (egzo 0.5.0) as …`.
+its hub runs: `egzo ps` and `egzo project check` say `linked to https://hub.example.org (egzo 1.0.0) as …`.
 
 **A project of an incompatible egzo.** A hub and a link with no version of `core` in common, or of another protocol version, refuse each other at the
 handshake ([Versions and features](reference/hub-link.md#versions-and-features)). The project is then marked **incompatible**, with a banner on its page that says which
@@ -341,8 +336,7 @@ it is answered: the hub knows only the agent's activity, so the card has no answ
 once the agent is no longer blocked. It counts in the badge.
 
 An answer is checked: the person must be enabled and may chat with the agent, and it is audited as
-`agent.answer`, via `web`. API: `GET /api/v1/inbox` (`?archived=1` for the archive), and `POST /api/v1/inbox/{project}/{id}` with
-`{text, outcome}` or `{choice}`.
+`agent.answer`, via `web`.
 
 ### Not delivered
 
@@ -353,48 +347,18 @@ it as `agent.undelivered`.
 
 ## Jobs
 
-An agent can ask a person to run a **job**: a small bundle of files and one main command in a throwaway container, once
-([jobs](project-file.md#jobs), [#362](https://github.com/egzo-ai/egzo/issues/362)). The hub is where its project's **admins and
-owners** approve or deny that request; agents are never approvers.
+A [job](jobs.md) an agent asks for is approved or denied here, by the project's admins and owners.
+[Approval in the hub](jobs.md#approval-in-the-hub) says what they see and decide.
 
-- **The inbox.** A pending request appears as a card in the inbox of every admin and owner of the project, and counts in the
-  badge. Its card shows the job template, the agent, the description, the main command and the files, secrets and services it names,
-  and **Review job** opens the approval view. A user of the project does not see it, and neither does an operator who holds no
-  role there. It waits until it is approved, denied or cancelled: there is no expiry.
-- **The Jobs tab** of a project (for admins and owners, at `/p/{project}/jobs`) lists every job its agents asked to run: those
-  waiting for approval, and the approved, denied, cancelled and killed ones with how each ran. The old address, `/approvals`, opens it.
-- **The approval view and job page** (`/p/{project}/jobs/{job}`) show what
-  the person decides on, and afterwards the job's audit record:
-  - the agent's `description` of the request, covered by the request hash and recorded in the hub's audit log;
-  - the bundle's files, readable one at a time, with syntax highlighting. The hub keeps the bundle for every request (including
-    denied, cancelled and killed ones and those that failed to prepare), verified against the request hash before it is stored,
-    and shows it after the run too;
-  - the main command, with `command[0]` marked as the main file of the bundle;
-  - the secret references and services the request names, each with the description the job template gives it;
-  - the image as `repository@digest`, pinned when `egzo project up` ran, the runtime (or the engine's default), the timeout, the
-    job's effective resource limits (CPU and memory when its template sets them, and processes, 4096 when the template sets
-    none) and the egress profile with every host it reaches: its allow list, its SSH servers, and each service's hosts labelled
-    by the service;
-  - the requesting agent, its activity and status line, and its recent job requests;
-  - after a run, its clipped output (the first 8 KB of each stream, in engine order), the `output_clipped` flag when a stream
-    was cut, and the sha256 of all output. Only admins and owners see the output; it is never in a notification, inbox preview or
-    a feed other roles read. egzo does not redact it, so a job that prints a secret puts it in the hub's database.
-- **Approve and Deny.** Both are for the project's admins and owners. Each decision is bound to the request hash shown in the
-  view and recorded with who made it, when, and that hash (and, for a denial, the optional `denied_reason`), in the job's record
-  and the project's audit log. Approve calls the link's `approve_job`; Deny calls `deny_job` with the `denied_reason`, which goes
-  back to the agent as a message. A link whose project does not have `jobs` on refuses both.
-  The hub refuses to approve a request whose files it could not verify against the request hash, as when a newer egzo hashes
-  something this hub does not know. Deny still works: upgrade the hub, and have the agent ask again.
-- **Kill.** A running job has **Kill job**, which calls `kill_job` with the job id, the request hash it was approved with and the
-  acting person; the link kills the container and the agent is told who stopped it. It is for admins and owners too. The
-  approval (**who** and **when**) stays separate from the end: a job killed by a person or by its timeout records the killer
-  (`user:<id>` or `timeout`) and the time it was stopped in their own fields.
+- **The inbox** of every admin and owner of the project has a card for each pending request, which counts in the badge: the job
+  template, the agent, the description, the main command and the files, secrets and services it names. **Review job** opens the
+  approval view.
+- **The Jobs tab** of a project (`/p/{project}/jobs`) lists every job its agents asked to run: those waiting for approval, and the
+  approved, denied, cancelled and killed ones with how each ran.
+- **A job's page** (`/p/{project}/jobs/{job}`) is the approval view, and afterwards the job's audit record, with its output.
 - **On the Graph** an agent waiting on a job approval carries the envelope, marked for a job: its tooltip says how many job
   approvals wait for you, and clicking it opens your inbox on that agent's messages and requests. A person who is not an admin
   or owner of the project sees no job envelope.
-
-API: `GET /api/v1/p/{id}/jobs`, `GET /api/v1/p/{id}/jobs/{job}`, and `POST` to `/approve`, `/deny` (with `{request}` and for a
-denial `{denied_reason}`) and `/kill` (with `{request}`). See [the hub API](hub-api.md).
 
 ## Graph
 
@@ -503,8 +467,7 @@ Only a running agent has usage; the others show their limits. The project's link
 in one request for all the project's agents, and the page asks again every minute while it is visible, not while it is hidden, and a
 couple of seconds after an agent starts or stops. **Under
 Kata** the usage is the container's inside the guest, not the virtual machine's footprint on the host; the memory limit is also the VM's
-RAM. A project whose link is older than the hub has no such columns (the feature `resources`,
-[Features](reference/hub-link.md#features)). Whoever sees the project's agents sees them.
+RAM. A project whose link does not have the feature `resources` has no such columns ([Features](reference/hub-link.md#features)). Whoever sees the project's agents sees them.
 
 ## Files
 
@@ -547,11 +510,8 @@ The hub does not poll. Each project's link pushes what changed, on one outbound 
 - **A page that polls costs the project nothing.** What goes to the link is the timeline, log and spec tabs, only while they are open, and
   what people ask for.
 
-This needs a log the link can stream back from its engine, which is the engine's default driver (egzo chooses none): `json-file`, `local` or
-`journald` on Docker, `k8s-file` or `journald` on Podman. Run `egzo system check` on the machine. If the status cannot be read the
-project page says why, and its agents show as **running**: the hub never says "starting" for a state it does not know. An old
-control sidecar (made by an egzo before the status log) writes no status; run `egzo project up` again. See
-[Troubleshooting](troubleshooting.md#container-logs).
+This needs a log the link can stream back from its engine ([container logs](troubleshooting.md#container-logs)). If the status cannot be
+read the project page says why, and its agents show as **running**: the hub never says "starting" for a state it does not know.
 
 ## Settings
 
@@ -579,12 +539,9 @@ All settings are environment variables. The compose file passes the common ones 
 The hub does not terminate TLS. Behind a proxy set `EGZO_TRUSTED_PROXIES`, so the login redirect and the cookies use the right
 address and scheme.
 
-The database records its schema version. Before 1.0 there are no migrations: a hub that finds a database made by an older version
-refuses to start and says to remove `hub.db` (users and roles are then set up again, and every project registers again). One made by
-a newer version, as after a rollback, it refuses too and leaves unchanged: upgrade the hub. This
-release moves the schema to version 14 (every reference to an agent is its instance id, and the hub keeps the agents it has seen, removed
-ones too), so an existing `hub.db` from an earlier release must be removed. Removing `hub.db` also drops the stored VAPID keys and push subscriptions: people sign in again and opt notifications in
-again on each browser.
+The database, `hub.db`, records its schema version, and a hub refuses to start on one of another version, which it leaves unchanged. For a
+newer one, as after a rollback, upgrade the hub. An older one has to be removed: users and roles are then set up again, every project
+registers again, and people opt in to notifications again on each browser.
 
 ## Previews
 
