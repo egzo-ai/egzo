@@ -1,0 +1,13 @@
+/* The hub's orange (hub/web/design/tokens.css). In light mode orange is never text. */
+:root {
+  --sl-color-accent-low: #1c1c1c;
+  --sl-color-accent: #ff9500;
+  --sl-color-accent-high: #ff9f1f;
+  --sl-color-text-invert: #140a00;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ececec;
+  --sl-color-accent: #2f3c3c;
+  --sl-color-accent-high: #0b1212;
+  --sl-color-text-invert: #ffffff;
+}

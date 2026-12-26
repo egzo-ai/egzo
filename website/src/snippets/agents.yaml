@@ -1,0 +1,16 @@
+# egzo.yaml: who works on what
+workspaces:
+  repo:
+    git: { url: https://github.com/you/shop.git }
+
+agents:
+  architect:
+    harness: claude-code
+    workspaces: [repo]
+    prompt: ./prompts/architect.md
+    spawns: [coder]   # it can start coders
+
+  coder:
+    harness: opencode
+    workspaces: [repo]
+    prompt: ./prompts/coder.md

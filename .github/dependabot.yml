@@ -71,6 +71,18 @@ updates:
         patterns: ['*']
         update-types: [minor, patch]
 
+  # The website. A major (Astro) gets a pull request of its own.
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      website:
+        patterns: ['*']
+        update-types: [minor, patch]
+
   - package-ecosystem: pip
     directory: /hub/e2e
     multi-ecosystem-group: hub-e2e
