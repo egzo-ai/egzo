@@ -1,0 +1,20 @@
+{
+  "name": "egzo-website",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "egzo.ai: the landing page, and the docs of the latest release.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build --force && node scripts/check-links.mjs dist",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.4.0",
+    "@astrojs/starlight": "0.43.4",
+    "@fontsource-variable/jetbrains-mono": "6.0.0",
+    "@fontsource/martian-mono": "6.0.0",
+    "astro": "7.5.3",
+    "sharp": "0.35.6"
+  }
+}

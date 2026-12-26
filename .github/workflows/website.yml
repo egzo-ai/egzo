@@ -1,0 +1,96 @@
+name: website
+
+# egzo.ai: the site is main's, its docs are the latest release's (website/scripts/build-release.sh). The docs on main are those of
+# the next version: they are built to check them, and never published.
+on:
+  pull_request:
+    paths: [website/**, docs/**, assets/**, .github/workflows/website.yml]
+  push:
+    branches: [main]
+    paths: [website/**, .github/workflows/website.yml]
+  # A new release, whose docs are now the ones to publish. Not `on: release`: the release is published with GITHUB_TOKEN, whose
+  # events start no workflow.
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The docs of this checkout: what the next release will publish.
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: website
+      - run: npm run build
+        working-directory: website
+
+  # The latest release (not a draft or a pre-release), if its docs are to be published: 0.23.0 is the first. Until it is out, the jobs
+  # below are skipped.
+  release:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+    steps:
+      - id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FIRST: 0.23.0
+        run: |
+          tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          if [ "$(printf '%s\n' "$FIRST" "$tag" | sort -V | head -1)" = "$FIRST" ]; then
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::the latest release is $tag: nothing is published before $FIRST"
+          fi
+
+  # What is published. On a pull request it is only built.
+  build:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: website
+      - run: website/scripts/build-release.sh
+        env:
+          EGZO_RELEASE: ${{ needs.release.outputs.tag }}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          path: website/dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: website
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

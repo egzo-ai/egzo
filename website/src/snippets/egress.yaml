@@ -1,0 +1,10 @@
+# egzo.yaml: what the agents can reach
+egress:
+  default:
+    # everything not listed is denied
+    allow: [registry.npmjs.org, models.opencode.ai]
+    services:
+      # the agent gets a placeholder,
+      # the proxy holds the real key
+      anthropic: env/ANTHROPIC_API_KEY
+      github: env/GITHUB_TOKEN
