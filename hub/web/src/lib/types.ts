@@ -278,7 +278,7 @@ export interface Agent {
   previews: Preview[];
   /** Spawned with the Rich UI: its chat opens on the Chat tab. */
   richUI?: boolean;
-  /** The commit identity fixed at spawn (a template with a git workspace): read-only. */
+  /** The commit identity fixed at spawn, for the agent or only for those it spawns: read-only. */
   gitIdentity?: { name: string; email: string; coAuthor: boolean };
   /** The egzo release that built its image, when the image says: one that is not the project's is pointed out. */
   imageRelease?: string;
@@ -375,6 +375,8 @@ export interface Template {
   workspaces: { name: string; mount: string; mode: string; git?: { url: string; branch?: string; layout: string } }[];
   egress: { profile: string; allow: string[]; services: string[]; ssh: string[] };
   ports: { name: string; port: number; protocol: string }[];
+  /** A spawn takes a commit identity: the template has a git workspace, or can spawn one that has. */
+  gitIdentity: boolean;
 }
 
 /** One service of the project's egress profiles: the credential it uses by name, never its value, and whether it works (docs/hub.md, "Services"). */

@@ -87,3 +87,20 @@ func TestEnvAddsUserConfigBesideTheCredentialHelpers(t *testing.T) {
 		t.Errorf("no identity changed the environment: %v", empty)
 	}
 }
+
+func TestAnIdentityIsWantedByATemplateWithGitOrOneThatCanSpawnIt(t *testing.T) {
+	git := map[string]bool{"coder": true}
+	spawns := map[string][]string{
+		"coder":   {"self", "notes"},
+		"planner": {"notes", "coder"},
+		"lead":    {"planner"},
+		"notes":   {"self", "writer"},
+		"writer":  {"notes", "gone"}, // a circle, and a template that is not there
+	}
+	for template, want := range map[string]bool{"coder": true, "planner": true, "lead": true, "notes": false, "writer": false, "gone": false} {
+		got := Wanted(template, func(n string) bool { return git[n] }, func(n string) []string { return spawns[n] })
+		if got != want {
+			t.Errorf("Wanted(%s) = %v, want %v", template, got, want)
+		}
+	}
+}

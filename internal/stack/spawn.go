@@ -46,7 +46,8 @@ type SpawnRequest struct {
 	// ParentAHP says the parent agent is in AHP mode: its child is too when its harness has one, and is spawned without it when not.
 	ParentAHP bool
 	// GitIdentity is the commit identity fixed at spawn (user.name / user.email through GIT_CONFIG_COUNT) and whether the agent's
-	// instructions may add a Co-authored-by: trailer. Nil when no identity is set; ignored for a template without a git workspace.
+	// instructions may add a Co-authored-by: trailer. Nil when no identity is set. An agent without a git workspace only keeps it for
+	// the agents it spawns, and it is dropped when none of those can have a git workspace either (gitident.Wanted).
 	GitIdentity *gitident.Identity
 	// NoFetch makes the worktrees from the base clones as they are, without fetching first.
 	NoFetch bool
@@ -177,8 +178,8 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	instances := map[string]string{name: req.Template}
 	view := published.View(instances)
 	gitIdentity := req.GitIdentity
-	if gitIdentity != nil && !templateHasGitWorkspace(template) {
-		gitIdentity = nil // only an agent whose template has a git workspace gets a commit identity
+	if gitIdentity != nil && !wantsGitIdentity(published, req.Template) {
+		gitIdentity = nil
 	}
 	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,
 		Unattended: req.Unattended, AHP: ahp, GitIdentity: gitIdentity}
@@ -211,7 +212,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 			if err != nil {
 				return ContainerSpec{}, err
 			}
-			if identity.GitIdentity != nil {
+			if identity.GitIdentity != nil && templateHasGitWorkspace(template) { // without one it only passes the identity on
 				if standIns == nil {
 					standIns = map[string]string{}
 				}
@@ -562,8 +563,14 @@ func principalOf(req SpawnRequest, actor string) (string, error) {
 // maxStarterName is the longest name of a starter: a hub user's name.
 const maxStarterName = 100
 
-// templateHasGitWorkspace says whether a template mounts or clones a git workspace: the only templates an agent's commit identity
-// applies to.
+// wantsGitIdentity says whether an instance of a template keeps the commit identity it is given: for itself, or for what it spawns.
+func wantsGitIdentity(published Published, template string) bool {
+	return gitident.Wanted(template,
+		func(name string) bool { return templateHasGitWorkspace(published.Templates[name]) },
+		func(name string) []string { return published.Templates[name].Agent.Spawns })
+}
+
+// templateHasGitWorkspace says whether a template mounts or clones a git workspace: git is given the commit identity only there.
 func templateHasGitWorkspace(template Template) bool {
 	for name := range template.Workspaces {
 		if ws, ok := template.Workspaces[name]; ok && ws.Git != nil {

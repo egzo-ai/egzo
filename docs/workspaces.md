@@ -175,17 +175,18 @@ There is no base clone and no clone volume. The clone lives in the instance's ho
 
 ## Commit identity
 
-When a person spawns an agent from the hub whose template has a git workspace (worktree or clone), the spawn form gives it the
-commit identity of the person spawning it: the name and email of their hub profile, pre-filled and editable for this agent. It is
-fixed at spawn and reaches git as `user.name` and `user.email` through `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` /
+When a person spawns an agent from the hub whose template has a git workspace (worktree or clone), or can spawn one that has (through
+`spawns:`, directly or by way of other templates), the spawn form gives it the commit identity of the person spawning it: the name and
+email of their hub profile, pre-filled and editable for this agent. It is fixed at spawn and reaches git as `user.name` and `user.email` through `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` /
 `GIT_CONFIG_VALUE_n` in the agent's environment, beside git's credential helpers. The repository's `.git/config` is never changed.
 The agent's instructions tell it to commit under that identity and not to change it, and its details on the hub show it read-only.
 
 The form's checkbox **Inform agent it can add a Co-authored-by suffix to your commits** is checked by default: checked, the
 instructions say the agent may add a `Co-authored-by:` trailer; unchecked, they say it must not. An agent that spawns another agent
-gives it the parent's identity and choice exactly, including any override made when the parent was spawned. An agent of a template
-with no git workspace gets no commit identity. An agent spawned from the CLI without a hub gets none either (run `git config` in its
-worktree if you need one), and there is no per-template or per-project identity setting: to change an agent's identity, spawn another.
+gives it the parent's identity and choice exactly, including any override made when the parent was spawned. An agent with no git
+workspace that can spawn one that has (a planner that spawns coders) only keeps the identity to pass it on: its own git and
+instructions say nothing of it. An agent of any other template gets no commit identity. An agent spawned from the CLI without a hub
+gets none either (run `git config` in its worktree if you need one), and there is no per-template or per-project identity setting: to change an agent's identity, spawn another.
 The link needs the `git-identity` feature ([hub link](reference/hub-link.md#features)).
 
 ## What an agent is told

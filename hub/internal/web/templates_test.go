@@ -51,6 +51,7 @@ func TestTheTemplatesReaderReadsAResolvedStockSnapshot(t *testing.T) {
 				Harness: "custom", Build: &config.ResolvedBuild{Context: "./builder", Dockerfile: "Dockerfile", Args: map[string]string{"BASE": "x"}},
 				Egress: "locked",
 			},
+			"planner": {Harness: "custom", Spawns: []string{"self", "coder"}},
 		},
 		Workspaces: map[string]config.ResolvedWorkspace{
 			"repo": {Git: &config.Git{URL: "https://github.com/acme/shop.git", Branch: "main"}},
@@ -95,6 +96,11 @@ func TestTheTemplatesReaderReadsAResolvedStockSnapshot(t *testing.T) {
 		Name, Mount, Mode string
 	}{"repo", "/workspace/repo", "rw"}) || coder.Workspaces[1].Mode != "ro" {
 		t.Errorf("coder workspaces = %+v", coder.Workspaces)
+	}
+	for name, want := range map[string]bool{"coder": true, "builder": false, "planner": true} { // the planner has no git, but spawns the coder
+		if got := snap.wantsGitIdentity(name); got != want {
+			t.Errorf("%s wants a commit identity = %v, want %v", name, got, want)
+		}
 	}
 	if coder.Ports["web"].Port != 5173 || coder.Ports["web"].Protocol != "http" {
 		t.Errorf("coder ports = %+v", coder.Ports)

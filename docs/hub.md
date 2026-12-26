@@ -30,7 +30,7 @@ name, for instance) until whoever may operate the agent dismisses it, and the ag
 asked and how they went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed. Every task of the
 project, with all else done on it, is in its **Audit log** (under **Advanced**, for admins and owners).
 
-For a template with a git workspace, the spawn dialog ends with a **Git author** block. In view mode it shows your profile's name and
+For a template with a git workspace, or that can [spawn](workspaces.md#commit-identity) one that has, the spawn dialog ends with a **Git author** block. In view mode it shows your profile's name and
 email as `Name <email>` and the co-author line `✓ Accept agent's Co-Authored-By` (muted `✗ Accept agent's Co-Authored-By` when
 unchecked). **Edit** beside the heading opens edit mode in place: **Name:** and **Email:** fields and the checkbox
 **Accept agent's Co-Authored-By** (checked by default). **Cancel** beside the heading returns to view mode and restores the defaults,

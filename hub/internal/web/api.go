@@ -222,7 +222,7 @@ type agentJSON struct {
 	Creator         actorJSON                `json:"creator"`
 	CreatedAt       time.Time                `json:"createdAt"`
 	CanOperate      bool                     `json:"canOperate"`
-	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace: read-only.
+	// GitIdentity is the commit identity fixed at spawn, for the agent or only for those it spawns: read-only.
 	GitIdentity *gitIdentityJSON `json:"gitIdentity,omitempty"`
 	Holder      *actorJSON       `json:"holder"` // who holds its terminal, null when nobody
 	Denied      int              `json:"denied"` // hosts the proxy refused it in the last hour, not reached since

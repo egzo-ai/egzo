@@ -3,7 +3,8 @@
 
 """Commit identity: a hub spawn gives an agent of a template with a git workspace its owner's git user.name and user.email
 through GIT_CONFIG_COUNT (never the repository's own config), and its instructions say whether it may add a Co-authored-by:
-trailer. An agent-spawned child inherits its parent's identity and choice; a template without a git workspace gets none."""
+trailer. An agent-spawned child inherits its parent's identity and choice; a template without a git workspace
+gets none, unless it can spawn one that has: it then only passes the identity on."""
 
 import pytest
 
@@ -25,6 +26,7 @@ def document(engine, egzo, fake_hub):
         agents={
             "coder": agent(harness="custom", image=image, workspaces=["repo"], spawns=["self"]),
             "plain": agent(harness="custom", image=image),
+            "planner": agent(harness="custom", image=image, spawns=["coder"]),
         },
     )
 
@@ -145,6 +147,24 @@ def test_an_agent_spawned_by_an_agent_inherits_its_identity_and_coauthor_choice(
     told = instructions(engine, p, "child")
     assert "Ada Lovelace <ada@example.com>" in told and "Do not add a Co-authored-by: trailer" in told
     p.ok("agent rm --force child parent")
+
+
+def test_an_agent_without_a_git_workspace_passes_the_identity_on_to_one_it_spawns(linked, engine, fake_hub):
+    p = linked
+    fake_hub.must(p.name, "spawn", Template="planner", Name="plan", Actor="user:7",
+                  GitName="Ada Lovelace", GitEmail="ada@example.com", GitCoAuthor=True)
+    # it holds the identity, and neither its git nor its instructions have it
+    assert labels(engine, p, "plan")[f"{LABEL_PREFIX}agent.git.email"] == "ada@example.com"
+    e = env(engine, p, "plan")
+    assert "GIT_CONFIG_COUNT" not in e and "EGZO_GIT_NAME" not in e
+    assert "Ada Lovelace" not in instructions(engine, p, "plan")
+    called = Agent(engine, p, "plan").tool("spawn_agent", template="coder", name="planned", subject="x", task="do it")
+    assert not called.get("isError"), called
+    assert eventually(lambda: [e["Text"] for e in fake_hub.feed(p.name, "events")
+                               if e["Type"] == "message" and e["Actor"] == "egzo" and "Spawned planned" in e["Text"]], seconds=90)
+    assert commit_as(engine, p, "planned") == "Ada Lovelace|ada@example.com|Ada Lovelace|ada@example.com"
+    assert "You may add a Co-authored-by: trailer" in instructions(engine, p, "planned")
+    p.ok("agent rm --force planned plan")
 
 
 def test_a_template_without_a_git_workspace_gets_no_identity_and_a_malformed_one_is_refused(linked, engine, fake_hub):

@@ -21,7 +21,7 @@ type Instance struct {
 	Actor    string
 	// Principal is who the instance works for in the end (the ai.egzo.principal label): its actor's, or its parent's for an agent's child.
 	Principal string
-	// GitIdentity is the commit identity fixed at spawn for a template with a git workspace.
+	// GitIdentity is the commit identity fixed at spawn, for the agent or only for those it spawns.
 	GitIdentity  *gitident.Identity
 	Container    string
 	State        string
