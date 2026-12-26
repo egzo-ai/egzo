@@ -166,7 +166,7 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 
 	if answers.harness.needsKey {
 		for {
-			key, err := ui.secret("Anthropic API key?", "(OpenCode and pi only; hidden)")
+			key, err := ui.secret("Anthropic API key?", "[hidden]")
 			if err != nil {
 				return answers, err
 			}
@@ -177,13 +177,13 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 		}
 	}
 
-	repo, err := ui.input("Git repository?", originURL(dir))
+	repo, err := askRepository(ui, dir)
 	if err != nil {
 		return answers, err
 	}
-	answers.repoURL = cleanWizardURL(repo)
+	answers.repoURL = repo
 	if gitHost(answers.repoURL) == "github.com" {
-		token, err := ui.secret("GitHub token?", "[enter to skip]   (github.com only; hidden)")
+		token, err := ui.secret("GitHub token?", "[hidden, enter to skip]")
 		if err != nil {
 			return answers, err
 		}
@@ -274,15 +274,50 @@ func gitHost(raw string) string {
 	return strings.ToLower(parsed.Hostname())
 }
 
-// cleanWizardURL drops the credentials of a URL a person typed: they must not be copied into egzo.yaml.
-func cleanWizardURL(raw string) string {
+// askRepository asks until the answer is a URL egzo.yaml accepts, turning an SSH form into https.
+func askRepository(ui *terminalUI, dir string) (string, error) {
+	fallback := originURL(dir)
+	for {
+		raw, err := ui.input("Git repository?", fallback)
+		if err != nil {
+			return "", err
+		}
+		if raw = strings.TrimSpace(raw); raw == "" {
+			fmt.Fprintln(ui.out, "A repository URL is required.")
+			continue
+		}
+		repo := normalizeRepoURL(raw)
+		if problem := config.CheckGitURL(repo); problem != "" {
+			fmt.Fprintln(ui.out, problem)
+			continue
+		}
+		return repo, nil
+	}
+}
+
+// normalizeRepoURL turns an SSH form into https and drops credentials.
+func normalizeRepoURL(raw string) string {
 	raw = strings.TrimSpace(raw)
-	parsed, err := neturl.Parse(raw)
-	if err != nil || parsed.Host == "" {
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "https://") {
+		if cleaned := withoutCredentials(raw); cleaned != "" {
+			return cleaned
+		}
 		return raw
 	}
-	parsed.User = nil
-	return parsed.String()
+	if strings.HasPrefix(lower, "ssh://") {
+		parsed, err := neturl.Parse(raw)
+		if err == nil && parsed.Host != "" {
+			parsed.Scheme = "https"
+			parsed.User = nil
+			return parsed.String()
+		}
+		return raw
+	}
+	if m := scpURL.FindStringSubmatch(raw); m != nil && !strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, ".") {
+		return fmt.Sprintf("https://%s/%s.git", m[1], m[2])
+	}
+	return raw
 }
 
 type wizardSecrets struct {
@@ -582,7 +617,11 @@ func (u *terminalUI) arrow(apply func(byte)) error {
 
 // input asks for a line, with defaultValue shown in brackets and taken when the line is empty.
 func (u *terminalUI) input(label, defaultValue string) (string, error) {
-	fmt.Fprintf(u.out, "%-*s[%s] ", wizardLabelWidth, label, defaultValue)
+	if defaultValue == "" {
+		fmt.Fprintf(u.out, "%-*s", wizardLabelWidth, label)
+	} else {
+		fmt.Fprintf(u.out, "%-*s[%s] ", wizardLabelWidth, label, defaultValue)
+	}
 	line, err := u.readLine()
 	if err != nil {
 		return "", err
@@ -632,20 +671,22 @@ func (u *terminalUI) confirm(label string, defaultYes bool) (bool, error) {
 	if defaultYes {
 		hint = "[Y/n]"
 	}
-	fmt.Fprintf(u.out, "%-*s%s ", wizardLabelWidth, label, hint)
-	line, err := u.readLine()
-	if err != nil {
-		return false, err
-	}
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return true, nil
-	case "n", "no":
-		return false, nil
-	case "":
-		return defaultYes, nil
-	default:
-		return false, errors.New("answer y or n")
+	for {
+		fmt.Fprintf(u.out, "%-*s%s ", wizardLabelWidth, label, hint)
+		line, err := u.readLine()
+		if err != nil {
+			return false, err
+		}
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "y", "yes":
+			return true, nil
+		case "n", "no":
+			return false, nil
+		case "":
+			return defaultYes, nil
+		default:
+			fmt.Fprintln(u.out, "please answer y or n")
+		}
 	}
 }
 
@@ -666,8 +707,6 @@ func (u *terminalUI) readLine() (string, error) {
 		line = append(line, b)
 	}
 }
-
-// keepSecretKey's helpers live here, shared by the wizard and its tests.
 
 // appendLine adds text at the end of a file, made with mode when it does not exist, on a line of its own.
 func appendLine(path, text string, mode os.FileMode) error {
@@ -707,29 +746,25 @@ func gitSucceeds(dir string, args ...string) bool {
 // scaffoldSecretKey is the variable the wizard reads the project's secret key from.
 const scaffoldSecretKey = "EGZO_PROJECT_SECRET_KEY"
 
-const placeholderURL = "https://github.com/OWNER/REPO.git"
-
 var scpURL = regexp.MustCompile(`^(?:[^@/]+@)?([^:/]+):(.+?)(?:\.git)?$`)
 
-// originURL returns the https form of the directory's git origin, or a placeholderURL.
+// originURL returns the https form of the directory's git origin, or "" when there is none egzo.yaml accepts.
 func originURL(dir string) string {
 	cmd := exec.Command("git", "config", "--get", "remote.origin.url")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return placeholderURL
+		return ""
 	}
-	url := strings.TrimSpace(string(out))
-	switch {
-	case strings.HasPrefix(url, "https://"):
-		return withoutCredentials(url)
-	case strings.HasPrefix(url, "ssh://"):
-		return placeholderURL
+	raw := strings.TrimSpace(string(out))
+	if raw == "" {
+		return ""
 	}
-	if m := scpURL.FindStringSubmatch(url); m != nil && !strings.HasPrefix(url, "/") && !strings.HasPrefix(url, ".") {
-		return fmt.Sprintf("https://%s/%s.git", m[1], m[2])
+	url := normalizeRepoURL(raw)
+	if config.CheckGitURL(url) != "" {
+		return ""
 	}
-	return placeholderURL
+	return url
 }
 
 // withoutCredentials drops the user name and password of a URL: a token in an origin URL must not be
@@ -737,7 +772,7 @@ func originURL(dir string) string {
 func withoutCredentials(raw string) string {
 	parsed, err := neturl.Parse(raw)
 	if err != nil || parsed.Host == "" {
-		return placeholderURL
+		return ""
 	}
 	parsed.User = nil
 	return parsed.String()

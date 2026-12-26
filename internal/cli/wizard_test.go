@@ -45,7 +45,6 @@ func gitInit(t *testing.T, dir, origin string) {
 }
 
 func TestOriginURL(t *testing.T) {
-	const placeholder = "https://github.com/OWNER/REPO.git"
 	cases := []struct {
 		name, origin, want string
 	}{
@@ -53,9 +52,9 @@ func TestOriginURL(t *testing.T) {
 		{"https without suffix is kept", "https://gitlab.com/acme/app", "https://gitlab.com/acme/app"},
 		{"scp style becomes https", "git@github.com:acme/app.git", "https://github.com/acme/app.git"},
 		{"scp style without user", "github.com:acme/app", "https://github.com/acme/app.git"},
-		{"ssh urls fall back", "ssh://git@github.com/acme/app.git", placeholder},
-		{"local paths fall back", "/srv/git/app.git", placeholder},
-		{"relative paths fall back", "../app", placeholder},
+		{"ssh urls become https", "ssh://git@github.com/acme/app.git", "https://github.com/acme/app.git"},
+		{"local paths give no default", "/srv/git/app.git", ""},
+		{"relative paths give no default", "../app", ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -70,12 +69,12 @@ func TestOriginURL(t *testing.T) {
 	t.Run("no origin", func(t *testing.T) {
 		dir := t.TempDir()
 		gitInit(t, dir, "")
-		if got := originURL(dir); got != placeholder {
+		if got := originURL(dir); got != "" {
 			t.Errorf("originURL = %q", got)
 		}
 	})
 	t.Run("not a repository", func(t *testing.T) {
-		if got := originURL(t.TempDir()); got != placeholder {
+		if got := originURL(t.TempDir()); got != "" {
 			t.Errorf("originURL = %q", got)
 		}
 	})
@@ -336,10 +335,93 @@ func TestWizardKeepsASecretKeyFromTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestCleanWizardURLDropsCredentials(t *testing.T) {
-	got := cleanWizardURL("https://alice:ghp_secret@github.com/acme/app.git")
-	if got != "https://github.com/acme/app.git" {
-		t.Errorf("cleanWizardURL = %q", got)
+func TestNormalizeRepoURL(t *testing.T) {
+	cases := map[string]string{
+		"https://alice:ghp_secret@github.com/acme/app.git": "https://github.com/acme/app.git",
+		"git@github.com:acme/shop.git":                     "https://github.com/acme/shop.git",
+		"ssh://git@github.com/acme/shop.git":               "https://github.com/acme/shop.git",
+		"acme/shop":                                        "acme/shop",
+	}
+	for in, want := range cases {
+		if got := normalizeRepoURL(in); got != want {
+			t.Errorf("normalizeRepoURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAskRepositoryConvertsSSHAndAsksAgainForBadURLs(t *testing.T) {
+	t.Run("asks again with the reason, then converts scp style", func(t *testing.T) {
+		in, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.WriteString("acme/shop\ngit@github.com:acme/shop.git\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		got, err := askRepository(&terminalUI{in: in, out: &out}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "https://github.com/acme/shop.git" {
+			t.Errorf("repo = %q", got)
+		}
+		if strings.Count(out.String(), "Git repository?") != 2 || !strings.Contains(out.String(), "must be an https URL") {
+			t.Errorf("output = %q", out.String())
+		}
+		if strings.Contains(out.String(), "[https://") {
+			t.Errorf("a default was shown without an origin: %q", out.String())
+		}
+	})
+	t.Run("with no origin, an empty answer is asked again", func(t *testing.T) {
+		in, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.WriteString("\nhttps://gitlab.com/acme/shop.git\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		got, err := askRepository(&terminalUI{in: in, out: &out}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "https://gitlab.com/acme/shop.git" {
+			t.Errorf("repo = %q", got)
+		}
+		if strings.Count(out.String(), "Git repository?") != 2 || !strings.Contains(out.String(), "A repository URL is required.") {
+			t.Errorf("output = %q", out.String())
+		}
+	})
+}
+
+func TestConfirmAsksAgainUntilYesOrNo(t *testing.T) {
+	in, err := os.CreateTemp(t.TempDir(), "in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.WriteString("maybe\nn\n"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := in.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	got, err := (&terminalUI{in: in, out: &out}).confirm("Start it now?", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got {
+		t.Error("confirm = true, want false")
+	}
+	if strings.Count(out.String(), "Start it now?") != 2 || !strings.Contains(out.String(), "please answer y or n") {
+		t.Errorf("output = %q", out.String())
 	}
 }
 
@@ -348,7 +430,7 @@ func TestWithoutCredentials(t *testing.T) {
 		"https://alice:ghp_secret@github.com/a/b.git": "https://github.com/a/b.git",
 		"https://ghp_secret@github.com/a/b.git":       "https://github.com/a/b.git",
 		"https://github.com/a/b.git":                  "https://github.com/a/b.git",
-		"https://":                                    placeholderURL,
+		"https://":                                    "",
 	}
 	for in, want := range cases {
 		if got := withoutCredentials(in); got != want {
