@@ -1,8 +1,7 @@
 # egzo documentation
 
-Egzo is early (0.x releases): see the [1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1) for what is left, the docs'
-review included ([#132](https://github.com/egzo-ai/egzo/issues/132)). Planning, ideas and bugs are [GitHub issues](https://github.com/egzo-ai/egzo/issues). These pages are quick pointers, not a reference; `egzo <command> --help` and `egzo project check --resolved` are the
-detail, and the executable specs in `specs/` are the status report.
+One page per topic. `egzo <command> --help` has every flag, and `egzo project check --resolved` shows what a project file expands to.
+Bugs and ideas are [GitHub issues](https://github.com/egzo-ai/egzo/issues).
 
 ## Start here
 
@@ -38,12 +37,12 @@ detail, and the executable specs in `specs/` are the status report.
 
 ## Similar projects
 
-- [Alternatives](alternatives.md): other sandboxes and orchestrators, and how egzo compares (work in progress)
+- [Alternatives](alternatives.md): other sandboxes and orchestrators, and how egzo compares
 
 ## Reference
 
-How things work inside, for maintainers and the curious; moved from the design pages of the old roadmap.
+How things work inside, for maintainers and the curious.
 
-- [How a project links to a hub](reference/hub-link.md): the link, registering, the connection, versions, roles and invites
+- [How a project links to a hub](reference/hub-link.md): the link, registering, the connection, versions and features
 - [Hub accounts and sign-in](reference/hub-accounts.md): users, identities, usernames, the starter account, OIDC
 - [OAuth sign-ins, what was checked](reference/oauth.md): Codex and Claude Code, and why the proxy holds the tokens

@@ -8,7 +8,7 @@ tool refuses, as it does for spawning agents.
 
 ## The project file
 
-The file's `jobs:` section declares what a request may ask for ([project file](project-file.md#jobs)):
+The file's `jobs:` section declares what a request may ask for:
 
 ```yaml
 jobs:
@@ -29,9 +29,9 @@ agents:
     jobs: [prod-deploy]
 ```
 
-- `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request; without that
-  key, an agent cannot request a job.
-- `image:` is required: any image. `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
+- `jobs:` is a map of job templates. An agent template's `jobs:` lists the job templates its agents may request, each once; without
+  that key, an agent cannot request a job. A change of that list makes no agent stale: the next request follows it.
+- `image:` is required: any image, with no change for egzo ([the job container](#the-job-container)). `egzo project up` makes sure it is on the engine (pulling it if missing, as it does for
   agent images), pins it to its repository digest (`repository@sha256:…`) and publishes the template with that digest. A
   template that already names a digest is published as written, once the image is on the engine. An image that cannot be
   pulled, or that the engine has no repository digest for (an image loaded from an archive, for example), fails `up`
@@ -39,17 +39,22 @@ agents:
   must stay on the engine: it cannot be pulled back from a registry if it is removed or pruned. To move a job to a new image,
   pull the new tag and re-run `egzo project up`. `project check` does not pull anything.
 - `timeout:` is a positive duration such as `30s` or `10m`; it is `10m` when left out.
-- `egress:` is the profile the job's container reaches the network under; it is `default` when left out.
-- `resources:` takes `cpus`, `memory` and `pids` as an agent template does. A template without `pids:` gets the same default
-  process limit as an agent, 4096.
-- `runtime:` is the OCI runtime the job runs under, in a template's short and long forms; without it, the engine's default.
-  `disk:` is refused: a job has no volumes. `project check` applies the same runtime rules as for templates, and refuses a
-  runtime on Podman.
-- `secrets:` and `services:` are the allowlists, each a map of name to the description an agent reads before writing a job.
+- `egress:` is the profile the job's container reaches the network under; it is `default` when left out. A profile no agent
+  template uses is fine, so a credential can exist for jobs alone.
+- `resources:` takes `cpus` (`1.5`), `memory` (`512m`, `4g`) and `pids` as an agent template does. A template without `pids:` gets
+  the same default process limit as an agent, 4096.
+- `runtime:` is the OCI runtime the job runs under, in [a template's short and long forms and with its rules](project-file.md#runtime);
+  without it, the engine's default. `disk:` is refused: a job has no volumes.
+- `secrets:` and `services:` are the allowlists, each a map of name to the description an agent reads before writing a job
+  ([secrets and services](#secrets-and-services)).
 - The settings that give an agent extra privileges are refused: `drop_capabilities: false`, `cap_add`, `security_opt`,
-  `workspaces`, `ports` and a `browser`.
+  `workspaces`, `ports` and a `browser`. Approving a job must not also mean Docker inside it, a workspace, a published port or
+  a browser.
 
-This page is the request, the approval, what reaches the job, and what an approver should check.
+`egzo project check` refuses a job template without an `image:`, an unknown egress profile, a secret reference that does not
+resolve or is the project's `secret_key`, a service the job's egress profile does not declare with a credential, an OAuth
+sign-in as a service, an empty description, an invalid resource limit, and an agent `jobs:` name that is not a job template or
+appears twice.
 
 ## A request: `run_job`
 
@@ -104,8 +109,6 @@ The check refuses:
 - a second pending request from the same agent. One pending request (or one approval being carried out) per agent is allowed;
   the refusal names the first job's id.
 
-Only an agent template's own `jobs:` list is checked; changes to it take effect for the next request without making agents stale.
-
 The request always carries the digest `up` pinned the job template's image to, and control computes the request hash at once from
 it; the request reaches the hub without waiting on the link or the engine. The approval covers the reference
 `repository@digest`, and the job runs exactly that digest; before starting the container, the link still makes sure that exact
@@ -130,8 +133,8 @@ The hub's pending request appears as a card in the inbox of every **admin and ow
 Users, viewers, operators without a role, and agents are never approvers. The card shows the description and opens an approval view
 showing:
 
-- the description the agent gave (which must match the code), the files of the bundle kept with the job record, readable after
-  the run too, and the request hash the person saw;
+- the description the agent gave (which must match the code), the files of the bundle, with syntax highlighting, and the request
+  hash. The hub keeps the bundle of every request, denied and cancelled ones included, so it is readable after the run too;
 - the main command, with `command[0]` marked as the bundle file that runs;
 - the secret references and services, each with the description the job template gives it;
 - the image as `repository@digest`, the runtime or the engine's default, the timeout, and the effective resource limits (`cpus`,
@@ -144,7 +147,10 @@ showing:
 Only admins and owners can **Approve**, **Deny** or **Kill**. Each decision is bound to the request hash the person saw and
 recorded with who made it and when, in the job's record and the project's audit log. **Deny** carries an optional `denied_reason`;
 it goes back to the agent as a message and nothing runs. **Kill** stops a job that is `running`, bound to the hash it was approved
-with, and the agent is told who stopped it.
+with, and the agent is told who stopped it; the record keeps who killed it, or that the timeout did, apart from who approved it.
+
+The hub refuses to approve a request whose files it could not verify against the request hash, as when a newer egzo hashes
+something this hub does not know. **Deny** still works: upgrade the hub, and have the agent ask again.
 
 States are `pending`, `approving` (the link is minting the job's proxy credential), `approved`, `running`, `done`, `denied`,
 `cancelled` and `killed`. While a decision is being carried out (`approving`), the agent cannot cancel and nobody else can
@@ -154,21 +160,14 @@ restarts mid-run.
 
 ## Secrets and services
 
-A job template declares two allowlists, each a map of name to description an agent reads before writing the job: `secrets:`
-maps secret references `<vault>/<name>` to descriptions, and `services:` maps service names to descriptions. The description is
-what the agent is told; `agents` shows both.
-
-The two reach a job differently. Choose **services** when the proxy can swap the credential in a request to the service's
+`secrets:` maps secret references, `<vault>/<name>`, to descriptions, and `services:` maps service names to descriptions. The two
+reach a job differently. Choose **services** when the proxy can swap the credential in a request to the service's
 hosts: an API token, an HTTP API key, a password the service accepts in a named header or field, such as `github`. The job gets
 a stand-in in the variable the service's `placeholder:` names, made for that job alone. The proxy swaps it for the credential
 only in requests to the service's hosts, fields and headers, under its `paths` if it has some, exactly as for an agent
 ([how](security.md#how-secret-injection-works)). The job never holds the credential, and an agent's own stand-in is not it. A
 service must be declared with a secret credential in the job's `egress:` profile; an OAuth sign-in is refused, since a job has
 no sign-in for the proxy to use.
-
-A service a job template's `services:` list names is marked `requestable: true` in its `egress` view in `agents`; another
-service of the same profile is reachable by the job under the profile's `allow` and service hosts, but gets no credential and
-cannot be named in a request.
 
 Choose a **secret** when the job itself needs the value and the proxy cannot swap it in: a database URL, or any credential a
 client transforms or does not send in a header or field the service names. An ssh server's key is not a job secret: declare the
@@ -241,20 +240,11 @@ A job's container is made by the same code and helpers as an agent's, with nothi
   browser. The bundle and egzo's helper are copied into the container root-owned and read-only (`0555`), so the job cannot
   change them.
 - Its egress goes only through egzo's proxy under the template's profile, and is audited.
-- It runs under the project's `runtime:` setting for that job template (`jobs.<name>.runtime`), or the engine's default.
-  `runtime:` takes a template's short and long forms ([runtime](project-file.md#runtime)); a `disk:` is refused because a job
-  has no volumes. `project check` applies the same rules as for templates: a named runtime with `resources.cpus` needs
-  `resources.memory` (Kata's rule), a runtime the engine lacks warns, and on Podman a runtime is refused by `check` and `up`.
-  The `/dev/shm` check includes job templates.
+- It runs under the job template's `runtime:`, or the engine's default.
 - It runs with exactly the approved effective resource limits: `cpus` as a CPU limit, `memory` including swap counted once, and
   `pids` (4096 when the template sets none). There is no run-time default beyond that.
 - The template's `timeout:` is enforced by the link; at its end the container is killed with `SIGKILL`. A person can kill it
   sooner from the hub.
-
-The settings that give an agent extra privileges are refused under a job template: `drop_capabilities: false`, `cap_add`,
-`security_opt`, `workspaces`, `ports` and a `browser`. A job always drops every capability, mounts only its bundle read-only,
-serves no port and runs no browser, so approving a job cannot also mean Docker inside it, a workspace, a published port or a
-browser.
 
 Every end cleans up: the proxy credential is revoked, the container and its network are removed, the bundle is dropped from
 the control sidecar's records (the file names stay; the hub keeps its verified copy for the audit record), the hub gets the end

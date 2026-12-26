@@ -39,8 +39,8 @@ In short:
 
 ## Requirements
 
-Linux with Docker or Podman, reached through `DOCKER_HOST` like the docker CLI does (default `/var/run/docker.sock`). Docker is
-the engine to start with. Rootless Podman, gVisor and sysbox are covered in [Installing](install.md), as advanced setups.
+Linux with a container engine. Docker is the one to start with; [pick an engine](install.md#pick-an-engine) has the others, and the
+sandboxed runtimes: gVisor, Kata and sysbox.
 
 Run `egzo system check` to check the engine and its isolation. [the security model](security.md) says what the isolation does and
 does not give you.
@@ -60,10 +60,3 @@ access and package registries; it writes `egzo.yaml` (with a `scratchpad` worksp
 then prints the next commands (`egzo project up`, and `egzo project register` when it names a hub). Check the generated
 file before `egzo project up`. Next: [the project file](project-file.md), then [managing projects](managing-projects.md)
 and [sandboxing agents](sandboxing.md). If something misbehaves, see [troubleshooting](troubleshooting.md).
-
-## Status
-
-Working on Docker: validation, `project up` / `agent spawn` / `agent rm` / `project down`, templates and instances, the egress proxy with
-credential injection, git workspaces, Claude Code, OpenCode, Codex and pi, message delivery, declared ports, and the operator commands. Not yet:
-the Podman, gVisor and sysbox spec runs are reported in CI but are not required checks. A separate web UI, [the hub](hub.md), is built and is not part
-of the CLI. Binaries and images are published for Linux (amd64 and arm64), still as early 0.x releases ([1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1)).

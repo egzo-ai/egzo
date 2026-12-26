@@ -6,8 +6,7 @@ template names another runtime for its agents ([`runtime:`](project-file.md#runt
 only). Making that default sysbox's `sysbox-runc` is a decision for the host, and `egzo system check` reports which runtime is in
 use.
 
-Sysbox is **experimental** in 1.0: its CI cell runs every spec but does not hold a release (below). The supported platforms are
-Docker on amd64 and arm64, gVisor and Kata. Sysbox works on **rootful Docker only**. On Podman it does not apply (sysbox is
+Sysbox is **experimental** ([what that means](install.md#pick-an-engine)). It works on **rootful Docker only**. On Podman it does not apply (sysbox is
 registered as a Docker runtime and needs root and systemd on the host), and a rootless engine cannot use it.
 
 ## Why sysbox
@@ -40,12 +39,10 @@ engine asks for: a container whose init is a non-root user starts with **no capa
 process that becomes root could reach, stays **full**, whatever egzo drops. What keeps an egzo agent from becoming root in
 its sandbox under sysbox is `no-new-privileges`, which egzo sets on every agent that keeps no capability.
 
-**Docker inside an agent.** Sysbox, a template with `drop_capabilities: false` ([the project file](project-file.md#capabilities))
-and a harness image with Docker inside, `egzo-harness-<harness>-docker` ([images](images.md#docker-inside-an-agent)), together
-give an agent Docker in its own sandbox. Without `no-new-privileges`, the image's `sudo` makes the agent root in its container:
+**Docker inside an agent.** Under sysbox an agent can run Docker in its own sandbox: the recipe is in
+[images](images.md#docker-inside-an-agent). Without `no-new-privileges`, the image's `sudo` makes the agent root in its container:
 root that sysbox maps to an unprivileged host uid, with the mounts and namespaces a Docker daemon needs, and no host socket or
-`--privileged`. The image starts the daemon that way before the harness. What the agent can do as root in its sandbox is in
-[the security model](security.md). [`projects/docker-in-docker`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/docker-in-docker) in egzo-examples is a
+`--privileged`. [`projects/docker-in-docker`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/docker-in-docker) in egzo-examples is a
 project ready to run.
 
 The rest of what sysbox is known for stays out of reach:
@@ -146,9 +143,7 @@ they cost in a normal container. Two things are slower:
 - **`/proc` and `/sys` reads and writes** go through `sysbox-fs`, a FUSE daemon, for the parts it virtualizes. Tools that
   scan `/proc` heavily pay a little more than in a plain container; ordinary file access is untouched.
 
-We have not measured these for egzo's workloads. The spec suite has a `docker-sysbox` reference platform for this host; its
-CI cell is experimental: sysbox is experimental in 1.0, and a red `docker-sysbox` does not hold a release
-([specs/README.md](../specs/README.md#in-ci)). The supported platforms in 1.0 are Docker on amd64 and arm64, gVisor and Kata.
+We have not measured these for egzo's workloads.
 
 ## If something fails
 

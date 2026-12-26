@@ -47,8 +47,8 @@ most 120 characters). A person may leave it out (`--subject` is optional, and so
 start of the message's first line. What answers a request (a question, an update, the result) carries its subject as `Re: ...`. The
 subject is the sender's words like the text, so it is never typed into the terminal either.
 
-`--wait` prints progress notes to stderr and the answer to stdout. Exit codes: 0 done, 3 declined, 4 failed, 5 the
-`--timeout` passed (the message stays open).
+`--wait` prints progress notes to stderr and the answer to stdout. Exit codes: 0 done, 3 declined, 4 failed (for example, the
+instance was removed), 5 the `--timeout` passed (the message stays open).
 
 ## What agents can do
 
