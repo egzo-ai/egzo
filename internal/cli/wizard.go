@@ -505,6 +505,7 @@ func (u *terminalUI) selectOne(label string, options []string) (int, error) {
 		fmt.Fprint(u.out, "\x1b[K")
 	}
 	draw()
+	fmt.Fprint(u.out, "\r\nleft/right to choose, enter to continue\x1b[1A\r")
 	for {
 		b, err := u.readByte()
 		if err != nil {
@@ -512,10 +513,10 @@ func (u *terminalUI) selectOne(label string, options []string) (int, error) {
 		}
 		switch b {
 		case 0x03, 0x04:
-			fmt.Fprint(u.out, "\r\n")
+			fmt.Fprint(u.out, "\x1b[1B\r\n")
 			return 0, errWizardCancelled
 		case '\r', '\n':
-			fmt.Fprint(u.out, "\r\n")
+			fmt.Fprint(u.out, "\x1b[1B\r\n")
 			return selected, nil
 		case 0x1b:
 			if err := u.arrow(func(key byte) {
@@ -569,6 +570,7 @@ func (u *terminalUI) multiSelect(label string, options []string, checked []bool)
 		fmt.Fprint(u.out, "\x1b[K")
 	}
 	draw()
+	fmt.Fprint(u.out, "\r\nspace to tick, enter to continue\x1b[1A\r")
 	for {
 		b, err := u.readByte()
 		if err != nil {
@@ -576,10 +578,10 @@ func (u *terminalUI) multiSelect(label string, options []string, checked []bool)
 		}
 		switch b {
 		case 0x03, 0x04:
-			fmt.Fprint(u.out, "\r\n")
+			fmt.Fprint(u.out, "\x1b[1B\r\n")
 			return nil, errWizardCancelled
 		case '\r', '\n':
-			fmt.Fprint(u.out, "\r\n")
+			fmt.Fprint(u.out, "\x1b[1B\r\n")
 			return slices.Clone(checked), nil
 		case ' ':
 			checked[selected] = !checked[selected]
