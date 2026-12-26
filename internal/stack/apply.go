@@ -26,7 +26,6 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/strslice"
-	"github.com/docker/docker/api/types/volume"
 
 	egzoconfig "github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -94,7 +93,9 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 	case "create volume":
 		for _, spec := range desired.Volumes {
 			if spec.Name == action.Name {
-				_, err := c.API.VolumeCreate(ctx, volume.CreateOptions{Name: spec.Name, Labels: spec.Identity.Labels()})
+				// ensureVolume inspects first: Docker's VolumeCreate silently returns an existing volume of that
+				// name, which would adopt a user's volume, chown it and let an undo delete it.
+				_, err := ensureVolume(ctx, c, spec.Name, spec.Identity)
 				return err
 			}
 		}
