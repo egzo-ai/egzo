@@ -7,7 +7,7 @@ send`, `logs`, `exec`, `start`, `stop`). The life of an instance after spawn (`p
 test_agent_lifecycle.py and test_agent_stale.py.
 
 One project is up for the whole module (`sandbox`): `coder` (an env and a prompt), `reviewer`, `broken` (an image that does not exist)
-and `tui` (the fake TUI of the session specs). Every spec starts from no instance."""
+`tui` (the fake TUI of the session specs) and `slow-tui` (the same, slow to start). Every spec starts from no instance."""
 
 import json
 import os
@@ -28,7 +28,7 @@ RESERVED_NAMES = ["coder", "reviewer", "control", "proxy", "prep", "control-1", 
 
 
 class Sandbox:
-    def __init__(self, project, engine, image, session_image):
+    def __init__(self, project, engine, image, session_image, slow_session_image):
         self.project = project
         self.engine = engine
         (project.root / "prompt.md").write_text("be brief\n")
@@ -37,6 +37,7 @@ class Sandbox:
             "reviewer": custom(image),
             "broken": custom("egzo-spec-no-such-image:0"),
             "tui": agent(harness="custom", image=session_image, env={"FAKE_TUI": "cat"}),
+            "slow-tui": agent(harness="custom", image=slow_session_image, env={"FAKE_TUI": "cat"}),
         })
         project.up(self.document)
 
@@ -54,7 +55,8 @@ class Sandbox:
 
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine, egzo):
-    return Sandbox(shared_project, engine, engine.agent_image(), engine.session_image(egzo.binary))
+    return Sandbox(shared_project, engine, engine.agent_image(), engine.session_image(egzo.binary),
+                   engine.slow_session_image(egzo.binary))
 
 
 @pytest.fixture(autouse=True)
@@ -266,6 +268,15 @@ def test_wait_times_out_with_exit_5_and_leaves_the_instance_and_the_message_open
     assert result.returncode == 5, (result.stdout, result.stderr)
     assert engine.instance(p.name, "slow").raw["State"]["Running"] is True
     assert any("never answered" in row["TEXT"] for row in sandbox.messages_to("slow"))
+
+
+def test_attach_waits_for_an_agent_that_is_still_starting(sandbox):
+    client = sandbox.project.pty("agent spawn slow-tui early --attach", timeout=60)
+    client.expect(b"READY")
+    client.send(CTRL_RIGHT_BRACKET)
+    client.expect(pexpect.EOF)
+    client.close()
+    assert client.exitstatus == 0
 
 
 def test_attach_opens_the_terminal_of_the_new_instance_and_delivers_the_first_message(sandbox, engine):
