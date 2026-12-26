@@ -66,7 +66,7 @@ type Host struct {
 	// queued are the hub's messages for after the turn that runs, kept here and submitted when it ends
 	queued []pendingMessage
 	seq    int
-	log    []envelope
+	log    []sentEnvelope
 	conns  map[*conn]struct{}
 	// clients are the clientIds that initialized or reconnected: one known gets what it missed, an unknown one a snapshot
 	clients map[string]bool
@@ -183,6 +183,14 @@ type envelope struct {
 	RejectionReason string         `json:"rejectionReason,omitempty"`
 }
 
+// sentEnvelope is an envelope as it was sent, for replays. The text is kept, not the action: the parts and tool calls in an action are
+// the live turn's own, which go on changing after it (a part grows with each delta).
+type sentEnvelope struct {
+	channel   string
+	serverSeq int
+	params    json.RawMessage
+}
+
 // keptEnvelopes is how many actions a Host keeps for replays; a client that missed more gets snapshots.
 const keptEnvelopes = 4096
 
@@ -275,11 +283,12 @@ func (h *Host) now() string { return h.cfg.Now().UTC().Format(time.RFC3339Nano) 
 func (h *Host) publish(channel string, action map[string]any, origin map[string]any, rejection string) {
 	h.seq++
 	e := envelope{Channel: channel, Action: action, ServerSeq: h.seq, Origin: origin, RejectionReason: rejection}
-	h.log = append(h.log, e)
+	params, _ := json.Marshal(e)
+	h.log = append(h.log, sentEnvelope{channel: channel, serverSeq: h.seq, params: params})
 	if len(h.log) > keptEnvelopes {
-		h.log = append([]envelope{}, h.log[len(h.log)-keptEnvelopes/2:]...)
+		h.log = append([]sentEnvelope{}, h.log[len(h.log)-keptEnvelopes/2:]...)
 	}
-	note, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "action", "params": e})
+	note, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "action", "params": json.RawMessage(params)})
 	for c := range h.conns {
 		if c.subscribed(channel) {
 			c.send(note)

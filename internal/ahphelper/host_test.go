@@ -47,11 +47,15 @@ func newHost(t *testing.T) (*Host, *typer) {
 	return h, ty
 }
 
-// actions is every action the Host published, with its envelope.
+// actions is every action the Host published, with its envelope, as it was sent.
 func actions(h *Host) []envelope {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return append([]envelope{}, h.log...)
+	out := make([]envelope, len(h.log))
+	for i, sent := range h.log {
+		_ = json.Unmarshal(sent.params, &out[i])
+	}
+	return out
 }
 
 func types(h *Host) []string {

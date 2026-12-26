@@ -243,11 +243,11 @@ func (h *Host) request(c *conn, data []byte) {
 		}
 		c.subscribe(served...)
 		// what it missed, when the Host still has all of it
-		if known && last <= h.seq && (len(h.log) == 0 || h.log[0].ServerSeq <= last+1) {
-			actions := []envelope{}
+		if known && last <= h.seq && (len(h.log) == 0 || h.log[0].serverSeq <= last+1) {
+			actions := []json.RawMessage{}
 			for _, e := range h.log {
-				if e.ServerSeq > last && c.subscribed(e.Channel) {
-					actions = append(actions, e)
+				if e.serverSeq > last && c.subscribed(e.channel) {
+					actions = append(actions, e.params)
 				}
 			}
 			answer(map[string]any{"type": "replay", "actions": actions, "missing": []string{}})

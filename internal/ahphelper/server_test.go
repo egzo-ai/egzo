@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -220,6 +221,73 @@ func TestAClientThatReconnectsGetsWhatItMissed(t *testing.T) {
 		"subscriptions": []any{main.Chat}})["result"].(map[string]any)
 	if result["type"] != "snapshot" || len(result["snapshots"].([]any)) != 1 {
 		t.Errorf("an unknown client gets snapshots: %v", result)
+	}
+}
+
+// A replay is what was sent, not what the turn became since: a part that held its later deltas too would show their text twice (#587).
+func TestAReplayIsWhatWasSentLive(t *testing.T) {
+	h, _ := newHost(t)
+	h.Events("b1", 0, []Event{{Kind: "ready", Provider: "claude-code", Session: testSession}})
+	main := ahp.SessionURIs(testSession)
+	first := connect(t, h, false)
+	first.ask("initialize", initialize)
+	first.wait("main", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
+	snap := first.ask("subscribe", map[string]any{"channel": main.Chat})["result"].(map[string]any)["snapshot"].(map[string]any)
+	seen := int(snap["fromSeq"].(float64))
+	h.Events("b1", 0, []Event{
+		{Kind: "prompt", Text: "tell me", Origin: "composer"},
+		{Kind: "turnStart", TurnID: "cc-1", Text: "tell me"},
+		{Kind: "thinking", TurnID: "cc-1", Step: 0, Block: 0, Text: "a st"},
+		{Kind: "thinking", TurnID: "cc-1", Step: 0, Block: 0, Text: "ory"},
+		{Kind: "text", TurnID: "cc-1", Step: 0, Block: 1, Text: "Once up"},
+		{Kind: "text", TurnID: "cc-1", Step: 0, Block: 1, Text: "on a "},
+		{Kind: "text", TurnID: "cc-1", Step: 0, Block: 1, Text: "time"},
+		{Kind: "tool", TurnID: "cc-1", Step: 0, Block: 2, ID: "toolu_1", Name: "Bash"},
+		{Kind: "toolCall", ID: "toolu_1", Tool: "Bash", Input: input(map[string]any{"command": "ls"}), Display: "Shell", Invocation: "Run `ls`", Past: "Ran `ls`"},
+		{Kind: "toolResult", ID: "toolu_1", Tool: "Bash", Text: "ok"},
+		{Kind: "text", TurnID: "cc-1", Step: 1, Block: 0, Text: "The "},
+		{Kind: "text", TurnID: "cc-1", Step: 1, Block: 0, Text: "end."},
+	})
+	last := 0
+	for _, e := range actions(h) {
+		if e.Channel == main.Chat {
+			last = e.ServerSeq
+		}
+	}
+	live := []any{}
+	for len(live) == 0 || int(live[len(live)-1].(map[string]any)["serverSeq"].(float64)) < last {
+		m := first.wait("an action", func(m map[string]any) bool { return m["method"] == "action" })
+		if m["params"].(map[string]any)["channel"] == main.Chat {
+			live = append(live, m["params"])
+		}
+	}
+
+	for missed := range live { // cut after each action
+		from := seen
+		if missed > 0 {
+			from = int(live[missed-1].(map[string]any)["serverSeq"].(float64))
+		}
+		again := connect(t, h, false)
+		again.wait("main", func(m map[string]any) bool { return m["method"] == ahp.MainSessionMethod })
+		result := again.ask("reconnect", map[string]any{"channel": ahp.RootChannel, "clientId": "hub-1", "lastSeenServerSeq": from,
+			"subscriptions": []any{main.Chat}})["result"].(map[string]any)
+		if result["type"] != "replay" || !reflect.DeepEqual(result["actions"], live[missed:]) {
+			t.Fatalf("cut after %d actions, the replay is not what was sent:\n%v\nwant\n%v", missed, result["actions"], live[missed:])
+		}
+	}
+	text := map[string]string{}
+	for _, a := range live {
+		switch action := a.(map[string]any)["action"].(map[string]any); action["type"] {
+		case "chat/responsePart":
+			part := action["part"].(map[string]any)
+			text[part["id"].(string)], _ = part["content"].(string)
+		case "chat/delta", "chat/reasoning":
+			text[action["partId"].(string)] += action["content"].(string)
+		}
+	}
+	joined := fmt.Sprint(text)
+	if !strings.Contains(joined, "Once upon a time") || !strings.Contains(joined, "The end.") || strings.Count(joined, "time") != 1 {
+		t.Errorf("the parts put together = %v", text)
 	}
 }
 
