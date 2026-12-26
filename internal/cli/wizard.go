@@ -84,6 +84,7 @@ type wizardAnswers struct {
 	repoURL     string
 	githubToken string
 	github      bool
+	hubURL      string
 	fullAccess  bool
 	registries  []int
 }
@@ -92,9 +93,9 @@ func newWizardCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "wizard",
 		Short: "Ask a few questions and write egzo.yaml and .env",
-		Long: "Ask a few questions about the agent, the repository, internet access and package registries, then write\n" +
-			"egzo.yaml and the project's secrets in .env. An existing egzo.yaml is never overwritten. Answers are typed\n" +
-			"at the terminal; there are no flags.",
+		Long: "Ask a few questions about the agent, the repository, the hub, internet access and package registries,\n" +
+			"then write egzo.yaml and the project's secrets in .env. An existing egzo.yaml is never overwritten. Answers\n" +
+			"are typed at the terminal; there are no flags.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := os.Getwd()
@@ -143,16 +144,15 @@ func runWizard(dir string, cmd *cobra.Command) error {
 	if answers.harness.signIn != "" {
 		fmt.Fprintln(out, answers.harness.signIn)
 	}
-	if secrets.canStart {
-		start, err := ui.confirm("Start it now?", true)
-		if err != nil {
-			return err
-		}
-		if start {
-			return startWizardProject(cmd, answers.harness.agent)
-		}
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "Next:")
+	fmt.Fprintln(out, "  egzo project up")
+	if answers.hubURL != "" {
+		fmt.Fprintln(out, "  egzo project register       # code: Settings, Links in the hub")
+		fmt.Fprintf(out, "Then spawn an agent in the hub, or with: egzo agent spawn %s --attach\n", answers.harness.agent)
+	} else {
+		fmt.Fprintf(out, "Then spawn an agent with: egzo agent spawn %s --attach\n", answers.harness.agent)
 	}
-	fmt.Fprintf(out, "next: `egzo project up`, then `egzo agent spawn %s --attach`\n", answers.harness.agent)
 	return nil
 }
 
@@ -193,7 +193,7 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 		return answers, err
 	}
 	answers.repoURL = repo
-	if gitHost(answers.repoURL) == "github.com" {
+	if answers.repoURL != "" && gitHost(answers.repoURL) == "github.com" {
 		if value, ok := os.LookupEnv("GITHUB_TOKEN"); ok {
 			if value == "" {
 				return answers, emptyEnvError("GITHUB_TOKEN")
@@ -209,6 +209,12 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 			answers.github = answers.githubToken != ""
 		}
 	}
+
+	hubURL, err := askHub(ui)
+	if err != nil {
+		return answers, err
+	}
+	answers.hubURL = hubURL
 
 	access, err := ui.selectOne("Internet access?", []string{"Limited", "Full"})
 	if err != nil {
@@ -235,8 +241,11 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 
 func wizardYAML(answers wizardAnswers) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "secret_key: env/%s     # seals what egzo keeps at rest; env/ is the environment or .env\n\n", scaffoldSecretKey)
-	b.WriteString("egress:\n  default:                      # everything not allowed here is denied\n")
+	fmt.Fprintf(&b, "secret_key: env/%s     # seals what egzo keeps at rest; env/ is the environment or .env\n", scaffoldSecretKey)
+	if answers.hubURL != "" {
+		fmt.Fprintf(&b, "hub: %s\n", answers.hubURL)
+	}
+	b.WriteString("\negress:\n  default:                      # everything not allowed here is denied\n")
 	if allow := wizardAllow(answers); len(allow) > 0 {
 		if len(allow) == 1 && allow[0] == "*" {
 			b.WriteString("    allow: [\"*\"]\n")
@@ -249,16 +258,19 @@ func wizardYAML(answers wizardAnswers) string {
 	if answers.github {
 		b.WriteString("      github: env/GITHUB_TOKEN\n")
 	}
-	fmt.Fprintf(&b, `
-workspaces:
-  repo:
-    git: { url: %q }
-
-agents:
-  %s:
-    harness: %s
-    workspaces: [repo]
-`, answers.repoURL, answers.harness.agent, answers.harness.name)
+	b.WriteString("\nworkspaces:\n")
+	if answers.repoURL != "" {
+		fmt.Fprintf(&b, "  repo:\n    git: { url: %q }\n", answers.repoURL)
+	}
+	b.WriteString("  scratchpad: {}\n")
+	workspaces := "scratchpad"
+	if answers.repoURL != "" {
+		workspaces = "repo, scratchpad"
+	}
+	fmt.Fprintf(&b, "\nagents:\n  %s:\n    harness: %s\n    workspaces: [%s]\n", answers.harness.agent, answers.harness.name, workspaces)
+	if answers.repoURL != "" {
+		b.WriteString("    workdir: repo\n")
+	}
 	return b.String()
 }
 
@@ -294,15 +306,22 @@ func gitHost(raw string) string {
 	return strings.ToLower(parsed.Hostname())
 }
 
-// askRepository asks until the answer is a URL egzo.yaml accepts, turning an SSH form into https.
+// askRepository asks until the answer is none or a URL egzo.yaml accepts, turning an SSH form into https.
 func askRepository(ui *terminalUI, dir string) (string, error) {
-	fallback := originURL(dir)
+	hint, fallback := "enter for none", "none"
+	if origin := originURL(dir); origin != "" {
+		hint, fallback = origin, origin
+	}
 	for {
-		raw, err := ui.input("Git repository?", fallback)
+		raw, err := ui.input("Git repository?", hint, fallback)
 		if err != nil {
 			return "", err
 		}
-		if raw = strings.TrimSpace(raw); raw == "" {
+		raw = strings.TrimSpace(raw)
+		if strings.EqualFold(raw, "none") {
+			return "", nil
+		}
+		if raw == "" {
 			fmt.Fprintln(ui.out, "A repository URL is required.")
 			continue
 		}
@@ -312,6 +331,28 @@ func askRepository(ui *terminalUI, dir string) (string, error) {
 			continue
 		}
 		return repo, nil
+	}
+}
+
+const defaultHubURL = "http://localhost:8080"
+
+// askHub asks for the hub's address, until it is none or an address config accepts.
+func askHub(ui *terminalUI) (string, error) {
+	for {
+		raw, err := ui.input("Hub address?", defaultHubURL+`, "none" for no hub`, defaultHubURL)
+		if err != nil {
+			return "", err
+		}
+		raw = strings.TrimSpace(raw)
+		if strings.EqualFold(raw, "none") {
+			return "", nil
+		}
+		address, problem := config.CheckHubURL(raw)
+		if problem != "" {
+			fmt.Fprintln(ui.out, problem)
+			continue
+		}
+		return address, nil
 	}
 }
 
@@ -367,7 +408,6 @@ func createWizardFile(path, content string) error {
 type wizardSecrets struct {
 	inDotenv bool
 	messages []string
-	canStart bool
 }
 
 func writeWizardSecrets(dir string, answers wizardAnswers) (wizardSecrets, error) {
@@ -410,7 +450,6 @@ func writeWizardSecrets(dir string, answers wizardAnswers) (wizardSecrets, error
 				result.messages = append(result.messages, "  "+entry)
 			}
 		}
-		result.canStart = len(missing) == 0
 		return result, nil
 	}
 
@@ -465,25 +504,7 @@ func writeWizardSecrets(dir string, answers wizardAnswers) (wizardSecrets, error
 		}
 		result.messages = append(result.messages, "added "+stack.DotenvFile+" to .gitignore")
 	}
-	result.canStart = true
 	return result, nil
-}
-
-func startWizardProject(cmd *cobra.Command, agent string) error {
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	for _, args := range [][]string{{"project", "up"}, {"agent", "spawn", agent, "--attach"}} {
-		child := exec.Command(executable, args...)
-		child.Stdin = cmd.InOrStdin()
-		child.Stdout = cmd.OutOrStdout()
-		child.Stderr = cmd.ErrOrStderr()
-		if err := child.Run(); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // terminalUI asks its questions on a terminal. It implements no editor: each question fits on one line.
@@ -661,13 +682,9 @@ func (u *terminalUI) arrow(apply func(byte)) error {
 	return nil
 }
 
-// input asks for a line, with defaultValue shown in brackets and taken when the line is empty.
-func (u *terminalUI) input(label, defaultValue string) (string, error) {
-	if defaultValue == "" {
-		fmt.Fprintf(u.out, "%-*s", wizardLabelWidth, label)
-	} else {
-		fmt.Fprintf(u.out, "%-*s[%s] ", wizardLabelWidth, label, defaultValue)
-	}
+// input asks for a line, with hint shown in brackets and defaultValue taken when the line is empty.
+func (u *terminalUI) input(label, hint, defaultValue string) (string, error) {
+	fmt.Fprintf(u.out, "%-*s[%s] ", wizardLabelWidth, label, hint)
 	line, err := u.readLine()
 	if err != nil {
 		return "", err
@@ -708,30 +725,6 @@ func (u *terminalUI) secret(label, note string) (string, error) {
 			if b >= 0x20 {
 				line = append(line, b)
 			}
-		}
-	}
-}
-
-func (u *terminalUI) confirm(label string, defaultYes bool) (bool, error) {
-	hint := "[y/N]"
-	if defaultYes {
-		hint = "[Y/n]"
-	}
-	for {
-		fmt.Fprintf(u.out, "%-*s%s ", wizardLabelWidth, label, hint)
-		line, err := u.readLine()
-		if err != nil {
-			return false, err
-		}
-		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "y", "yes":
-			return true, nil
-		case "n", "no":
-			return false, nil
-		case "":
-			return defaultYes, nil
-		default:
-			fmt.Fprintln(u.out, "please answer y or n")
 		}
 	}
 }

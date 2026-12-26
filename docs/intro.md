@@ -50,13 +50,16 @@ does not give you.
 ```console
 $ egzo project wizard                       # asks a few questions, writes egzo.yaml and .env
 $ egzo project up
+$ egzo project register                     # when the wizard wrote hub:, with a code from Settings, Links
 $ egzo agent spawn claude --attach          # the real Claude Code, in a sandbox: sign in with /login
 ```
 
-Detach with `Ctrl-]`; `egzo agent attach <name>` comes back. `egzo project wizard` fills the repository URL from your git
-`origin`, asks for the agent and its credentials, and writes the project's secrets in `.env`. Check the generated file
-before `egzo project up`. Next: [the project file](project-file.md), then [managing projects](managing-projects.md) and
-[sandboxing agents](sandboxing.md). If something misbehaves, see [troubleshooting](troubleshooting.md).
+Detach with `Ctrl-]`; `egzo agent attach <name>` comes back. `egzo project wizard` asks for the agent and its
+credentials, an optional git repository, a hub address (Enter for `http://localhost:8080`, `none` to skip), internet
+access and package registries; it writes `egzo.yaml` (with a `scratchpad` workspace) and the project's secrets in `.env`,
+then prints the next commands (`egzo project up`, and `egzo project register` when it names a hub). Check the generated
+file before `egzo project up`. Next: [the project file](project-file.md), then [managing projects](managing-projects.md)
+and [sandboxing agents](sandboxing.md). If something misbehaves, see [troubleshooting](troubleshooting.md).
 
 ## Status
 

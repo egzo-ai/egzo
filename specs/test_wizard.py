@@ -86,11 +86,8 @@ class Wizard:
             self.child.send(b" ")
         self.child.send(b"\r")
 
-    def finish(self, start_expected=True, answer_start="n"):
+    def finish(self):
         self.expect("Created egzo.yaml.")
-        if start_expected:
-            self.expect("Start it now?")
-            self.child.send((answer_start + "\r").encode())
         self.child.expect(pexpect.EOF)
         self.child.close()
         return self.output
@@ -100,7 +97,7 @@ class Wizard:
         self.child.close()
 
 
-def drive(project, *, harness="claude-code", key=API_KEY, repo=None, token="", full=False, registries=(), github=None):
+def drive(project, *, harness="claude-code", key=API_KEY, repo=None, token="", hub="none", full=False, registries=(), github=None):
     wizard = Wizard(project)
     wizard.choose("Agent?", HARNESSES.index(harness))
     if harness in ("opencode", "pi"):
@@ -112,6 +109,7 @@ def drive(project, *, harness="claude-code", key=API_KEY, repo=None, token="", f
         github = is_github(project, repo)
     if github:
         wizard.type("GitHub token?", token)
+    wizard.type("Hub address?", hub)
     wizard.choose("Internet access?", 1 if full else 0)
     if not full:
         wizard.registries(registries)
@@ -131,6 +129,10 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     assert [a["harness"] for a in document["agents"].values()] == [harness]
     services = document["egress"]["default"]["services"]
+    agent = next(iter(document["agents"].values()))
+    assert document["workspaces"]["scratchpad"] == {}
+    assert agent["workspaces"] == ["repo", "scratchpad"]
+    assert agent["workdir"] == "repo"
     assert project.sh("project check").returncode == 0, project.sh("project check").stdout
     if harness == "claude-code":
         assert services == {"claude": {"credential": {"method": "oauth"}}}
@@ -236,6 +238,7 @@ def test_wizard_asks_again_for_a_bad_repository_url_and_converts_ssh(project):
     wizard.child.send(b"git@github.com:acme/shop.git\r")
     wizard.expect("GitHub token?")
     wizard.child.send(b"\r")
+    wizard.type("Hub address?", "none")
     wizard.choose("Internet access?", 0)
     wizard.registries()
     output = wizard.finish()
@@ -303,13 +306,12 @@ def test_wizard_with_a_tracked_dotenv_names_variables_and_does_not_offer_to_star
     (project.root / ".env").write_text("PUBLIC=1\n")
     git(project, "add", ".env")
     wizard = drive(project, harness="opencode", token=GH_TOKEN)
-    output = wizard.finish(start_expected=False)
+    output = wizard.finish()
     assert wizard.child.exitstatus == 0, output
     assert (project.root / ".env").read_text() == "PUBLIC=1\n"
     assert "openssl rand -hex 32" in output
     assert "EGZO_PROJECT_SECRET_KEY" in output and "ANTHROPIC_API_KEY" in output and "GITHUB_TOKEN" in output
     assert API_KEY not in output and GH_TOKEN not in output
-    assert "Start it now?" not in output
     assert "egzo project up" in output and "egzo agent spawn opencode --attach" in output
 
 
@@ -375,6 +377,7 @@ def test_wizard_uses_keys_from_the_environment_without_asking(project):
     wizard.expect("using ANTHROPIC_API_KEY from your environment")
     wizard.type("Git repository?", DEFAULT_REPO)
     wizard.expect("using GITHUB_TOKEN from your environment")
+    wizard.type("Hub address?", "none")
     wizard.choose("Internet access?", 0)
     wizard.registries()
     output = wizard.finish()
@@ -437,6 +440,7 @@ def test_wizard_refuses_egzo_yaml_created_while_asking(project):
     (project.root / "egzo.yaml").write_text("name: someone-else\n")
     wizard.child.send((DEFAULT_REPO + "\r").encode())
     wizard.type("GitHub token?", "")
+    wizard.type("Hub address?", "none")
     wizard.choose("Internet access?", 0)
     wizard.registries()
     wizard.expect("egzo.yaml already exists; the wizard never overwrites it")
@@ -445,3 +449,45 @@ def test_wizard_refuses_egzo_yaml_created_while_asking(project):
     assert wizard.child.exitstatus != 0
     assert (project.root / "egzo.yaml").read_text() == "name: someone-else\n"
     assert not (project.root / ".env").exists()
+
+def test_wizard_enter_only_in_empty_folder_passes_project_check(project):
+    wizard = Wizard(project)
+    for label in ("Agent?", "Git repository?", "Hub address?", "Internet access?", "Package registries?"):
+        wizard.expect(label)
+        wizard.child.send(b"\r")
+    output = wizard.finish()
+    assert wizard.child.exitstatus == 0, output
+    document = yaml.safe_load((project.root / "egzo.yaml").read_text())
+    assert document["hub"] == "http://localhost:8080"
+    assert list(document["workspaces"]) == ["scratchpad"]
+    agent = next(iter(document["agents"].values()))
+    assert agent["workspaces"] == ["scratchpad"]
+    assert "workdir" not in agent
+    assert "github" not in document["egress"]["default"]["services"]
+    assert "egzo project register" in output and "in the hub" in output
+    assert project.sh("project check").returncode == 0
+
+
+def test_wizard_without_a_repository_skips_github_and_writes_scratchpad(project):
+    output = run_wizard(project, repo="none", hub="none")
+    assert "GitHub token?" not in output
+    assert "egzo project register" not in output and "in the hub" not in output
+    document = yaml.safe_load((project.root / "egzo.yaml").read_text())
+    assert "hub" not in document
+    assert list(document["workspaces"]) == ["scratchpad"]
+    assert "github" not in document["egress"]["default"]["services"]
+    assert project.sh("project check").returncode == 0
+
+
+def test_wizard_writes_the_hub_and_prints_register(project):
+    output = run_wizard(project, hub="")
+    document = yaml.safe_load((project.root / "egzo.yaml").read_text())
+    assert document["hub"] == "http://localhost:8080"
+    assert "egzo project register" in output and "in the hub" in output
+
+
+def test_wizard_agent_with_a_repository_starts_in_it(project):
+    run_wizard(project)
+    resolved = project.sh("project check --resolved").yaml()
+    agent = next(iter(resolved["agents"].values()))
+    assert agent["workdir"] == "/home/agent/workspace/repo"

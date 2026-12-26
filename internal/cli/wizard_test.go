@@ -94,8 +94,10 @@ func TestWizardYAMLIsAValidProjectForEveryHarness(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the wizard's file does not parse: %v\n%s", err, text)
 			}
-			if _, ok := file.Workspaces["repo"]; !ok {
-				t.Errorf("no repo workspace:\n%s", text)
+			for _, workspace := range []string{"repo", "scratchpad"} {
+				if _, ok := file.Workspaces[workspace]; !ok {
+					t.Errorf("no %s workspace:\n%s", workspace, text)
+				}
 			}
 			if len(file.Agents) != 1 {
 				t.Errorf("agents = %v", file.Agents)
@@ -107,10 +109,62 @@ func TestWizardYAMLIsAValidProjectForEveryHarness(t *testing.T) {
 			if len(warnings) != 0 {
 				t.Errorf("warnings = %v: the first agent must be able to reach its provider", warnings)
 			}
-			if _, ok := resolved.Agents[harness.agent]; !ok {
+			agent, ok := resolved.Agents[harness.agent]
+			if !ok {
 				t.Errorf("agents = %v, want one named %q", resolved.Agents, harness.agent)
+			} else if agent.Workdir != config.WorkspaceRoot+"/repo" {
+				t.Errorf("workdir = %q, want the repository", agent.Workdir)
 			}
 		})
+	}
+}
+
+func TestWizardYAMLWithoutARepositoryOrHub(t *testing.T) {
+	answers := harnessAnswers("claude-code")
+	answers.repoURL = ""
+	text := wizardYAML(answers)
+	if strings.Contains(text, "github") || strings.Contains(text, "repo") || strings.Contains(text, "hub:") {
+		t.Errorf("no repository or hub should have no github, repo or hub:\n%s", text)
+	}
+	file, err := config.Parse([]byte(text))
+	if err != nil {
+		t.Fatalf("the wizard's file does not parse: %v\n%s", err, text)
+	}
+	if len(file.Workspaces) != 1 {
+		t.Errorf("workspaces = %v, want only scratchpad", file.Workspaces)
+	}
+	if _, ok := file.Workspaces["scratchpad"]; !ok {
+		t.Errorf("no scratchpad workspace:\n%s", text)
+	}
+	resolved, _, err := config.Resolve(file, "demo", t.TempDir())
+	if err != nil {
+		t.Fatalf("the wizard's file does not resolve: %v\n%s", err, text)
+	}
+	agent := resolved.Agents["claude"]
+	if len(agent.Workspaces) != 1 || agent.Workspaces[0].Name != "scratchpad" {
+		t.Errorf("workspaces = %+v, want only scratchpad", agent.Workspaces)
+	}
+	if agent.Workdir != config.WorkspaceRoot+"/scratchpad" {
+		t.Errorf("workdir = %q, want scratchpad", agent.Workdir)
+	}
+	if resolved.Hub != nil {
+		t.Errorf("hub = %+v, want none", resolved.Hub)
+	}
+}
+
+func TestWizardYAMLWritesTheHub(t *testing.T) {
+	answers := harnessAnswers("claude-code")
+	answers.hubURL = "http://localhost:8080"
+	file, err := config.Parse([]byte(wizardYAML(answers)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, _, err := config.Resolve(file, "demo", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Hub == nil || resolved.Hub.URL != "http://localhost:8080" {
+		t.Errorf("hub = %+v, want http://localhost:8080", resolved.Hub)
 	}
 }
 
@@ -232,7 +286,7 @@ func TestWriteWizardSecretsMakesTheSecretKeyInDotenv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.inDotenv || !result.canStart {
+	if !result.inDotenv {
 		t.Errorf("result = %+v", result)
 	}
 	dotenv := filepath.Join(dir, stackDotenv())
@@ -267,7 +321,7 @@ func TestWriteWizardSecretsKeepsExistingDotenvAndKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.inDotenv || !result.canStart {
+	if !result.inDotenv {
 		t.Errorf("result = %+v", result)
 	}
 	text := readFile(t, filepath.Join(dir, ".env"))
@@ -305,7 +359,7 @@ func TestWriteWizardSecretsWritesNothingToATrackedDotenv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.canStart || result.inDotenv {
+	if result.inDotenv {
 		t.Errorf("result = %+v", result)
 	}
 	if got := readFile(t, filepath.Join(dir, ".env")); got != "PUBLIC=1\n" {
@@ -327,7 +381,7 @@ func TestWizardKeepsASecretKeyFromTheEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.inDotenv || !result.canStart {
+	if result.inDotenv {
 		t.Errorf("result = %+v", result)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".env")); err == nil {
@@ -377,16 +431,16 @@ func TestAskRepositoryConvertsSSHAndAsksAgainForBadURLs(t *testing.T) {
 		if strings.Count(out.String(), "Git repository?") != 2 || !strings.Contains(out.String(), "must be an https URL") {
 			t.Errorf("output = %q", out.String())
 		}
-		if strings.Contains(out.String(), "[https://") {
-			t.Errorf("a default was shown without an origin: %q", out.String())
+		if !strings.Contains(out.String(), "[enter for none]") {
+			t.Errorf("no hint for an empty answer without an origin: %q", out.String())
 		}
 	})
-	t.Run("with no origin, an empty answer is asked again", func(t *testing.T) {
+	t.Run("without an origin, Enter means none", func(t *testing.T) {
 		in, err := os.CreateTemp(t.TempDir(), "in")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := in.WriteString("\nhttps://gitlab.com/acme/shop.git\n"); err != nil {
+		if _, err := in.WriteString("\n"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := in.Seek(0, 0); err != nil {
@@ -397,37 +451,107 @@ func TestAskRepositoryConvertsSSHAndAsksAgainForBadURLs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != "https://gitlab.com/acme/shop.git" {
-			t.Errorf("repo = %q", got)
+		if got != "" {
+			t.Errorf("repo = %q, want none", got)
 		}
-		if strings.Count(out.String(), "Git repository?") != 2 || !strings.Contains(out.String(), "A repository URL is required.") {
+		if !strings.Contains(out.String(), "[enter for none]") {
 			t.Errorf("output = %q", out.String())
+		}
+	})
+	t.Run("with an origin, none skips it", func(t *testing.T) {
+		dir := t.TempDir()
+		gitInit(t, dir, "git@github.com:acme/app.git")
+		in, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.WriteString("none\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		got, err := askRepository(&terminalUI{in: in, out: &out}, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "" {
+			t.Errorf("repo = %q, want none", got)
+		}
+		if !strings.Contains(out.String(), "[https://github.com/acme/app.git]") {
+			t.Errorf("origin default missing: %q", out.String())
 		}
 	})
 }
 
-func TestConfirmAsksAgainUntilYesOrNo(t *testing.T) {
-	in, err := os.CreateTemp(t.TempDir(), "in")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := in.WriteString("maybe\nn\n"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := in.Seek(0, 0); err != nil {
-		t.Fatal(err)
-	}
-	var out strings.Builder
-	got, err := (&terminalUI{in: in, out: &out}).confirm("Start it now?", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got {
-		t.Error("confirm = true, want false")
-	}
-	if strings.Count(out.String(), "Start it now?") != 2 || !strings.Contains(out.String(), "please answer y or n") {
-		t.Errorf("output = %q", out.String())
-	}
+func TestAskHubDefaultsSkipsAndAsksAgain(t *testing.T) {
+	t.Run("Enter takes the default", func(t *testing.T) {
+		in, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.WriteString("\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		got, err := askHub(&terminalUI{in: in, out: &out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "http://localhost:8080" {
+			t.Errorf("hub = %q", got)
+		}
+		if !strings.Contains(out.String(), `[http://localhost:8080, "none" for no hub]`) {
+			t.Errorf("output = %q", out.String())
+		}
+	})
+	t.Run("none skips it", func(t *testing.T) {
+		in, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.WriteString("none\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		got, err := askHub(&terminalUI{in: in, out: &out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "" {
+			t.Errorf("hub = %q, want none", got)
+		}
+	})
+	t.Run("asks again with the config reason", func(t *testing.T) {
+		in, err := os.CreateTemp(t.TempDir(), "in")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.WriteString("hub.example.org\nhttp://hub.example.org/\n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := in.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		got, err := askHub(&terminalUI{in: in, out: &out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "http://hub.example.org" {
+			t.Errorf("hub = %q", got)
+		}
+		if strings.Count(out.String(), "Hub address?") != 2 || !strings.Contains(out.String(), "not an address like https://hub.example.org") {
+			t.Errorf("output = %q", out.String())
+		}
+	})
 }
 
 func TestWithoutCredentials(t *testing.T) {
