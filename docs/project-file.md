@@ -243,6 +243,7 @@ agents:
   service), so agents hold no git credential, only their stand-in, and push their own work.
 - egzo keeps nothing in the project directory. `egzo project wizard` puts the secret key and the keys you enter in `.env` and,
   in a git repository, adds `.env` to `.gitignore` unless git ignores it already. It writes no secret to a `.env` git tracks.
+  It also adds an empty `scratchpad` workspace to the agent, and `workdir: repo` when the project has a git workspace.
 
 ## Agents
 
