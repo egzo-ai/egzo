@@ -1,8 +1,7 @@
 # Reference: hub accounts and sign-in
 
 How the hub models people and the ways they sign in: users, passwords, provider identities, sessions, usernames, the starter
-account, SSO, and what the hub asks of an OpenID Connect provider. For setting it up, see [Hub access](../hub-access.md). Moved
-from the design page `roadmap/hub-login.md` when the roadmap moved to GitHub issues.
+account, SSO, and what the hub asks of an OpenID Connect provider. For setting it up, see [Hub access](../hub-access.md).
 
 ## The model
 
@@ -95,9 +94,8 @@ The starter account's username is `admin`, set directly and not generated.
   - **Found, user enabled:** the user signs in, and the identity's snapshot and `last_login_at` are refreshed.
   - **Found, user disabled:** refused with a plain "sign-in refused" and no reason. Nothing is refreshed, no session is made, and
     **no new user is made**. The refusal is written to the audit log, for the operators.
-  - **Not found:** a new user is made (username as above) with a new identity and **no access**.
-- **Granting a teammate access.** They sign in once and see nothing, then an owner picks them from the candidates in a project's
-  Members tab, as today. There are no pre-grants and no invitations.
+  - **Not found:** refused, and nothing is stored, unless the person came with an [invite](../hub-access.md#invites): then a new user is
+    made (username as above) with a new identity and what the invite grants.
 - **Imported** from the `openid profile email` scopes, in the id_token and falling back to the userinfo endpoint: `email`,
   `email_verified`, `name`, `preferred_username` and `picture`. Groups, roles and anything else are not imported. Any of them may
   be missing; the username falls back as described above.
@@ -109,7 +107,7 @@ The starter account's username is `admin`, set directly and not generated.
   content security policy widens from `img-src 'self' data:` to `img-src 'self' data: https:`. An injected `<img>` could then send
   data to any https host, which matters only if markup injection ever appears (the app escapes text and the terminal is drawn by
   xterm). The image is requested with `referrerpolicy="no-referrer"`, only `https:` URLs are kept, and the initials show when it
-  cannot load. The docs say that avatar hosts see who views the page.
+  cannot load. Avatar hosts see who views the page.
 
 ## Linking an identity provider
 
@@ -134,31 +132,14 @@ So the move to SSO is: sign in as `admin`, click Link, sign in at the provider, 
 
 ## Changing the identity provider
 
-The hub trusts the one issuer it is configured with. What to expect when it changes (to document, in this order):
-
-- **Identities from the old issuer cannot sign in.** They stay in the database, listed under the user as "`<issuer>` (not the
-  current provider)", and the sessions made with them are ended when the hub starts with the new issuer. The log says so, naming
-  both issuers.
-- **Everyone who signs in at the new provider is a new user with no access,** even with the same email, since issuer and subject
-  differ. Their username is generated again, and gets a `-2` because the old user's name stays taken. Their old user's roles do
-  not follow. Nothing is merged, so nothing can be merged wrongly.
-- **A user who can still sign in with a password moves their own account:** Link the new provider (this adds an identity), then
-  Unlink the old one. Their roles, ownership and agents are untouched, since they belong to the user. In practice this is the
-  starter account. If `EGZO_LOCAL_LOGIN=false`, set it to `true` and restart first.
-- **Everyone else is granted again** by the owners of each project, after they sign in once. That includes other operators, who
-  have no password: `admin` promotes them again under Settings, Users. Then an operator disables the old users. Their agents,
-  and the audit log, still show their old username.
-- **The suggested order:** turn local login on and set the admin password, change the issuer and restart, sign in as `admin`, link
-  the new provider and unlink the old, have the team sign in, grant them (and promote the other operators), disable the old users,
-  turn local login off.
-- **Entra ID** gives each app registration its own subject: re-registering the app has the same effect as changing provider.
-- Not built: an operator action "move this user's roles to that user". If a team finds the re-granting too much, that is the next
-  step, not email matching.
+An identity belongs to one issuer, so nobody at a new provider is known to the hub: [what to expect, and the order to do it
+in](../hub-access.md#changing-the-identity-provider). Nothing is merged, so nothing can be merged wrongly. Not built: an operator action
+"move this user's roles to that user". If a team finds the re-granting too much, that is the next step, not email matching.
 
 ## Disabling users
 
-The hub has no hard delete of a
-person, and will not get one ([#112](https://github.com/egzo-ai/egzo/issues/112)), for the reason in "The model". Settings, Users gets **Disable** and **Enable** for an operator, with a confirmation:
+The hub has no hard delete of a person, for the reason in "The model". An operator disables and enables a person
+([people](../hub-access.md#people)):
 
 - **Disabled** means `disabled_at` is set (the time says when; the audit entry says by whom, and its detail names the user). The
   user's sessions end and their open terminals are closed. Sign-in is refused by password and by SSO alike, in the plain wording
@@ -167,31 +148,30 @@ person, and will not get one ([#112](https://github.com/egzo-ai/egzo/issues/112)
   new user. Their grants stay too and are dormant; enabling the user brings them back. The Members tab shows a disabled member
   as such, and the people picker leaves them out. An operator can **Remove identity** from a disabled user (only a disabled
   one), which frees it to be linked elsewhere; this is the way out of an accidental second user (see "Linking").
-- **An operator cannot be disabled**, so not yourself and never the last one: demote first, as the store enforces for deletion
-  today. The "no operator" start-up check counts enabled operators only.
+- **An operator cannot be disabled**, so not yourself and never the last one: demote first. The "no operator" start-up check counts enabled operators only.
 - **Their agents keep running.** Disabling is about signing in; an owner or administrator stops or removes agents as usual.
 - **Settings, Users hides disabled users** behind a filter, so the rows left by a provider switch do not clutter the list.
 - Not built: erasing a person. A self-hosted hub of this size can do it with the database if it must.
 
 ## OIDC
 
-What the code does today is already standard: discovery, authorization code flow, `state` and `nonce`, id_token verified against
+The sign-in is standard: discovery, authorization code flow, `state` and `nonce`, id_token verified against
 the provider's keys, identity is issuer plus `sub`. To be generic enough without testing every provider:
 
 - **PKCE (S256)** on every authorization request, as OAuth 2.1 and every current provider recommend. Providers that do not know it
   ignore the parameter.
-- **Client authentication** by whatever the provider's discovery document lists (`client_secret_basic`, then `_post`); today it is
-  the library's guess. A public client (no secret) with PKCE is allowed: `EGZO_OIDC_CLIENT_SECRET` becomes optional.
+- **Client authentication** by whatever the provider's discovery document lists (`client_secret_basic`, then `_post`).
+  A public client (no secret) with PKCE is allowed: `EGZO_OIDC_CLIENT_SECRET` is optional.
 - **Scopes.** `openid profile email` by default, `EGZO_OIDC_SCOPES` to replace them (some providers want `offline_access`, some
   reject scopes they do not know).
 - **Claims.** As in "Signing in with SSO". The userinfo fallback covers providers that leave claims out of the id_token (Entra ID
   and Okta can).
-- **Issuer matching** is exact, as the spec says, and the issuer is stored exactly as configured. Today `config.go` trims a trailing
-  `/` from `EGZO_OIDC_ISSUER`, which breaks Auth0 (its issuer ends with `/`); that trim goes. The error for a mismatch names both strings, so a trailing slash or `http` against
+- **Issuer matching** is exact, as the spec says, and the issuer is stored exactly as configured, a trailing `/` included (Auth0's
+  ends with one). The error for a mismatch names both strings, so a trailing slash or `http` against
   `https` is visible at once.
 - **Redirect address** is `<public URL>/auth/callback`. The login page and the logs show the exact value, so it can be pasted into
   the provider's client registration.
-- **Private CA.** Go reads `SSL_CERT_FILE` and `SSL_CERT_DIR`; the docs say so, with a compose example. No hub-specific variable.
-- **Reachability.** The hub (server side) and the browser both need the issuer. Documented as the first thing to check.
+- **Private CA.** Go reads `SSL_CERT_FILE` and `SSL_CERT_DIR`: no hub-specific variable.
+- **Reachability.** The hub (server side) and the browser both need the issuer.
 - **Not in scope.** Groups or roles from claims (roles stay in the hub), RP-initiated logout (signing out ends the hub session
   only), back-channel logout, more than one issuer at a time (the schema allows it), SAML.
