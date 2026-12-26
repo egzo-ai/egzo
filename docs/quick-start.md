@@ -49,9 +49,10 @@ Next:
   egzo project up
   egzo project register       # code: Settings, Links in the hub
 Then spawn an agent in the hub, or with: egzo agent spawn claude --attach
+Sign in with your Claude subscription where Claude Code asks (/login): the proxy keeps the sign-in, and every agent after the first starts signed in
 ```
 
-Keep the repository shown or enter one (leave it empty for none), keep `Hub address?` at `http://localhost:8080`, and answer the rest. OpenCode and pi also ask for an Anthropic API key.
+Press Enter to keep the repository shown, or for none when none is shown; type `none` to skip it. A github.com repository also asks for a GitHub token; Enter skips it. Keep `Hub address?` at `http://localhost:8080`, and answer the rest. OpenCode and pi also ask for an Anthropic API key.
 
 Then bring the project up and link it. In the hub, open **Settings, Links**, click **Link a project**, and give the code it shows when `egzo project register` asks for it:
 
@@ -62,7 +63,7 @@ egzo project register
 
 ## Spawn an agent
 
-In the hub, open the project and click **Spawn**. Its page opens the agent's terminal. In a Claude Code agent, run `/login` and choose your Claude subscription; the proxy keeps the sign-in.
+In the hub, open the project and click **Spawn agent**; fill in the form and click **Spawn**. The agent's page opens with its terminal.
 
 Or spawn it from the project folder:
 
