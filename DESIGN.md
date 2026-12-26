@@ -492,9 +492,8 @@ templates are declared and published by `up`.
   does: the environment wins, even a variable set to nothing; Compose's own parser (`compose-go/v2/dotenv`), so the
   syntax and `${VAR}` are Compose's; no file, or a directory, is no variable. The file is read only for a variable the
   environment lacks. Its errors keep a line number and egzo's own words, never the parser's message (it can quote a
-  value). `project check` says which secrets came from `.env`. A secret name must be a valid variable name. It is accepted but discouraged (every process of the user can read it, and
-  it ends up in shell history and dotfiles): every command that loads a project that refers to an `env/` secret (the secret key included), except the ones that relay a process's own output (`exec`, `attach`, `logs`), prints
-  `Using ENV var based secret backend is not recommended.` on stderr, once, and goes on.
+  value). `project check` says which secrets came from `.env`. A secret name must be a valid variable name. It is accepted, and an encrypted store is better (every process of the user can read it, and
+  it ends up in shell history and dotfiles): `project check` has an `info` line that recommends an encrypted store. The other commands say nothing.
 - **`pass`** runs the `pass` program (https://www.passwordstore.org/) directly, `pass show <name>`, with the
   secret name as the entry name, slashes included (a name never starts with `-`, and egzo passes it after `--`,
   so it cannot be taken for an option). The secret is the first line of the entry (pass's own convention; the

@@ -14,7 +14,7 @@ import pytest
 
 from support import FakePass, agent, spec, uses
 
-ENV_WARNING = "Using ENV var based secret backend is not recommended."
+ENV_INFO = "info using an encrypted password store (pass) for secrets is recommended"
 
 
 def vault(backend, **extra):
@@ -166,19 +166,24 @@ def test_a_vault_name_cannot_contain_a_slash(project):
     assert "a/b" in result.stderr
 
 
-# --- the env backend works and says it is not recommended -------------------------------------------------------------
+# --- the env backend works, and project check says there is better -----------------------------------------------------
 
 
-def test_the_env_backend_warns_that_it_is_not_recommended(project):
+def test_project_check_recommends_an_encrypted_store_to_a_project_that_reads_the_environment(project):
+    project.write(spec(**uses("env/TOKEN")))
+    result = project.sh("project check", env={"TOKEN": "x"})
+    assert result.stdout.splitlines().count(ENV_INFO) == 1, result.stdout
+
+
+def test_the_other_commands_say_nothing_about_the_env_backend(project):
     result = project.config(spec(**uses("env/TOKEN")))
-    assert result.returncode == 0, result.stderr
-    assert result.stderr.count(ENV_WARNING) == 1
+    assert result.returncode == 0 and result.stderr == ""
 
 
-def test_a_project_without_an_env_vault_gets_no_such_warning(project, fake_pass):
-    result = project.config(spec(**uses("main/token", backend="pass"), secret_key="main/egzo/key"), env=fake_pass.env)
-    assert result.returncode == 0, result.stderr
-    assert ENV_WARNING not in result.stderr
+def test_a_project_without_an_env_secret_gets_no_such_line(project, fake_pass):
+    project.write(spec(**uses("main/token", backend="pass"), secret_key="main/egzo/key"))
+    result = project.sh("project check", env=fake_pass.env)
+    assert "recommended" not in result.stdout + result.stderr
 
 
 def test_the_env_backend_reads_the_variable_of_the_same_name(project):
