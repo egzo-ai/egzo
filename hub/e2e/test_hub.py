@@ -1733,6 +1733,8 @@ def test_the_agents_keep_their_height_and_place_when_late_resources_come(single_
     expect(coder.locator(".vgauge[data-loading]")).to_have_count(2)
     expect(other.locator(".vgauge[data-loading]")).to_have_count(2)
     expect(page.locator("[data-testid=agents] [data-agent=reviewer-1] [data-loading]")).to_have_count(0)
+    # an empty gauge has no value to announce
+    expect(page.locator("[data-testid=agents]").locator("[role=progressbar], [aria-valuenow]")).to_have_count(0)
     before = boxes(listed)
     assert len(before) >= 7, before
     held.pop().continue_()
@@ -1743,17 +1745,21 @@ def test_the_agents_keep_their_height_and_place_when_late_resources_come(single_
     expect(other.locator(".c-res").first).to_contain_text("—")
 
     # the details: what is under the gauges stays where it is
-    rows = "[data-testid=agent-panel] .metaline > span, [data-testid=background-task]"
-    page.goto(single_hub.url + single_hub.a("coder-1") + "/activity")
-    details = page.get_by_test_id("agent-panel")
-    page.get_by_test_id("details-toggle").wait_for()
-    if not details.is_visible():
-        page.get_by_test_id("details-toggle").click()
-    expect(details.locator(".gauge[data-loading]")).to_have_count(2)
-    before = boxes(rows)
-    held.pop().continue_()
-    expect(details.get_by_test_id("memory")).to_have_text("memory 312MiB / 4GiB")
-    assert boxes(rows) == before
+    rows = "[data-testid=agent-panel] .group, [data-testid=agent-panel] .metaline > span, [data-testid=background-task]"
+    # a stopped agent has its limits, and no gauge
+    for agent, gauges, memory in (("coder-1", 2, "memory 312MiB / 4GiB"), ("reviewer-1", 0, "memory no limit")):
+        page.goto(single_hub.url + single_hub.a(agent) + "/activity")
+        details = page.get_by_test_id("agent-panel")
+        page.get_by_test_id("details-toggle").wait_for()
+        if not details.is_visible():
+            page.get_by_test_id("details-toggle").click()
+        expect(details.locator(".blank[data-loading]")).to_have_count(3)
+        expect(details.locator(".gauge[data-loading]")).to_have_count(gauges)
+        expect(details.locator("[role=progressbar], [aria-valuenow]")).to_have_count(0)
+        before = boxes(rows)
+        held.pop().continue_()
+        expect(details.get_by_test_id("memory")).to_have_text(memory)
+        assert boxes(rows) == before, agent
     context.close()
 
 

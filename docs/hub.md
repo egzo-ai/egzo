@@ -442,7 +442,7 @@ with the value on it, amber from 70% and red from 90%:
 
 Their tooltips give each against its limit (the template's `resources.memory` and `resources.cpus`) with the share of it:
 `312MiB / 4GiB`, `0.4 / 2 CPUs`, or `no limit`. An agent that does not run shows its limits: `limit 4GiB`, `limit 2 CPUs`, `no limit`.
-A running agent's gauges are empty until the project answers, and a `—` when it is offline or does not say.
+A running agent's gauges are empty until the project answers, and a `—` when it does not say. A project that goes offline while the page is open keeps the last values.
 Each agent's details say the same in full, and its runtime, by what isolates it: `docker` (runc or crun), `gvisor` (runsc), `sysbox`,
 `microvm` (Kata) or `podman`, and a runtime egzo does not know by its own name, the engine's own (`docker/runc`, `docker/kata`) in its
 tooltip. On Podman it is the default, the only one egzo lets an agent have there: `podman/crun`. Podman sends no earlier reading with a single one, which the CPUs used between two readings need, so on Podman

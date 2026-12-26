@@ -26,6 +26,8 @@
   const cpuPct = $derived(resources ? usagePercent(resources.usage?.cpus, resources.cpus) : null);
   const a = $derived(data?.agent);
   const made = $derived(!!a?.state);
+  // the project says what its agents may use: the rows are there before their values, so nothing moves when these come
+  const reported = $derived(made && !a?.removedAt && !featureOff(data?.project, "resources"));
   const running = $derived(!!a?.running);
   const busy = $derived(a?.task?.state === "running");
   const offline = $derived(!!data?.project.offlineSince);
@@ -105,7 +107,7 @@
         {/if}
       </div>
       {#if a.previews?.length}<Previews agent={a.name} previews={a.previews} off={featureOff(data.project, "previews")} />{/if}
-      {#if resources || a.holder || running}
+      {#if resources || a.holder || running || reported}
         <section class="group" aria-labelledby="dg-res">
           <h3 class="h-section" id="dg-res">Resources</h3>
           <div class="metaline">
@@ -115,11 +117,11 @@
               <span data-testid="runtime" title={resources.runtime}><span class="k">runtime</span> <span class="v">{runtimeLabel(resources.runtime)}</span></span>
               <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
               <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
-            {:else if running && !featureOff(data.project, "resources")}
+            {:else if reported}
               <!-- the same rows, empty until the link answers; a dash when it has nothing on this agent -->
               <span aria-busy={loading || undefined}><span class="k">runtime</span> {@render noValue()}</span>
               {#each ["memory", "CPU"] as label (label)}
-                <span class="usage" aria-busy={loading || undefined}><span class="k">{label}</span> {@render noValue()}{#if loading}<span class="gauge" data-loading></span>{/if}</span>
+                <span class="usage" aria-busy={loading || undefined}><span class="k">{label}</span> {@render noValue()}{#if loading && running}<span class="gauge" data-loading></span>{/if}</span>
               {/each}
             {/if}
           </div>
