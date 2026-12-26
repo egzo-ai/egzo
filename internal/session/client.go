@@ -61,21 +61,42 @@ const resetTerminal = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x
 // prepared (its clones, its certificates, its harness's setup).
 var startWait = 30 * time.Second
 
-// dialSession connects to the holder's socket, and waits for it while it is not there yet, or is an earlier boot's.
-func dialSession(socket string) (net.Conn, error) {
+// waitingNotice is what a terminal shows meanwhile, on a line cleared when the wait ends.
+const (
+	waitingNotice = "\rwaiting for the agent to start..."
+	clearNotice   = "\r\x1b[K"
+)
+
+// dialSession connects to the holder's socket, and waits for it while it is not there yet, or is an earlier boot's. It says so on
+// notice, unless that is nil.
+func dialSession(socket string, notice io.Writer) (net.Conn, error) {
 	deadline := time.Now().Add(startWait)
+	said := false
+	defer func() {
+		if said {
+			_, _ = io.WriteString(notice, clearNotice) // best effort: the terminal may be gone
+		}
+	}()
 	for {
 		conn, err := net.Dial("unix", socket)
 		notYet := errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED)
 		if err == nil || !notYet || time.Now().After(deadline) {
 			return conn, err
 		}
+		if notice != nil && !said {
+			said = true
+			_, _ = io.WriteString(notice, waitingNotice) // best effort: the terminal may be gone
+		}
 		time.Sleep(100 * time.Millisecond)
 	}
 }
 
 func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Writer) (int, error) {
-	conn, err := dialSession(socket)
+	var notice io.Writer // a pipe gets exactly the program's bytes
+	if term.IsTerminal(int(in.Fd())) {
+		notice = out
+	}
+	conn, err := dialSession(socket, notice)
 	if err != nil {
 		return 0, fmt.Errorf("no session in this container (is the agent's harness running through `egzo agent run`?): %w", err)
 	}

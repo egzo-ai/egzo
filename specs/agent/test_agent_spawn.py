@@ -272,6 +272,7 @@ def test_wait_times_out_with_exit_5_and_leaves_the_instance_and_the_message_open
 
 def test_attach_waits_for_an_agent_that_is_still_starting(sandbox):
     client = sandbox.project.pty("agent spawn slow-tui early --attach", timeout=60)
+    client.expect(b"waiting for the agent to start")
     client.expect(b"READY")
     client.send(CTRL_RIGHT_BRACKET)
     client.expect(pexpect.EOF)
