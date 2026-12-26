@@ -45,7 +45,7 @@ and, for admins and owners, its **Audit log** of who did what on the project, al
 
 It does not create or change projects: the project file and the `egzo` CLI stay the only way to do that (`egzo project up`,
 secrets, recreate). This page is how to run it; [access](hub-access.md) is who may do what, and [the hub
-API](hub-api.md) is what the web app talks to. The design and its reasons are in [DESIGN.md](../DESIGN.md), "The hub", and the [reference](README.md#reference).
+API](hub-api.md) is what the web app talks to. How it works inside is in the [reference](README.md#reference).
 
 ## Quick start
 
@@ -326,7 +326,7 @@ An answer is checked: the person must be enabled and may chat with the agent, an
 
 A message an agent sends a person who holds no role on the project, or is disabled, is kept from them: it stays out of their inbox, it
 notifies nobody, and the agent gets a notice from egzo that names it, says `joe may not hear from this project`, and how to send it again.
-A question or request is closed as `failed`; a result stays; an update gets no notice ([messages](../DESIGN.md#the-model)). The hub audits
+A question or request is closed as `failed`; a result stays; an update gets no notice ([messages](messaging.md)). The hub audits
 it as `agent.undelivered`.
 
 ## Jobs
@@ -542,35 +542,3 @@ on that machine or its network, and it has no sign-in. Everyone who can see the 
 - Redeploying the hub drops open previews, as it drops terminals. A reload brings them back.
 
 Previews need a domain of their own and a reverse proxy that does [what has to be in front](#what-has-to-be-in-front).
-
-## Development
-
-The hub is its own Go module (`hub/`); it imports core's protocol package, `internal/hublink`, and core never imports it. It does not link the
-Docker client: `make hub-lint` fails if it does.
-
-```sh
-make hub-test           # go vet and go test -race
-make hub-lint           # staticcheck and govulncheck
-make hub-web            # the web app (Svelte, Vite) into internal/web/dist, which the binary embeds (node, or docker)
-make hub-web-test       # its type check and unit tests
-make hub-build          # bin/egzo-hub
-make hub-e2e            # the browser tests (Playwright, in docker), against the hub with fake projects linked to it
-make hub-stack          # the whole stack for real: image, Dex and Caddy (test fixtures, e2e/), a project that links itself, a real terminal and a real preview
-make hub-image
-```
-
-Tests: ordinary Go unit tests (the seam is faked in `internal/links/fake`, and the link endpoint meets core's real link, the login provider in `internal/oidctest`; the
-API is tested through HTTP in `internal/web`), Vitest for the web app's logic (`web/src/lib/*.test.ts`), Playwright tests of the app
-in `e2e/`, and the integration and stack runs above. Core's specs-first rule does not apply here.
-
-### The web app
-
-`web/` is a Svelte 5 + TypeScript single-page app built by Vite. The hub serves it for every address that is not the API, so the
-app's own routes (`/p/p1a2b3c4d5e6/a/coder-1`) survive a reload. The design it implements is in `hub/web/design/` (tokens,
-components and the clickable prototype). The API it talks to is described in [the hub API](hub-api.md).
-
-```sh
-cd hub/web && npm ci && npm run dev     # the app on :5173, proxying /api and the login to a hub on :8080 (EGZO_HUB=...)
-```
-
-There is no node on some machines; `make hub-web` and `make hub-web-test` run in docker when `npm` is missing.

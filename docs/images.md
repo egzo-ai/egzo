@@ -204,7 +204,7 @@ $ EGZO_HARNESS_PREFIX=registry.example/team egzo agent spawn coder
 the stock images.
 
 **The release that built an image.** The egzo image and the harness images carry the label `ai.egzo.release`, the egzo release that
-built them (`VERSION`, which `make images` and the release build pass), and an image `FROM` one of them inherits it. `egzo ps` points out an
+built them, and an image `FROM` one of them inherits it. `egzo ps` points out an
 agent whose image another egzo built (`image of egzo 1.0.0; this egzo is 1.1.0`), and the hub shows it on the agent: a hint, never a
 refusal; a new spawn of a newer image is the fix. An image without the label says nothing.
 

@@ -109,9 +109,7 @@ the inbox moves the message to the archive. What an agent sent another agent is 
 - **Unattended:** sent as a request from the person, and the agent is told they indicated they will not attend the session directly
   (a checkbox, not a lock: they may still attach): it answers them with its egzo tools. An unattended agent needs a task.
 
-An attended agent is told nothing about being attended: it is the normal case. Exactly what an agent gets when it starts, its system
-prompt and its first prompt, attended or not, with a task or not, is written out in the spec `specs/project/test_project_start.py`,
-and what each harness adds around it in `specs/harness/prompts` ([pinned harness prompts](../specs/README.md#pinned-harness-prompts)).
+An attended agent is told nothing about being attended: it is the normal case.
 
 So agents can hand work to each other (`message` to `agent:reviewer-1`, a typed name the control sidecar resolves to
 the live instance id, end the turn until the reply is announced, then resolve their own request). An agent is told not to sleep or loop inside its turn to wait: an agent that never ends its turn is never idle,

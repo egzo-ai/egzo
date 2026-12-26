@@ -346,9 +346,8 @@ from the template ([settings](#settings)), and plugins it enables still load.
   turn's next step), and what a person had half typed in the box is put back. Enter waits while an approval or a question is open in the
   TUI. A queued message waits in the helper until the turn ends. **Stop** presses Esc, which stops the turn and the tools it runs.
   egzo's own lines (the task, the announcements of messages) are typed as they are without AHP mode, and are in the chat the same way.
-- **Versions.** The mod uses Claude Code's mod API, which Claude Code does not promise to keep stable. The specs drive
-  all of the above with the real TUI and a scripted model on every pull request, with the version egzo's image pins, and every night with
-  the newest release (`.github/workflows/claude-code-canary.yml`), so a release that breaks it is known before the pin moves.
+- **Versions.** The mod uses Claude Code's mod API, which Claude Code does not promise to keep stable. Use the Claude Code
+  version that egzo's image carries: the chat is tested with that one, and another may break it.
 
 ### pi
 
@@ -370,9 +369,8 @@ extension maps pi's session events to it and turns its commands into `pi.sendUse
   (`deliverAs: "steer"`) or queued behind the turn; Stop calls pi's abort, which stops the turn and the tools it runs.
 - **Tool calls** show in the chat as they run, with their input and result, including calls a tool makes itself (a codemode script's,
   shown under the codemode call); none waits for an approval, since pi asks for none.
-- **Versions.** The extension uses pi's extension API, so the specs drive pi's chat with the real TUI and a scripted model on every pull
-  request, with the version egzo's image pins, and every night with the newest release (`.github/workflows/pi-canary.yml`), so a release
-  that breaks it is known before the pin moves.
+- **Versions.** The extension uses pi's extension API. Use the pi version that egzo's image carries: the chat is tested with that one, and
+  another may break it.
 
 ## Trying two side by side
 
@@ -402,7 +400,7 @@ egzo's agent-facing verbs (`list_messages`, `get_message`, `resolve`, `update`, 
 sidecar at `http://control:7777/mcp`. So a harness has to be able to talk MCP over streamable HTTP, with a
 fixed header for the agent's credentials, to be integrated.
 
-- **Claude Code**, **OpenCode**, **Codex** and **pi**, the integrated harnesses, all do, and the specs cover it
-  (`harness/test_harness_integrations.py`: the `egzo` MCP server is in each one's configuration). pi has built-in MCP over stdio and
+- **Claude Code**, **OpenCode**, **Codex** and **pi**, the integrated harnesses, all do: the `egzo` MCP server is in each one's
+  configuration. pi has built-in MCP over stdio and
   streamable HTTP since 1.11; its servers are in `~/.pi/agent/mcp.json`.
 - `custom` runs any image and has no MCP guarantee: the image author provides whatever the agent needs.

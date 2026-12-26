@@ -86,25 +86,21 @@ egzo runs a harness's TUI on a pty it creates inside the container (the session 
 
 ### Ctrl-D at the start of a line does not end a program's input
 
-A program on a pty that a Go program made (egzo's session holder, `creack/pty`) does not see end of input when `^D` is written to
-the master at the start of a line. Reproduced without egzo with a 50-line Go program that starts `sh -c 'while read l; …; echo eof-seen'`
-on a pty and writes `\x04`: `eof-seen` appears under runc and not under runsc, through an `os.File` write and through a blocking
-`write(2)`. `script` (a C `openpty`) delivers it under runsc, so it depends on how the pty is made. The spec
-`test_end_of_input_typed_at_the_start_of_a_line_reaches_the_program` is a strict xfail on the gVisor platform.
+In an agent's session, Ctrl-D typed at the start of a line does not reach the program as end of input, as it does under runc: a
+program that reads until end of input keeps waiting.
 
 ### `tty` says "not a tty" in `docker exec -it`
 
 Not a bug of egzo, and not a failure: under gVisor the terminal of an exec is a host file descriptor, not a `/dev/pts/N` entry
-(`ls -l /proc/self/fd/0` shows `host:[4]`), so `tty` finds no name while `[ -t 0 ]` is true and `stty size` works. The spec
-`test_exec_with_a_terminal_…` tests `[ -t 0 ]`, which says what it means on every engine.
+(`ls -l /proc/self/fd/0` shows `host:[4]`), so `tty` finds no name while `[ -t 0 ]` is true and `stty size` works.
+In a script, test `[ -t 0 ]`: it is right on every engine.
 
 ### File watching across agents
 
 Each agent is a sandbox of its own, and gVisor's inotify sees only the changes made in its own sandbox: a change another agent makes to a
 shared workspace is an external one, which a read sees but no inotify event reports. So a dev server or a test runner in watch mode does
 not see what another agent writes; what an agent writes itself is seen. gVisor's mount hints, which carry these events, apply only
-between the containers of one sandbox. The spec
-`test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there` is a strict xfail on `docker-gvisor`.
+between the containers of one sandbox.
 
 ### Files copied with `docker cp` are not there
 

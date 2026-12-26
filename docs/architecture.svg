@@ -165,8 +165,8 @@
   <circle cx="987" cy="620" r="0" />
 
   <!-- Features panel -->
-  <rect x="1000" y="62" width="250" height="470" rx="10" fill="#fff" stroke="#cbd5e1"/>
-  <text x="1014" y="82" font-weight="700" fill="#334155">Also built</text>
+  <rect x="1000" y="62" width="250" height="410" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="1014" y="82" font-weight="700" fill="#334155">Also part of egzo</text>
   <g fill="#334155">
     <text x="1014" y="106" font-weight="600">Workspaces</text>
     <text x="1014" y="122" fill="#475569">base clone + worktree, made by a</text>
@@ -183,13 +183,10 @@
     <text x="1014" y="346" font-weight="600">Lifecycle</text>
     <text x="1014" y="362" fill="#475569">project up / agent spawn / agent rm / project down;</text>
     <text x="1014" y="378" fill="#475569">depends_on; handoff</text>
-    <text x="1014" y="406" font-weight="600">Executable spec</text>
-    <text x="1014" y="422" fill="#475569">pytest in specs/ is the status report:</text>
-    <text x="1014" y="438" fill="#475569">red = not built yet</text>
-    <text x="1014" y="466" font-weight="600">Optional: egzo-hub</text>
-    <text x="1014" y="482" fill="#475569">web UI to observe and operate many</text>
-    <text x="1014" y="498" fill="#475569">projects; YAML + CLI stay the only way</text>
-    <text x="1014" y="514" fill="#475569">to change a project</text>
+    <text x="1014" y="406" font-weight="600">Optional: egzo-hub</text>
+    <text x="1014" y="422" fill="#475569">web UI to observe and operate many</text>
+    <text x="1014" y="438" fill="#475569">projects; YAML + CLI stay the only way</text>
+    <text x="1014" y="454" fill="#475569">to change a project</text>
   </g>
 
   <!-- Legend -->

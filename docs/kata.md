@@ -65,7 +65,7 @@ Kata needs KVM: `/dev/kvm` on the host (a bare-metal machine, or a VM with neste
    `egzo system check` lists `kata` among the engine's runtimes.
 
 The name is yours: egzo takes the runtime's name as the engine has it, and does not tell what kind of runtime a name is before an agent
-starts. `scripts/ci-engine.sh` does all of this for the `docker-kata` platform of the specs.
+starts.
 
 ## Host memory
 
@@ -167,11 +167,10 @@ An agent under Kata can run its own Docker daemon in its guest, with the `-docke
 Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
 
 - **Process limits do not apply in the guest.** `resources.pids` (and egzo's default limit) is set on the VM's cgroup on the host, not
-  inside it: with `--pids-limit 200` the guest reported `pids.max` 2380 and ran 401 processes. The spec `test_an_instance_cannot_run_more_processes_than_its_pids_limit` is a strict xfail on `docker-kata`.
+  inside it: with `--pids-limit 200` the guest reported `pids.max` 2380 and ran 401 processes.
 - **File watching across agents.** Two agents that share a workspace reach it over virtio-fs, each from its own guest, and inotify in a
   guest sees only that guest's own changes: a dev server or a test runner in watch mode does not see what another agent writes, nor what
-  you change from the host. What an agent writes itself is seen. The spec
-  `test_an_agent_watching_a_shared_workspace_sees_what_another_agent_writes_there` is a strict xfail on `docker-kata`.
+  you change from the host. What an agent writes itself is seen.
 - **Files page.** [The hub's Files page](hub.md#files) reads shared workspaces as on any runtime: its helper runs under the engine's
   default and mounts the volume on the host. An instance's clone does not open, as in [clone mode](workspaces.md#clone-mode) on any
   runtime, and with `disk:` its home is a disk image, which from outside the VM is an empty folder (so is the clone in it, to

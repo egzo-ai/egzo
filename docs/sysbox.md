@@ -115,8 +115,6 @@ run on a host with SELinux enabled.
   $ sudo apparmor_parser -r /etc/apparmor.d/fusermount3
   $ sudo systemctl restart sysbox
   ```
-
-  `scripts/ci-engine.sh` does this for the sysbox spec platform, which runs on Ubuntu 26.04.
 - **Docker's embedded DNS and internal networks** need no setting under sysbox: containers keep a normal network namespace,
   so `127.0.0.11` and the project's internal networks work as they do for any other container. (This is where gVisor needs
   its `--network=host` flag; sysbox does not.)
@@ -130,8 +128,7 @@ uid on the host, as it does on a plain Docker host: `docker cp` hands it to you 
 
 A [linked project](hub.md) gives its link sidecar the engine's socket. Sysbox idmapped-mounts the socket so that inside the
 container it has the host's owner and group (uid 0, the docker group), which is exactly what egzo's link needs: it runs as
-`65532:<the socket's group>`. Sysbox's own test suite covers this ("docker host socket mount"), and it is the first thing
-to check on a host whose kernel falls back to shiftfs.
+`65532:<the socket's group>`. It is the first thing to check on a host whose kernel falls back to shiftfs.
 
 ## Performance
 

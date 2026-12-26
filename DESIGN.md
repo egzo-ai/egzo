@@ -1136,7 +1136,7 @@ Egzo core does not implement a hub or a web UI; they are a separate `egzo-hub` d
 
 ## The hub (`egzo-hub`)
 
-The hub and its web UI are in `hub/`; how to run and use them is in [docs/hub.md](docs/hub.md).
+The hub and its web UI are in `hub/`; how to run and use them is in [docs/hub.md](docs/hub.md), how to build and test them in [hub/README.md](hub/README.md).
 
 ### Model
 

@@ -258,6 +258,5 @@ it is answering.
 
 ## Reporting a problem
 
-`specs/` includes containment specs that assume the agent is hostile and check the intended limits: no egress except
-through the proxy, no secrets in the agent, no host access. They test those limits; they
-are not a proof. If you find a way around one, that is a bug worth reporting.
+egzo is tested against an agent assumed to be hostile: no egress except through the proxy, no secrets in the agent, no host
+access. Tests are not a proof. If you find a way around one of these limits, [report it privately](../SECURITY.md).
