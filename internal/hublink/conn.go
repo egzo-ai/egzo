@@ -54,6 +54,29 @@ func yamuxConfig() *yamux.Config {
 	return config
 }
 
+// dialProxy is the proxy the link uses to reach the hub, or nil to go direct. A hub on this machine is never sent
+// through a company proxy: its loopback address is not the proxy's to reach, and an ambient HTTPS_PROXY must not take
+// over a local hub.
+func dialProxy(hub, proxy string) (*url.URL, error) {
+	if proxy == "" {
+		return nil, nil
+	}
+	if u, err := url.Parse(hub); err == nil {
+		host := u.Hostname()
+		if strings.EqualFold(host, "localhost") {
+			return nil, nil
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil, nil
+		}
+	}
+	parsed, err := url.Parse(proxy)
+	if err != nil {
+		return nil, errors.New("the proxy's address is not valid") // the error would show its password
+	}
+	return parsed, nil
+}
+
 // Dial connects to the hub and returns the session, as the side that opens the control stream.
 func (d Dialer) Dial(ctx context.Context) (*yamux.Session, error) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}}}
@@ -64,11 +87,11 @@ func (d Dialer) Dial(ctx context.Context) (*yamux.Session, error) {
 		}
 		transport.TLSClientConfig.RootCAs = pool
 	}
-	if d.Proxy != "" {
-		proxy, err := url.Parse(d.Proxy)
-		if err != nil {
-			return nil, errors.New("the proxy's address is not valid") // the error would show its password
-		}
+	proxy, err := dialProxy(d.Hub, d.Proxy)
+	if err != nil {
+		return nil, err
+	}
+	if proxy != nil {
 		transport.Proxy = http.ProxyURL(proxy)
 	}
 	conn, resp, err := websocket.Dial(ctx, strings.TrimRight(d.Hub, "/")+Path, &websocket.DialOptions{
