@@ -127,11 +127,11 @@ func (l *statusLog) write(reason string) {
 
 // run writes the first line, then a line for every change and a heartbeat every interval, until ctx ends.
 func (l *statusLog) run(ctx context.Context) {
+	wake := l.server.events.waker() // before each write: a change during it wakes the loop again
 	l.write("start")
 	beat := time.NewTicker(l.interval)
 	defer beat.Stop()
 	for {
-		wake := l.server.events.waker()
 		select {
 		case <-ctx.Done():
 			return
@@ -149,6 +149,7 @@ func (l *statusLog) run(ctx context.Context) {
 			return
 		case <-time.After(l.coalesce):
 		}
+		wake = l.server.events.waker()
 		l.write("change")
 	}
 }

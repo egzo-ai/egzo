@@ -113,6 +113,41 @@ func TestAnAgentStateChangeIsALineAndABurstIsOneLine(t *testing.T) {
 	}
 }
 
+// changeWriter makes a change once, while the first `change` line is being written.
+type changeWriter struct {
+	syncBuffer
+	change func()
+	once   sync.Once
+}
+
+func (w *changeWriter) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(`"reason":"change"`)) {
+		w.once.Do(w.change)
+	}
+	return w.syncBuffer.Write(p)
+}
+
+func TestAChangeMadeWhileALineIsWrittenIsTheNextLine(t *testing.T) {
+	srv, err := newServer(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	register(t, srv, "coder")
+	out := &changeWriter{change: func() { srv.setActivity(testID("coder"), "idle") }}
+	l := newStatusLog(srv, out, "demo", time.Hour)
+	l.coalesce = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	waitForLines(t, &out.syncBuffer, 1)
+	srv.setActivity(testID("coder"), "working")
+	last := waitForLines(t, &out.syncBuffer, 3)[2]
+	if last.Reason != "change" || len(last.Agents) != 1 || last.Agents[0].Activity != "idle" {
+		t.Errorf("last line = %+v, want the change to idle", last)
+	}
+}
+
 func TestAnEventThatChangesNothingAReaderCanSeeIsNotALine(t *testing.T) {
 	srv, out := startStatusLog(t, time.Hour)
 	waitForLines(t, out, 1)
