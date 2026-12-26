@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { actorText } from "../lib/actors";
   import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
@@ -115,10 +116,20 @@
   const showResources = $derived(!!project && !featureOff(project, "resources"));
   let resources = $state<Record<string, AgentResources>>({});
   const readsResources = $derived(tab === "agents" && showResources && !offline);
+  // the agents that ran when the last read that ended, well or not, was asked: only another one still waits for its first
+  let answered = $state<string[]>([]);
+  const resourcesLoading = (a: Agent) => readsResources && a.running && !resources[a.id] && !answered.includes(a.id);
   let resourcesPoll: Poll | null = null; // not state: the effects below do not follow it
   $effect(() => {
     if (!readsResources) return;
-    const p = (resourcesPoll = poll(async () => { resources = Object.fromEntries((await api.resources(id)).map((r) => [r.agent, r])); }, resourcesEvery));
+    const p = (resourcesPoll = poll(async () => {
+      const asked = untrack(() => agents.filter((a) => a.running).map((a) => a.id));
+      try {
+        resources = Object.fromEntries((await api.resources(id)).map((r) => [r.agent, r]));
+      } finally {
+        answered = asked;
+      }
+    }, resourcesEvery));
     return () => { p(); resourcesPoll = null; };
   });
   // an agent that starts or stops is read again shortly after, not at the next minute: one read for a burst of them
@@ -217,7 +228,7 @@
                 <tr data-agent={a.name} aria-busy={busy}>
                   <td class="c-name">{@render namePills(a)}</td>
                   <td class="c-act"><div class="act">{@render activity(a)}{@render statusLine(a)}</div></td>
-                  {#if showResources}<ResourceCells r={made ? resources[a.id] : undefined} />{/if}
+                  {#if showResources}<ResourceCells r={made ? resources[a.id] : undefined} loading={resourcesLoading(a)} />{/if}
                   <td class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></td>
                   <td class="actions">{@render actions(a)}</td>
                 </tr>
@@ -246,7 +257,7 @@
                 <li class="agent-card" data-agent={a.name} aria-busy={busy}>
                   <div class="l1"><span class="nm">{@render namePills(a)}</span>{#if a.task}<Pill kind={st.kind} label={st.label} title={st.title} testid="task" />{/if}{@render actions(a)}</div>
                   {#if a.status || a.task}<div class="st">{@render statusLine(a)}</div>{/if}
-                  {#if showResources && a.running && resources[a.id]}<div class="l3"><ResourceCells r={resources[a.id]} tag="span" /></div>{/if}
+                  {#if showResources && a.running}<div class="l3"><ResourceCells r={resources[a.id]} loading={resourcesLoading(a)} tag="span" /></div>{/if}
                   <div class="foot"><span class="ports">{@render ports(a)}</span><span class="c-owner" data-testid="owner"><Actor actor={a.creator} project={id} /></span></div>
                 </li>
 {/snippet}

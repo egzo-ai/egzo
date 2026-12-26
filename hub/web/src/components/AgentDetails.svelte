@@ -21,6 +21,7 @@
   const mine = $derived(agentView.project === project && agentView.agent === agent);
   const data = $derived(mine ? agentView.data : null);
   const resources = $derived(mine ? agentView.resources : null);
+  const loading = $derived(mine && agentView.resourcesLoading);
   const memoryPct = $derived(resources ? usagePercent(resources.usage?.memory, resources.memory) : null);
   const cpuPct = $derived(resources ? usagePercent(resources.usage?.cpus, resources.cpus) : null);
   const a = $derived(data?.agent);
@@ -43,6 +44,8 @@
     agentView.data = await api.agent(project, agent);
   }
 </script>
+
+{#snippet noValue()}<span class="v muted">{#if loading}<i class="blank" data-loading></i>{:else}—{/if}</span>{/snippet}
 
 <button class="details-scrim" aria-label="Close the details" onclick={() => (workspace.panel = false)}></button>
 <aside class="details" id="agent-details" data-testid="agent-panel" aria-label="Details of {a?.name ?? agent}">
@@ -112,6 +115,12 @@
               <span data-testid="runtime" title={resources.runtime}><span class="k">runtime</span> <span class="v">{runtimeLabel(resources.runtime)}</span></span>
               <span class="usage" data-testid="memory" title={share(resources.usage?.memory, resources.memory) || undefined}><span class="k">memory</span> <span class="v">{memoryText(resources)}</span>{#if memoryPct !== null}<span class="gauge" role="progressbar" aria-label="memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow={memoryPct} data-tone={usageTone(memoryPct)}><i style:width={`${memoryPct}%`}></i></span>{/if}</span>
               <span class="usage" data-testid="cpu" title={share(resources.usage?.cpus, resources.cpus) || undefined}><span class="k">CPU</span> <span class="v">{cpuText(resources)}</span>{#if cpuPct !== null}<span class="gauge" role="progressbar" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cpuPct} data-tone={usageTone(cpuPct)}><i style:width={`${cpuPct}%`}></i></span>{/if}</span>
+            {:else if running && !featureOff(data.project, "resources")}
+              <!-- the same rows, empty until the link answers; a dash when it has nothing on this agent -->
+              <span aria-busy={loading || undefined}><span class="k">runtime</span> {@render noValue()}</span>
+              {#each ["memory", "CPU"] as label (label)}
+                <span class="usage" aria-busy={loading || undefined}><span class="k">{label}</span> {@render noValue()}{#if loading}<span class="gauge" data-loading></span>{/if}</span>
+              {/each}
             {/if}
           </div>
         </section>
