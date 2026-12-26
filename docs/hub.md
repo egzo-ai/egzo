@@ -54,34 +54,7 @@ API](hub-api.md) is what the web app talks to. The design and its reasons are in
 
 ## Quick start
 
-[`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) in egzo-examples runs the hub on this machine, with Docker and its compose plugin:
-
-```sh
-git clone https://github.com/egzo-ai/egzo-examples.git
-cd egzo-examples/hub/demo
-cp .env.example .env            # set EGZO_ADMIN_PASSWORD; EGZO_LINK_URL is the address projects name in `hub:`
-docker compose up -d
-```
-
-Open http://localhost:8080 and sign in as `admin` with that password ([the starter account](hub-access.md#the-starter-account)). `admin` is an
-operator, who may connect projects and [invite people](hub-access.md#invites). Then link a project, on the same machine or any other that
-reaches the hub, by adding the hub's link address to its file (on this machine, Docker's bridge gateway: a project's link runs in a container,
-where `localhost` is the link itself; [its README](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo) has the address for rootless Podman):
-
-```yaml
-hub: http://172.17.0.1:8080
-```
-
-```console
-$ egzo project up
-...
-link: not registered: run `egzo project register`
-```
-
-In the hub, open **Settings, Links** and click **Link a project**. Run `egzo project register` and paste the code it shows. See
-[Linking a project](#linking-a-project). Over plain `http://` anyone on the way can pose as the hub and read the code, and `project check`
-warns: use https for anything but a trial. The hub's other settings are in [Settings](#settings). For a team, see
-[the example with Caddy and GitHub](#example-caddy-and-github).
+To try the hub on this machine, see [the quick start](quick-start.md).
 
 ## Example: Caddy and GitHub
 
@@ -89,6 +62,23 @@ The hub works behind any proxy that does [what has to be in front](#what-has-to-
 [`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github) in egzo-examples is one way to put it together, with tools egzo does not
 ship: Caddy in front, its certificates from Let's Encrypt over Cloudflare's DNS challenge, and sign-in with GitHub through Dex, no
 password. Its README has the whole setup: the DNS records, the Cloudflare token, the GitHub app, the first sign-in and updating.
+
+## What has to be in front
+
+The hub does not terminate TLS, so something in front has to, on both the hub's address and the previews. It needs:
+
+- **a wildcard certificate** for the domain: one host per project's preview means one certificate for all of them. The ACME DNS-01 challenge issues one with no
+  public server, so a hub on a LAN or a tailnet can have it, and only the domain lands in the Certificate Transparency logs. A team with its own CA uses it
+  instead, and every viewer's browser trusts its root;
+- **a wildcard DNS record** to it, and the name forwarded to `EGZO_PREVIEW_LISTEN`, keeping `Host` or setting `X-Forwarded-Host`;
+- **WebSockets passed through**, for hot reload. Caddy does it as it is; nginx needs the `Upgrade` and `Connection` lines in [Reaching it](#reaching-it);
+- **`EGZO_TRUSTED_PROXIES`** set to it.
+
+Do not publish the hub's own ports past it.
+
+**Use a domain of its own** (`egzo-preview.example.net`, not `preview.example.com` next to a hub at `hub.example.com`). Every preview is code an agent wrote,
+running in somebody's browser. Over https the hub's cookies are out of reach of a sibling host, and a sibling domain works. Over plain http they are not, so the
+hub refuses to start with one.
 
 ## Linking a project
 
@@ -603,22 +593,7 @@ on that machine or its network, and it has no sign-in. Everyone who can see the 
 - **Limits**: 32 connections per preview and 1024 in all. A request over them waits ten seconds, then the page says so. A server has a minute to start answering.
 - Redeploying the hub drops open previews, as it drops terminals. A reload brings them back.
 
-### What has to be in front
-
-The hub does not terminate TLS, so something in front has to, on both the hub's address and the previews. It needs:
-
-- **a wildcard certificate** for the domain: one host per project's preview means one certificate for all of them. The ACME DNS-01 challenge issues one with no
-  public server, so a hub on a LAN or a tailnet can have it, and only the domain lands in the Certificate Transparency logs. A team with its own CA uses it
-  instead, and every viewer's browser trusts its root;
-- **a wildcard DNS record** to it, and the name forwarded to `EGZO_PREVIEW_LISTEN`, keeping `Host` or setting `X-Forwarded-Host`;
-- **WebSockets passed through**, for hot reload. Caddy does it as it is; nginx needs the `Upgrade` and `Connection` lines above;
-- **`EGZO_TRUSTED_PROXIES`** set to it.
-
-Do not publish the hub's own ports past it.
-
-**Use a domain of its own** (`egzo-preview.example.net`, not `preview.example.com` next to a hub at `hub.example.com`). Every preview is code an agent wrote,
-running in somebody's browser. Over https the hub's cookies are out of reach of a sibling host, and a sibling domain works. Over plain http they are not, so the
-hub refuses to start with one.
+Previews need a domain of their own and a reverse proxy that does [what has to be in front](#what-has-to-be-in-front).
 
 ## Development
 

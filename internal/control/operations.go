@@ -221,6 +221,7 @@ type publishedTemplate struct {
 		Spawns  []string
 		Jobs    []string
 	}
+	Hub bool
 }
 
 // publishedFile is what `up` wrote to the control sidecar's templates.json, read once per call site that needs it.

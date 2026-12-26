@@ -629,6 +629,36 @@ func TestTheLinkIsDesiredOnlyForAProjectThatNamesAHub(t *testing.T) {
 	}
 }
 
+func TestALinkToALocalhostHubGetsTheHostGatewayOnlyWhereTheEngineHasIt(t *testing.T) {
+	base := Inputs{Image: "egzo:test", LinkSocket: LinkSocket{Path: "/var/run/docker.sock", Group: "109"}}
+	linkHosts := func(hub string, inputs Inputs) []string {
+		t.Helper()
+		desired, err := Desire(&config.Resolved{Name: "web", Hub: &config.ResolvedHub{URL: hub}}, "/p", inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return findContainer(t, desired, "web-link-1").ExtraHosts
+	}
+	withGateway := base
+	withGateway.LinkHostGateway = true
+	if got := linkHosts("http://localhost:8080", withGateway); !slices.Equal(got, []string{"localhost:host-gateway"}) {
+		t.Errorf("link to localhost: ExtraHosts = %v", got)
+	}
+	for _, tc := range []struct {
+		name string
+		hub  string
+		in   Inputs
+	}{
+		{"another host", "https://hub.example.org", withGateway},
+		{"an address", "http://127.0.0.1:8080", withGateway},
+		{"Podman", "http://localhost:8080", base},
+	} {
+		if got := linkHosts(tc.hub, tc.in); len(got) != 0 {
+			t.Errorf("%s: ExtraHosts = %v, want none", tc.name, got)
+		}
+	}
+}
+
 func TestAnObservedLinkGivesBackTheSocketItWasMadeWith(t *testing.T) {
 	defaults := LinkSocket{Path: "/var/run/docker.sock"}
 	for _, want := range []LinkSocket{{Path: "/run/podman/podman.sock", Group: "998"}, {Path: "/run/user/1000/docker.sock"}, {Path: "/var/run/docker.sock", Group: "0"}} {

@@ -274,7 +274,14 @@ func (s *server) expose(agent, name, where string) (Exposure, error) {
 		case port.Protocol != ProtocolHTTP:
 			return Exposure{}, conflict("%s is %s, and only http ports are served by a hub: use where=local", name, port.Protocol)
 		case template == "":
-			return Exposure{}, conflict("no hub serves this project: use where=local, if the project has local ports")
+			switch {
+			case !s.hubNamed():
+				return Exposure{}, conflict("no hub serves this project: use where=local, if the project has local ports")
+			case hublink.TurnedOff(s.publishedFeaturesOff(), hublink.FeaturePreviews):
+				return Exposure{}, conflict("previews are turned off by this project: use where=local, if the project has local ports")
+			default:
+				return Exposure{}, conflict("this project's hub serves no previews now: it is not connected, or it has no preview domain. Use where=local, if the project has local ports")
+			}
 		}
 	case WhereLocal:
 		switch {
@@ -430,6 +437,21 @@ func (s *server) exposedBy(agent, template string) []Exposure {
 		}
 	}
 	return out
+}
+
+// hubNamed says whether the project names a hub, as the templates `up` published say for a template with ports. A linked hub without
+// a preview domain serves no previews, which is not the same as a project that has no hub.
+func (s *server) hubNamed() bool {
+	published, err := s.readPublished()
+	if err != nil {
+		return false
+	}
+	for _, template := range published.Templates {
+		if template.Hub {
+			return true
+		}
+	}
+	return false
 }
 
 // previewTemplate is the address template, "" when no hub serves the project.
