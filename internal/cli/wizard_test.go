@@ -153,18 +153,20 @@ func TestWizardYAMLWithoutARepositoryOrHub(t *testing.T) {
 }
 
 func TestWizardYAMLWritesTheHub(t *testing.T) {
-	answers := harnessAnswers("claude-code")
-	answers.hubURL = "http://localhost:8080"
-	file, err := config.Parse([]byte(wizardYAML(answers)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resolved, _, err := config.Resolve(file, "demo", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved.Hub == nil || resolved.Hub.URL != "http://localhost:8080" {
-		t.Errorf("hub = %+v, want http://localhost:8080", resolved.Hub)
+	for _, hub := range []string{"http://localhost:8080", "http://hub:"} {
+		answers := harnessAnswers("claude-code")
+		answers.hubURL = hub
+		file, err := config.Parse([]byte(wizardYAML(answers)))
+		if err != nil {
+			t.Fatalf("hub %q: %v", hub, err)
+		}
+		resolved, _, err := config.Resolve(file, "demo", t.TempDir())
+		if err != nil {
+			t.Fatalf("hub %q: %v", hub, err)
+		}
+		if resolved.Hub == nil || resolved.Hub.URL != hub {
+			t.Errorf("hub = %+v, want %s", resolved.Hub, hub)
+		}
 	}
 }
 
