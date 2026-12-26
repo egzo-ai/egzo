@@ -54,8 +54,8 @@ def is_github(project, typed):
 class Wizard:
     """Drives `egzo project wizard` on a terminal and keeps everything it printed."""
 
-    def __init__(self, project, timeout=30):
-        self.child = project.pty("project wizard", dimensions=(24, 180), timeout=timeout)
+    def __init__(self, project, timeout=30, env=None):
+        self.child = project.pty("project wizard", dimensions=(24, 180), timeout=timeout, env=env)
         self.log = io.BytesIO()
         self.child.logfile_read = self.log
 
@@ -368,3 +368,80 @@ def test_ctrl_c_at_a_text_question_leaves_no_files(project):
     assert not (project.root / "egzo.yaml").exists()
     assert not (project.root / ".env").exists()
     assert not (project.root / ".gitignore").exists()
+
+def test_wizard_uses_keys_from_the_environment_without_asking(project):
+    wizard = Wizard(project, env={"ANTHROPIC_API_KEY": API_KEY, "GITHUB_TOKEN": GH_TOKEN})
+    wizard.choose("Agent?", HARNESSES.index("opencode"))
+    wizard.expect("using ANTHROPIC_API_KEY from your environment")
+    wizard.type("Git repository?", DEFAULT_REPO)
+    wizard.expect("using GITHUB_TOKEN from your environment")
+    wizard.choose("Internet access?", 0)
+    wizard.registries()
+    output = wizard.finish()
+    assert wizard.child.exitstatus == 0, output
+    assert "Anthropic API key?" not in output and "GitHub token?" not in output
+    assert "using ANTHROPIC_API_KEY from your environment" in output
+    assert "using GITHUB_TOKEN from your environment" in output
+    assert API_KEY not in output and GH_TOKEN not in output
+    document = yaml.safe_load((project.root / "egzo.yaml").read_text())
+    assert document["egress"]["default"]["services"] == {"anthropic": "env/ANTHROPIC_API_KEY", "github": "env/GITHUB_TOKEN"}
+    dotenv = (project.root / ".env").read_text()
+    assert API_KEY not in dotenv and GH_TOKEN not in dotenv
+    assert "EGZO_PROJECT_SECRET_KEY=" in dotenv
+    assert "Secrets are in .env." in output
+    check = project.sh("project check", env={"ANTHROPIC_API_KEY": API_KEY, "GITHUB_TOKEN": GH_TOKEN})
+    assert check.returncode == 0, check.stdout
+
+
+def test_wizard_stops_when_the_secret_key_is_set_but_empty(project):
+    wizard = Wizard(project, env={"EGZO_PROJECT_SECRET_KEY": ""})
+    wizard.expect("EGZO_PROJECT_SECRET_KEY is set but empty in the environment")
+    wizard.child.expect(pexpect.EOF)
+    wizard.child.close()
+    assert wizard.child.exitstatus != 0
+    assert "Agent?" not in wizard.output
+    assert not (project.root / "egzo.yaml").exists()
+    assert not (project.root / ".env").exists()
+    assert not (project.root / ".gitignore").exists()
+
+
+def test_wizard_stops_when_the_anthropic_key_is_set_but_empty(project):
+    wizard = Wizard(project, env={"ANTHROPIC_API_KEY": ""})
+    wizard.choose("Agent?", HARNESSES.index("opencode"))
+    wizard.expect("ANTHROPIC_API_KEY is set but empty in the environment")
+    wizard.child.expect(pexpect.EOF)
+    wizard.child.close()
+    assert wizard.child.exitstatus != 0
+    assert "Anthropic API key?" not in wizard.output
+    assert not (project.root / "egzo.yaml").exists()
+    assert not (project.root / ".env").exists()
+
+
+def test_wizard_stops_when_the_github_token_is_set_but_empty(project):
+    wizard = Wizard(project, env={"GITHUB_TOKEN": ""})
+    wizard.choose("Agent?", 0)
+    wizard.type("Git repository?", DEFAULT_REPO)
+    wizard.expect("GITHUB_TOKEN is set but empty in the environment")
+    wizard.child.expect(pexpect.EOF)
+    wizard.child.close()
+    assert wizard.child.exitstatus != 0
+    assert "GitHub token?" not in wizard.output
+    assert not (project.root / "egzo.yaml").exists()
+    assert not (project.root / ".env").exists()
+
+
+def test_wizard_refuses_egzo_yaml_created_while_asking(project):
+    wizard = Wizard(project)
+    wizard.choose("Agent?", 0)
+    wizard.expect("Git repository?")
+    (project.root / "egzo.yaml").write_text("name: someone-else\n")
+    wizard.child.send((DEFAULT_REPO + "\r").encode())
+    wizard.type("GitHub token?", "")
+    wizard.choose("Internet access?", 0)
+    wizard.registries()
+    wizard.expect("egzo.yaml already exists; the wizard never overwrites it")
+    wizard.child.expect(pexpect.EOF)
+    wizard.child.close()
+    assert wizard.child.exitstatus != 0
+    assert (project.root / "egzo.yaml").read_text() == "name: someone-else\n"
+    assert not (project.root / ".env").exists()

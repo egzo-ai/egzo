@@ -83,6 +83,7 @@ type wizardAnswers struct {
 	apiKey      string
 	repoURL     string
 	githubToken string
+	github      bool
 	fullAccess  bool
 	registries  []int
 }
@@ -112,6 +113,9 @@ func runWizard(dir string, cmd *cobra.Command) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if value, ok := os.LookupEnv(scaffoldSecretKey); ok && value == "" {
+		return emptyEnvError(scaffoldSecretKey)
+	}
 	ui, err := newTerminalUI(cmd)
 	if err != nil {
 		return err
@@ -120,7 +124,7 @@ func runWizard(dir string, cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(wizardYAML(answers)), 0o644); err != nil {
+	if err := createWizardFile(path, wizardYAML(answers)); err != nil {
 		return err
 	}
 	secrets, err := writeWizardSecrets(dir, answers)
@@ -165,14 +169,21 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 	answers.harness = wizardHarnesses[index]
 
 	if answers.harness.needsKey {
-		for {
-			key, err := ui.secret("Anthropic API key?", "[hidden]")
-			if err != nil {
-				return answers, err
+		if value, ok := os.LookupEnv("ANTHROPIC_API_KEY"); ok {
+			if value == "" {
+				return answers, emptyEnvError("ANTHROPIC_API_KEY")
 			}
-			if key = strings.TrimSpace(key); key != "" {
-				answers.apiKey = key
-				break
+			fmt.Fprintln(ui.out, "using ANTHROPIC_API_KEY from your environment")
+		} else {
+			for {
+				key, err := ui.secret("Anthropic API key?", "[hidden]")
+				if err != nil {
+					return answers, err
+				}
+				if key = strings.TrimSpace(key); key != "" {
+					answers.apiKey = key
+					break
+				}
 			}
 		}
 	}
@@ -183,11 +194,20 @@ func askWizardQuestions(ui *terminalUI, dir string) (wizardAnswers, error) {
 	}
 	answers.repoURL = repo
 	if gitHost(answers.repoURL) == "github.com" {
-		token, err := ui.secret("GitHub token?", "[hidden, enter to skip]")
-		if err != nil {
-			return answers, err
+		if value, ok := os.LookupEnv("GITHUB_TOKEN"); ok {
+			if value == "" {
+				return answers, emptyEnvError("GITHUB_TOKEN")
+			}
+			fmt.Fprintln(ui.out, "using GITHUB_TOKEN from your environment")
+			answers.github = true
+		} else {
+			token, err := ui.secret("GitHub token?", "[hidden, enter to skip]")
+			if err != nil {
+				return answers, err
+			}
+			answers.githubToken = strings.TrimSpace(token)
+			answers.github = answers.githubToken != ""
 		}
-		answers.githubToken = strings.TrimSpace(token)
 	}
 
 	access, err := ui.selectOne("Internet access?", []string{"Limited", "Full"})
@@ -226,7 +246,7 @@ func wizardYAML(answers wizardAnswers) string {
 	}
 	b.WriteString("    services:\n")
 	fmt.Fprintf(&b, "%s\n", answers.harness.service)
-	if answers.githubToken != "" {
+	if answers.github {
 		b.WriteString("      github: env/GITHUB_TOKEN\n")
 	}
 	fmt.Fprintf(&b, `
@@ -255,7 +275,7 @@ func wizardAllow(answers wizardAnswers) []string {
 	if answers.harness.name == "opencode" {
 		add("models.opencode.ai")
 	}
-	if host := gitHost(answers.repoURL); host != "" && !(answers.githubToken != "" && (host == "github.com" || host == "api.github.com")) {
+	if host := gitHost(answers.repoURL); host != "" && !(answers.github && (host == "github.com" || host == "api.github.com")) {
 		add(host)
 	}
 	for _, index := range answers.registries {
@@ -322,6 +342,26 @@ func normalizeRepoURL(raw string) string {
 		return fmt.Sprintf("https://%s/%s.git", m[1], m[2])
 	}
 	return raw
+}
+
+func emptyEnvError(name string) error {
+	return fmt.Errorf("%s is set but empty in the environment: unset it and run the wizard again", name)
+}
+
+// createWizardFile writes egzo.yaml only if it does not exist yet.
+func createWizardFile(path, content string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("%s already exists; the wizard never overwrites it", config.FileName)
+		}
+		return err
+	}
+	if _, err := file.WriteString(content); err != nil {
+		_ = file.Close() // best effort: the close changes nothing
+		return err
+	}
+	return file.Close()
 }
 
 type wizardSecrets struct {

@@ -120,6 +120,7 @@ func TestWizardYAMLKeepsServicesWithFullAccess(t *testing.T) {
 			answers := harnessAnswers(harness.name)
 			answers.fullAccess = true
 			answers.githubToken = "fake-github-token"
+			answers.github = true
 			if harness.needsKey {
 				answers.apiKey = "fake-anthropic-key"
 			}
