@@ -67,6 +67,9 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 	return cmd
 }
 
+// EnvBackendInfo is what `egzo project check` says of a project that reads a secret from the environment or .env.
+const EnvBackendInfo = "using an encrypted password store (pass) for secrets is recommended"
+
 func checkProject(cmd *cobra.Command, opts *options) error {
 	out := cmd.OutOrStdout()
 	failed := false
@@ -112,6 +115,12 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 			report("ok", "secret %s is set", ref)
 		default:
 			report("fail", "secret %s is %s", ref, state)
+		}
+	}
+	for _, secret := range p.Resolved.Secrets {
+		if secret.Backend == config.EnvBackend {
+			report("info", "%s", EnvBackendInfo)
+			break
 		}
 	}
 	reportRuntimes(cmd, p.Resolved, report)
@@ -246,9 +255,9 @@ func pendingChanges(cmd *cobra.Command, opts *options) (int, bool) {
 
 // openSessionQuietly is openSession for a best-effort look at the engine: it says nothing when the engine is not there.
 func openSessionQuietly(ctx context.Context, opts *options) (*session, error) {
-	savedEnv, savedQuiet := opts.envWarned, opts.quiet
-	opts.envWarned, opts.quiet = true, true // project check already reported the warnings
-	defer func() { opts.envWarned, opts.quiet = savedEnv, savedQuiet }()
+	saved := opts.quiet
+	opts.quiet = true // project check already reported the warnings
+	defer func() { opts.quiet = saved }()
 	return openSession(ctx, opts)
 }
 

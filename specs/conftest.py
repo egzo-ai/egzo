@@ -439,6 +439,19 @@ class Engine:
         assert built.returncode == 0, f"could not build the session image with {self.cli}:\n{built.stderr}"
         return tag
 
+    def slow_session_image(self, binary):
+        """The session image of an agent that takes a while to prepare: its session holder starts 3 seconds after its container."""
+        base = self.session_image(binary)
+        tag = base.replace("egzo-spec-session:", "egzo-spec-slow-session:")
+        if self.run("image", "inspect", tag).returncode == 0:
+            return tag
+        with tempfile.TemporaryDirectory() as context:
+            (Path(context) / "Dockerfile").write_text(
+                f'FROM {base}\nENTRYPOINT ["/bin/sh", "-c", "sleep 3; exec egzo agent run -- fake-tui"]\n')
+            built = self.run("build", "-t", tag, context)
+        assert built.returncode == 0, f"could not build the slow session image with {self.cli}:\n{built.stderr}"
+        return tag
+
     def forward_image(self, binary):
         """The session image with python3 and the servers of the specs: fixtures/forward-server.py (loopback, for the hub's forward verb) and fixtures/local-server.py (0.0.0.0, for local ports)."""
         script = Path(__file__).parent / "fixtures" / "forward-server.py"

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 )
@@ -56,8 +57,25 @@ func Attach(socket string, readOnly bool, detach byte, in *os.File, out io.Write
 // resetTerminal turns off the terminal modes a TUI commonly enables and shows the cursor again.
 const resetTerminal = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[?25h"
 
+// startWait is how long a client waits for the session of an agent that has just started: the holder listens only once the agent is
+// prepared (its clones, its certificates, its harness's setup).
+var startWait = 30 * time.Second
+
+// dialSession connects to the holder's socket, and waits for it while it is not there yet, or is an earlier boot's.
+func dialSession(socket string) (net.Conn, error) {
+	deadline := time.Now().Add(startWait)
+	for {
+		conn, err := net.Dial("unix", socket)
+		notYet := errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED)
+		if err == nil || !notYet || time.Now().After(deadline) {
+			return conn, err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func attach(socket string, readOnly bool, detach byte, in *os.File, out io.Writer) (int, error) {
-	conn, err := net.Dial("unix", socket)
+	conn, err := dialSession(socket)
 	if err != nil {
 		return 0, fmt.Errorf("no session in this container (is the agent's harness running through `egzo agent run`?): %w", err)
 	}
