@@ -71,16 +71,14 @@ $ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh
 $ egzo system check                   # is your container engine ready?
 ```
 
-To read the script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
-
-Then clone [egzo-examples](https://github.com/egzo-ai/egzo-examples) and follow it: a first project with one Claude Code agent
-([`projects/simple`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/simple)), then a hub to try on this machine
-([`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo)). In a repository of your own, `egzo project init` writes a project file like it.
+Then follow [the quick start](docs/quick-start.md): a hub on this machine, a project and an agent in a few commands. To read the
+script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
 
 ## Web UI
 
-The hub runs as one container, and your projects link to it. Try it with [`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo), or set it up for a
-team with [`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github). See [the hub](docs/hub.md).
+The hub runs as one container, and your projects link to it. Try it with [the quick start](docs/quick-start.md), or set it up for real with
+[the hub](docs/hub.md) behind TLS and single sign-on, for example with
+[`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github).
 
 ## Example: architect with Claude, code with OpenCode
 
