@@ -70,13 +70,13 @@ The starter account's username is `admin`, set directly and not generated.
   keeps its row and its identities, and signs in through them. Password sessions end at start. It needs OIDC configured: with `false` and no issuer the hub
   refuses to start. `EGZO_ADMIN_PASSWORD` set together with `false` is ignored, with a warning in the log.
 - **No operator, no way in.** A fresh database with `EGZO_LOCAL_LOGIN=false` has no operator. The hub logs an error that says to
-  start with `EGZO_LOCAL_LOGIN=true`, link SSO and turn it off again, and refuses to start. This **replaces "the first
-  person to sign in is an operator"**, which with an open OIDC provider means "whoever reaches the hub first".
+  start with `EGZO_LOCAL_LOGIN=true`, link SSO and turn it off again, and refuses to start. Nobody
+  becomes an operator by being the first to sign in.
 - **A lockout warning.** With `EGZO_LOCAL_LOGIN=false`, if no enabled operator has an identity at the configured issuer, nobody
   can sign in as an operator. The hub starts and says so in the log, naming the issuer and the fix (the break-glass below).
 - **Break-glass** is the same two variables: set `EGZO_LOCAL_LOGIN=true` and `EGZO_ADMIN_PASSWORD` and restart. It works when the
-  password is lost or the provider is gone, with no subcommand and no editing of the database. This closes the gap in
-  [Settings](../hub.md#settings). The password has to be set: with it unset, an old one stays as it is.
+  password is lost or the provider is gone, with no subcommand and no editing of the database. The password has to be
+  set: with it unset, an old one stays as it is.
 - **Hashing.** argon2id with the library's recommended parameters, encoded with them so they can be raised later.
 - **The login page** is a page of the SPA over `POST /auth/login` (username, password), with the SSO button below it when OIDC is
   configured (`EGZO_OIDC_NAME`, default "SSO"). Same session cookie as the OIDC path, same lifetime. A failure says "wrong
