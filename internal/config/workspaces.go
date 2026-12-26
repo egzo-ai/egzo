@@ -5,6 +5,7 @@ package config
 
 import (
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -19,9 +20,11 @@ const WorkspaceRoot = homeDir + "/workspace"
 const homeDir = "/home/agent"
 
 // ResolvedWorkspace is a declared workspace. A workspace is never on the host: it is an engine volume, an empty
-// directory without Git, or with Git a base clone and one worktree per instance, each in a volume of its own.
+// directory without Git, an existing engine volume named by Volume, or with Git a base clone and one worktree per instance,
+// each in a volume of its own.
 type ResolvedWorkspace struct {
-	Git *Git `yaml:"git,omitempty"`
+	Git    *Git   `yaml:"git,omitempty"`
+	Volume string `yaml:"volume,omitempty" json:",omitempty"`
 }
 
 // Mount is one workspace as an agent sees it.
@@ -30,6 +33,13 @@ type Mount struct {
 	Mount string `yaml:"mount"`
 	Mode  string `yaml:"mode"`
 }
+
+// volumeName is the engine's form of a volume name: Docker's rule, letters, digits, '_', '.' and '-', starting with a letter
+// or digit, at least two characters. A path, with a slash or starting with a dot, is not one.
+var volumeName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]+$`)
+
+// ValidVolumeName says whether s is the engine's form of an existing volume name.
+func ValidVolumeName(s string) bool { return volumeName.MatchString(s) }
 
 func resolveWorkspaces(file *File, p *problems) map[string]ResolvedWorkspace {
 	resolved := map[string]ResolvedWorkspace{}
@@ -45,6 +55,14 @@ func resolveWorkspaces(file *File, p *problems) map[string]ResolvedWorkspace {
 				git := *workspace.Git
 				git.Layout = ""
 				workspace.Git = &git
+			}
+		}
+		if workspace.Volume != "" {
+			switch {
+			case workspace.Git != nil:
+				p.addf("workspace %q: volume cannot be combined with git: volume names an existing engine volume, git a repository to clone", name)
+			case !ValidVolumeName(workspace.Volume):
+				p.addf("workspace %q: volume %q is not an engine volume name: use letters, digits, '_', '.' and '-', starting with a letter or digit (a host path is not a volume)", name, workspace.Volume)
 			}
 		}
 		resolved[name] = ResolvedWorkspace(workspace)

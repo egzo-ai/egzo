@@ -96,6 +96,38 @@ func TestAnInstanceMountsItsOwnWorktreeAndTheBaseAsSiblings(t *testing.T) {
 	}
 }
 
+func TestAnExistingEngineVolumeIsMountedDirectlyWithoutOwnershipOrCopy(t *testing.T) {
+	project := gitProject()
+	project.Workspaces["media"] = config.ResolvedWorkspace{Volume: "nas-media"}
+	project.Agents["viewer"] = config.ResolvedAgent{
+		Harness: "custom", Image: "x", Workdir: config.WorkspaceRoot + "/media",
+		Workspaces: []config.Mount{{Name: "media", Mount: config.WorkspaceRoot + "/media", Mode: "rw"}},
+	}
+	agent := project.Agents["viewer"]
+	spec, err := agentContainer(project, "/p", "viewer", agent, "proj_viewer", Inputs{}, engine.Identity{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *MountSpec
+	for i := range spec.Mounts {
+		if spec.Mounts[i].Target == config.WorkspaceRoot+"/media" {
+			found = &spec.Mounts[i]
+		}
+	}
+	if found == nil || found.Source != "nas-media" || !found.NoCopy || found.Bind || found.ReadOnly {
+		t.Fatalf("mount = %+v, want nas-media with no copy and writable", found)
+	}
+	if slices.Contains(spec.OwnedVolumes, "nas-media") {
+		t.Errorf("owned volumes = %v: an existing engine volume is never handed over or chowned", spec.OwnedVolumes)
+	}
+	if got := DirectoryWorkspacesOf(project, agent); len(got) != 0 {
+		t.Errorf("directory workspaces = %v: a volume: workspace is not one egzo makes", got)
+	}
+	if got := describeWorkspaces(project, agent, "viewer"); len(got) != 1 || got[0].Kind != "directory" || got[0].Path != config.WorkspaceRoot+"/media" {
+		t.Errorf("described = %+v", got)
+	}
+}
+
 func TestTheWorkingDirectoryMovesIntoTheWorktreeOnlyForGitWorkspaces(t *testing.T) {
 	project := gitProject()
 	agent := project.Agents["coder"]

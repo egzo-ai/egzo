@@ -113,7 +113,8 @@ func volumeExists(ctx context.Context, c *engine.Client, name string) (bool, err
 }
 
 // EnsureDirectoryVolumes makes the volumes of the directory workspaces that are missing, empty and the agent user's.
-// With names it makes only those; a name that is not a directory workspace of the project is ignored.
+// With names it makes only those; a name that is not a directory workspace of the project is ignored. A workspace that names
+// an existing engine volume is never made or handed over.
 func EnsureDirectoryVolumes(ctx context.Context, c *engine.Client, env PrepEnv, project *config.Resolved, dir string, names ...string) error {
 	if len(names) == 0 {
 		names = sortedKeys(project.Workspaces)
@@ -121,7 +122,7 @@ func EnsureDirectoryVolumes(ctx context.Context, c *engine.Client, env PrepEnv, 
 	sort.Strings(names)
 	for _, name := range names {
 		ws, ok := project.Workspaces[name]
-		if !ok || ws.Git != nil {
+		if !ok || ws.Git != nil || ws.Volume != "" {
 			continue
 		}
 		if _, err := ensureOwnedVolume(ctx, c, env, WorkspaceVolume(project.Name, name), workspaceIdentity(project.Name, dir, name, nil, "")); err != nil {
@@ -131,15 +132,44 @@ func EnsureDirectoryVolumes(ctx context.Context, c *engine.Client, env PrepEnv, 
 	return nil
 }
 
-// DirectoryWorkspacesOf lists the directory workspaces an agent mounts.
+// DirectoryWorkspacesOf lists the directory workspaces an agent mounts: the ones egzo keeps in a volume of its own, not an
+// existing engine volume the workspace names.
 func DirectoryWorkspacesOf(project *config.Resolved, agent config.ResolvedAgent) []string {
 	var names []string
 	for _, mount := range agent.Workspaces {
-		if ws, ok := project.Workspaces[mount.Name]; ok && ws.Git == nil {
+		if ws, ok := project.Workspaces[mount.Name]; ok && ws.Git == nil && ws.Volume == "" {
 			names = append(names, mount.Name)
 		}
 	}
 	return names
+}
+
+// CheckExternalVolumes refuses a workspace whose existing engine volume (volume:) is missing or egzo's own. The engine would
+// silently create a missing volume when a container mounts it, and egzo never creates, labels or changes the volume itself.
+func CheckExternalVolumes(ctx context.Context, c *engine.Client, workspaces map[string]config.ResolvedWorkspace) error {
+	for _, name := range sortedKeys(workspaces) {
+		ws := workspaces[name]
+		if ws.Volume == "" {
+			continue
+		}
+		if !config.ValidVolumeName(ws.Volume) {
+			return fmt.Errorf("workspace %q: volume %q is not an engine volume name", name, ws.Volume)
+		}
+		inspected, err := c.API.VolumeInspect(ctx, ws.Volume)
+		switch {
+		case cerrdefs.IsNotFound(err):
+			return fmt.Errorf("workspace %q: the volume %q does not exist: create it with the engine first, egzo does not create it", name, ws.Volume)
+		case err != nil:
+			return fmt.Errorf("workspace %q: inspect volume %q: %w", name, ws.Volume, err)
+		}
+		for _, key := range sortedKeys(inspected.Labels) {
+			if strings.HasPrefix(key, engine.LabelPrefix) {
+				return fmt.Errorf("workspace %q: the volume %q is egzo's own (label %s): a volume: workspace must be an existing volume without ai.egzo.* labels",
+					name, ws.Volume, key)
+			}
+		}
+	}
+	return nil
 }
 
 // containersUsing lists the containers, running or not, that mount a volume, but for the file helpers of project.
