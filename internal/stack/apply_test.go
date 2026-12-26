@@ -5,11 +5,53 @@ package stack
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/docker/docker/client"
+
 	"github.com/egzo-ai/egzo/internal/engine"
 )
+
+func TestRemoveContainerTreatsNotFoundAsAlreadyRemovedAndStillFailsOtherErrors(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int
+		want   bool
+	}{
+		{"not found", http.StatusNotFound, false},
+		{"conflict", http.StatusConflict, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop") {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/containers/id") {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(c.status)
+					_ = json.NewEncoder(w).Encode(map[string]string{"message": "engine said no"})
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"message":"not faked"}`))
+			}))
+			t.Cleanup(server.Close)
+			api, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(server.URL, "http://")), client.WithVersion("1.45"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = removeContainer(context.Background(), &engine.Client{API: api}, "id")
+			if (err != nil) != c.want {
+				t.Errorf("removeContainer error = %v, want error %v", err, c.want)
+			}
+		})
+	}
+}
 
 func TestCreateVolumeOnAnExistingVolumeWithoutEgzosLabelsFailsAndTouchesNothing(t *testing.T) {
 	c, fake := newHelperEngine(t)

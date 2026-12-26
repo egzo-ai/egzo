@@ -122,7 +122,11 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 func removeContainer(ctx context.Context, c *engine.Client, id string) error {
 	timeout := stopTimeoutSeconds
 	_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
-	return c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	err := c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	if cerrdefs.IsNotFound(err) {
+		return nil // already gone: a file helper may have removed itself after the listing
+	}
+	return err
 }
 
 // confine sets what a container may do: every capability dropped and no-new-privileges, unless an agent's template says otherwise with
