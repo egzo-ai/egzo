@@ -4,7 +4,7 @@ BIN := bin/egzo
 # The lint tools (staticcheck, errcheck, govulncheck), at the versions tools/go.mod pins, which Dependabot keeps current.
 TOOL = $(GO) tool -modfile=$(CURDIR)/tools/go.mod
 
-.PHONY: build test lint specs clean image images hub-web hub-web-test hub-build hub-test hub-lint hub-image hub-e2e hub-stack
+.PHONY: build test test-vaults lint specs clean image images hub-web hub-web-test hub-build hub-test hub-lint hub-image hub-e2e hub-stack
 
 VERSION ?= dev
 REGISTRY ?= ghcr.io/egzo-ai
@@ -28,6 +28,14 @@ build:
 test:
 	$(GO) vet ./...
 	$(GO) test -race ./...
+
+# Real vault backend integration tests, separate from the specs platform matrix. Each backend has its own enable flag:
+#   EGZO_VAULT_PASS=1       real pass and gpg in a throwaway store/key (requires pass, gpg, gpgconf, gpg-agent)
+#   EGZO_VAULT_PROTON_PASS=1  real pass-cli against the dedicated Proton Pass test vault (requires a logged-in PAT session)
+#   EGZO_VAULT_VAULTWARDEN=1  real bw against a local Vaultwarden server (requires bw, docker)
+# Disabled backends skip; an enabled backend whose prerequisites are missing fails clearly. Never prints secret values.
+test-vaults:
+	$(GO) test -tags vaults -run TestRealBackends -count=1 ./internal/vault
 
 lint:
 	scripts/check-core-independent.sh
