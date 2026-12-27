@@ -206,7 +206,13 @@ func (s *server) claim(agent string, ackTimeout time.Duration) (claimResult, err
 	if len(waiting) > 0 {
 		return result, nil
 	}
-	due := s.events.messagesOf(to, announceable)
+	raw := s.events.messagesOf(to, announceable)
+	due := raw[:0]
+	for _, m := range raw {
+		if s.updateApplies(m) {
+			due = append(due, m)
+		}
+	}
 	if len(due) == 0 {
 		return result, nil
 	}

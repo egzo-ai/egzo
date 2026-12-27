@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved, wherever it was.
+  // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved or archived.
   // An agent's reply or update on the user's own request is a new message card too, until the user archives it. An agent that waits on
   // the user in its chat (blocked on its harness's question or permission) is a card too, until it is unblocked.
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
@@ -120,7 +120,10 @@
         <article class="card" data-testid="inbox-item" data-message={i.id}>
           <header>
             <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><b><Actor actor={{ kind: "agent", id: i.agent, name: i.agentName }} project={i.project} /></b>
-            {#if i.kind === "reply"}<Pill kind="neutral" label="agent reply" testid="agent-reply" />{/if}
+            {#if i.kind === "reply"}
+              <Pill kind="neutral" label="agent reply" testid="agent-reply" />
+              {#if i.outcome && i.outcome !== "done"}<Pill kind={outcomeKind(i.outcome)} label={i.outcome} testid="agent-reply-outcome" />{/if}
+            {/if}
             {#if i.kind === "update"}<Pill kind="neutral" label="agent update" testid="agent-update" />{/if}
             {#if i.activity || i.kind === "chat"}{@const st = shownStatus(i)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
@@ -147,7 +150,7 @@
             <p class="text">Needs you in its chat.</p>
             <footer class="actions"><a class="btn" data-size="sm" data-variant="primary" href={href.agent(i.project, i.agent)}>Open chat</a></footer>
           {:else}
-            {#if i.re}<div class="re muted">Re: {i.re}</div>{/if}
+            {#if i.re && !isAgentMessage(i)}<div class="re muted">Re: {i.re}</div>{/if}
             <h2 class="subject">{i.subject}</h2>
             <div class="text" data-collapsed={long(i) && !expanded[i.id] ? "" : undefined}><Markdown source={i.text} /></div>
             {#if long(i)}<button type="button" class="more" onclick={() => (expanded[i.id] = !expanded[i.id])}>{expanded[i.id] ? "Show less" : "Show all"}</button>{/if}

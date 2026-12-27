@@ -168,11 +168,16 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 // progress update on a request they sent. It never pushes for an agent closing its own request (that stays in the archive) or for a
 // message addressed to somebody else or a user who may not hear from the project.
 func (h *Hub) pushForMessageEvent(ctx context.Context, project string, event links.Event) {
-	if !strings.HasPrefix(event.Actor, "agent:") {
+	fromAgent := strings.HasPrefix(event.Actor, "agent:")
+	operatorFailure := event.Actor == "operator" && event.Kind == "resolution"
+	if !fromAgent && !operatorFailure {
 		return
 	}
 	switch event.Kind {
 	case "request", "question":
+		if !fromAgent {
+			return
+		}
 	case "resolution", "update":
 		// A reply or update is a new inbox message only when it answers a request or question the person sent themselves.
 		if event.Re == "" {

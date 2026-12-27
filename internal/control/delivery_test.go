@@ -214,6 +214,51 @@ func TestAnUpdateIsAnnouncedToTheSenderAndTheRequestStaysOpen(t *testing.T) {
 	}
 }
 
+func TestOnlyTheLatestUpdateOnAnOpenRequestIsAnnounced(t *testing.T) {
+	r := newRig(t)
+	r.project("coder", "reviewer")
+	r.idle("coder")
+	sent, _ := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "review", "", nil)
+	r.srv.fetch(testID("reviewer"), sent)
+	first, _ := r.srv.update(testID("reviewer"), sent, "one")
+	second, _ := r.srv.update(testID("reviewer"), sent, "two")
+	last, _ := r.srv.update(testID("reviewer"), sent, "three")
+	got := r.claim(testID("coder"), time.Minute)
+	if got.Line != "egzo message "+last+" is an update on your earlier request: fetch it." || len(got.IDs) != 1 || got.IDs[0] != last {
+		t.Errorf("claim = %+v, want only the latest update %s", got, last)
+	}
+	for _, id := range []string{first, second} {
+		if m, _ := r.srv.events.message(id); m.State != stateFetched {
+			t.Errorf("superseded update %s state = %s, want fetched", id, m.State)
+		}
+	}
+	if listed := r.srv.listFor(testID("coder")); len(listed) != 1 || listed[0].ID != last {
+		t.Errorf("listed updates = %+v, want only %s", listed, last)
+	}
+}
+
+func TestAnUpdateOnAResolvedRequestIsNotAnnouncedOrListed(t *testing.T) {
+	r := newRig(t)
+	r.project("coder", "reviewer")
+	r.idle("coder")
+	sent, _ := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "review", "", nil)
+	r.srv.fetch(testID("reviewer"), sent)
+	update, _ := r.srv.update(testID("reviewer"), sent, "progress")
+	reply, _ := r.srv.resolve(testID("reviewer"), sent, "done", "done")
+	for _, m := range r.srv.listFor(testID("coder")) {
+		if m.ID == update {
+			t.Errorf("an update on a resolved request is still listed: %+v", m)
+		}
+	}
+	got := r.claim(testID("coder"), time.Minute)
+	if strings.Contains(got.Line, update) {
+		t.Errorf("a stale update was announced: %q", got.Line)
+	}
+	if !strings.Contains(got.Line, reply) || len(got.IDs) != 1 || got.IDs[0] != reply {
+		t.Errorf("claim = %+v, want only the reply %s", got, reply)
+	}
+}
+
 func TestFetchingIsTheAcknowledgement(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")

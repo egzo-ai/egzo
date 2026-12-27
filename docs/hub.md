@@ -298,7 +298,7 @@ project: it is the record of who asked what.
 
 **Inbox** (in the common top bar, on every page and while a terminal is open, with the number waiting) is where a person answers what agents ask them and receives what agents reply, in every
 project they see. It holds the open requests and questions agents sent them, and an agent's **reply** or **progress update** on one of their own requests, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
-[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. The count comes with the session the app polls every 3 seconds, so the badge stays live.
+[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. A newer update, or the reply, moves earlier updates on the same request to the archive, so the inbox keeps only its latest word. The count comes with the session the app polls every 3 seconds, so the badge stays live.
 
 Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked (or replied or updated), a `Re:` line naming the
 person's own request when it is part of one, the subject, and the text as Markdown, folded when long. Its actions:

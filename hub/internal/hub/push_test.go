@@ -357,9 +357,13 @@ func TestAPushFiresForAnAgentReplyOrUpdateOnAUsersOwnRequest(t *testing.T) {
 	web.PushEvent(links.Event{Type: "message", ID: "m5", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "resolution", Subject: "Re: May I?", Text: "never mind", Re: "m4", Outcome: "done"})
 	// A reply whose parent the hub never had does not push either.
 	web.PushEvent(links.Event{Type: "message", ID: "m6", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "resolution", Subject: "Re: Unknown", Text: "orphan", Re: "missing", Outcome: "done"})
+	// The operator's failure resolution when the agent was removed is a reply the user must see, and it pushes too.
+	web.PushEvent(links.Event{Type: "message", ID: "m7", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, To: agentAddr, Kind: "request", Subject: "Another", Text: "another"})
+	web.PushEvent(links.Event{Type: "message", ID: "m8", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "operator", To: to, Kind: "resolution", Subject: "Re: Another", Text: "agent coder-1 was removed before it could answer", Re: "m7", Outcome: "failed"})
+	sink.waitCount(t, "alice", 4)
 	time.Sleep(150 * time.Millisecond)
-	if sink.count("alice") != 3 {
-		t.Errorf("alice was pushed %d times, want 3", sink.count("alice"))
+	if sink.count("alice") != 4 {
+		t.Errorf("alice was pushed %d times, want 4", sink.count("alice"))
 	}
 }
 
