@@ -483,14 +483,28 @@ templates are declared and published by `up`.
   declared vault cannot have `backend: env`, and the error says to write `env/NAME`. It is listed by `--resolved` only
   when something refers to it, and is never a vault nothing refers to. The env backend was a vault that took no
   options, so declaring it was boilerplate in every project.
-- **Backends are plugins behind one interface: `pass` today, and each new backend when it works.** Any other
-  name, whatever it is, is the same validation error (`unknown backend "x"`, naming the backends that exist). Each
-  backend owns its vault options, secret-name rules, reads (including whole-text reads), error classification
-  (`set`, `empty`, `missing`, `unreadable`, and whether a failure is global to the vault) and secret-key hints.
-  A vault-level check API classifies configured vaults and secret references without a project or engine; `project
-  check` only formats it. Tests are fast Go contract tests per backend, real-backend integration tests in the
-  dedicated `make test-vaults` suite (never the platform specs matrix), and implementation-agnostic platform specs
-  that use `env`. A backend is added when it works, with its docs and tests.
+- **Backends are plugins behind one interface: `pass` and `vaultwarden` are declared; `env` is built in.** Any other
+  name, whatever it is, is the same validation error (`unknown backend "x"`, naming the backends that exist). A
+  vault has a backend and that backend's options, which it validates strictly at load time: `pass` and
+  `vaultwarden` take none. Each backend owns its secret-name rules,
+  reads (including whole-text reads), error classification (`set`, `empty`, `missing`, `unreadable`, and whether a
+  failure is global to the vault) and secret-key hints/commands. A vault-level `vault.Check` API takes configured
+  vaults and secret references and returns per-reference statuses without a project or engine; `project check` only
+  formats it and never sees a value. Tests are fast Go contract tests per backend with fake CLIs, a standalone
+  pytest integration suite under `specs/vaults` (run by `make test-vaults` and `.github/workflows/vaults.yml`, never
+  the platform specs matrix) that starts real pass/Vaultwarden and runs the built `egzo project check` binary, and
+  implementation-agnostic platform specs that use `env`. A backend is added when it works, with its docs and tests.
+- **`vaultwarden`** is Bitwarden-compatible through the official `bw` CLI (tested with 2026.11.2), not Bitwarden
+  cloud or `bws`; it takes no vault options because server URL, account/profile and TLS trust are the CLI's own
+  configuration and environment (`BW_SESSION`, `BITWARDENCLI_APPDATA_DIR`, ...), which egzo preserves. It reads with
+  `--nointeraction`, no shell, no argv secrets and no automatic sync: `bw` reads its local cache and docs/missing
+  errors say to run `bw sync`. `<item>/<field>` names an item by UUID (stable) or exact name (looked up through
+  `list items --search` and matched in Go; ambiguous names refused) and a field parsed in Go from `bw get item` JSON:
+  login built-ins, notes, SSH key fields, custom fields, linked fields by `linkedId` (login/card/identity); duplicate
+  custom fields, trashed items (also by UUID) and master-password re-prompt items are refused, TOTP returns stored
+  material, and collections/folders are not a security boundary (whole account/profile). CLI missing, not logged in/locked/network are global
+  failures; missing/stale cache, access denial/re-prompt, empty and generic errors classify per secret. Real tests
+  use a pinned local Vaultwarden container (`EGZO_VAULT_VAULTWARDEN=1`), never Bitwarden cloud.
 - **`env`** reads the environment variable of the same name from the shell that runs the CLI or, when the
   environment does not have it, from `.env` in the project directory (the directory of `egzo.yaml`), as Docker Compose
   does: the environment wins, even a variable set to nothing; Compose's own parser (`compose-go/v2/dotenv`), so the
@@ -499,17 +513,16 @@ templates are declared and published by `up`.
   value). `project check` says which secrets came from `.env`. A secret name must be a valid variable name. It is accepted, and an encrypted store is better (every process of the user can read it, and
   it ends up in shell history and dotfiles): `project check` has an `info` line that recommends an encrypted store. The other commands say nothing.
 - **`pass`** runs the `pass` program (https://www.passwordstore.org/) directly, `pass show <name>`, with the
-  secret name as the entry name, slashes included (a name never starts with `-`, and egzo passes it after `--`,
-  so it cannot be taken for an option). The secret is the first line of the entry (pass's own convention; the
-  other lines are notes). A name that is a pass directory is not a secret: `pass show` prints a tree for it,
+  secret name as the entry name, slashes included (a name never starts with `-`, so it cannot be taken for an
+  option). The secret is the first line of the entry (pass's own convention; the other lines are notes; whole-entry
+  reads such as SSH keys use all of it). A name that is a pass directory is not a secret: `pass show` prints a tree for it,
   and egzo reports it as a directory. egzo gives pass the environment and terminal of the CLI untouched,
   so unlocking is whatever the user's pass and gpg-agent already do (a pinentry prompt, or none when the
   agent has the key). **The project file cannot configure pass**: no store path, no gpg home, nothing. Someone
   with another store sets `PASSWORD_STORE_DIR`, `GNUPGHOME` and the like in their shell, as for any use of
   pass. If `pass` is not on `PATH`, a command that needs a secret fails and names it.
 - **egzo never writes a secret.** There is no `secrets set` or `secrets rm`: secrets are created, changed and
-  removed with the user's own password manager (`pass insert`, an export in the shell). egzo only reads them,
-  and `egzo project check` says which ones it can.
+  removed with the user's own password manager (`pass insert`, Vaultwarden itself, an export in the shell). egzo only reads them, and `egzo project check` says which ones it can.
 - **There is no file backend, and no plain-text source of any kind**: a secret in a file is protected by
   nothing but permissions, which is not a store egzo supports. `env` stays only because a throwaway shell
   export is how people try things; it warns for that reason.
@@ -517,8 +530,8 @@ templates are declared and published by `up`.
   commands that need the values (`up`, `diff` and `restart proxy`, which loads the policy again; `spawn` and
   `rm` never read one). They go to the
   proxy as described under Hardening ("Secrets reach the proxy only through `engine exec` stdin"). A command
-  that cannot read a secret fails before it creates anything. `secrets ls` reads nothing it does not have
-  to show: it reports `set`, `empty` or `missing` (with the reason pass gave) and never a value.
+  that cannot read a secret fails before it creates anything. `project check` reports `set`, `empty`, `missing` or
+  `unreadable` with the backend's safe reason and never a value.
 
 ### Stand-ins
 
