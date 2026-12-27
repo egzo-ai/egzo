@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/egzo-ai/egzo/internal/names"
+	vaultstore "github.com/egzo-ai/egzo/internal/vaultspec"
 )
 
 // ResolvedProfile is an egress profile after built-in services are applied (extends: is resolved when the file is read).
@@ -376,20 +377,25 @@ func declareSecret(file *File, secrets map[string]SecretRef, ref string) (proble
 	if !found || vaultName == "" || secret == "" {
 		return fmt.Sprintf("invalid secret reference %q (want <vault>/<secret>)", ref), false
 	}
-	vault, known := file.Vaults[vaultName]
+	definition, known := file.Vaults[vaultName]
 	if vaultName == EnvVault {
-		vault, known = Vault{Backend: EnvBackend}, true
+		definition, known = Vault{Backend: EnvBackend}, true
 	}
 	if !known {
 		return fmt.Sprintf("secret reference %q names unknown vault %q (%s)", ref, vaultName, vaultList(file.Vaults)), false
 	}
-	if vaultName != EnvVault && !slices.Contains(vaultBackends, vault.Backend) {
-		return "", false
+	backend, supported := vaultstore.Lookup(definition.Backend)
+	if !supported {
+		return "", false // checkVaults names the unknown backend
 	}
-	if reason := secretNameProblem(vault.Backend, secret); reason != "" {
+	settings, valid := vaultSettings(definition.Backend, definition.Options)
+	if !valid {
+		return "", false // checkVaults names the vault's problem
+	}
+	if reason := backend.SecretNameProblem(secret); reason != "" {
 		return fmt.Sprintf("secret reference %q: the name %q %s", ref, secret, reason), false
 	}
-	secrets[ref] = SecretRef{Vault: vaultName, Name: secret, Backend: vault.Backend}
+	secrets[ref] = SecretRef{Vault: vaultName, Name: secret, Backend: definition.Backend, Settings: settings}
 	return "", true
 }
 
