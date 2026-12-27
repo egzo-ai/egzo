@@ -73,6 +73,7 @@ func register(name string, read func(Settings, string, string, bool) (string, er
 func init() {
 	register(EnvBackend, readEnvBackend)
 	register("pass", readPassBackend)
+	register("proton-pass", readProtonPassBackend)
 }
 
 // Lookup returns the backend named name, including the built-in env backend.

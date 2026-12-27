@@ -251,7 +251,9 @@ func TestPassCLIProtonPassBackendClassifiesErrors(t *testing.T) {
 		{"locked", "Session is locked\n", StateUnreadable, true, "session locked"},
 		{"policy", "Viewing the contents of this item is not allowed by policy\n", StateUnreadable, false, "not allowed by policy"},
 		{"missing field", "Field does not exist: missing\n", StateMissing, false, "Field does not exist"},
+		{"missing field whose name looks like a network error", "Field does not exist: dns_token\n", StateMissing, false, "Field does not exist"},
 		{"missing item", "No item found with title: Gone\n", StateMissing, false, "No item found"},
+		{"missing item whose name looks like a network error", "Item not found: api request\n", StateMissing, false, "Item not found"},
 		{"network", "Error sending request: connection refused\n", StateUnreadable, true, "service error"},
 		{"other", "something unexpected went wrong\n", StateUnreadable, false, "something unexpected"},
 	}
@@ -305,7 +307,7 @@ func TestPassCLIProtonPassBackendValidatesNamesAndOptions(t *testing.T) {
 			t.Errorf("%q rejected: %s", name, problem)
 		}
 	}
-	for _, name := range []string{"item", "item/field/extra", "/field", "item/", "item/a\nb", " /field"} {
+	for _, name := range []string{"item", "/field", "item/", "item/a\nb", " /field"} {
 		if problem := backend.SecretNameProblem(name); problem == "" {
 			t.Errorf("%q accepted", name)
 		}
@@ -334,6 +336,49 @@ func errorOf(t *testing.T, err error) *Error {
 		t.Fatalf("error %v is not a *Error", err)
 	}
 	return failure
+}
+
+func TestPassCLIProtonPassBackendSplitsItemWithSlashAtLastSlash(t *testing.T) {
+	backend, _ := Lookup("proton-pass")
+	if problem := backend.SecretNameProblem("item/field/extra"); problem != "" {
+		t.Fatalf("a field name after an item containing a slash was rejected: %s", problem)
+	}
+	f := newFakeProton(t)
+	f.list(t, map[string]string{"id": testProtonItem, "title": "item/field"})
+	f.write(t, "view_output", "slash-value\n")
+	got, err := f.read(t, "item/field/extra", false)
+	if err != nil || got != "slash-value" {
+		t.Fatalf("read = %q, %v", got, err)
+	}
+	calls := f.calls(t)
+	if !strings.Contains(calls, "ARGS item list --share-id="+testProtonShare+" --output json\n") {
+		t.Errorf("calls = %q", calls)
+	}
+	if !strings.Contains(calls, "pass://"+testProtonShare+"/"+testProtonItem+"/extra?totp=uri") {
+		t.Errorf("last slash did not split item/field from extra: %q", calls)
+	}
+}
+
+func TestPassCLIProtonPassBackendClassifiesRealLoggedOutOutput(t *testing.T) {
+	f := newFakeProton(t)
+	f.write(t, "view_error", "\x1b[2m2026-12-27T14:41:36.954622Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2mpass-cli/src/main.rs:378\x1b[0m: Command is not logout there is no session\nError: This operation requires an authenticated client\n")
+	_, err := f.read(t, testProtonItem+"/password", false)
+	failure := errorOf(t, err)
+	if failure.State != StateUnreadable || !failure.Global || !strings.Contains(failure.Reason, "not logged in") || !strings.Contains(failure.Reason, "requires an authenticated client") {
+		t.Errorf("failure = %+v", failure)
+	}
+	if strings.Contains(failure.Reason, "\x1b") || strings.Contains(failure.Reason, "Command is not logout") || strings.Contains(failure.Reason, "ERROR") {
+		t.Errorf("reason still carries a log line: %q", failure.Reason)
+	}
+}
+
+func TestPassCLIProtonPassBackendDoesNotCallADnsFailureMissing(t *testing.T) {
+	f := newFakeProton(t)
+	f.write(t, "view_error", "error sending request: dns error: Name or service not found\n")
+	_, err := f.read(t, testProtonItem+"/password", false)
+	if failure := errorOf(t, err); failure.State != StateUnreadable || !failure.Global || !strings.Contains(failure.Reason, "service error") {
+		t.Errorf("DNS failure = %+v", failure)
+	}
 }
 
 func TestProtonPassBackendContract(t *testing.T) {
