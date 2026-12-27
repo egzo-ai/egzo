@@ -1,0 +1,82 @@
+name: vaults
+
+# Real vault backend integration tests, separate from the specs platform matrix. It runs on Ubuntu with Go, needs no
+# egzo engine, and is not per engine/platform cell. Both jobs need no repository secrets and can be required checks on
+# pull requests.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vaults-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pass:
+    name: vaults (pass)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the vault suite's pytest dependencies
+        run: |
+          python -m venv specs/.venv
+          specs/.venv/bin/pip install -r specs/requirements.txt
+      - name: Install real pass and GnuPG
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pass gnupg
+          pass --version
+          gpg --version | head -1
+      - name: Real pass integration fixture
+        env:
+          EGZO_VAULT_PASS: '1'
+        run: make test-vaults
+
+  vaultwarden:
+    name: vaults (vaultwarden)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the vault suite's pytest dependencies
+        run: |
+          python -m venv specs/.venv
+          specs/.venv/bin/pip install -r specs/requirements.txt
+      - name: Check OpenSSL
+        run: openssl version
+      - name: Install pinned Bitwarden CLI
+        run: |
+          set -euo pipefail
+          version=2026.11.2
+          sha256=c03ed7f6612a39e9850b53db9154358e301679a162b06f31acd428be3fa6bd88
+          curl -fsSL -o /tmp/bw.zip "https://github.com/bitwarden/clients/releases/download/cli-v${version}/bw-oss-linux-${version}.zip"
+          echo "${sha256}  /tmp/bw.zip" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin" /tmp/bw-unpack
+          python3 -c 'import zipfile; zipfile.ZipFile("/tmp/bw.zip").extractall("/tmp/bw-unpack")'
+          install -m 0755 /tmp/bw-unpack/bw "$HOME/.local/bin/bw"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/bw" --version
+      - name: Real local Vaultwarden fixture
+        env:
+          EGZO_VAULT_VAULTWARDEN: '1'
+        run: make test-vaults
