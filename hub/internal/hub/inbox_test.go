@@ -5,6 +5,7 @@ package hub
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
@@ -176,6 +177,37 @@ func TestAnAgentReplyOnAUsersRequestEntersTheInboxAndCanBeArchived(t *testing.T)
 	}
 	if n, _ := r.hub.InboxOpen(ctx, alice); n != 0 {
 		t.Errorf("open count after archiving the reply = %d, want 0", n)
+	}
+}
+
+func TestRepliesDoNotCutAnUnansweredQuestionOutOfTheOpenInbox(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	alice := r.login("alice")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "question", Subject: "Which branch?", Text: "which branch?", ID: "q1"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, To: agentAddr, Kind: "request", Subject: "Fix it", Text: "fix it", ID: "m0"})
+	for i := 0; i < inboxLimit+5; i++ {
+		web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "resolution",
+			Subject: "Re: Fix it", Text: "done", Re: "m0", Outcome: "done", ID: fmt.Sprintf("r%03d", i)})
+	}
+	eventually(t, "the question and replies in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == inboxLimit+6 })
+	open, err := r.hub.Inbox(ctx, alice, false)
+	if err != nil || len(open) != inboxLimit {
+		t.Fatalf("open = %d items, %v; want %d", len(open), err, inboxLimit)
+	}
+	found := false
+	for _, item := range open {
+		if item.ID == "q1" && item.Kind == "question" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the unanswered question was cut from the open inbox")
 	}
 }
 

@@ -5,10 +5,11 @@
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
   import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
-  import { agentName, app, errorText, refreshSession, toast } from "../lib/app.svelte";
+  import { agentName, errorText, refreshSession, toast } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
   import { jobStateKind, jobStateLabel } from "../lib/jobs";
   import { agentStatus } from "../lib/agentstatus";
+  import { poll } from "../lib/live";
   import { href, nav, navigate } from "../lib/router.svelte";
   import type { InboxItem } from "../lib/types";
   import Pill from "../components/Pill.svelte";
@@ -33,17 +34,11 @@
       toast(errorText(e), "error");
     }
   }
+  // what arrives while the page is open: the list follows the hub even when a reply replaces an update and the count stays the same
   $effect(() => {
     void archived;
     items = null;
-    void load();
-  });
-  // what arrives while the page is open: the session's count is polled, and the list follows it when it changes
-  let counted = -1;
-  $effect(() => {
-    const n = app.inboxOpen;
-    if (!archived && counted !== -1 && n !== counted) void load();
-    counted = n;
+    return poll(load);
   });
 
   const projects = $derived([...new Map((items ?? []).map((i) => [i.project, i.projectName])).entries()]);

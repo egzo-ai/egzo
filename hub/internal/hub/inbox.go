@@ -115,19 +115,6 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		}
 		return reg
 	}
-	out := []InboxItem{}
-	for _, m := range list {
-		reg := projectOf(m.Project)
-		if reg != nil {
-			out = append(out, h.inboxItem(ctx, reg, m))
-		}
-	}
-	for _, m := range replies {
-		reg := projectOf(m.Project)
-		if reg != nil {
-			out = append(out, h.inboxItem(ctx, reg, m))
-		}
-	}
 	when := func(i InboxItem) time.Time {
 		switch {
 		case i.Resolved != nil:
@@ -139,11 +126,28 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		}
 	}
 	if archived {
+		out := []InboxItem{}
+		appendStore := func(list []store.Inboxed) {
+			for _, m := range list {
+				if reg := projectOf(m.Project); reg != nil {
+					out = append(out, h.inboxItem(ctx, reg, m))
+				}
+			}
+		}
+		appendStore(list)
+		appendStore(replies)
 		slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
 		if len(out) > inboxLimit {
 			out = out[:inboxLimit]
 		}
 		return out, nil
+	}
+	// Everything waiting for an answer stays in the open inbox; replies and updates fill what is left of the limit.
+	out := []InboxItem{}
+	for _, m := range list {
+		if reg := projectOf(m.Project); reg != nil {
+			out = append(out, h.inboxItem(ctx, reg, m))
+		}
 	}
 	waits, err := h.chatWaits(ctx, user)
 	if err != nil {
@@ -155,10 +159,19 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		return nil, err
 	}
 	out = append(out, jobs...)
-	slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
-	if len(out) > inboxLimit {
-		out = out[:inboxLimit]
+	remaining := max(inboxLimit-len(out), 0)
+	for _, m := range replies {
+		if remaining == 0 {
+			break
+		}
+		reg := projectOf(m.Project)
+		if reg == nil {
+			continue
+		}
+		out = append(out, h.inboxItem(ctx, reg, m))
+		remaining--
 	}
+	slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
 	return out, nil
 }
 
