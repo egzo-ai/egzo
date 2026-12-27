@@ -7,6 +7,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(here, process.env.EGZO_DOCS_ROOT || '..');
 export const ref = process.env.EGZO_DOCS_REF || 'main';
 export const docs = path.join(root, 'docs');
+// Where the site is served. The workflow gives the address GitHub Pages has: https://egzo.ai/, or one with a path
+// (https://egzo-ai.github.io/egzo/), which every link then starts with.
+export const site = new URL(process.env.EGZO_SITE_URL || 'https://egzo.ai/');
+export const base = site.pathname.replace(/\/$/, '');
 export const github = 'https://github.com/egzo-ai/egzo';
 
 // "reference/oauth.md" -> "docs/reference/oauth"; docs/README.md is the docs' index.

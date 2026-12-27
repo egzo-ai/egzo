@@ -1,11 +1,12 @@
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import remarkDocs from './remark-docs.mjs';
-import { github } from './repo.mjs';
+import { base, github, site } from './repo.mjs';
 import { sidebar } from './sidebar.mjs';
 
 export default defineConfig({
-  site: 'https://egzo.ai',
+  site: site.origin,
+  base: base || '/',
   markdown: { remarkPlugins: [remarkDocs] },
   // The preview through the egzo hub has a host name of its own.
   server: { host: true, port: 8080, allowedHosts: true },

@@ -62,6 +62,9 @@ jobs:
     if: needs.release.outputs.tag != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -69,6 +72,13 @@ jobs:
           node-version: 24
       - run: npm ci
         working-directory: website
+      # The site is built for the address in the repository's Pages settings: the custom domain, or github.io's with its path.
+      - run: |
+          url=$(gh api "repos/$GH_REPO/pages" --jq .html_url)
+          echo "EGZO_SITE_URL=$(echo "$url" | sed 's#^http:#https:#')" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       - run: website/scripts/build-release.sh
         env:
           EGZO_RELEASE: ${{ needs.release.outputs.tag }}
