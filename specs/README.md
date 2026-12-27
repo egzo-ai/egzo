@@ -342,7 +342,7 @@ it covers and how the project it runs on is shared.
 | `proxy/test_job_identity.py` | a job's proxy credential: minted for an approved request, its egress under the job template's profile, its one fetch of its secrets, per-job stand-ins, revoke |
 | `test_egress_ssh.py` | ssh servers in a profile: fields, the pinned host key, the key reference, extends |
 | `test_egress.py` | profiles, services (wildcards only without a secret), built-ins, extends, placeholders, by-host rules, reachability warnings |
-| `test_secrets.py` | vault declarations, the built-in `env` vault, `.env`, and `project check` secret lines (generic egzo behavior) |
+| `test_secrets.py` | vault declarations and their strict options, the built-in `env` vault, `.env`, and `project check` secret lines (generic egzo behavior) |
 | `test_workspaces.py` | the declaration of workspaces: volumes, no `path`, references, mounts, working directory |
 | `test_wizard.py` | `egzo project wizard`: the answers, the file and `.env` |
 | `test_project_name.py` | name resolution and the same-name-other-directory refusal |
@@ -379,9 +379,11 @@ it covers and how the project it runs on is shared.
 ## Not covered
 
 Vault backend behavior is not tested here: each backend's option validation, reads, error classification and
-secret-key hints live in fast Go contract tests under `internal/vault`, and real backends run in the separate
-`make test-vaults` integration suite (backend CLIs and a local Vaultwarden server; see the contributor notes in the
-vault docs). The platform specs stay implementation-agnostic and use the built-in `env` vault.
+secret-key hints live in fast Go contract tests under `internal/vault`. Real backends run in the separate pytest
+suite under `specs/vaults`, invoked by `make test-vaults` and `.github/workflows/vaults.yml`: it starts real `pass`
+and a pinned local Vaultwarden with real `bw`, then runs the built `egzo project check` binary on a small project.
+See `internal/vault/README.md` for local runs, prerequisites and fixture setup. The platform specs stay
+implementation-agnostic and use the built-in `env` vault.
 
 A model is never called: the harness specs stop at what egzo configures, what the TUI shows and what the
 harness reports as states (prompt submitted, session idle), which needs no credential. The outside world the specs still

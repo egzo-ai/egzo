@@ -120,8 +120,8 @@ A vault is one secret store: a name and a `backend`. A secret is declared where 
 `<vault>/<name>` (a service's secret, an ssh server's key): nothing lists it a second time. The CLI reads the
 secrets on your machine at `egzo project up` time. `egzo project check --resolved` lists, under each vault, every
 secret the file refers to; a vault nothing refers to is a warning. Every project has the vault `env`, the environment,
-without declaring it; `vaults:` declares the others, each naming a backend (`pass` or `vaultwarden`). There is no
-default declared vault.
+without declaring it; `vaults:` declares the others, each naming a backend (`pass` or `vaultwarden`) and strictly
+its own options. There is no default declared vault.
 
 egzo **only reads** secrets from every backend: create, change and remove them in your password manager. `egzo
 project check` reports each secret as `set`, `empty`, `missing` or `unreadable` with a safe reason, never a value;
@@ -133,7 +133,8 @@ fails the check before other answers mean anything.
 **`pass`** ([the standard unix password manager](https://www.passwordstore.org/)) is described by its backend
 `pass`. egzo runs `pass show <name>`, so unlocking is whatever your `pass` and gpg-agent already do. The first line
 of the entry is the secret and the other lines are notes; for a multi-line text secret such as an SSH private key
-the whole entry is read. Names are the entry names, slashes included:
+the whole entry is read. Names are the entry names, slashes included (a name cannot start with `-`, start or end
+with `/`, or contain an empty, `.` or `..` segment):
 
 ```yaml
 vaults:
@@ -148,12 +149,12 @@ egress:
 ```
 
 The reference splits at the first `/`: the vault is `main`, the rest is the entry name. The project file cannot
-configure pass: `pass` takes no options. To use another store, set `PASSWORD_STORE_DIR` (or `GNUPGHOME`, ...) in your
-shell, as you would for pass itself; in a headless or CI shell unlock the key non-interactively or have gpg-agent
-hold it, since egzo preserves your environment and terminal and never prompts itself. A name that is a pass
-directory is not a secret; an empty entry or empty first line is `empty`, a missing entry is `missing` with pass's
-first error line, and a missing `pass` program is a global error. egzo only reads secrets: create and change them
-with `pass insert` (or whatever manages your store).
+configure pass: `pass` stays unconfigurable and takes no options. To use another store, set `PASSWORD_STORE_DIR`
+(or `GNUPGHOME`, ...) in your shell, as you would for pass itself; in a headless or CI shell unlock the key
+non-interactively or have gpg-agent hold it, since egzo preserves your environment and terminal and never prompts
+itself. A name that is a pass directory is not a secret; an empty entry or empty first line is `empty`, a missing
+entry is `missing` with pass's first error line, and a missing `pass` program is a global error. egzo only reads
+secrets: create and change them with `pass insert` (or whatever manages your store).
 
 ### vaultwarden
 
@@ -209,9 +210,11 @@ unreachable server) with safe reasons and never a value.
 ### env
 
 **`env`** is the built-in vault: `env/NAME` reads the environment variable `NAME` from your shell or, as Docker Compose
-does, from the `.env` file next to `egzo.yaml`. It is not declared, and `env` cannot be the name of a declared vault. An encrypted
-password store like `pass` is better, and `egzo project check` recommends it: any process of yours can read an environment
-variable or a file in clear.
+does, from the `.env` file next to `egzo.yaml`. It is not declared, takes no options, and `env` cannot be the name of
+a declared vault. A secret name must be a valid environment variable name. An encrypted password store is better,
+and `egzo project check` recommends one: any process of yours can read an environment variable or a file in clear.
+A missing variable is `missing`, a variable set to nothing hides `.env` and is `missing` with that reason, an empty
+`.env` value is `empty`, and a `.env` that cannot be parsed is `unreadable` with its line number and no value.
 
 ```yaml
 egress:
