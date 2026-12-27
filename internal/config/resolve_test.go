@@ -307,8 +307,8 @@ egress:
 	}{
 		{"slash in vault name", "vaults:\n  a/b: { backend: pass }\n", "names cannot contain '/'"},
 		{"no backend", "vaults:\n  v: {}\n", "backend is required"},
-		{"unknown backend", "vaults:\n  v: { backend: vault }\n", `unknown backend "vault" (backends: pass)`},
-		{"file is not a backend", "vaults:\n  v: { backend: file }\n", `unknown backend "file" (backends: pass)`},
+		{"unknown backend", "vaults:\n  v: { backend: vault }\n", `unknown backend "vault" (backends: pass, proton-pass)`},
+		{"file is not a backend", "vaults:\n  v: { backend: file }\n", `unknown backend "file" (backends: pass, proton-pass)`},
 		{"env is a reserved vault name", "vaults:\n  env: { backend: pass }\n", `vault "env": the name is reserved`},
 		{"no declared vault has the env backend", "vaults:\n  v: { backend: env }\n", `vault "v": there is no env backend to declare`},
 	}
@@ -374,6 +374,48 @@ func TestVaultBackendCanBeAYAMLAlias(t *testing.T) {
 	}
 	if _, _, err := Resolve(file, "shop", t.TempDir()); err != nil {
 		t.Errorf("Resolve: %v", err)
+	}
+}
+
+func TestProtonPassVaultOptionsAndSecretNames(t *testing.T) {
+	share := strings.Repeat("s", 86) + "=="
+	t.Run("share_id is decoded into the vault and its secret reference", func(t *testing.T) {
+		resolved, _ := mustResolve(t, t.TempDir(), `
+vaults:
+  main: { backend: proton-pass, share_id: "`+share+`" }
+egress:
+  default:
+    services:
+      deploy: { hosts: [api.example.com], placeholder: VAR_1, headers: [X-Key], credential: main/item-id/password }
+`)
+		if got := resolved.Vaults["main"].Options["share_id"]; got != share {
+			t.Errorf("options = %v", resolved.Vaults["main"].Options)
+		}
+		if ref := resolved.Secrets["main/item-id/password"]; ref.Backend != "proton-pass" || ref.Name != "item-id/password" || ref.Settings == nil {
+			t.Errorf("secret ref = %+v", ref)
+		}
+	})
+	for _, c := range []struct {
+		name, yaml, want string
+	}{
+		{"share_id is required", "vaults:\n  main: { backend: proton-pass }\n", "share_id is required"},
+		{"share_id has the Proton Pass form", "vaults:\n  main: { backend: proton-pass, share_id: short }\n", "88-character Share ID"},
+	} {
+		t.Run(c.name, func(t *testing.T) { wantProblems(t, t.TempDir(), c.yaml, c.want) })
+	}
+	if _, err := Parse([]byte("vaults:\n  main: { backend: proton-pass, share_id: \"" + share + "\", vault: work }\n")); err == nil || !strings.Contains(err.Error(), `unknown key "vault"`) {
+		t.Errorf("unknown option error = %v", err)
+	}
+	for _, c := range []struct {
+		name, ref, want string
+	}{
+		{"an item and a field", "main/item", "must be <item>/<field>"},
+		{"an empty field", "main/item/", "must name both an item and a field"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			document := "vaults:\n  main: { backend: proton-pass, share_id: \"" + share + "\" }\negress: { default: { services: { s: { hosts: [s.example.com], placeholder: V, headers: [H], credential: " + c.ref + " } } } }\n"
+			wantProblems(t, t.TempDir(), document, c.want)
+		})
 	}
 }
 

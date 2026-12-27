@@ -6,7 +6,11 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 
 | message or symptom | what to do |
 |---|---|
-| a secret is missing | `egzo project check`; with `pass`, check that `pass show NAME` works in your shell; with `env`, export the variable. Secrets are read before anything is created, so nothing is half-made. |
+| a secret is missing | `egzo project check`; with `pass`, check that `pass show NAME` works in your shell; with `proton-pass`, check `pass-cli item view` for the item/field and that `pass-cli info` shows a live session; with `env`, export the variable. Secrets are read before anything is created, so nothing is half-made. |
+| `proton-pass`: `pass-cli` was not found on PATH | Install `pass-cli` 2.8.0 or later, or correct `PATH`. |
+| `proton-pass`: not logged in, session expired, locked, or extra password needed | Run `pass-cli login` in your shell (use a personal access token in the environment for headless use) and set `PROTON_PASS_SESSION_DIR`/`PROTON_PASS_KEY_PROVIDER` as described in [project-file](project-file.md#proton-pass). egzo never logs in or prompts. |
+| `proton-pass`: item hidden by policy or "not allowed by policy" | The vault or item hides sensitive content, or requires a master-password re-prompt; egzo does not bypass policy or prompt. Use a vault/item the token can read, or another backend. |
+| `proton-pass`: item title matches more than one item | Use the item's 88-character ID (ending in `==`) instead of its title. |
 | "stale" instances block `project up` | their template changed (an egress change does only when it changes what the container holds, such as a placeholder variable). `egzo agent rm --stale` (or `egzo agent rm NAME`), `egzo project up`, spawn again. `egzo project up --dry-run` shows the change. |
 | "has a placeholder but no fields or headers" | a placeholder is swapped only where its service says: add `fields: [password]` (the name of the form or JSON field the secret goes in) or `headers: [X-Api-Key]` to the service. [Placeholders](sandboxing.md#secrets-the-agent-has-to-type-placeholders). |
 | 401 from a service host, with nothing denied in `egzo proxy log` | the client did not send the agent's stand-in, so the proxy added no credential ([how](security.md#how-secret-injection-works)). Give the client its key from the service's variable (`$GH_TOKEN`, `$ANTHROPIC_API_KEY`, `egzo agent access` lists them), in a header the service names. A container the agent starts needs the variable passed to it. A request with the stand-in shows the service in `substituted`. |

@@ -120,7 +120,8 @@ A vault is one secret store: a name and a `backend`. A secret is declared where 
 `<vault>/<name>` (a service's secret, an ssh server's key): nothing lists it a second time. The CLI reads the
 secrets on your machine at `egzo project up` time. `egzo project check --resolved` lists, under each vault, every
 secret the file refers to; a vault nothing refers to is a warning. Every project has the vault `env`, the environment,
-without declaring it; `vaults:` declares the others, which use the `pass` backend.
+without declaring it; `vaults:` declares the others, each naming a backend (`pass` or `proton-pass`). There is no
+default declared vault.
 
 ### pass
 
@@ -144,6 +145,61 @@ The reference splits at the first `/`: the vault is `main`, the rest is the entr
 configure pass. To use another store, set `PASSWORD_STORE_DIR` (or `GNUPGHOME`, ...) in your shell,
 as you would for pass itself. egzo only reads secrets: create and change them with `pass insert` (or whatever manages
 your store).
+
+### proton-pass
+
+**`proton-pass`** reads secrets from a [Proton Pass](https://proton.me/pass) vault through the official
+[`pass-cli`](https://github.com/ProtonPass/pass-cli), version 2.8.0 or later. A declared vault names the Proton Pass
+vault's **Share ID** in `share_id` (the 88-character ID ending in `==` that `pass-cli vault list` shows); there is no
+vault-name lookup and no other option:
+
+```yaml
+vaults:
+  work:
+    backend: proton-pass
+    share_id: "AbCdEf...=="
+
+egress:
+  default:
+    services:
+      anthropic: work/7fJk9Q...==/password        # item ID, field password
+      github: work/Deploy Keys/api-key            # item title, custom field api_key
+```
+
+Install and sign in to `pass-cli` yourself. For a desktop shell, `pass-cli login` opens the web login. For headless
+or CI use, create a scoped personal access token (PAT) in Proton Pass and log in once with the token in the
+environment, never on the command line:
+
+```console
+$ export PROTON_PASS_SESSION_DIR=/run/user/1000/egzo-pass   # 0700, temporary
+$ export PROTON_PASS_KEY_PROVIDER=fs                        # key file in that private directory
+$ export PROTON_PASS_PERSONAL_ACCESS_TOKEN="$(cat ~/.config/egzo/proton-pat)"
+$ pass-cli login
+$ unset PROTON_PASS_PERSONAL_ACCESS_TOKEN
+```
+
+PAT sessions last two hours and PATs have a mandatory expiry; renew them when they expire. egzo never logs in,
+never prompts and never writes to Proton Pass. It preserves your environment and terminal and disables only
+`pass-cli`'s telemetry and update check (`PROTON_PASS_DISABLE_TELEMETRY=1`, `PROTON_PASS_NO_UPDATE_CHECK=1`).
+
+The part of the reference after the vault is `<item>/<field>`, exactly one slash:
+
+- **item** is an Item ID (the 88-character ID ending in `==`) or the exact item title. IDs are recommended: titles
+  are looked up in `pass-cli item list`, and a title matching more than one item is refused rather than resolved
+  arbitrarily.
+- **field** is a built-in field (`username`, `password`, `email`, `note`, `totp`, or `private_key` / `public_key`
+  on an SSH key item), a custom field name, or a section-qualified custom field such as `Section.field`. Field
+  matching is `pass-cli`'s own (case-insensitive); a missing field is reported `missing` and an existing empty
+  custom field is reported `empty`. Multi-line values, including notes and SSH private keys, are read whole.
+- **TOTP** fields return the stored `otpauth://` URI, not a generated code, so a secret does not change every
+  thirty seconds. Use an authenticator app if you need codes.
+- A built-in field left blank in Proton Pass is omitted by `pass-cli` and reads as missing; a blank custom field
+  reads as empty.
+
+egzo only reads secrets: create, change and remove items in Proton Pass itself (or with `pass-cli item ...` outside
+egzo). `egzo project check` reports `missing`, `empty`, `unreadable` (for example an item hidden by vault policy,
+an expired PAT or a locked session) without printing a value. A missing or logged-out `pass-cli` is a global error:
+nothing about the vault can be read until it is installed and signed in.
 
 ### env
 

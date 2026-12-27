@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -23,6 +25,12 @@ func TestRealBackends(t *testing.T) {
 			t.Skip("disabled: set EGZO_VAULT_PASS=1 to run the real pass fixture")
 		}
 		runRealPass(t)
+	})
+	t.Run("proton-pass", func(t *testing.T) {
+		if os.Getenv("EGZO_VAULT_PROTON_PASS") == "" {
+			t.Skip("disabled: set EGZO_VAULT_PROTON_PASS=1 with a logged-in pass-cli session to run the Proton Pass fixture")
+		}
+		runRealProtonPass(t)
 	})
 }
 
@@ -127,6 +135,108 @@ func runRealPass(t *testing.T) {
 	for _, result := range results {
 		if strings.Contains(result.Status.Reason, "real-pass-first-line") {
 			t.Errorf("%s leaks a secret value in its reason", result.Ref)
+		}
+	}
+}
+
+var semver = regexp.MustCompile(`([0-9]+)\.([0-9]+)\.([0-9]+)`)
+
+func checkPassCLIVersion(t *testing.T, path, minimum string) {
+	t.Helper()
+	out := runTool(t, "", path, "--version")
+	got := semver.FindStringSubmatch(out)
+	want := semver.FindStringSubmatch(minimum)
+	if got == nil || want == nil {
+		t.Fatalf("pass-cli --version did not report a version (minimum %s is required)", minimum)
+	}
+	for i := 1; i <= 3; i++ {
+		g, _ := strconv.Atoi(got[i])
+		w, _ := strconv.Atoi(want[i])
+		if g > w {
+			return
+		}
+		if g < w {
+			t.Fatalf("pass-cli %s is too old: pass-cli %s or later is required", strings.TrimSpace(got[0]), minimum)
+		}
+	}
+}
+
+func runRealProtonPass(t *testing.T) {
+	t.Helper()
+	const flag = "EGZO_VAULT_PROTON_PASS"
+	path := requireTool(t, flag, "pass-cli")
+	checkPassCLIVersion(t, path, ProtonPassMinVersion)
+	shareID := os.Getenv("EGZO_PROTON_PASS_SHARE_ID")
+	if shareID == "" {
+		t.Fatalf("%s=1 requires EGZO_PROTON_PASS_SHARE_ID: the Share ID of the dedicated Proton Pass test vault", flag)
+	}
+	backend, _ := Lookup("proton-pass")
+	settings, problem := backend.ValidateOptions(map[string]string{"share_id": shareID})
+	if problem != "" {
+		t.Fatalf("%s=1: %s", flag, problem)
+	}
+
+	// The fixture items are created and kept read-only in the dedicated test vault; see internal/vault/README.md.
+	// Values here are test fixtures, not real credentials.
+	const (
+		loginItem    = "egzo-vault-fixture"
+		loginName    = "egzo-fixture-user"
+		loginPass    = "egzo-fixture-password"
+		customValue  = "egzo-fixture-custom"
+		sectionValue = "egzo-fixture-section"
+		totpURI      = "otpauth://totp/Egzo:fixture?secret=JBSWY3DPEHPK3PXP&issuer=Egzo"
+		sshItem      = "egzo-vault-ssh"
+	)
+	read := func(name string, whole bool) (string, error) {
+		return backend.Read(settings, name, t.TempDir(), whole)
+	}
+	results := Check(CheckOptions{
+		Vaults: []CheckVault{{Name: "main", Backend: "proton-pass", Settings: settings}},
+		Secrets: []CheckSecret{
+			{Ref: "main/" + loginItem + "/password", Vault: "main", Name: loginItem + "/password"},
+			{Ref: "main/" + loginItem + "/fixture_empty", Vault: "main", Name: loginItem + "/fixture_empty"},
+			{Ref: "main/" + loginItem + "/missing", Vault: "main", Name: loginItem + "/missing"},
+			{Ref: "main/No Such Item/password", Vault: "main", Name: "No Such Item/password"},
+		},
+	})
+	wantStates := []string{StateSet, StateEmpty, StateMissing, StateMissing}
+	if len(results) != len(wantStates) {
+		t.Fatalf("check results = %d, want %d", len(results), len(wantStates))
+	}
+	for i, result := range results {
+		if result.Status.State != wantStates[i] {
+			t.Errorf("%s: state = %q, want %q", result.Ref, result.Status.State, wantStates[i])
+		}
+		if result.Status.Global {
+			t.Fatalf("proton-pass session is not usable: the fixture needs a logged-in pass-cli session")
+		}
+	}
+
+	checks := []struct {
+		name  string
+		whole bool
+		want  string // empty means only non-empty check below
+		part  string
+	}{
+		{loginItem + "/username", false, loginName, ""},
+		{loginItem + "/password", false, loginPass, ""},
+		{loginItem + "/note", true, "", "\n"},
+		{loginItem + "/fixture_secret", false, customValue, ""},
+		{loginItem + "/Section.secret", false, sectionValue, ""},
+		{loginItem + "/totp", false, totpURI, ""},
+		{sshItem + "/private_key", true, "", "-----BEGIN OPENSSH PRIVATE KEY-----"},
+	}
+	for _, c := range checks {
+		got, err := read(c.name, c.whole)
+		if err != nil {
+			t.Errorf("%s: read failed: %v", c.name, err)
+			continue
+		}
+		if c.want != "" && got != c.want {
+			t.Errorf("%s: read value did not match the documented fixture", c.name)
+		}
+		if c.part != "" && !strings.Contains(got, c.part) {
+			t.Errorf("%s: read value is missing %q", c.name, c.part)
 		}
 	}
 }
