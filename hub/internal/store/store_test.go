@@ -105,6 +105,60 @@ func TestADatabaseOfANewerHubIsRefusedUntouchedAndSaysToUpgradeTheHub(t *testing
 	}
 }
 
+func TestOpeningADatabaseFromBeforeMessageArchivesArchivesPastReplies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hub.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO projects (id, key, name, state, created_at) VALUES ('p', 'key', 'web', 'approved', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []struct {
+		id, from, to, kind, text, re, outcome string
+		at                                    int64
+	}{
+		{"m1", "user:u1", "agent:a", "request", "fix it", "", "", 1000},
+		{"m2", "agent:a", "user:u1", "update", "working", "m1", "", 1500},
+		{"m3", "agent:a", "user:u1", "resolution", "done", "m1", "done", 2000},
+		{"m4", "user:u1", "agent:a", "request", "another", "", "", 2100},
+		{"m5", "operator", "user:u1", "resolution", "agent a was removed", "m4", "failed", 2200},
+		{"m6", "user:u1", "agent:a", "resolution", "answer", "m1", "done", 2300},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO messages (id, project, at, sender, recipient, kind, subject, text, re, choices, outcome)
+			VALUES (?, 'p', ?, ?, ?, ?, 'subject', ?, ?, '', ?)`, m.id, m.at, m.from, m.to, m.kind, m.text, m.re, m.outcome); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(`DROP TABLE message_archives`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	open, err := s.InboxReplies(ctx, "user:u1", false, 10)
+	if err != nil || len(open) != 0 {
+		t.Errorf("past replies opened in the inbox: %+v %v", open, err)
+	}
+	archived, err := s.InboxReplies(ctx, "user:u1", true, 10)
+	if err != nil || len(archived) != 3 {
+		t.Fatalf("archived replies = %+v %v", archived, err)
+	}
+	for _, m := range archived {
+		if m.ArchivedAt.IsZero() {
+			t.Errorf("past reply %s has no archived time", m.ID)
+		}
+		if m.ID == "m5" && m.AgentAddress != "agent:a" {
+			t.Errorf("operator failure reply's agent = %q", m.AgentAddress)
+		}
+	}
+}
+
 func TestANewIdentityMakesAUserWithNoAccessAndAReturningOneFindsThem(t *testing.T) {
 	s := open(t)
 	u, identity, _, created, err := s.LoginIdentity(ctx, issuer, "s1", Profile{Email: "alex@corp.com", Name: "Alex", PreferredUsername: "alex@corp.com"}, invited(t, s))

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -22,20 +23,50 @@ type Message struct {
 	ResolvedAt    time.Time // a request or question, once resolved; zero while open
 }
 
-// KeepMessage records a message. Recording it again (the hub reads an event again after a restart) changes nothing.
+// KeepMessage records a message. Recording it again (the hub reads an event again after a restart) changes nothing. A newer
+// update, or a reply, takes the earlier updates on the same request out of the inbox, so a long-running agent leaves one message
+// rather than a pile of them.
 func (s *Store) KeepMessage(ctx context.Context, m Message) (inserted bool, err error) {
 	choices := ""
 	if len(m.Choices) > 0 {
 		data, _ := json.Marshal(m.Choices)
 		choices = string(data)
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO messages (id, project, at, sender, recipient, kind, subject, text, re, choices, outcome)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }() // committed below; a failed rollback changes nothing
+	result, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO messages (id, project, at, sender, recipient, kind, subject, text, re, choices, outcome)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.Project, m.At.UnixMilli(), m.From, m.To, m.Kind, m.Subject, m.Text, m.Re, choices, m.Outcome)
 	if err != nil {
 		return false, err
 	}
 	n, err := result.RowsAffected()
-	return n > 0, err
+	if err != nil {
+		return false, err
+	}
+	if n == 0 {
+		return false, nil
+	}
+	if (m.Kind == "update" || m.Kind == "resolution") && strings.HasPrefix(m.To, "user:") && !strings.HasPrefix(m.From, "user:") {
+		at := m.At
+		if at.IsZero() {
+			at = time.Now().UTC()
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO message_archives (id, archived_at)
+			SELECT u.id, ? FROM messages u
+			JOIN messages o ON o.project = u.project AND o.id = u.re AND o.sender = u.recipient
+			WHERE u.project = ? AND u.re = ? AND u.recipient = ? AND u.kind = 'update' AND u.id != ?
+				AND o.kind IN ('request', 'question')`,
+			at.UnixMilli(), m.Project, m.Re, m.To, m.ID); err != nil {
+			return false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // MessageResolved records that a request or question of the project was resolved, and how.
@@ -84,17 +115,23 @@ type Inboxed struct {
 	ReSubject          string
 	Answer, AnsweredBy string
 	ArchivedAt         time.Time
+	// AgentAddress is the agent a reply or update card is about; for a failure reply from the operator it is the parent request's recipient.
+	AgentAddress string
 }
 
 // inboxed is what an inbox reads of a message: a request or question an agent sent the address.
 const inboxed = `FROM messages m WHERE m.recipient = ? AND m.sender LIKE 'agent:%' AND m.kind IN ('request', 'question')`
+
+// replySender is who may send a reply or update to a person: an agent, or the operator closing a failed request when its agent was
+// removed (a resolution to the user).
+const replySender = `(m.sender LIKE 'agent:%' OR (m.sender = 'operator' AND m.kind = 'resolution'))`
 
 // userReplies is what an inbox reads of an agent's reply or update on a request the person sent: joined to the person's request and
 // left joined to the archive table. Append conditions on a.archived_at and GROUP BY as needed.
 const userReplies = `FROM messages m
 	JOIN messages o ON o.project = m.project AND o.id = m.re AND o.sender = m.recipient
 	LEFT JOIN message_archives a ON a.id = m.id
-	WHERE m.recipient = ? AND m.sender LIKE 'agent:%' AND m.kind IN ('resolution', 'update')
+	WHERE m.recipient = ? AND ` + replySender + ` AND m.kind IN ('resolution', 'update')
 		AND o.kind IN ('request', 'question')`
 
 // Inbox lists the requests and questions agents sent an address, in every project: the open ones newest first, or the resolved ones, most
@@ -143,7 +180,7 @@ func (s *Store) InboxReplies(ctx context.Context, address string, archived bool,
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.project, m.at, m.sender, m.recipient, m.kind, m.subject, m.text, m.re, m.choices, m.outcome,
 		m.resolved_at, COALESCE((SELECT o.subject FROM messages o WHERE o.project = m.project AND o.id = m.re AND o.sender = m.recipient), ''),
-		'', '', a.archived_at
+		'', '', a.archived_at, CASE WHEN m.sender LIKE 'agent:%' THEN m.sender ELSE o.recipient END
 		`+userReplies+where+` LIMIT ?`, address, limit)
 	if err != nil {
 		return nil, err
@@ -156,7 +193,7 @@ func (s *Store) InboxReplies(ctx context.Context, address string, archived bool,
 		var choices string
 		var done, archivedAt sql.NullInt64
 		if err := rows.Scan(&m.ID, &m.Project, &at, &m.From, &m.To, &m.Kind, &m.Subject, &m.Text, &m.Re, &choices, &m.Outcome, &done,
-			&m.ReSubject, &m.Answer, &m.AnsweredBy, &archivedAt); err != nil {
+			&m.ReSubject, &m.Answer, &m.AnsweredBy, &archivedAt, &m.AgentAddress); err != nil {
 			return nil, err
 		}
 		m.At = time.UnixMilli(at).UTC()
@@ -183,7 +220,7 @@ func (s *Store) ArchiveMessage(ctx context.Context, project, id string, at time.
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO message_archives (id, archived_at)
 		SELECT m.id, ? FROM messages m
 		JOIN messages o ON o.project = m.project AND o.id = m.re AND o.sender = m.recipient
-		WHERE m.project = ? AND m.id = ? AND m.recipient LIKE 'user:%' AND m.sender LIKE 'agent:%'
+		WHERE m.project = ? AND m.id = ? AND m.recipient LIKE 'user:%' AND `+replySender+`
 			AND m.kind IN ('resolution', 'update') AND o.kind IN ('request', 'question')`,
 		at.UnixMilli(), project, id)
 	return err

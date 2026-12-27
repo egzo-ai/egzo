@@ -795,8 +795,9 @@ the typed line a user's authority, and makes a retry safe because the announceme
 - **States** of a request or question: `queued` (written), `announced` (the line was typed into the
   recipient's terminal), `fetched` (the recipient fetched it), `resolved` (with an outcome: `done`,
   `declined` or `failed`; terminal: a requester who is unhappy sends a new message). A resolution or update
-  is announced like a message and closed once fetched. A message to a person is not announced: it waits in
-  `egzo message ls` until answered (`egzo message reply`); the hub shows it in their inbox.
+  is announced like a message and closed once fetched; a newer update on an open request supersedes an earlier
+  unread one, and an update on a resolved request is neither announced nor listed. A message to a person is not
+  announced: it waits in `egzo message ls` until answered (`egzo message reply`); the hub shows it in their inbox.
 - **Ids are checked, not trusted:** `get_message`, `resolve`, `update` and `ask` work only on messages
   addressed to the calling agent, and `resolve`, `update` and `ask` only after it fetched the message. An
   unknown id and someone else's id answer the same: "no such message".

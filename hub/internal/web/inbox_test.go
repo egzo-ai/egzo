@@ -53,16 +53,21 @@ func TestTheInboxListsAgentRepliesAndUpdatesAndArchivesThem(t *testing.T) {
 	agentAddr := "agent:" + fake.IDOf("coder-1")
 	web.PushEvent(links.Event{Type: "message", ID: "m1", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: me, To: agentAddr, Kind: "request", Subject: "Fix it", Text: "fix it"})
 	web.PushEvent(links.Event{Type: "message", ID: "m2", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: me, Kind: "update", Subject: "Re: Fix it", Text: "working", Re: "m1"})
-	web.PushEvent(links.Event{Type: "message", ID: "m3", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: me, Kind: "resolution", Subject: "Re: Fix it", Text: "fixed", Re: "m1", Outcome: "done"})
-	r.waitFor("the session to count both", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(2) })
-
+	r.waitFor("the session to count the update", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(1) })
 	_, out := b.get("/inbox")
-	items := list(out, "items")
-	byID := map[string]map[string]any{}
-	for _, item := range items {
-		byID[item["id"].(string)] = item
+	if items := list(out, "items"); len(items) != 1 || items[0]["id"] != "m2" || items[0]["kind"] != "update" {
+		t.Fatalf("inbox with the update = %v", out)
 	}
-	if len(items) != 2 || byID["m2"]["kind"] != "update" || byID["m3"]["kind"] != "reply" || byID["m3"]["text"] != "fixed" || byID["m3"]["re"] != "Fix it" {
+	web.PushEvent(links.Event{Type: "message", ID: "m3", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: me, Kind: "resolution", Subject: "Re: Fix it", Text: "fixed", Re: "m1", Outcome: "done"})
+	web.PushEvent(links.Event{Type: "resolved", ID: "m1", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, Outcome: "done"})
+	r.waitFor("the update to be replaced by the reply", func() bool {
+		_, open := b.get("/inbox")
+		_, archived := b.get("/inbox?archived=1")
+		return len(list(open, "items")) == 1 && list(open, "items")[0]["id"] == "m3" && len(list(archived, "items")) == 1 && list(archived, "items")[0]["id"] == "m2"
+	})
+	_, out = b.get("/inbox")
+	items := list(out, "items")
+	if len(items) != 1 || items[0]["kind"] != "reply" || items[0]["text"] != "fixed" || items[0]["re"] != "Fix it" {
 		t.Fatalf("inbox = %v", out)
 	}
 	if code, out := b.post("/inbox/"+r.id("web")+"/m3/archive", json_{}); code != 200 {
@@ -71,11 +76,11 @@ func TestTheInboxListsAgentRepliesAndUpdatesAndArchivesThem(t *testing.T) {
 	if code, _ := b.post("/inbox/"+r.id("web")+"/m1/archive", json_{}); code != 404 {
 		t.Errorf("archiving the request itself = %d", code)
 	}
-	if _, out := b.get("/inbox"); len(list(out, "items")) != 1 {
+	if _, out := b.get("/inbox"); len(list(out, "items")) != 0 {
 		t.Errorf("inbox after archiving = %v", out)
 	}
-	if _, out := b.get("/inbox?archived=1"); len(list(out, "items")) != 1 || list(out, "items")[0]["id"] != "m3" || list(out, "items")[0]["archived"] == nil {
+	if _, out := b.get("/inbox?archived=1"); len(list(out, "items")) != 2 || list(out, "items")[0]["id"] != "m3" || list(out, "items")[0]["archived"] == nil {
 		t.Errorf("archive = %v", out)
 	}
-	r.waitFor("the reply to leave the count", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(1) })
+	r.waitFor("the reply to leave the count", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(0) })
 }

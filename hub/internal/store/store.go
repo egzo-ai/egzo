@@ -340,7 +340,7 @@ func Open(path string) (*Store, error) {
 
 // prepare makes the tables of a new database, and refuses one of another version.
 func prepare(db *sql.DB) error {
-	var version, tables int
+	var version, tables, archives int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
@@ -353,11 +353,32 @@ func prepare(db *sql.DB) error {
 	if tables > 0 && version != schemaVersion {
 		return ErrOldSchema
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'message_archives'`).Scan(&archives); err != nil {
 		return err
 	}
-	_, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
-	return err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }() // committed below; a failed rollback changes nothing
+	if _, err := tx.Exec(schema); err != nil {
+		return err
+	}
+	// An existing database from before message_archives keeps its past replies and updates out of the new inbox: they were only
+	// ever in the agent's Activity, not waiting on the person.
+	if archives == 0 {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO message_archives (id, archived_at)
+			SELECT m.id, ? FROM messages m
+			JOIN messages o ON o.project = m.project AND o.id = m.re AND o.sender = m.recipient
+			WHERE m.recipient LIKE 'user:%' AND `+replySender+` AND m.kind IN ('resolution', 'update')
+				AND o.kind IN ('request', 'question')`, time.Now().UTC().UnixMilli()); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Close() error { return s.db.Close() }

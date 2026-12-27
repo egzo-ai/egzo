@@ -65,7 +65,11 @@ type InboxItem struct {
 
 // inboxItem builds the item for one stored message of the user's inbox.
 func (h *Hub) inboxItem(ctx context.Context, project *store.Registration, m store.Inboxed) InboxItem {
-	agent := agentIDOf(m.From)
+	agentAddr := m.From
+	if agentIDOf(agentAddr) == "" && agentIDOf(m.AgentAddress) != "" {
+		agentAddr = m.AgentAddress
+	}
+	agent := agentIDOf(agentAddr)
 	item := InboxItem{ID: m.ID, Project: m.Project, ProjectName: project.Name, Agent: agent, AgentName: h.agentName(ctx, m.Project, agent), Kind: m.Kind, Subject: m.Subject, Text: m.Text,
 		Choices: m.Choices, Time: m.At, Re: m.ReSubject, Outcome: m.Outcome}
 	if item.Kind == "resolution" {
@@ -136,6 +140,9 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 	}
 	if archived {
 		slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
+		if len(out) > inboxLimit {
+			out = out[:inboxLimit]
+		}
 		return out, nil
 	}
 	waits, err := h.chatWaits(ctx, user)
@@ -149,6 +156,9 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 	}
 	out = append(out, jobs...)
 	slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
+	if len(out) > inboxLimit {
+		out = out[:inboxLimit]
+	}
 	return out, nil
 }
 
@@ -165,7 +175,11 @@ func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project,
 	if err != nil {
 		return err
 	}
-	if m.To != rbac.Actor(user.ID) || agentIDOf(m.From) == "" || (m.Kind != "resolution" && m.Kind != "update") {
+	if m.To != rbac.Actor(user.ID) || (m.Kind != "resolution" && m.Kind != "update") {
+		return ErrNotFound
+	}
+	operatorFailure := m.From == "operator" && m.Kind == "resolution"
+	if agentIDOf(m.From) == "" && !operatorFailure {
 		return ErrNotFound
 	}
 	parent, err := h.store.MessageOf(ctx, project, m.Re)
@@ -178,10 +192,17 @@ func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project,
 	if parent.From != m.To || (parent.Kind != "request" && parent.Kind != "question") {
 		return ErrNotFound
 	}
+	agentAddr := m.From
+	if agentIDOf(agentAddr) == "" {
+		agentAddr = parent.To
+	}
+	if agentIDOf(agentAddr) == "" {
+		return ErrNotFound
+	}
 	if err := h.store.ArchiveMessage(ctx, project, id, time.Now().UTC()); err != nil {
 		return err
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "inbox.archive", Project: project, AgentID: agentIDOf(m.From), Detail: id, Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "inbox.archive", Project: project, AgentID: agentIDOf(agentAddr), Detail: id, Allowed: true})
 	return nil
 }
 

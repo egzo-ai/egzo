@@ -278,6 +278,19 @@ func (s *store) message(id string) (Message, bool) {
 	return *m, true
 }
 
+// latestUpdate reports whether m is the newest update for its request and recipient.
+func (s *store) latestUpdate(m Message) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.order) - 1; i >= 0; i-- {
+		u := s.messages[s.order[i]]
+		if u != nil && u.Kind == kindUpdate && u.Re == m.Re && u.To == m.To {
+			return u.ID == m.ID
+		}
+	}
+	return false
+}
+
 // selectMessages returns copies of the messages that match, oldest first.
 func (s *store) selectMessages(match func(Message) bool) []Message {
 	s.mu.Lock()
@@ -693,6 +706,9 @@ func (s *server) resolveMessageTo(to, actor string, m Message, text, outcome, ke
 	resolved, _ := json.Marshal(map[string]string{"outcome": outcome, "resolution": id})
 	resolvedAbout := involved(m.From, m.To)
 	_, err := s.events.append(Event{Type: "resolved", AgentID: resolvedAbout, AgentName: s.agentName(resolvedAbout), Actor: actor, ID: m.ID, Text: text, Data: resolved})
+	if err == nil {
+		s.supersedeUpdates(m.ID, "", m.From)
+	}
 	return id, err
 }
 
@@ -764,7 +780,8 @@ func (s *server) resolveForPerson(actor, id, text, outcome, key string) (resolut
 	return resolution, false, err
 }
 
-// update tells the sender of a request how it is going. It is announced to an idle sender like a reply, and leaves the request open.
+// update tells the sender of a request how it is going. It is announced to an idle sender like a reply, supersedes an earlier
+// unread update on the same request, and leaves the request open.
 func (s *server) update(agent, id, text string) (string, error) {
 	m, err := s.openRequest(agent, id)
 	if err != nil {
@@ -777,7 +794,37 @@ func (s *server) update(agent, id, text string) (string, error) {
 		return "", tooMany("updates")
 	}
 	message, _, err := s.write(sendRequest{From: "agent:" + agent, To: m.From, Subject: reSubject(m.Subject), Text: text, Re: id, Kind: kindUpdate}, m.Hops)
-	return message.ID, err
+	if err != nil {
+		return "", err
+	}
+	s.supersedeUpdates(id, message.ID, m.From)
+	return message.ID, nil
+}
+
+// supersedeUpdates closes the unread updates on a request other than keep, so an agent is announced only the latest update and
+// never an update on a request that was already resolved. keep may be empty to close every open update on the request.
+func (s *server) supersedeUpdates(request, keep, to string) {
+	old := s.events.selectMessages(func(u Message) bool {
+		return u.Kind == kindUpdate && u.Re == request && u.To == to && u.ID != keep && u.State != stateFetched && u.State != stateResolved
+	})
+	for _, u := range old {
+		about := involved(u.From, u.To)
+		if _, err := s.events.append(Event{Type: "fetched", AgentID: about, AgentName: s.agentName(about), Actor: to, ID: u.ID}); err != nil {
+			logger.Error("superseding an update", "message", u.ID, "err", err)
+		}
+	}
+}
+
+// updateApplies reports whether an update is still worth announcing or listing: its request is open and it is the newest update on it.
+func (s *server) updateApplies(m Message) bool {
+	if m.Kind != kindUpdate {
+		return true
+	}
+	parent, ok := s.events.message(m.Re)
+	if !ok || parent.State == stateResolved {
+		return false
+	}
+	return s.events.latestUpdate(m)
 }
 
 // ask puts a question to the sender of a request, and leaves the request open.
@@ -832,6 +879,9 @@ func (s *server) listFor(agent string) []Message {
 			if asked, ok := s.events.message(m.Re); !ok || asked.From != to {
 				continue
 			}
+		}
+		if !s.updateApplies(m) {
+			continue
 		}
 		out = append(out, m)
 	}

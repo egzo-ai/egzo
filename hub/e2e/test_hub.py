@@ -2073,20 +2073,19 @@ def test_an_agent_reply_and_update_are_inbox_messages_with_an_archive_button(sin
     single_hub.world("message-event", project="web", agent="coder-1", code="m3", actor="agent:coder-1", user="admin", kind="resolution",
                      re="m1", subject="Re: Fix it", text="fixed")
     sign_in(page, single_hub, "admin")
-    expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("2")
+    expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("1")
     page.goto(single_hub.url + "/inbox")
-    update = page.locator('[data-message="m2"]')
     reply = page.locator('[data-message="m3"]')
-    expect(update.get_by_test_id("agent-update")).to_have_text("agent update")
     expect(reply.get_by_test_id("agent-reply")).to_have_text("agent reply")
     expect(reply).to_contain_text("fixed")
     reply.get_by_role("button", name="Archive").click()
-    expect(page.get_by_test_id("inbox-item")).to_have_count(1)
-    expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("1")
     page.get_by_role("tab", name="Archive").click()
     archived = page.locator('[data-message="m3"]')
     expect(archived).to_be_visible()
     expect(archived.get_by_test_id("inbox-answer")).to_contain_text("archived")
+    update = page.locator('[data-message="m2"]')
+    expect(update.get_by_test_id("agent-update")).to_have_text("agent update")
+    expect(update.get_by_test_id("inbox-answer")).to_contain_text("archived")
 
 
 def test_the_same_top_bar_holds_the_inbox_on_hub_and_project_pages(single_hub, page):

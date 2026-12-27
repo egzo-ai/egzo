@@ -129,7 +129,7 @@ func TestOnlyRequestsAndQuestionsCanBeResolved(t *testing.T) {
 	}
 }
 
-func TestUpdateIsAPassiveMessageToTheRequester(t *testing.T) {
+func TestUpdateLeavesTheRequestOpenAndGoesToTheRequester(t *testing.T) {
 	r := newRig(t)
 	r.project("coder")
 	id := r.request("coder", "long job")
