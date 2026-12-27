@@ -1,6 +1,7 @@
 <script lang="ts">
   // What agents of every project asked the user and still needs an answer, one card each; the archive is what was resolved, wherever it was.
-  // An agent that waits on the user in its chat (blocked on its harness's question or permission) is a card too, until it is unblocked.
+  // An agent's reply or update on the user's own request is a new message card too, until the user archives it. An agent that waits on
+  // the user in its chat (blocked on its harness's question or permission) is a card too, until it is unblocked.
   // ?project= and &agent= filter it to a project's messages, or to one agent's (the Graph's envelope links there).
   import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
@@ -63,6 +64,21 @@
     }
   }
 
+  async function archive(i: InboxItem) {
+    busy = i.id;
+    try {
+      await api.archiveInbox(i.project, i.id);
+      items = (items ?? []).filter((x) => x.id !== i.id);
+      void refreshSession();
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      busy = "";
+    }
+  }
+
+  const isAgentMessage = (i: InboxItem) => i.kind === "reply" || i.kind === "update";
+
   function submit(e: SubmitEvent, i: InboxItem) {
     e.preventDefault();
     if (!writing) return;
@@ -96,7 +112,7 @@
   {:else if shown.length === 0}
     <div class="empty">
       <h2>{archived ? "Nothing archived yet" : "Nothing waits for you"}</h2>
-      <p class="muted">{archived ? "What agents asked you lands here once it is answered, in the inbox, on a chat platform, or by the agent." : "When an agent asks you something, in any of your projects, it shows here."}</p>
+      <p class="muted">{archived ? "What agents asked you, and what you archived, lands here." : "When an agent asks you something or replies to your request, in any of your projects, it shows here."}</p>
     </div>
   {:else}
     <div class="cards" data-testid="inbox">
@@ -104,11 +120,13 @@
         <article class="card" data-testid="inbox-item" data-message={i.id}>
           <header>
             <a href={href.project(i.project)}>{i.projectName}</a><span class="muted" aria-hidden="true">›</span><b><Actor actor={{ kind: "agent", id: i.agent, name: i.agentName }} project={i.project} /></b>
+            {#if i.kind === "reply"}<Pill kind="neutral" label="agent reply" testid="agent-reply" />{/if}
+            {#if i.kind === "update"}<Pill kind="neutral" label="agent update" testid="agent-update" />{/if}
             {#if i.activity || i.kind === "chat"}{@const st = shownStatus(i)}<Pill kind={st.kind} label={st.label} title={st.title} />{/if}
             {#if i.status}<span class="status muted">{i.status}</span>{/if}
             {#if i.kind === "job" && i.job}<Pill kind={jobStateKind(i.job.state)} label={jobStateLabel(i.job.state)} />{/if}
             <span class="grow"></span>
-            <time class="muted" title={stamp(i.time)}>{i.kind === "chat" ? "blocked" : i.kind === "job" ? "requested" : i.kind === "question" ? "asked" : "sent"} {ago(i.time)}</time>
+            <time class="muted" title={stamp(i.time)}>{i.kind === "chat" ? "blocked" : i.kind === "job" ? "requested" : i.kind === "question" ? "asked" : i.kind === "reply" ? "replied" : i.kind === "update" ? "updated" : "sent"} {ago(i.time)}</time>
           </header>
           {#if i.kind === "job" && i.job}
             <h2 class="subject">{i.job.template}</h2>
@@ -135,12 +153,24 @@
             {#if long(i)}<button type="button" class="more" onclick={() => (expanded[i.id] = !expanded[i.id])}>{expanded[i.id] ? "Show less" : "Show all"}</button>{/if}
 
             {#if archived}
-              <footer class="answer" data-testid="inbox-answer">
-                <Pill kind={outcomeKind(i.outcome)} label={i.outcome || "resolved"} />
-                {#if i.answeredBy}<span><b>{i.answeredBy}</b>{#if i.answer}:{/if}</span>{/if}
-                {#if i.answer}<span class="said"><Markdown source={i.answer} inline /></span>{/if}
-                <span class="grow"></span>
-                {#if i.resolved}<time class="muted" title={stamp(i.resolved)}>{ago(i.resolved)}</time>{/if}
+              {#if isAgentMessage(i)}
+                <footer class="answer" data-testid="inbox-answer">
+                  <span class="muted">archived</span>
+                  <span class="grow"></span>
+                  {#if i.archived}<time class="muted" title={stamp(i.archived)}>{ago(i.archived)}</time>{/if}
+                </footer>
+              {:else}
+                <footer class="answer" data-testid="inbox-answer">
+                  <Pill kind={outcomeKind(i.outcome)} label={i.outcome || "resolved"} />
+                  {#if i.answeredBy}<span><b>{i.answeredBy}</b>{#if i.answer}:{/if}</span>{/if}
+                  {#if i.answer}<span class="said"><Markdown source={i.answer} inline /></span>{/if}
+                  <span class="grow"></span>
+                  {#if i.resolved}<time class="muted" title={stamp(i.resolved)}>{ago(i.resolved)}</time>{/if}
+                </footer>
+              {/if}
+            {:else if isAgentMessage(i)}
+              <footer class="actions">
+                <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => archive(i)}>Archive</button>
               </footer>
             {:else}
               <footer class="actions">

@@ -85,13 +85,15 @@ type claimResult struct {
 // words and ids (hex), so nothing a message says can reach the terminal. Wording depends on who is
 // speaking: a person gets a user's authority, a peer agent does not.
 func announceLine(messages []Message) string {
-	var fromPeople, fromAgents, replies, answers, fromEgzo, undelivered, operations, jobs []string
+	var fromPeople, fromAgents, replies, updates, answers, fromEgzo, undelivered, operations, jobs []string
 	for _, m := range messages {
 		switch {
 		case m.Kind == kindResolution && m.ReKind == kindQuestion && m.On != "":
 			answers = append(answers, m.ID+" answers your question on request "+m.On)
 		case m.Kind == kindResolution:
 			replies = append(replies, m.ID)
+		case m.Kind == kindUpdate:
+			updates = append(updates, m.ID)
 		case m.From == egzoSender && m.Notice == noticeUndelivered:
 			undelivered = append(undelivered, m.ID)
 		case m.From == egzoSender && m.Notice == noticeOperation:
@@ -144,6 +146,13 @@ func announceLine(messages []Message) string {
 	default:
 		parts = append(parts, "egzo messages "+strings.Join(replies, ", ")+" are the replies to your earlier requests: fetch them.")
 	}
+	switch len(updates) {
+	case 0:
+	case 1:
+		parts = append(parts, "egzo message "+updates[0]+" is an update on your earlier request: fetch it.")
+	default:
+		parts = append(parts, "egzo messages "+strings.Join(updates, ", ")+" are updates on your earlier requests: fetch them.")
+	}
 	switch len(answers) {
 	case 0:
 	case 1:
@@ -182,7 +191,7 @@ func (s *server) claim(agent string, ackTimeout time.Duration) (claimResult, err
 	now := time.Now()
 	to := "agent:" + agent
 	announceable := func(m Message) bool {
-		if m.To != to || m.Kind == kindUpdate {
+		if m.To != to {
 			return false
 		}
 		switch m.State {

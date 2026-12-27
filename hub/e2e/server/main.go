@@ -302,16 +302,17 @@ func (w *world) get(machine, project string) *project {
 }
 
 type command struct {
-	Op      string `json:"op"`
-	Machine string `json:"machine"` // "local" when empty
-	Project string `json:"project"`
-	Agent   string `json:"agent"`
-	User    string `json:"user"`
-	Role    string `json:"role"`
-	State   string `json:"state"`
-	Text    string `json:"text"`
-	Subject string `json:"subject"`
-	Kind    string `json:"kind"` // a message's (op message-event): request when empty
+	Op       string `json:"op"`
+	Machine  string `json:"machine"` // "local" when empty
+	Project  string `json:"project"`
+	Agent    string `json:"agent"`
+	User     string `json:"user"`
+	FromUser string `json:"fromUser"` // op message-event: the user who sent it (c.User is the user it went to)
+	Role     string `json:"role"`
+	State    string `json:"state"`
+	Text     string `json:"text"`
+	Subject  string `json:"subject"`
+	Kind     string `json:"kind"` // a message's (op message-event): request when empty
 	// a message's (op message-event): what it is part of, and the answers it offers
 	Re      string                 `json:"re"`
 	Choices []string               `json:"choices"`
@@ -608,7 +609,16 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				}
 				to = "user:" + user.ID
 			}
-			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: idFor(e, c.Agent), AgentName: c.Agent, Actor: addressOf(e, c.Actor), To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
+			from := addressOf(e, c.Actor)
+			if c.FromUser != "" {
+				user, err := db.UserByName(ctx, c.FromUser)
+				if err != nil {
+					http.Error(rw, err.Error(), http.StatusNotFound)
+					return
+				}
+				from = "user:" + user.ID
+			}
+			e.PushEvent(links.Event{Type: "message", ID: c.Code, AgentID: idFor(e, c.Agent), AgentName: c.Agent, Actor: from, To: to, Kind: orDefault(c.Kind, "request"), Subject: c.Subject,
 				Text: c.Text, Re: c.Re, Choices: c.Choices})
 		case "ahp-heard": // what clients sent the agent's AHP server, after the link's filter
 			_ = json.NewEncoder(rw).Encode(w.ahps[orDefault(c.Machine, "local")+"/"+c.Project+"/"+c.Agent].heardLines()) // the client went away: nothing to tell it
