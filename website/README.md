@@ -13,3 +13,6 @@ $ scripts/build-release.sh      # what is published: this checkout's site, the l
 
 `.github/workflows/website.yml` publishes to GitHub Pages from `main`, when `website/` changes and after each release. The docs on
 `main` describe the next version, so they are only built (on pull requests), never published.
+
+The site is built for the address set in the repository's Pages settings (`EGZO_SITE_URL`, `https://egzo.ai/` by default). After a
+change of domain there, run the workflow by hand: `gh workflow run website.yml`.
