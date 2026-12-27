@@ -79,7 +79,7 @@ func TestRootCommandTree(t *testing.T) {
 }
 
 func TestCommandsRejectUnexpectedArguments(t *testing.T) {
-	for _, name := range [][]string{{"project", "init"}, {"project", "check"}, {"project", "down"}, {"agent", "ls"}} {
+	for _, name := range [][]string{{"project", "wizard"}, {"project", "check"}, {"project", "down"}, {"agent", "ls"}} {
 		root := New()
 		root.SetArgs(append(name, "surprise"))
 		root.SetOut(new(strings.Builder))

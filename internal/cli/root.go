@@ -14,7 +14,6 @@ import (
 type options struct {
 	projectName string
 	file        string
-	envWarned   bool // the env backend warning has been printed by this command
 	quiet       bool // the project's warnings have been printed by this command: a session opened later does not repeat them
 }
 

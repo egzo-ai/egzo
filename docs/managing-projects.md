@@ -1,6 +1,6 @@
 # Managing projects
 
-Quick pointers only. See also [the project file](project-file.md), [messaging](messaging.md) for `message send`, `message ls`
+See also [the project file](project-file.md), [messaging](messaging.md) for `message send`, `message ls`
 and `message reply`, and [troubleshooting](troubleshooting.md). [The hub](hub.md) does the daily loop below (spawn, attach,
 stop, remove) from a browser; creating and changing projects stays with the CLI. Commands are grouped: `project`, `agent`, `message` and `system`,
 with `ps`, `logs`, `exec`, `start`, `stop`, `restart`, `events` and `proxy` at the top. `egzo --help` lists them and `egzo <command> --help` explains each. Commands find
@@ -14,10 +14,8 @@ with `ps`, `logs`, `exec`, `start`, `stop`, `restart`, `events` and `proxy` at t
 - An instance is named by you (`issue-412`) or by egzo (`coder-1`). A template can be spawned as often as you like;
   each instance has its own container, network, home volume and, for each git workspace it lists, its own worktree volume.
 
-Every project names a **secret key**, kept in a vault, that seals what egzo keeps at rest ([the project
-file](project-file.md#the-secret-key)). Make it once, before the first `up`, and keep it: `openssl rand -hex 32 | pass
-insert --multiline egzo/<project>-key`. With another key `up` stops; `egzo project rotate-ca` moves the project to the key
-the file names now.
+Every project names a **secret key**, kept in a vault: make it once, before the first `up`, and keep it
+([the secret key](project-file.md#the-secret-key)).
 
 ## The daily loop
 
@@ -87,7 +85,7 @@ $ egzo project up
 link: not registered: run `egzo project register`
 $ egzo project register
 Link code:
-link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned by alice
+link: linked to https://my-egzo.example.org (egzo 1.0.0) as p1a2b3c4d5e6, owned by alice
 ```
 
 An operator of the hub, or anybody with a project quota, makes the code, under Settings, Links, and it is good once, for 15 minutes. `register` asks for it without showing it, or reads
@@ -102,7 +100,6 @@ it takes. `egzo ps` and `egzo project check` say where it stands:
 | not registered | the hub does not know this project: `egzo project register` brings a code. The link does not dial again until you do that or run `up` | warns |
 | approved | linked: `linked to ... (egzo <the hub's release>) as ..., owned by ...` | ok |
 | revoked | the hub turned it away; the link does nothing the hub asks and does not dial again | fails |
-| incompatible | the hub and this egzo have no version of `core` in common, or speak another protocol version: it says which side to upgrade. The link does nothing the hub asks and dials again once a minute; after upgrading the project, `up` makes it dial at once | fails |
 | unreachable | the last try failed, and the link keeps trying, from every second up to every minute | warns |
 | locked | the sidecar restarted and has not got the secret key: `egzo project up` brings it | warns |
 
@@ -180,6 +177,5 @@ and `agent spawn` prints the instance name on stdout.
 
 ## Exit codes worth knowing
 
-`agent spawn` with a name that is taken fails with 17 and changes nothing. `message send --wait` and `agent spawn --wait` exit 0 when the
-request is done, 3 when the agent declined it, 4 when it failed (for example, the instance was removed) and 5 when
-`--timeout` passes (the message stays open).
+`agent spawn` with a name that is taken fails with 17 and changes nothing. `message send --wait` and `agent spawn --wait` exit with
+how the request ended ([sending a task](messaging.md#sending-a-task)).

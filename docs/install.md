@@ -2,10 +2,7 @@
 
 ## Supported platforms
 
-**Linux** with Docker is the supported host in 1.0: Docker on amd64 and arm64, with gVisor, or with Kata. Rootless Podman and
-sysbox are experimental: their CI cells run every spec but do not hold a release. Rootful Podman is unsupported in 1.0
-([Using Podman](podman.md)). The specs run on a set of reference platforms in CI: every pull request runs a smoke set on each of
-them, and the whole suite on gVisor, Kata and rootless Podman.
+egzo runs on **Linux**, amd64 and arm64, with Docker or Podman: [pick an engine](#pick-an-engine) says which setups are supported.
 
 **Distributions:** CI tests on Ubuntu 26.04 only. Other distributions with a supported engine likely work, but are untested.
 
@@ -27,7 +24,7 @@ it again to upgrade. Variables change what it does:
 
 | variable | default |
 |---|---|
-| `EGZO_VERSION` | the latest release, e.g. `EGZO_VERSION=0.16.0` for that one |
+| `EGZO_VERSION` | the latest release, e.g. `EGZO_VERSION=1.0.0` for that one |
 | `EGZO_INSTALL_DIR` | `~/.local/bin`, or `/usr/local/bin` when run as root |
 | `EGZO_RELEASES_URL` | `https://github.com/egzo-ai/egzo/releases`; a mirror laid out the same way (`latest/download/`, `download/<version>/`) |
 
@@ -62,11 +59,9 @@ That is all the CLI needs. It talks to your container engine, and pulls the imag
 own version, so the CLI and the sidecars cannot drift. To pull from another registry (a mirror), set
 `EGZO_HARNESS_PREFIX`. If an image cannot be pulled, `egzo agent spawn` says which image and how to override it.
 
-> The releases are early (0.x): see the [1.0.0 milestone](https://github.com/egzo-ai/egzo/milestone/1).
-
 ### Verify the signatures
 
-Releases after 0.16.0 are signed with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), keyless: the
+Every release is signed with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/), keyless: the
 signing certificate names the release workflow itself (`release.yml` in `egzo-ai/egzo`, at the version's tag), issued from
 GitHub's OIDC token, and every signature is recorded in Sigstore's public log. There is no key to trust. The release has
 `SHA256SUMS.sigstore.json`, a signature bundle for `SHA256SUMS`, and the checksums in turn cover the binaries and `install.sh`. With cosign 3 or
@@ -95,48 +90,28 @@ The same works for `ghcr.io/egzo-ai/egzo-hub` and every `ghcr.io/egzo-ai/egzo-ha
 
 Egzo uses the engine `DOCKER_HOST` points at, like the docker CLI (default `/var/run/docker.sock`). There is no engine
 setting in `egzo.yaml`, and egzo takes your engine as it is: whatever runtime, log driver, storage or network defaults you
-configured are used without complaint. A few configurations are tested and officially supported, and others may well work.
+configured are used without complaint. Others than these may well work.
 
 | engine | status |
 |---|---|
 | Docker (rootful), amd64 and arm64 | supported; the engine the specs run against; use this first |
-| Docker with gVisor | supported, with a tradeoff; see [Using gVisor](#using-gvisor) |
-| Docker with Kata Containers | supported; see [Using Kata Containers](#using-kata-containers) |
-| Docker with sysbox | experimental; see [Using sysbox](#using-sysbox) |
-| Rootless Podman | experimental; see [Using Podman](podman.md) |
-| Rootful Podman | unsupported in 1.0; see [Using Podman](podman.md) |
+| Docker with [gVisor](gvisor.md) | supported; a kernel in user space between the agents and the host, at some cost in speed |
+| Docker with [Kata Containers](kata.md) | supported; a VM with a kernel of its own for each agent |
+| Docker with [sysbox](sysbox.md) | experimental; a user namespace per container, so root in a container is not root on the host |
+| [Rootless Podman](podman.md#rootless-podman) | experimental |
+| [Rootful Podman](podman.md#rootful-podman-outbound-connections-fail-at-random) | unsupported |
+| Rootless Docker | not in the test suite; see below |
+
+**Supported** setups pass egzo's whole specification suite before every release. **Experimental** ones run the same suite, and a failure
+there does not hold a release.
 
 Agents run as your uid and gid on a rootful engine, and as container root, which is your uid on the host, on a rootless one
 ([who owns an agent's files](podman.md#who-owns-an-agents-files)). egzo never mounts the engine socket into an agent. Anything that can reach the engine
 socket is root-equivalent on a rootful engine, so a rootless engine is the safer host.
 
-### Using rootless Podman
-
-Start Podman's user socket and point `DOCKER_HOST` at it: see [Using Podman](podman.md#rootless-podman).
-
-### Using rootless Docker
-
-Rootless Docker is not a reference platform: no CI cell runs the specs on it. A manual run (Docker 29.1.3,
-`dockerd-rootless-setuptool.sh`, 2026-11-29) passed `egzo system check`, cloned a git workspace and ran agents that wrote their
-workspaces, with the same file ownership as rootless Podman: [who owns an agent's files](podman.md#who-owns-an-agents-files).
-Point `DOCKER_HOST` at `unix://$XDG_RUNTIME_DIR/docker.sock`.
-
-### Using gVisor
-
-gVisor is a choice for the engine: everything the engine starts for egzo runs under its default runtime, unless a template names
-another for its agents ([`runtime:`](project-file.md#runtime)). [Using gVisor](gvisor.md) covers why you would, what it costs, the two `runsc` flags egzo needs, and why.
-
-### Using sysbox
-
-The same choice, with a different trade: sysbox puts every container in a Linux user namespace, so root in a container is not
-root on the host, and it virtualizes `/proc` and `/sys`. It is rootful Docker only. [Using sysbox](sysbox.md) covers what that
-gives an egzo agent (and what it does not), the install, and the kernel the link sidecar needs.
-
-### Using Kata Containers
-
-Kata gives each agent a VM with a kernel of its own. It is registered as one more runtime, not the default, and a template names it
-for its agents (`runtime: kata`); egzo's own containers stay on the default. [Using Kata Containers](kata.md) covers the install,
-disks for an agent's own volumes, and what differs under a VM.
+**Rootless Docker** is not in the test suite. It has been tried by hand (Docker 29.1.3, `dockerd-rootless-setuptool.sh`): `egzo system
+check` passes, and agents clone and write their workspaces with the same file ownership as on rootless Podman. Point `DOCKER_HOST` at
+`unix://$XDG_RUNTIME_DIR/docker.sock`.
 
 ## Check the setup
 
@@ -161,10 +136,8 @@ your choice (journald is common). Two things follow.
   Podman `log_size_max` in `containers.conf`. A new default applies to containers created afterwards: run `egzo project up`
   again after recreating them. `egzo system check` warns when the default is a `json-file` with no limit.
 - **The default must be readable.** egzo reads container logs back: for the git jobs, for `egzo logs`, and for the agents'
-  status that a project's link follows. `json-file`, `local` and `journald` work on Docker, `k8s-file` and `journald` on Podman. The
-  `none` driver, and Podman's `passthrough`, cannot be read, so `egzo system check` fails on them. Docker's remote drivers
-  (`syslog`, `gelf`, `fluentd`, `awslogs`, ...) are read through Docker's local cache of them, which works unless it is
-  turned off. See [Troubleshooting](troubleshooting.md#container-logs).
+  status that a project's link follows. The usual drivers
+  work, and `egzo system check` fails on one it cannot read: [which work and which do not](troubleshooting.md#container-logs).
 
 ## Building from source
 

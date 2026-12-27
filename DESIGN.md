@@ -19,7 +19,7 @@ and secure workflows, all while the user keeps the Claude Code experience they k
 
 Rules:
 1. **Minimal fuss to a working Claude Code.** From zero to a sandboxed Claude Code prompt is a
-   tiny explicit `egzo.yaml` (scaffolded by `egzo project init`), then `egzo project up` and `egzo agent spawn AGENT --attach`. There is
+   tiny explicit `egzo.yaml` (written by `egzo project wizard`), then `egzo project up` and `egzo agent spawn AGENT --attach`. There is
    no implicit project and no implicit mounting of the user's directory: everything an agent can
    see is declared in the file.
 2. **The TUI is untouched.** What the user sees is the real `claude` TUI, not an Egzo
@@ -216,7 +216,7 @@ control: {}                    # orchestrator MCP + status sidecar (always prese
 
 Commands are grouped by what they act on. There are no aliases for names that moved: egzo is pre-1.0.
 
-    egzo project init [--harness claude-code]      # scaffold egzo.yaml
+    egzo project wizard                            # ask a few questions; write egzo.yaml and .env
     egzo project up [--recreate] [--dry-run]       # reconcile the infrastructure, publish templates, clone the git bases.
                                                    #   --dry-run lists what would change and exits 1 when something would
     egzo project down [--force]                    # remove what egzo made except the workspace volumes; refused while an agent runs
@@ -492,9 +492,8 @@ templates are declared and published by `up`.
   does: the environment wins, even a variable set to nothing; Compose's own parser (`compose-go/v2/dotenv`), so the
   syntax and `${VAR}` are Compose's; no file, or a directory, is no variable. The file is read only for a variable the
   environment lacks. Its errors keep a line number and egzo's own words, never the parser's message (it can quote a
-  value). `project check` says which secrets came from `.env`. A secret name must be a valid variable name. It is accepted but discouraged (every process of the user can read it, and
-  it ends up in shell history and dotfiles): every command that loads a project that refers to an `env/` secret (the secret key included), except the ones that relay a process's own output (`exec`, `attach`, `logs`), prints
-  `Using ENV var based secret backend is not recommended.` on stderr, once, and goes on.
+  value). `project check` says which secrets came from `.env`. A secret name must be a valid variable name. It is accepted, and an encrypted store is better (every process of the user can read it, and
+  it ends up in shell history and dotfiles): `project check` has an `info` line that recommends an encrypted store. The other commands say nothing.
 - **`pass`** runs the `pass` program (https://www.passwordstore.org/) directly, `pass show <name>`, with the
   secret name as the entry name, slashes included (a name never starts with `-`, and egzo passes it after `--`,
   so it cannot be taken for an option). The secret is the first line of the entry (pass's own convention; the
@@ -934,7 +933,7 @@ talk to real hosts (they fail when offline) and a registry for the image-name sp
       clitree.py           # the command tree of the real binary, so a spec's command line is checked against it
       agentapi.py          # an agent as the control sidecar sees it; a team of agents sharing one project
       proxykit.py          # the proxy specs' profiles and probe
-      test_*.py            # what needs no engine: schema, egress profiles, secrets, workspaces, init, project name, meta
+      test_*.py            # what needs no engine: schema, egress profiles, secrets, workspaces, wizard, project name, meta
       project/ agent/ service/ system/ message/ workspace/ session/ proxy/ harness/ browser/
                            # what runs on the engine, laid out like the CLI; one project per module, scenarios that follow a story
 
@@ -946,7 +945,7 @@ agent env, agent filesystem, or logs; assert direct egress fails.
 ## Implementation notes (what exists, and where it differs from the drafts above)
 
 Built and covered by specs (Docker is the engine the specs run against now; Podman works through its
-compatible socket but is not exercised by the current suite): `project init|up|down|check|rotate-ca|unlock`
+compatible socket but is not exercised by the current suite): `project wizard|up|down|check|rotate-ca|unlock`
 (`up --dry-run`, `check --resolved`), `agent spawn|ls|rm|start|stop|attach`, `message send|ls|reply`,
 `ps` (`--json`), `logs`, `exec`, `start|stop|restart`, `events`, `proxy log|rules`,
 `system check`, `version`, plus the in-container roles `egzo control`, `egzo proxy serve`, `egzo agent run|browser`,

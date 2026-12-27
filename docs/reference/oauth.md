@@ -2,11 +2,11 @@
 
 How the clients egzo serves through an [OAuth service](../sandboxing.md#oauth-services) sign in, refresh and log out, as read from
 their source or tried, and why the proxy holds the tokens. The mechanism itself is in [Sandboxing](../sandboxing.md#oauth-services)
-and DESIGN.md. Moved from the design page `roadmap/oauth-services.md` when the roadmap moved to GitHub issues.
+and DESIGN.md.
 
 ## Why the proxy holds the tokens
 
-A service today injects a static secret that the CLI reads from a vault at `up`. That covers API keys and long-lived tokens such
+A secret service injects a static secret that the CLI reads from a vault at `up`. That covers API keys and long-lived tokens such
 as Claude's `claude setup-token`. It does not cover a sign-in whose tokens rotate:
 
 - **A ChatGPT Plus or Pro account has no long-lived token.** Codex signs in with OAuth (in the browser, or with a one-time device

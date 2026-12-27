@@ -1,7 +1,7 @@
 # Workspaces
 
 A workspace is something the agents work in. It is declared once, at the top of the project file, and belongs to the
-project: any number of agents may list it. There are two kinds. The short version is in
+project: any number of agents may list it. There are three kinds. The short version is in
 [the project file](project-file.md); for the egress side of cloning see [sandboxing](sandboxing.md).
 
 ```yaml
@@ -11,8 +11,10 @@ workspaces:
   shop:                                  # a git repository
     git: { url: https://github.com/acme/shop.git, branch: main }
   docs: {}                               # a directory egzo keeps
+  media:                                 # an existing engine volume
+    volume: nas-media
 agents:
-  coder: { harness: claude-code, workspaces: [shop, "docs:ro"] }
+  coder: { harness: claude-code, workspaces: [shop, "docs:ro", "media:ro"] }
 ```
 
 An agent lists declared names only (`name` or `name:ro`); a path in an agent's list is an error that says to declare
@@ -35,9 +37,8 @@ and `docker volume`, `docker cp` and `docker run -v` (or Podman's same commands)
 | `<project>_ws.<name>.wt.<instance>` | the worktree of an instance in a git workspace | the same, and `ai.egzo.instance=<instance>` |
 
 A clone, in a workspace in [clone mode](#clone-mode), has no volume: it is a directory of the instance's own home, at
-`/home/agent/workspace/<name>`. Under Kata with [`disk:`](project-file.md#runtime), an instance's home is one ext4 disk image of
-that size in `<project>_disks`, which the VM mounts as a disk: from outside, the volume is an empty folder, so the clone in it is
-not visible either.
+`/home/agent/workspace/<name>`. Under Kata with [`disk:`](kata.md#disks-disk) that home is a disk image, and from outside the volume is an
+empty folder.
 
 ```console
 $ docker volume ls --filter label=ai.egzo.project=myproj --filter label=ai.egzo.kind=workspace
@@ -88,6 +89,50 @@ $ docker run --rm -v myproj_ws.docs:/w alpine chown -R 1000:1000 /w/notes    # r
 
 [The hub's Files page](hub.md#files) shows a workspace and downloads its files, read only.
 
+## Existing engine volumes
+
+A workspace can name a volume that already exists in the engine, made with Docker or Podman, with any driver and options:
+
+```console
+$ docker volume create -d local -o type=none -o o=bind -o device=/mnt/nas/media nas-media
+```
+
+```yaml
+workspaces:
+  media:
+    volume: nas-media
+agents:
+  coder: { harness: claude-code, workspaces: [media] }
+  reviewer: { harness: claude-code, workspaces: ["media:ro"] }
+```
+
+`volume:` is the engine's volume name: letters, digits, `_`, `.` and `-`, starting with a letter or digit (at least two
+characters); a host path is refused. It cannot be combined with `git:`. Every agent that lists the workspace sees the
+volume at `/home/agent/workspace/<name>`, and `:ro` makes it read-only for that agent.
+
+egzo never creates, labels, chowns or removes an existing engine volume. `egzo project up` and `egzo agent spawn` refuse
+a missing volume, naming the workspace and the volume, and a volume that carries any `ai.egzo.*` label, before they
+create anything. The engine mounts it with no-copy, so nothing of the image is copied into an empty volume. `egzo project
+down` and `egzo agent rm` leave the volume and its content alone. Several workspaces and projects may name the same
+volume.
+
+**File permissions.** egzo never changes what is in the volume or who owns it: the agent's user needs access to the
+files. Agents run as the user in the table above, the invoking user on a rootful engine and container root (`0:0`, which
+is you on the host) on a rootless one. A file owned by another uid, or a directory the agent's user cannot traverse or
+write, is refused or read-only until you hand it to that user with a container that runs as root of the engine. A
+bind-backed volume over your own files on a rootful engine needs no change: agents run as you. On Podman, the engine
+still hands the root of a new empty volume to the container's user and matches the mount target's permissions on its
+first mount, `nocopy` or not; a volume that already holds files is left as it is.
+
+The [hub's Files page](hub.md#files) shows the volume read-only, like any shared directory workspace. There is no
+`subpath`: the whole volume is mounted (create a volume on the subfolder instead), and `readonly:` is not a workspace
+setting; `:ro` on an agent's reference does it.
+
+```console
+$ docker run --rm -u 1000:1000 -v nas-media:/w alpine sh -c 'echo hello > /w/hello'   # rootless: -u 0:0
+$ docker run --rm -v nas-media:/w alpine cat /w/hello
+```
+
 ## Git workspaces
 
 Two kinds of volume hold the repository, laid out for agents that work side by side:
@@ -106,14 +151,16 @@ workspace) and the base at `/home/agent/workspace/shop/.base`, never another age
   workspace. A clone that fails (the host is not allowed, the repository is private and no service has its token) is
   a warning, not an error: `up` finishes, and the next `agent spawn` tries again. A base that is already
   there is left as it is, with a warning when its url is not the one in the file.
+  The clone and the fetch need the git host in the profile's `allow` or services, and a private repository needs a service with a
+  `git_credential_helper`, such as the built-in `github`.
   `egzo project check` warns, before that, about each template whose egress profile does not reach the remote's host (in `allow` or
   a service's hosts), and about a remote on a port other than 443, which the proxy never lets through.
 - **`egzo agent spawn`** fetches the configured branch into the base through the proxy, as the new instance, and makes the
   worktree on a branch of its own, `egzo/<instance>`, starting at what was fetched. A fetch that fails only warns and
   the worktree starts from the base as it is; `--no-fetch` skips it. A base that is missing is cloned first.
-- **Credentials.** Agents hold none. The `github` service gives the agent its stand-in in `GH_TOKEN` and git's credential
-  helper, and the proxy swaps the token in for `github.com`, so `git push` works from inside the agent. Only HTTPS URLs are accepted. A repository on your disk is not a git source: copy it into a
-  directory workspace with the engine (above).
+- **Credentials.** Agents hold none: `git push` works from inside the agent because the proxy swaps the token in, with the
+  [`github` service](sandboxing.md#built-in-services). Only HTTPS URLs are accepted. A repository on your disk is not a git source:
+  copy it into a directory workspace with the engine (above).
 - **Looking at an agent's files.** [The hub's Files page](hub.md#files) shows an instance's worktree; `docker cp` copies
   a path of it out, through a container that mounts `myproj_ws.shop.wt.coder-1`. What an agent should keep, it commits
   and pushes.
@@ -210,9 +257,6 @@ image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`
 | `egzo project down` | kept | kept | kept | removed, with its clone |
 | `docker volume rm VOLUME` | removed | removed | removed | removed, with its clone |
 
-A home that is a disk image ([`disk:`](project-file.md#runtime)) has its image deleted when the home is; `docker volume rm` leaves the
-image in `<project>_disks` until a volume of that name is made again.
-
 `down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the
 instance first (`egzo agent rm`). A volume the hub's Files page looked at in the last five minutes is mounted by its
@@ -229,10 +273,3 @@ myproj_ws.shop.wt.coder-2
 $ docker volume rm myproj_ws.shop.wt.coder-1 myproj_ws.shop.wt.coder-2
 $ docker volume rm myproj_ws.shop.base
 ```
-
-## Moving an existing project
-
-Workspaces used to be directories on your machine (`path:`, `./workspaces/<name>`). `path:` is gone, with an error that
-says so. Copy what you need into the new volumes ([above](#directory-workspaces)); a git workspace is
-cloned again by `egzo project up`, and the branches `egzo/<instance>` your old base held can be pushed from it
-before you delete it. The `workspaces/` and `.egzo/` entries `egzo project init` added to `.gitignore` can go.

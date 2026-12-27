@@ -926,6 +926,19 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{InstanceID: instanceID, Name: instance, State: states[instance], Actor: a.Labels[engine.LabelActor], Clone: true})
 		}
 	}
+	// An external engine volume is named by the published templates, not by its labels: a workspace with volume: is a
+	// directory the Files page opens read-only, like any shared directory.
+	if published, err := stack.ReadPublished(ctx, d.client, project); err == nil {
+		for _, template := range published.Templates {
+			for name, ws := range template.Workspaces {
+				if ws.Volume != "" {
+					if _, ok := byName[name]; !ok {
+						byName[name] = &hublink.Workspace{Name: name, Kind: hublink.WorkspaceDirectory, Worktrees: []hublink.Worktree{}}
+					}
+				}
+			}
+		}
+	}
 	list := make([]hublink.Workspace, 0, len(byName))
 	for _, ws := range byName {
 		sort.Slice(ws.Worktrees, func(i, j int) bool {
@@ -1006,16 +1019,22 @@ func (d *Engine) Files(ctx context.Context, project, workspace, instanceID strin
 			return fmt.Errorf("the clone of %s in workspace %s: %s", instance, workspace, stack.NotReadable)
 		}
 	}
-	env := func(ctx context.Context) (stack.PrepEnv, error) {
-		published, err := stack.ReadPublished(ctx, d.client, project)
-		if err != nil {
-			return stack.PrepEnv{}, err
+	var published stack.Published
+	var havePublished bool
+	source := func(ctx context.Context) (stack.Published, error) {
+		if havePublished {
+			return published, nil
 		}
-		return stack.PrepEnv{Image: published.Image, User: published.User}, nil
+		p, err := stack.ReadPublished(ctx, d.client, project)
+		if err != nil {
+			return stack.Published{}, err
+		}
+		published, havePublished = p, true
+		return p, nil
 	}
 	target := stack.FilesTarget{Workspace: workspace, Instance: instance}
 	for attempt := 0; ; attempt++ {
-		id, err := stack.FileHelper(ctx, d.client, env, project, target)
+		id, err := stack.FileHelper(ctx, d.client, source, project, target)
 		if err != nil {
 			return err
 		}

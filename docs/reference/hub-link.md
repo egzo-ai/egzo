@@ -1,20 +1,18 @@
 # Reference: how a project links to a hub
 
-How a project and a hub talk: the model, registering, the link sidecar, the connection, versions, and the roles and invites the
-hub keeps. For running a hub, see [The hub](../hub.md) and [Hub access](../hub-access.md); for the API the web app uses,
-[the hub API](../hub-api.md). Moved from the design page `roadmap/hub-link.md` when the roadmap moved to GitHub issues.
+How a project and a hub talk: the model, registering, the link sidecar, the connection and versions. For running a hub, see [The hub](../hub.md) and [Hub access](../hub-access.md); for the API the web app uses,
+[the hub API](../hub-api.md).
 
 ## Why
 
-The hub used to connect to engines (a unix socket, tcp+TLS, ssh) and pull everything through the engine API. That model cracked:
+A project connects to its hub, never the hub to an engine. A hub that reached engines itself (a socket, TCP with TLS, ssh) would have these
+problems:
 
-- **The hub holds root-equivalent access to every engine**: a socket, a TLS client certificate, an ssh key. A compromised hub owns
+- **It would hold root-equivalent access to every engine**: a socket, a TLS client certificate, an ssh key. A compromised hub would own
   every host behind it.
-- **The hub must reach every engine.** A laptop, a box behind NAT or a company network cannot be added.
-- **The hub sees everything on an engine**: every project with egzo labels, whether its owner wants it shown or not.
-- **The hub pushes its settings into projects**: the preview domain of [agent-ports.md](../hub.md#previews) had to be written into
-  the control sidecar by `engine exec`, and two hubs on one engine fight over it.
-- **Every feed is a long pull across the distance**: the engine's events, the status log, the audit log, the exec streams.
+- **It would have to reach every engine.** A laptop, a box behind NAT or a company network could not be added.
+- **It would see everything on an engine**: every project with egzo labels, whether its owner wants it shown or not.
+- **Every feed would be a long pull across the distance**: the engine's events, the status log, the audit log, the exec streams.
 
 ## The model
 
@@ -39,7 +37,7 @@ hub: https://my-egzo.example.org
 - **The hub holds no engine credentials.** It needs neither the Docker socket nor an ssh key, and its compose file mounts nothing
   of the host.
 
-| | Before (the hub pulls) | After (projects link) |
+| | If the hub reached engines | Projects link |
 |---|---|---|
 | A compromised hub | root on every engine host | egzo's verbs on the linked projects: spawn from their templates, attach to their agents, talk to them as any of its users |
 | Reachability | the hub reaches each engine | each project reaches the hub, outbound 443 |
@@ -58,10 +56,10 @@ $ egzo project up
 link: not registered: run `egzo project register`
 $ egzo project register
 Link code:
-link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned by alice
+link: linked to https://my-egzo.example.org (egzo 1.0.0) as p1a2b3c4d5e6, owned by alice
 ```
 
-- A person who may create a project clicks **Link a project** in Settings, Links ("Roles and invites", below). The hub shows a code once. It is 128
+- A person who may create a project clicks **Link a project** in Settings, Links ([who may](../hub-access.md#project-quotas)). The hub shows a code once. It is 128
   random bits, starts `egzo-link-` so that secret scanners find one that was committed, is good once, for 15 minutes, can be cancelled, and is kept as a
   SHA-256 only.
 - The link makes an Ed25519 key pair. The private key stays on the link's volume, sealed with the
@@ -105,37 +103,32 @@ link: linked to https://my-egzo.example.org (egzo 0.5.0) as p1a2b3c4d5e6, owned 
 - **After a restart, `egzo project up` is required**, and resumes the project with the same key and registration. Whether something runs it
   unattended is outside egzo: a person, or a host's own boot script. egzo stores nothing to resume by itself. The link has a restart policy so
   that it is there to say `locked`, but it cannot connect until `up`: the hub shows the project offline.
-- It follows the engine's events and the control sidecar's and the proxy's logs itself (the code of the hub's `docker_feed.go`
-  moves here) and pushes what changed: the hub runs nothing on the engine to keep up.
-- **gVisor**: a container under gVisor probably cannot connect to a host unix socket through a bind mount (DESIGN.md, "Control
-  plane", to verify). egzo refuses nothing in advance: `up` starts the link as anywhere else, and if the engine stops it, the
-  link fails with the engine's own error and `egzo ps` shows it. The specs run on gVisor like on every reference platform, and
-  the docs say what works there. The hub is optional: a project that needs gVisor's isolation and cannot link runs unlinked.
-  **sysbox** needs the same check, from the other side: it idmapped-mounts the socket so it keeps the host's owner and group
-  inside the container, which is what the link's `65532:<socket group>` needs, but only on a kernel with idmapped mounts
-  ([docs/sysbox.md](../sysbox.md#requirements)); through shiftfs the mount is refused and the link says so.
+- It follows the engine's events and the control sidecar's and the proxy's logs itself and pushes what changed: the hub runs nothing on the engine to keep up.
+- **Under gVisor** it needs `runsc`'s `--host-uds=open` to reach the engine's socket ([gVisor](../gvisor.md#why-the-flags-are-required)), and
+  **under sysbox** a kernel with idmapped mounts ([sysbox](../sysbox.md#requirements)). egzo refuses nothing in advance: `up` starts the
+  link as anywhere else, and if the engine stops it, the link fails with the engine's own error and `egzo ps` shows it. The hub is
+  optional: a project that cannot link runs unlinked.
 - One link per project, created and removed with it, recreated by `up` when its image changes.
 
 ## The connection
 
-- **A WebSocket carrying yamux** ([chosen in the spike](#what-was-tested)): it passes reverse proxies and company proxies that an
+- **A WebSocket carrying yamux** ([what was tested](#what-was-tested)): it passes reverse proxies and company proxies that an
   HTTP/2 stream to a backend does not. One stream per verb, per terminal and per preview connection; the feeds have one each.
 - **A versioned protocol.** Link and hub are separate releases on separate machines: see [Versions and features](#versions-and-features).
 - **The protocol lives in core** (`internal/hublink`: the messages and the hub's side, with no engine in it; `internal/link`: the link's
-  side), and the hub imports `hublink`, so core still never imports the hub. The hub stops importing `stack`, `engine` and their
+  side), and the hub imports `hublink`, so core never imports the hub, and the hub imports neither `stack`, `engine` nor their
   dependencies (compose-go, the Docker client).
 - **Nothing runs before an approval.** The link accepts no stream and pushes no feed until the hub says the project is approved, and stops
   both the moment that ends. The proof signs the hub's address too, so a hub cannot replay a challenge of another hub to its links.
 - **Reconnecting** with a growing delay, from one second to a minute. A dropped connection ends the terminals and previews that
   ran over it; a task that ran is `interrupted`, as at a hub restart. The project shows as **offline since 14:02** on the hub.
-- **The hub must be reachable by the projects**, which turns its posture around: today it is "meant for a private network".
-  Only the link endpoint has to be: it can be its own listener (`EGZO_LINK_LISTEN`) and host name, accepting registered keys
-  and links that present a code only. The UI stays where it is.
+- **The hub must be reachable by the projects**, but only the link endpoint: it can be its own listener (`EGZO_LINK_LISTEN`) and host
+  name, accepting registered keys and links that present a code only. The UI stays on its private network.
 - **What a link says is untrusted.** A linked project speaks for itself only; its names, status lines and audit events are data,
   shown escaped, limited in size and rate.
 - **The project feed** pushes the project with what its control sidecar publishes: the templates by name and hash, and `Spec`, the hash
   of the spec snapshot the latest `up` stored with them. Any change to the project changes `Spec`, also one no template hash covers (a
-  profile's allow list), so the hub reads what it shows from the snapshot again. The field is additive: from an older link it is empty.
+  profile's allow list), so the hub reads what it shows from the snapshot again.
 
 ## Messages
 
@@ -185,16 +178,16 @@ The hub relays what its users say to agents, from the inbox and the chat. It nev
 
 ## Jobs
 
-A job is one bundle an agent asks a person to approve, once (#362, #364). The hub decides who approves it (#367), and the
+A [job](../jobs.md) is one bundle an agent asks a person to approve, once. The hub decides who approves it, and the
 link carries the decision:
 
 - **`approve_job`** carries `Job`, the request's `Request` (the sha256 the person approved) and `Actor` (`user:<id>`). The link
   asks the control sidecar, which refuses a hash that is not that request's and marks the decision **approving** while the link
-  mints the job's proxy credential (#422); the decision is **approved** only once the mint succeeded. While approving, the agent
+  mints the job's proxy credential; the decision is **approved** only once the mint succeeded. While approving, the agent
   cannot cancel and nobody else can decide, and a mint that succeeds but cannot be recorded is revoked at the proxy. One approval
   covers exactly one run.
 - **`deny_job`** carries the same, and `DeniedReason`, an optional why that reaches the agent as a message.
-- **`kill_job`** carries `Job`, `Request` and `Actor`: a person stopping a job that is running (#366). Control checks that the
+- **`kill_job`** carries `Job`, `Request` and `Actor`: a person stopping a job that is running. Control checks that the
   request is the one they approved and that the job is running; the link kills the container, and the agent gets a message saying so.
 - **The requests reach the hub** as `job.request`, `job.approved`, `job.denied` and `job.cancelled` events on the `events` feed
   (core). Each carries the requesting agent's `AgentID` and `AgentName` and a `Job`: the job template, the image pinned to its
@@ -238,7 +231,7 @@ seconds has no `Usage`. It is the feature `resources` ([Features](#features)).
 
 ## AHP mode
 
-An agent spawned in AHP mode (`egzo agent spawn --ahp`, or **Rich UI** in the hub; [#227](https://github.com/egzo-ai/egzo/issues/227))
+An agent spawned in AHP mode (`egzo agent spawn --ahp`, or **Rich UI** in the hub)
 serves the chat of its main session over the [Agent Host Protocol](https://github.com/microsoft/agent-host-protocol), inside its own
 container, on its loopback. The link carries it to the hub; AHP carries chat only, and egzo's verbs stay as they are.
 
@@ -272,7 +265,7 @@ have it. A feature one side lacks turns off that feature, with a reason that nam
 the project and every other feature go on. **`core` is the one every connection needs**: a hub and a link with no version of `core` in
 common refuse each other at the handshake, and say which side to upgrade.
 
-**The features of 1.0** (`hublink.Features`; a plain name is version 1):
+**The features** (`hublink.Features`; a plain name is version 1):
 
 | Feature       | What it is                                                                                                       |
 |---------------|------------------------------------------------------------------------------------------------------------------|
@@ -345,7 +338,6 @@ project's choice, so the **Features off** banner, which is about what an upgrade
 | events with another schema | `core_v2`; a hub keeps `core` until no link it takes is that old |
 | schedules, a new subsystem | `schedules`, a new feature |
 | approving a denied host from the hub | `network-approve`, a new feature |
-| a job's description, bundle and output kept by the hub | `jobs`; the job protocol carries them, changed in place before 1.0 with no new feature |
 | AHP itself moves to a new upstream version | nothing: AHP agrees on its version in its own `initialize`, inside `ahp-preview` |
 
 ### The control sidecar and the CLI
@@ -355,14 +347,14 @@ come from one image, made by one `up`.
 
 - **The control sidecar says what it is**: `GET /v1/about` on its operator API answers `{"Release", "Core"}`, its egzo release and the
   version of its core (`internal/control/about`): what every client of it stands on, its operator API and its status log, which a breaking
-  change bumps. It has no feature list. A sidecar that answers `404` is of a release from before it said so.
-- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: ``egzo 0.9.0, older than this egzo (1.0.0): run
+  change bumps. It has no feature list.
+- **`egzo ps`** shows it on the control sidecar's row, when it differs from this egzo: ``egzo 1.0.0, older than this egzo (1.1.0): run
   `egzo project up` ``, with its core when that differs (``; its core is version 1, this egzo's 2``). **`egzo system check`** looks at the
   control sidecar of every project on the engine and warns for each one that is not this egzo's, with the project's directory and the fix,
   and for one it could not ask (not answering in 10 seconds).
 - **The link** asks the control sidecar the same, once per sidecar, and says it with the project: the control service's `Asked`, `Told`,
   `Release` and `Core`. The hub uses it to tell an **outdated control sidecar** from a broken log: a project whose control sidecar writes
-  no status is `unavailable` after 90 seconds, with why: a sidecar that does not say what it is is older, so `egzo project up`; one that
+  no status is `unavailable` after 90 seconds, with why: `egzo project up` for a sidecar that does not say what it is; one that
   says writes status, and its log cannot be read, so the engine's log driver (`egzo system check` on the project's machine).
 - A status line carries its format, `v`. A line of another format is an error that says to update the hub.
 
@@ -372,7 +364,7 @@ come from one image, made by one `up`.
   tag names on the engine now, not only the tag, so a rebuilt `egzo:dev` or a re-pulled tag reaches the sidecars at the next `up`.
 - **Every egzo image says the release that built it**, in the label `ai.egzo.release`: the egzo image and the harness images (the harness
   base sets it, and an image `FROM` one of them inherits it). `egzo ps` points out an agent whose image was built by another egzo than this
-  one, in its status (`image of egzo 0.9.0; this egzo is 1.0.0`), and so does the hub on the agent (`imageRelease`). It is a hint: the agent
+  one, in its status (`image of egzo 1.0.0; this egzo is 1.1.0`), and so does the hub on the agent (`imageRelease`). It is a hint: the agent
   runs, and a new spawn of a newer image is the fix. `Stale` stays what it was: the template changed.
 
 ### Releases
@@ -382,7 +374,7 @@ Each side's release is for people, and nothing is decided by it:
 - The link says its own in `Hello.Release`. The hub shows each project's release and marks one older than its own.
 - The hub says its own in `Verdict.Release`, only in a verdict that approves the project: after the link proved its key, and never to a link it
   turned away or refused. Anyone who opens `/link/v1` reads a `Greeting`, so it says the hub's protocol version and not its release or its
-  features. The link keeps the release in its status, `linked to https://hub (egzo 0.5.0) as …`, and logs it when it changes.
+  features. The link keeps the release in its status, `linked to https://hub (egzo 1.0.0) as …`, and logs it when it changes.
 
 ### Refusing
 
@@ -390,67 +382,19 @@ Each side's release is for people, and nothing is decided by it:
   core in common: upgrade the project (a newer egzo, then `egzo project up`)"; the side whose newest core is the older is the one to upgrade.
 - **Both sides refuse a peer of another protocol version** (`hublink.Supported`): "this hub speaks protocol 3 and the link speaks 2: upgrade the
   project …". A link refuses a hub of another version even if the hub would take it: "the hub speaks protocol 3 and this link speaks 2: upgrade
-  the project …", and says so in its proof (`Proof.Refused`). Protocol version 2 is the breaking change in which every agent reference
-  (project records, operations, messages, jobs, denials, audit) is the instance id, with the name beside it only for display; a link or
-  hub of version 1 is refused. A link that hears an approving verdict with no `core` in common refuses too.
+  the project …", and says so in its proof (`Proof.Refused`). Every agent reference
+  (project records, operations, messages, jobs, denials, audit) is the instance id, with the name beside it only for display. A link that hears an approving verdict with no `core` in common refuses too.
 - **The handshake keeps its shape** from one protocol version to the next (Hello, Greeting, Proof): it is how two versions find out that they differ.
   A hub that refuses a link still sends its challenge, and a link that refuses, or is refused, proves its key without a code. The hub then knows
   which project it is: it lists it as **incompatible**, with the reason and the release it said it runs, until one of its connections is held. A
-  stranger's refusal leaves nothing, and a link of an older egzo that hangs up at the refusal is only refused.
+  stranger's refusal leaves nothing.
 - A refused link is `incompatible` in `egzo ps` and `egzo project check` (which fails), with the reason and no release of the hub's:
   `incompatible with https://hub: the hub has core_v2 and the link core, and they have no core in common: upgrade the project …`. It dials again once a minute, so that an
   upgraded hub is found by itself; `egzo project up` makes it dial at once. Nothing it asks runs, and it pushes nothing.
-- A project that writes no status is `unavailable` after 90 seconds, and its running agents show as running, never "starting". That covers the symptom that started
-  this: the hub once showed an agent as **Starting** for ever, because an older control sidecar answered `404` and the error was swallowed.
+- A project that writes no status is `unavailable` after 90 seconds, and its running agents show as running, never "starting".
 
 The hub does not talk to a control sidecar. The link does, and `up` makes both from one image, so they are one release; what the hub sees of the
 control sidecar is what the link says of it, above.
-
-
-## Roles and invites
-
-Built, as [hub-access.md](../hub-access.md) describes. What the text below left open:
-
-- An invite lives 7 days. A link code that finds its maker's quota used up is refused and stays good, like one of a key already registered.
-- An owner's unlink forgets the project outright, so its key is unknown and the link hears it is not registered. Revoke, which keeps the record and refuses
-  the key, stays the operators'.
-- An operator with no role sees the project page and its Members, and nothing else: not the timeline, the tasks or the spec either. They grant themselves a
-  role, and can make somebody the owner only of a project with none: for anything else they are an owner first.
-- A viewer's role is not shown to them: the project is not found, as for a stranger.
-- What a quota counts is who connected a project, not who owns it now.
-- A local account signs in with `EGZO_LOCAL_LOGIN` on, and there is no password reset.
-
-**Signing in is not enough: an invite is required.** With a company-wide provider, an account for everyone who signs in would be everyone in
-the company. So a person needs a sign-in **and** a valid invite, and an account without one is refused.
-
-- An invite is a link with a one-time code: single use, expiring, revocable. It carries what it grants: a role on a project (sent
-  by the project's owner), or the flags below (sent by an operator).
-- It is redeemed by whoever signs in with it, by password or single sign-on. Nothing is matched by email
-  ([hub-access.md](../hub-access.md)).
-- A person from outside (the viewer of a preview) needs an account: the invite is also how they get one, as a local account made from it.
-
-Roles are assigned on projects:
-
-- **owner**: can destroy the project, which on the hub is **unlink only**: the hub forgets it and refuses its link. The project
-  keeps running on its machine until someone runs `egzo project down` there; the hub never does. Can grant (invite). A project
-  keeps at least one owner; an owner cannot remove or lower themselves.
-- **admin**: access all agents (operate, attach, logs, network, the audit log), the CLI's included.
-- **user**: can spawn their own agents, operate and attach to them, and view their logs and network.
-- **viewer**: the web proxy only: a preview of any agent of the project, opened with its link. The link is not guessable but
-  shareable ([agent-ports.md](../hub.md#previews)): the agent or a member hands it over. A viewer sees nothing else of the project,
-  not even a list of its previews.
-
-Flags on users:
-
-- **operator**: oversees the hub and all its resources: every project, its owners, its agents and their state, the links, the
-  users. Manages users, invites, quotas, and revokes any project. To go further (a terminal, logs, a project's network), an
-  operator grants themselves a role on the project, audited and shown on its Members tab like any grant. The starter account
-  `admin` is an operator.
-- **project quota**: how many projects the person may connect to the hub. 0 cannot create. Operators bypass it. It can be
-  over-subscribed: lowering a quota under what a person already has removes nothing, it stops new ones.
-
-A person disabled by an operator loses everything at once. Their projects stay linked, so a project can be left with
-no valid owner: the operators see it, and grant a new owner or revoke it.
 
 ## What was tested
 
@@ -464,8 +408,6 @@ follow events and logs, exec with stdin and stdout (8 MiB through `cat`), stop a
 
 - **The sidecar user cannot open the socket as it is.** `65532:65532` is refused (`660 root:docker`). `65532:<socket gid>` and
   `--group-add <socket gid>` both work: the link keeps a non-root user and needs the socket's group.
-- **For step 2:** `up` must learn the socket's group and its path on the engine's host. A CLI on another machine cannot `stat` it.
-  Not tried yet.
 
 ### The connection
 
@@ -505,22 +447,12 @@ What the link must do, whichever multiplexer:
 - **Take the proxy from the environment**, credentials included: `up` must hand `HTTPS_PROXY` to the link.
 - Use HTTP/1.1 for the upgrade, no WebSocket compression, and no read limit on the WebSocket: yamux frames its own data.
 
-### Left for the later spikes
-
-Partial notes, not conclusions:
-
-- **Rootless Podman**: `65532:65532` is refused and root in the container worked. Events and log following returned nothing on the
-  test machine under `journald`, from the host too, and worked with the file backends.
-- **gVisor**: a container under default `runsc` could not connect to the mounted socket. With `--host-uds=open` it did, with the
-  socket's group as the primary gid (`--group-add` was not enough). Outbound from a user-defined network failed: open.
-
 ## Alternatives considered
 
 - **Keeping the engines next to the links**: two opposite implementations of everything the hub does. Rejected.
 - **The link as a host service** (`egzo hub connect`, a systemd unit using the CLI's own engine connection): no socket mount,
   works with gVisor, one per machine. But it is installed and kept running apart from the projects, whose lifecycle it does not
-  follow, and "a project connects itself" becomes "a machine does". Kept as the fallback if the sidecar fails the spike on
-  rootless Podman.
+  follow, and "a project connects itself" becomes "a machine does". Rejected.
 - **The control sidecar as the link**: it is on every agent's network, and giving it the engine would make a container the
   agents talk to root-equivalent. Rejected.
 - **HTTP/2 instead of a WebSocket**: cleaner streams, but common reverse proxies do not pass long bidirectional HTTP/2 streams to

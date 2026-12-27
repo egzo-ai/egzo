@@ -163,7 +163,7 @@ def test_the_relay_is_hardened_and_holds_nothing_of_the_project(project, engine,
     assert relay.raw["Config"]["User"].split(":")[0] == "65532"
     assert not relay.raw["Mounts"], "no volume and no engine socket"
     env = relay.raw["Config"]["Env"]
-    assert not [e for e in env if "SECRET" in e or "KEY" in e], env
+    assert not [e for e in env if "SECRET" in e.split("=", 1)[0] or "KEY" in e.split("=", 1)[0]], env
     assert sorted(relay.raw["NetworkSettings"]["Networks"]) == sorted([f"{project.name}_local_ports", f"{project.name}_alpha"])
     published = host["PortBindings"]
     assert set(published) == {"8080/tcp", "5432/tcp", "5432/udp"}

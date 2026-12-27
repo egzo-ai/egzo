@@ -725,6 +725,21 @@ def own_hub(tmp_path, engine):
     hub.stop()
 
 
+def test_a_link_reaches_a_hub_the_project_names_as_localhost(live_project, engine, egzo, tmp_path):
+    """A hub on the machine that runs the project is what a person naturally writes as localhost. The link runs in a container,
+    where localhost is the container itself: on Docker its /etc/hosts resolves localhost to the host gateway too."""
+    if engine.cli == "podman":
+        pytest.skip("Podman names the host host.containers.internal; it does not resolve localhost to it")
+    hub = FakeHub(tmp_path / "localhost-hub", "localhost")
+    try:
+        live_project.write(document(engine, egzo, hub))
+        live_project.ok("project up")
+        register(live_project, hub)
+        assert eventually(lambda: "owned by alice" in row(live_project, "link")["status"])
+    finally:
+        hub.stop()
+
+
 def test_the_link_shows_what_the_hub_runs_and_the_hub_what_the_project_runs(live_project, engine, egzo, own_hub):
     live_project.write(document(engine, egzo, own_hub))
     live_project.ok("project up")
@@ -865,7 +880,7 @@ def test_a_project_turns_a_feature_off_and_the_link_refuses_it_even_when_asked(l
     worker = Agent(engine, live_project, live_project.spawn("porty", "porty-1"))
     time.sleep(3)  # long enough for a preview address the hub sent with its verdict to reach the control sidecar, if it were handed on
     answer = worker.tool("expose", name="app", where="hub")
-    assert answer.get("isError") and "no hub" in answer["content"][0]["text"], f"the agent got a preview address: {answer}"
+    assert answer.get("isError") and "turned off by this project" in answer["content"][0]["text"], f"the agent got a preview address: {answer}"
 
 
 @pytest.mark.parametrize("off", [["core"], ["nothing-such"]])

@@ -42,7 +42,10 @@ def refused(worker, name, where="hub"):
 def has_no_hub(worker, name="app"):
     """Whether a preview is refused for want of a hub now: a check to wait on, which does not fail while the answer is still the old one."""
     result = worker.tool("expose", name=name, where="hub")
-    return bool(result.get("isError")) and "no hub" in result["content"][0]["text"]
+    if not result.get("isError"):
+        return False
+    text = result["content"][0]["text"]
+    return "no hub" in text or "serves no previews" in text
 
 
 def unexpose(worker, *names):

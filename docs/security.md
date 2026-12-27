@@ -26,15 +26,12 @@ and [messaging](messaging.md).
   root and IP forwarding off (`net.ipv4.ip_forward=0`): a sidecar on an agent's network and on one of its own does not route an agent's
   packets to the other side, even from an agent that may send raw frames. Memory and CPU are limited only when the template sets
   `resources.memory` and `resources.cpus` ([project file](project-file.md)): without them, one agent can use all of the host's memory.
-  Default limits per template are planned after 1.0 ([#260](https://github.com/egzo-ai/egzo/issues/260)). Agents run as your uid and
+  Agents run as your uid and
   gid, not as root, whatever the image's `USER` says; on a rootless engine they run as container root, which is your uid on the host
   ([who owns an agent's files](podman.md#who-owns-an-agents-files)). The engine socket is
-  never mounted into an agent. A template with `drop_capabilities: false` keeps the engine's capabilities and runs without
-  `no-new-privileges`, so a setuid program in its image (sudo) makes it root in its container: on a rootful engine without
-  sysbox, that root is root on the host. It is how an agent runs Docker inside its sandbox on a sysbox engine ([sysbox](sysbox.md#what-an-egzo-agent-gets-and-what-it-does-not)). A template's
-  `cap_add:` and `security_opt:` go further, for Docker inside an agent under Kata: capabilities such as `SYS_ADMIN`, `NET_ADMIN` and `SYS_PTRACE`,
-  no seccomp or AppArmor profile, no masked or read-only system paths. Under Kata that stays in the agent's VM guest; under runc it is
-  root on the host. egzo does not check the runtime ([capabilities](project-file.md#capabilities)).
+  never mounted into an agent. A template can weaken this, for [Docker inside an agent](images.md#docker-inside-an-agent) under sysbox or
+  Kata: `drop_capabilities: false`, `cap_add:` and `security_opt:`. Outside such a runtime they give an agent root on the host, and egzo
+  does not check the runtime ([capabilities](project-file.md#capabilities)).
 - **Optional gVisor or sysbox** for the engine: egzo runs containers under the engine's default runtime. gVisor is a stronger kernel
   boundary, so make `runsc` the engine's default ([gVisor](gvisor.md)); sysbox puts every container in a user namespace, so root in a
   container is not root on the host ([sysbox](sysbox.md)). A rootless engine maps ids the same way and needs neither.
@@ -149,8 +146,7 @@ that has been steered by a prompt injection and shares a workspace with agents h
   that share the workspace, not by anything outside the project.
 
 List a git workspace in worktree mode only for agents that you trust with each other's work and access. For agents that do not,
-or that hold more access than the others (a deployment token), give the workspace `layout: clone`
-([#155](https://github.com/egzo-ai/egzo/issues/155), [#166](https://github.com/egzo-ai/egzo/issues/166)).
+or that hold more access than the others (a deployment token), give the workspace `layout: clone`.
 
 ### Clone mode
 
@@ -215,45 +211,24 @@ big uploads to a host whose service swaps fields) is in [Sandboxing](sandboxing.
 A [job](jobs.md) is a bundle of files and one main command an agent asks a person to run once in a throwaway container. Its trust
 model has two parts: **the hub decides approvals, and the proxy bounds them by the project file's allowlist.**
 
-- **The hub decides approvals.** Only a project admin or owner of the hub can approve, deny or kill a job. Agents, users,
-  viewers and operators without a project role cannot. A decision is a `user:<id>` bound to the request hash the approver saw;
-  a replayed or edited request is refused. The hub keeps the request's names, command, description, bundle, hash, decision,
-  denied reason and clipped output. The bundle travels with `job.request` and is verified against the request hash before it is stored, for every
-  request including denied, cancelled and killed ones and those that failed to prepare; the hash covers the description too. Before
-  the link starts the job's container, it recomputes the request hash from exactly what it will run and refuses to start if it
-  does not match the approved hash, so a control sidecar that changed the request after the approval cannot run other code under
-  it.
-- **The proxy bounds approvals by the project file's allowlist.** `egzo project up` publishes the `jobs:` templates (and any
-  egress profile only jobs use) to the proxy. A file edited after `up` adds no job template until `up` runs again. When a
-  person approves a request, the proxy mints a proxy identity for that job only, after checking the job template, its egress
-  profile, and every secret reference and service name the request asks for against the loaded policy and the template's
-  allowlists. The hub's approval cannot get a secret, a service or an egress profile the project file does not allow. The
-  credential authorizes the job's egress under that profile and is audited as the job; its stand-ins and service credentials
-  are only for the services the request was approved for.
-- **The job's credential belongs to one job and lives only for it.** It is bound to the job's id and the approved request
-  hash, serves the approved secrets once, and is revoked when the run ends (exit, timeout, kill or a link restart). It also expires at the
-  template's `timeout:` plus five minutes if a link dies before revoking it. A revoked or expired id is spent and cannot be
-  minted again. The proxy keeps secret values in memory and gives them to the job's container once; the link gets the job's token to
-  start its container, and the hub and control sidecar see only references and stand-ins. The hub never holds a value.
-- **A job holds real values when it asks for secrets.** The `secrets:` allowlist delivers a secret's value to the job as a file
-  in a tmpfs, readable by the job's user; the `services:` allowlist gives only a per-job stand-in the proxy swaps for the
-  credential. A job with a real secret can print it, copy it, or send it to a host its egress profile allows, as an agent can
-  use its stand-in while it runs. Output comes back **as is**: a job can print a secret to stdout or stderr, and that text
-  reaches the agent as a message, the hub's message record, and the hub's job record. The link sends the clipped output (first
-  8 KB of each stream) to the hub with the end event; the hub checks it against the output hash when it was not clipped,
-  records the clipped flag, keeps the full hash either way, and shows the output only to the project's admins and owners on the
-  job's page. It is never in a push notification, inbox preview or event feed other roles read. egzo does not detect or redact
-  secrets in it, so a secret a job prints ends up in the hub's database. The approver must read the bundle and command with that
-  in mind ([what an approver should check](jobs.md#what-an-approver-should-check)).
-- **The container is an agent's with nothing extra.** A job's container uses the same isolation as an agent's: its own internal
-  network, only the proxy for egress, the CA read-only, tmpfs `/tmp`, `/var/tmp` and `/run/egzo`, every capability dropped,
-  `no-new-privileges`, an init, and a non-zero user on every engine. It has no workspace, no home, no harness, no ports and no
-  browser, and its bundle and egzo's helper are copied in root-owned and read-only (`0555`). The extra privileges an agent
-  template can be given (`drop_capabilities: false`, `cap_add`, `security_opt`, workspaces, ports, a browser) are refused for
-  jobs. Its egress goes through the proxy under its template's profile and is audited. The image's digest is pinned when
-  `egzo project up` runs, the approval hash covers that digest, and the job runs exactly that image; the image is therefore code
-  the approver trusts as much as the bundle. The container has the same kernel caveats as an agent's (see above), and a job is
-  untrusted code inside it.
+- **The hub decides approvals.** Only a project admin or owner can approve, deny or kill a job; agents, users, viewers and
+  operators without a project role cannot. A decision is bound to the hash of the request the approver saw, which covers the
+  bundle, the command, the image's digest and the access it asks for. A replayed or edited request is refused, and a control
+  sidecar that changed the request after the approval cannot run other code under it: the link recomputes the hash from exactly
+  what it is about to run.
+- **The proxy bounds approvals by the project file's allowlist.** It mints a proxy identity for that job only, after checking the
+  request against the policy `egzo project up` loaded. The hub's approval cannot get a secret, a service or an egress profile the
+  project file does not allow, and an edit of the file adds nothing until `up` runs again.
+- **The job's credential belongs to one job and lives only for it.** It serves the approved secrets once, and is revoked when the
+  run ends. The hub, the link and the control sidecar see only references and stand-ins, never a secret's value.
+- **A job holds real values when it asks for secrets.** It can print one, copy it, or send it to a host its egress profile allows.
+  Its output comes back as is: egzo does not detect or redact secrets in it, so a secret a job prints ends up in the agent's
+  messages and in the hub's database ([output](jobs.md#output)). A service gives only a stand-in, as for an agent.
+- **The container is an agent's with nothing extra**, and none of the extra privileges a template can give an agent
+  ([the job container](jobs.md#the-job-container)). It has the same kernel caveats as an agent's (see above). A job is untrusted
+  code inside it, and its image is code the approver trusts as much as the bundle.
+
+[What an approver should check](jobs.md#what-an-approver-should-check) is the other half.
 
 ## The proxy and TLS
 
@@ -277,10 +252,9 @@ because the secret would go to every subdomain, whoever controls it.
 
 A message cannot forge its origin: the terminal only receives a fixed line with a random id, and the text is fetched
 by a tool that checks the id belongs to the caller. Ids are unguessable and checked, and there are limits against
-loops (20 open requests per recipient and 5 per sender with an agent, 30 messages a minute, 8 levels deep). An agent can
+loops ([limits](messaging.md#limits)). An agent can
 message only agents of the project and the people it knows: `operator`, the people the hub lists, who started an agent, and whoever
-it is answering. What is closed leaves the event log after 7 days, or sooner when it fills, so neither the log nor the control
-sidecar's memory grows without bound.
+it is answering.
 
 ## Reporting a problem
 

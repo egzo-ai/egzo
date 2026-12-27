@@ -106,7 +106,11 @@ func newAgentCommand(opts *options) *cobra.Command {
 			if home == "" {
 				home = "/home/agent"
 			}
-			endpoint, err := harness.ReadAHPEndpoint(home)
+			var wait time.Duration
+			if os.Getenv(harness.AHPEnv) == "1" {
+				wait = 30 * time.Second // the agent may have just started
+			}
+			endpoint, err := harness.WaitAHPEndpoint(cmd.Context(), home, wait)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "egzo:", err)
 				return ExitError{Code: 1}
@@ -193,6 +197,7 @@ func runAgent(args []string) error {
 	if home == "" {
 		home = "/home/agent"
 	}
+	harness.ForgetAHPEndpoint(home)
 	// Chromium reads its own database, not SSL_CERT_FILE. Best effort: a browser that does not trust the
 	// project CA is a smaller problem than a harness that does not start.
 	if err := browser.TrustProjectCA(home, browser.ProjectCA, exec.LookPath, browser.ExecRunner); err != nil {

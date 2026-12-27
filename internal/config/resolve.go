@@ -855,7 +855,7 @@ func secretKeyHelp(vaults map[string]ResolvedVault, project string) string {
 	return fmt.Sprintf("Declare a vault and name a key in it:\n  vaults:\n    main: { backend: pass }\n  secret_key: main/egzo/%s-key\nthen make the key:\n  openssl rand -hex 32 | pass insert --multiline egzo/%s-key", project, project)
 }
 
-// SecretKeyCommand is the command that makes the secret key ref names, for `project init` to print.
+// SecretKeyCommand is the command that makes the secret key ref names, for `project wizard` to print.
 func SecretKeyCommand(backend, name string) string {
 	if backend == EnvBackend {
 		return fmt.Sprintf("export %s=$(openssl rand -hex 32)", name)
@@ -891,19 +891,32 @@ func resolveUpstream(upstream *Upstream, dir string, p *problems) *Upstream {
 	return resolved
 }
 
+// CheckHubURL reports why raw cannot be the address of a hub, or ""; it also returns the address without a trailing slash.
+func CheckHubURL(raw string) (string, string) {
+	parsed, err := url.Parse(raw)
+	scheme := ""
+	if err == nil {
+		scheme = strings.ToLower(parsed.Scheme)
+	}
+	if err != nil || (scheme != "https" && scheme != "http") || parsed.Host == "" || strings.Trim(parsed.Path, "/") != "" ||
+		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Sprintf("hub: %q is not an address like https://hub.example.org", raw)
+	}
+	return scheme + "://" + parsed.Host, ""
+}
+
 // resolveHub checks the hub's address. Plain http is allowed, as the hub allows it for a trial, with a warning: nothing then says the
 // other side is the hub, and what it asks runs on the project.
 func resolveHub(hub *Hub, dir string, p *problems) (*ResolvedHub, []string) {
 	if hub == nil {
 		return nil, nil
 	}
-	parsed, err := url.Parse(hub.URL)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || strings.Trim(parsed.Path, "/") != "" ||
-		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		p.addf("hub: %q is not an address like https://hub.example.org", hub.URL)
+	address, problem := CheckHubURL(hub.URL)
+	if problem != "" {
+		p.addf("%s", problem)
 		return nil, nil
 	}
-	resolved := &ResolvedHub{URL: parsed.Scheme + "://" + parsed.Host}
+	resolved := &ResolvedHub{URL: address}
 	if hub.CA != "" {
 		resolved.CA = hub.CA
 		if !filepath.IsAbs(resolved.CA) {
@@ -913,7 +926,7 @@ func resolveHub(hub *Hub, dir string, p *problems) (*ResolvedHub, []string) {
 			p.addf("hub.ca: %v", err)
 		}
 	}
-	if parsed.Scheme == "http" {
+	if strings.HasPrefix(resolved.URL, "http://") {
 		return resolved, []string{fmt.Sprintf("warning: hub: %s is plain http: anyone on the way can pose as the hub, and what the hub asks runs on this project", resolved.URL)}
 	}
 	return resolved, nil

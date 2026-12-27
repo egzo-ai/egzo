@@ -11,11 +11,10 @@ agents:
     runtime: kata
 ```
 
-egzo's own containers (the control sidecar, the proxy, the link, the relays, the helpers) always run under the engine's default:
-they are trusted code, and a VM each would cost memory and start time for nothing.
+egzo's own containers always run under the engine's default.
 
 Kata is tested on rootful Docker, with the Rust runtime and QEMU (Kata 4.5.0). On Podman egzo refuses a template's runtime, Kata
-included ([Podman](podman.md), #353).
+included ([Podman](podman.md#a-templates-runtime)).
 
 ## Why Kata
 
@@ -127,8 +126,26 @@ shared volumes and stay virtio-fs folders, mounted over the tree of the disk, wh
 The rest of the guest's filesystem, `/` but for [`/tmp` and `/var/tmp`](#tmp-and-vartmp), stays a virtio-fs folder: a build that
 writes elsewhere there (a cache set to a path outside the home) takes the slow path, and the guest's copy of every file it writes counts
 against the VM's memory. Point such directories into the home with the tool's own cache setting.
-The image is sparse, and a disk does not grow. Where the image lives, how it is registered with Kata, and what happens after a host
-restart are in [the project file](project-file.md#runtime). On a rootless Kata `disk:` has no effect.
+The image is sparse, so a generous size costs only what is used. A disk does not grow: make it large enough for the home and every clone in it.
+
+How it works, and what it means when you touch the volumes yourself:
+
+- The image lives in the project volume `<project>_disks`, one `<instance>-home.img` per instance, and Kata finds it through its
+  registration, `/run/kata-containers/shared/direct-volumes/<key>/mountInfo.json` on the host (the key is the home volume's mountpoint
+  in URL-safe base64). `agent spawn` makes both, with a short-lived helper that has no access but the Docker socket, the disks volume
+  and that folder. On a rootless Kata the folder is elsewhere, and egzo does not write it: `disk:` has no effect there.
+- egzo cannot tell Kata from the engine before an agent starts, so it always makes the disk, which another runtime ignores. Once the
+  agent runs, egzo reads the agent's own mounts: under a runtime that is not Kata it says `disk: had no effect` and deletes the image,
+  and the home is an ordinary folder. A home that was already a disk (an instance kept for `agent spawn --reuse`) keeps its image:
+  only Kata sees its files.
+- `/run` is emptied when the host restarts. `egzo project up`, `egzo start` and `egzo restart`, and a start from the hub, write the
+  missing registrations again before an agent starts; an agent started any other way after a restart sees an empty home.
+- A disk is mounted by one container at a time (two VMs writing one ext4 image would corrupt it): `agent spawn --reuse` refuses a disk
+  volume another container mounts, and names it. From outside the VM a disk volume is an empty folder: `docker cp` and a container
+  that mounts the volume do not see its files.
+- `agent rm` and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
+  Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next spawn that makes a volume of that
+  name replaces them.
 
 ## `/tmp` and `/var/tmp`
 
@@ -140,13 +157,9 @@ package manager) would be slow, and could fill `/dev/shm` until the VM freezes. 
 `/dev/shm` ([Host memory](#host-memory)), within the VM's size and not on top of it. A build that needs more temporary space can point
 `TMPDIR` to a directory of the home that exists.
 
-Put the rest on `disk:`: with it the home, and the workspaces in it, are a disk of the VM, and nothing a build touches often goes over
-virtio-fs.
-
 ## Docker inside an agent
 
-An agent under Kata can run its own Docker daemon in its guest: the `-docker` variant of a harness image, with `drop_capabilities: false`,
-the `cap_add:` and `security_opt:` the daemon needs, and a home disk for its storage. The recipe is in
+An agent under Kata can run its own Docker daemon in its guest, with the `-docker` variant of a harness image: the recipe is in
 [images](images.md#docker-inside-an-agent).
 
 ## What differs
@@ -176,11 +189,3 @@ Found on Kata 4.4.0 (the Rust runtime and QEMU), on Docker.
 - **`tty` cannot name its terminal.** In `egzo exec` and `docker exec -it`, `tty` says `not a tty` though `[ -t 0 ]` is true and the
   pty works; the terminal is `/dev/pts/0` as the host made it, not an entry of the guest's `/dev/pts`. An agent's own session (its
   harness's TUI, `egzo agent attach`) is on a pty made inside the guest, and is not affected.
-
-## In the specs
-
-The `docker-kata` platform of the specs is a Docker host with Kata registered as a runtime named `kata`, besides the default. It
-is the one platform that tells the specs something: every agent template the specs write gets `runtime: kata` unless it names a
-runtime, so the whole suite runs its agents under Kata, and the specs of `disk:` and of Docker inside an agent run there only. Its
-CI cell, four shards like the docker cell's, runs on pull requests and on `main`, and is required on both: Kata is a supported
-platform in 1.0, and a red `docker-kata` holds a release ([specs/README.md](../specs/README.md#in-ci)).

@@ -5,10 +5,6 @@
 [![release](https://img.shields.io/github/v/release/egzo-ai/egzo?sort=semver)](https://github.com/egzo-ai/egzo/releases)
 [![license](https://img.shields.io/github/license/egzo-ai/egzo)](LICENSE)
 
-> [!NOTE]
-> Egzo is in active development and getting close to [1.0](https://github.com/egzo-ai/egzo/milestone/1).
-> [I am looking for beta testers!](https://github.com/egzo-ai/egzo/discussions/209)
-
 ![The egzo hub: a dealer agent spawned with a task starts a randomizer and two players, the randomizer asks to approve its shuffle command, the answer comes from the inbox, and the Graph shows each agent's status](assets/hub.gif)
 
 Egzo is a CLI tool to sandbox coding agents and organize your projects, with an optional [web UI](docs/hub.md),
@@ -71,16 +67,14 @@ $ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh
 $ egzo system check                   # is your container engine ready?
 ```
 
-To read the script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
-
-Then clone [egzo-examples](https://github.com/egzo-ai/egzo-examples) and follow it: a first project with one Claude Code agent
-([`projects/simple`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/simple)), then a hub to try on this machine
-([`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo)). In a repository of your own, `egzo project init` writes a project file like it.
+Then follow [the quick start](docs/quick-start.md): a hub on this machine, a project and an agent in a few commands. To read the
+script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
 
 ## Web UI
 
-The hub runs as one container, and your projects link to it. Try it with [`hub/demo`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/demo), or set it up for a
-team with [`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github). See [the hub](docs/hub.md).
+The hub runs as one container, and your projects link to it. Try it with [the quick start](docs/quick-start.md), or set it up for real with
+[the hub](docs/hub.md) behind TLS and single sign-on, for example with
+[`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github).
 
 ## Example: architect with Claude, code with OpenCode
 
@@ -174,8 +168,8 @@ Egzo needs a working Docker or Podman engine.
 Supported:
 
 - Docker engine on Linux (amd64 and arm64)
-- Docker with [gVisor](docs/install.md#using-gvisor)
-- Docker with [Kata Containers](docs/install.md#using-kata-containers)
+- Docker with [gVisor](docs/gvisor.md)
+- Docker with [Kata Containers](docs/kata.md)
 
 [![docker](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-arm64](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-arm64.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
@@ -185,18 +179,18 @@ Supported:
 Experimental:
 
 - Rootless Podman on Linux
-- Docker with [sysbox](docs/install.md#using-sysbox)
+- Docker with [sysbox](docs/sysbox.md)
 
 [![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
 All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
 
-Rootful Podman is unsupported in 1.0: see [Using Podman](docs/podman.md).
+Rootful Podman is unsupported: see [Using Podman](docs/podman.md).
 
-Work in progress:
+Not supported yet:
 
-- macOS and Windows (through WSL2) are untested: [#147](https://github.com/egzo-ai/egzo/issues/147).
+- macOS and Windows (through WSL2): [#147](https://github.com/egzo-ai/egzo/issues/147).
 
 See [Installation](docs/install.md) for more details.
 
