@@ -88,7 +88,7 @@ def test_an_agent_asks_a_question_the_operator_answers_and_the_answer_goes_back(
     assert code in (200, 201) and ID.match(body["id"])
     update = next(e for e in team.events_of(message_id, "message") if e["data"]["kind"] == "update")
     assert update["text"] == "halfway there" and update["data"]["to"] == "operator"
-    assert team.messages()[message_id]["STATE"] == "fetched", "an update does not announce itself and the request stays open"
+    assert team.messages()[message_id]["STATE"] == "fetched", "an update leaves the request open"
 
     code, body = asker.call("POST", f"/v1/messages/{message_id}/ask", {"text": "to prod?", "choices": ["yes", "no"]})
     assert code in (200, 201) and ID.match(body["id"])

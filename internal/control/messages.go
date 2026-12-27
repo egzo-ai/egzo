@@ -25,8 +25,8 @@ const (
 	kindUpdate     = "update"     // progress on a request
 )
 
-// Message states. A request or question goes queued, announced, fetched, resolved. A resolution is
-// closed once fetched; an update is never announced.
+// Message states. A request or question goes queued, announced, fetched, resolved. A resolution or
+// update is announced like a message and closed once fetched.
 const (
 	stateQueued      = "queued"
 	stateAnnounced   = "announced"
@@ -764,7 +764,7 @@ func (s *server) resolveForPerson(actor, id, text, outcome, key string) (resolut
 	return resolution, false, err
 }
 
-// update tells the sender of a request how it is going. It is passive: never announced.
+// update tells the sender of a request how it is going. It is announced to an idle sender like a reply, and leaves the request open.
 func (s *server) update(agent, id, text string) (string, error) {
 	m, err := s.openRequest(agent, id)
 	if err != nil {
@@ -821,7 +821,7 @@ func (s *server) listFor(agent string) []Message {
 		case kindQuestion, kindResolution:
 			return unread || m.Kind == kindQuestion && m.State == stateFetched
 		case kindUpdate:
-			return m.State == stateQueued
+			return unread
 		}
 		return false
 	})
@@ -859,9 +859,9 @@ type Note struct {
 	Time time.Time `json:"time"`
 }
 
-// sentBy is what an agent asked of others and is still waiting for: updates are never announced, so this is where the
-// sender sees them, and whether its request was fetched at all. A resolved request stays, naming its reply, until the sender reads
-// the reply: an agent that checks this list inside its turn sees its request resolved where it was looking.
+// sentBy is what an agent asked of others and is still waiting for, with its latest update and whether its request was fetched at
+// all. A resolved request stays, naming its reply, until the sender reads the reply: an agent that checks this list inside its turn
+// sees its request resolved where it was looking.
 func (s *server) sentBy(agent string) []Sent {
 	from := "agent:" + agent
 	out := []Sent{}

@@ -62,11 +62,12 @@ export interface Session {
   connectedProjects: number;
   /** The hub's build version: the release tag, or "dev". Only signed-in people are told it. */
   version: string;
-  /** How many requests and questions from agents wait for the user's answer in their inbox. */
+  /** How many items wait for the user's attention in their inbox. */
   inboxOpen: number;
 }
 
-/** A request or question an agent sent the user, as their inbox shows it; in the archive, with how it was resolved. */
+/** An inbox message to the user: a request or question an agent sent them, an agent's reply or update on their own request, or a
+ * chat/job card; in the archive, with how it was resolved or when it was archived. */
 export interface InboxItem {
   id: string;
   project: string;
@@ -77,8 +78,9 @@ export interface InboxItem {
   activity?: string;
   status?: string;
   /** chat: the agent waits on the user in its chat (it is blocked) since time; job: a job request waits for an admin's or owner's
-   * decision, with its Job. Neither has an archive entry. */
-  kind: "request" | "question" | "chat" | "job";
+   * decision, with its Job; reply and update: an agent's resolution or progress note on the user's own request. chat and job have
+   * no archive entry. */
+  kind: "request" | "question" | "reply" | "update" | "chat" | "job";
   subject: string;
   text: string;
   choices?: string[];
@@ -89,6 +91,7 @@ export interface InboxItem {
   outcome?: string;
   answer?: string;
   answeredBy?: string;
+  archived?: string;
   /** The job request a kind "job" card waits on. */
   job?: JobView;
 }

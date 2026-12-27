@@ -56,10 +56,10 @@ Agents get an `egzo` MCP server with these tools:
 
 | tool | use |
 |---|---|
-| `list_messages` | what the agent owes: open requests and questions, unread replies; and under `sent`, what it asked of others and still waits on, with its state (`queued`, `announced`, `fetched`, `unconfirmed`, `resolved`), the latest update, since updates are never announced, and once resolved the reply to read. What is said on what the agent asked (the reply, a question back) is listed at once; new work only once it was announced |
+| `list_messages` | what the agent owes: open requests and questions, unread replies and updates; and under `sent`, what it asked of others and still waits on, with its state (`queued`, `announced`, `fetched`, `unconfirmed`, `resolved`), the latest update, and once resolved the reply to read. What is said on what the agent asked (the reply, a question back, an update) is listed at once; new work only once it was announced |
 | `get_message` | read a message addressed to it |
 | `resolve` | close a request or question with a result (`done`, `declined`, `failed`); also one the agent sent a person that no longer needs an answer (below) |
-| `update` | a progress note for whoever asked |
+| `update` | a progress note for whoever asked, announced to it like a reply |
 | `ask` | ask the sender a question, with optional `choices`; the answer comes back as a reply |
 | `message` | send a new request to the operator, a person or another agent, with a `subject` and, to a person, optional `choices` |
 | `status` | one line on what it is doing, shown by `egzo ps` and in the hub; also how it says it is stuck (below) |

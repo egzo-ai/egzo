@@ -218,6 +218,12 @@ CREATE INDEX IF NOT EXISTS messages_sender ON messages (project, sender, at);
 CREATE INDEX IF NOT EXISTS messages_recipient ON messages (project, recipient, at);
 CREATE INDEX IF NOT EXISTS messages_inbox ON messages (recipient, at); -- a person's inbox, across projects
 CREATE INDEX IF NOT EXISTS messages_re ON messages (project, re);     -- what resolves a message
+-- What a user archived from their inbox: an agent's reply or update on a request they sent (messages.go). Its own table, so that a
+-- database of this schema version made before it gets it when the hub opens it.
+CREATE TABLE IF NOT EXISTS message_archives (
+	id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+	archived_at INTEGER NOT NULL      -- Unix milliseconds
+);
 -- A person signed in to a preview (previews.go): they end with the hub session they came from.
 CREATE TABLE IF NOT EXISTS preview_tickets (
 	token_hash TEXT PRIMARY KEY,

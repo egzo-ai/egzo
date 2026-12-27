@@ -16,11 +16,13 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
 
-// The inbox is where a user answers what agents ask them, in every project they see: the requests and questions addressed to them that are
-// open. The archive is the ones resolved, wherever that happened: in the inbox, in its chat, or by the agent closing it. Both come from the
-// messages the hub keeps (messages.go); a notification, when the user turned them on, only tells them. An agent that waits on a person in
-// its chat (its activity is blocked: its harness asked a question or a permission there) is in the inbox of who it works for in the end (its principal) too, as long as it
-// waits: the question stays in the chat, and the hub knows only that it waits, and since when.
+// The inbox is where a user answers what agents ask them and sees what agents reply to their own requests, in every project they see:
+// the requests and questions addressed to them that are open, and the replies and progress updates on requests they sent until they
+// archive them. The archive is what was resolved or archived, wherever that happened: in the inbox, in its chat, or by the agent closing
+// it. All come from the messages the hub keeps (messages.go); a notification, when the user turned it on, only tells them. An agent that
+// waits on a person in its chat (its activity is blocked: its harness asked a question or a permission there) is in the inbox of who it
+// works for in the end (its principal) too, as long as it waits: the question stays in the chat, and the hub knows only that it waits,
+// and since when.
 
 // inboxLimit is the most an inbox, or its archive, lists.
 const inboxLimit = 200
@@ -31,17 +33,18 @@ var ErrResolved = errors.New("it is resolved already")
 // ErrNotAChoice is a choice the message did not offer.
 var ErrNotAChoice = errors.New("not one of the choices")
 
-// InboxItem is a request or question an agent sent the user, as their inbox shows it.
+// InboxItem is an inbox message to the user: a request or question an agent sent them, an agent's reply or update on their own
+// request, or a chat/job card, as their inbox shows it.
 type InboxItem struct {
 	ID          string `json:"id"`
 	Project     string `json:"project"`
 	ProjectName string `json:"projectName"`
-	// Agent is who asked, by its id, and AgentName its name; Activity and Status are where it stands now, when the hub knows.
+	// Agent is who asked or replied, by its id, and AgentName its name; Activity and Status are where it stands now, when the hub knows.
 	Agent     string    `json:"agent"`
 	AgentName string    `json:"agentName"`
 	Activity  string    `json:"activity,omitempty"`
 	Status    string    `json:"status,omitempty"`
-	Kind      string    `json:"kind"` // request, question, or chat: the agent waits on the user in its chat since Time
+	Kind      string    `json:"kind"` // request, question, reply, update, chat or job
 	Subject   string    `json:"subject"`
 	Text      string    `json:"text"`
 	Choices   []string  `json:"choices,omitempty"`
@@ -54,45 +57,85 @@ type InboxItem struct {
 	Outcome    string     `json:"outcome,omitempty"`
 	Answer     string     `json:"answer,omitempty"`
 	AnsweredBy string     `json:"answeredBy,omitempty"`
+	// Archived is, for a reply or update card in the archive, when the user archived it.
+	Archived *time.Time `json:"archived,omitempty"`
 	// Job is the job request a kind "job" card waits to approve or deny (#367).
 	Job *JobView `json:"job,omitempty"`
 }
 
-// Inbox lists what agents asked the user and is open, newest first, or with archived, what was resolved. Only what agents of the projects
-// the user sees now asked is listed.
+// inboxItem builds the item for one stored message of the user's inbox.
+func (h *Hub) inboxItem(ctx context.Context, project *store.Registration, m store.Inboxed) InboxItem {
+	agent := agentIDOf(m.From)
+	item := InboxItem{ID: m.ID, Project: m.Project, ProjectName: project.Name, Agent: agent, AgentName: h.agentName(ctx, m.Project, agent), Kind: m.Kind, Subject: m.Subject, Text: m.Text,
+		Choices: m.Choices, Time: m.At, Re: m.ReSubject, Outcome: m.Outcome}
+	if item.Kind == "resolution" {
+		item.Kind = "reply"
+	}
+	shown, _ := h.overlay(*project, h.heldOf(*project))
+	if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.ID == agent }); i >= 0 {
+		item.Activity, item.Status = shown.Agents[i].Activity, shown.Agents[i].Status
+	}
+	if !m.ResolvedAt.IsZero() {
+		at := m.ResolvedAt
+		item.Resolved, item.Answer = &at, m.Answer
+		if m.AnsweredBy != "" {
+			item.AnsweredBy = h.addressName(ctx, m.Project, m.AnsweredBy)
+		}
+	}
+	if !m.ArchivedAt.IsZero() {
+		at := m.ArchivedAt
+		item.Archived = &at
+	}
+	return item
+}
+
+// Inbox lists what is waiting for the user, newest first, or with archived, what was resolved or archived. Only what agents of the
+// projects the user sees now sent is listed. In the open inbox are the requests and questions agents asked the user, the replies and
+// updates agents sent on the user's own requests until the user archives them, agents waiting in their chat, and pending jobs. A reply
+// or update stays until Archived, so a person does not have to find it in the agent's activity.
 func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]InboxItem, error) {
 	list, err := h.store.Inbox(ctx, rbac.Actor(user.ID), archived, inboxLimit)
 	if err != nil {
 		return nil, err
 	}
+	replies, err := h.store.InboxReplies(ctx, rbac.Actor(user.ID), archived, inboxLimit)
+	if err != nil {
+		return nil, err
+	}
 	projects := map[string]*store.Registration{} // by id: nil when the user does not see it
+	projectOf := func(id string) *store.Registration {
+		reg, seen := projects[id]
+		if !seen {
+			reg = h.seenProject(ctx, user, id)
+			projects[id] = reg
+		}
+		return reg
+	}
 	out := []InboxItem{}
 	for _, m := range list {
-		agent := agentIDOf(m.From)
-		reg, seen := projects[m.Project]
-		if !seen {
-			reg = h.seenProject(ctx, user, m.Project)
-			projects[m.Project] = reg
+		reg := projectOf(m.Project)
+		if reg != nil {
+			out = append(out, h.inboxItem(ctx, reg, m))
 		}
-		if reg == nil {
-			continue
+	}
+	for _, m := range replies {
+		reg := projectOf(m.Project)
+		if reg != nil {
+			out = append(out, h.inboxItem(ctx, reg, m))
 		}
-		item := InboxItem{ID: m.ID, Project: m.Project, ProjectName: reg.Name, Agent: agent, AgentName: h.agentName(ctx, m.Project, agent), Kind: m.Kind, Subject: m.Subject, Text: m.Text,
-			Choices: m.Choices, Time: m.At, Re: m.ReSubject}
-		shown, _ := h.overlay(*reg, h.heldOf(*reg))
-		if i := slices.IndexFunc(shown.Agents, func(a links.Agent) bool { return a.ID == agent }); i >= 0 {
-			item.Activity, item.Status = shown.Agents[i].Activity, shown.Agents[i].Status
+	}
+	when := func(i InboxItem) time.Time {
+		switch {
+		case i.Resolved != nil:
+			return *i.Resolved
+		case i.Archived != nil:
+			return *i.Archived
+		default:
+			return i.Time
 		}
-		if !m.ResolvedAt.IsZero() {
-			at := m.ResolvedAt
-			item.Resolved, item.Outcome, item.Answer = &at, m.Outcome, m.Answer
-			if m.AnsweredBy != "" {
-				item.AnsweredBy = h.addressName(ctx, m.Project, m.AnsweredBy)
-			}
-		}
-		out = append(out, item)
 	}
 	if archived {
+		slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
 		return out, nil
 	}
 	waits, err := h.chatWaits(ctx, user)
@@ -105,8 +148,41 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 		return nil, err
 	}
 	out = append(out, jobs...)
-	slices.SortStableFunc(out, func(a, b InboxItem) int { return b.Time.Compare(a.Time) })
+	slices.SortStableFunc(out, func(a, b InboxItem) int { return when(b).Compare(when(a)) })
 	return out, nil
+}
+
+// ArchiveInboxMessage takes an agent's reply or update on one of the user's own requests out of their inbox. It is the reply's
+// resolution or update message id; only a message addressed to the user and answering the user's own request can be archived.
+func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project, id string) error {
+	if _, err := h.access(ctx, user, project); err != nil {
+		return err
+	}
+	m, err := h.store.MessageOf(ctx, project, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if m.To != rbac.Actor(user.ID) || agentIDOf(m.From) == "" || (m.Kind != "resolution" && m.Kind != "update") {
+		return ErrNotFound
+	}
+	parent, err := h.store.MessageOf(ctx, project, m.Re)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if parent.From != m.To || (parent.Kind != "request" && parent.Kind != "question") {
+		return ErrNotFound
+	}
+	if err := h.store.ArchiveMessage(ctx, project, id, time.Now().UTC()); err != nil {
+		return err
+	}
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "inbox.archive", Project: project, AgentID: agentIDOf(m.From), Detail: id, Allowed: true})
+	return nil
 }
 
 // chatWaits lists the agents working for the user that wait on them in their chat, in every project they see.

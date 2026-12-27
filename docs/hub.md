@@ -24,7 +24,7 @@ at), next to what the project says, for everyone who sees the project. One task 
 and the dialog suggests one such as `coder-sunnycar2332`; the agent is in the list from then on, and its page shows the steps and
 opens its terminal when it is ready (not for an unattended or Rich UI agent, and never on a phone, where its page opens instead). **Rich UI** is
 checked by default for a template that offers it; on a phone it is the way in. A **task** is optional: it is typed as the agent's first prompt, as if you typed it. **Unattended**
-needs one: the agent gets the task as a request from you, answers you there, and says on its status
+needs one: the agent gets the task as a request from you, answers you with a reply in your inbox, and says on its status
 line what it waits for ([who started an agent](messaging.md#who-started-an-agent)). A task that failed stays on its agent with why (a git branch left by an earlier agent of that
 name, for instance) until whoever may operate the agent dismisses it, and the agent's **Activity** tab lists its tasks, who
 asked and how they went. Whoever asked gets a toast when the agent is not on their screen, or when the task failed. Every task of the
@@ -182,9 +182,9 @@ The hub can send a Web Push notification when something enters a user's inbox, s
   notification to one device; **Remove** deletes that device, and its browser unsubscribes locally the next time it opens the hub.
   Owners and operators see only the count for each person ("notifications: N devices" or "off") on the Users page and
   project Members; nobody else sees it.
-- **When one is sent.** A notification fires when an agent sends a **question or request** addressed to you, and when a
-  **pending job approval** waits for you (only on projects where you are an admin or owner, the `ApproveJob` permission). An
-  update, a resolution, a message addressed to somebody else, or a job you cannot approve sends nothing.
+- **When one is sent.** A notification fires when an agent sends a **question or request** addressed to you, replies to a
+  request you sent, sends a progress update on it, and when a **pending job approval** waits for you (only on projects where you are an admin or owner, the `ApproveJob` permission). A message addressed to somebody else, a resolution of an
+  agent's own request, or a job you cannot approve sends nothing.
 - **Privacy.** The payload carries no secrets and no job details: only "something needs you" and a link to `/inbox` (plus the
   notification title and body text). Project names, agents, job templates, commands, files, secret references, job descriptions,
   bundles, output and message text are never in it. The app loads the details from the hub after you sign in.
@@ -296,11 +296,11 @@ project: it is the record of who asked what.
 
 ## The inbox
 
-**Inbox** (in the common top bar, on every page and while a terminal is open, with the number waiting) is where a person answers what agents ask them, in every
-project they see. It holds the open requests and questions agents sent them, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
-[Graph](#graph) links there); updates and results stay in the agent's Activity tab. The count comes with the session the app polls every 3 seconds, so the badge stays live.
+**Inbox** (in the common top bar, on every page and while a terminal is open, with the number waiting) is where a person answers what agents ask them and receives what agents reply, in every
+project they see. It holds the open requests and questions agents sent them, and an agent's **reply** or **progress update** on one of their own requests, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
+[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. The count comes with the session the app polls every 3 seconds, so the badge stays live.
 
-Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked, a `Re:` line naming the
+Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked (or replied or updated), a `Re:` line naming the
 person's own request when it is part of one, the subject, and the text as Markdown, folded when long. Its actions:
 
 - **the choices** the agent offered, as buttons, its recommendation first and highlighted: a click answers with that text, outcome `done`;
@@ -308,10 +308,11 @@ person's own request when it is part of one, the subject, and the text as Markdo
 - **Decline**: outcome `declined`, with an optional reason;
 - **Dismiss**: it needs no answer any more, for example because the person answered in the chat. It resolves it with the reply
   `Dismissed`, which the agent understands;
+- **Archive** (reply and update cards): takes the message out of the inbox and into the archive;
 - **Open chat**: the agent's page, on its chat (or its activity, for an agent without the Rich UI).
 
-The **Archive** tab lists what was resolved, most recent first, with the answer and who gave it, wherever that happened: in the inbox, on
-a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. There is no read or unread state.
+The **Archive** tab lists what was resolved or archived, most recent first, with the answer and who gave it, wherever that happened: in the inbox, on
+a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. An archived agent reply or update keeps its text and says when it was archived. There is no read or unread state.
 
 An agent that works for the person in the end (its principal: who spawned it, or for an agent's child the person its parent works for) that is **blocked** (its harness asked a question or a permission in its [Rich UI](#rich-ui) chat, such as
 OpenCode's question tool or Claude Code's `AskUserQuestion`; a pi agent never is, since pi asks nothing) is a card too, for as long as it waits: the project and the agent, its status

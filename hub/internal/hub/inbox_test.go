@@ -27,17 +27,33 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 		Re: "m1", Choices: []string{"main", "dev"}, ID: "m2"})
 	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: to, Kind: "update", Text: "on it", Re: "m1", ID: "m3"})
 	api.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-2"), To: to, Kind: "request", Subject: "Deploy?", Text: "may I deploy?", ID: "m4"})
-	eventually(t, "both questions in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 2 })
+	eventually(t, "the asks and update in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 3 })
 
 	open, err := r.hub.Inbox(ctx, alice, false)
-	if err != nil || len(open) != 2 || open[0].ID != "m4" || open[0].ProjectName != "api" || open[0].Agent != fake.IDOf("coder-2") || open[0].AgentName != "coder-2" {
+	if err != nil || len(open) != 3 {
 		t.Fatalf("open = %+v %v", open, err)
 	}
-	if q := open[1]; q.ID != "m2" || q.Re != "Fix the login" || len(q.Choices) != 2 || q.Kind != "question" || q.Resolved != nil {
+	byID := map[string]InboxItem{}
+	for _, item := range open {
+		byID[item.ID] = item
+	}
+	if item := byID["m4"]; item.ProjectName != "api" || item.Agent != fake.IDOf("coder-2") || item.AgentName != "coder-2" || item.Kind != "request" {
+		t.Errorf("the request = %+v", item)
+	}
+	if q := byID["m2"]; q.Re != "Fix the login" || len(q.Choices) != 2 || q.Kind != "question" || q.Resolved != nil {
 		t.Errorf("the question = %+v", q)
+	}
+	if u := byID["m3"]; u.Kind != "update" || u.Re != "Fix the login" || u.Text != "on it" || u.Archived != nil {
+		t.Errorf("the update on alice's request = %+v", u)
 	}
 	if n, _ := r.hub.InboxOpen(ctx, bob); n != 0 {
 		t.Errorf("bob's inbox counts %d", n)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, r.id("web"), "m3"); err != nil {
+		t.Fatalf("archiving the update: %v", err)
+	}
+	if n, _ := r.hub.InboxOpen(ctx, alice); n != 2 {
+		t.Errorf("after archiving the update, open = %d, want 2", n)
 	}
 
 	// answers: a choice is its text with outcome done; what is not a choice, not hers, or resolved already is refused
@@ -74,15 +90,18 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 	api.PushEvent(links.Event{Type: "resolved", AgentID: fake.IDOf("coder-2"), AgentName: "coder-2", Actor: "agent:" + fake.IDOf("coder-2"), ID: "m4", Outcome: "done"})
 	eventually(t, "the inbox empty", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 0 })
 	archived, err := r.hub.Inbox(ctx, alice, true)
-	if err != nil || len(archived) != 2 {
+	if err != nil || len(archived) != 3 {
 		t.Fatalf("archive = %+v %v", archived, err)
 	}
-	byID := map[string]InboxItem{archived[0].ID: archived[0], archived[1].ID: archived[1]}
+	byID = map[string]InboxItem{archived[0].ID: archived[0], archived[1].ID: archived[1], archived[2].ID: archived[2]}
 	if a := byID["m2"]; a.Resolved == nil || a.Answer != "dev" || a.AnsweredBy != "alice" || a.Outcome != "done" {
 		t.Errorf("answered by alice = %+v", a)
 	}
 	if a := byID["m4"]; a.Answer != "answered in the chat" || a.AnsweredBy != "coder-2" {
 		t.Errorf("closed by its agent = %+v", a)
+	}
+	if a := byID["m3"]; a.Kind != "update" || a.Archived == nil || a.Resolved != nil {
+		t.Errorf("archived update = %+v", a)
 	}
 	if err := r.hub.Answer(ctx, alice, r.id("web"), "m2", InboxAnswer{Text: "x"}); !errors.Is(err, ErrResolved) {
 		t.Errorf("answering what is resolved: %v", err)
@@ -94,6 +113,65 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 	r.store.SetRole(ctx, r.id("api"), alice.ID, rbac.None)
 	if n, _ := r.hub.InboxOpen(ctx, alice); n != 0 {
 		t.Errorf("a project she does not see counts %d", n)
+	}
+}
+
+func TestAnAgentReplyOnAUsersRequestEntersTheInboxAndCanBeArchived(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	alice, bob := r.login("alice"), r.login("bob")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, To: "agent:" + fake.IDOf("coder-1"), Kind: "request", Subject: "Fix the login", Text: "fix it", ID: "m1"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: to, Kind: "update", Subject: "Re: Fix the login", Text: "halfway", Re: "m1", ID: "m2"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: to, Kind: "resolution", Subject: "Re: Fix the login", Text: "fixed", Re: "m1", Outcome: "done", ID: "m3"})
+	web.PushEvent(links.Event{Type: "resolved", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), ID: "m1", Outcome: "done"})
+	eventually(t, "the update and reply in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 2 })
+
+	open, err := r.hub.Inbox(ctx, alice, false)
+	if err != nil || len(open) != 2 {
+		t.Fatalf("open = %+v %v", open, err)
+	}
+	byID := map[string]InboxItem{}
+	for _, item := range open {
+		byID[item.ID] = item
+	}
+	if u := byID["m2"]; u.Kind != "update" || u.Re != "Fix the login" || u.Text != "halfway" || u.AgentName != "coder-1" || u.Archived != nil {
+		t.Errorf("the update = %+v", u)
+	}
+	if reply := byID["m3"]; reply.Kind != "reply" || reply.Re != "Fix the login" || reply.Text != "fixed" || reply.Outcome != "done" || reply.Archived != nil || reply.Resolved != nil {
+		t.Errorf("the reply = %+v", reply)
+	}
+	if len(byID) != 2 {
+		t.Errorf("the user's own request was listed in its inbox: %+v", open)
+	}
+	if n, _ := r.hub.InboxOpen(ctx, bob); n != 0 {
+		t.Errorf("bob sees another user's reply: %d", n)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, bob, id, "m3"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bob archiving alice's reply: %v", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("archiving the original request: %v", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m3"); err != nil {
+		t.Fatalf("archiving the reply: %v", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m3"); err != nil {
+		t.Errorf("archiving it again: %v", err)
+	}
+	if open, _ := r.hub.Inbox(ctx, alice, false); len(open) != 1 || open[0].ID != "m2" {
+		t.Errorf("after archiving the reply: %+v", open)
+	}
+	archived, err := r.hub.Inbox(ctx, alice, true)
+	if err != nil || len(archived) != 1 || archived[0].ID != "m3" || archived[0].Archived == nil || archived[0].Kind != "reply" {
+		t.Errorf("archive = %+v %v", archived, err)
+	}
+	if n, _ := r.hub.InboxOpen(ctx, alice); n != 1 {
+		t.Errorf("open count after archiving the reply = %d, want 1", n)
 	}
 }
 

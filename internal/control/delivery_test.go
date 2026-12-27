@@ -152,6 +152,8 @@ func TestTheWordingDependsOnWhoIsSpeaking(t *testing.T) {
 		{"a reply", []Message{{ID: "ma", From: "agent:reviewer", Kind: kindResolution}}, "egzo message ma is the reply to your earlier request: fetch it."},
 		{"an answer from a person", []Message{{ID: "ma", From: "operator", Kind: kindResolution}}, "egzo message ma is the reply to your earlier request: fetch it."},
 		{"several replies", []Message{{ID: "ma", From: "operator", Kind: kindResolution}, {ID: "mb", From: "agent:x", Kind: kindResolution}}, "egzo messages ma, mb are the replies to your earlier requests: fetch them."},
+		{"an update", []Message{{ID: "ma", From: "agent:reviewer", Kind: kindUpdate}}, "egzo message ma is an update on your earlier request: fetch it."},
+		{"several updates", []Message{{ID: "ma", From: "agent:a", Kind: kindUpdate}, {ID: "mb", From: "agent:b", Kind: kindUpdate}}, "egzo messages ma, mb are updates on your earlier requests: fetch them."},
 		{"access", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeAccess}}, "egzo message ma: your network access changed; fetch it."},
 		{"undelivered", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeUndelivered}}, "egzo message ma: a message you sent a person did not reach them; fetch it."},
 		{"several undelivered", []Message{{ID: "ma", From: egzoSender, Kind: kindRequest, Notice: noticeUndelivered}, {ID: "mb", From: egzoSender, Kind: kindRequest, Notice: noticeUndelivered}},
@@ -184,15 +186,31 @@ func TestEverythingPendingIsAnnouncedInOneLineAndNotTwice(t *testing.T) {
 	}
 }
 
-func TestUpdatesAreNeverAnnounced(t *testing.T) {
+func TestAnUpdateIsAnnouncedToTheSenderAndTheRequestStaysOpen(t *testing.T) {
 	r := newRig(t)
 	r.project("coder", "reviewer")
 	r.idle("coder")
 	sent, _ := r.srv.sendFromAgent(testID("coder"), "agent:reviewer", "A subject", "review", "", nil)
 	r.srv.fetch(testID("reviewer"), sent)
-	r.srv.update(testID("reviewer"), sent, "reading")
-	if got := r.claim(testID("coder"), time.Minute); got.Line != "" {
-		t.Errorf("an update was announced: %q", got.Line)
+	update, err := r.srv.update(testID("reviewer"), sent, "reading")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.claim(testID("coder"), time.Minute)
+	if got.Line != "egzo message "+update+" is an update on your earlier request: fetch it." || len(got.IDs) != 1 || got.IDs[0] != update {
+		t.Errorf("an update was not announced: %+v", got)
+	}
+	if m, _ := r.srv.events.message(sent); m.State != stateFetched {
+		t.Errorf("an update closed the request: %s", m.State)
+	}
+	if listed := r.srv.listFor(testID("coder")); len(listed) != 1 || listed[0].ID != update {
+		t.Errorf("the announced update is not listed for the sender: %+v", listed)
+	}
+	if _, err := r.srv.fetch(testID("coder"), update); err != nil {
+		t.Fatal(err)
+	}
+	if listed := r.srv.listFor(testID("coder")); len(listed) != 0 {
+		t.Errorf("the fetched update is still listed: %+v", listed)
 	}
 }
 

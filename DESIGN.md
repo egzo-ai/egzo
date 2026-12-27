@@ -794,10 +794,9 @@ the typed line a user's authority, and makes a retry safe because the announceme
   `update` (`update`: progress on a request).
 - **States** of a request or question: `queued` (written), `announced` (the line was typed into the
   recipient's terminal), `fetched` (the recipient fetched it), `resolved` (with an outcome: `done`,
-  `declined` or `failed`; terminal: a requester who is unhappy sends a new message). A resolution is closed
-  once fetched. An update is passive: it is never announced, only visible (`list_messages`, `egzo message ls`,
-  `egzo message send --wait`). A message to a person is not announced either: it waits in `egzo message ls` until
-  answered (`egzo message reply`).
+  `declined` or `failed`; terminal: a requester who is unhappy sends a new message). A resolution or update
+  is announced like a message and closed once fetched. A message to a person is not announced: it waits in
+  `egzo message ls` until answered (`egzo message reply`); the hub shows it in their inbox.
 - **Ids are checked, not trusted:** `get_message`, `resolve`, `update` and `ask` work only on messages
   addressed to the calling agent, and `resolve`, `update` and `ask` only after it fetched the message. An
   unknown id and someone else's id answer the same: "no such message".
@@ -806,7 +805,7 @@ the typed line a user's authority, and makes a retry safe because the announceme
 
 | Tool | What it does |
 |---|---|
-| `list_messages()` | The agent's own open items: requests and questions it has been announced or has fetched and not resolved, and unread resolutions and updates. After a restart, or when context was compacted and ids were lost, this is how it finds what it owes. Never shows what was not announced yet. Also `sent`: the requests and questions it sent that are not resolved, with their state and latest update (`GET /v1/messages?sent=1`), so a sender sees progress and delivery without updates being announced. |
+| `list_messages()` | The agent's own open items: requests and questions it has been announced or has fetched and not resolved, and unread resolutions and updates. After a restart, or when context was compacted and ids were lost, this is how it finds what it owes. Never shows what was not announced yet. Also `sent`: the requests and questions it sent that are not resolved, with their state and latest update (`GET /v1/messages?sent=1`), so a sender sees progress and delivery. |
 | `get_message(id)` | Fetch one message addressed to the agent: sender, kind, text, `re`, time, with `from`/`to` shown as the live names and `from_id`/`to_id` carrying the instance ids. Marks it `fetched`. |
 | `resolve(id, text, outcome)` | Close a request or question with a result. Sends a `resolution` to the sender. Terminal. On a request or question the agent sent a person, it closes it (it no longer needs an answer): the person gets the text as the `resolution`. |
 | `update(id, text)` | A progress note for the sender of request `id`. Agents are told to send one when they need time. |
@@ -835,6 +834,7 @@ The holder asks the control sidecar when the terminal is ready; control answers 
 | request from `operator` or a `user` | `check egzo message <id> and handle the request for me.` |
 | request or question from an `agent` | `egzo message <id> from another agent is waiting: fetch it and decide whether it fits your work.` |
 | resolution (a result) | `egzo message <id> is the reply to your earlier request: fetch it.` |
+| update (progress) | `egzo message <id> is an update on your earlier request: fetch it.` |
 | resolution of a question (an answer) | `egzo message <id> answers your question on request <request id>: fetch it.` A resolution carries `re_kind` (the kind it closes) and, for an answer, `on` (the request the question was asked about). |
 | notice from `egzo`: access | `egzo message <id>: your network access changed; fetch it.` |
 | notice from `egzo`: undelivered | `egzo message <id>: a message you sent a person did not reach them; fetch it.` |

@@ -304,7 +304,7 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 		t.Errorf("the body is not the encrypted notice: %q", got.body)
 	}
 
-	// An update or resolution does not push; a question does.
+	// An update or resolution with no request the user sent does not push; a question does.
 	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "update", "m2"))
 	web.PushEvent(links.Event{Type: "resolved", ID: "m1", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), Outcome: "done"})
 	web.PushEvent(messageEvent("coder-1", "agent:"+fake.IDOf("coder-1"), "user:"+alice.ID, "question", "m3"))
@@ -325,6 +325,41 @@ func TestAPushFiresWhenARequestOrQuestionEntersAUsersInbox(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if sink.count("alice") != 2 {
 		t.Errorf("alice was pushed %d times", sink.count("alice"))
+	}
+}
+
+func TestAPushFiresForAnAgentReplyOrUpdateOnAUsersOwnRequest(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	id := r.id("web")
+	alice := r.login("alice")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	web.SetAgent(agent("coder-1", rbac.Actor(alice.ID)))
+
+	sink := newPushSink(t)
+	r.hub.pushClient = sink.server.Client()
+	sink.subscribeOn(t, r.store, alice.ID, "alice")
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.PushEvent(links.Event{Type: "message", ID: "m1", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, To: agentAddr, Kind: "request", Subject: "Fix it", Text: "fix it"})
+	time.Sleep(100 * time.Millisecond)
+	if sink.count("alice") != 0 {
+		t.Fatalf("a user's own request pushed them %d times", sink.count("alice"))
+	}
+	web.PushEvent(links.Event{Type: "message", ID: "m2", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "update", Subject: "Re: Fix it", Text: "working", Re: "m1"})
+	sink.waitCount(t, "alice", 1)
+	web.PushEvent(links.Event{Type: "message", ID: "m3", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "resolution", Subject: "Re: Fix it", Text: "done", Re: "m1", Outcome: "done"})
+	sink.waitCount(t, "alice", 2)
+
+	// An agent closing its own request to the person is already in the archive, not a new inbox message: no push.
+	web.PushEvent(links.Event{Type: "message", ID: "m4", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "May I?", Text: "may I?"})
+	sink.waitCount(t, "alice", 3)
+	web.PushEvent(links.Event{Type: "message", ID: "m5", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "resolution", Subject: "Re: May I?", Text: "never mind", Re: "m4", Outcome: "done"})
+	// A reply whose parent the hub never had does not push either.
+	web.PushEvent(links.Event{Type: "message", ID: "m6", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "resolution", Subject: "Re: Unknown", Text: "orphan", Re: "missing", Outcome: "done"})
+	time.Sleep(150 * time.Millisecond)
+	if sink.count("alice") != 3 {
+		t.Errorf("alice was pushed %d times, want 3", sink.count("alice"))
 	}
 }
 

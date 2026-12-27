@@ -164,10 +164,32 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 	return nil
 }
 
-// pushForMessageEvent notifies a user when an agent's request or question enters their inbox: never updates or resolutions, and
-// never a message addressed to somebody else or a user who may not hear from the project.
+// pushForMessageEvent notifies a user when an agent's request or question enters their inbox, or when an agent sends them a reply or
+// progress update on a request they sent. It never pushes for an agent closing its own request (that stays in the archive) or for a
+// message addressed to somebody else or a user who may not hear from the project.
 func (h *Hub) pushForMessageEvent(ctx context.Context, project string, event links.Event) {
-	if event.Kind != "request" && event.Kind != "question" || !strings.HasPrefix(event.Actor, "agent:") {
+	if !strings.HasPrefix(event.Actor, "agent:") {
+		return
+	}
+	switch event.Kind {
+	case "request", "question":
+	case "resolution", "update":
+		// A reply or update is a new inbox message only when it answers a request or question the person sent themselves.
+		if event.Re == "" {
+			return
+		}
+		parent, err := h.store.MessageOf(ctx, project, event.Re)
+		if errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		if err != nil {
+			h.log.Warn("push: checking a reply's request", "project", project, "message", event.ID, "err", err)
+			return
+		}
+		if parent.From != event.To || (parent.Kind != "request" && parent.Kind != "question") {
+			return
+		}
+	default:
 		return
 	}
 	userID, ok := strings.CutPrefix(event.To, "user:")

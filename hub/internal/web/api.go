@@ -483,6 +483,15 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, user store.User)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// archiveInbox takes an agent's reply or update on one of the user's own requests out of their inbox.
+func (s *Server) archiveInbox(w http.ResponseWriter, r *http.Request, user store.User) {
+	if err := s.hub.ArchiveInboxMessage(r.Context(), user, r.PathValue("project"), r.PathValue("id")); err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
 // --- projects ----------------------------------------------------------------------------------------------------------------
 
 // projects lists what the user may see, with each agent's activity: it feeds the home page and the sidebar and asks no link anything.

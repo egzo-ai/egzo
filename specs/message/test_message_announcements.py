@@ -30,6 +30,7 @@ ID = r"m[0-9a-f]{32}"
 REQUEST = re.compile(rf"^check egzo message ({ID}) and handle the request for me\.$")
 FROM_AGENT = re.compile(rf"^egzo message ({ID}) from another agent is waiting: fetch it and decide whether it fits your work\.$")
 REPLY = re.compile(rf"^egzo message ({ID}) is the reply to your earlier request: fetch it\.$")
+UPDATE = re.compile(rf"^egzo message ({ID}) is an update on your earlier request: fetch it\.$")
 ANSWER = re.compile(rf"^egzo message ({ID}) answers your question on request ({ID}): fetch it\.$")
 
 
@@ -236,12 +237,12 @@ def test_a_request_is_announced_with_a_short_line_the_agent_fetches_and_resolves
     assert REQUEST.match(view.prompts(name)[2])
     assert next(row for row in view.messages("--all").values() if "from the hub" in row["TEXT"])["FROM"] == "user:cedric"
 
-    # send --wait returns what the agent resolves with, an update reaches the person waiting without being announced
+    # send --wait returns what the agent resolves with, and an update reaches the person waiting
     done = send_and_wait(p, egzo, name, "do the thing")
     assert done.returncode == 0 and done.stdout.strip() == "all done", done.stderr
     updated = send_and_wait(p, egzo, name, "this needs-update first")
     assert updated.returncode == 0 and "working on it" in updated.stderr and updated.stdout.strip() == "all done"
-    assert len(view.prompts(name)) == 5, "an update is not announced: only the five requests are"
+    assert len(view.prompts(name)) == 5, "an update does not add a prompt to the working agent"
 
 
 def test_a_question_makes_the_agent_wait_and_the_answer_is_announced_to_it_as_the_answer_on_its_request(view):
@@ -275,6 +276,21 @@ def test_a_request_from_another_agent_is_announced_in_other_words_and_its_reply_
     resolution = next(e for e in view.events() if e["type"] == "message" and e["data"]["kind"] == "resolution" and e["data"]["re"] == sent)
     assert resolution["data"]["to"] == view.api(coder).id_address
     assert [REPLY.match(p).group(1) for p in view.prompts(coder) if REPLY.match(p)] == [resolution["id"]]
+
+
+def test_an_update_on_a_request_from_another_agent_is_announced_to_the_sender(view):
+    coder, reviewer = view.spawn(), view.spawn("works")
+    view.wait_activity(coder, "idle")
+    view.wait_activity(reviewer, "idle")
+    code, body = view.api(coder).send(f"agent:{reviewer}", "please look at branch x")
+    assert code in (200, 201), body
+    sent = body["id"]
+    wait_for(lambda: view.of_type("fetched", reviewer), "the reviewer to fetch the request", timeout=60)
+    code, update = view.api(reviewer).call("POST", f"/v1/messages/{sent}/update", {"text": "looking"})
+    assert code in (200, 201) and ID.match(update["id"]), update
+    line = wait_for(lambda: next((m for m in map(UPDATE.match, view.prompts(coder)) if m), None), "the update to be announced to the sender", timeout=60)
+    assert line.group(1) == update["id"]
+    view.api(coder).call("GET", f"/v1/messages/{update['id']}")  # the sender fetches it like any other message
 
 
 def test_the_subject_of_a_message_is_never_typed_into_the_terminal(view):
