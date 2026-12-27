@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/egzo-ai/egzo/internal/vaultspec"
 )
 
 // Errors is every problem found in a project file, in file order. Each one reads
@@ -34,7 +36,10 @@ func (l located) String() string {
 	return fmt.Sprintf("%s:%d:%d: %s", FileName, l.line, l.column, l.text)
 }
 
-var serviceEntryType = reflect.TypeOf(ServiceEntry{})
+var (
+	serviceEntryType = reflect.TypeOf(ServiceEntry{})
+	vaultType        = reflect.TypeOf(Vault{})
+)
 
 // unknownKeys walks the document against the types of the file and reports every key no type has, with the
 // path to the mapping that holds it and, for a typo, the key that was meant.
@@ -48,6 +53,8 @@ func unknownKeys(node *yaml.Node, t reflect.Type, path string, found *[]located)
 	switch {
 	case node.Kind == yaml.AliasNode && node.Alias != nil:
 		unknownKeys(node.Alias, t, path, found)
+	case node.Kind == yaml.MappingNode && t == vaultType:
+		checkVaultNode(node, path, found)
 	case node.Kind == yaml.MappingNode && t.Kind() == reflect.Struct:
 		fields := keysOf(t)
 		for i := 0; i+1 < len(node.Content); i += 2 {
@@ -68,6 +75,57 @@ func unknownKeys(node *yaml.Node, t reflect.Type, path string, found *[]located)
 			unknownKeys(item, t.Elem(), fmt.Sprintf("%s[%d]", path, i), found)
 		}
 	}
+}
+
+// checkVaultNode checks a vault mapping against backend plus the options its backend allows. It reports duplicate
+// keys, unknown keys (with a suggestion) and non-string option values with the same place and path as every other key.
+func checkVaultNode(node *yaml.Node, path string, found *[]located) {
+	seen := map[string]*yaml.Node{}
+	backend := ""
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, raw := node.Content[i], node.Content[i+1]
+		value := unalias(raw)
+		if previous, ok := seen[key.Value]; ok {
+			message := fmt.Sprintf("%s: mapping key %q already defined at line %d", path, key.Value, previous.Line)
+			*found = append(*found, located{key.Line, key.Column, message})
+			continue
+		}
+		seen[key.Value] = key
+		if key.Value == "backend" && value.Kind == yaml.ScalarNode && value.Tag == "!!str" {
+			backend = value.Value
+		}
+	}
+	valid := map[string]reflect.Type{"backend": reflect.TypeOf("")}
+	if spec, ok := vaultspec.Lookup(backend); ok {
+		for _, option := range spec.OptionNames() {
+			valid[option] = reflect.TypeOf("")
+		}
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, raw := node.Content[i], node.Content[i+1]
+		value := unalias(raw)
+		if key.Value == "backend" {
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
+				*found = append(*found, located{value.Line, value.Column, join(path, key.Value) + ": must be a string"})
+			}
+			continue
+		}
+		if _, ok := valid[key.Value]; !ok {
+			*found = append(*found, located{key.Line, key.Column, unknownKeyMessage(path, key.Value, valid)})
+			continue
+		}
+		if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
+			*found = append(*found, located{value.Line, value.Column, join(path, key.Value) + ": must be a string"})
+		}
+	}
+}
+
+// unalias resolves YAML aliases to their target node.
+func unalias(node *yaml.Node) *yaml.Node {
+	for node != nil && node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	return node
 }
 
 func join(path, key string) string {

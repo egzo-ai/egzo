@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/vault"
 )
 
 func TestMessagesAreListedAsHarmlessSingleLines(t *testing.T) {
@@ -50,12 +50,18 @@ func TestAnAnswerIsPrintedWithoutControlSequences(t *testing.T) {
 
 func TestSecretStatesSayWhyASecretIsNotUsable(t *testing.T) {
 	t.Setenv("EGZO_REVIEW_SET", "v")
-	if got, _ := secretState(config.SecretRef{Vault: "main", Name: "EGZO_REVIEW_SET", Backend: "env"}, t.TempDir(), false); got != "set" {
-		t.Errorf("set: %q", got)
+	results := vault.Check(vault.CheckOptions{Secrets: []vault.CheckSecret{
+		{Ref: "main/EGZO_REVIEW_SET", Vault: "main", Name: "EGZO_REVIEW_SET", Backend: "env"},
+	}, Dir: t.TempDir()})
+	if len(results) != 1 || results[0].Status.State != vault.StateSet {
+		t.Errorf("set: %+v", results)
 	}
 	t.Setenv("EGZO_REVIEW_UNSET", "")
-	if got, _ := secretState(config.SecretRef{Vault: "main", Name: "EGZO_REVIEW_UNSET", Backend: "env"}, t.TempDir(), false); got != "missing" {
-		t.Errorf("env: %q", got)
+	results = vault.Check(vault.CheckOptions{Secrets: []vault.CheckSecret{
+		{Ref: "main/EGZO_REVIEW_UNSET", Vault: "main", Name: "EGZO_REVIEW_UNSET", Backend: "env"},
+	}, Dir: t.TempDir()})
+	if len(results) != 1 || results[0].Status.State != vault.StateMissing {
+		t.Errorf("env: %+v", results)
 	}
 }
 

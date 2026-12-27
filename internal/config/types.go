@@ -93,10 +93,38 @@ type LocalPorts struct {
 	MaxExposed *int `yaml:"max_exposed,omitempty"`
 }
 
-// Vault is one secret store: a backend. Its secrets are declared where they are used, by their reference
-// <vault>/<name>; nothing says where a secret is, the backend knows.
+// Vault is one secret store: a backend and the options that backend takes. Its secrets are declared where they are
+// used, by their reference <vault>/<name>; nothing says where a secret is, the backend knows. Options are kept by
+// name here and validated strictly by the owning backend.
 type Vault struct {
-	Backend string `yaml:"backend"`
+	Backend string            `yaml:"backend"`
+	Options map[string]string `yaml:"-"`
+}
+
+// UnmarshalYAML decodes a vault's backend and option values; unknown keys, duplicate keys and option types are
+// checked by Parse's unknownKeys walk, and each backend validates the options in checkVaults.
+func (v *Vault) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: a vault is an object with backend and its options", node.Line)
+	}
+	options := map[string]string{}
+	var backend string
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, raw := node.Content[i], node.Content[i+1]
+		value := unalias(raw)
+		if key.Value == "backend" {
+			if value != nil && value.Kind == yaml.ScalarNode && value.Tag == "!!str" {
+				backend = value.Value
+			}
+			continue
+		}
+		if value != nil && value.Kind == yaml.ScalarNode && value.Tag == "!!str" {
+			options[key.Value] = value.Value
+		}
+	}
+	v.Backend = backend
+	v.Options = options
+	return nil
 }
 
 // Proxy is the infrastructure of the egress sidecar. Policy lives in Egress.

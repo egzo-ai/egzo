@@ -22,6 +22,7 @@ import (
 	"github.com/docker/go-units"
 
 	"github.com/egzo-ai/egzo/internal/names"
+	vaultstore "github.com/egzo-ai/egzo/internal/vaultspec"
 )
 
 // Resolved is the fully resolved project: what `egzo project check --resolved` prints.
@@ -120,15 +121,18 @@ func (r *Resolved) UnreachableRemotes() []string {
 	return warnings
 }
 
-// ResolvedVault is a vault and the names of the secrets the file refers to in it, sorted.
+// ResolvedVault is a vault, its backend's options and the names of the secrets the file refers to in it, sorted.
 type ResolvedVault struct {
-	Backend string   `yaml:"backend"`
-	Secrets []string `yaml:"secrets"`
+	Backend string            `yaml:"backend"`
+	Options map[string]string `yaml:"options,omitempty"`
+	Secrets []string          `yaml:"secrets"`
 }
 
-// SecretRef is one secret of a vault: the vault a reference names, its name there and that vault's backend.
+// SecretRef is one secret of a vault: the vault a reference names, its name there, that vault's backend and the
+// settings its options produced.
 type SecretRef struct {
 	Vault, Name, Backend string
+	Settings             vaultstore.Settings
 }
 
 // ResolvedProxy is what the file says about the proxy sidecar; nil when it says nothing.
@@ -609,7 +613,11 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 		resolved.Proxy = &ResolvedProxy{Image: file.Proxy.Image, Upstream: resolveUpstream(file.Proxy.Upstream, dir, p)}
 	}
 	for vault, definition := range file.Vaults {
-		resolved.Vaults[vault] = ResolvedVault{Backend: definition.Backend, Secrets: []string{}}
+		var options map[string]string
+		if len(definition.Options) > 0 {
+			options = maps.Clone(definition.Options)
+		}
+		resolved.Vaults[vault] = ResolvedVault{Backend: definition.Backend, Options: options, Secrets: []string{}}
 	}
 	for _, secret := range secrets {
 		// The built-in env vault is listed only when something refers to it.
@@ -842,25 +850,62 @@ func (r *Resolved) MissingSecretKey() string {
 // secretKeyHelp says how to make a secret key in one of vaults, a pass vault if there is one.
 func secretKeyHelp(vaults map[string]ResolvedVault, project string) string {
 	names := slices.Sorted(maps.Keys(vaults))
+	// Prefer pass when the file declares one: it is the only store that can be filled from one shell command.
 	for _, name := range names {
 		if vaults[name].Backend == "pass" {
-			return fmt.Sprintf("Make one and name it:\n  openssl rand -hex 32 | pass insert --multiline egzo/%s-key\n  secret_key: %s/egzo/%s-key", project, name, project)
+			secretName, command := secretKeyExample("pass", nil, project)
+			return fmt.Sprintf("Make one and name it:\n  %s\n  secret_key: %s/%s%s", command, name, secretName, secretKeyNote("pass", nil, secretName))
 		}
 	}
 	for _, name := range names {
 		if vaults[name].Backend == "env" {
-			return "Make one, keep it (another key cannot open what the first sealed) and name it:\n  export EGZO_PROJECT_SECRET_KEY=$(openssl rand -hex 32)\n  secret_key: env/EGZO_PROJECT_SECRET_KEY"
+			secretName, command := secretKeyExample(EnvBackend, nil, project)
+			return fmt.Sprintf("Make one, keep it (another key cannot open what the first sealed) and name it:\n  %s\n  secret_key: env/%s%s", command, secretName, secretKeyNote(EnvBackend, nil, secretName))
 		}
 	}
-	return fmt.Sprintf("Declare a vault and name a key in it:\n  vaults:\n    main: { backend: pass }\n  secret_key: main/egzo/%s-key\nthen make the key:\n  openssl rand -hex 32 | pass insert --multiline egzo/%s-key", project, project)
+	for _, name := range names {
+		if vaults[name].Backend == "" {
+			continue
+		}
+		settings, _ := vaultSettings(vaults[name].Backend, vaults[name].Options)
+		secretName, command := secretKeyExample(vaults[name].Backend, settings, project)
+		if command == "" {
+			continue
+		}
+		return fmt.Sprintf("Make one and name it:\n  %s\n  secret_key: %s/%s%s", command, name, secretName, secretKeyNote(vaults[name].Backend, settings, secretName))
+	}
+	secretName, command := secretKeyExample("pass", nil, project)
+	return fmt.Sprintf("Declare a vault and name a key in it:\n  vaults:\n    main: { backend: pass }\n  secret_key: main/%s\nthen make the key:\n  %s%s", secretName, command, secretKeyNote("pass", nil, secretName))
+}
+
+func secretKeyNote(backend string, settings vaultstore.Settings, secretName string) string {
+	note := vaultstore.SecretKeyNote(backend, settings, secretName)
+	if note == "" {
+		return ""
+	}
+	return "\n  " + note
+}
+
+func secretKeyExample(backend string, settings vaultstore.Settings, project string) (string, string) {
+	implementation, ok := vaultstore.Lookup(backend)
+	if !ok {
+		return "", ""
+	}
+	return implementation.SecretKeyExample(settings, project)
+}
+
+func vaultSettings(backend string, options map[string]string) (vaultstore.Settings, bool) {
+	implementation, ok := vaultstore.Lookup(backend)
+	if !ok {
+		return nil, false
+	}
+	settings, problem := implementation.ValidateOptions(options)
+	return settings, problem == ""
 }
 
 // SecretKeyCommand is the command that makes the secret key ref names, for `project wizard` to print.
 func SecretKeyCommand(backend, name string) string {
-	if backend == EnvBackend {
-		return fmt.Sprintf("export %s=$(openssl rand -hex 32)", name)
-	}
-	return fmt.Sprintf("openssl rand -hex 32 | pass insert --multiline %s", name)
+	return vaultstore.SecretKeyCommand(backend, nil, name)
 }
 
 // resolveUpstream checks proxy.upstream: the CA is a file of certificates and nothing else (its path made absolute, its
@@ -970,17 +1015,15 @@ const (
 	EnvBackend = "env"
 )
 
-// vaultBackends are the backends a declared vault can have.
-var vaultBackends = []string{"pass"}
-
 func checkVaults(vaults map[string]Vault, p *problems) {
 	names := make([]string, 0, len(vaults))
 	for name := range vaults {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	backends := vaultstore.Names()
 	for _, name := range names {
-		vault := vaults[name]
+		definition := vaults[name]
 		if strings.Contains(name, "/") {
 			p.addf("vault %q: names cannot contain '/'", name)
 		}
@@ -988,47 +1031,22 @@ func checkVaults(vaults map[string]Vault, p *problems) {
 		case name == EnvVault:
 			p.addf("vault %q: the name is reserved: env is the built-in vault of the environment, refer to a variable as env/NAME without declaring it", name)
 			continue
-		case vault.Backend == EnvBackend:
+		case definition.Backend == EnvBackend:
 			p.addf("vault %q: there is no env backend to declare: the environment is the built-in vault env, refer to a variable as env/NAME", name)
 			continue
-		case vault.Backend == "":
-			p.addf("vault %q: backend is required (backends: %s)", name, strings.Join(vaultBackends, ", "))
-			continue
-		case !slices.Contains(vaultBackends, vault.Backend):
-			p.addf("vault %q: unknown backend %q (backends: %s)", name, vault.Backend, strings.Join(vaultBackends, ", "))
+		case definition.Backend == "":
+			p.addf("vault %q: backend is required (backends: %s)", name, strings.Join(backends, ", "))
 			continue
 		}
-	}
-}
-
-// secretNameProblem says why name is not a secret name for the backend, or returns "".
-func secretNameProblem(backend, name string) string {
-	if backend == EnvBackend {
-		if !envName.MatchString(name) {
-			return "is not an environment variable name (letters, digits and '_', not starting with a digit)"
+		backend, ok := vaultstore.Lookup(definition.Backend)
+		if !ok {
+			p.addf("vault %q: unknown backend %q (backends: %s)", name, definition.Backend, strings.Join(backends, ", "))
+			continue
 		}
-		return ""
-	}
-	if strings.HasPrefix(name, "-") {
-		return "cannot start with '-' (pass would read it as an option)"
-	}
-	for _, char := range name {
-		if char < 0x20 || char == 0x7f {
-			return "cannot contain a control character"
+		if _, problem := backend.ValidateOptions(definition.Options); problem != "" {
+			p.addf("vault %q: %s", name, problem)
 		}
 	}
-	if strings.HasPrefix(name, "/") || strings.HasSuffix(name, "/") {
-		return "cannot start or end with '/'"
-	}
-	for _, segment := range strings.Split(name, "/") {
-		switch segment {
-		case "":
-			return "cannot have an empty segment"
-		case ".", "..":
-			return "cannot have a '.' or '..' segment"
-		}
-	}
-	return ""
 }
 
 var (

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/egzo-ai/egzo/internal/config"
+	"github.com/egzo-ai/egzo/internal/vault"
 )
 
 // stubPass puts a `pass` script on PATH. It logs "<args>\t<PASSWORD_STORE_DIR or unset>" and serves entries from files.
@@ -72,8 +73,8 @@ func TestPassLeavesPasswordStoreDirUnsetWhenTheUserDidNotSetIt(t *testing.T) {
 func TestPassMissingEntryCarriesTheFirstStderrLine(t *testing.T) {
 	stubPass(t)
 	_, err := ReadSecret(passRef("gone"), t.TempDir())
-	var passErr *PassError
-	if !errors.As(err, &passErr) || passErr.Message != "Error: gone is not in the password store." {
+	var failure *vault.Error
+	if !errors.As(err, &failure) || failure.State != vault.StateMissing || failure.Reason != "Error: gone is not in the password store." || !errors.Is(err, vault.ErrNotFound) {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -103,7 +104,8 @@ func TestPassDirectoryIsNotASecret(t *testing.T) {
 func TestPassNotOnPath(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	_, err := ReadSecret(passRef("t"), t.TempDir())
-	if !errors.Is(err, ErrPassNotFound) || !strings.Contains(err.Error(), "pass") {
+	var failure *vault.Error
+	if !errors.Is(err, vault.ErrUnavailable) || !errors.As(err, &failure) || !failure.Global || !strings.Contains(err.Error(), "pass") {
 		t.Errorf("err = %v", err)
 	}
 }

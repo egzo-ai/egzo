@@ -349,6 +349,34 @@ egress:
 	})
 }
 
+func TestVaultsAreDecodedStrictlyWithPathAndAllProblems(t *testing.T) {
+	_, err := Parse([]byte("vaults:\n  main: { backend: pass, bakend: x }\n"))
+	if err == nil || !strings.Contains(err.Error(), `vaults.main: unknown key "bakend", did you mean "backend"?`) {
+		t.Errorf("unknown option error = %v", err)
+	}
+	if _, err := Parse([]byte("vaults:\n  main: { backend: pass, backend: pass }\n")); err == nil || !strings.Contains(err.Error(), `mapping key "backend" already defined`) {
+		t.Errorf("duplicate key error = %v", err)
+	}
+	_, err = Parse([]byte("vaults:\n  one: { backend: pass, bad: x }\n  two: { backend: pass, bad2: y }\n"))
+	if err == nil || !strings.Contains(err.Error(), `"bad"`) || !strings.Contains(err.Error(), `"bad2"`) {
+		t.Errorf("all vault problems error = %v", err)
+	}
+}
+
+func TestVaultBackendCanBeAYAMLAlias(t *testing.T) {
+	const document = "vaults:\n  one:\n    backend: &p pass\n  two:\n    backend: *p\n"
+	file, err := Parse([]byte(document))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if file.Vaults["one"].Backend != "pass" || file.Vaults["two"].Backend != "pass" {
+		t.Errorf("vaults = %+v", file.Vaults)
+	}
+	if _, _, err := Resolve(file, "shop", t.TempDir()); err != nil {
+		t.Errorf("Resolve: %v", err)
+	}
+}
+
 func TestVaultsAreDecodedStrictly(t *testing.T) {
 	for _, bad := range []string{
 		"vaults:\n  v: { backend: pass, store: /x }\n",

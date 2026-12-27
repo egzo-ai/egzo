@@ -22,7 +22,9 @@ import (
 	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/hublink"
+	"github.com/egzo-ai/egzo/internal/seal"
 	"github.com/egzo-ai/egzo/internal/stack"
+	"github.com/egzo-ai/egzo/internal/vault"
 )
 
 // newProjectCommand is the group of commands about the project as a whole: its file, its infrastructure and its CA.
@@ -103,19 +105,37 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 	for _, warning := range slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes()) {
 		report("warn", "%s", strings.TrimPrefix(warning, "warning: "))
 	}
+	check := vault.CheckOptions{Dir: p.Dir, MinKeyBytes: seal.MinKeyBytes}
 	for _, ref := range sortedSecretRefs(p) {
-		state, err := secretState(p.Resolved.Secrets[ref], p.Dir, ref == p.Resolved.SecretKey)
-		if err != nil {
-			return err // pass itself cannot be run: no answer about any secret means anything
+		secret := p.Resolved.Secrets[ref]
+		check.Vaults = append(check.Vaults, vault.CheckVault{Name: secret.Vault, Backend: secret.Backend, Settings: secret.Settings})
+		check.Secrets = append(check.Secrets, vault.CheckSecret{
+			Ref: ref, Vault: secret.Vault, Name: secret.Name, Backend: secret.Backend, Settings: secret.Settings,
+			SecretKey: ref == p.Resolved.SecretKey,
+		})
+	}
+	for _, result := range vault.Check(check) {
+		status := result.Status
+		if status.Global {
+			return errors.New(status.Reason) // the store cannot be queried: no answer about any secret means anything
 		}
-		switch {
-		case state == "set" && stack.FromDotenv(p.Resolved.Secrets[ref], p.Dir):
-			report("ok", "secret %s is set (from %s)", ref, stack.DotenvFile)
-		case state == "set":
-			report("ok", "secret %s is set", ref)
-		default:
-			report("fail", "secret %s is %s", ref, state)
+		if status.State == vault.StateSet && stack.FromDotenv(p.Resolved.Secrets[result.Ref], p.Dir) {
+			report("ok", "secret %s is set (from %s)", result.Ref, stack.DotenvFile)
+			continue
 		}
+		if status.State == vault.StateSet {
+			report("ok", "secret %s is set", result.Ref)
+			continue
+		}
+		if status.ShortKey {
+			report("fail", "secret %s is %s", result.Ref, status.Reason)
+			continue
+		}
+		state := status.State
+		if status.Reason != "" {
+			state += " (" + status.Reason + ")"
+		}
+		report("fail", "secret %s is %s", result.Ref, state)
 	}
 	for _, secret := range p.Resolved.Secrets {
 		if secret.Backend == config.EnvBackend {
