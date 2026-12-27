@@ -483,10 +483,14 @@ templates are declared and published by `up`.
   declared vault cannot have `backend: env`, and the error says to write `env/NAME`. It is listed by `--resolved` only
   when something refers to it, and is never a vault nothing refers to. The env backend was a vault that took no
   options, so declaring it was boilerplate in every project.
-- **One backend can be declared: `pass`.** Any other name, whatever it is, is the same validation error
-  (`unknown backend "x"`, naming the backends that exist). The schema, the errors, the docs and the specs mention
-  nothing that does not exist: no removed or planned backends. A backend is added when it works, together with its
-  specs.
+- **Backends are plugins behind one interface: `pass` today, and each new backend when it works.** Any other
+  name, whatever it is, is the same validation error (`unknown backend "x"`, naming the backends that exist). Each
+  backend owns its vault options, secret-name rules, reads (including whole-text reads), error classification
+  (`set`, `empty`, `missing`, `unreadable`, and whether a failure is global to the vault) and secret-key hints.
+  A vault-level check API classifies configured vaults and secret references without a project or engine; `project
+  check` only formats it. Tests are fast Go contract tests per backend, real-backend integration tests in the
+  dedicated `make test-vaults` suite (never the platform specs matrix), and implementation-agnostic platform specs
+  that use `env`. A backend is added when it works, with its docs and tests.
 - **`env`** reads the environment variable of the same name from the shell that runs the CLI or, when the
   environment does not have it, from `.env` in the project directory (the directory of `egzo.yaml`), as Docker Compose
   does: the environment wins, even a variable set to nothing; Compose's own parser (`compose-go/v2/dotenv`), so the

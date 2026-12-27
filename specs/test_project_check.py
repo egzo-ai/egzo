@@ -44,11 +44,6 @@ def test_check_never_prints_a_secret_value(project):
     assert "hunter2-the-value" not in result.stdout + result.stderr
 
 
-def test_check_with_a_pass_entry_that_does_not_exist_exits_one(project):
-    project.write(spec(**uses("main/no/such/entry", backend="pass")))
-    assert project.sh("project check").returncode == 1
-
-
 def test_check_resolved_prints_the_configuration_and_does_not_read_secrets(project):
     project.write(spec(**uses("env/TOKEN"), workspaces={"foo": {}}))
     result = project.sh("project check --resolved", env={})

@@ -38,6 +38,10 @@ from support import SECRET_KEY_VALUE, SECRET_KEY_VARIABLE
 
 pytest_plugins = ["pytester", "spec_status"]
 
+# The real-backend vault suite under specs/vaults has its own pytest.ini and is run by `make test-vaults`, never as
+# platform specs.
+collect_ignore = ["vaults"]
+
 LABEL_PREFIX = "ai.egzo."
 # egzo runs against this machine and the engine, not the outside world: a proxy the specs' own environment names (an egzo sandbox
 # has one for the agent) is not the project's egress proxy and must not carry the CLI's local requests or the link's dials.
