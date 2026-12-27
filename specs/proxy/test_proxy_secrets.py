@@ -16,7 +16,7 @@ import pytest
 
 from proxykit import ECHO, SECRET, SITE_SECRET, Probe, document
 from sitekit import make_certificates, serving, upstream
-from support import FakePass, anthropic_profile, custom, spec
+from support import anthropic_profile, custom, spec
 
 PLACEHOLDER = re.compile(r"egzo-ph-[0-9a-f]{32}")
 
@@ -219,7 +219,7 @@ def test_up_refuses_a_missing_secret_and_a_token_bound_to_the_wrong_service_befo
     assert "api03" not in api.stderr and not engine.containers(p.name)
 
 
-def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_stand_ins_stay_and_pass_is_read_for_its_first_line(live_project, engine, agent_image, tmp_path):
+def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_stand_ins_stay(live_project, engine, agent_image):
     p = live_project
     make_certificates(p.root)
     both = document(agent_image, "echo", "login", sites=True)
@@ -239,14 +239,12 @@ def test_a_rotated_secret_reaches_the_proxy_without_recreating_anything_and_the_
         assert sent == "site-second-0123456789", "a running agent gets the new value"
 
         p.retire()
-        fake_pass = FakePass(tmp_path / "pass", **{"deploy/token": "first-line-secret-0123456789\nurl: https://example.com\n"})
-        passed = spec(
-            vaults={"main": {"backend": "pass"}},
-            egress={"default": {"services": {"echo": {**ECHO, "credential": "main/deploy/token"}}}},
+        rotated = spec(
+            egress={"default": {"services": {"echo": {**ECHO, "credential": "env/ROTATED_TOKEN"}}}},
             agents={"coder": custom(agent_image)},
             proxy=upstream(),
         )
-        p.write(passed)
-        p.ok("project up", env=fake_pass.env, timeout=300)
+        p.write(rotated)
+        p.ok("project up", env={"ROTATED_TOKEN": "rotated-env-secret-0123456789"}, timeout=300)
         name = p.spawn("coder")
-        assert echoed_header(probe, name, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "first-line-secret-0123456789"
+        assert echoed_header(probe, name, '-H "X-Egzo-Secret: $DEPLOY_KEY"') == "rotated-env-secret-0123456789"

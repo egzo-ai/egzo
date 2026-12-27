@@ -70,7 +70,7 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 }
 
 // EnvBackendInfo is what `egzo project check` says of a project that reads a secret from the environment or .env.
-const EnvBackendInfo = "using an encrypted password store (pass) for secrets is recommended"
+const EnvBackendInfo = "using an encrypted password store for secrets is recommended"
 
 func checkProject(cmd *cobra.Command, opts *options) error {
 	out := cmd.OutOrStdout()
