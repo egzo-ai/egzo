@@ -2091,6 +2091,19 @@ def test_an_agent_reply_and_update_are_inbox_messages_with_an_archive_button(sin
     expect(page.locator('[data-message="m2"]').get_by_test_id("inbox-answer")).to_contain_text("archived")
 
 
+def test_an_unreachable_inbox_shows_one_error_and_no_toast_pile(single_hub, page):
+    single_hub.world("set-agent", project="web", agent="coder-1")
+    sign_in(page, single_hub, "admin")
+    page.route("**/api/v1/inbox*", lambda route: route.abort())
+    page.goto(single_hub.url + "/inbox")
+    alert = page.get_by_role("alert")
+    expect(alert).to_contain_text("The hub cannot be reached")
+    expect(alert).to_have_count(1)
+    page.wait_for_timeout(7000)  # several failed poll loads
+    expect(page.get_by_role("alert")).to_have_count(1)
+    expect(page.locator(".toast")).to_have_count(0)
+
+
 def test_the_same_top_bar_holds_the_inbox_on_hub_and_project_pages(single_hub, page):
     single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", user="admin", kind="question",
                      subject="Which branch", text="?")

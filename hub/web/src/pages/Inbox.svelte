@@ -18,6 +18,9 @@
   let { archived }: { archived: boolean } = $props();
 
   let items = $state<InboxItem[] | null>(null);
+  let failure = $state("");
+  // increments on a tab change or an action so a list request that started earlier cannot put back an item already handled
+  let generation = 0;
   const params = $derived(new URLSearchParams(nav.path.split("?")[1] ?? ""));
   const project = $derived(params.get("project") ?? "");
   // agent: an agent's id; its name is on its items
@@ -28,16 +31,24 @@
   let busy = $state("");
 
   async function load() {
+    const mine = ++generation;
     try {
-      items = await api.inbox(archived);
+      const list = await api.inbox(archived);
+      if (mine !== generation) return;
+      items = list;
+      failure = "";
     } catch (e) {
-      toast(errorText(e), "error");
+      if (mine !== generation) return;
+      if (items === null) failure = errorText(e);
+      else throw e;
     }
   }
   // what arrives while the page is open: the list follows the hub even when a reply replaces an update and the count stays the same
   $effect(() => {
     void archived;
+    generation++;
     items = null;
+    failure = "";
     return poll(load);
   });
 
@@ -49,6 +60,7 @@
     busy = i.id;
     try {
       await api.answer(i.project, i.id, body);
+      generation++;
       writing = null;
       items = (items ?? []).filter((x) => x.id !== i.id);
       void refreshSession();
@@ -63,6 +75,7 @@
     busy = i.id;
     try {
       await api.archiveInbox(i.project, i.id);
+      generation++;
       items = (items ?? []).filter((x) => x.id !== i.id);
       void refreshSession();
     } catch (e) {
@@ -103,7 +116,11 @@
   {/if}
 
   {#if items === null}
-    <p class="muted">Loading…</p>
+    {#if failure}
+      <div class="banner" data-tone="error" role="alert"><span class="tag">! Inbox</span><div class="body">{failure}</div></div>
+    {:else}
+      <p class="muted">Loading…</p>
+    {/if}
   {:else if shown.length === 0}
     <div class="empty">
       <h2>{archived ? "Nothing archived yet" : "Nothing waits for you"}</h2>
