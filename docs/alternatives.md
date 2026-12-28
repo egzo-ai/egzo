@@ -1,11 +1,11 @@
-# Alternatives, and how egzo compares
+# Alternatives, and how Egzo compares
 
 > [!NOTE]
 > This page is based on each project's own documentation, read in December 2026. The tools were not tested side by side, and they
 > move fast: check their docs before you decide. Something wrong or missing?
 > [Open an issue](https://github.com/egzo-ai/egzo/issues) or a PR.
 
-egzo is one of many. Most tools here either **sandbox** an agent or **orchestrate** several of them; egzo tries to do both. If you need only
+Egzo is one of many. Most tools here either **sandbox** an agent or **orchestrate** several of them; Egzo tries to do both. If you need only
 one of the two, a more focused tool may suit you better.
 
 ## What to compare
@@ -16,7 +16,7 @@ one of the two, a more focused tool may suit you better.
 - **Network**: denied by default, or open until you restrict it?
 - **Your files**: your checkout mounted read-write, or a copy, clone or worktree?
 
-## egzo
+## Egzo
 
 | | |
 |---|---|
@@ -28,8 +28,8 @@ one of the two, a more focused tool may suit you better.
 | Web UI | optional, self-hosted, works on a phone ([the hub](hub.md)) |
 | License | AGPL-3.0-only |
 
-egzo leaves running containers to your Docker or Podman engine: if you can run Linux containers, egzo can probably work. egzo itself is a Linux
-binary, tested heavily on Linux with Docker and rootless Podman, and on Windows under WSL2.
+Egzo leaves running containers to your Docker or Podman engine: if you can run Linux containers, Egzo can probably work. Egzo itself is a
+portable golang tool, tested heavily on Linux with Docker and Podman, and on Windows under WSL2.
 
 [The security model](security.md) says what it protects against, and [what it does not](security.md#what-it-does-not-protect-against).
 
@@ -61,7 +61,7 @@ For building your own sandbox rather than running an agent as is. All three run 
 
 | Tool | What it is | Where agents run | License |
 |---|---|---|---|
-| [Scion](https://github.com/GoogleCloudPlatform/scion) | teams of agents, with a hub; egzo's main inspiration | a container each: Docker, Podman, Kubernetes, more | Apache-2.0 |
+| [Scion](https://github.com/GoogleCloudPlatform/scion) | teams of agents, with a hub; Egzo's main inspiration | a container each: Docker, Podman, Kubernetes, more | Apache-2.0 |
 | [OpenHands](https://github.com/OpenHands/OpenHands) | web control center for coding agents and automations | your machine, Docker, VMs or their cloud | MIT |
 | [Orca](https://github.com/stablyai/orca) | desktop IDE for running many agents, with mobile apps and bots | your machine, SSH hosts or cloud VMs, a worktree each | MIT |
 | [Paseo](https://github.com/getpaseo/paseo) | desktop, web and native mobile apps for many harnesses | your machine, a worktree each | Apache-2.0 |
@@ -76,7 +76,7 @@ A worktree separates the agents' changes; it is not a sandbox.
 
 Cloud services with an API, mostly for products that run AI-generated code: [E2B](https://github.com/e2b-dev/E2B) (open source, can be self-hosted),
 [Modal](https://modal.com/docs/guide/sandboxes), [Fly.io Sprites](https://sprites.dev), [Vercel Sandbox](https://vercel.com/docs/sandbox) and
-[Daytona](https://www.daytona.io). egzo runs on your own machines instead.
+[Daytona](https://www.daytona.io). Egzo runs on your own machines instead.
 
 ## Archived or winding down
 
@@ -86,7 +86,7 @@ Better avoided for a new setup: [container-use](https://github.com/dagger/contai
 
 ## Early projects to watch
 
-Young or small projects with ideas close to egzo's. Expect them to change quickly.
+Young or small projects with ideas close to Egzo's. Expect them to change quickly.
 
 | Project | What it is | Where agents run | License |
 |---|---|---|---|
