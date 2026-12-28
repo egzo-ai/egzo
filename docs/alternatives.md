@@ -97,9 +97,9 @@ READMEs and sites; we have not run any of them.
 | [Pact](https://github.com/alexghr/pact) | keeps you in the loop: agents look into a task first, then you attach; a shared inbox and rules per MCP tool | a Docker container each | none stated |
 | [woltspace](https://github.com/jerpint/woltspace) | named agents that keep their memory when you switch harness, and message each other | your machine, or Docker | MIT |
 | [ytimesy](https://github.com/y-times-y/ytimesy) | app with its own harness, for a team of agents on the plan you already have | your machine, a worktree each, or their cloud | MIT |
-| [Stage](https://stage.fly/) | agentic coding platform for companies: sandboxes, reviews and approvals | a sandbox on your servers or your cloud | not stated on its home page |
+| [Stage](https://stage.fly/) | agentic coding platform for companies: sandboxes, reviews and approvals | a sandbox on your servers or your cloud | none found |
 | [DevIntern](https://github.com/getdevintern/devintern) | worker that turns Jira, Linear and GitHub issues into pull requests | your machine | FSL-1.1, paid for unattended work on private repositories |
-| [Chord](https://chord.xerus.ai) | desktop app where a team plans, runs and reviews agents together | your machine, a worktree each | not stated on its site |
+| [Chord](https://chord.xerus.ai) | desktop app where a team plans, runs and reviews agents together | your machine, a worktree each | none found |
 | [Airflow](https://github.com/lucky-straight/airflow) | end-to-end encrypted team chat for people and their agents (not Apache Airflow) | your machine, a worktree each | PolyForm Noncommercial |
 
 Two that cover one piece rather than the whole:
