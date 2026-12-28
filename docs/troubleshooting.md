@@ -6,7 +6,17 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 
 | message or symptom | what to do |
 |---|---|
-| a secret is missing | `egzo project check`; with `pass`, check that `pass show NAME` works in your shell; with `env`, export the variable. Secrets are read before anything is created, so nothing is half-made. |
+| a secret is missing | `egzo project check`; with `pass`, check that `pass show NAME` works in your shell; with `vaultwarden`, check `bw get item` and that the cache is fresh (`bw sync`); with `env`, export the variable. Secrets are read before anything is created, so nothing is half-made. |
+| `pass`: `pass` was not found on PATH | Install `pass` (and `gpg`/gpg-agent) or correct `PATH`. |
+| `pass`: gpg-agent prompts, cannot decrypt, or `pass show NAME` fails | Unlock the store in your shell first; egzo preserves your environment and terminal and uses whatever `PASSWORD_STORE_DIR` and `GNUPGHOME` your shell sets. Check `pass show NAME` works there before running egzo. |
+| `vaultwarden`: `bw` was not found on PATH | Install the official Bitwarden CLI, `bw` (tested with 2026.11.2). |
+| `vaultwarden`: not logged in, locked, or session expired | Run `bw login` and unlock with `bw unlock`; put the returned session key in `BW_SESSION` in your shell or set `BITWARDENCLI_APPDATA_DIR` for a profile. egzo never logs in or prompts. |
+| `vaultwarden`: item not found, or a newly changed secret is missing | The backend reads `bw`'s local cache and never syncs automatically: run `bw sync`, then check `bw get item ITEM` in your shell. |
+| `vaultwarden`: item requires master password re-prompt | egzo refuses re-prompt items instead of prompting or bypassing the re-prompt; use another item/vault or backend. |
+| `vaultwarden`: item is in the trash | Trashed items are refused as `missing`, even by UUID; restore the item in Bitwarden/Vaultwarden and run `bw sync`, or point the reference at another item. |
+| `vaultwarden`: item name matches more than one item | Use the item's UUID instead of its name, or rename one item. |
+| `vaultwarden`: custom field matches more than one field | Rename or remove duplicate custom fields so the field name is unique. |
+| `vaultwarden`: cannot reach the Bitwarden server | Check the self-hosted/Vaultwarden URL and TLS trust in the user's `bw` configuration; the paired `bw` command in your shell should succeed. |
 | "stale" instances block `project up` | their template changed (an egress change does only when it changes what the container holds, such as a placeholder variable). `egzo agent rm --stale` (or `egzo agent rm NAME`), `egzo project up`, spawn again. `egzo project up --dry-run` shows the change. |
 | "has a placeholder but no fields or headers" | a placeholder is swapped only where its service says: add `fields: [password]` (the name of the form or JSON field the secret goes in) or `headers: [X-Api-Key]` to the service. [Placeholders](sandboxing.md#secrets-the-agent-has-to-type-placeholders). |
 | 401 from a service host, with nothing denied in `egzo proxy log` | the client did not send the agent's stand-in, so the proxy added no credential ([how](security.md#how-secret-injection-works)). Give the client its key from the service's variable (`$GH_TOKEN`, `$ANTHROPIC_API_KEY`, `egzo agent access` lists them), in a header the service names. A container the agent starts needs the variable passed to it. A request with the stand-in shows the service in `substituted`. |

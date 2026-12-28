@@ -48,7 +48,7 @@ through the hub.
   experimental.
 - **[Built-in HTTPS and SSH proxy](docs/sandboxing.md).** List the services your agents can reach, everything else is denied by default.
 - **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak tokens they never see.
-- **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, environment variables or a `.env` file. More password managers planned.
+- **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, Vaultwarden/Bitwarden (through `bw`), environment variables or a `.env` file. Read-only: create and change secrets in your password manager.
 - **[Git integration](docs/workspaces.md).** A worktree or a [full clone](docs/workspaces.md#clone-mode) per agent, and multiple repos per agent.
 - **[Messaging](docs/messaging.md).** User to agent, agent to agent and agent to user. Through the hub's [inbox](docs/hub.md#the-inbox) too.
 - **[Agents spawn agents](docs/project-file.md#spawns).** A template lists what its agents may start. The children get their own

@@ -120,13 +120,20 @@ A vault is one secret store: a name and a `backend`. A secret is declared where 
 `<vault>/<name>` (a service's secret, an ssh server's key): nothing lists it a second time. The CLI reads the
 secrets on your machine at `egzo project up` time. `egzo project check --resolved` lists, under each vault, every
 secret the file refers to; a vault nothing refers to is a warning. Every project has the vault `env`, the environment,
-without declaring it; `vaults:` declares the others, which use the `pass` backend.
+without declaring it; `vaults:` declares the others, each naming a backend (`pass` or `vaultwarden`). There is no
+default declared vault.
+
+egzo **only reads** secrets from every backend: create, change and remove them in your password manager. `egzo
+project check` reports each secret as `set`, `empty`, `missing` or `unreadable` with a safe reason, never a value;
+a global failure (a backend's program is missing, the session is logged out or locked, the service is unreachable)
+fails the check before other answers mean anything.
 
 ### pass
 
-**`pass`** ([the standard unix password manager](https://www.passwordstore.org/)) is the one to use. egzo runs `pass show <name>`, so
-unlocking is whatever your `pass` and gpg-agent already do, and the first line of the entry is the secret. Names
-are the entry names, slashes included:
+**`pass`** ([the standard unix password manager](https://www.passwordstore.org/)) is described by its backend
+`pass`. egzo runs `pass show <name>`, so unlocking is whatever your `pass` and gpg-agent already do. The first line
+of the entry is the secret and the other lines are notes; for a multi-line text secret such as an SSH private key
+the whole entry is read. Names are the entry names, slashes included:
 
 ```yaml
 vaults:
@@ -141,9 +148,63 @@ egress:
 ```
 
 The reference splits at the first `/`: the vault is `main`, the rest is the entry name. The project file cannot
-configure pass. To use another store, set `PASSWORD_STORE_DIR` (or `GNUPGHOME`, ...) in your shell,
-as you would for pass itself. egzo only reads secrets: create and change them with `pass insert` (or whatever manages
-your store).
+configure pass: `pass` takes no options. To use another store, set `PASSWORD_STORE_DIR` (or `GNUPGHOME`, ...) in your
+shell, as you would for pass itself; in a headless or CI shell unlock the key non-interactively or have gpg-agent
+hold it, since egzo preserves your environment and terminal and never prompts itself. A name that is a pass
+directory is not a secret; an empty entry or empty first line is `empty`, a missing entry is `missing` with pass's
+first error line, and a missing `pass` program is a global error. egzo only reads secrets: create and change them
+with `pass insert` (or whatever manages your store).
+
+### vaultwarden
+
+**`vaultwarden`** reads secrets from a Bitwarden-compatible account through the official Bitwarden CLI, `bw`
+(tested with `bw` 2026.11.2, Linux amd64; it is not tested against Bitwarden cloud or `bws` Secrets Manager). The
+vault declaration takes no options: the server URL, account, profile and TLS configuration are the CLI's own,
+configured in your shell or CLI config (`bw config server`, `bw login`, `BW_SESSION`, and for separate profiles
+`BITWARDENCLI_APPDATA_DIR`; for a private CA, `NODE_EXTRA_CA_CERTS`). Never put credentials, session keys or
+master passwords in `egzo.yaml`:
+
+```yaml
+vaults:
+  team:
+    backend: vaultwarden
+
+egress:
+  default:
+    services:
+      deploy: team/2af246dc-147b-42c2-a347-088fb0749047/password   # item UUID, field password
+      github: team/Deploy Login/token                              # exact item name, custom field
+```
+
+egzo calls `bw --nointeraction` without a shell, preserves your environment and never passes a session key or
+password on the command line. It never logs in, never prompts and never writes to Bitwarden. It also does not
+sync automatically: `bw get item` and `bw list items` read the local vault cache, so run `bw sync` in your shell
+after changing items on the server. A missing item's error says when the cache may be stale.
+
+The part of the reference after the vault is `<item>/<field>`; the last `/` separates them (an item ID or title may
+contain `/`, a field name cannot):
+
+- **item** is a Bitwarden item **UUID** or the exact item name. Names are looked up through `bw list items
+  --search` and matched exactly in Go; a name matching more than one item is refused, so use the UUID when names
+  repeat. Collections and folders are not filtered: the vault is the whole Bitwarden account/profile, not a single
+  collection.
+- **field** is a built-in field:
+  - login items: `username`, `password`, `totp` (the stored seed or `otpauth://` URI, not a generated code), `uri`
+    (the first login URI);
+  - SSH key items: `private_key`, `public_key`, `fingerprint`;
+  - every item: `notes` (multi-line notes are read whole).
+  It can also be a custom field name, matched exactly. Custom fields that are linked to a built-in login, card or
+  identity field resolve through their `linkedId`; duplicate custom-field names are refused. Built-in names are
+  reserved, and using a built-in field that the item's type does not have reports `missing`.
+- Custom fields that exist with no value, and built-in fields whose value is empty, report `empty`; a field name
+  the item does not have reports `missing`. Multi-line values are kept verbatim.
+- Items with **master-password re-prompt** enabled are refused: egzo does not prompt or bypass the re-prompt.
+  TOTP fields return stored material, not a changing code. Items in the **trash** are refused as `missing`, even
+  when referenced by UUID. Collection/folder filtering is not implemented.
+
+egzo only reads secrets: create, change and remove items in Bitwarden/Vaultwarden itself. `egzo project check`
+reports `missing`, `empty`, `unreadable` and global failures (`bw` not on `PATH`, not logged in, locked session,
+unreachable server) with safe reasons and never a value.
 
 ### env
 

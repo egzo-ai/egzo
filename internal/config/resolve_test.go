@@ -307,8 +307,8 @@ egress:
 	}{
 		{"slash in vault name", "vaults:\n  a/b: { backend: pass }\n", "names cannot contain '/'"},
 		{"no backend", "vaults:\n  v: {}\n", "backend is required"},
-		{"unknown backend", "vaults:\n  v: { backend: vault }\n", `unknown backend "vault" (backends: pass)`},
-		{"file is not a backend", "vaults:\n  v: { backend: file }\n", `unknown backend "file" (backends: pass)`},
+		{"unknown backend", "vaults:\n  v: { backend: vault }\n", `unknown backend "vault" (backends: pass, vaultwarden)`},
+		{"file is not a backend", "vaults:\n  v: { backend: file }\n", `unknown backend "file" (backends: pass, vaultwarden)`},
 		{"env is a reserved vault name", "vaults:\n  env: { backend: pass }\n", `vault "env": the name is reserved`},
 		{"no declared vault has the env backend", "vaults:\n  v: { backend: env }\n", `vault "v": there is no env backend to declare`},
 	}
@@ -374,6 +374,42 @@ func TestVaultBackendCanBeAYAMLAlias(t *testing.T) {
 	}
 	if _, _, err := Resolve(file, "shop", t.TempDir()); err != nil {
 		t.Errorf("Resolve: %v", err)
+	}
+}
+
+func TestVaultwardenVaultOptionsAndSecretNames(t *testing.T) {
+	resolved, _ := mustResolve(t, t.TempDir(), `
+vaults:
+  main: { backend: vaultwarden }
+egress:
+  default:
+    services:
+      deploy: { hosts: [api.example.com], placeholder: VAR_1, headers: [X-Key], credential: main/2af246dc-147b-42c2-a347-088fb0749047/password }
+`)
+	if _, ok := resolved.Vaults["main"]; !ok || resolved.Vaults["main"].Backend != "vaultwarden" || len(resolved.Vaults["main"].Options) != 0 {
+		t.Errorf("vault = %+v", resolved.Vaults["main"])
+	}
+	if _, err := Parse([]byte("vaults:\n  main: { backend: vaultwarden, server: https://example.org }\n")); err == nil || !strings.Contains(err.Error(), `unknown key "server"`) {
+		t.Errorf("vaultwarden options error = %v", err)
+	}
+	for _, ref := range []string{"main/item", "main/item/"} {
+		document := "vaults:\n  main: { backend: vaultwarden }\negress: { default: { services: { s: { hosts: [s.example.com], placeholder: V, headers: [H], credential: " + ref + " } } } }\n"
+		wantProblems(t, t.TempDir(), document, "must")
+	}
+}
+
+func TestVaultwardenMissingSecretKeyHelpSaysToSaveAndSync(t *testing.T) {
+	file, err := Parse([]byte("vaults:\n  w: { backend: vaultwarden }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, _, err := Resolve(file, "shop", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	help := resolved.MissingSecretKey()
+	if !strings.Contains(help, "bw generate -uln --length 64") || !strings.Contains(help, "secret_key: w/egzo-shop-key/password") || !strings.Contains(help, "login item named egzo-shop-key") || !strings.Contains(help, "bw sync") {
+		t.Errorf("missing key help = %q", help)
 	}
 }
 
