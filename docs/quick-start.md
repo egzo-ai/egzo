@@ -18,11 +18,11 @@ See [installing](install.md) to download the binary by hand or pick an engine.
 One `docker run` starts the hub on localhost with a random admin password, kept in a Docker volume:
 
 ```sh
-PW=$(openssl rand -hex 12); docker run -d --rm --name egzo-hub-demo -p 8080:8080 \
+PW=$(openssl rand -hex 12); docker run -d --name egzo-hub --restart unless-stopped -p 8080:8080 \
   -e EGZO_PUBLIC_URL=http://localhost:8080 \
   -e EGZO_ADMIN_PASSWORD="$PW" \
   -v egzo-hub-data:/data \
-  ghcr.io/egzo-ai/egzo-hub:0.23.0 && echo "admin password: $PW"
+  ghcr.io/egzo-ai/egzo-hub:latest && echo "admin password: $PW"
 ```
 
 Open http://localhost:8080 and sign in as `admin` with the password it printed.
@@ -83,10 +83,10 @@ egzo project down --force
 
 That keeps the workspace volumes. `docker volume ls --filter label=ai.egzo.project` lists them, and `docker volume rm` removes them.
 
-Stop the hub; its database stays in the `egzo-hub-data` volume:
+Remove the hub; its database stays in the `egzo-hub-data` volume:
 
 ```sh
-docker stop egzo-hub-demo
+docker rm -f egzo-hub
 ```
 
 To remove the hub's database as well:

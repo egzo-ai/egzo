@@ -103,8 +103,7 @@ vaults:
 $ openssl rand -hex 32 | pass insert --multiline egzo/shop-key
 ```
 
-- **Required.** A file without it is refused, and the error gives the command above for the file's own vault. `egzo
-  project wizard` writes the line, makes a key and adds it to [`.env`](#env).
+- **Required.** A file without it is refused, and the error gives the command above for the file's own vault.
 - **At least 32 bytes**, opaque: egzo does not parse it. `egzo project check` reads it like the other secrets.
 - **One per project, or shared**: the keys egzo uses are derived from it and the project's name, so one secret can serve
   several projects without them sharing a key.
@@ -282,9 +281,7 @@ agents:
 - `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, inside its home
   ([clone mode](workspaces.md#clone-mode)).
 - Git sources are HTTPS only, cloned through the proxy with the profile's credentials.
-- egzo keeps nothing in the project directory. `egzo project wizard` puts the secret key and the keys you enter in `.env` and,
-  in a git repository, adds `.env` to `.gitignore` unless git ignores it already. It writes no secret to a `.env` git tracks.
-  It also adds an empty `scratchpad` workspace to the agent, and `workdir: repo` when the project has a git workspace.
+- egzo keeps nothing in the project directory.
 
 ## Agents
 

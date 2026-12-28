@@ -19,24 +19,25 @@ Bugs and ideas are [GitHub issues](https://github.com/egzo-ai/egzo/issues).
 4. [The project file](project-file.md): `egzo.yaml` by example
 5. [Model providers](providers.md): the accounts your agents use, subscriptions and API keys
 6. [Managing projects](managing-projects.md): `project up`, `agent spawn`, `agent attach`, opening a dev server, `agent rm`, `project down`
-7. [Workspaces](workspaces.md): directories, git worktrees, and what removing an agent deletes
-8. [Messaging](messaging.md): sending tasks, questions from agents, agents talking to each other
-9. [Supported harnesses](harnesses.md): Claude Code, OpenCode, Codex and pi
-10. [Overriding base images](images.md): adding tools to an agent
-11. [Browsing](browser.md): the browser every agent has, and what it may reach
-12. [Jobs](jobs.md): privileged one-off jobs, their approval, secrets and services
+7. [Local operations](local-operations.md): the main commands without a hub, and what needs one
+8. [Workspaces](workspaces.md): directories, git worktrees, and what removing an agent deletes
+9. [Messaging](messaging.md): sending tasks, questions from agents, agents talking to each other
+10. [Supported harnesses](harnesses.md): Claude Code, OpenCode, Codex and pi
+11. [Overriding base images](images.md): adding tools to an agent
+12. [Browsing](browser.md): the browser every agent has, and what it may reach
+13. [Jobs](jobs.md): privileged one-off jobs, their approval, secrets and services
 
 ## The hub (web UI)
 
-13. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
-14. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
-15. [The hub API](hub-api.md): the JSON API the web app talks to
+14. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
+15. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
+16. [The hub API](hub-api.md): the JSON API the web app talks to
 
 ## Safety and problems
 
-16. [Sandboxing agents](sandboxing.md): writing egress policies
-17. [The security model](security.md): what is enforced and what is not
-18. [Troubleshooting](troubleshooting.md)
+17. [Sandboxing agents](sandboxing.md): writing egress policies
+18. [The security model](security.md): what is enforced and what is not
+19. [Troubleshooting](troubleshooting.md)
 
 ## Similar projects
 
