@@ -2,7 +2,7 @@
 # Build: docker build --build-arg BASE_IMAGE=ghcr.io/egzo-ai/egzo-harness-base:<version> -t egzo-harness-pi harness/pi
 # The base image (harness/base) has git, the browser and the egzo entrypoint; this one adds the TUI.
 ARG BASE_IMAGE=ghcr.io/egzo-ai/egzo-harness-base:latest
-ARG PI_VERSION=1.11.0
+ARG PI_VERSION=1.12.0
 FROM ${BASE_IMAGE}
 ARG PI_VERSION
 
