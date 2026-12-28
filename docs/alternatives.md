@@ -44,7 +44,8 @@ What it does not protect against is in [the security model](security.md#what-it-
 | [Clawker](https://github.com/schmitthub/clawker) | container | you log in inside the container | firewall on by default | MIT |
 | [Leash](https://github.com/strongdm/leash) (StrongDM) | container, Cedar policies | API keys forwarded to the agent | set by policy, all monitored | Apache-2.0 |
 
-Smaller ones: [project-sandbox](https://github.com/pkrusche/project-sandbox), [abox](https://github.com/phuesler/agent-sandbox) (Incus containers or
+Smaller ones: [Drop](https://github.com/wrr/drop) (Linux, your own distribution's programs with a separate home, optional gVisor),
+[project-sandbox](https://github.com/pkrusche/project-sandbox), [abox](https://github.com/phuesler/agent-sandbox) (Incus containers or
 VMs), [agent-sandbox](https://github.com/johnowl/agent-sandbox) (dev containers and mitmproxy).
 
 **Compared to egzo:** nono and `srt` are much lighter: no container engine and no image. The microVM ones give each agent a kernel of its own out
@@ -85,6 +86,26 @@ Cloud services with an API, mostly for products that run AI-generated code: [E2B
 Still recommended in many lists: [container-use](https://github.com/dagger/container-use) (archived),
 [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) (sunsetting), and Daytona's
 [open-source repository](https://github.com/daytonaio/daytona) (development moved to a private codebase; the service goes on).
+
+## Early projects to watch
+
+Young or small projects we came across recently, several of them shared by their authors on Hacker News. The descriptions come from their own
+READMEs and sites; we have not run any of them.
+
+| Project | What it is | Where agents run | License |
+|---|---|---|---|
+| [Pact](https://github.com/alexghr/pact) | keeps you in the loop: agents look into a task first, then you attach; a shared inbox and rules per MCP tool | a Docker container each | none stated |
+| [woltspace](https://github.com/jerpint/woltspace) | named agents that keep their memory when you switch harness, and message each other | your machine, or Docker | MIT |
+| [ytimesy](https://github.com/y-times-y/ytimesy) | app with its own harness, for a team of agents on the plan you already have | your machine, a worktree each, or their cloud | MIT |
+| [Stage](https://stage.fly/) | agentic coding platform for companies: sandboxes, reviews and approvals | a sandbox on your servers or your cloud | not stated on its home page |
+| [DevIntern](https://github.com/getdevintern/devintern) | worker that turns Jira, Linear and GitHub issues into pull requests | your machine | FSL-1.1, paid for unattended work on private repositories |
+| [Chord](https://chord.xerus.ai) | desktop app where a team plans, runs and reviews agents together | your machine, a worktree each | not stated on its site |
+| [Airflow](https://github.com/lucky-straight/airflow) | end-to-end encrypted team chat for people and their agents (not Apache Airflow) | your machine, a worktree each | PolyForm Noncommercial |
+
+Two that cover one piece rather than the whole:
+
+- [airgap](https://github.com/dhruvil-codes/airgap): MCP server that runs an agent's commands in a throwaway container or cloud VM (MIT or Apache-2.0)
+- [Airframe](https://github.com/write2munish/airframe): Python library that checks an agent's tool calls: allowlists, budgets, human approval (MIT)
 
 ## Other comparisons
 
