@@ -20,7 +20,7 @@ one of the two, a more focused tool may suit you better.
 
 | | |
 |---|---|
-| Boundary | container; optional [gVisor](gvisor.md), [sysbox](sysbox.md) (experimental), or a [Kata](kata.md) microVM per agent |
+| Boundary | container; optional [gVisor](gvisor.md) or a [Kata](kata.md) microVM per agent |
 | Credentials | [placeholder, swapped by the proxy](security.md#how-secret-injection-works) |
 | Network | [denied by default](sandboxing.md), HTTPS and SSH to the hosts you list |
 | Your files | not mounted; a git worktree or clone per agent ([workspaces](workspaces.md)) |
@@ -28,11 +28,10 @@ one of the two, a more focused tool may suit you better.
 | Web UI | optional, self-hosted, works on a phone ([the hub](hub.md)) |
 | License | AGPL-3.0-only |
 
-**What egzo needs:** Docker (or Podman). It runs on Linux, and on Windows through WSL2; there is no macOS build yet.
+egzo leaves running containers to your Docker or Podman engine: if you can run Linux containers, egzo can probably work. egzo itself is a Linux
+binary, tested heavily on Linux with Docker and Podman, and on Windows under WSL2.
 
-**Where others do better today:** several run natively on macOS, and some need no container engine. In egzo, a microVM needs Kata set
-up by hand. It has no VM snapshots or forks, no credential rules by HTTP method or by tool, and no native mobile app.
-What it does not protect against is in [the security model](security.md#what-it-does-not-protect-against).
+[The security model](security.md) says what it protects against, and [what it does not](security.md#what-it-does-not-protect-against).
 
 ## Local sandboxes
 
