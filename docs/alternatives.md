@@ -1,8 +1,8 @@
 # Alternatives, and how egzo compares
 
 > [!NOTE]
-> This is a quick list of the tools we came across, mostly read from their own READMEs in December
-> 2026 and not tested side by side. These projects move fast: check their docs before you decide. Something wrong or missing?
+> This page is based on each project's own documentation, read in December 2026. The tools were not tested side by side, and they
+> move fast: check their docs before you decide. Something wrong or missing?
 > [Open an issue](https://github.com/egzo-ai/egzo/issues) or a PR.
 
 egzo is one of many. Most tools here either **sandbox** an agent or **orchestrate** several of them; egzo tries to do both. If you need only
@@ -20,7 +20,7 @@ one of the two, a more focused tool may suit you better.
 
 | | |
 |---|---|
-| Boundary | container; optional [gVisor](gvisor.md), or a [Kata](kata.md) microVM per agent |
+| Boundary | container; optional [gVisor](gvisor.md), [sysbox](sysbox.md) (experimental), or a [Kata](kata.md) microVM per agent |
 | Credentials | [placeholder, swapped by the proxy](security.md#how-secret-injection-works) |
 | Network | [denied by default](sandboxing.md), HTTPS and SSH to the hosts you list |
 | Your files | not mounted; a git worktree or clone per agent ([workspaces](workspaces.md)) |
@@ -28,7 +28,7 @@ one of the two, a more focused tool may suit you better.
 | Web UI | optional, self-hosted, works on a phone ([the hub](hub.md)) |
 | License | AGPL-3.0-only |
 
-**Where others do better today:** egzo runs on Linux only (macOS and Windows are untested). It needs Docker or Podman, and a
+**Where others do better today:** egzo runs on Linux only (macOS and Windows are not supported yet). It needs Docker or Podman, and a
 microVM needs Kata set up by hand. It has no VM snapshots or forks, no credential rules by HTTP method or by tool, and no native mobile app.
 What it does not protect against is in [the security model](security.md#what-it-does-not-protect-against).
 
@@ -36,10 +36,10 @@ What it does not protect against is in [the security model](security.md#what-it-
 
 | Tool | Boundary | Credentials | Network | License |
 |---|---|---|---|---|
-| [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`) | microVM | kept in the proxy | a preset you pick | proprietary |
-| [NVIDIA OpenShell](https://github.com/NVIDIA/OpenShell) | container + kernel rules | kept out of the agent | denied by default | Apache-2.0 |
+| [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`) | microVM, local or in their cloud | kept in the proxy | a preset you pick | proprietary |
+| [OpenShell](https://github.com/ai-openshell/openshell) (CNCF, started by NVIDIA) | container + kernel rules | kept out of the agent | denied by default | Apache-2.0 |
 | [nono](https://github.com/nolabs-ai/nono) | process (Landlock, Seatbelt) | placeholder, rules per tool | allowlist, rules by method and path | Apache-2.0 |
-| [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`, by Anthropic) | process (bubblewrap, Seatbelt) | real by default, masking optional | allowlist | Apache-2.0 |
+| [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`, by Anthropic) | process (bubblewrap, Seatbelt; a separate user on Windows) | real by default, masking optional | denied by default, allowlist | Apache-2.0 |
 | [agents-sandbox](https://github.com/inoio/agents-sandbox) | microVM (microsandbox) | placeholder | public internet by default, profiles | GPL-3.0 |
 | [Clawker](https://github.com/schmitthub/clawker) | container | you log in inside the container | firewall on by default | MIT |
 | [Leash](https://github.com/strongdm/leash) (StrongDM) | container, Cedar policies | API keys forwarded to the agent | set by policy, all monitored | Apache-2.0 |
@@ -83,23 +83,22 @@ Cloud services with an API, mostly for products that run AI-generated code: [E2B
 
 ## Archived or winding down
 
-Still recommended in many lists: [container-use](https://github.com/dagger/container-use) (archived),
+Better avoided for a new setup: [container-use](https://github.com/dagger/container-use) (archived),
 [Vibe Kanban](https://github.com/BloopAI/vibe-kanban) (sunsetting), and Daytona's
 [open-source repository](https://github.com/daytonaio/daytona) (development moved to a private codebase; the service goes on).
 
 ## Early projects to watch
 
-Young or small projects we came across recently, several of them shared by their authors on Hacker News. The descriptions come from their own
-READMEs and sites; we have not run any of them.
+Young or small projects with ideas close to egzo's. Expect them to change quickly.
 
 | Project | What it is | Where agents run | License |
 |---|---|---|---|
-| [Pact](https://github.com/alexghr/pact) | keeps you in the loop: agents look into a task first, then you attach; a shared inbox and rules per MCP tool | a Docker container each | none stated |
+| [Pact](https://github.com/alexghr/pact) | keeps you in the loop: agents look into a task first, then you attach; a shared inbox and rules per MCP tool | a Docker container each | not stated |
 | [woltspace](https://github.com/jerpint/woltspace) | named agents that keep their memory when you switch harness, and message each other | your machine, or Docker | MIT |
 | [ytimesy](https://github.com/y-times-y/ytimesy) | app with its own harness, for a team of agents on the plan you already have | your machine, a worktree each, or their cloud | MIT |
-| [Stage](https://stage.fly/) | agentic coding platform for companies: sandboxes, reviews and approvals | a sandbox on your servers or your cloud | none found |
+| [Stage](https://stage.fly/) | agentic coding platform for companies: sandboxes, reviews and approvals | a sandbox on your servers or your cloud | not stated |
 | [DevIntern](https://github.com/getdevintern/devintern) | worker that turns Jira, Linear and GitHub issues into pull requests | your machine | FSL-1.1, paid for unattended work on private repositories |
-| [Chord](https://chord.xerus.ai) | desktop app where a team plans, runs and reviews agents together | your machine, a worktree each | none found |
+| [Chord](https://chord.xerus.ai) | desktop app where a team plans, runs and reviews agents together | your machine, a worktree each | not stated |
 | [Airflow](https://github.com/lucky-straight/airflow) | end-to-end encrypted team chat for people and their agents (not Apache Airflow) | your machine, a worktree each | PolyForm Noncommercial |
 
 Two that cover one piece rather than the whole:
