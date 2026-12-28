@@ -287,7 +287,7 @@ def test_an_update_on_a_request_from_another_agent_is_announced_to_the_sender(vi
     sent = body["id"]
     wait_for(lambda: view.of_type("fetched", reviewer), "the reviewer to fetch the request", timeout=60)
     code, update = view.api(reviewer).call("POST", f"/v1/messages/{sent}/update", {"text": "looking"})
-    assert code in (200, 201) and ID.match(update["id"]), update
+    assert code in (200, 201) and re.fullmatch(ID, update["id"]), update
     line = wait_for(lambda: next((m for m in map(UPDATE.match, view.prompts(coder)) if m), None), "the update to be announced to the sender", timeout=60)
     assert line.group(1) == update["id"]
     view.api(coder).call("GET", f"/v1/messages/{update['id']}")  # the sender fetches it like any other message
