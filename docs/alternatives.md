@@ -28,8 +28,10 @@ one of the two, a more focused tool may suit you better.
 | Web UI | optional, self-hosted, works on a phone ([the hub](hub.md)) |
 | License | AGPL-3.0-only |
 
-**Where others do better today:** egzo runs on Linux only (macOS and Windows are not supported yet). It needs Docker or Podman, and a
-microVM needs Kata set up by hand. It has no VM snapshots or forks, no credential rules by HTTP method or by tool, and no native mobile app.
+**What egzo needs:** Docker (or Podman). It runs on Linux, and on Windows through WSL2; there is no macOS build yet.
+
+**Where others do better today:** many have a native macOS or Windows app, and several need no container engine. In egzo, a microVM needs Kata set
+up by hand. It has no VM snapshots or forks, no credential rules by HTTP method or by tool, and no native mobile app.
 What it does not protect against is in [the security model](security.md#what-it-does-not-protect-against).
 
 ## Local sandboxes
