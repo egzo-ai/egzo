@@ -43,6 +43,7 @@ portable golang tool, tested heavily on Linux with Docker and Podman, and on Win
 | [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`, by Anthropic) | process (bubblewrap, Seatbelt; a separate user on Windows) | real by default, masking optional | denied by default, allowlist | Apache-2.0 |
 | [agents-sandbox](https://github.com/inoio/agents-sandbox) | microVM (microsandbox) | placeholder | public internet by default, profiles | GPL-3.0 |
 | [Clawker](https://github.com/schmitthub/clawker) | container | you log in inside the container | firewall on by default | MIT |
+| [Cleat](https://github.com/cleatdev/cleat) (Claude Code) | container | your Claude login is shared into the container | open by default; allowlist on Docker Desktop for macOS | MIT |
 | [Leash](https://github.com/strongdm/leash) (StrongDM) | container, Cedar policies | API keys forwarded to the agent | set by policy, all monitored | Apache-2.0 |
 
 Smaller ones: [Drop](https://github.com/wrr/drop) (Linux, your own distribution's programs with a separate home, optional gVisor),
