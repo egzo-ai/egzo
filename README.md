@@ -180,6 +180,7 @@ Experimental:
 
 - Rootless Podman on Linux
 - Docker with [sysbox](docs/sysbox.md)
+- Windows, with Docker inside a [WSL2](docs/windows.md) distro
 
 [![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
@@ -190,7 +191,7 @@ Rootful Podman is unsupported: see [Using Podman](docs/podman.md).
 
 Not supported yet:
 
-- macOS and Windows (through WSL2): [#147](https://github.com/egzo-ai/egzo/issues/147).
+- macOS, and Windows with Docker Desktop: [#147](https://github.com/egzo-ai/egzo/issues/147).
 
 See [Installation](docs/install.md) for more details.
 

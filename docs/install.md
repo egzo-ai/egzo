@@ -6,9 +6,11 @@ egzo runs on **Linux**, amd64 and arm64, with Docker or Podman: [pick an engine]
 
 **Distributions:** egzo is tested on Ubuntu 26.04. Other distributions with a supported engine likely work, but are untested.
 
-**Planned:** Windows through WSL2 (the Linux binary inside a WSL2 distro, with Docker Desktop) and macOS (with Docker
-Desktop, Colima or OrbStack). Neither is supported yet; see
-[#147](https://github.com/egzo-ai/egzo/issues/147). There is no plan for a native Windows binary.
+**Windows:** experimental, through WSL2: the Linux binary with Docker Engine inside a WSL2 distro. See
+[using Windows](windows.md). Docker Desktop is not tested yet.
+
+**Planned:** macOS (with Docker Desktop, Colima or OrbStack), not supported yet; see
+[#147](https://github.com/egzo-ai/egzo/issues/147).
 
 ## Get egzo
 
