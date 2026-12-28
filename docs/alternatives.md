@@ -30,7 +30,7 @@ one of the two, a more focused tool may suit you better.
 
 **What egzo needs:** Docker (or Podman). It runs on Linux, and on Windows through WSL2; there is no macOS build yet.
 
-**Where others do better today:** many have a native macOS or Windows app, and several need no container engine. In egzo, a microVM needs Kata set
+**Where others do better today:** several run natively on macOS, and some need no container engine. In egzo, a microVM needs Kata set
 up by hand. It has no VM snapshots or forks, no credential rules by HTTP method or by tool, and no native mobile app.
 What it does not protect against is in [the security model](security.md#what-it-does-not-protect-against).
 
