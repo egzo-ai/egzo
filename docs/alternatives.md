@@ -29,7 +29,7 @@ one of the two, a more focused tool may suit you better.
 | License | AGPL-3.0-only |
 
 egzo leaves running containers to your Docker or Podman engine: if you can run Linux containers, egzo can probably work. egzo itself is a Linux
-binary, tested heavily on Linux with Docker and Podman, and on Windows under WSL2.
+binary, tested heavily on Linux with Docker and rootless Podman, and on Windows under WSL2.
 
 [The security model](security.md) says what it protects against, and [what it does not](security.md#what-it-does-not-protect-against).
 
@@ -48,9 +48,6 @@ binary, tested heavily on Linux with Docker and Podman, and on Windows under WSL
 Smaller ones: [Drop](https://github.com/wrr/drop) (Linux, your own distribution's programs with a separate home, optional gVisor),
 [project-sandbox](https://github.com/pkrusche/project-sandbox), [abox](https://github.com/phuesler/agent-sandbox) (Incus containers or
 VMs), [agent-sandbox](https://github.com/johnowl/agent-sandbox) (dev containers and mitmproxy).
-
-**Compared to egzo:** nono and `srt` are much lighter: no container engine and no image. The microVM ones give each agent a kernel of its own out
-of the box. egzo adds the layer above: many agents, messages between them, and a web UI for you or a team.
 
 ## microVM building blocks
 
@@ -73,8 +70,7 @@ For building your own sandbox rather than running an agent as is. All three run 
 | [Claude Squad](https://github.com/smtg-ai/claude-squad) | terminal app over tmux | your machine, a worktree each | AGPL-3.0 |
 | [Sandcastle](https://github.com/mattpocock/sandcastle) | TypeScript library to script sandboxed agents | process sandbox, container or hosted microVM | MIT |
 
-**Compared to egzo:** those that run agents on your machine are quicker to start, and the agents get your tools and logins as they are. That is the
-convenience, and also what egzo is trying to avoid. A worktree separates the agents' changes; it is not a sandbox.
+A worktree separates the agents' changes; it is not a sandbox.
 
 ## Hosted sandboxes
 
