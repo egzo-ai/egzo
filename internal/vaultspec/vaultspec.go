@@ -79,6 +79,16 @@ func SecretKeyNote(backendName string, settings Settings, secretName string) str
 	return spec.SecretKeyNote(settings, secretName)
 }
 
+// SplitItemField splits a backend secret name <item>/<field> at the last slash. Item IDs or titles may contain a
+// slash (base64 item IDs can); the field name cannot.
+func SplitItemField(name string) (item, field string, ok bool) {
+	index := strings.LastIndex(name, "/")
+	if index < 0 {
+		return "", "", false
+	}
+	return name[:index], name[index+1:], true
+}
+
 // firstOption returns the first option key sorted, for a backend that takes none.
 func firstOption(options map[string]string) string {
 	if len(options) == 0 {

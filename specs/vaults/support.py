@@ -89,7 +89,7 @@ def rows(result):
     """The secret lines of `egzo project check` as {reference: line}."""
     found = {}
     for line in result.stdout.splitlines():
-        match = re.match(r"(?:ok|warn|fail)\s+secret (\S+) (.*)", line)
+        match = re.match(r"(?:ok|warn|fail)\s+secret (.+?) (is .*)$", line)
         if match:
             found[match.group(1)] = line
     return found

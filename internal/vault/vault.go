@@ -73,6 +73,7 @@ func register(name string, read func(Settings, string, string, bool) (string, er
 func init() {
 	register(EnvBackend, readEnvBackend)
 	register("pass", readPassBackend)
+	register("vaultwarden", readVaultwardenBackend)
 }
 
 // Lookup returns the backend named name, including the built-in env backend.
@@ -169,7 +170,7 @@ type CheckResult struct {
 }
 
 // Check reads each secret through its backend and returns a stable status without ever returning a value. It is the
-// API `egzo project check` formats and the backend integration tests call without a project or an engine.
+// API `egzo project check` formats; tests can also call it without a project or an engine.
 func Check(opts CheckOptions) []CheckResult {
 	vaults := make(map[string]CheckVault, len(opts.Vaults))
 	for _, vault := range opts.Vaults {
