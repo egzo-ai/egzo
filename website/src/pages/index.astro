@@ -6,6 +6,7 @@ import { Code } from 'astro:components';
 import agentsDesktop from '../assets/agents-desktop.png';
 import agentsPhone from '../assets/agents-phone.png';
 import inboxPhone from '../assets/inbox-phone.png';
+import { hubImage } from '../../repo.mjs';
 import agentsYaml from '../snippets/agents.yaml?raw';
 import egressYaml from '../snippets/egress.yaml?raw';
 
@@ -15,7 +16,13 @@ const github = 'https://github.com/egzo-ai/egzo';
 const title = 'egzo: sandbox your coding agents, run them from your phone';
 const description =
   'Egzo runs Claude Code, Codex, OpenCode and pi in containers that reach only what you allow, with a self-hosted web UI that works on your phone.';
-const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
+const runHub = `PW=$(openssl rand -hex 12); docker run -d \\
+  --name egzo-hub --restart unless-stopped \\
+  -p 8080:8080 -v egzo-hub-data:/data \\
+  -e EGZO_PUBLIC_URL=http://localhost:8080 \\
+  -e EGZO_ADMIN_PASSWORD="$PW" \\
+  ${hubImage} \\
+  && echo "admin password: $PW"`;
 const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' } as const;
 ---
 
@@ -40,8 +47,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         <div>
           <h1>Sandbox your coding agents. Run them from your phone.</h1>
           <p class="lead">{description}</p>
-          <pre class="install" tabindex="0"><code>{install}</code></pre>
-          <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href={github}>View on GitHub</a></p>
+          <p class="actions"><a class="button" href="#start">Get started</a> <a href={github}>View on GitHub</a></p>
           <p class="note">Linux, with Docker. Open source, AGPL-3.0.</p>
         </div>
         <Image class="phone" src={inboxPhone} width={390} densities={[1, 2]} loading="eager"
@@ -114,10 +120,18 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         <Code code={agentsYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
       </section>
 
-      <section class="wrap end">
-        <h2>Try it</h2>
-        <pre class="install" tabindex="0"><code>{install}</code></pre>
-        <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href="https://github.com/egzo-ai/egzo-examples">Example projects</a></p>
+      <section class="wrap end" id="start">
+        <h2>Start with the hub</h2>
+        <p>The hub is one container. Run it on your machine:</p>
+        <pre class="install" tabindex="0"><code>{runHub}</code></pre>
+        <p>
+          Open <code>http://localhost:8080</code> and sign in as <code>admin</code>. The <a href={`${base}/docs/quick-start/`}>quick start</a> takes
+          you from there to your first project and agent.
+        </p>
+        <p class="note">
+          This one is plain HTTP, and other machines on your network can reach it. To run it for real, with TLS and single sign-on, see{' '}
+          <a href={`${base}/docs/hub/`}>the hub</a>.
+        </p>
       </section>
     </main>
   </body>
@@ -155,6 +169,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .split { display: grid; gap: 2.5rem clamp(2rem, 6vw, 5rem); align-items: center; }
   .split > * { min-width: 0; }
   .hero { padding-top: clamp(1.5rem, 4vw, 3rem); }
+  .hero .actions { margin-top: 2rem; }
   .lead { margin-top: 1.5rem; font-size: 1.1rem; color: var(--text-2); }
   .note { font-size: 0.875rem; color: var(--text-2); }
   .phone { width: 100%; max-width: 22rem; margin-inline: auto; border: 1px solid light-dark(#0b1212, #6b6b6b); border-radius: 1.75rem; }
