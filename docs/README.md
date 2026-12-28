@@ -12,6 +12,7 @@ Bugs and ideas are [GitHub issues](https://github.com/egzo-ai/egzo/issues).
    - [Using gVisor](gvisor.md): why, the cost, the two flags, terminal quirks
    - [Using sysbox](sysbox.md): what a user namespace per container gives an agent, and what it does not
    - [Using Kata Containers](kata.md): a VM per agent, named per template; installing it, disks, what differs
+   - [Using Windows (WSL2)](windows.md): egzo in a WSL2 distro, what was tried, what to know
 
 ## Using egzo
 
