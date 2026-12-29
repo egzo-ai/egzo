@@ -45,6 +45,7 @@ portable golang tool, tested heavily on Linux with Docker and Podman, and on Win
 | [Clawker](https://github.com/schmitthub/clawker) | container | you log in inside the container | firewall on by default | MIT |
 | [Cleat](https://github.com/cleatdev/cleat) (Claude Code) | container | your Claude login is shared into the container | open by default; allowlist on Docker Desktop for macOS | MIT |
 | [Leash](https://github.com/strongdm/leash) (StrongDM) | container, Cedar policies | API keys forwarded to the agent | set by policy, all monitored | Apache-2.0 |
+| [IronCurtain](https://github.com/provos/ironcurtain) (research prototype) | container; MCP tool calls checked against rules compiled from plain English | placeholder | denied by default, allowlist | Apache-2.0 |
 
 Smaller ones: [Drop](https://github.com/wrr/drop) (Linux, your own distribution's programs with a separate home, optional gVisor),
 [project-sandbox](https://github.com/pkrusche/project-sandbox), [abox](https://github.com/phuesler/agent-sandbox) (Incus containers or
@@ -98,6 +99,7 @@ Young or small projects with ideas close to Egzo's. Expect them to change quickl
 | [DevIntern](https://github.com/getdevintern/devintern) | worker that turns Jira, Linear and GitHub issues into pull requests | your machine | FSL-1.1, paid for unattended work on private repositories |
 | [Chord](https://chord.xerus.ai) | desktop app where a team plans, runs and reviews agents together | your machine, a worktree each | not stated |
 | [Airflow](https://github.com/lucky-straight/airflow) | end-to-end encrypted team chat for people and their agents (not Apache Airflow) | your machine, a worktree each | PolyForm Noncommercial |
+| [omac](https://github.com/getomac/omac) | web cockpit for Claude agents, also on a phone: they work in parallel, you answer their questions and approve the merges | your machine, a server or worker machines, a worktree each | AGPL-3.0 |
 
 Two that cover one piece rather than the whole:
 
