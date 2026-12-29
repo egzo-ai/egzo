@@ -146,6 +146,11 @@ func (h *Hub) handleEvent(ctx context.Context, project string, event links.Event
 			return err
 		}
 	}
+	if event.Type == "archived" && event.ID != "" {
+		if err := h.store.ArchiveMessage(ctx, project, event.ID, event.Time); err != nil {
+			return err
+		}
+	}
 	// what an agent did to the project's agents, through the link: the hub records it, it did not approve it (the template's spawns: did)
 	audited := agentOperation[event.Type] && strings.HasPrefix(event.Actor, "agent:")
 	if audited {

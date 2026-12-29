@@ -168,11 +168,11 @@
             {#if long(i)}<button type="button" class="more" onclick={() => (expanded[i.id] = !expanded[i.id])}>{expanded[i.id] ? "Show less" : "Show all"}</button>{/if}
 
             {#if archived}
-              {#if isAgentMessage(i)}
+              {#if !i.resolved && i.archived}
                 <footer class="answer" data-testid="inbox-answer">
                   <span class="muted">archived</span>
                   <span class="grow"></span>
-                  {#if i.archived}<time class="muted" title={stamp(i.archived)}>{ago(i.archived)}</time>{/if}
+                  <time class="muted" title={stamp(i.archived)}>{ago(i.archived)}</time>
                 </footer>
               {:else}
                 <footer class="answer" data-testid="inbox-answer">
@@ -194,7 +194,7 @@
                 {/each}
                 <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "done", text: "" })}>Other answer…</button>
                 <button type="button" class="btn" data-size="sm" disabled={busy === i.id} onclick={() => (writing = { id: i.id, outcome: "declined", text: "" })}>Decline</button>
-                <button type="button" class="btn" data-size="sm" data-variant="quiet" title="It needs no answer any more: the agent reads “Dismissed”" disabled={busy === i.id} onclick={() => send(i, { text: "Dismissed", outcome: "done" })}>Dismiss</button>
+                <button type="button" class="btn" data-size="sm" data-variant="quiet" title="Takes it out of the inbox without answering the agent" disabled={busy === i.id} onclick={() => archive(i)}>Archive</button>
                 <span class="grow"></span>
                 <a class="btn" data-size="sm" data-variant="quiet" href={href.agent(i.project, i.agent)}>Open chat</a>
               </footer>

@@ -79,7 +79,7 @@ export const api = {
   /** Answers one: a text and an outcome, or one of its choices. */
   answer: (id: string, message: string, body: { text?: string; outcome?: string; choice?: string }) =>
     request<{ ok: true }>("POST", `/inbox/${enc(id)}/${enc(message)}`, body),
-  /** Archives an agent reply or update on one of the user's own requests. */
+  /** Takes an inbox message out of the inbox and into the archive, without answering the agent. */
   archiveInbox: (id: string, message: string) => request<{ ok: true }>("POST", `/inbox/${enc(id)}/${enc(message)}/archive`, {}),
 
   /** Every registration, whatever its state: operators. */

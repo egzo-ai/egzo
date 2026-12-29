@@ -100,6 +100,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /messages", s.listMessages)
 	mux.HandleFunc("GET /messages/{id}", s.getMessage)
 	mux.HandleFunc("POST /messages/{id}/resolve", s.resolveForOperator)
+	mux.HandleFunc("POST /messages/{id}/archive", s.archiveForOperator)
 	mux.HandleFunc("POST /messages/{id}/undelivered", s.reportUndelivered)
 	mux.HandleFunc("GET /agents", s.agents)
 	mux.HandleFunc("PUT /agents/{id}", s.registerAgent)
@@ -500,7 +501,7 @@ func (s *server) listMessages(w http.ResponseWriter, r *http.Request) {
 		if all {
 			return true
 		}
-		return (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
+		return (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved && !m.Archived
 	})
 	_ = json.NewEncoder(w).Encode(messages) // the client went away: nothing to tell it
 }
@@ -512,6 +513,29 @@ func (s *server) getMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(message) // the client went away: nothing to tell it
+}
+
+// archiveForOperator is a person archiving a message an agent sent them, without answering it or notifying the agent.
+func (s *server) archiveForOperator(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Actor string `json:"actor"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
+		http.Error(w, "expected {\"actor\": \"operator or user:<id>\"}", http.StatusBadRequest)
+		return
+	}
+	if body.Actor == "" {
+		body.Actor = "operator"
+	}
+	if !names.Actor(body.Actor, "user", "agent") || !isHuman(body.Actor) {
+		http.Error(w, "invalid actor", http.StatusBadRequest)
+		return
+	}
+	if err := s.archiveForPerson(body.Actor, r.PathValue("id")); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // resolveForOperator is a person answering a question or closing a request addressed to them. It answers the resolution's id, and

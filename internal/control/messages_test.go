@@ -796,3 +796,79 @@ func TestOnlyWhatComesNextBeginsBySayingWhereThatIs(t *testing.T) {
 		t.Error("reading from a seq has no start line")
 	}
 }
+
+func TestArchivingAMessageKeepsItListableWithoutAnsweringOrNotifyingTheAgent(t *testing.T) {
+	r := newRig(t)
+	r.project("coder")
+	request := r.fromUser("deploy it?")
+	question, err := r.srv.ask(testID("coder"), request, "to staging or production?", []string{"staging", "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, waiting := r.srv.overlay(testID("coder")); !waiting {
+		t.Fatal("setup: the question is not waiting")
+	}
+	before := len(r.srv.events.all())
+	archive := func(actor string) int {
+		t.Helper()
+		response := r.asOperator("POST", "/v1/messages/"+question+"/archive", `{"actor":"`+actor+`"}`)
+		response.Body.Close()
+		return response.StatusCode
+	}
+	if code := archive("user:8"); code != http.StatusBadRequest {
+		t.Errorf("another user archiving it = %d, want 400", code)
+	}
+	if code := archive("user:7"); code != http.StatusNoContent {
+		t.Fatalf("archive = %d", code)
+	}
+	events := r.srv.events.all()[before:]
+	if len(events) != 1 || events[0].Type != "archived" || events[0].ID != question || events[0].Actor != "user:7" {
+		t.Errorf("archiving wrote %+v, want one archived event only", events)
+	}
+	m, _ := r.srv.events.message(question)
+	if !m.Archived || m.State == stateResolved {
+		t.Errorf("archived message = %+v", m)
+	}
+	if _, waiting := r.srv.overlay(testID("coder")); waiting {
+		t.Error("an archived question still counts as waiting")
+	}
+	sent := r.srv.sentBy(testID("coder"))
+	if len(sent) != 1 || sent[0].ID != question || !sent[0].Archived {
+		t.Errorf("sent = %+v; the agent must still list the archived message", sent)
+	}
+	// It is idempotent, and the list of open messages omits it while --all keeps it with archived.
+	if code := archive("user:7"); code != http.StatusNoContent {
+		t.Errorf("archiving it again = %d", code)
+	}
+	if got := len(r.srv.events.all()) - before; got != 1 {
+		t.Errorf("archiving it again wrote %d events, want 1", got)
+	}
+	response := r.asOperator("GET", "/v1/messages?all=1&agent="+testID("coder"), "")
+	var all []Message
+	decode(t, response, &all)
+	found := false
+	for _, m := range all {
+		if m.ID == question {
+			found = m.Archived
+		}
+	}
+	if !found {
+		t.Errorf("--all did not list the archived message with archived true: %+v", all)
+	}
+	response = r.asOperator("GET", "/v1/messages?agent="+testID("coder"), "")
+	var open []Message
+	decode(t, response, &open)
+	for _, m := range open {
+		if m.ID == question {
+			t.Errorf("the archived message is still listed as pending: %+v", m)
+		}
+	}
+	// A restarted control sidecar rebuilds archived from the event log.
+	again, err := newServer(r.srv.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := again.events.message(question); !ok || !got.Archived {
+		t.Errorf("after restart: %+v, %v", got, ok)
+	}
+}

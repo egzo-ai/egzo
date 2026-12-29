@@ -91,6 +91,7 @@ export interface InboxItem {
   outcome?: string;
   answer?: string;
   answeredBy?: string;
+  /** When a person archived it: a reply or update, or a request/question archived without answering the agent. */
   archived?: string;
   /** The job request a kind "job" card waits on. */
   job?: JobView;

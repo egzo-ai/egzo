@@ -261,3 +261,30 @@ def test_message_ls_filters_by_recipient_sender_kind_and_state(pair, team):
         assert refused.returncode != 0 and value in refused.stderr
     assert p.sh("msg send", b.name, "through the alias").returncode == 0, "msg is an alias of message"
     assert p.sh("message reply", "m" + "0" * 32, "x").returncode != 0
+
+
+def test_an_archived_request_is_kept_listed_for_its_agent_without_a_reply_or_notice(pair, team):
+    a, b = pair
+    code, sent = a.send("operator", "need approval", subject="Approve")
+    assert code in (200, 201), sent
+    message_id = sent["id"]
+    sidecar = team.container("control").name
+    done = subprocess.run(
+        team.engine.command("exec", "-i", sidecar, "/egzo", "control", "request", "POST", f"/v1/messages/{message_id}/archive"),
+        input=json.dumps({"actor": "operator"}),
+        text=True,
+        capture_output=True,
+        env={**os.environ, **team.engine.env},
+    )
+    assert done.returncode == 0, done.stderr
+    assert team.events_of(message_id, "resolved") == [], "archiving sends no resolution"
+    assert not [e for e in team.events_of(message_id, "message") if e.get("data", {}).get("kind") == "resolution"], "no reply is sent"
+    assert [e["type"] for e in team.events_of(message_id, "archived")] == ["archived"], "archiving is one event"
+
+    listed = {item["id"]: item for item in a.call("GET", "/v1/messages?sent=1")[1]}
+    assert listed[message_id]["archived"] is True and listed[message_id]["state"] == "queued", "the agent still sees it, archived"
+    sent_mcp = {item["id"]: item for item in a.tool("list_messages")["structuredContent"]["sent"]}
+    assert sent_mcp[message_id]["archived"] is True, "list_messages shows it archived"
+
+    assert message_id not in team.messages(), "an archived message is not pending"
+    assert team.messages("--all")[message_id]["STATE"] == "archived", "message ls --all says it is archived"

@@ -123,10 +123,13 @@ type Message struct {
 	Hops    int       `json:"-"`
 	Notice  string    `json:"-"` // which notice from egzo it is: noticeAccess, noticeUndelivered, noticeOperation or noticeJob
 	// ResolvedBy and Resolution are, for a resolved request or question, who closed it and the resolution they sent.
-	ResolvedBy string    `json:"-"`
-	Resolution string    `json:"-"`
-	Attempts   int       `json:"-"`
-	Deadline   time.Time `json:"-"`
+	ResolvedBy string `json:"-"`
+	Resolution string `json:"-"`
+	// Archived is set when one of the hub's users archived a message an agent sent them, without answering it. The message stays
+	// listable and is not resolved; archive sends no resolution and announces nothing to the agent.
+	Archived bool      `json:"archived,omitempty"`
+	Attempts int       `json:"-"`
+	Deadline time.Time `json:"-"`
 }
 
 // messageData is what a `message` event carries besides its text.
@@ -164,7 +167,7 @@ func (s *store) setState(m *Message, state string) {
 			s.open[agent]++
 		}
 	}
-	if agent := agentOf(m.From); agent != "" && m.Kind == kindQuestion && old != stateResolved && state == stateResolved {
+	if agent := agentOf(m.From); agent != "" && m.Kind == kindQuestion && old != stateResolved && state == stateResolved && !m.Archived {
 		s.waiting[agent]--
 	}
 }
@@ -242,6 +245,13 @@ func (s *store) index(event Event) {
 		if m := s.messages[event.ID]; m != nil && m.State == stateAnnounced {
 			s.setState(m, stateUnconfirmed)
 			delete(s.announced, event.ID)
+		}
+	case "archived":
+		if m := s.messages[event.ID]; m != nil && !m.Archived {
+			m.Archived = true
+			if agent := agentOf(m.From); agent != "" && m.Kind == kindQuestion && m.State != stateResolved {
+				s.waiting[agent]--
+			}
 		}
 	case "resolved":
 		if m := s.messages[event.ID]; m != nil {
@@ -544,7 +554,7 @@ func (s *server) send(req sendRequest) (Message, Event, error) {
 		}
 	}
 	open := s.events.messagesOf(req.To, func(m Message) bool {
-		return m.To == req.To && (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
+		return m.To == req.To && (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved && !m.Archived
 	})
 	if len(open) >= maxOpenPerRecipient {
 		return Message{}, Event{}, conflict("%s already has %d open requests, the most one recipient may have: wait for it to resolve some", req.To, maxOpenPerRecipient)
@@ -780,6 +790,27 @@ func (s *server) resolveForPerson(actor, id, text, outcome, key string) (resolut
 	return resolution, false, err
 }
 
+// archiveForPerson archives a message an agent sent a person, as the hub's inbox does when the person clicks Archive: the message is
+// marked archived and stays listable, with no resolution, no announcement and no notice to the agent. keyed retries are naturally
+// idempotent: archiving an archived message changes nothing. Only the message's recipient (or the operator) may archive it.
+func (s *server) archiveForPerson(actor, id string) error {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	m, ok := s.events.message(id)
+	if !ok {
+		return errNoSuchMessage
+	}
+	if !isHuman(m.To) || (strings.HasPrefix(actor, "user:") && m.To != actor) {
+		return badRequest("message %s is addressed to %s: only it can archive it", id, s.displayAddress(m.To))
+	}
+	if m.Archived {
+		return nil
+	}
+	about := involved(m.From, m.To)
+	_, err := s.events.append(Event{Type: "archived", AgentID: about, AgentName: s.agentName(about), Actor: actor, ID: m.ID})
+	return err
+}
+
 // update tells the sender of a request how it is going. It is announced to an idle sender like a reply, supersedes an earlier
 // unread update on the same request, and leaves the request open.
 func (s *server) update(agent, id, text string) (string, error) {
@@ -889,7 +920,7 @@ func (s *server) listFor(agent string) []Message {
 }
 
 // Sent is a request or question an agent sent and that is not resolved, as its sender sees it: where it stands
-// (queued, announced, fetched, unconfirmed) and the latest update on it.
+// (queued, announced, fetched, unconfirmed, or archived when a person archived it) and the latest update on it.
 type Sent struct {
 	Message
 	LatestUpdate *Note `json:"latest_update,omitempty"`

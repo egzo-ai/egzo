@@ -84,3 +84,44 @@ func TestTheInboxListsAgentRepliesAndUpdatesAndArchivesThem(t *testing.T) {
 	}
 	r.waitFor("the reply to leave the count", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(0) })
 }
+
+func TestTheInboxArchivesARequestWithoutNotifyingTheAgentEvenWhenItIsRemoved(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	b := r.browser()
+	b.signIn("admin")
+	me := "user:" + r.userID("admin")
+	web.SetAgent(agent("coder-1", me))
+	web.PushEvent(links.Event{Type: "message", ID: "m1", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: "agent:" + fake.IDOf("coder-1"), To: me,
+		Kind: "request", Subject: "Fix the login", Text: "fix it"})
+	r.waitFor("the session to count it", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(1) })
+	web.RemoveAgent("coder-1")
+	if code, out := b.post("/inbox/"+r.id("web")+"/m1", map[string]string{"text": "x"}); code == 200 {
+		t.Fatalf("a removed agent's request was answered: %d %v", code, out)
+	}
+	if code, out := b.post("/inbox/"+r.id("web")+"/m1/archive", json_{}); code != 200 {
+		t.Fatalf("archive = %d %v", code, out)
+	}
+	if _, out := b.get("/inbox"); len(list(out, "items")) != 0 {
+		t.Errorf("inbox after archiving = %v", out)
+	}
+	_, out := b.get("/inbox?archived=1")
+	items := list(out, "items")
+	if len(items) != 1 || items[0]["id"] != "m1" || items[0]["archived"] == nil || items[0]["resolved"] != nil {
+		t.Errorf("archive = %v", out)
+	}
+	calls := web.Calls()
+	foundArchive, foundResolve := false, false
+	for _, c := range calls {
+		if c == "archive m1 "+me {
+			foundArchive = true
+		}
+		if len(c) >= len("resolve ") && c[:len("resolve ")] == "resolve " {
+			foundResolve = true
+		}
+	}
+	if !foundArchive || foundResolve {
+		t.Errorf("project calls = %v; want archive and no resolve", calls)
+	}
+	r.waitFor("the archived message to leave the count", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(0) })
+}

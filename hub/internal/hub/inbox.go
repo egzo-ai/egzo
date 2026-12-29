@@ -14,6 +14,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 // The inbox is where a user answers what agents ask them and sees what agents reply to their own requests, in every project they see:
@@ -175,8 +176,10 @@ func (h *Hub) Inbox(ctx context.Context, user store.User, archived bool) ([]Inbo
 	return out, nil
 }
 
-// ArchiveInboxMessage takes an agent's reply or update on one of the user's own requests out of their inbox. It is the reply's
-// resolution or update message id; only a message addressed to the user and answering the user's own request can be archived.
+// ArchiveInboxMessage takes a message out of the user's inbox and into their archive without answering the agent. A request or question
+// an agent sent the user can always be archived, even when the agent is gone or the project is offline; the project's control sidecar is
+// told when it can be, so the agent still lists the message, marked archived, and is not notified. An agent's reply or update on the
+// user's own request is archived the same way, without a resolution.
 func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project, id string) error {
 	if _, err := h.access(ctx, user, project); err != nil {
 		return err
@@ -188,35 +191,62 @@ func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project,
 	if err != nil {
 		return err
 	}
-	if m.To != rbac.Actor(user.ID) || (m.Kind != "resolution" && m.Kind != "update") {
-		return ErrNotFound
-	}
-	operatorFailure := m.From == "operator" && m.Kind == "resolution"
-	if agentIDOf(m.From) == "" && !operatorFailure {
-		return ErrNotFound
-	}
-	parent, err := h.store.MessageOf(ctx, project, m.Re)
-	if errors.Is(err, store.ErrNotFound) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if parent.From != m.To || (parent.Kind != "request" && parent.Kind != "question") {
+	if m.To != rbac.Actor(user.ID) {
 		return ErrNotFound
 	}
 	agentAddr := m.From
-	if agentIDOf(agentAddr) == "" {
-		agentAddr = parent.To
-	}
-	if agentIDOf(agentAddr) == "" {
+	switch m.Kind {
+	case "request", "question":
+		if agentIDOf(m.From) == "" {
+			return ErrNotFound
+		}
+	case "resolution", "update":
+		operatorFailure := m.From == "operator" && m.Kind == "resolution"
+		if agentIDOf(m.From) == "" && !operatorFailure {
+			return ErrNotFound
+		}
+		parent, err := h.store.MessageOf(ctx, project, m.Re)
+		if errors.Is(err, store.ErrNotFound) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if parent.From != m.To || (parent.Kind != "request" && parent.Kind != "question") {
+			return ErrNotFound
+		}
+		if agentIDOf(agentAddr) == "" {
+			agentAddr = parent.To
+		}
+		if agentIDOf(agentAddr) == "" {
+			return ErrNotFound
+		}
+	default:
 		return ErrNotFound
 	}
 	if err := h.store.ArchiveMessage(ctx, project, id, time.Now().UTC()); err != nil {
 		return err
 	}
+	if agentIDOf(agentAddr) != "" {
+		h.archiveOnProject(project, id, rbac.Actor(user.ID))
+	}
 	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "inbox.archive", Project: project, AgentID: agentIDOf(agentAddr), Detail: id, Allowed: true})
 	return nil
+}
+
+// archiveOnProject tells the project's control sidecar that one of its user's inbox messages was archived, so its agent still lists the
+// message with archived: true and nothing is announced. It is best effort: the hub has archived the message already, and a project
+// offline, without the messages-archive feature, or whose control sidecar no longer has the message changes nothing.
+func (h *Hub) archiveOnProject(project, id, actor string) {
+	c := h.connected(project)
+	if c == nil || !c.served.Load() || !c.uses(hublink.FeatureMessagesArchive) {
+		return
+	}
+	archiveCtx, cancel := context.WithTimeout(context.Background(), readLimit)
+	defer cancel()
+	if err := h.call(archiveCtx, project, func(ctx context.Context, e links.Engine) error { return e.Archive(ctx, id, actor) }); err != nil {
+		h.log.Warn("tell a project that a message was archived", "project", project, "message", id, "err", err)
+	}
 }
 
 // chatWaits lists the agents working for the user that wait on them in their chat, in every project they see.

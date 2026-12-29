@@ -462,6 +462,23 @@ func (e *Engine) Undelivered(ctx context.Context, message, reason string) error 
 	return nil
 }
 
+// Archive is one of the hub's users archiving a message an agent sent them, without sending a resolution or notifying the agent.
+func (e *Engine) Archive(ctx context.Context, message, actor string) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbArchive)); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.dropped(); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(actor, "user:") {
+		return fmt.Errorf("the hub archives as user:<id>, not as %q", actor)
+	}
+	e.record("archive %s %s", message, actor)
+	return nil
+}
+
 // AuditFollows lists the since of every connection, in order.
 func (e *Engine) AuditFollows() []time.Time {
 	e.mu.Lock()
