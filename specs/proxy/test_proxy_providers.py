@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""Model providers and the proxy (#148): an agent holds a stand-in for the key of each provider it lists, and of no other, and the proxy
+"""Model providers and the proxy (#148): an agent holds a stand-in for the key of the provider its template names, and of no other, and the proxy
 swaps it for that account's key. Two agents with one egress profile can use two accounts at one host. The provider here is one without a
 type, on the specs' stand-in for httpbin.org (sitekit.py), which echoes the headers it receives."""
 
@@ -32,8 +32,8 @@ def sandbox(shared_project, engine):
         providers={"personal": account("env/PERSONAL_KEY"), "work": account("env/WORK_KEY")},
         egress={"default": {}, "reaches": {"allow": ["httpbin.org"]}},
         agents={
-            "mine": custom(image, providers=["personal"]),
-            "work": custom(image, providers=["work"]),
+            "mine": custom(image, provider="personal"),
+            "work": custom(image, provider="work"),
             "none": custom(image, egress="reaches"),
             "denied": custom(image),
         },
@@ -60,7 +60,7 @@ def received(probe, name, value):
     return json.loads(echoed.stdout)["headers"].get("X-Egzo-Secret")
 
 
-def test_two_agents_of_one_profile_each_use_the_account_they_list(sandbox, engine, probe):
+def test_two_agents_of_one_profile_each_use_the_account_they_name(sandbox, engine, probe):
     mine, work = sandbox.spawn("mine"), sandbox.spawn("work")
     held = {name: probe.env(name)["LLM_KEY"] for name in (mine, work)}
     assert all(PLACEHOLDER.fullmatch(value) for value in held.values()) and held[mine] != held[work]
@@ -74,7 +74,7 @@ def test_two_agents_of_one_profile_each_use_the_account_they_list(sandbox, engin
     assert PERSONAL not in log and WORK not in log
 
 
-def test_an_agent_that_lists_no_provider_holds_none_and_reaches_none(sandbox, probe):
+def test_an_agent_that_names_no_provider_holds_none_and_reaches_none(sandbox, probe):
     name = sandbox.spawn("denied")
     assert "LLM_KEY" not in probe.env(name)
     assert probe.curl(name, "https://httpbin.org/headers").returncode != 0, "the host comes with the provider, not with the profile"
