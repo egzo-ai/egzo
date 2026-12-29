@@ -84,11 +84,13 @@ OpenCode and Codex in one project, ready to run.
 ```yaml
 # egzo.yaml
 secret_key: env/EGZO_PROJECT_SECRET_KEY    # seals what egzo keeps at rest: `openssl rand -hex 32`
+providers:                           # your accounts: the agents never see the real keys
+  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }
+
 egress:
   default:                           # one profile for everyone; anything not allowed is denied
-    allow: [platform.claude.com]
+    allow: [platform.claude.com, models.opencode.ai]
     services:
-      anthropic: env/ANTHROPIC_API_KEY
       github: env/GITHUB_TOKEN
 
 workspaces:
@@ -98,6 +100,7 @@ workspaces:
 agents:
   architect:
     harness: claude-code
+    provider: anthropic
     workspaces: [repo]
     prompt: ./prompts/architect.md   # "You are a senior software architect..."
     spawns: [coder]                  # it may start coders, to hand them the work
@@ -108,6 +111,8 @@ agents:
 
   coder:
     harness: opencode
+    provider: anthropic
+    model: claude-sonnet-5-5
     workspaces: [repo]
     prompt: ./prompts/coder.md       # "Make no mistake"
     settings:                        # same for OpenCode

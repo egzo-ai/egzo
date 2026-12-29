@@ -68,6 +68,19 @@ func servicesOf(resolved *config.Resolved, statuses map[string]proxy.SignInStatu
 			byName[name][i].info.Profiles = append(byName[name][i].info.Profiles, profile)
 		}
 	}
+	// A provider is listed as a service is: to the proxy it is one, of the profiles of the agents that use it.
+	for name, provider := range resolved.Providers {
+		var in []string
+		for _, agent := range resolved.Agents {
+			if agent.Provider == name && !slices.Contains(in, agent.Egress) {
+				in = append(in, agent.Egress)
+			}
+		}
+		sort.Strings(in)
+		info := serviceInfo(name, provider.Service(), statuses, statusErr)
+		info.Profiles = in
+		byName[name] = append(byName[name], &entry{info: info})
+	}
 	names := make([]string, 0, len(byName))
 	for name := range byName {
 		names = append(names, name)
@@ -79,8 +92,8 @@ func servicesOf(resolved *config.Resolved, statuses map[string]proxy.SignInStatu
 		}
 	}
 	for name, agent := range resolved.Agents {
-		profile := resolved.Egress[agent.Egress]
-		t := hublink.TemplateServices{Profile: agent.Egress, Services: []string{}, Model: stack.ModelServices(profile, agent.Harness)}
+		profile := resolved.ProfileOf(agent)
+		t := hublink.TemplateServices{Profile: agent.Egress, Services: []string{}, Model: stack.ModelServices(resolved, agent)}
 		if profile != nil {
 			for service := range profile.Services {
 				t.Services = append(t.Services, service)

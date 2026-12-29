@@ -29,8 +29,9 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 	if project.Proxy != nil && project.Proxy.Upstream != nil {
 		policy.Upstream = &proxy.Upstream{CA: secrets[upstreamCAKey], PrivateHosts: project.Proxy.Upstream.PrivateHosts}
 	}
-	for _, name := range usedProfiles(project) {
-		profile := project.Egress[name]
+	profiles := usedProfiles(project)
+	for _, name := range sortedKeys(profiles) {
+		profile := profiles[name]
 		entry := proxy.Profile{Allow: append([]string{}, profile.Allow...)}
 		for _, serviceName := range sortedKeys(profile.Services) {
 			service := profile.Services[serviceName]
@@ -70,20 +71,16 @@ func BuildPolicy(project *config.Resolved, secrets map[string]string) proxy.Poli
 	return policy
 }
 
-// usedProfiles lists, sorted, the egress profiles some agent or job template of the project runs under.
-func usedProfiles(project *config.Resolved) []string {
-	seen := map[string]bool{}
-	for _, agent := range project.Agents {
-		if project.Egress[agent.Egress] != nil {
-			seen[agent.Egress] = true
-		}
-	}
+// usedProfiles are the policies some agent or job template of the project runs under: an agent's is its egress profile and its provider
+// (config.Resolved.ProfileOf), a job's an egress profile alone.
+func usedProfiles(project *config.Resolved) map[string]*config.ResolvedProfile {
+	used := project.AgentProfiles()
 	for _, job := range project.Jobs {
-		if project.Egress[job.Egress] != nil {
-			seen[job.Egress] = true
+		if profile := project.Egress[job.Egress]; profile != nil {
+			used[job.Egress] = profile
 		}
 	}
-	return sortedKeys(seen)
+	return used
 }
 
 // BindingFor is what the proxy needs to let an instance through: its id, its credentials, the profile of its template and
@@ -102,21 +99,10 @@ const upstreamCAKey = "proxy.upstream.ca"
 // a job may request, the secret key, and the upstream CA. A secret that cannot be read is an error: an agent must not start
 // without the credentials its profile promises, and a job must not be approvable when its secret is gone.
 func ResolveSecrets(project *config.Resolved, dir string) (map[string]string, error) {
-	// Every profile an agent or a job template runs under: a profile only jobs use holds the credentials of their services too.
-	profiles := map[string]bool{}
-	for _, agent := range project.Agents {
-		profiles[agent.Egress] = true
-	}
-	for _, job := range project.Jobs {
-		profiles[job.Egress] = true
-	}
 	needed := map[string]bool{}
 	keys := map[string]bool{}
-	for name := range profiles {
-		profile := project.Egress[name]
-		if profile == nil {
-			continue
-		}
+	// a profile only jobs use holds the credentials of their services too
+	for _, profile := range usedProfiles(project) {
 		for _, service := range profile.Services {
 			if service.Placeholder != "" && service.SecretRef() != "" {
 				needed[service.SecretRef()] = true
@@ -217,7 +203,11 @@ func checkCredentialKinds(project *config.Resolved, values map[string]string) []
 	var problems []string
 	seen := map[string]bool{}
 	for _, agent := range project.Agents {
-		for name, service := range project.Egress[agent.Egress].Services {
+		profile := project.ProfileOf(agent)
+		if profile == nil {
+			continue
+		}
+		for name, service := range profile.Services {
 			if service.Placeholder == "" || service.SecretRef() == "" || !contains(service.Hosts, "api.anthropic.com") || seen[name+service.SecretRef()] {
 				continue
 			}
@@ -226,11 +216,11 @@ func checkCredentialKinds(project *config.Resolved, values map[string]string) []
 			bearer := slices.ContainsFunc(service.Headers, func(header string) bool { return strings.EqualFold(header, "Authorization") })
 			switch {
 			case !bearer && strings.HasPrefix(value, "sk-ant-oat"):
-				problems = append(problems, fmt.Sprintf("secret %s is a Claude subscription (OAuth) token, but service %q sends it as %s, "+
-					"which api.anthropic.com only accepts for API keys: bind the secret to the anthropic-oauth service instead", service.SecretRef(), name, strings.Join(service.Headers, ", ")))
+				problems = append(problems, fmt.Sprintf("secret %s is a Claude subscription (OAuth) token, but %q sends it as %s, "+
+					"which api.anthropic.com only accepts for API keys: use credential: { method: setup-token, secret: %s } in a provider of type anthropic", service.SecretRef(), name, strings.Join(service.Headers, ", "), service.SecretRef()))
 			case bearer && strings.HasPrefix(value, "sk-ant-api"):
-				problems = append(problems, fmt.Sprintf("secret %s is an Anthropic API key, but service %q sends it as a bearer token, "+
-					"which api.anthropic.com only accepts for subscription tokens: bind the secret to the anthropic service instead", service.SecretRef(), name))
+				problems = append(problems, fmt.Sprintf("secret %s is an Anthropic API key, but %q sends it as a bearer token, "+
+					"which api.anthropic.com only accepts for subscription tokens: use credential: %s in a provider of type anthropic", service.SecretRef(), name, service.SecretRef()))
 			}
 		}
 	}

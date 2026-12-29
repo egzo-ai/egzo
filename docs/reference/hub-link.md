@@ -207,12 +207,11 @@ link carries the decision:
 ## Services
 
 **`services`** answers what the project's agents reach services with ([the hub](../hub.md#services)), read from the spec snapshot `up`
-stored and from the proxy: `Services`, each service of the egress profiles with its `Hosts`, `Paths`, `Kind` (`oauth`, `header`,
+stored and from the proxy: `Services`, each service of the egress profiles and each model provider with its `Hosts`, `Paths`, `Kind` (`oauth`, `header`,
 `placeholder` or `none`), `Secret` (the vault secret's reference, never its value), `Header` or `Placeholder`, the `Profiles` that have it,
 and an OAuth service's `SignIn` as the proxy keeps it (`state` none, live or ended, `ended`, `expires`). A name two profiles define
-differently is there once per definition. `Templates` says by template its `Profile`, the `Services` of that profile and `Model`, the
-service its harness uses for the model: the sign-in its client keeps (`stack.SignInServices`, the one spawn gives), or else the services
-that cover a host its harness calls its model on with a credential (`stack.ModelServices`). `SignInError` says why the proxy could not
+differently is there once per definition. `Templates` says by template its `Profile`, the `Services` of that profile, its provider among them, and `Model`, the
+one its harness uses for the model: its provider, or without one the sign-in its client keeps (`stack.ModelServices`). `SignInError` says why the proxy could not
 tell the sign-ins' states. Names and states only: nothing of a token or a secret's value crosses the link. It is part of `core`
 ([Features](#features)).
 

@@ -61,6 +61,11 @@ func checkNames(file *File, p *problems) {
 			p.addf("workspace %q: a name is %s", name, names.IdentifierRule)
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(file.Providers)) {
+		if !names.Identifier(name) {
+			p.addf("provider %q: a name is %s", name, names.IdentifierRule)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(file.Jobs)) {
 		if !names.Identifier(name) {
 			p.addf("job %q: a name is %s", name, names.IdentifierRule)

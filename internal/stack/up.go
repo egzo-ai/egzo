@@ -298,7 +298,7 @@ func BindInstances(ctx context.Context, c *engine.Client, project string, instan
 	}
 	var failures []error
 	for _, instance := range bindable {
-		if err := bindProxy(ctx, c, project, instance.ID, tokens[instance.ID], p.Templates[instance.Template].Agent.Egress); err != nil {
+		if err := bindProxy(ctx, c, project, instance.ID, tokens[instance.ID], p.Templates[instance.Template].Agent.ProfileName()); err != nil {
 			failures = append(failures, err)
 		}
 	}

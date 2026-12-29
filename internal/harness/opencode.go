@@ -22,9 +22,6 @@ func (openCode) IdleSignal() string { return "state" }
 // "·" is the marker.
 func (openCode) ReadyMarkers() []string { return []string{"·"} }
 
-// ModelHosts are where OpenCode calls its models: Anthropic's API, and OpenCode Go or Console.
-func (openCode) ModelHosts() []string { return []string{"api.anthropic.com", "opencode.ai"} }
-
 // ContainerEnv carries nothing: the agent's stand-ins come in ANTHROPIC_API_KEY and OPENCODE_API_KEY, from the `anthropic` and
 // `opencode` services, which the proxy swaps for the keys.
 func (openCode) ContainerEnv() map[string]string { return map[string]string{} }

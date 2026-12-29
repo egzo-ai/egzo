@@ -74,17 +74,18 @@ Level 1 example:
 
 ```yaml
 secret_key: env/EGZO_PROJECT_SECRET_KEY
+providers:
+  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }    # one account at one model provider
 egress:
   default:                    # the profile agents get when they name none
     allow: [platform.claude.com]
-    services:
-      anthropic: env/ANTHROPIC_API_KEY    # built-in service + its secret
 workspaces:
   repo:
     git: { url: https://github.com/me/repo.git }
 agents:
   claude:
     harness: claude-code
+    provider: anthropic
     workspaces: [repo]        # single workspace => it is the working directory
 ```
 
@@ -162,12 +163,15 @@ vaults:
 proxy:                         # infrastructure of the egress sidecar
   image: ghcr.io/egzo-ai/egzo  # optional override; default is the all-in-one egzo image (`egzo proxy`)
 
+providers:                     # accounts at model providers; an agent names one (docs/providers.md)
+  claude: { type: anthropic, credential: main/anthropic/api-key }
+  go: { type: opencode-go, credential: main/opencode/go-key }
+
 egress:                        # named profiles; an agent links to one (omitted => `default`)
   default:                     # undefined `default` = deny everything
     allow: [platform.claude.com, "*.pypi.org"]   # hosts/globs reachable, no credential
                                # allow: ["*"] grants full internet access (still via the proxy)
-    services:                  # built-in services (anthropic, github, ...) need only a secret
-      anthropic: main/anthropic/api-key
+    services:                  # the built-in service, github, needs only a secret
       github: main/github/token
   operator:
     extends: default           # builds on another profile
@@ -196,7 +200,8 @@ agents:                        # templates: nothing runs until `egzo agent spawn
     workspaces: [repo, scratch] # at /home/agent/workspace/<name>; 2+ => workdir is /home/agent/workspace
     egress: default            # profile name; omitted => default
     # workdir: repo            # optional override (name under /home/agent/workspace, or a path)
-    model: claude-sonnet-5-5
+    provider: claude           # one of providers:, never several
+    model: claude-sonnet-5-5   # the model's id at the provider, without a prefix
     prompt: ./prompts/coder.md
     resources: { cpus: 2, memory: 4g, pids: 4096 }   # pids default 4096
     settings: { permissions: { defaultMode: bypassPermissions } }   # the harness's own, verbatim
@@ -204,6 +209,8 @@ agents:                        # templates: nothing runs until `egzo agent spawn
 
   reviewer:
     harness: opencode
+    provider: go
+    model: glm-5.4             # given to OpenCode as opencode-go/glm-5.4
     workspaces: ["docs:ro"]   # a directory workspace, read-only (a git workspace cannot be :ro)
 
 control: {}                    # orchestrator MCP + status sidecar (always present); no settings yet
@@ -562,9 +569,8 @@ egress:
   instance's stand-ins once it has bound the instance (`GET /agents/{id}/stand-ins` on its operator API) and puts them
   in the container's environment. They survive a proxy restart and a secret's rotation; a new secret key changes them
   (the instances must be spawned again). Without the secret key the proxy swaps nothing.
-- The built-ins give the variables their clients read: `ANTHROPIC_API_KEY` (`x-api-key`), `CLAUDE_CODE_OAUTH_TOKEN`,
-  `OPENCODE_API_KEY`, `OPENAI_API_KEY` (`Authorization`), and `GH_TOKEN` (`Authorization`). A built-in is only a shortcut
-  for a definition the file could write out.
+- The built-in `github` gives the variable its client reads, `GH_TOKEN` (`Authorization`), and a provider the one its harness reads. A
+  built-in is only a shortcut for a definition the file could write out.
 - **`git_credential_helper: { username: <user> }`** on a service makes egzo configure git's credential helper for each of
   its hosts, through `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, answering the user and the stand-in's
   variable, so git over HTTPS sends `Authorization: Basic` with the stand-in as the password. It needs a placeholder and
@@ -647,11 +653,9 @@ egress:
   an **object** with `hosts` defines the service, an object **without** `hosts` binds a credential to a built-in service
   (over an inherited service, it merges into it: `extends` below) and may name nothing else. A binding's method must be the
   service's: a sign-in for an OAuth service, a secret for the others. There is no null form. An object with
-  **`extends: <built-in>`** is that built-in under another name (its hosts, paths, injection, token and revoke URLs,
-  which follow egzo's), with its own `credential` (for OAuth, `method: oauth` alone), `paths` and `inspect`; other keys
-  are refused, and only a built-in can be extended (a service of the profile already is in it). Its own name gives it its
-  own sign-in: one Claude subscription per person, in a profile each.
-- **OAuth services** (`credential: { method: oauth, token_url, revoke_url }`; built in: `chatgpt`). The proxy
+  **`extends: <built-in>`** is that built-in under another name (its hosts, paths and injection, which follow egzo's), with its own `credential`, `paths` and `inspect`; other keys
+  are refused, and only a built-in can be extended (a service of the profile already is in it).
+- **OAuth services** (`credential: { method: oauth, token_url, revoke_url }`, or a provider with `method: oauth`). The proxy
   terminates TLS for the token URL's host: while the service has no live sign-in (none yet, or one that ended), a code
   exchange goes to the provider and the tokens of its answer are kept (sealed with the project secret key,
   `egzo/v1/oauth`, in the private volume) and replaced by stand-ins; a refresh with a stand-in is answered by the proxy;
@@ -677,11 +681,22 @@ egress:
   rules"): `allow` lists combine; `services` and `ssh` merge by name and key by key, so `{ credential: ... }` changes only the
   secret of an inherited definition; `!override` replaces, `!reset` removes; a string over an inherited definition is an error.
   One parent only; cycles and unknown parents are errors, and there is no implicit `default` to extend.
-- **Built-in services** ship with egzo as data. `anthropic-oauth` is for a Claude subscription token (`claude setup-token`, `sk-ant-oat…`), swapped in `Authorization`; the agent then gets its stand-in in `CLAUDE_CODE_OAUTH_TOKEN` instead of `ANTHROPIC_API_KEY`. A token bound to `anthropic`, or an API key to `anthropic-oauth`, is refused at `up`. `anthropic`: `api.anthropic.com`,
-  `ANTHROPIC_API_KEY` in `x-api-key`; `github`: `github.com` and `api.github.com`, `GH_TOKEN` in `Authorization` (`gh`'s `token`, or the
-  password of git's Basic credential, from `git_credential_helper` with `x-access-token`); `opencode`: `opencode.ai` under OpenCode's paths, `OPENCODE_API_KEY` in `Authorization`, for the key
-  (a service account's) of an OpenCode Go or Console workspace (the model list on `models.opencode.ai` needs no credential); `openai`:
-  `api.openai.com`, `OPENAI_API_KEY` in `Authorization`. More later (google-ai, package registries). An object with a built-in's name replaces it.
+- **One built-in service** ships with egzo as data: `github` (`github.com` and `api.github.com`, `GH_TOKEN` in `Authorization`: `gh`'s
+  `token`, or the password of git's Basic credential, from `git_credential_helper` with `x-access-token`). An object with its name replaces it.
+- **Model providers are not services in the file** (`providers:`, [docs/providers.md](docs/providers.md)), as an account is chosen per agent
+  while a profile is shared. An entry is one account at one provider, under a name of the user's; `type` is the provider's id in OpenCode and
+  models.dev. An agent names one, whatever its harness: two are two templates. `model:` is the id at the provider, and egzo adds the
+  harness's prefix.
+  - **To the proxy a provider is one more service**, under its own name, of a policy made for the agents that use it: `<egress
+    profile>+<provider>` (`ResolvedAgent.ProfileName`, `Resolved.ProfileOf`). Isolation, stand-ins, paths, OAuth and the audit are the services'
+    own, and an agent never gets another account's credential. A provider and a service cannot share a name, and one agent's provider and
+    services cannot share a variable, a host or a token URL.
+  - **The types are a hand-written table** (`internal/config/providers.go`): hosts, paths, variable, headers and sign-ins. It decides where a
+    key may go, so it is never fetched or generated; models.dev is only a reference. An entry without a `type` gives the same itself.
+  - What a harness needs to find a provider that is not its own (Claude Code and Codex on OpenCode's models) is filled in when the file is
+    resolved, as the template's `env` and `settings`, which win over it.
+  - A subscription token (`method: setup-token`) and an API key are told apart at `up`, by the value's prefix. OpenCode's types need a
+    `model:`, as a harness left to choose picks one that is billed per use.
   `egzo project check --resolved` prints each profile fully resolved.
 - **ssh servers** (`ssh:` in a profile, a map by name) are the ssh analogue of a secret service: the agent runs `ssh <name>`, the proxy
   holds the key and re-originates the connection. A server has `host` (one exact name or address, no

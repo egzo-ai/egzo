@@ -33,9 +33,6 @@ const (
 
 func (claudeCode) SignInHost() string { return "api.anthropic.com" }
 
-// ModelHosts is where Claude Code calls the model, with a sign-in, an API key or a subscription token.
-func (claudeCode) ModelHosts() []string { return []string{"api.anthropic.com"} }
-
 // SignInEnv carries the sign-in for `claude auth login`, which `egzo agent run` runs when Claude Code has none (Plan).
 // Claude Code refuses a refresh token without its scope.
 func (claudeCode) SignInEnv(s SignIn) map[string]string {
@@ -60,7 +57,7 @@ func claudeSignedIn(home string) bool {
 }
 
 // ContainerEnv carries no key: the agent's stand-in for its API key comes in ANTHROPIC_API_KEY (the `anthropic` service), for a
-// subscription token in CLAUDE_CODE_OAUTH_TOKEN (`anthropic-oauth`), which Claude Code sends as a bearer token. A profile has at
+// subscription token in CLAUDE_CODE_OAUTH_TOKEN (a setup token), which Claude Code sends as a bearer token. A profile has at
 // most one of them, or the `claude` sign-in instead. IS_SANDBOX says the container is a sandbox, which it is: Claude Code refuses
 // bypassPermissions as root without it, and a template's settings: may ask for that mode.
 func (claudeCode) ContainerEnv() map[string]string {

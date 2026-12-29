@@ -49,6 +49,7 @@ type snapshotFile struct {
 			Image      string `yaml:"image"`
 			Build      any    `yaml:"build"`
 			Egress     string `yaml:"egress"`
+			Provider   string `yaml:"provider"`
 			Workspaces []struct{ Name, Mount, Mode string }
 			Model      string          `yaml:"model"`
 			Settings   map[string]any  `yaml:"settings"`
@@ -215,6 +216,10 @@ func (s *Server) templates(w http.ResponseWriter, r *http.Request, user store.Us
 			t.Egress.Allow = append(t.Egress.Allow, profile.Allow...)
 			t.Egress.Services = sortedKeys(profile.Services)
 			t.Egress.SSH = sortedKeys(profile.SSH)
+		}
+		if a.Provider != "" { // to the page one more service: it is not the egress profile's
+			t.Egress.Services = append(t.Egress.Services, a.Provider)
+			slices.Sort(t.Egress.Services)
 		}
 		out = append(out, t)
 	}

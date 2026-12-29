@@ -8,9 +8,7 @@ reach is what the agent's [egress profile](sandboxing.md) lets it reach, like ev
 ```yaml
 egress:
   default:
-    allow: [platform.claude.com, example.com]       # besides the model API, the browser may open example.com and nothing else
-    services:
-      anthropic: env/ANTHROPIC_API_KEY
+    allow: [platform.claude.com, example.com]       # besides its provider, the agent's browser may open example.com and nothing else
 ```
 
 A page served by the agent's own dev server (`http://localhost:3000`) needs nothing: `localhost` never goes through the
@@ -28,7 +26,6 @@ egress:
   browsing:
     allow: ["*"]
     services:
-      anthropic: env/ANTHROPIC_API_KEY
       pages: { hosts: ["*"], inspect: true }       # every request: method, path, status (never the query or a body)
 ```
 

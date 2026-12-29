@@ -40,17 +40,17 @@ def sandbox(shared_project, engine, egzo):
     make_certificates(p.root, also=HOSTS)  # one certificate for the model APIs' stub and the sites
     images = {name: engine.harness_image(name, egzo.binary) for name in HARNESSES}
     quick = {"inject": {"human_quiet": "1s"}}
-    anthropic, openai = {"anthropic": "env/ANTHROPIC_API_KEY"}, {"openai": "env/OPENAI_API_KEY"}
     p.up(
         spec(
             proxy=upstream(also=HOSTS),
-            egress={"anthropic": {"allow": BROWSE, "services": anthropic}, "openai": {"allow": BROWSE, "services": openai}},
+            providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}, "openai": {"type": "openai", "credential": "env/OPENAI_API_KEY"}},
+            egress={"default": {"allow": BROWSE}},
             workspaces={"scratch": {}},
             agents={
-                "claude-code": agent(harness="claude-code", image=images["claude-code"], egress="anthropic", workspaces=["scratch"], settings=UNATTENDED["claude-code"], **quick),
-                "opencode": agent(harness="opencode", image=images["opencode"], egress="anthropic", model="anthropic/claude-sonnet-5-5", workspaces=["scratch"], settings=UNATTENDED["opencode"], **quick),
-                "codex": agent(harness="codex", image=images["codex"], egress="openai", workspaces=["scratch"], settings=UNATTENDED["codex"], **quick),
-                "pi": agent(harness="pi", image=images["pi"], egress="anthropic", model="anthropic/claude-sonnet-5-5", workspaces=["scratch"], **quick),
+                "claude-code": agent(harness="claude-code", image=images["claude-code"], provider="anthropic", workspaces=["scratch"], settings=UNATTENDED["claude-code"], **quick),
+                "opencode": agent(harness="opencode", image=images["opencode"], provider="anthropic", model="claude-sonnet-5-5", workspaces=["scratch"], settings=UNATTENDED["opencode"], **quick),
+                "codex": agent(harness="codex", image=images["codex"], provider="openai", workspaces=["scratch"], settings=UNATTENDED["codex"], **quick),
+                "pi": agent(harness="pi", image=images["pi"], provider="anthropic", model="claude-sonnet-5-5", workspaces=["scratch"], **quick),
             },
         ),
         timeout=1800,

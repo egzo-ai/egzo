@@ -2,7 +2,7 @@
 # Copyright (C) Neopeak Internet Solutions inc.
 
 """What a hub learns of a project's services through the link (docs/hub.md, "Services"): the `services` verb lists each service of the
-project's egress profiles, the kind of credential it uses and the vault secret's name, the state of each sign-in as the proxy keeps it,
+project's egress profiles and each provider, the kind of credential it uses and the vault secret's name, the state of each sign-in as the proxy keeps it,
 and by template the services of its profile and the one its harness uses for the model. Names and states only: never a secret's value.
 
 The hub is fixtures/fakehub, core's real hub side of the protocol. Nothing is spawned and no sign-in is made: a sign-in nobody made is
@@ -28,16 +28,18 @@ def linked(shared_project, engine, fake_hub):
     image = engine.agent_image()
     p.up(spec(
         hub={"url": fake_hub.url, "ca": str(fake_hub.ca)},
+        providers={"openai": {"type": "openai", "credential": "env/OPENAI_API_KEY"}, "chatgpt": {"type": "openai", "credential": {"method": "oauth"}},
+                   "claude": {"type": "anthropic", "credential": {"method": "oauth"}}},
         egress={
-            "keys": {"allow": ["example.com"], "services": {"openai": "env/OPENAI_API_KEY", "github": "env/GITHUB_TOKEN"}},
-            "signin": {"services": {"chatgpt": {"credential": {"method": "oauth"}}, "claude": {"credential": {"method": "oauth"}}}},
+            "keys": {"allow": ["example.com"], "services": {"github": "env/GITHUB_TOKEN"}},
+            "signin": {},
             "own": {"services": {"own": {"hosts": ["api.own.test"], "placeholder": "OWN_KEY", "headers": ["X-Api-Key"], "credential": "env/OWN_KEY"},
                                  "docs": {"hosts": ["docs.own.test"]}}},
         },
         agents={
-            "codex-key": agent(harness="codex", image=image, egress="keys"),
-            "codex-signin": agent(harness="codex", image=image, egress="signin"),
-            "claude-signin": agent(harness="claude-code", image=image, egress="signin"),
+            "codex-key": agent(harness="codex", image=image, egress="keys", provider="openai"),
+            "codex-signin": agent(harness="codex", image=image, egress="signin", provider="chatgpt"),
+            "claude-signin": agent(harness="claude-code", image=image, egress="signin", provider="claude"),
             "plain": custom(image, egress="own"),
         },
     ))
@@ -77,8 +79,8 @@ def test_a_sign_in_says_its_state_as_the_proxy_keeps_it(answer):
 def test_each_template_says_the_services_of_its_profile_and_the_one_its_harness_uses_for_the_model(answer):
     templates = answer["result"]["Templates"]
     assert templates["codex-key"] == {"Profile": "keys", "Services": ["github", "openai"], "Model": ["openai"]}
-    assert templates["codex-signin"]["Model"] == ["chatgpt"], "Codex signs in to the service that covers chatgpt.com"
-    assert templates["claude-signin"]["Model"] == ["claude"], "Claude Code signs in to the service that covers api.anthropic.com"
+    assert templates["codex-signin"]["Model"] == ["chatgpt"], "its provider"
+    assert templates["claude-signin"]["Model"] == ["claude"], "its provider"
     assert templates["plain"]["Services"] == ["docs", "own"] and not templates["plain"].get("Model"), "a custom harness names no model credential"
 
 

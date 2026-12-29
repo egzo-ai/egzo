@@ -28,38 +28,38 @@ type wizardHarness struct {
 	name     string // harness in egzo.yaml: claude-code, codex, opencode, pi
 	label    string // what the question shows
 	agent    string // template name, also the agent to spawn
-	service  string // the built-in service that reaches its provider
+	provider string // its entry of providers:
 	needsKey bool   // asks for an Anthropic API key
 	signIn   string // what to tell the user to do inside the first agent
 }
 
 var wizardHarnesses = []wizardHarness{
 	{
-		name:    "claude-code",
-		label:   "Claude Code",
-		agent:   "claude",
-		service: `      claude: { credential: { method: oauth } }   # a Claude subscription: sign in from Claude Code (/login)`,
-		signIn:  "Sign in with your Claude subscription where Claude Code asks (/login): the proxy keeps the sign-in, and every agent after the first starts signed in",
+		name:     "claude-code",
+		label:    "Claude Code",
+		agent:    "claude",
+		provider: `  claude: { type: anthropic, credential: { method: oauth } }   # a Claude subscription: sign in from Claude Code (/login)`,
+		signIn:   "Sign in with your Claude subscription where Claude Code asks (/login): the proxy keeps the sign-in, and every agent after the first starts signed in",
 	},
 	{
-		name:    "codex",
-		label:   "Codex",
-		agent:   "codex",
-		service: `      chatgpt: { credential: { method: oauth } }   # a ChatGPT sign-in: choose "Sign in with Device Code"`,
-		signIn:  `Sign in with your ChatGPT account in the agent: choose "Sign in with Device Code"`,
+		name:     "codex",
+		label:    "Codex",
+		agent:    "codex",
+		provider: `  chatgpt: { type: openai, credential: { method: oauth } }   # a ChatGPT sign-in: choose "Sign in with Device Code"`,
+		signIn:   `Sign in with your ChatGPT account in the agent: choose "Sign in with Device Code"`,
 	},
 	{
 		name:     "opencode",
 		label:    "OpenCode",
 		agent:    "opencode",
-		service:  "      anthropic: env/ANTHROPIC_API_KEY",
+		provider: "  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }",
 		needsKey: true,
 	},
 	{
 		name:     "pi",
 		label:    "pi",
 		agent:    "pi",
-		service:  "      anthropic: env/ANTHROPIC_API_KEY",
+		provider: "  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }",
 		needsKey: true,
 	},
 }
@@ -245,7 +245,13 @@ func wizardYAML(answers wizardAnswers) string {
 	if answers.hubURL != "" {
 		fmt.Fprintf(&b, "hub: %q\n", answers.hubURL)
 	}
-	b.WriteString("\negress:\n  default:                      # everything not allowed here is denied\n")
+	fmt.Fprintf(&b, "\nproviders:\n%s\n", answers.harness.provider)
+	// an empty mapping says as much: nothing but the provider can be reached
+	if len(wizardAllow(answers)) == 0 && !answers.github {
+		b.WriteString("\negress:\n  default: {}                  # everything not allowed here is denied\n")
+	} else {
+		b.WriteString("\negress:\n  default:                      # everything not allowed here is denied\n")
+	}
 	if allow := wizardAllow(answers); len(allow) > 0 {
 		if len(allow) == 1 && allow[0] == "*" {
 			b.WriteString("    allow: [\"*\"]\n")
@@ -253,10 +259,8 @@ func wizardYAML(answers wizardAnswers) string {
 			fmt.Fprintf(&b, "    allow: [%s]\n", strings.Join(allow, ", "))
 		}
 	}
-	b.WriteString("    services:\n")
-	fmt.Fprintf(&b, "%s\n", answers.harness.service)
 	if answers.github {
-		b.WriteString("      github: env/GITHUB_TOKEN\n")
+		b.WriteString("    services:\n      github: env/GITHUB_TOKEN\n")
 	}
 	b.WriteString("\nworkspaces:\n")
 	if answers.repoURL != "" {
@@ -267,7 +271,8 @@ func wizardYAML(answers wizardAnswers) string {
 	if answers.repoURL != "" {
 		workspaces = "repo, scratchpad"
 	}
-	fmt.Fprintf(&b, "\nagents:\n  %s:\n    harness: %s\n    workspaces: [%s]\n", answers.harness.agent, answers.harness.name, workspaces)
+	providerName, _, _ := strings.Cut(strings.TrimSpace(answers.harness.provider), ":")
+	fmt.Fprintf(&b, "\nagents:\n  %s:\n    harness: %s\n    provider: %s\n    workspaces: [%s]\n", answers.harness.agent, answers.harness.name, providerName, workspaces)
 	if answers.repoURL != "" {
 		b.WriteString("    workdir: repo\n")
 	}

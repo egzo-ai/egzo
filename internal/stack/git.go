@@ -319,7 +319,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 			cmd = append(cmd, "--reuse")
 		}
 		cmd = append(cmd, target)
-		stdout, err := runGit(ctx, c, project, dir, env, project.Agents[worktree.Instance].Egress, from.ID, worktree.Instance,
+		stdout, err := runGit(ctx, c, project, dir, env, project.Agents[worktree.Instance].ProfileName(), from.ID, worktree.Instance,
 			tokens[worktree.Instance], InstanceNetwork(project.Name, worktree.Instance), cmd, mounts)
 		if err != nil {
 			if madeBase {
@@ -346,7 +346,7 @@ func RunWorktreePreps(ctx context.Context, c *engine.Client, project *config.Res
 // token for it alone.
 func runGit(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, profile, agentID, agentName, token, network string,
 	cmd []string, mounts []MountSpec) (string, error) {
-	vars, err := standInEnv(ctx, c, project.Name, project.Egress[profile], agentID, agentName)
+	vars, err := standInEnv(ctx, c, project.Name, usedProfiles(project)[profile], agentID, agentName)
 	if err != nil {
 		return "", err
 	}
@@ -429,7 +429,7 @@ func checkRemote(ctx context.Context, c *engine.Client, project *config.Resolved
 	if err := ensureImage(ctx, c, env.Image); err != nil {
 		return err
 	}
-	profile := project.Agents[agent].Egress
+	profile := project.Agents[agent].ProfileName()
 	cmd := []string{"/egzo", "prep", "git", "remote", "--url", ws.Git.URL}
 	err := withPrepIdentity(ctx, c, project, dir, profile, func(network, id, token string) error {
 		_, err := runGit(ctx, c, project, dir, env, profile, id, prepIdentity, token, network, cmd, nil)
@@ -442,7 +442,7 @@ func checkRemote(ctx context.Context, c *engine.Client, project *config.Resolved
 }
 
 func cloneBase(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, env PrepEnv, name string, ws config.ResolvedWorkspace, agent string) error {
-	profile := project.Agents[agent].Egress
+	profile := project.Agents[agent].ProfileName()
 	if err := ensureImage(ctx, c, env.Image); err != nil {
 		return err
 	}

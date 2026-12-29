@@ -345,7 +345,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		return err
 	}
 	tokens := map[string]string{p.name: byID[p.identity.ID]}
-	if err := bindProxy(ctx, c, p.project, p.identity.ID, byID[p.identity.ID], p.template.Agent.Egress); err != nil {
+	if err := bindProxy(ctx, c, p.project, p.identity.ID, byID[p.identity.ID], p.template.Agent.ProfileName()); err != nil {
 		return err
 	}
 	undo.add(func(ctx context.Context) { _ = unbindProxy(ctx, c, p.project, p.identity.ID) })

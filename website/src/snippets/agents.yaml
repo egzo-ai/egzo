@@ -6,11 +6,13 @@ workspaces:
 agents:
   architect:
     harness: claude-code
+    provider: anthropic
     workspaces: [repo]
     prompt: ./prompts/architect.md
     spawns: [coder]   # it can start coders
 
   coder:
     harness: opencode
+    provider: anthropic
     workspaces: [repo]
     prompt: ./prompts/coder.md

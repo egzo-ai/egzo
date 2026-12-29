@@ -176,8 +176,9 @@ def claude(shared_project, engine, egzo):
     cc = engine.harness_image("claude-code", egzo.binary)
     p.up(
         spec(
-            egress={"default": {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}},
-            agents={"cc": agent(harness="claude-code", image=cc, settings={"permissions": {"defaultMode": "default"}}, env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
+            providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}},
+            egress={"default": {"allow": ["platform.claude.com"]}},
+            agents={"cc": agent(harness="claude-code", image=cc, provider="anthropic", settings={"permissions": {"defaultMode": "default"}}, env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
                                 inject={"human_quiet": "1s"})},
         ),
         timeout=900,

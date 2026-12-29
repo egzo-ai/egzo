@@ -1,8 +1,8 @@
 # The project file
 
 A project is one `egzo.yaml`. Everything is denied unless the file declares it, so the file reads as a list of what
-agents may use. It has six parts: **secret_key** (what egzo seals its own secrets with), **vaults** (the secret stores
-besides the environment), **egress** (what agents may reach), **workspaces** (what they work on), **agents** (the templates) and,
+agents may use. It has seven parts: **secret_key** (what egzo seals its own secrets with), **vaults** (the secret stores
+besides the environment), **providers** (the accounts at model providers), **egress** (what agents may reach), **workspaces** (what they work on), **agents** (the templates) and,
 optionally, **jobs** (the job templates an agent may request), **proxy**/**name**/**hub**.
 
 `egzo project check --resolved` prints the file validated and fully resolved: the quickest way to see what a short
@@ -15,11 +15,12 @@ digit, like every name in the file.
 ```yaml
 secret_key: env/EGZO_PROJECT_SECRET_KEY   # env/ is the environment or .env: nothing to declare
 
+providers:
+  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }
+
 egress:
   default:
     allow: [platform.claude.com]
-    services:
-      anthropic: env/ANTHROPIC_API_KEY
 
 workspaces:
   repo:
@@ -28,6 +29,7 @@ workspaces:
 agents:
   claude:
     harness: claude-code
+    provider: anthropic
     workspaces: [repo]
 ```
 
@@ -141,10 +143,12 @@ vaults:
   main:
     backend: pass
 
+providers:
+  anthropic: { type: anthropic, credential: main/anthropic/api-key }   # the entry anthropic/api-key
+
 egress:
   default:
     services:
-      anthropic: main/anthropic/api-key          # the entry anthropic/api-key
       github: main/company/project/deploy-token  # the entry company/project/deploy-token
 ```
 
@@ -217,10 +221,8 @@ A missing variable is `missing`, a variable set to nothing hides `.env` and is `
 `.env` value is `empty`, and a `.env` that cannot be parsed is `unreadable` with its line number and no value.
 
 ```yaml
-egress:
-  default:
-    services:
-      anthropic: env/ANTHROPIC_API_KEY    # the variable ANTHROPIC_API_KEY
+providers:
+  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }    # the variable ANTHROPIC_API_KEY
 ```
 
 `.env` follows Compose's rules:
@@ -297,7 +299,8 @@ agents:
     # build: ./agent                      # or let `up` build it, instead of image: (images.md)
     workspaces: [repo]
     egress: default               # profile; omitted => default
-    model: claude-sonnet-5-5
+    provider: anthropic           # its account at a model provider, one of providers: (providers.md)
+    model: claude-sonnet-5-5      # the model's id at that provider
     prompt: ./prompts/coder.md    # the agent's standing instructions
     resources: { cpus: 2, memory: 4g, pids: 4096 }
     settings:                     # the harness's own settings, verbatim; see harnesses.md#settings

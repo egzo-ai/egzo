@@ -35,7 +35,7 @@ func signInEnv(ctx context.Context, c *engine.Client, project string, view *conf
 	if !ok {
 		return nil
 	}
-	for _, service := range SignInServices(view.Egress[agent.Egress], agent.Harness) {
+	for _, service := range SignInServices(view.ProfileOf(agent), agent.Harness) {
 		result, err := SidecarRequest(ctx, c, project+"-proxy-1", "proxy", "GET", "/oauth/"+service+"/stand-ins", nil)
 		if err != nil || result.ExitCode != 0 {
 			continue
@@ -99,8 +99,8 @@ func SignInsOf(profile *config.ResolvedProfile, harnessName string) []string {
 var keyHosts = map[string]string{"codex": "api.openai.com", "claude-code": "api.anthropic.com"}
 
 // SignInWarnings says which templates get no sign-in although their profile has OAuth services: the harness's client
-// signs in itself (harness.SignsIn) and none of them covers its host (SignInServices), as a profile with only `claude`
-// gives Codex agents. A profile without an OAuth service, or one with a service for an API key of the harness, is not warned.
+// signs in itself (harness.SignsIn) and none of them covers its host (SignInServices). A template with a provider is not one: its
+// provider fits its harness. A profile without an OAuth service, or one with a service for an API key of the harness, is not warned.
 func SignInWarnings(project *config.Resolved) []string {
 	var warnings []string
 	for _, name := range slices.Sorted(maps.Keys(project.Agents)) {
@@ -111,7 +111,7 @@ func SignInWarnings(project *config.Resolved) []string {
 		}
 		signsIn, ok := integration.(harness.SignsIn)
 		profile := project.Egress[agent.Egress]
-		if !ok || profile == nil || len(SignInServices(profile, agent.Harness)) > 0 {
+		if agent.Provider != "" || !ok || profile == nil || len(SignInServices(profile, agent.Harness)) > 0 {
 			continue
 		}
 		oauth, key := false, false
@@ -127,30 +127,13 @@ func SignInWarnings(project *config.Resolved) []string {
 	return warnings
 }
 
-// ModelServices is the rule for the credential an agent's harness uses for the model, which the hub shows on a template: the sign-in of
-// SignInServices when the harness's client keeps one and the profile has it; otherwise the services of the profile that cover a host
-// the harness calls its model on (harness.Models) with a credential, sorted. None for the custom harness.
-func ModelServices(profile *config.ResolvedProfile, harnessName string) []string {
-	if signIns := SignInServices(profile, harnessName); len(signIns) > 0 {
-		return signIns
+// ModelServices is the credential an agent's harness uses for the model, which the hub shows on a template: its provider, or, without
+// one, the sign-in of SignInServices. None when egzo does not know it, as for a custom harness with services of its own.
+func ModelServices(project *config.Resolved, agent config.ResolvedAgent) []string {
+	if agent.Provider != "" {
+		return []string{agent.Provider}
 	}
-	integration, ok := harness.For(harnessName)
-	if !ok || profile == nil {
-		return nil
-	}
-	models, ok := integration.(harness.Models)
-	if !ok {
-		return nil
-	}
-	var services []string
-	for name, service := range profile.Services {
-		credential := service.OAuth() || service.SecretRef() != ""
-		if credential && slices.ContainsFunc(service.Hosts, func(host string) bool { return slices.Contains(models.ModelHosts(), host) }) {
-			services = append(services, name)
-		}
-	}
-	sort.Strings(services)
-	return services
+	return SignInServices(project.ProfileOf(agent), agent.Harness)
 }
 
 // SignInStatuses asks the project's proxy for the state of the sign-in of each of its OAuth services: never a token.

@@ -198,8 +198,11 @@ func TestWizardYAMLKeepsServicesWithFullAccess(t *testing.T) {
 			if _, ok := profile.Services["github"]; !ok {
 				t.Errorf("services = %v, want github", profile.Services)
 			}
-			if len(profile.Services) != 2 {
-				t.Errorf("services = %v, want the harness's service and github", profile.Services)
+			if len(profile.Services) != 1 {
+				t.Errorf("services = %v, want github alone: the account is a provider", profile.Services)
+			}
+			if agent := resolved.Agents[harness.agent]; len(resolved.Providers) != 1 || resolved.Providers[agent.Provider] == nil {
+				t.Errorf("providers = %v, the agent's = %q", resolved.Providers, agent.Provider)
 			}
 		})
 	}

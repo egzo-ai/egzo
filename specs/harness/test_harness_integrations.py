@@ -35,8 +35,10 @@ STUB_PORT = 8124
 STUB_LOG = "/tmp/model-stub.log"
 # the templates whose harness talks to the scripted model: Claude Code reads its base URL from the environment, OpenCode from its config
 SCRIPTED = {"claude-code": "cc-scripted", "opencode": "oc-scripted", "pi": "pi-mock"}
-ANTHROPIC = {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}
-OAUTH = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/CLAUDE_CODE_OAUTH_TOKEN"}}
+PROVIDERS = {
+    "anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"},
+    "subscription": {"type": "anthropic", "credential": {"method": "setup-token", "secret": "env/CLAUDE_CODE_OAUTH_TOKEN"}},
+}
 OAUTH_TOKEN = "sk-ant-oat01-egzo-spec-not-a-real-token-" + "0" * 40
 API_KEY = "sk-ant-egzo-spec-not-a-real-key-0000000000"
 # what each harness prints when its prompt is ready, and what must never appear before that
@@ -72,32 +74,33 @@ def sandbox(shared_project, engine, egzo):
     quick = {"inject": {"human_quiet": "1s"}}
     p.up(
         spec(
-            egress={"default": ANTHROPIC, "oauth": OAUTH},
+            providers=PROVIDERS,
+            egress={"default": {"allow": ["platform.claude.com"]}},
             workspaces={"scratch": {}, "one": {}, "two": {}},
             local_ports={"bind": "127.0.0.1"},
             agents={
-                "claude-code": agent(harness="claude-code", image=cc, workspaces=["scratch"], **quick),
-                "opencode": agent(harness="opencode", image=oc, workspaces=["scratch"], **quick),
-                "pi": agent(harness="pi", image=pimg, workspaces=["scratch"], **quick),
-                "pi-two": agent(harness="pi", image=pimg, workspaces=["one", "two"]),
-                "pi-model": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", prompt="./coder.md"),
-                "pi-settings": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", settings={"defaultThinkingLevel": "high", "retry": {"maxRetries": 5}}),
-                "pi-mock": agent(harness="pi", image=pimg, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5", **quick),
-                "cc-two": agent(harness="claude-code", image=cc, workspaces=["one", "two"]),
-                "cc-model": agent(harness="claude-code", image=cc, model="claude-sonnet-5-5", prompt="./coder.md"),
-                "cc-settings": agent(harness="claude-code", image=cc, workspaces=["one", "two"], workdir="one", settings=CC_SETTINGS),
-                "cc-oauth": agent(harness="claude-code", image=cc, egress="oauth"),
-                "oc-model": agent(harness="opencode", image=oc, model="anthropic/claude-sonnet-5-5", prompt="./coder.md"),
-                "oc-settings": agent(harness="opencode", image=oc, settings=OC_SETTINGS),
-                "cc-scripted": agent(harness="claude-code", image=cc, workspaces=["scratch"], model="claude-sonnet-5-5",
+                "claude-code": agent(harness="claude-code", image=cc, provider="anthropic", workspaces=["scratch"], **quick),
+                "opencode": agent(harness="opencode", image=oc, provider="anthropic", workspaces=["scratch"], **quick),
+                "pi": agent(harness="pi", image=pimg, provider="anthropic", workspaces=["scratch"], **quick),
+                "pi-two": agent(harness="pi", image=pimg, provider="anthropic", workspaces=["one", "two"]),
+                "pi-model": agent(harness="pi", image=pimg, provider="anthropic", model="claude-sonnet-5-5", prompt="./coder.md"),
+                "pi-settings": agent(harness="pi", image=pimg, provider="anthropic", model="claude-sonnet-5-5", settings={"defaultThinkingLevel": "high", "retry": {"maxRetries": 5}}),
+                "pi-mock": agent(harness="pi", image=pimg, provider="anthropic", workspaces=["scratch"], model="claude-sonnet-5-5", **quick),
+                "cc-two": agent(harness="claude-code", image=cc, provider="anthropic", workspaces=["one", "two"]),
+                "cc-model": agent(harness="claude-code", image=cc, provider="anthropic", model="claude-sonnet-5-5", prompt="./coder.md"),
+                "cc-settings": agent(harness="claude-code", image=cc, provider="anthropic", workspaces=["one", "two"], workdir="one", settings=CC_SETTINGS),
+                "cc-oauth": agent(harness="claude-code", image=cc, provider="subscription"),
+                "oc-model": agent(harness="opencode", image=oc, provider="anthropic", model="claude-sonnet-5-5", prompt="./coder.md"),
+                "oc-settings": agent(harness="opencode", image=oc, provider="anthropic", settings=OC_SETTINGS),
+                "cc-scripted": agent(harness="claude-code", image=cc, provider="anthropic", workspaces=["scratch"], model="claude-sonnet-5-5",
                                      env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
                                      settings=UNATTENDED["claude-code"], **quick),
                 # OpenCode takes a provider's base URL from its config, which is the template's settings:
-                "oc-scripted": agent(harness="opencode", image=oc, workspaces=["scratch"], model="anthropic/claude-sonnet-5-5",
+                "oc-scripted": agent(harness="opencode", image=oc, provider="anthropic", workspaces=["scratch"], model="claude-sonnet-5-5",
                                      settings={**UNATTENDED["opencode"], "provider": {"anthropic": {"options": {"baseURL": f"http://127.0.0.1:{STUB_PORT}/v1"}}}},
                                      **quick),
-                "cc-shared": agent(harness="claude-code", image=cc, workspaces=["scratch", "two:ro"]),
-                "cc-ports": agent(harness="claude-code", image=cc, ports={"web": "5173/http", "db": "5432/tcp"}),
+                "cc-shared": agent(harness="claude-code", image=cc, provider="anthropic", workspaces=["scratch", "two:ro"]),
+                "cc-ports": agent(harness="claude-code", image=cc, provider="anthropic", ports={"web": "5173/http", "db": "5432/tcp"}),
                 "emit": agent(harness="custom", image=engine.session_image(egzo.binary), env={"FAKE_TUI": "emit"}),
             },
         ),
