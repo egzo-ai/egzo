@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""What each harness is given for the model providers its template lists (#148), in the real images. OpenCode and pi know every type and read
+"""What each harness is given for the model provider its template names (#148), in the real images. OpenCode and pi know every type and read
 its key from a variable. Claude Code and Codex know their own provider: for an OpenCode subscription they are given its URL and the key, as
 OpenCode's documentation has them set up by hand. No model is called, so no key is real."""
 
@@ -30,11 +30,13 @@ def sandbox(shared_project, engine, egzo):
                 "plan": {"type": "zai-coding-plan", "credential": "env/A_KEY"},
             },
             agents={
-                "cc-go": agent(harness="claude-code", image=image["claude-code"], providers=["go"], model=MODEL),
-                "cc-zen": agent(harness="claude-code", image=image["claude-code"], providers=["zen"], model=MODEL),
-                "codex-go": agent(harness="codex", image=image["codex"], providers=["go"], model=MODEL),
-                "oc": agent(harness="opencode", image=image["opencode"], providers=["go", "plan"]),
-                "pi": agent(harness="pi", image=image["pi"], providers=["go", "plan"]),
+                "cc-go": agent(harness="claude-code", image=image["claude-code"], provider="go", model=MODEL),
+                "cc-zen": agent(harness="claude-code", image=image["claude-code"], provider="zen", model=MODEL),
+                "codex-go": agent(harness="codex", image=image["codex"], provider="go", model=MODEL),
+                "oc-go": agent(harness="opencode", image=image["opencode"], provider="go", model=f"opencode-go/{MODEL}"),
+                "oc-plan": agent(harness="opencode", image=image["opencode"], provider="plan"),
+                "pi-go": agent(harness="pi", image=image["pi"], provider="go", model=f"opencode-go/{MODEL}"),
+                "pi-plan": agent(harness="pi", image=image["pi"], provider="plan"),
             },
         ),
         timeout=1200,
@@ -79,9 +81,13 @@ def test_codex_on_opencode_gets_a_model_provider_that_reads_the_stand_in(sandbox
     assert container_env(engine, sandbox, name)[provider["env_key"]].startswith("egzo-ph-")
 
 
-@pytest.mark.parametrize("template, plan, not_its_own", [("oc", "ZHIPU_API_KEY", "ZAI_API_KEY"), ("pi", "ZAI_API_KEY", "ZHIPU_API_KEY")])
-def test_opencode_and_pi_get_each_key_in_the_variable_they_read(sandbox, engine, template, plan, not_its_own):
+KEYS = {"OPENCODE_API_KEY", "ZHIPU_API_KEY", "ZAI_API_KEY"}
+
+
+@pytest.mark.parametrize("template, variable", [
+    ("oc-go", "OPENCODE_API_KEY"), ("oc-plan", "ZHIPU_API_KEY"), ("pi-go", "OPENCODE_API_KEY"), ("pi-plan", "ZAI_API_KEY"),
+])
+def test_opencode_and_pi_get_the_key_in_the_variable_they_read(sandbox, engine, template, variable):
     env = container_env(engine, sandbox, sandbox.spawn(template, timeout=900))
-    assert env["OPENCODE_API_KEY"].startswith("egzo-ph-") and env[plan].startswith("egzo-ph-")
-    assert env["OPENCODE_API_KEY"] != env[plan], "a stand-in for each account"
-    assert not_its_own not in env
+    assert env[variable].startswith("egzo-ph-")
+    assert KEYS & env.keys() == {variable}
