@@ -56,6 +56,7 @@ type Engine struct {
 	keys       map[string]string                             // the messages sent, and the answers, by actor and key
 	answers    map[string][2]string                          // message -> who answered it and their answer's id
 	lose       int                                           // how many sends and answers to come are made and their reply lost: LoseReplies
+	archiveErr map[string]error                              // what Archive fails with for a message id: FailArchive
 	spawns     []links.SpawnRequest                          // every spawn asked, in order: Spawns
 	people     []map[string]links.Person                     // what the hub said of the project's starters, each time: PeopleSaid
 	seq        int                                           // the last event's sequence number
@@ -475,8 +476,25 @@ func (e *Engine) Archive(ctx context.Context, message, actor string) error {
 	if !strings.HasPrefix(actor, "user:") {
 		return fmt.Errorf("the hub archives as user:<id>, not as %q", actor)
 	}
+	if err := e.archiveErr[message]; err != nil {
+		return err
+	}
 	e.record("archive %s %s", message, actor)
 	return nil
+}
+
+// FailArchive makes Archive fail for one message id, as a control sidecar refusing it does; nil clears it.
+func (e *Engine) FailArchive(message string, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.archiveErr == nil {
+		e.archiveErr = map[string]error{}
+	}
+	if err == nil {
+		delete(e.archiveErr, message)
+	} else {
+		e.archiveErr[message] = err
+	}
 }
 
 // AuditFollows lists the since of every connection, in order.

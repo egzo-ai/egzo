@@ -23,6 +23,7 @@ import (
 
 	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/seal"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 // broken is a control stream that has ended.
@@ -472,5 +473,23 @@ func TestTurningMessagesOffRefusesArchiveToo(t *testing.T) {
 	var reply hublink.Reply
 	if err := lines.Read(&reply); err != nil || !reply.Done || !strings.Contains(reply.Error, "messages is turned off by this project") {
 		t.Fatalf("archive said %+v, %v", reply, err)
+	}
+}
+
+func TestArchiveTreatsAGoneMessageAsDoneButNotAnOlderSidecar(t *testing.T) {
+	if !archiveDone(&stack.SidecarError{Status: 404, Message: "POST /v1/messages/m1/archive: 404 no such message"}) {
+		t.Error("a message control no longer has is done")
+	}
+	if archiveDone(&stack.SidecarError{Status: 404, Message: "POST /v1/messages/m1/archive: 404 page not found"}) {
+		t.Error("an older sidecar without the route is not done")
+	}
+	if !archiveDone(&stack.SidecarError{Status: 400, Message: "POST /v1/messages/m1/archive: 400 message m1 is addressed to user:7: only it can archive it"}) {
+		t.Error("a message not addressed to that actor is done")
+	}
+	if archiveDone(&stack.SidecarError{Status: 400, Message: "POST /v1/messages/m1/archive: 400 invalid actor"}) {
+		t.Error("an invalid actor is not done")
+	}
+	if archiveDone(errors.New("control sidecar: no such message")) {
+		t.Error("a plain error is not done")
 	}
 }
