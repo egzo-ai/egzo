@@ -765,5 +765,7 @@ export interface ChatMessage {
   outcome?: string;
   /** A request or question that was resolved. */
   resolved?: boolean;
+  /** The user archived it from their inbox. */
+  archived?: boolean;
   time: string;
 }

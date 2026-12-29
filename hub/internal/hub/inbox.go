@@ -58,7 +58,7 @@ type InboxItem struct {
 	Outcome    string     `json:"outcome,omitempty"`
 	Answer     string     `json:"answer,omitempty"`
 	AnsweredBy string     `json:"answeredBy,omitempty"`
-	// Archived is, for a reply or update card in the archive, when the user archived it.
+	// Archived is when the user archived it from their inbox: a reply or update, or a request/question archived without answering the agent.
 	Archived *time.Time `json:"archived,omitempty"`
 	// Job is the job request a kind "job" card waits to approve or deny (#367).
 	Job *JobView `json:"job,omitempty"`
@@ -224,28 +224,74 @@ func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project,
 	default:
 		return ErrNotFound
 	}
-	if err := h.store.ArchiveMessage(ctx, project, id, time.Now().UTC()); err != nil {
+	at := time.Now().UTC()
+	if err := h.store.ArchiveMessage(ctx, project, id, at); err != nil {
 		return err
 	}
+	actor := rbac.Actor(user.ID)
+	h.record(ctx, store.AuditEntry{Actor: actor, Action: "inbox.archive", Project: project, AgentID: agentIDOf(agentAddr), Detail: id, Allowed: true})
 	if agentIDOf(agentAddr) != "" {
-		h.archiveOnProject(project, id, rbac.Actor(user.ID))
+		if err := h.store.QueueArchiveSync(ctx, project, id, actor, at); err != nil {
+			return err
+		}
+		go h.syncArchive(project, id, actor)
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "inbox.archive", Project: project, AgentID: agentIDOf(agentAddr), Detail: id, Allowed: true})
 	return nil
 }
 
 // archiveOnProject tells the project's control sidecar that one of its user's inbox messages was archived, so its agent still lists the
 // message with archived: true and nothing is announced. It is best effort: the hub has archived the message already, and a project
-// offline, without the messages-archive feature, or whose control sidecar no longer has the message changes nothing.
-func (h *Hub) archiveOnProject(project, id, actor string) {
+// offline, without messages and messages-archive, or whose control sidecar no longer has the message changes nothing.
+func (h *Hub) archiveOnProject(project, id, actor string) bool {
 	c := h.connected(project)
-	if c == nil || !c.served.Load() || !c.uses(hublink.FeatureMessagesArchive) {
-		return
+	if c == nil || !c.served.Load() || !c.uses(hublink.FeatureMessages) || !c.uses(hublink.FeatureMessagesArchive) {
+		return false
 	}
 	archiveCtx, cancel := context.WithTimeout(context.Background(), readLimit)
 	defer cancel()
 	if err := h.call(archiveCtx, project, func(ctx context.Context, e links.Engine) error { return e.Archive(ctx, id, actor) }); err != nil {
 		h.log.Warn("tell a project that a message was archived", "project", project, "message", id, "err", err)
+		return false
+	}
+	return true
+}
+
+// syncArchive tries to tell the project about one archive now; until it succeeds the archive stays queued and is sent when the link
+// next connects.
+func (h *Hub) syncArchive(project, id, actor string) {
+	if !h.archiveOnProject(project, id, actor) {
+		return
+	}
+	if err := h.store.DeleteArchiveSync(context.Background(), project, id); err != nil {
+		h.log.Warn("forget a synced inbox archive", "project", project, "message", id, "err", err)
+	}
+}
+
+// syncPendingArchives sends the project's queued archives now that its link is connected, in batches until none is left or the link
+// cannot be asked. An archive the control sidecar no longer has stays queued, as does one for a link without the feature: a later
+// reconnect makes another try.
+func (h *Hub) syncPendingArchives(project string) {
+	for {
+		pending, err := h.store.PendingArchives(context.Background(), project, 100)
+		if err != nil {
+			h.log.Warn("read the archives to sync", "project", project, "err", err)
+			return
+		}
+		if len(pending) == 0 {
+			return
+		}
+		for _, p := range pending {
+			if !h.archiveOnProject(project, p.ID, p.Actor) {
+				return
+			}
+			if err := h.store.DeleteArchiveSync(context.Background(), project, p.ID); err != nil {
+				h.log.Warn("forget a synced inbox archive", "project", project, "message", p.ID, "err", err)
+				return
+			}
+		}
+		if len(pending) < 100 {
+			return
+		}
 	}
 }
 

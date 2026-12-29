@@ -273,7 +273,7 @@ func fetchMessages(cmd *cobra.Command, opts *options, query url.Values) ([]messa
 
 var (
 	messageKinds  = []string{"request", "question", "reply", "update"}
-	messageStates = []string{"pending", "resolved"}
+	messageStates = []string{"pending", "resolved", "archived"}
 )
 
 func oneOf(flag, value string, allowed []string) error {
@@ -296,9 +296,10 @@ func newMessageListCommand(opts *options) *cobra.Command {
 		Use:   "ls",
 		Short: "List messages",
 		Long: "List the requests and questions that are not resolved yet, with where each stands (queued, announced, fetched,\n" +
-			"unconfirmed). Filters narrow the list: --kind (request, question, reply or update), --state (pending: not\n" +
-			"resolved yet; resolved), --to and --from (operator, or an agent's name). Asking for resolved messages, or\n" +
-			"for replies and updates, looks through the whole record; --all lists it all.",
+			"unconfirmed). A message a person archived in the hub is listed with --all (or --state archived), as archived.\n" +
+			"Filters narrow the list: --kind (request, question, reply or update), --state (pending: neither resolved nor\n" +
+			"archived; resolved; archived), --to and --from (operator, or an agent's name). Asking for resolved or archived\n" +
+			"messages, or for replies and updates, looks through the whole record; --all lists it all.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if kind != "" {
@@ -312,7 +313,7 @@ func newMessageListCommand(opts *options) *cobra.Command {
 				}
 			}
 			query := url.Values{}
-			if all || state == "resolved" || kind == "reply" || kind == "update" {
+			if all || state == "resolved" || state == "archived" || kind == "reply" || kind == "update" {
 				query.Set("all", "1")
 			}
 			if kind != "" {
@@ -330,7 +331,7 @@ func newMessageListCommand(opts *options) *cobra.Command {
 			var shown []messageRow
 			for _, m := range rows {
 				switch {
-				case state == "pending" && m.State == "resolved", state == "resolved" && m.State != "resolved":
+				case state == "pending" && (m.State == "resolved" || m.Archived), state == "resolved" && m.State != "resolved", state == "archived" && !m.Archived:
 				case to != "" && !sameParty(m.To, to), from != "" && !sameParty(m.From, from):
 				default:
 					shown = append(shown, m)
@@ -343,7 +344,7 @@ func newMessageListCommand(opts *options) *cobra.Command {
 	cmd.Flags().StringVar(&state, "state", "", "only messages in this state: "+strings.Join(messageStates, ", "))
 	cmd.Flags().StringVar(&to, "to", "", "only messages sent to this party (operator, or an agent's name)")
 	cmd.Flags().StringVar(&from, "from", "", "only messages sent by this party (operator, or an agent's name)")
-	cmd.Flags().BoolVar(&all, "all", false, "include resolved messages, replies and updates")
+	cmd.Flags().BoolVar(&all, "all", false, "include resolved and archived messages, replies and updates")
 	return cmd
 }
 

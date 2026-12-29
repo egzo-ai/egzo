@@ -287,4 +287,6 @@ def test_an_archived_request_is_kept_listed_for_its_agent_without_a_reply_or_not
     assert sent_mcp[message_id]["archived"] is True, "list_messages shows it archived"
 
     assert message_id not in team.messages(), "an archived message is not pending"
+    assert message_id not in team.messages("--all", "--state", "pending"), "pending excludes archived"
+    assert message_id in team.messages("--state", "archived"), "message ls --state archived finds it"
     assert team.messages("--all")[message_id]["STATE"] == "archived", "message ls --all says it is archived"

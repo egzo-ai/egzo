@@ -872,3 +872,100 @@ func TestArchivingAMessageKeepsItListableWithoutAnsweringOrNotifyingTheAgent(t *
 		t.Errorf("after restart: %+v, %v", got, ok)
 	}
 }
+
+func TestAnArchivedMessageCanStillBeAnsweredOrHaveItsAgentRemoved(t *testing.T) {
+	r := newRig(t)
+	r.project("coder")
+	request := r.fromUser("deploy it?")
+	question, err := r.srv.ask(testID("coder"), request, "to staging or production?", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.srv.archiveForPerson("user:7", question); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.srv.resolveForPerson("user:7", question, "staging", "done", ""); err != nil {
+		t.Fatalf("answering an archived question: %v", err)
+	}
+	m, _ := r.srv.events.message(question)
+	if m.State != stateResolved || !m.Archived {
+		t.Errorf("archived then answered = %+v", m)
+	}
+	if _, waiting := r.srv.overlay(testID("coder")); waiting {
+		t.Error("an archived, answered question still waits")
+	}
+
+	secondRequest := r.fromUser("again?")
+	second, err := r.srv.ask(testID("coder"), secondRequest, "sure?", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.srv.archiveForPerson("user:7", second); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.srv.retire(testID("coder"), "coder"); err != nil {
+		t.Fatal(err)
+	}
+	m, _ = r.srv.events.message(second)
+	if m.State != stateResolved || !m.Archived || m.Outcome != "failed" {
+		t.Errorf("archived then removed = %+v", m)
+	}
+	r.srv.events.mu.Lock()
+	negative := r.srv.events.waiting[testID("coder")] < 0 || r.srv.events.open[testID("coder")] < 0
+	r.srv.events.mu.Unlock()
+	if negative {
+		t.Error("an owed counter went negative")
+	}
+}
+
+func TestAnArchivedRequestDoesNotFillTheRecipientsOpenCap(t *testing.T) {
+	r := newRig(t)
+	r.project("coder")
+	response := r.asOperator("PUT", "/v1/people", `{"user:7":{"name":"Joe"}}`)
+	response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("put people = %d", response.StatusCode)
+	}
+	var first string
+	for i := 0; i < maxOpenPerRecipient; i++ {
+		m, _, err := r.srv.send(sendRequest{From: "agent:" + testID("coder"), To: "user:7", Subject: "ask", Text: fmt.Sprintf("ask %d", i)})
+		if err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		if i == 0 {
+			first = m.ID
+		}
+	}
+	if _, _, err := r.srv.send(sendRequest{From: "agent:" + testID("coder"), To: "user:7", Subject: "ask", Text: "over the cap"}); statusOf(t, err) != http.StatusConflict {
+		t.Errorf("over the cap = %v, want a conflict", err)
+	}
+	if err := r.srv.archiveForPerson("user:7", first); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := r.srv.send(sendRequest{From: "agent:" + testID("coder"), To: "user:7", Subject: "ask", Text: "after the archive"}); err != nil {
+		t.Errorf("after archiving one the recipient makes room: %v", err)
+	}
+}
+
+func TestCompactionDropsArchivedMessagesAsClosed(t *testing.T) {
+	r := newRig(t)
+	r.project("coder")
+	request := r.fromUser("deploy it?")
+	question, err := r.srv.ask(testID("coder"), request, "which one?", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.srv.archiveForPerson("user:7", question); err != nil {
+		t.Fatal(err)
+	}
+	age(r.srv.events, messageRetention+time.Hour)
+	compactNow(t, r.srv.events)
+	for _, server := range []*server{r.srv, mustServer(t, r.srv.dir)} {
+		if _, ok := server.events.message(question); ok {
+			t.Error("an archived message older than retention stayed in the log")
+		}
+		if _, ok := server.events.message(request); !ok {
+			t.Error("the open request was dropped with its archived question")
+		}
+	}
+}

@@ -2050,7 +2050,7 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     request = page.locator('[data-message="m2"]')
     request.get_by_role("button", name="Archive").click()
     expect(page.get_by_text("Nothing waits for you")).to_be_visible()
-    assert any(c.startswith("archive m2 user:") for c in single_hub.calls()), "archive reaches the project without notifying the agent"
+    expect.poll(lambda: any(c.startswith("archive m2 user:") for c in single_hub.calls())).to_be_truthy()
     assert not any(c.startswith("resolve m2 ") for c in single_hub.calls()), "archiving does not answer the agent"
     expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_count(0)
 
