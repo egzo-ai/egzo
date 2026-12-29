@@ -147,6 +147,7 @@ class VaultwardenServer:
         self.http_server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         tls_port = self.http_server.server_address[1]
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(certfile=str(cert), keyfile=str(key))
         self.http_server.socket = context.wrap_socket(self.http_server.socket, server_side=True)
         threading.Thread(target=self.http_server.serve_forever, daemon=True).start()
@@ -172,15 +173,24 @@ class VaultwardenServer:
             def _forward(self):
                 length = int(self.headers.get("Content-Length", "0") or "0")
                 body = self.rfile.read(length) if length else None
+                request_headers = {
+                    name: value
+                    for name, value in self.headers.items()
+                    if name.lower() != "accept-encoding"
+                }
                 connection = http.client.HTTPConnection("127.0.0.1", vw_port, timeout=30)
-                connection.request(self.command, self.path, body=body, headers=dict(self.headers))
+                connection.request(self.command, self.path, body=body, headers=request_headers)
                 response = connection.getresponse()
                 data = response.read()
                 self.send_response(response.status)
-                for name, value in response.getheaders():
-                    if name.lower() in ("transfer-encoding", "connection", "content-length"):
-                        continue
-                    self.send_header(name, value)
+                # Forward only a fixed content type instead of arbitrary upstream headers.
+                content_type = response.getheader("Content-Type", "")
+                if content_type.startswith("application/json"):
+                    self.send_header("Content-Type", "application/json")
+                elif content_type.startswith("text/html"):
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                elif content_type.startswith("text/plain"):
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 if self.command != "HEAD":
