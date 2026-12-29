@@ -765,6 +765,16 @@ func (d *Engine) Resolve(ctx context.Context, project, message, actor, text, out
 	return hublink.Resolved{ID: resolved.ID, Already: resolved.Already}, nil
 }
 
+// Archive is one of the hub's users archiving a message an agent sent them, without answering it or notifying the agent.
+func (d *Engine) Archive(ctx context.Context, project, message, actor string) error {
+	if !isUser(actor) {
+		return fmt.Errorf("the hub archives as one of its users, user:<id>, not as %q", actor)
+	}
+	body, _ := json.Marshal(map[string]string{"actor": actor})
+	_, err := stack.ControlRequest(ctx, d.client, project, "POST", "/v1/messages/"+url.PathEscape(message)+"/archive", body)
+	return err
+}
+
 // People is what the hub knows now of the users who started the project's agents. Only user:<id>, the hub's own.
 func (d *Engine) People(ctx context.Context, project string, people map[string]hublink.Person) error {
 	body := map[string]map[string]string{}

@@ -24,7 +24,7 @@ import (
 type Event struct {
 	Seq       int             `json:"seq"`
 	Time      time.Time       `json:"time"`
-	Type      string          `json:"type"` // status, message, announced, fetched, resolved, unconfirmed, interrupt, interrupted, activity, state
+	Type      string          `json:"type"` // status, message, announced, fetched, resolved, archived, unconfirmed, interrupt, interrupted, activity, state
 	AgentID   string          `json:"agent_id,omitempty"`
 	AgentName string          `json:"agent_name,omitempty"` // the agent's name when the event happened, for display only
 	Actor     string          `json:"actor,omitempty"`      // an address: agent:<instance id>, user:<id>, operator, egzo
@@ -287,7 +287,7 @@ func (s *store) closedToDrop(now time.Time, superseded func(int, Event) bool) ma
 		}
 		if event.Type == "message" {
 			u.ids = append(u.ids, event.ID)
-			u.open = u.open || (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved
+			u.open = u.open || (m.Kind == kindRequest || m.Kind == kindQuestion) && m.State != stateResolved && !m.Archived
 		}
 		u.bytes += size
 		if event.Time.After(u.newest) {

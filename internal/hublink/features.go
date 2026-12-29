@@ -22,6 +22,9 @@ const (
 	FeatureCore = "core"
 	// FeatureMessages is send, resolve and undelivered, and people.
 	FeatureMessages = "messages"
+	// FeatureMessagesArchive is archive: a hub user archiving an agent's message to them without sending a resolution; the agent still
+	// lists it, marked archived. It is an extension of messages, so a link without it keeps messages.
+	FeatureMessagesArchive = "messages-archive"
 	// FeatureFiles is workspaces and files.
 	FeatureFiles = "files"
 	// FeatureTerminal is attach.
@@ -44,7 +47,7 @@ const (
 
 // Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
 // that approves a project.
-var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
+var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeatureMessagesArchive, FeaturePreviews, FeatureResources, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -219,6 +222,8 @@ func VerbFeature(verb string) string {
 		return FeatureFiles
 	case VerbSend, VerbResolve, VerbUndelivered, VerbPeople:
 		return FeatureMessages
+	case VerbArchive:
+		return FeatureMessagesArchive
 	case VerbAHP:
 		return FeatureAHPPreview
 	case VerbResources:

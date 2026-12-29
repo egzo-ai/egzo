@@ -57,6 +57,8 @@ type Engine interface {
 	Resolve(ctx context.Context, message, actor, text, outcome, key string) (Resolved, error)
 	// Undelivered tells the agent that its message to one of the hub's users did not reach them, and why, in words for the agent.
 	Undelivered(ctx context.Context, message, reason string) error
+	// Archive marks a message an agent sent one of the hub's users as archived, without sending a resolution or notifying the agent.
+	Archive(ctx context.Context, message, actor string) error
 	// ApproveJob is one of the hub's users approving a job request: the job's id, the hash of the request they saw, and their actor.
 	ApproveJob(ctx context.Context, job, request, actor string) error
 	// DenyJob is one of the hub's users denying a job request, with an optional reason that reaches the agent.

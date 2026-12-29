@@ -170,6 +170,9 @@ const (
 	// VerbUndelivered is the hub saying that a message an agent sent one of its users did not reach them: Message, and Text, why, in words
 	// for the agent.
 	VerbUndelivered = "undelivered"
+	// VerbArchive is one of the hub's users archiving a message an agent sent them, without answering it or telling the agent: Message,
+	// and Actor (user:<id>). No resolution is sent; the agent still lists the message, marked archived.
+	VerbArchive = "archive"
 	// VerbAHP is the chat of an agent spawned in AHP mode: after the Done, one line of JSON per message both ways, AHP's JSON-RPC 2.0 messages
 	// (https://github.com/microsoft/agent-host-protocol). The link lets through only what concerns the chat of the agent's main session,
 	// and with ReadOnly, nothing that acts in it; it says which session that is as the notification x-egzo/mainSession.
@@ -307,7 +310,7 @@ type Request struct {
 	Text         string            `json:",omitempty"` // send, resolve; undelivered: why
 	Key          string            `json:",omitempty"` // send, resolve: makes it idempotent, the platform's id of the message or the click
 	Interrupt    bool              `json:",omitempty"` // send
-	Message      string            `json:",omitempty"` // resolve: the id of the question or request; undelivered: of the agent's message
+	Message      string            `json:",omitempty"` // resolve, archive: the id of the question or request; undelivered: of the agent's message
 	Outcome      string            `json:",omitempty"` // resolve: done, declined or failed; "" is done
 	Job          string            `json:",omitempty"` // approve_job, deny_job: the job's id
 	Request      string            `json:",omitempty"` // approve_job, deny_job: the hash of the request the person saw

@@ -2048,15 +2048,15 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("1")
 
     request = page.locator('[data-message="m2"]')
-    request.get_by_role("button", name="Dismiss").click()
+    request.get_by_role("button", name="Archive").click()
     expect(page.get_by_text("Nothing waits for you")).to_be_visible()
-    assert any(c.startswith("resolve m2 user:") and c.endswith(" Dismissed ") for c in single_hub.calls())
-    single_hub.world("message-event", project="web", agent="coder-1", code="m2", actor="agent:coder-1", state="done")
+    assert any(c.startswith("archive m2 user:") for c in single_hub.calls()), "archive reaches the project without notifying the agent"
+    assert not any(c.startswith("resolve m2 ") for c in single_hub.calls()), "archiving does not answer the agent"
     expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_count(0)
 
-    # the archive shows what was resolved, with how
+    # the archive shows an archived request as archived, with when
     page.get_by_role("tab", name="Archive").click()
-    expect(page.locator('[data-message="m2"]').get_by_test_id("inbox-answer")).to_contain_text("done")
+    expect(page.locator('[data-message="m2"]').get_by_test_id("inbox-answer")).to_contain_text("archived")
     page.get_by_role("tab", name="Waiting for you").click()
     single_hub.world("message-event", project="web", agent="coder-1", code="m3", actor="agent:coder-1", user="admin", subject="One more", text="?")
     expect(page.locator('[data-message="m3"]')).to_be_visible()  # the 3 s poll brings it in

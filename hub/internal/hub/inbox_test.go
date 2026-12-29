@@ -12,6 +12,7 @@ import (
 	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
+	"github.com/egzo-ai/egzo/internal/hublink"
 )
 
 func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T) {
@@ -288,5 +289,115 @@ func TestAnAgentBlockedInItsChatWaitsInItsPrincipalsInboxAndOnTheGraphUntilItIsU
 	eventually(t, "it to leave the inbox once unblocked", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 0 })
 	if g := graph(alice); g["po-1"].WaitingOnYou != 0 || g["po-1"].WaitsInChat {
 		t.Errorf("alice's graph once unblocked: %+v", g)
+	}
+}
+
+func TestArchiveClearsARequestFromARemovedAgentWithoutNotifyingIt(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	alice, bob := r.login("alice"), r.login("bob")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	r.store.SetRole(ctx, id, bob.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "Fix the login", Text: "fix it", ID: "m1"})
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "question", Subject: "Which branch?", Text: "which branch?", Re: "m1", ID: "m2"})
+	eventually(t, "the requests in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 2 })
+	// The agent is gone from the project, as when it was removed and the resolution never reached the hub.
+	web.RemoveAgent("coder-1")
+	eventually(t, "the agent to be gone", func() bool { return len(web.Agents()) == 0 })
+	if err := r.hub.Answer(ctx, alice, id, "m1", InboxAnswer{Text: "x"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("answering a removed agent's request: %v, want ErrNotFound", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, bob, id, "m1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bob archiving alice's request: %v", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); err != nil {
+		t.Fatalf("archiving the removed agent's request: %v", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); err != nil {
+		t.Errorf("archiving it again: %v", err)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m2"); err != nil {
+		t.Fatalf("archiving the removed agent's question: %v", err)
+	}
+	if n, _ := r.hub.InboxOpen(ctx, alice); n != 0 {
+		t.Errorf("the archive left %d open", n)
+	}
+	if open, err := r.hub.Inbox(ctx, alice, false); err != nil || len(open) != 0 {
+		t.Errorf("open inbox = %+v, %v", open, err)
+	}
+	archived, err := r.hub.Inbox(ctx, alice, true)
+	if err != nil || len(archived) != 2 {
+		t.Fatalf("archive = %+v, %v", archived, err)
+	}
+	for _, item := range archived {
+		if item.Archived == nil || item.Resolved != nil || item.Kind != "request" && item.Kind != "question" {
+			t.Errorf("archived item = %+v", item)
+		}
+	}
+	calls := web.Calls()
+	foundArchive, foundResolve := false, false
+	for _, call := range calls {
+		if call == "archive m1 "+to || call == "archive m2 "+to {
+			foundArchive = true
+		}
+		if len(call) >= len("resolve ") && call[:len("resolve ")] == "resolve " {
+			foundResolve = true
+		}
+	}
+	if !foundArchive || foundResolve {
+		t.Errorf("project calls = %v; want archive calls and no resolve", calls)
+	}
+	entries, _ := r.store.AuditOf(ctx, id, 50)
+	if len(entries) == 0 || entries[0].Action != "inbox.archive" || entries[0].AgentID != fake.IDOf("coder-1") {
+		t.Errorf("audit = %+v", entries[:1])
+	}
+}
+
+func TestArchiveStillClearsTheInboxWhenTheLinkDoesNotHaveMessagesArchive(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeatures(without(hublink.Features, hublink.FeatureMessagesArchive))
+	web := r.adopt(f)
+	alice := r.login("alice")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "Fix it", Text: "fix it", ID: "m1"})
+	eventually(t, "the request in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 1 })
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); err != nil {
+		t.Fatalf("archiving with an old link: %v", err)
+	}
+	if n, _ := r.hub.InboxOpen(ctx, alice); n != 0 {
+		t.Errorf("the archive left %d open", n)
+	}
+	for _, call := range web.Calls() {
+		if len(call) >= len("archive ") && call[:len("archive ")] == "archive " {
+			t.Errorf("an old link was asked to archive: %v", web.Calls())
+		}
+	}
+}
+
+func TestAnArchivedEventFromTheProjectClearsTheInboxToo(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	alice := r.login("alice")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "question", Subject: "Which branch?", Text: "which branch?", ID: "m1"})
+	eventually(t, "the question in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 1 })
+	web.PushEvent(links.Event{Type: "archived", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: to, ID: "m1"})
+	eventually(t, "the question to leave alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 0 })
+	archived, err := r.hub.Inbox(ctx, alice, true)
+	if err != nil || len(archived) != 1 || archived[0].ID != "m1" || archived[0].Archived == nil || archived[0].Resolved != nil {
+		t.Errorf("archive = %+v, %v", archived, err)
 	}
 }

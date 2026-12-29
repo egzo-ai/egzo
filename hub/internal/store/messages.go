@@ -119,8 +119,10 @@ type Inboxed struct {
 	AgentAddress string
 }
 
-// inboxed is what an inbox reads of a message: a request or question an agent sent the address.
-const inboxed = `FROM messages m WHERE m.recipient = ? AND m.sender LIKE 'agent:%' AND m.kind IN ('request', 'question')`
+// inboxed is what an inbox reads of a message: a request or question an agent sent the address, left joined to the archive table.
+// Append conditions on a.archived_at and GROUP BY as needed.
+const inboxed = `FROM messages m LEFT JOIN message_archives a ON a.id = m.id
+	WHERE m.recipient = ? AND m.sender LIKE 'agent:%' AND m.kind IN ('request', 'question')`
 
 // replySender is who may send a reply or update to a person: an agent, or the operator closing a failed request when its agent was
 // removed (a resolution to the user).
@@ -134,15 +136,16 @@ const userReplies = `FROM messages m
 	WHERE m.recipient = ? AND ` + replySender + ` AND m.kind IN ('resolution', 'update')
 		AND o.kind IN ('request', 'question')`
 
-// Inbox lists the requests and questions agents sent an address, in every project: the open ones newest first, or the resolved ones, most
-// recently resolved first; at most limit.
-func (s *Store) Inbox(ctx context.Context, address string, resolved bool, limit int) ([]Inboxed, error) {
-	where := ` AND m.resolved_at IS NULL ORDER BY m.at DESC, m.id DESC`
-	if resolved {
-		where = ` AND m.resolved_at IS NOT NULL ORDER BY m.resolved_at DESC, m.id DESC`
+// Inbox lists the requests and questions agents sent an address, in every project: the open ones newest first, or the resolved or
+// archived ones, most recently resolved or archived first; at most limit.
+func (s *Store) Inbox(ctx context.Context, address string, archived bool, limit int) ([]Inboxed, error) {
+	where := ` AND m.resolved_at IS NULL AND a.archived_at IS NULL ORDER BY m.at DESC, m.id DESC`
+	if archived {
+		where = ` AND (m.resolved_at IS NOT NULL OR a.archived_at IS NOT NULL)
+			ORDER BY COALESCE(m.resolved_at, a.archived_at, m.at) DESC, m.id DESC`
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT m.id, m.project, m.at, m.sender, m.recipient, m.kind, m.subject, m.text, m.re, m.choices, m.outcome,
-		m.resolved_at, COALESCE((SELECT o.subject FROM messages o WHERE o.project = m.project AND o.id = m.re AND o.sender = m.recipient), ''),
+		m.resolved_at, a.archived_at, COALESCE((SELECT o.subject FROM messages o WHERE o.project = m.project AND o.id = m.re AND o.sender = m.recipient), ''),
 		COALESCE((SELECT r.text FROM messages r WHERE r.project = m.project AND r.re = m.id AND r.kind = 'resolution' LIMIT 1), ''),
 		COALESCE((SELECT r.sender FROM messages r WHERE r.project = m.project AND r.re = m.id AND r.kind = 'resolution' LIMIT 1), '')
 		`+inboxed+where+` LIMIT ?`, address, limit)
@@ -155,13 +158,16 @@ func (s *Store) Inbox(ctx context.Context, address string, resolved bool, limit 
 		var m Inboxed
 		var at int64
 		var choices string
-		var done sql.NullInt64
-		if err := rows.Scan(&m.ID, &m.Project, &at, &m.From, &m.To, &m.Kind, &m.Subject, &m.Text, &m.Re, &choices, &m.Outcome, &done, &m.ReSubject, &m.Answer, &m.AnsweredBy); err != nil {
+		var done, archivedAt sql.NullInt64
+		if err := rows.Scan(&m.ID, &m.Project, &at, &m.From, &m.To, &m.Kind, &m.Subject, &m.Text, &m.Re, &choices, &m.Outcome, &done, &archivedAt, &m.ReSubject, &m.Answer, &m.AnsweredBy); err != nil {
 			return nil, err
 		}
 		m.At = time.UnixMilli(at).UTC()
 		if done.Valid {
 			m.ResolvedAt = time.UnixMilli(done.Int64).UTC()
+		}
+		if archivedAt.Valid {
+			m.ArchivedAt = time.UnixMilli(archivedAt.Int64).UTC()
 		}
 		if choices != "" && json.Unmarshal([]byte(choices), &m.Choices) != nil {
 			return nil, errors.New("a message's choices are not JSON")
@@ -211,26 +217,30 @@ func (s *Store) InboxReplies(ctx context.Context, address string, archived bool,
 	return out, rows.Err()
 }
 
-// ArchiveMessage records that a person archived an agent's reply or update on their own request. It only touches a message that
-// is such a reply or update of the project; archiving it again changes nothing.
+// ArchiveMessage records that a person archived a message in their inbox: an agent's request or question sent them, or an agent's
+// reply or update on their own request. It only touches such a message of the project; archiving it again changes nothing.
 func (s *Store) ArchiveMessage(ctx context.Context, project, id string, at time.Time) error {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO message_archives (id, archived_at)
 		SELECT m.id, ? FROM messages m
-		JOIN messages o ON o.project = m.project AND o.id = m.re AND o.sender = m.recipient
-		WHERE m.project = ? AND m.id = ? AND m.recipient LIKE 'user:%' AND `+replySender+`
-			AND m.kind IN ('resolution', 'update') AND o.kind IN ('request', 'question')`,
+		WHERE m.project = ? AND m.id = ? AND m.recipient LIKE 'user:%'
+			AND (
+				(m.kind IN ('request', 'question') AND m.sender LIKE 'agent:%')
+				OR ((`+replySender+`) AND m.kind IN ('resolution', 'update') AND EXISTS (
+					SELECT 1 FROM messages o WHERE o.project = m.project AND o.id = m.re AND o.sender = m.recipient AND o.kind IN ('request', 'question')
+				))
+			)`,
 		at.UnixMilli(), project, id)
 	return err
 }
 
-// InboxOpen counts by project the requests and questions agents sent an address that are not resolved, and the agent replies and
-// updates on that address's own requests that it has not archived.
+// InboxOpen counts by project the requests and questions agents sent an address that are neither resolved nor archived, and the agent
+// replies and updates on that address's own requests that it has not archived.
 func (s *Store) InboxOpen(ctx context.Context, address string) (map[string]int, error) {
 	out := map[string]int{}
-	rows, err := s.db.QueryContext(ctx, `SELECT m.project, COUNT(*) `+inboxed+` AND m.resolved_at IS NULL GROUP BY m.project`, address)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.project, COUNT(*) `+inboxed+` AND m.resolved_at IS NULL AND a.archived_at IS NULL GROUP BY m.project`, address)
 	if err != nil {
 		return nil, err
 	}
@@ -264,9 +274,9 @@ func (s *Store) InboxOpen(ctx context.Context, address string) (map[string]int, 
 	return out, rows.Err()
 }
 
-// InboxOpenFrom counts by sender the requests and questions agents of a project sent an address that are not resolved.
+// InboxOpenFrom counts by sender the requests and questions agents of a project sent an address that are neither resolved nor archived.
 func (s *Store) InboxOpenFrom(ctx context.Context, project, address string) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT m.sender, COUNT(*) `+inboxed+` AND m.project = ? AND m.resolved_at IS NULL GROUP BY m.sender`, address, project)
+	rows, err := s.db.QueryContext(ctx, `SELECT m.sender, COUNT(*) `+inboxed+` AND m.project = ? AND m.resolved_at IS NULL AND a.archived_at IS NULL GROUP BY m.sender`, address, project)
 	if err != nil {
 		return nil, err
 	}

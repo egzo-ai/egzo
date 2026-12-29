@@ -298,7 +298,7 @@ project: it is the record of who asked what.
 
 **Inbox** (in the common top bar, on every page and while a terminal is open, with the number waiting) is where a person answers what agents ask them and receives what agents reply, in every
 project they see. It holds the open requests and questions agents sent them, and an agent's **reply** or **progress update** on one of their own requests, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
-[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. A newer update, or the reply, moves earlier updates on the same request to the archive, so the inbox keeps only its latest word. The count comes with the session the app polls every 3 seconds, so the badge stays live.
+[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. A newer update, or the reply, moves earlier updates on the same request to the archive, so the inbox keeps only its latest word. A request or question can also be archived without answering the agent, even when its agent was removed or the project is offline. The count comes with the session the app polls every 3 seconds, so the badge stays live.
 
 Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked (or replied or updated), a `Re:` line naming the
 person's own request when it is part of one, the subject, and the text as Markdown, folded when long. Its actions:
@@ -306,13 +306,14 @@ person's own request when it is part of one, the subject, and the text as Markdo
 - **the choices** the agent offered, as buttons, its recommendation first and highlighted: a click answers with that text, outcome `done`;
 - **Other answer…**: a text of the person's own;
 - **Decline**: outcome `declined`, with an optional reason;
-- **Dismiss**: it needs no answer any more, for example because the person answered in the chat. It resolves it with the reply
-  `Dismissed`, which the agent understands;
-- **Archive** (reply and update cards): takes the message out of the inbox and into the archive;
+- **Archive** (request, question, reply and update cards): takes the message out of the inbox and into the archive. Archiving a request
+  or question does **not** answer it or notify the agent: no resolution is sent, nothing is announced, and the agent is not interrupted.
+  The message stays in the agent's record; when it lists its messages it still sees it, marked `archived`. The project is told when its
+  link has the `messages-archive` feature;
 - **Open chat**: the agent's page, on its chat (or its activity, for an agent without the Rich UI).
 
 The **Archive** tab lists what was resolved or archived, most recent first, with the answer and who gave it, wherever that happened: in the inbox, on
-a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. An archived agent reply or update keeps its text and says when it was archived. There is no read or unread state.
+a chat platform, or by the agent [closing it](messaging.md#who-started-an-agent) itself. An archived message keeps its text and says when it was archived; one that was resolved says how and by whom. There is no read or unread state.
 
 An agent that works for the person in the end (its principal: who spawned it, or for an agent's child the person its parent works for) that is **blocked** (its harness asked a question or a permission in its [Rich UI](#rich-ui) chat, such as
 OpenCode's question tool or Claude Code's `AskUserQuestion`; a pi agent never is, since pi asks nothing) is a card too, for as long as it waits: the project and the agent, its status

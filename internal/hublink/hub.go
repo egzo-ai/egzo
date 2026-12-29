@@ -470,6 +470,11 @@ func (p *Peer) Undelivered(ctx context.Context, message, reason string) error {
 	return p.ask(ctx, Request{Verb: VerbUndelivered, Message: message, Text: reason}, nil, nil)
 }
 
+// Archive marks a message an agent sent one of the hub's users as archived, without sending a resolution or notifying the agent.
+func (p *Peer) Archive(ctx context.Context, message, actor string) error {
+	return p.ask(ctx, Request{Verb: VerbArchive, Message: message, Actor: actor}, nil, nil)
+}
+
 // Start starts an instance.
 func (p *Peer) Start(ctx context.Context, agent string) error {
 	return p.ask(ctx, Request{Verb: VerbStart, AgentID: agent}, nil, nil)

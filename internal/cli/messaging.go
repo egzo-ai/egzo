@@ -217,6 +217,7 @@ func newEventsCommand(opts *options) *cobra.Command {
 // messageRow is a message as the operator API lists it.
 type messageRow struct {
 	ID, From, To, Kind, State, Subject, Text string
+	Archived                                 bool
 }
 
 func writeMessages(cmd *cobra.Command, rows []messageRow) error {
@@ -226,7 +227,11 @@ func writeMessages(cmd *cobra.Command, rows []messageRow) error {
 		// what the agent wrote is data, never something the terminal may act on
 		subject := termsafe.Truncate(termsafe.Line(m.Subject), 50)
 		text := termsafe.Truncate(termsafe.Line(m.Text), 50)
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", termsafe.Line(m.ID), termsafe.Line(m.From), termsafe.Line(m.To), termsafe.Line(m.Kind), termsafe.Line(m.State), subject, text)
+		state := m.State
+		if m.Archived && state != "resolved" {
+			state = "archived"
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", termsafe.Line(m.ID), termsafe.Line(m.From), termsafe.Line(m.To), termsafe.Line(m.Kind), termsafe.Line(state), subject, text)
 	}
 	return table.Flush()
 }

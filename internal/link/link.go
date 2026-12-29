@@ -808,6 +808,8 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		result, err = engine.Resolve(ctx, project, request.Message, request.Actor, request.Text, request.Outcome, request.Key)
 	case hublink.VerbUndelivered:
 		err = engine.Undelivered(ctx, project, request.Message, request.Text)
+	case hublink.VerbArchive:
+		err = engine.Archive(ctx, project, request.Message, request.Actor)
 	case hublink.VerbWorkspaces:
 		result, err = engine.Workspaces(ctx, project)
 	case hublink.VerbResources:
