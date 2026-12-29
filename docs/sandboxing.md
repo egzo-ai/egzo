@@ -43,7 +43,7 @@ sends it in ([how](security.md#how-secret-injection-works)).
 | `anthropic` | `api.anthropic.com` | `ANTHROPIC_API_KEY`, swapped in `x-api-key` |
 | `anthropic-oauth` | `api.anthropic.com` | `CLAUDE_CODE_OAUTH_TOKEN`, swapped in `Authorization` (a Claude subscription token from `claude setup-token`) |
 | `claude` | `api.anthropic.com`, `mcp-proxy.anthropic.com` (claude.ai connectors) | a Claude subscription signed in from Claude Code: the stand-in bearer token becomes the real one (an [OAuth service](#oauth-services)) |
-| `opencode` | `opencode.ai` | `OPENCODE_API_KEY`, swapped in `Authorization` under OpenCode's paths (the API key of an OpenCode Go or Console workspace: a service account's) |
+| `opencode` | `opencode.ai` | `OPENCODE_API_KEY`, swapped in `Authorization`, `x-api-key` and `x-goog-api-key` (each model's API takes its own) under OpenCode's paths (the API key of an OpenCode Go or Console workspace: a service account's) |
 | `chatgpt` | `chatgpt.com`, under `/backend-api/` | a ChatGPT sign-in: the stand-in bearer token becomes the real one (an [OAuth service](#oauth-services)) |
 | `github` | `github.com`, `api.github.com` | `GH_TOKEN`, swapped in `Authorization`: `gh` sends `token <stand-in>`, and `git_credential_helper` gives git a credential helper that answers `x-access-token` and the stand-in, so git over HTTPS sends it as the password of a Basic credential |
 | `openai` | `api.openai.com` | `OPENAI_API_KEY`, swapped in `Authorization` |
