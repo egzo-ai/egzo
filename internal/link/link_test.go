@@ -405,8 +405,8 @@ func TestTheLinkUsesWhatTheHubHasAndSaysWhatItLacks(t *testing.T) {
 		t.Errorf("offers %q", offers)
 	}
 	withoutMessages := New(Options{Project: "web", Hub: "https://hub", FeaturesOff: []string{hublink.FeatureMessages}}).offers()
-	if slices.Contains(withoutMessages, hublink.FeatureMessagesArchive) || slices.Contains(withoutMessages, hublink.FeatureMessages) {
-		t.Errorf("turning messages off left archive on: %q", withoutMessages)
+	if slices.Contains(withoutMessages, hublink.FeatureMessages) {
+		t.Errorf("turning messages off left messages on: %q", withoutMessages)
 	}
 	approved := hublink.Verdict{State: hublink.StateApproved, Features: []string{hublink.FeatureCore, hublink.FeatureMessages, "newer"}}
 	if got := inUse(approved, offers); !slices.Equal(got, []string{hublink.FeatureCore, hublink.FeatureMessages}) {
@@ -470,7 +470,7 @@ func TestTurningMessagesOffRefusesArchiveToo(t *testing.T) {
 	stream, lines := ask(t, hub, hublink.VerbArchive)
 	stream.SetDeadline(time.Now().Add(5 * time.Second))
 	var reply hublink.Reply
-	if err := lines.Read(&reply); err != nil || !reply.Done || !strings.Contains(reply.Error, "messages-archive is turned off by this project") {
+	if err := lines.Read(&reply); err != nil || !reply.Done || !strings.Contains(reply.Error, "messages is turned off by this project") {
 		t.Fatalf("archive said %+v, %v", reply, err)
 	}
 }

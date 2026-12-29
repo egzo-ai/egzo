@@ -378,10 +378,10 @@ func TestArchiveClearsARequestFromARemovedAgentWithoutNotifyingIt(t *testing.T) 
 	}
 }
 
-func TestArchiveStillClearsTheInboxWhenTheLinkDoesNotHaveMessagesArchive(t *testing.T) {
+func TestArchiveStillClearsTheInboxWhenTheLinkDoesNotHaveMessages(t *testing.T) {
 	r := newRig(t)
 	f := fake.New("web", "laptop", "coder")
-	f.SetFeatures(without(hublink.Features, hublink.FeatureMessagesArchive))
+	f.SetFeatures(without(hublink.Features, hublink.FeatureMessages))
 	web := r.adopt(f)
 	alice := r.login("alice")
 	id := r.id("web")
@@ -463,7 +463,7 @@ func TestAnArchiveWhileTheProjectIsOfflineSyncsWhenTheLinkReconnects(t *testing.
 	})
 }
 
-func TestTurningMessagesOffTurnsArchiveOffToo(t *testing.T) {
+func TestTurningMessagesOffStopsArchiveSyncToo(t *testing.T) {
 	r := newRig(t)
 	f := fake.New("web", "laptop", "coder")
 	f.SetFeaturesOff([]string{hublink.FeatureMessages})
@@ -476,8 +476,8 @@ func TestTurningMessagesOffTurnsArchiveOffToo(t *testing.T) {
 	web.SetAgent(agent("coder-1", to))
 	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "Fix it", Text: "fix it", ID: "m1"})
 	eventually(t, "the request in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 1 })
-	if c := r.hub.connected(id); c == nil || c.uses(hublink.FeatureMessagesArchive) {
-		t.Fatalf("turning messages off left messages-archive in use: %+v", c)
+	if c := r.hub.connected(id); c == nil || c.uses(hublink.FeatureMessages) {
+		t.Fatalf("turning messages off left messages in use: %+v", c)
 	}
 	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); err != nil {
 		t.Fatalf("archiving with messages off: %v", err)

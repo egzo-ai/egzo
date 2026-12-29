@@ -224,7 +224,7 @@ CREATE TABLE IF NOT EXISTS message_archives (
 	id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
 	archived_at INTEGER NOT NULL      -- Unix milliseconds
 );
--- Inbox archives the project's control sidecar has not been told about yet: a project offline or a link without messages-archive when
+-- Inbox archives the project's control sidecar has not been told about yet: a project offline or a link without messages when
 -- the person archived gets them on reconnect (messages.go). Its own table, so that a database of this schema version made before it
 -- gets it when the hub opens it.
 CREATE TABLE IF NOT EXISTS message_archive_sync (

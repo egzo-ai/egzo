@@ -241,10 +241,10 @@ func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project,
 
 // archiveOnProject tells the project's control sidecar that one of its user's inbox messages was archived, so its agent still lists the
 // message with archived: true and nothing is announced. It is best effort: the hub has archived the message already, and a project
-// offline, without messages and messages-archive, or whose control sidecar no longer has the message changes nothing.
+// offline, without messages, or whose control sidecar no longer has the message changes nothing.
 func (h *Hub) archiveOnProject(project, id, actor string) bool {
 	c := h.connected(project)
-	if c == nil || !c.served.Load() || !c.uses(hublink.FeatureMessages) || !c.uses(hublink.FeatureMessagesArchive) {
+	if c == nil || !c.served.Load() || !c.uses(hublink.FeatureMessages) {
 		return false
 	}
 	archiveCtx, cancel := context.WithTimeout(context.Background(), readLimit)

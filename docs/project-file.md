@@ -54,8 +54,7 @@ An address is a scheme and a host, with an optional port. Plain `http://` works 
 hub.
 
 A project can turn off what its link offers the hub, any feature but `core` ([features](reference/hub-link.md#a-project-turns-a-feature-off)):
-`messages`, `messages-archive`, `files`, `jobs`, `terminal`, `previews`, `ahp-preview`, `resources`, `git-identity`. `messages-archive` is
-an extension of `messages`: turning off `messages` turns off archiving too. The link refuses their verbs whatever the hub asks, and the hub says the project
+`messages`, `files`, `jobs`, `terminal`, `previews`, `ahp-preview`, `resources`, `git-identity`. The link refuses their verbs whatever the hub asks, and the hub says the project
 turned them off.
 
 ```yaml
