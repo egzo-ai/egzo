@@ -34,10 +34,10 @@ def test_a_service_has_no_secret_key_of_its_own_any_more(project):
 
 
 def test_an_object_without_hosts_binds_a_built_in_service_like_a_string(project):
-    bound = service_of(project, {"anthropic": {"credential": "env/ANTHROPIC_API_KEY"}}, "anthropic")
-    short = service_of(project, {"anthropic": "env/ANTHROPIC_API_KEY"}, "anthropic")
+    bound = service_of(project, {"github": {"credential": "env/GITHUB_TOKEN"}}, "github")
+    short = service_of(project, {"github": "env/GITHUB_TOKEN"}, "github")
     assert bound == short
-    assert bound["hosts"] == ["api.anthropic.com"]
+    assert bound["hosts"] == ["github.com", "api.github.com"]
 
 
 def test_an_object_without_hosts_for_a_service_that_does_not_exist_is_refused(project):
@@ -48,9 +48,9 @@ def test_an_object_without_hosts_for_a_service_that_does_not_exist_is_refused(pr
 
 def test_a_binding_can_only_name_the_credential(project):
     """Without hosts the object binds; changing what the service is takes a full definition."""
-    result = project.config(spec(egress={"default": {"services": {"anthropic": {"credential": "env/ANTHROPIC_API_KEY", "paths": ["/v1/"]}}}}))
+    result = project.config(spec(egress={"default": {"services": {"github": {"credential": "env/GITHUB_TOKEN", "paths": ["/v1/"]}}}}))
     assert result.returncode != 0
-    assert "anthropic" in result.stderr and "hosts" in result.stderr
+    assert "github" in result.stderr and "hosts" in result.stderr
 
 
 def test_an_unknown_method_is_refused_and_names_the_ones_that_exist(project):
@@ -97,33 +97,18 @@ def test_an_oauth_credential_reads_no_vault(project):
     assert "secret" in result.stderr
 
 
-def test_chatgpt_is_a_built_in_oauth_service_limited_to_the_api_paths(project):
-    """chatgpt.com is also ChatGPT's website: the sign-in's token goes only under /backend-api/, where Codex's calls go."""
-    service = service_of(project, {"chatgpt": {"credential": {"method": "oauth"}}}, "chatgpt")
-    assert service["hosts"] == ["chatgpt.com"]
-    assert service["paths"] == ["/backend-api/"]
-    assert service["credential"]["method"] == "oauth"
-    assert service["credential"]["token_url"] == "https://auth.openai.com/oauth/token"
-
-
-def test_chatgpt_cannot_be_bound_to_a_secret(project):
-    result = project.config(spec(egress={"default": {"services": {"chatgpt": "env/DEPLOY_TOKEN"}}}))
-    assert result.returncode != 0
-    assert "chatgpt" in result.stderr and "oauth" in result.stderr
-
-
 def test_a_secret_service_cannot_be_bound_to_a_sign_in(project):
-    result = project.config(spec(egress={"default": {"services": {"anthropic": {"credential": {"method": "oauth"}}}}}))
+    result = project.config(spec(egress={"default": {"services": {"github": {"credential": {"method": "oauth"}}}}}))
     assert result.returncode != 0
-    assert "anthropic" in result.stderr and "oauth" in result.stderr
+    assert "github" in result.stderr and "oauth" in result.stderr
 
 
 def test_two_oauth_services_on_one_host_in_one_profile_are_refused(project):
     """The proxy would use the first by name for the token URL and the bearer swap: the other would never capture a sign-in."""
-    copy = {"hosts": ["api.anthropic.com", "mcp-proxy.anthropic.com"], "credential": {"method": "oauth", "token_url": "https://platform.claude.com/v1/oauth/token"}}
-    result = project.config(spec(egress={"default": {"services": {"claude": {"credential": {"method": "oauth"}}, "claude-user1": copy}}}))
+    one, two = ({"hosts": ["api.example.com"], "credential": {"method": "oauth", "token_url": f"https://{name}.example.com/token"}} for name in "ab")
+    result = project.config(spec(egress={"default": {"services": {"one": one, "two": two}}}))
     assert result.returncode != 0
-    assert '"claude"' in result.stderr and '"claude-user1"' in result.stderr and 'cover host "api.anthropic.com"' in result.stderr
+    assert '"one"' in result.stderr and '"two"' in result.stderr and 'cover host "api.example.com"' in result.stderr
 
 
 def test_two_oauth_services_with_one_token_url_in_one_profile_are_refused(project):
@@ -136,22 +121,13 @@ def test_two_oauth_services_with_one_token_url_in_one_profile_are_refused(projec
 
 
 def test_oauth_services_on_one_host_in_two_profiles_are_accepted(project):
-    """One sign-in per service: two people's Claude subscriptions, one profile each."""
-    copy = {"hosts": ["api.anthropic.com", "mcp-proxy.anthropic.com"], "credential": {"method": "oauth", "token_url": "https://platform.claude.com/v1/oauth/token"}}
-    resolved = project.resolved(spec(egress={"user1": {"services": {"claude": {"credential": {"method": "oauth"}}}}, "user2": {"services": {"claude-user2": copy}}}))
-    assert profile(resolved, "user2")["services"]["claude-user2"]["hosts"] == copy["hosts"]
+    """One sign-in per service: two people's accounts, one profile each."""
+    idp = {"hosts": ["api.example.com"], "credential": OAUTH}
+    resolved = project.resolved(spec(egress={"user1": {"services": {"idp-user1": idp}}, "user2": {"services": {"idp-user2": idp}}}))
+    assert profile(resolved, "user2")["services"]["idp-user2"]["hosts"] == idp["hosts"]
 
 
 # --- extends: a built-in service under another name -----------------------------------------------------
-
-
-def test_a_service_can_extend_a_built_in_one_under_its_own_name(project):
-    """It gets the built-in's hosts, paths and token and revoke URLs, which stay up to date with egzo, and keeps its own name: its own sign-in."""
-    claude = service_of(project, {"claude": {"credential": {"method": "oauth"}}}, "claude")
-    copy = service_of(project, {"claude-user1": {"extends": "claude", "credential": {"method": "oauth"}}}, "claude-user1")
-    assert copy == claude
-    chatgpt = service_of(project, {"chatgpt": {"credential": {"method": "oauth"}}}, "chatgpt")
-    assert service_of(project, {"chatgpt-work": {"extends": "chatgpt", "credential": {"method": "oauth"}}}, "chatgpt-work") == chatgpt
 
 
 def test_a_service_can_extend_a_built_in_secret_service_with_its_own_secret(project):
@@ -167,26 +143,25 @@ def test_a_secret_service_cannot_be_extended_into_a_sign_in(project):
 
 
 def test_extending_an_unknown_service_is_refused_with_a_suggestion(project):
-    result = project.config(spec(egress={"default": {"services": {"claude-user1": {"extends": "claud", "credential": {"method": "oauth"}}}}}))
+    result = project.config(spec(egress={"default": {"services": {"github-bot": {"extends": "gihub", "credential": "env/BOT_TOKEN"}}}}))
     assert result.returncode != 0
-    assert '"claud"' in result.stderr and 'did you mean "claude"' in result.stderr
+    assert '"gihub"' in result.stderr and 'did you mean "github"' in result.stderr
 
 
 @pytest.mark.parametrize("extra, word", [
-    ({"hosts": ["api.anthropic.com"]}, "hosts"),
-    ({"credential": {"method": "oauth", "token_url": "https://auth.example.com/oauth/token"}}, "token_url"),
-    ({"credential": {"method": "oauth", "revoke_url": "https://auth.example.com/oauth/revoke"}}, "revoke_url"),
-    ({"credential": "env/DEPLOY_TOKEN"}, "oauth"),
+    ({"hosts": ["github.com"]}, "hosts"),
+    ({"placeholder": "BOT_TOKEN"}, "placeholder"),
+    ({"credential": {"method": "secret", "secret": "env/BOT_TOKEN", "token_url": "https://auth.example.com/oauth/token"}}, "token_url"),
     ({"credential": None}, "credential"),
 ])
 def test_extend_keeps_what_the_service_is(project, extra, word):
-    """extends is the same service under a new name: only the credential (for a sign-in, `method: oauth` alone), paths and inspect are its own."""
-    entry = {"extends": "claude", "credential": {"method": "oauth"}, **extra}
+    """extends is the same service under a new name: only the credential, paths and inspect are its own."""
+    entry = {"extends": "github", "credential": "env/BOT_TOKEN", **extra}
     if entry["credential"] is None:
         del entry["credential"]
-    result = project.config(spec(egress={"default": {"services": {"claude-user1": entry}}}))
+    result = project.config(spec(egress={"default": {"services": {"github-bot": entry}}}))
     assert result.returncode != 0
-    assert "claude-user1" in result.stderr and word in result.stderr
+    assert "github-bot" in result.stderr and word in result.stderr
 
 
 @pytest.mark.parametrize("parent", ["own", "inherited"])

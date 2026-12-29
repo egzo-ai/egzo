@@ -128,23 +128,24 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
     output = run_wizard(project, harness=harness)
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     assert [a["harness"] for a in document["agents"].values()] == [harness]
-    services = document["egress"]["default"]["services"]
     agent = next(iter(document["agents"].values()))
+    [(name, provider)] = document["providers"].items()
+    assert agent["provider"] == name
     assert document["workspaces"]["scratchpad"] == {}
     assert agent["workspaces"] == ["repo", "scratchpad"]
     assert agent["workdir"] == "repo"
     assert project.sh("project check").returncode == 0, project.sh("project check").stdout
     if harness == "claude-code":
-        assert services == {"claude": {"credential": {"method": "oauth"}}}
+        assert (name, provider) == ("claude", {"type": "anthropic", "credential": {"method": "oauth"}})
         assert "ANTHROPIC_API_KEY" not in (project.root / "egzo.yaml").read_text()
         assert "/login" in output
         assert "Anthropic API key?" not in output
     if harness == "codex":
-        assert services == {"chatgpt": {"credential": {"method": "oauth"}}}
+        assert (name, provider) == ("chatgpt", {"type": "openai", "credential": {"method": "oauth"}})
         assert "Sign in with Device Code" in output
         assert "Anthropic API key?" not in output
     if harness == "opencode":
-        assert services == {"anthropic": "env/ANTHROPIC_API_KEY"}
+        assert (name, provider) == ("anthropic", {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"})
         assert document["egress"]["default"]["allow"][0] == "models.opencode.ai"
         assert "Anthropic API key?" in output and "[hidden]" in output
         assert "(OpenCode and pi only; hidden)" not in output
@@ -152,7 +153,7 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
         assert API_KEY not in (project.root / "egzo.yaml").read_text()
         assert API_KEY not in output
     if harness == "pi":
-        assert services == {"anthropic": "env/ANTHROPIC_API_KEY"}
+        assert (name, provider) == ("anthropic", {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"})
         assert "platform.claude.com" not in (project.root / "egzo.yaml").read_text()
         assert "Anthropic API key?" in output and "[hidden]" in output
         assert "(OpenCode and pi only; hidden)" not in output
@@ -165,13 +166,12 @@ def test_each_agent_choice_gives_a_file_egzo_accepts(project, harness):
 
 
 @pytest.mark.parametrize("harness", HARNESSES)
-def test_full_access_keeps_the_services_and_check_accepts(project, harness):
+def test_full_access_keeps_the_provider_and_github_and_check_accepts(project, harness):
     output = run_wizard(project, harness=harness, full=True, token=GH_TOKEN)
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     profile = document["egress"]["default"]
     assert profile["allow"] == ["*"]
-    assert "github" in profile["services"]
-    assert len(profile["services"]) == 2
+    assert list(profile["services"]) == ["github"] and len(document["providers"]) == 1
     assert "Package registries?" not in output
     assert project.sh("project check").returncode == 0, project.sh("project check").stdout
     assert GH_TOKEN in (project.root / ".env").read_text()
@@ -322,7 +322,7 @@ def test_wizard_asks_for_a_github_token_only_for_github_repositories(project):
     assert "GitHub token?" not in output
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     assert document["egress"]["default"]["allow"] == ["gitlab.com"]
-    assert "github" not in document["egress"]["default"]["services"]
+    assert "services" not in document["egress"]["default"]
     assert project.sh("project check").returncode == 0
 
 
@@ -330,7 +330,7 @@ def test_wizard_allows_a_github_repository_without_a_token(project):
     run_wizard(project, token="")
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     assert document["egress"]["default"]["allow"] == ["github.com"]
-    assert "github" not in document["egress"]["default"]["services"]
+    assert "services" not in document["egress"]["default"]
     check = project.sh("project check")
     assert check.returncode == 0 and "cannot reach github.com" not in check.stdout
 
@@ -387,7 +387,8 @@ def test_wizard_uses_keys_from_the_environment_without_asking(project):
     assert "using GITHUB_TOKEN from your environment" in output
     assert API_KEY not in output and GH_TOKEN not in output
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
-    assert document["egress"]["default"]["services"] == {"anthropic": "env/ANTHROPIC_API_KEY", "github": "env/GITHUB_TOKEN"}
+    assert document["egress"]["default"]["services"] == {"github": "env/GITHUB_TOKEN"}
+    assert document["providers"] == {"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}}
     dotenv = (project.root / ".env").read_text()
     assert API_KEY not in dotenv and GH_TOKEN not in dotenv
     assert "EGZO_PROJECT_SECRET_KEY=" in dotenv
@@ -463,7 +464,7 @@ def test_wizard_enter_only_in_empty_folder_passes_project_check(project):
     agent = next(iter(document["agents"].values()))
     assert agent["workspaces"] == ["scratchpad"]
     assert "workdir" not in agent
-    assert "github" not in document["egress"]["default"]["services"]
+    assert "services" not in document["egress"]["default"]
     assert "egzo project register" in output and "in the hub" in output
     assert project.sh("project check").returncode == 0
 
@@ -475,7 +476,7 @@ def test_wizard_without_a_repository_skips_github_and_writes_scratchpad(project)
     document = yaml.safe_load((project.root / "egzo.yaml").read_text())
     assert "hub" not in document
     assert list(document["workspaces"]) == ["scratchpad"]
-    assert "github" not in document["egress"]["default"]["services"]
+    assert "services" not in document["egress"]["default"]
     assert project.sh("project check").returncode == 0
 
 

@@ -33,9 +33,9 @@ def sandbox(shared_project, engine, egzo):
                 "cc-go": agent(harness="claude-code", image=image["claude-code"], provider="go", model=MODEL),
                 "cc-zen": agent(harness="claude-code", image=image["claude-code"], provider="zen", model=MODEL),
                 "codex-go": agent(harness="codex", image=image["codex"], provider="go", model=MODEL),
-                "oc-go": agent(harness="opencode", image=image["opencode"], provider="go", model=f"opencode-go/{MODEL}"),
+                "oc-go": agent(harness="opencode", image=image["opencode"], provider="go", model=MODEL),
                 "oc-plan": agent(harness="opencode", image=image["opencode"], provider="plan"),
-                "pi-go": agent(harness="pi", image=image["pi"], provider="go", model=f"opencode-go/{MODEL}"),
+                "pi-go": agent(harness="pi", image=image["pi"], provider="go", model=MODEL),
                 "pi-plan": agent(harness="pi", image=image["pi"], provider="plan"),
             },
         ),
@@ -68,7 +68,7 @@ def test_claude_code_on_opencode_gets_its_url_the_stand_in_as_a_bearer_token_and
     assert env["ANTHROPIC_BASE_URL"] == url
     assert env["ANTHROPIC_AUTH_TOKEN"].startswith("egzo-ph-")
     assert "ANTHROPIC_API_KEY" not in env, "Claude Code would send it as well"
-    for tier in ("OPUS", "SONNET", "HAIKU"):  # the small tier is what Claude Code uses for its own background calls
+    for tier in ("FABLE", "OPUS", "SONNET", "HAIKU"):  # the small tier is what Claude Code uses for its own background calls
         assert env[f"ANTHROPIC_DEFAULT_{tier}_MODEL"] == MODEL
 
 

@@ -17,25 +17,26 @@ Bugs and ideas are [GitHub issues](https://github.com/egzo-ai/egzo/issues).
 ## Using egzo
 
 4. [The project file](project-file.md): `egzo.yaml` by example
-5. [Managing projects](managing-projects.md): `project up`, `agent spawn`, `agent attach`, opening a dev server, `agent rm`, `project down`
-6. [Workspaces](workspaces.md): directories, git worktrees, and what removing an agent deletes
-7. [Messaging](messaging.md): sending tasks, questions from agents, agents talking to each other
-8. [Supported harnesses](harnesses.md): Claude Code, OpenCode, Codex and pi
-9. [Overriding base images](images.md): adding tools to an agent
-10. [Browsing](browser.md): the browser every agent has, and what it may reach
-11. [Jobs](jobs.md): privileged one-off jobs, their approval, secrets and services
+5. [Model providers](providers.md): the accounts your agents use, subscriptions and API keys
+6. [Managing projects](managing-projects.md): `project up`, `agent spawn`, `agent attach`, opening a dev server, `agent rm`, `project down`
+7. [Workspaces](workspaces.md): directories, git worktrees, and what removing an agent deletes
+8. [Messaging](messaging.md): sending tasks, questions from agents, agents talking to each other
+9. [Supported harnesses](harnesses.md): Claude Code, OpenCode, Codex and pi
+10. [Overriding base images](images.md): adding tools to an agent
+11. [Browsing](browser.md): the browser every agent has, and what it may reach
+12. [Jobs](jobs.md): privileged one-off jobs, their approval, secrets and services
 
 ## The hub (web UI)
 
-12. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
-13. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
-14. [The hub API](hub-api.md): the JSON API the web app talks to
+13. [The hub](hub.md): running it, linking projects, the terminal in the browser, previews, settings
+14. [Hub access](hub-access.md): the starter account, single sign-on, invites, people, roles, operators, quotas
+15. [The hub API](hub-api.md): the JSON API the web app talks to
 
 ## Safety and problems
 
-15. [Sandboxing agents](sandboxing.md): writing egress policies
-16. [The security model](security.md): what is enforced and what is not
-17. [Troubleshooting](troubleshooting.md)
+16. [Sandboxing agents](sandboxing.md): writing egress policies
+17. [The security model](security.md): what is enforced and what is not
+18. [Troubleshooting](troubleshooting.md)
 
 ## Similar projects
 

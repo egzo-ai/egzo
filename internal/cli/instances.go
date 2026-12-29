@@ -179,7 +179,7 @@ func noteSignIns(ctx context.Context, cmd *cobra.Command, s *session, spawned st
 	if !ok {
 		return
 	}
-	services := stack.SignInsOf(s.Resolved.Egress[agent.Egress], agent.Harness)
+	services := stack.SignInsOf(s.Resolved.ProfileOf(agent), agent.Harness)
 	if len(services) == 0 {
 		return
 	}

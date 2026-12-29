@@ -396,7 +396,7 @@ engine keeps it. The schema of the audit trail is in [sandboxing agents](sandbox
 
 ## Services
 
-The **Services** tab of the project's **Network** page lists the services of the project's egress profiles: what its agents reach with a
+The **Services** tab of the project's **Network** page lists the services of the project's egress profiles and its [model providers](providers.md): what its agents reach with a
 credential the proxy holds ([sandboxing agents](sandboxing.md)). The hub never sees a credential: the project tells it each service's
 name and kind, the vault secret's name, and the state of each sign-in; the hub adds how the requests each credential went with were
 answered. Per service:
@@ -417,9 +417,8 @@ The hub sends the states and these facts; the page says them in words.
 
 `egzo project up` refuses a secret that is missing or empty, so a service never runs with an empty one.
 
-A template's page shows the same table, for the services of its profile, without the profiles, with the other templates that share each, and with
-the one its harness uses for the model marked **model**: the sign-in Claude Code or Codex signs in to, or the service that holds its key
-(the project decides which, with the rule spawn uses). When that sign-in is not live, the template's header on the Agents page, and its page, say **new agents
+A template's page shows the same table, for the services of its profile and its provider, without the profiles, with the other templates that share each, and with
+the one its harness uses for the model marked **model**: its provider, or, without one, the sign-in Claude Code or Codex signs in to. When that sign-in is not live, the template's header on the Agents page, and its page, say **new agents
 will ask to sign in**.
 
 How each credential went is kept in the hub's database, from the proxy's audit trail as the link pushes it (see [Network](#network)): a

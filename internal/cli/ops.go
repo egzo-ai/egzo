@@ -321,8 +321,8 @@ func newProxyRulesCommand(opts *options) *cobra.Command {
 			table := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(table, "AGENT\tPROFILE\tHOST\tACCESS")
 			for _, name := range sortedNames(templates) {
-				profileName := p.Resolved.Agents[templates[name]].Egress
-				profile := p.Resolved.Egress[profileName]
+				agent := p.Resolved.Agents[templates[name]]
+				profileName, profile := agent.Egress, p.Resolved.ProfileOf(agent)
 				for _, host := range profile.Allow {
 					fmt.Fprintf(table, "%s\t%s\t%s\tallowed\n", name, profileName, host)
 				}

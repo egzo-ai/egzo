@@ -43,16 +43,17 @@ def ahp(shared_project, engine, egzo, fake_hub):
     p.up(
         spec(
             hub={"url": fake_hub.url, "ca": str(fake_hub.ca)},
-            egress={"default": {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}},
+            providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}},
+            egress={"default": {"allow": ["platform.claude.com"]}},
             agents={
-                "oc": agent(harness="opencode", image=oc, model="anthropic/claude-sonnet-5-5", **quick),
-                "cc": agent(harness="claude-code", image=cc, **quick),
-                "pi": agent(harness="pi", image=pimg, model="anthropic/claude-sonnet-5-5", **quick),
+                "oc": agent(harness="opencode", image=oc, provider="anthropic", model="claude-sonnet-5-5", **quick),
+                "cc": agent(harness="claude-code", image=cc, provider="anthropic", **quick),
+                "pi": agent(harness="pi", image=pimg, provider="anthropic", model="claude-sonnet-5-5", **quick),
                 "plain": custom(engine.agent_image()),
                 # agents that spawn another of their own template, with a scripted model inside the container and nobody to approve a tool
-                "cc-team": agent(harness="claude-code", image=cc, spawns=["self"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
+                "cc-team": agent(harness="claude-code", image=cc, provider="anthropic", spawns=["self"], env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
                                  settings={"permissions": {"allow": ["mcp__egzo"]}}, **quick),
-                "oc-team": agent(harness="opencode", image=oc, spawns=["self"], model="anthropic/claude-sonnet-5-5",
+                "oc-team": agent(harness="opencode", image=oc, spawns=["self"], provider="anthropic", model="claude-sonnet-5-5",
                                  settings={**UNATTENDED["opencode"], "provider": {"anthropic": {"options": {"baseURL": f"http://127.0.0.1:{STUB_PORT}/v1"}}}}, **quick),
             },
         ),

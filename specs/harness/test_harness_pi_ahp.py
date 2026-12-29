@@ -168,8 +168,9 @@ def pi(shared_project, engine, egzo):
     img = engine.harness_image("pi", egzo.binary)
     p.up(
         spec(
-            egress={"default": {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}},
-            agents={"pi": agent(harness="pi", image=img, model="anthropic/claude-sonnet-5-5", inject={"human_quiet": "1s"})},
+            providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}},
+            egress={"default": {"allow": ["platform.claude.com"]}},
+            agents={"pi": agent(harness="pi", image=img, provider="anthropic", model="claude-sonnet-5-5", inject={"human_quiet": "1s"})},
         ),
         timeout=900,
     )

@@ -125,7 +125,7 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		}
 		template := Template{
 			Agent:      agent,
-			Profile:    project.Egress[agent.Egress],
+			Profile:    project.ProfileOf(agent),
 			Workspaces: map[string]config.ResolvedWorkspace{},
 			PromptText: prompts[name],
 			Image:      image,
@@ -200,7 +200,7 @@ func (p Published) View(instances map[string]string) *config.Resolved {
 			view.Workspaces[key] = ws
 		}
 		if template.Profile != nil {
-			view.Egress[agent.Egress] = template.Profile
+			view.Egress[agent.ProfileName()] = template.Profile
 		}
 	}
 	for name, profile := range p.JobProfiles {

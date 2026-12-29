@@ -23,7 +23,7 @@ egress:
   default:
     services:
       browse: { hosts: ['*'], inspect: true }
-      anthropic: env/KEY
+      github: env/KEY
 `)
 	})
 

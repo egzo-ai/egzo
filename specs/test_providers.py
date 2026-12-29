@@ -46,6 +46,10 @@ def own(**fields):
     return {"hosts": ["llm.example.com"], "env": "LLM_KEY", "headers": ["Authorization"], "credential": KEY, **fields}
 
 
+def own_service():
+    return {"hosts": ["api.example.com"], "placeholder": "API_KEY", "headers": ["X-Key"], "credential": OTHER}
+
+
 def using(provider, /, *, egress=None, **fields):
     """A project whose agent `coder` uses the provider `mine`, on OpenCode unless told otherwise."""
     sections = {"egress": egress} if egress is not None else {}
@@ -204,7 +208,46 @@ def test_an_opencode_account_needs_a_model(project, harness, type_):
     refused(project, using(of(type_), harness=harness, model=None), 'agent "coder"', "needs a model", 'provider "mine"')
 
 
+# --- the model: the provider's own id, the same for every harness ------------------------------
+
+
+@pytest.mark.parametrize("type_, harness, resolved_model", [
+    ("opencode-go", "opencode", "opencode-go/a-model"), ("opencode-go", "pi", "opencode-go/a-model"),
+    ("opencode-go", "claude-code", "a-model"), ("opencode-go", "codex", "a-model"), ("opencode-go", "custom", "a-model"),
+    ("anthropic", "opencode", "anthropic/a-model"), ("anthropic", "claude-code", "a-model"),
+    # pi has names of its own for these
+    ("zai-coding-plan", "opencode", "zai-coding-plan/a-model"), ("zai-coding-plan", "pi", "zai/a-model"),
+    ("togetherai", "opencode", "togetherai/a-model"), ("togetherai", "pi", "together/a-model"),
+    ("fireworks-ai", "opencode", "fireworks-ai/a-model"), ("fireworks-ai", "pi", "fireworks/a-model"),
+])
+def test_egzo_gives_opencode_and_pi_the_models_provider(project, type_, harness, resolved_model):
+    """OpenCode and pi name a model by its provider too; the file says the provider already."""
+    fields = {"image": "alpine"} if harness == "custom" else {}
+    assert project.resolved(using(of(type_), harness=harness, **fields))["agents"]["coder"]["model"] == resolved_model
+
+
+def test_a_models_own_slashes_are_kept(project):
+    assert project.resolved(using(of("openrouter"), model="some-vendor/a-model"))["agents"]["coder"]["model"] == "openrouter/some-vendor/a-model"
+    assert project.resolved(using(of("openrouter"), model="openrouter/auto"))["agents"]["coder"]["model"] == "openrouter/openrouter/auto", "its own model"
+
+
+@pytest.mark.parametrize("harness", ["opencode", "claude-code"])
+def test_a_model_that_names_its_provider_again_is_refused(project, harness):
+    refused(project, using(of("opencode-go"), harness=harness, model="opencode-go/glm-5.4"), 'agent "coder"', 'model "opencode-go/glm-5.4"', 'write "glm-5.4"')
+
+
+def test_without_a_type_the_model_is_the_harnesss_own(project):
+    for document in (using(own(), model="company/a-model"), spec(agents={"coder": agent(harness="opencode", model="company/a-model")})):
+        assert project.resolved(document)["agents"]["coder"]["model"] == "company/a-model"
+
+
 # --- a provider beside the rest of the agent -----------------------------------------------------
+
+
+def test_a_provider_and_a_service_cannot_share_a_name(project):
+    """The proxy's records and `egzo proxy logout` name both alike."""
+    document = using(of("opencode-go"), egress={"default": {"services": {"mine": own_service()}}})
+    refused(project, document, 'provider "mine"', "a service of egress profile \"default\" has the same name")
 
 
 def test_an_agents_env_cannot_set_a_variable_of_its_provider(project):

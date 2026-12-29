@@ -100,7 +100,7 @@ func (r *egressResolver) checkSSH(profile, name string, def SSHServer) *Resolved
 	}
 	if def.Key == "" {
 		fail("needs a key: the <vault>/<secret> that holds the private key")
-	} else if !r.checkSecret(profile, fmt.Sprintf("ssh server %q key", name), def.Key) {
+	} else if !r.checkSecret(fmt.Sprintf("egress profile %q: ssh server %q key", profile, name), def.Key) {
 		failed = true
 	}
 	if reason := hostKeyProblem(def.HostKey); reason != "" {

@@ -41,7 +41,9 @@ type Resolved struct {
 	Vaults     map[string]ResolvedVault     `yaml:"vaults,omitempty"`
 	Workspaces map[string]ResolvedWorkspace `yaml:"workspaces"`
 	Agents     map[string]ResolvedAgent     `yaml:"agents"`
-	Egress     map[string]*ResolvedProfile  `yaml:"egress"`
+	// Providers are the accounts at model providers, by name. What an agent runs under is ProfileOf: its egress profile and its provider.
+	Providers map[string]*ResolvedProvider `yaml:"providers,omitempty"`
+	Egress    map[string]*ResolvedProfile  `yaml:"egress"`
 	// Jobs are the job templates an agent may request, by name; nil when the file has no jobs section.
 	Jobs  map[string]ResolvedJob `yaml:"jobs,omitempty"`
 	Proxy *ResolvedProxy         `yaml:"proxy,omitempty"`
@@ -106,10 +108,7 @@ func (r *Resolved) UnreachableRemotes() []string {
 				continue
 			}
 			profileName := agent.Egress
-			if profileName == "" {
-				profileName = defaultProfile
-			}
-			profile := r.Egress[profileName]
+			profile := r.ProfileOf(agent)
 			if profile == nil || profile.reaches(host) {
 				continue
 			}
@@ -154,6 +153,7 @@ type ResolvedAgent struct {
 	Runtime    *Runtime       `yaml:"runtime,omitempty" json:",omitempty"` // nil: the engine's default
 	Workdir    string         `yaml:"workdir"`
 	Egress     string         `yaml:"egress"`
+	Provider   string         `yaml:"provider,omitempty" json:",omitempty"`
 	Workspaces []Mount        `yaml:"workspaces"`
 	Model      string         `yaml:"model,omitempty"`
 	Prompt     string         `yaml:"prompt,omitempty"`
@@ -594,6 +594,7 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 	checkNames(file, p)
 
 	egress, secrets := resolveEgress(file, p)
+	providers := resolveProviders(file, egress, secrets, p)
 	checkSecretKey(file, secrets, p)
 	resolved := &Resolved{
 		Name:       name,
@@ -602,6 +603,7 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 		Vaults:     map[string]ResolvedVault{},
 		Workspaces: resolveWorkspaces(file, p),
 		Agents:     map[string]ResolvedAgent{},
+		Providers:  providers,
 		Egress:     egress,
 	}
 	var warnings []string
@@ -690,15 +692,18 @@ func resolveAgent(
 		p.addf("agent %q: egress profile %q is not defined under egress:", name, profileName)
 	} else if hosts, known := harnesses[agent.Harness]; known {
 		for _, host := range hosts {
+			if agent.Harness == harnessClaude && agent.Provider != "" {
+				continue // the provider is where it calls the model, and reachable
+			}
 			if !profile.reaches(host) {
 				warnings = append(warnings, fmt.Sprintf(
 					"warning: agent %q cannot reach %s with egress profile %q, which %s needs",
 					name, host, profileName, agent.Harness))
 			}
 		}
-		if agent.Harness == "codex" && !profile.reaches("chatgpt.com") && !profile.reaches("api.openai.com") {
+		if agent.Harness == harnessCodex && agent.Provider == "" && !profile.reaches("chatgpt.com") && !profile.reaches("api.openai.com") {
 			warnings = append(warnings, fmt.Sprintf(
-				"warning: agent %q cannot reach chatgpt.com or api.openai.com with egress profile %q: codex needs one, the chatgpt service for a ChatGPT sign-in or the openai service for an API key",
+				"warning: agent %q cannot reach chatgpt.com or api.openai.com with egress profile %q: give it a provider, such as one of type openai",
 				name, profileName))
 		}
 	}
@@ -712,6 +717,8 @@ func resolveAgent(
 			}
 		}
 	}
+
+	agent = checkProvider(name, agent, profileName, resolved, file, p)
 
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)
 	checkResources(fmt.Sprintf("agent %q", name), agent.Resources, p)
@@ -730,6 +737,7 @@ func resolveAgent(
 		Runtime:          agent.Runtime,
 		Workdir:          workdir,
 		Egress:           profileName,
+		Provider:         string(agent.Provider),
 		Workspaces:       mounts,
 		Model:            agent.Model,
 		Prompt:           agent.Prompt,
@@ -1082,7 +1090,7 @@ func checkEnv(agent string, env map[string]string, p *problems) {
 			looksSecret = looksSecret || pattern.MatchString(value)
 		}
 		if looksSecret {
-			p.addf("agent %q: env %s looks like a secret; put it in a vault and bind it through an egress profile", agent, key)
+			p.addf("agent %q: env %s looks like a secret; put it in a vault and bind it through a provider or an egress profile", agent, key)
 		}
 	}
 }

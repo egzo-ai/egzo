@@ -54,11 +54,16 @@ def custom(image, **fields):
     return agent(harness="custom", image=image, **fields)
 
 
+# A service of the file's own with a secret. The built-in service is `github`, and a model provider is an entry of providers:
+# (test_providers.py); this one is for the specs about services.
+KEY_SERVICE = {"hosts": ["api.anthropic.com"], "placeholder": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "credential": "env/ANTHROPIC_API_KEY"}
+
+
 def anthropic_profile(**extra):
-    """The profile that lets an agent reach its model API."""
+    """A profile that reaches Anthropic's API with a service of its own."""
     profile = {
         "allow": ["platform.claude.com"],
-        "services": {"anthropic": "env/ANTHROPIC_API_KEY"},
+        "services": {"anthropic": KEY_SERVICE},
     }
     profile.update(extra)
     return profile

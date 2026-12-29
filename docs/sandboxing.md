@@ -20,43 +20,35 @@ egress:
   default:                                  # what an agent gets if it names no profile
     allow: [platform.claude.com, "*.pypi.org", files.pythonhosted.org]
     services:
-      anthropic: env/ANTHROPIC_API_KEY      # built-in service + its secret
-      github: env/GITHUB_TOKEN
+      github: env/GITHUB_TOKEN              # built-in service + its secret
 ```
 
 - `allow`: host names or `*.domain` globs the agent may reach with **no** credential.
-- `services`: hosts that get a credential applied. A built-in service (`anthropic`, `github`, `anthropic-oauth`, `opencode`,
-  `openai`) needs only the secret: `vault/SECRET` (for a secret named `company/project/token` in a `pass` vault `main`:
+- `services`: hosts that get a credential applied. The built-in service, `github`, needs only the secret: `vault/SECRET` (for a secret named `company/project/token` in a `pass` vault `main`:
   `main/company/project/token`). That string is short for `{ credential: main/company/project/token }`.
-- The agent's reach is `allow` plus the hosts of its services. Without a `default` profile, an agent that names none
+- The agent's account at a model provider is not in its profile: it is its template's [`provider:`](providers.md), which adds the
+  provider's hosts for that agent.
+- The agent's reach is `allow` plus the hosts of its services and of its provider. Without a `default` profile, an agent that names none
   can reach nothing.
 
-[Troubleshooting](troubleshooting.md) covers a request that is denied. `egzo project up` warns if an agent's profile cannot reach its harness's provider host.
+[Troubleshooting](troubleshooting.md) covers a request that is denied. `egzo project up` warns if an agent cannot reach its harness's provider host.
 
 ## Built-in services
 
-Each built-in secret service gives the agent its stand-in in the variable its client reads, and swaps it in the header that client
+A built-in service gives the agent its stand-in in the variable its client reads, and swaps it in the header that client
 sends it in ([how](security.md#how-secret-injection-works)).
 
 | service | hosts | the agent's stand-in |
 |---|---|---|
-| `anthropic` | `api.anthropic.com` | `ANTHROPIC_API_KEY`, swapped in `x-api-key` |
-| `anthropic-oauth` | `api.anthropic.com` | `CLAUDE_CODE_OAUTH_TOKEN`, swapped in `Authorization` (a Claude subscription token from `claude setup-token`) |
-| `claude` | `api.anthropic.com`, `mcp-proxy.anthropic.com` (claude.ai connectors) | a Claude subscription signed in from Claude Code: the stand-in bearer token becomes the real one (an [OAuth service](#oauth-services)) |
-| `opencode` | `opencode.ai` | `OPENCODE_API_KEY`, swapped in `Authorization`, `x-api-key` and `x-goog-api-key` (each model's API takes its own) under OpenCode's paths (the API key of an OpenCode Go or Console workspace: a service account's) |
-| `chatgpt` | `chatgpt.com`, under `/backend-api/` | a ChatGPT sign-in: the stand-in bearer token becomes the real one (an [OAuth service](#oauth-services)) |
 | `github` | `github.com`, `api.github.com` | `GH_TOKEN`, swapped in `Authorization`: `gh` sends `token <stand-in>`, and `git_credential_helper` gives git a credential helper that answers `x-access-token` and the stand-in, so git over HTTPS sends it as the password of a Basic credential |
-| `openai` | `api.openai.com` | `OPENAI_API_KEY`, swapped in `Authorization` |
 
-Binding a token to the wrong one of the two Anthropic token services is refused at `egzo project up`, and so is a profile with
-two of `anthropic`, `anthropic-oauth` and `claude`: [Claude Code](harnesses.md#claude-code) compares the three. With
-`anthropic` or `anthropic-oauth`, Claude Code also needs `platform.claude.com` in `allow`; it needs no credential.
+Model providers are not services: see [Model providers](providers.md).
 
 ## Your own services
 
 An object with `hosts` defines a service: its hosts, the variable its stand-in is given in, where the proxy swaps it, and the
 `credential`. An object without `hosts` binds a credential to a built-in service and names nothing else. An object
-with `extends` is a built-in service under a name of yours (see [Several sign-ins](#several-sign-ins-to-one-built-in-service)).
+with `extends` is a built-in service under a name of yours (see [Several accounts](#several-accounts-at-one-built-in-service)).
 
 ```yaml
 egress:
@@ -121,7 +113,7 @@ swapped only in the requests under one of them:
 - A path rule is not an authorization rule: an endpoint under the prefix can still do more than the agent needs. Give the
   credential the least privilege it can work with. There is no rule by method.
 
-The built-in `opencode` service swaps only on the paths OpenCode sends its key to ([harnesses.md](harnesses.md#opencode)).
+Several [types of provider](providers.md#types) come with paths: `opencode-go` swaps only on the addresses of the subscription.
 `github` swaps on every path of its hosts: see [below](#a-secret-goes-to-every-path-of-its-hosts-unless-the-service-has-paths).
 
 Service `hosts` take the patterns `allow` takes (`host`, `*.domain`, `*`), **but only for a service without a secret**: a
@@ -145,17 +137,14 @@ An exact service with a secret still swaps where a wildcard service also covers 
 ## OAuth services
 
 Some credentials are not a secret you keep but a sign-in whose tokens rotate: a ChatGPT Plus or Pro account for Codex, or
-a Claude subscription for Claude Code. An OAuth service has no vault secret. The proxy captures the tokens when a client signs in through it, keeps them,
+a Claude subscription for Claude Code. Each is a [provider](providers.md) with `credential: { method: oauth }`; a
+[service of your own](#your-own-services) can be one too. An OAuth service, which is what this page calls both, has no vault secret. The proxy captures the tokens when a client signs in through it, keeps them,
 and gives the client stand-ins:
 
 ```yaml
-egress:
-  codex:
-    services:
-      chatgpt: { credential: { method: oauth } }      # built in: chatgpt.com, under /backend-api/ only
-  claude:
-    services:
-      claude: { credential: { method: oauth } }       # built in: api.anthropic.com
+providers:
+  chatgpt: { type: openai, credential: { method: oauth } }      # chatgpt.com, under /backend-api/ only
+  claude: { type: anthropic, credential: { method: oauth } }    # api.anthropic.com
 ```
 
 - **Sign in from an agent**, where the client asks: `egzo agent spawn` says when a service the new agent uses has no
@@ -163,11 +152,9 @@ egress:
   Claude Code's `/login`, which shows a code to paste back. A browser sign-in that calls back to a port inside the container cannot work: your browser cannot reach it.
 - **Agents after the first** start signed in with the stand-ins of the project's sign-in, which they get when they are
   spawned: Codex an `auth.json`, Claude Code a refresh token that `claude auth login` signs in with before its TUI starts.
-- **Which sign-in** an agent uses is the OAuth service of its profile that covers its client's host: `chatgpt.com` for
-  Codex, `api.anthropic.com` for Claude Code. A profile can have both, for the Codex and Claude Code agents that share it:
-  each gets only the stand-ins of its own. A service of your own that replaces a built-in one must cover that host. An
-  agent whose profile has OAuth services but none for its client's host gets no sign-in, and `egzo project check` warns
-  (unless the profile has an API key service for it).
+- **Which sign-in** an agent uses is its provider's. Without a provider, it is the OAuth service of its profile that covers its client's
+  host: `chatgpt.com` for Codex, `api.anthropic.com` for Claude Code. An agent whose profile has OAuth services but none for its client's
+  host, and no provider, gets no sign-in, and `egzo project check` warns (unless the profile has an API key service for it).
 - **Stand-ins.** The client's code exchange goes to the provider; the proxy keeps the real access, refresh and id tokens
   and answers the client with stand-ins. A JWT stand-in carries the real claims (clients read them) with a signature that
   is no signature. A stand-in works only through the proxy: on the service's hosts and `paths` the proxy swaps it for the
@@ -175,7 +162,7 @@ egress:
 - **Refreshes.** The client's refresh with a stand-in is answered by the proxy; a stand-in never reaches the provider.
   The proxy renews the real tokens itself, five minutes before they expire and at least every eight days, saving the
   rotated refresh token first. One proxy per project means one renewer, so agents never log each other out.
-- **One sign-in per service per project**, shared by every agent, and so are its stand-ins: unlike a secret service's,
+- **One sign-in per provider (or service) per project**, shared by every agent, and so are its stand-ins: unlike a secret service's,
   they are not the agent's own, and one agent's work on another's requests. A sign-in's stand-in is still needed, so code
   that holds only the proxy's address gets no token. On a hub with several users that is one account for the project. Two projects signed in to one account log each other out.
 - **At rest** the tokens are sealed with the [project secret key](project-file.md#the-secret-key) in the proxy's private
@@ -264,11 +251,12 @@ Some clients cannot be served this way: see [Limits of secret injection](#limits
 ## Several profiles
 
 ```yaml
+providers:
+  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }
+
 egress:
   default:
     allow: [platform.claude.com]
-    services:
-      anthropic: env/ANTHROPIC_API_KEY
   operator:
     extends: default                # one parent; allow lists combine
     services:
@@ -277,8 +265,8 @@ egress:
                     placeholder: DEPLOY_TOKEN, headers: [X-Api-Key] }
 
 agents:
-  coder:    { harness: claude-code, egress: default }
-  releaser: { harness: claude-code, egress: operator }
+  coder:    { harness: claude-code, provider: anthropic, egress: default }
+  releaser: { harness: claude-code, provider: anthropic, egress: operator }
 ```
 
 `extends:` merges as everywhere in the file ([merge rules](project-file.md#merge-rules)): `allow` combines, an inherited service merges key
@@ -287,32 +275,27 @@ inherited. A plain string over an inherited service mapping is an error. Cycles 
 service that uses a secret that no vault declares. Two services in one profile cannot share a host with different
 credentials, and two OAuth services in one profile cannot share a host or a token URL: the proxy would use one of them.
 
-### Several sign-ins to one built-in service
+### Several accounts at one built-in service
 
-`extends` on a service makes it a built-in one under another name: the built-in's hosts, paths, variable, headers and token URLs,
-which follow egzo's as they change. Under its own name it has its own sign-in (its own `egzo proxy logout` and status in
-`project check`), or its own secret. One Claude subscription per person, one profile each:
+`extends` on a service makes it a built-in one under another name: the built-in's hosts, paths, variable and headers, which follow egzo's as
+they change, with its own secret. Two GitHub tokens, one profile each:
 
 ```yaml
 egress:
-  shared:
-    allow: [platform.claude.com, claude.ai]
-  user1:
-    extends: shared
+  default:
     services:
-      claude-user1: { extends: claude, credential: { method: oauth } }
-  user2:
-    extends: shared
+      github: env/GITHUB_TOKEN
+  bot:
     services:
-      claude-user2: { extends: claude, credential: { method: oauth } }
-      github-bot: { extends: github, credential: env/BOT_TOKEN }   # a secret service works the same
+      github-bot: { extends: github, credential: env/BOT_TOKEN }
 ```
 
 - Only `credential`, `paths` and `inspect` can be given next to `extends`; `hosts`, `placeholder`, `headers` and
-  `git_credential_helper` are the built-in's. A sign-in's credential is `{ method: oauth }` alone: the token and revoke URLs are the built-in's.
+  `git_credential_helper` are the built-in's.
 - Only a built-in service can be extended. A service of the profile, its own or inherited, is in the profile already,
   and a copy on its hosts would be ambiguous.
-- The harnesses find the service by host, not by name: a Claude Code agent of `user1` signs in to `claude-user1`.
+
+Two accounts at one model provider are two entries of [`providers:`](providers.md#examples).
 
 ## ssh to servers
 
@@ -481,17 +464,17 @@ A service binds a secret to hosts, and without `paths` the proxy applies it to e
 them. That is harmless when the host only serves an API. It is not when the host is also the vendor's website or console,
 because the agent can then send the secret to pages and endpoints that have nothing to do with the API it was given for.
 
-Among the built-in services:
+Among the built-in service and the [providers](providers.md):
 
 - **`github`** goes to every path: `github.com` is git over HTTPS and also the website, so the token goes with a pull request page as well
   as `git push`. A prefix there would have to list the repositories (`/<owner>/<repo>.git/`).
-- **`chatgpt`** is limited to `/backend-api/`, where Codex's calls go.
-- **`opencode`** (`opencode.ai`, also the website and the Console) is limited to the paths OpenCode 2 sends its key to: the model calls
-  under `/inference/` and `/zen/`, the workspace's config at `/console/api/v2/config` (the header that routes the model calls to the
+- **A ChatGPT sign-in** (`openai` with `method: oauth`) is limited to `/backend-api/`, where Codex's calls go.
+- **`opencode-go` and `opencode`** (`opencode.ai`, also the website and the Console) are limited to the paths OpenCode 2 sends its key to: the
+  model calls under `/inference/` and `/zen/` (for `opencode-go`, their `go/` part), the workspace's config at `/console/api/v2/config` (the header that routes the model calls to the
   workspace, the models it turned off, its policies) and the hosted web search at `/console/api/websearch`. The device sign-in
   (`/console/auth/`) is not covered: egzo binds a key. A Console config can carry voice and MCP servers that take the key too, under a
   base URL it gives; one not under these paths gets the stand-in.
-- **`anthropic`** and **`anthropic-oauth`** need no limit: `api.anthropic.com` serves the API and nothing else.
+- **`anthropic`** needs no limit: `api.anthropic.com` serves the API and nothing else.
 
 The secret only ever goes to the host it was bound to, which belongs to the party that issued it, never to a third party. What follows:
 

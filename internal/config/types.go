@@ -15,14 +15,16 @@ import (
 
 // File is egzo.yaml as written.
 type File struct {
-	Version    int                  `yaml:"version"`
-	Name       *string              `yaml:"name"`
-	Hub        *Hub                 `yaml:"hub"`
-	LocalPorts *LocalPorts          `yaml:"local_ports"`
-	Features   Features             `yaml:"features"`
-	SecretKey  string               `yaml:"secret_key"`
-	Vaults     map[string]Vault     `yaml:"vaults"`
-	Proxy      Proxy                `yaml:"proxy"`
+	Version    int              `yaml:"version"`
+	Name       *string          `yaml:"name"`
+	Hub        *Hub             `yaml:"hub"`
+	LocalPorts *LocalPorts      `yaml:"local_ports"`
+	Features   Features         `yaml:"features"`
+	SecretKey  string           `yaml:"secret_key"`
+	Vaults     map[string]Vault `yaml:"vaults"`
+	Proxy      Proxy            `yaml:"proxy"`
+	// Providers are the accounts at model providers, by a name of the user's own; an agent names the one it uses.
+	Providers  map[string]Provider  `yaml:"providers,omitempty"`
 	Egress     map[string]Profile   `yaml:"egress"`
 	Workspaces map[string]Workspace `yaml:"workspaces"`
 	Agents     map[string]Agent     `yaml:"agents"`
@@ -289,16 +291,19 @@ const (
 func (g *Git) Clone() bool { return g != nil && g.Layout == LayoutClone }
 
 type Agent struct {
-	Harness    string    `yaml:"harness"`
-	Image      string    `yaml:"image,omitempty"`
-	Build      *Build    `yaml:"build,omitempty"`
-	Runtime    *Runtime  `yaml:"runtime,omitempty"`
-	Workspaces []string  `yaml:"workspaces,omitempty"`
-	Workdir    string    `yaml:"workdir,omitempty"`
-	Egress     string    `yaml:"egress,omitempty"`
-	Model      string    `yaml:"model,omitempty"`
-	Prompt     string    `yaml:"prompt,omitempty"`
-	Resources  Resources `yaml:"resources,omitempty"`
+	Harness    string   `yaml:"harness"`
+	Image      string   `yaml:"image,omitempty"`
+	Build      *Build   `yaml:"build,omitempty"`
+	Runtime    *Runtime `yaml:"runtime,omitempty"`
+	Workspaces []string `yaml:"workspaces,omitempty"`
+	Workdir    string   `yaml:"workdir,omitempty"`
+	Egress     string   `yaml:"egress,omitempty"`
+	// Provider is the entry of providers: its harness calls the model with. Model is that provider's id of the model, or, without a
+	// provider or with one that has no type, whatever the harness takes.
+	Provider  ProviderName `yaml:"provider,omitempty"`
+	Model     string       `yaml:"model,omitempty"`
+	Prompt    string       `yaml:"prompt,omitempty"`
+	Resources Resources    `yaml:"resources,omitempty"`
 	// Settings go verbatim into the harness's own configuration (see Settings).
 	Settings Settings          `yaml:"settings,omitempty"`
 	Env      map[string]string `yaml:"env,omitempty"`

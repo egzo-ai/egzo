@@ -2,14 +2,14 @@
 # Copyright (C) Neopeak Internet Solutions inc.
 
 """Codex as an egzo harness (harness/codex): the real `codex` TUI, started with egzo's settings on its command line, with no first-run
-question, reporting its life cycle through hooks, and never holding a real credential: a placeholder API key for the `openai` service, or
+question, reporting its life cycle through hooks, and never holding a real credential: a placeholder API key for an `openai` provider, or
 the stand-ins of the project's ChatGPT sign-in, which the proxy keeps (`proxy/test_proxy_oauth.py`).
 
 Codex signs in to the OAuth service of its profile that covers chatgpt.com, the built-in `chatgpt` or one of the project's own that
 replaces it, and to no other: a profile shared with Claude Code agents also has `claude`, whose stand-ins are not Codex's.
 
 No model is called. The sign-in is made against the stub provider of `oauthkit`, which answers as chatgpt.com under a service of the
-project's own: what the built-in `chatgpt` service does with auth.openai.com, which needs an account
+project's own: what the sign-in of an `openai` provider does with auth.openai.com, which needs an account
 (https://github.com/egzo-ai/egzo/issues/105). The stub also answers as Anthropic, for a `claude` sign-in."""
 
 import json
@@ -27,7 +27,8 @@ API_KEY = "sk-proj-egzo-spec-not-a-real-key-" + "0" * 40
 READY = rb"describe a task|Ask Codex to do anything"
 NAMES = (IDP, API, "chatgpt.com", *ANTHROPIC)  # where the stub answers
 UPSTREAM = {"upstream": {"ca": "./stub-ca.pem", "private_hosts": list(NAMES)}}
-CODEX_SERVICE = {**SERVICE, "hosts": ["chatgpt.com"]}  # replaces the built-in `chatgpt`, with the stub's token URL
+CODEX_SERVICE = {**SERVICE, "hosts": ["chatgpt.com"]}  # the project's own sign-in for chatgpt.com, with the stub's token URL
+CLAUDE_SERVICE = {"hosts": ["api.anthropic.com"], "credential": {"method": "oauth", "token_url": "https://platform.claude.com/v1/oauth/token"}}
 FIRST_RUN = [rb"Sign in with ChatGPT", rb"Use an OpenAI API key", rb"Do you trust", rb"Update available", rb"Welcome to Codex"]
 
 
@@ -41,20 +42,19 @@ def sandbox(shared_project, engine, egzo):
     p.up(
         spec(
             proxy=UPSTREAM,
+            providers={"openai": {"type": "openai", "credential": "env/OPENAI_API_KEY"}, "chatgpt": {"type": "openai", "credential": {"method": "oauth"}}},
             egress={
-                "key": {"services": {"openai": "env/OPENAI_API_KEY"}},
-                "chatgpt": {"services": {"chatgpt": {"credential": {"method": "oauth"}}}},
                 "stub": {"services": {"idp": CODEX_SERVICE}},
-                "both": {"services": {"chatgpt": {"credential": {"method": "oauth"}}, "claude": {"credential": {"method": "oauth"}}}},
+                "claude": {"services": {"claude": CLAUDE_SERVICE}},
             },
             workspaces={"scratch": {}},
             agents={
                 # the unattended setting docs/harnesses.md shows, and one egzo has no key of its own for
-                "codex": agent(harness="codex", image=image, egress="key", workspaces=["scratch"],
+                "codex": agent(harness="codex", image=image, provider="openai", workspaces=["scratch"],
                                settings={"approval_policy": "never", "model_reasoning_effort": "high"}, **quick),
-                "signs-in": agent(harness="codex", image=image, egress="chatgpt", workspaces=["scratch"]),
+                "signs-in": agent(harness="codex", image=image, provider="chatgpt", workspaces=["scratch"]),
                 "stubbed": agent(harness="codex", image=image, egress="stub", workspaces=["scratch"]),
-                "both": agent(harness="codex", image=image, egress="both", workspaces=["scratch"]),
+                "both": agent(harness="codex", image=image, egress="claude", provider="chatgpt", workspaces=["scratch"]),
             },
         ),
         timeout=1200,
@@ -225,7 +225,7 @@ def test_a_new_codex_agent_gets_the_stand_ins_of_the_projects_sign_in(sandbox, e
 
 
 def test_a_codex_agent_is_not_given_the_stand_ins_of_another_sign_in_of_its_profile(sandbox, engine):
-    """A profile with `claude` and `chatgpt`, as one shared by Claude Code and Codex agents: with only `claude` signed in, a new Codex agent
+    """A profile with a sign-in of its own at Anthropic, beside the agent's `chatgpt` provider: with only the other one signed in, a new Codex agent
     starts without a sign-in, and spawn notes only the one Codex uses (https://github.com/egzo-ai/egzo/issues/95)."""
     p = sandbox
     first = "both-1"

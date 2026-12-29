@@ -19,22 +19,23 @@ import (
 )
 
 const servicesFile = `
+providers:
+  work: { type: openai, credential: env/OPENAI_API_KEY }
+  chatgpt: { type: openai, credential: { method: oauth } }
 egress:
   keys:
     services:
-      openai: env/OPENAI_API_KEY
       github: env/GITHUB_TOKEN
   other:
     services:
       github: env/OTHER_TOKEN
-      chatgpt: { credential: { method: oauth } }
   own:
     services:
       own: { hosts: [api.own.test], placeholder: OWN_KEY, headers: [X-Api-Key], credential: env/OWN_KEY }
       docs: { hosts: [docs.own.test] }
 agents:
-  coder: { harness: codex, egress: keys }
-  signs-in: { harness: codex, egress: other }
+  coder: { harness: codex, egress: keys, provider: work }
+  signs-in: { harness: codex, egress: other, provider: chatgpt }
   plain: { harness: custom, image: example/img:1, egress: own }
 `
 
@@ -69,14 +70,14 @@ func TestServicesSayTheKindTheSecretsNameTheSignInAndEachTemplatesModel(t *testi
 		byName[s.Name] = append(byName[s.Name], s)
 		names = append(names, s.Name)
 	}
-	if want := []string{"chatgpt", "docs", "github", "github", "openai", "own"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"chatgpt", "docs", "github", "github", "own", "work"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("services %v, want %v (github bound to two secrets is there twice)", names, want)
 	}
 	if g := byName["github"]; g[0].Secret == g[1].Secret || len(g[0].Profiles) != 1 {
 		t.Errorf("github: %+v", g)
 	}
-	if o := byName["openai"][0]; o.Kind != hublink.CredentialPlaceholder || o.Placeholder != "OPENAI_API_KEY" || o.Secret != "env/OPENAI_API_KEY" || o.SignIn != nil {
-		t.Errorf("openai: %+v", o)
+	if o := byName["work"][0]; o.Kind != hublink.CredentialPlaceholder || o.Placeholder != "OPENAI_API_KEY" || o.Secret != "env/OPENAI_API_KEY" || o.SignIn != nil {
+		t.Errorf("work: %+v", o)
 	}
 	if o := byName["own"][0]; o.Kind != hublink.CredentialPlaceholder || o.Placeholder != "OWN_KEY" || o.Secret != "env/OWN_KEY" {
 		t.Errorf("own: %+v", o)
@@ -88,7 +89,7 @@ func TestServicesSayTheKindTheSecretsNameTheSignInAndEachTemplatesModel(t *testi
 		t.Errorf("chatgpt: %+v", c)
 	}
 	want := map[string]hublink.TemplateServices{
-		"coder":    {Profile: "keys", Services: []string{"github", "openai"}, Model: []string{"openai"}},
+		"coder":    {Profile: "keys", Services: []string{"github", "work"}, Model: []string{"work"}},
 		"signs-in": {Profile: "other", Services: []string{"chatgpt", "github"}, Model: []string{"chatgpt"}},
 		"plain":    {Profile: "own", Services: []string{"docs", "own"}},
 	}

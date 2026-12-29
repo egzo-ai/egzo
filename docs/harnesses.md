@@ -105,7 +105,7 @@ agents:
     (egzo trusts the workspaces there), `model` (use `model:`), `features.use_agent_identity`.
   - OpenCode: `mcp.servers.egzo`, `mcp.servers.playwright`, `instructions` (use `prompt:`), `plugins`,
     `experimental.location_idle_timeout`, `model` (use `model:`).
-  - pi: `defaultModel` and `defaultProvider` (use `model:`, in pi's `provider/model` form). egzo writes no key of its own in pi's
+  - pi: `defaultModel` and `defaultProvider` (use `provider:` and `model:`). egzo writes no key of its own in pi's
     `settings.json`: its MCP servers are in `mcp.json`, its extensions are files in `~/.pi/agent/extensions/`, and its instructions
     are `--append-system-prompt`. `extensions` is yours, but an entry that turns off `builtin:mcp` or excludes egzo's
     extension files cuts the agent off from egzo's tools or its status.
@@ -118,36 +118,34 @@ agents:
 - **Keys are strings.** YAML reads `1:`, `true:` or `null:` as something else: quote such a key (`"1":`).
 - **Numbers stay as written**: `1.0` reaches the harness as a float, `1` as an integer.
 - **No secrets.** A value that looks like a secret is refused, as in `env:`: settings travel in the agent's environment
-  (`EGZO_SETTINGS`) and the published template. Bind a credential through an [egress profile](sandboxing.md) instead.
+  (`EGZO_SETTINGS`) and the published template. Bind a credential through a [provider](providers.md) or an [egress profile](sandboxing.md) instead.
 - **Codex has no null.** Its config is TOML: `egzo project check` refuses a `null` in a Codex template's settings.
 - `custom` refuses `settings:`.
 
 ## Claude Code
 
-Claude Code reaches `api.anthropic.com` with one of three credentials, each a built-in service. A profile takes one of
-them: two that cover `api.anthropic.com` are refused at `egzo project check`.
+Claude Code uses an account at Anthropic, one of three ways, or OpenCode's models. The account is a [provider](providers.md):
 
-| service | the credential | in a vault | for |
-|---|---|---|---|
-| `claude` | a Claude subscription (Pro, Max, Team, Enterprise), signed in from Claude Code | nothing | the default: sign in once, every agent after the first starts signed in |
-| `anthropic-oauth` | a Claude subscription token from `claude setup-token`, valid for a year | the token | agents that start with nobody there to sign in |
-| `anthropic` | an API key from the Anthropic Console, billed per use | the key | API billing |
+| credential of a provider of type `anthropic` | in a vault | for |
+|---|---|---|
+| `{ method: oauth }`: a Claude subscription (Pro, Max, Team, Enterprise), signed in from Claude Code | nothing | the default: sign in once, every agent after the first starts signed in |
+| `{ method: setup-token, secret: … }`: a Claude subscription's token from `claude setup-token`, valid for a year | the token | agents that start with nobody there to sign in |
+| `<vault>/<secret>`: an API key from the Anthropic Console, billed per use | the key | API billing |
 
 ```yaml
-egress:
-  default:
-    services:
-      claude: { credential: { method: oauth } }   # a Claude subscription: sign in with /login
-      # anthropic-oauth: env/CLAUDE_TOKEN           # or a `claude setup-token` token
-      # anthropic: env/ANTHROPIC_API_KEY            # or an API key
+providers:
+  claude: { type: anthropic, credential: { method: oauth } }   # a Claude subscription: sign in with /login
+  # claude: { type: anthropic, credential: { method: setup-token, secret: env/CLAUDE_TOKEN } }
+  # claude: { type: anthropic, credential: env/ANTHROPIC_API_KEY }
 
 agents:
   coder:
     harness: claude-code
+    provider: claude
     model: claude-sonnet-5-5
 ```
 
-- **`claude`, a sign-in.** An [OAuth service](sandboxing.md#oauth-services): no vault secret, and nothing to renew. The
+- **A sign-in.** An [OAuth sign-in](sandboxing.md#oauth-services): no vault secret, and nothing to renew. The
   first Claude Code agent of the project starts signed out, and `egzo agent spawn` says so. Attach (`egzo agent attach
   coder-1`), run `/login`, choose *Claude account with subscription*, open the link it shows in your browser and paste
   the code back. The proxy keeps the sign-in, renews it, and answers Claude Code's own refreshes. An agent spawned after
@@ -155,67 +153,55 @@ agents:
   TUI starts, so it starts signed in. No agent holds a token that works without the proxy.
   - Sign in before spawning more agents: the stand-in reaches an agent when it is spawned. While the project is signed
     in, a `/login` in another agent is refused (no agent can replace the project's sign-in): run `egzo proxy logout
-    claude` first to sign in with another account.
+    claude` (the provider's name) first to sign in with another account.
   - `egzo proxy logout claude` ends the project's sign-in. Claude Code's own `/logout` only forgets its stand-ins.
-- **`anthropic-oauth`, a subscription token.** Run `claude setup-token` on your own machine: it signs in in your browser
+- **A subscription token.** Run `claude setup-token` on your own machine: it signs in in your browser
   and prints a token valid for a year, which goes in a vault. The agent gets its stand-in in `CLAUDE_CODE_OAUTH_TOKEN`.
   Nobody has to sign in from an agent, which suits agents spawned with nobody watching, such as from the hub or a
   script. Make a new token before the year is out.
-- **`anthropic`, an API key.** The agent gets its stand-in in `ANTHROPIC_API_KEY`, which Claude Code is set up to accept
+- **An API key.** The agent gets its stand-in in `ANTHROPIC_API_KEY`, which Claude Code is set up to accept
   without asking.
-- With `anthropic` or `anthropic-oauth`, allow `platform.claude.com`, which Claude Code calls without a credential. The
-  `claude` service reaches it already: its token URL is there.
+- With an API key or a subscription token, allow `platform.claude.com`, which Claude Code calls without a credential. A sign-in
+  reaches it already: its token URL is there.
+- **OpenCode's models.** With a provider of type `opencode-go` or `opencode`, egzo sets `ANTHROPIC_BASE_URL` to OpenCode's address and every
+  model Claude Code may choose by itself (`ANTHROPIC_DEFAULT_…_MODEL`) to the template's `model:`, which is required. The template's `env:`
+  can replace any of them.
 
 Extra workspaces become additional directories with workspace trust pre-seeded.
 
 ## OpenCode
 
 ```yaml
-egress:
-  default:
-    allow: [models.opencode.ai]
-    services:
-      anthropic: env/ANTHROPIC_API_KEY      # or whichever provider you configure
-
-agents:
-  reviewer:
-    harness: opencode
-    workspaces: [repo]
-```
-
-OpenCode reports idle through a plugin egzo installs. Its provider host must be reachable through the profile like
-any other.
-
-The image carries OpenCode 2 (`@opencode/cli`). Bind the key of an OpenCode Go (or Console) workspace to the built-in
-`opencode` service; the agent only holds its stand-in in `OPENCODE_API_KEY`:
-
-```yaml
 vaults:
   main: { backend: pass }
 
+providers:
+  go: { type: opencode-go, credential: main/opencode/go-key }   # or any other type
+
 egress:
-  opencode:
-    allow: [models.opencode.ai]            # the model list; the model calls go to opencode.ai, which the service covers
-    services:
-      opencode: main/opencode/go-key
+  default:
+    allow: [models.opencode.ai]            # the model list; the provider's own hosts need nothing here
 
 agents:
-  open: { harness: opencode, egress: opencode, model: opencode-go/glm-5.3-flash }
+  open: { harness: opencode, provider: go, model: glm-5.3-flash, workspaces: [repo] }
 ```
 
-OpenCode talks to two hosts: `models.opencode.ai` (the model list) and `opencode.ai` (the model calls, under
-`/inference/`, and the Console, for the workspace's config and web search). The service sends the key there only, not to the
-rest of `opencode.ai`, which is also the website.
+The image carries OpenCode 2 (`@opencode/cli`), which works with every [type of provider](providers.md#types). OpenCode reports idle
+through a plugin egzo installs.
+
+OpenCode's own models are two types that take the same key: `opencode-go` is the Go subscription, `opencode` is billed per use. The agent
+holds the key's stand-in in `OPENCODE_API_KEY`. The key goes to `opencode.ai` for the model calls (for `opencode-go`, on the subscription's
+addresses only) and for the Console's workspace config and web search, not to the rest of `opencode.ai`, which is also the website.
 
 ### Getting the key for an OpenCode Go subscription
 
-The Console has no page that shows a key to copy. A key is a *service account* of your workspace:
+In the [Console](https://opencode.ai/console), select the workspace that holds the Go subscription, then:
 
-1. In the [Console](https://opencode.ai/console), in the workspace that holds the Go subscription (a Go workspace has one
-   member), create a service account. The one this was tested with had *models: request* and *providers: write*; *models: request* alone is the safer
-   choice, and has not been tested.
-2. The service account gives you an API key (it starts with `oc_s`). Store it in your password manager:
-   `pass insert opencode/go-key`, as in the example above.
+- **A personal API key** calls the models as you: choose *API keys* from the account menu, *Create API key*, and copy it. It is shown only once.
+- **A service account** belongs to the workspace instead of a person. The one this was tested with had *models: request* and *providers:
+  write*; *models: request* alone is the safer choice, and has not been tested.
+
+Store the key in your password manager: `pass insert opencode/go-key`, as in the example above.
 
 You can also get a feel for it first with OpenCode itself, in a test agent: `egzo exec <agent> -- opencode auth login opencode`
 offers *OpenCode Console account* (a browser login) and *API key (service account)*. The browser login stores a session in
@@ -226,28 +212,21 @@ the agent's home, which egzo cannot keep out of the agent; use the key.
 The image carries Codex (`@openai/codex`). It works with a ChatGPT Plus or Pro account or with an OpenAI API key.
 
 ```yaml
-egress:
-  codex:
-    services:
-      chatgpt: { credential: { method: oauth } }   # a ChatGPT sign-in: chatgpt.com, under /backend-api/ only
-  codex-key:
-    services:
-      openai: main/openai/api-key                 # or an API key for api.openai.com
+providers:
+  chatgpt: { type: openai, credential: { method: oauth } }     # a ChatGPT sign-in: chatgpt.com, under /backend-api/ only
+  # openai: { type: openai, credential: main/openai/api-key }  # or an API key for api.openai.com
 
 agents:
-  codex: { harness: codex, egress: codex, workspaces: [repo] }
+  codex: { harness: codex, provider: chatgpt, workspaces: [repo] }
 ```
 
-- **A ChatGPT account** is an [OAuth service](sandboxing.md#oauth-services): no vault secret. The first Codex agent shows
+- **A ChatGPT account** is an [OAuth sign-in](sandboxing.md#oauth-services): no vault secret. The first Codex agent shows
   Codex's own sign-in screen: attach (`egzo agent attach codex-1`) and pick *Sign in with Device Code*, the option that
   works from a container. The proxy keeps the sign-in for every agent of the project, renews it, and gives each new
   Codex agent an `auth.json` of stand-ins, so it starts signed in. Codex never holds a token that works without the proxy.
-  Codex's sign-in is the OAuth service of its profile that covers `chatgpt.com`: the built-in `chatgpt`, or a service of
-  yours that replaces it and covers that host. Another OAuth service of the profile, such as `claude` in a profile shared
-  with Claude Code agents, is not Codex's: its stand-ins never reach a Codex agent, and spawn notes only Codex's own.
-  A profile with OAuth services and none for `chatgpt.com` gives Codex no sign-in: `egzo project check` warns, unless the
-  profile has an API key for `api.openai.com`.
-- **An API key** goes to the built-in `openai` service; the agent's `auth.json` holds its stand-in, the one in `OPENAI_API_KEY`.
+- **An API key**: the agent's `auth.json` holds its stand-in, the one in `OPENAI_API_KEY`.
+- **OpenCode's models.** With a provider of type `opencode-go` or `opencode`, egzo writes OpenCode's address into `config.toml` as a
+  `model_providers` entry. `model:` is required; the template's `settings:` can change the entry.
 - **egzo's settings.** egzo writes them into `~/.codex/config.toml`, which it generates at every start ([settings](#settings)): Codex's
   own sandbox off (the container is the sandbox), the workspaces trusted, the `egzo` MCP server, the state hooks, egzo's instructions as
   `developer_instructions`, no update check, and `features.use_agent_identity = false` (an identity Codex registers and signs with
@@ -260,20 +239,18 @@ agents:
 
 ## pi
 
-The image carries pi. It works with the providers pi supports, with the provider's key through the matched service; egzo passes `model:`
-as `--model`, in pi's `provider/model` form.
+The image carries pi. It works with every [type of provider](providers.md#types) but `zai`; egzo passes `model:` as `--model`, with pi's own
+name of the provider in front.
 
 ```yaml
-egress:
-  default:
-    allow: [platform.claude.com]
-    services:
-      anthropic: env/ANTHROPIC_API_KEY
+providers:
+  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }
 
 agents:
   coder:
     harness: pi
-    model: anthropic/claude-sonnet-5-5
+    provider: anthropic
+    model: claude-sonnet-5-5
 ```
 
 - **Tools, status and the browser.** pi has built-in MCP. egzo writes `~/.pi/agent/mcp.json`: the `egzo` server with the agent's

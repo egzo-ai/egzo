@@ -32,8 +32,8 @@ func resolve(t *testing.T, dir, yaml string) (*Resolved, []string, error) {
 
 func TestTheSecretKeyIsRequiredAndTheErrorSaysHowToMakeOneInTheFilesVault(t *testing.T) {
 	cases := map[string]string{
-		"vaults:\n  b: { backend: pass }\negress: { default: { services: { anthropic: env/K } } }\n": "openssl rand -hex 32 | pass insert --multiline egzo/proj-key\n  secret_key: b/egzo/proj-key",
-		"egress: { default: { services: { anthropic: env/K } } }\n":                                  "export EGZO_PROJECT_SECRET_KEY=$(openssl rand -hex 32)\n  secret_key: env/EGZO_PROJECT_SECRET_KEY",
+		"vaults:\n  b: { backend: pass }\negress: { default: { services: { github: env/K } } }\n": "openssl rand -hex 32 | pass insert --multiline egzo/proj-key\n  secret_key: b/egzo/proj-key",
+		"egress: { default: { services: { github: env/K } } }\n":                                  "export EGZO_PROJECT_SECRET_KEY=$(openssl rand -hex 32)\n  secret_key: env/EGZO_PROJECT_SECRET_KEY",
 		"{}\n": "main: { backend: pass }",
 	}
 	for yaml, want := range cases {
@@ -344,7 +344,7 @@ egress:
 	}
 
 	t.Run("a reference to an unknown vault names the vaults that exist", func(t *testing.T) {
-		wantProblems(t, t.TempDir(), "vaults:\n  a: { backend: pass }\n  b: { backend: pass }\negress:\n  default:\n    services:\n      anthropic: ghost/K\n",
+		wantProblems(t, t.TempDir(), "vaults:\n  a: { backend: pass }\n  b: { backend: pass }\negress:\n  default:\n    services:\n      github: ghost/K\n",
 			`names unknown vault "ghost" (vaults: env (the environment), a, b)`)
 	})
 }

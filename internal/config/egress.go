@@ -141,28 +141,18 @@ func (r *egressResolver) bindService(profile string, current *ResolvedProfile, n
 		return
 	}
 	current.Services[name] = existing
-	if !r.checkCredential(profile, name, credential) {
+	if !r.checkCredential(serviceSubject(profile, name), credential) {
 		return
 	}
-	switch {
-	case existing.OAuth() && credential.Method != MethodOAuth:
-		r.problems.addf("egress profile %q: service %q signs in with OAuth: bind it as %s: { credential: { method: oauth } }", profile, name, name)
-	case existing.OAuth():
-		if credential.TokenURL != "" || credential.RevokeURL != "" {
-			r.problems.addf("egress profile %q: service %q: a binding cannot change the token_url or revoke_url of the service; define it with hosts instead", profile, name)
-		}
-	case credential.Method == MethodOAuth:
+	if credential.Method == MethodOAuth {
 		r.problems.addf("egress profile %q: service %q takes a secret: it cannot be bound to a sign-in (method oauth)", profile, name)
-	case existing.Placeholder == "":
-		r.problems.addf("egress profile %q: service %q has no placeholder, so a secret cannot be bound to it", profile, name)
-	default:
-		existing.Credential = credential
+		return
 	}
+	existing.Credential = credential
 }
 
-// extendService defines a service as a built-in one under another name: the built-in's hosts, paths, placeholder and
-// token URLs, which follow egzo's, with a credential, paths and inspect of its own. Under its own name it has its own
-// sign-in. Only a built-in can be extended: a service of the profile is in the profile already,
+// extendService defines a service as a built-in one under another name: the built-in's hosts, paths and placeholder,
+// which follow egzo's, with a credential, paths and inspect of its own. Only a built-in can be extended: a service of the profile is in the profile already,
 // where a copy on its hosts would be ambiguous.
 func (r *egressResolver) extendService(profile string, current *ResolvedProfile, name string, def ServiceDef) {
 	parent, ok := builtinService(def.Extend)
@@ -184,25 +174,12 @@ func (r *egressResolver) extendService(profile string, current *ResolvedProfile,
 		extended.Paths = def.Paths
 	}
 	switch credential := def.Credential; {
-	case credential == nil && (parent.OAuth() || parent.Placeholder != ""):
-		hint := "credential: <vault>/<secret>"
-		if parent.OAuth() {
-			hint = "credential: { method: oauth }"
-		}
-		r.problems.addf("egress profile %q: service %q extends %q and needs its own credential (%s)", profile, name, def.Extend, hint)
-		return
 	case credential == nil:
-	case parent.OAuth() && credential.Method != MethodOAuth:
-		r.problems.addf("egress profile %q: service %q extends %q, which signs in with OAuth: give it credential: { method: oauth }", profile, name, def.Extend)
+		r.problems.addf("egress profile %q: service %q extends %q and needs its own credential (credential: <vault>/<secret>)", profile, name, def.Extend)
 		return
-	case !parent.OAuth() && credential.Method == MethodOAuth:
+	case credential.Method == MethodOAuth:
 		r.problems.addf("egress profile %q: service %q extends %q, which takes a secret, not a sign-in: give it credential: <vault>/<secret>", profile, name, def.Extend)
 		return
-	case parent.OAuth() && (credential.TokenURL != "" || credential.RevokeURL != ""):
-		r.problems.addf("egress profile %q: service %q extends %q: it keeps the token_url and revoke_url of %q; define it with hosts instead", profile, name, def.Extend, def.Extend)
-		return
-	case parent.OAuth():
-		extended.Credential = &Credential{Method: MethodOAuth, TokenURL: parent.Credential.TokenURL, RevokeURL: parent.Credential.RevokeURL}
 	default:
 		copied := *credential
 		extended.Credential = &copied
@@ -211,7 +188,7 @@ func (r *egressResolver) extendService(profile string, current *ResolvedProfile,
 }
 
 // checkCredential validates a credential, fills in its method and declares its secret.
-func (r *egressResolver) checkCredential(profile, name string, credential *Credential) bool {
+func (r *egressResolver) checkCredential(subject string, credential *Credential) bool {
 	short := credential.short
 	credential.short = false // a resolved credential is the same however it was written
 	if credential.Method == "" && credential.Secret != "" {
@@ -220,31 +197,31 @@ func (r *egressResolver) checkCredential(profile, name string, credential *Crede
 	switch credential.Method {
 	case MethodSecret:
 		if credential.TokenURL != "" || credential.RevokeURL != "" {
-			r.problems.addf("egress profile %q: service %q: token_url and revoke_url belong to an oauth credential", profile, name)
+			r.problems.addf("%s: token_url and revoke_url belong to an oauth credential", subject)
 			return false
 		}
 		if credential.Secret == "" && !short {
-			r.problems.addf("egress profile %q: service %q: a secret credential needs its secret: <vault>/<secret>", profile, name)
+			r.problems.addf("%s: a secret credential needs its secret: <vault>/<secret>", subject)
 			return false
 		}
-		return r.checkSecret(profile, fmt.Sprintf("service %q", name), credential.Secret)
+		return r.checkSecret(subject, credential.Secret)
 	case MethodOAuth:
 		valid := true
 		if credential.Secret != "" {
-			r.problems.addf("egress profile %q: service %q: an oauth credential reads no secret from a vault: the proxy captures the tokens at sign-in", profile, name)
+			r.problems.addf("%s: an oauth credential reads no secret from a vault: the proxy captures the tokens at sign-in", subject)
 			valid = false
 		}
 		for key, value := range map[string]string{"token_url": credential.TokenURL, "revoke_url": credential.RevokeURL} {
 			if value != "" {
 				if reason := endpointProblem(value); reason != "" {
-					r.problems.addf("egress profile %q: service %q: %s %q %s", profile, name, key, value, reason)
+					r.problems.addf("%s: %s %q %s", subject, key, value, reason)
 					valid = false
 				}
 			}
 		}
 		return valid
 	}
-	r.problems.addf("egress profile %q: service %q: unknown credential method %q (methods: %s, %s)", profile, name, credential.Method, MethodSecret, MethodOAuth)
+	r.problems.addf("%s: unknown credential method %q (methods: %s, %s)", subject, credential.Method, MethodSecret, MethodOAuth)
 	return false
 }
 
@@ -266,6 +243,18 @@ func endpointProblem(raw string) string {
 }
 
 func (r *egressResolver) defineService(profile string, current *ResolvedProfile, name string, def ServiceDef) {
+	if resolved := r.checkDefinition(serviceSubject(profile, name), def); resolved != nil {
+		current.Services[name] = resolved
+	}
+}
+
+func serviceSubject(profile, name string) string {
+	return fmt.Sprintf("egress profile %q: service %q", profile, name)
+}
+
+// checkDefinition checks a definition written out, a service's or that of a provider without a type (subject says which), and returns it
+// resolved, or nil when something is wrong with it.
+func (r *egressResolver) checkDefinition(subject string, def ServiceDef) *ResolvedService {
 	original := def
 	def.Hosts = make([]string, len(original.Hosts))
 	for i, host := range original.Hosts {
@@ -273,12 +262,12 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 	}
 	valid := true
 	if len(def.Hosts) == 0 {
-		r.problems.addf("egress profile %q: service %q needs hosts", profile, name)
+		r.problems.addf("%s needs hosts", subject)
 		valid = false
 	}
 	for _, host := range def.Hosts {
 		if !validAllow(host) {
-			r.problems.addf("egress profile %q: service %q has an invalid host %q", profile, name, host)
+			r.problems.addf("%s has an invalid host %q", subject, host)
 			valid = false
 		}
 	}
@@ -286,17 +275,17 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 	if def.Credential != nil {
 		credential := *def.Credential
 		def.Credential = &credential
-		if !r.checkCredential(profile, name, def.Credential) {
+		if !r.checkCredential(subject, def.Credential) {
 			valid = false
 		}
 	}
 	if oauth {
 		if def.Placeholder != "" {
-			r.problems.addf("egress profile %q: service %q: an oauth service has no placeholder: the proxy swaps the stand-in bearer token the client sends for the real one", profile, name)
+			r.problems.addf("%s: an oauth service has no placeholder: the proxy swaps the stand-in bearer token the client sends for the real one", subject)
 			valid = false
 		}
 		if def.Credential.TokenURL == "" {
-			r.problems.addf("egress profile %q: service %q: an oauth credential needs its token_url, where the client exchanges its code and refreshes", profile, name)
+			r.problems.addf("%s: an oauth credential needs its token_url, where the client exchanges its code and refreshes", subject)
 			valid = false
 		}
 	}
@@ -305,50 +294,49 @@ func (r *egressResolver) defineService(profile string, current *ResolvedProfile,
 	if def.Placeholder != "" || oauth {
 		for _, host := range def.Hosts {
 			if strings.HasPrefix(host, "*") {
-				r.problems.addf("egress profile %q: service %q: a secret binds to exact hosts, %q is a wildcard", profile, name, host)
+				r.problems.addf("%s: a secret binds to exact hosts, %q is a wildcard", subject, host)
 				valid = false
 			}
 		}
 	}
 	switch {
 	case def.Placeholder != "" && def.Credential == nil:
-		r.problems.addf("egress profile %q: service %q has a placeholder but no secret to stand for", profile, name)
+		r.problems.addf("%s has a placeholder but no secret to stand for", subject)
 		valid = false
 	case def.Placeholder == "" && def.Credential != nil && !oauth:
-		r.problems.addf("egress profile %q: service %q has a secret but no placeholder, so no agent could use it", profile, name)
+		r.problems.addf("%s has a secret but no placeholder, so no agent could use it", subject)
 		valid = false
 	}
 	if def.Paths != nil {
 		switch {
 		case def.Placeholder == "" && !oauth:
-			r.problems.addf("egress profile %q: service %q: paths limit where a placeholder is swapped or an oauth credential its token, and the service has neither", profile, name)
+			r.problems.addf("%s: paths limit where a placeholder is swapped or an oauth credential its token, and the service has neither", subject)
 			valid = false
 		case len(def.Paths) == 0:
-			r.problems.addf("egress profile %q: service %q: paths is empty, so nothing would be swapped; leave it out to swap on every path", profile, name)
+			r.problems.addf("%s: paths is empty, so nothing would be swapped; leave it out to swap on every path", subject)
 			valid = false
 		}
 		for _, prefix := range def.Paths {
 			if reason := PathPrefixProblem(prefix); reason != "" {
-				r.problems.addf("egress profile %q: service %q: path %q %s", profile, name, prefix, reason)
+				r.problems.addf("%s: path %q %s", subject, prefix, reason)
 				valid = false
 			}
 		}
 	}
 	if def.Placeholder != "" {
 		if reason := placeholderProblem(def.Placeholder); reason != "" {
-			r.problems.addf("egress profile %q: service %q: placeholder %q %s", profile, name, def.Placeholder, reason)
+			r.problems.addf("%s: placeholder %q %s", subject, def.Placeholder, reason)
 			valid = false
 		}
 	}
-	if !r.checkPlaceholderPlaces(profile, name, def) {
+	if !r.checkPlaceholderPlaces(subject, def) {
 		valid = false
 	}
 	if !valid {
-		return
+		return nil
 	}
-	resolved := &ResolvedService{Hosts: slices.Clone(def.Hosts), Paths: slices.Clone(def.Paths), Credential: def.Credential, Placeholder: def.Placeholder,
+	return &ResolvedService{Hosts: slices.Clone(def.Hosts), Paths: slices.Clone(def.Paths), Credential: def.Credential, Placeholder: def.Placeholder,
 		Fields: slices.Clone(def.Fields), Headers: slices.Clone(def.Headers), GitCredentialHelper: def.GitCredentialHelper, Inspect: def.Inspect}
-	current.Services[name] = resolved
 }
 
 func serviceKeys(profile *ResolvedProfile) []string {
@@ -361,10 +349,10 @@ func serviceKeys(profile *ResolvedProfile) []string {
 
 // checkSecret validates a <vault>/<secret> reference against the declared vaults and, when it is valid,
 // declares the secret. The reference is split at the first '/': a vault name has none, a secret name can.
-func (r *egressResolver) checkSecret(profile, what, ref string) bool {
+func (r *egressResolver) checkSecret(subject, ref string) bool {
 	problem, ok := declareSecret(r.file, r.secrets, ref)
 	if problem != "" {
-		r.problems.addf("egress profile %q: %s: %s", profile, what, problem)
+		r.problems.addf("%s: %s", subject, problem)
 	}
 	return ok
 }
@@ -412,39 +400,39 @@ func vaultList(vaults map[string]Vault) string {
 
 // checkPlaceholderPlaces checks where a placeholder may go: a placeholder is swapped only in the fields and headers its
 // service names, so it needs one (a default would swap it where a site echoes it back), and only a placeholder has them.
-func (r *egressResolver) checkPlaceholderPlaces(profile, name string, def ServiceDef) bool {
+func (r *egressResolver) checkPlaceholderPlaces(subject string, def ServiceDef) bool {
 	switch {
 	case def.Placeholder == "" && (def.Fields != nil || def.Headers != nil || def.GitCredentialHelper != nil):
-		r.problems.addf("egress profile %q: service %q: fields, headers and git_credential_helper say where a placeholder goes, and the service has no placeholder", profile, name)
+		r.problems.addf("%s: fields, headers and git_credential_helper say where a placeholder goes, and the service has no placeholder", subject)
 		return false
 	case def.Placeholder == "":
 		return true
 	case len(def.Fields) == 0 && len(def.Headers) == 0:
-		r.problems.addf("egress profile %q: service %q has a placeholder but no fields or headers: say where the proxy may put the secret, "+
-			"such as fields: [password] (a form or JSON field) or headers: [X-Api-Key]; it swaps the placeholder nowhere else", profile, name)
+		r.problems.addf("%s has a placeholder but no fields or headers: say where the proxy may put the secret, "+
+			"such as fields: [password] (a form or JSON field) or headers: [X-Api-Key]; it swaps the placeholder nowhere else", subject)
 		return false
 	}
 	valid := true
 	for _, field := range def.Fields {
 		if field == "" {
-			r.problems.addf("egress profile %q: service %q: field %q is empty", profile, name, field)
+			r.problems.addf("%s: field %q is empty", subject, field)
 			valid = false
 		}
 	}
 	for _, header := range def.Headers {
 		if !headerName(header) {
-			r.problems.addf("egress profile %q: service %q: header %q is not a header name", profile, name, header)
+			r.problems.addf("%s: header %q is not a header name", subject, header)
 			valid = false
 		}
 	}
 	if helper := def.GitCredentialHelper; helper != nil {
 		if !slices.ContainsFunc(def.Headers, func(h string) bool { return strings.EqualFold(h, "Authorization") }) {
-			r.problems.addf("egress profile %q: service %q: git_credential_helper: git sends the credential in the Authorization header, "+
-				"and the service's headers do not have it: add Authorization to headers", profile, name)
+			r.problems.addf("%s: git_credential_helper: git sends the credential in the Authorization header, "+
+				"and the service's headers do not have it: add Authorization to headers", subject)
 			valid = false
 		}
 		if !gitUsername(helper.Username) {
-			r.problems.addf("egress profile %q: service %q: git_credential_helper: username %q must be letters, digits and . _ @ + -", profile, name, helper.Username)
+			r.problems.addf("%s: git_credential_helper: username %q must be letters, digits and . _ @ + -", subject, helper.Username)
 			valid = false
 		}
 	}

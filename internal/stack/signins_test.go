@@ -57,38 +57,30 @@ func TestSignInWarningsNameTheTemplatesThatGetNoSignIn(t *testing.T) {
 	}
 }
 
-func TestModelServicesAreTheSignInOrTheServiceThatHoldsTheKey(t *testing.T) {
+func TestTheModelServiceIsTheProviderOrTheSignIn(t *testing.T) {
 	oauth := &config.Credential{Method: config.MethodOAuth}
-	secret := func(ref string) *config.Credential {
-		return &config.Credential{Method: config.MethodSecret, Secret: ref}
+	project := &config.Resolved{
+		Providers: map[string]*config.ResolvedProvider{
+			"work": {Type: "openai", Hosts: []string{"api.openai.com"}, Env: "VAR_2", Headers: []string{"Authorization"},
+				Credential: &config.Credential{Method: config.MethodSecret, Secret: "env/O"}},
+		},
+		Egress: map[string]*config.ResolvedProfile{
+			"none":    {},
+			"sign-in": {Services: map[string]*config.ResolvedService{"own": {Hosts: []string{"chatgpt.com"}, Credential: oauth}}},
+		},
 	}
-	keys := &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
-		"anthropic": {Hosts: []string{"api.anthropic.com"}, Placeholder: "VAR_2", Headers: []string{"x-api-key"}, Credential: secret("env/A")},
-		"openai":    {Hosts: []string{"api.openai.com"}, Placeholder: "VAR_3", Headers: []string{"Authorization"}, Credential: secret("env/O")},
-		"opencode":  {Hosts: []string{"opencode.ai"}, Placeholder: "VAR_4", Headers: []string{"Authorization"}, Credential: secret("env/C")},
-		"github":    {Hosts: []string{"github.com"}, Placeholder: "VAR_5", Headers: []string{"Authorization"}, Credential: secret("env/G")},
-		"unbound":   {Hosts: []string{"api.openai.com"}}, // no credential: an allow entry holds no key
-	}}
-	signIns := &config.ResolvedProfile{Services: map[string]*config.ResolvedService{
-		"chatgpt": {Hosts: []string{"chatgpt.com"}, Credential: oauth},
-		"claude":  {Hosts: []string{"api.anthropic.com"}, Credential: oauth},
-		"openai":  {Hosts: []string{"api.openai.com"}, Placeholder: "VAR_6", Headers: []string{"Authorization"}, Credential: secret("env/O")},
-	}}
 	for _, c := range []struct {
-		profile *config.ResolvedProfile
-		harness string
-		want    []string
+		agent config.ResolvedAgent
+		want  []string
 	}{
-		{keys, "claude-code", []string{"anthropic"}},
-		{keys, "codex", []string{"openai"}},
-		{keys, "opencode", []string{"anthropic", "opencode"}},
-		{keys, "custom", nil},
-		{signIns, "codex", []string{"chatgpt"}}, // the sign-in, which Codex uses before a key
-		{signIns, "claude-code", []string{"claude"}},
-		{nil, "codex", nil},
+		{config.ResolvedAgent{Harness: "codex", Egress: "none", Provider: "work"}, []string{"work"}},
+		{config.ResolvedAgent{Harness: "custom", Egress: "none", Provider: "work"}, []string{"work"}},
+		{config.ResolvedAgent{Harness: "codex", Egress: "sign-in"}, []string{"own"}},
+		{config.ResolvedAgent{Harness: "claude-code", Egress: "sign-in"}, nil}, // another provider's sign-in
+		{config.ResolvedAgent{Harness: "codex", Egress: "none"}, nil},
 	} {
-		if got := ModelServices(c.profile, c.harness); !slices.Equal(got, c.want) {
-			t.Errorf("%s: ModelServices = %v, want %v", c.harness, got, c.want)
+		if got := ModelServices(project, c.agent); !slices.Equal(got, c.want) {
+			t.Errorf("%+v: ModelServices = %v, want %v", c.agent, got, c.want)
 		}
 	}
 }

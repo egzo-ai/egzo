@@ -29,8 +29,9 @@ def test_up_stores_the_resolved_project_on_the_control_volume_without_secrets_an
         return p.ok("project up", env=env, timeout=300)
 
     document = spec(
-        egress={"default": {"services": {"anthropic": "env/ANTHROPIC_API_KEY"}, "allow": ["platform.claude.com"]}},
-        agents={"coder": custom(agent_image)},
+        providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}},
+        egress={"default": {"allow": ["platform.claude.com"]}},
+        agents={"coder": custom(agent_image, provider="anthropic")},
     )
     up(document, ANTHROPIC_API_KEY=SECRET)
     [name] = snapshots()
@@ -44,7 +45,7 @@ def test_up_stores_the_resolved_project_on_the_control_volume_without_secrets_an
 
     assert "nothing to do" in up(document, ANTHROPIC_API_KEY=SECRET).stdout
     assert snapshots() == [name], "a second up with the same configuration stores nothing new"
-    changed = spec(workspaces={"scratch": {}}, egress=document["egress"], agents=document["agents"])
+    changed = spec(workspaces={"scratch": {}}, providers=document["providers"], egress=document["egress"], agents=document["agents"])
     up(changed, ANTHROPIC_API_KEY=SECRET)
     assert len(snapshots()) == 2 and name in snapshots(), "a changed configuration adds a snapshot and keeps the history"
 

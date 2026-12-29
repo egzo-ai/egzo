@@ -33,9 +33,9 @@ def sandbox(shared_project, engine, egzo):
     p.up(
         spec(
             proxy=UPSTREAM_ANTHROPIC,
-            egress={"subscription": {"services": {"claude": {"credential": {"method": "oauth"}}}}},
+            providers={"claude": {"type": "anthropic", "credential": {"method": "oauth"}}},
             workspaces={"scratch": {}},
-            agents={"claude": agent(harness="claude-code", image=image, egress="subscription", workspaces=["scratch"])},
+            agents={"claude": agent(harness="claude-code", image=image, provider="claude", workspaces=["scratch"])},
         ),
         timeout=1200,
     )

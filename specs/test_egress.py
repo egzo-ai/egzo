@@ -85,72 +85,32 @@ def test_an_allowed_host_is_a_host_name_or_address(project, host):
 # --- services ----------------------------------------------------------------------------------
 
 
-def test_the_anthropic_oauth_service_is_built_in(project):
-    """A Claude subscription token (`claude setup-token`) is not an API key: api.anthropic.com takes it as a bearer token."""
-    profile_ = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/ANTHROPIC_API_KEY"}}
-    service = profile(project.resolved(spec(egress={"default": profile_})), "default")["services"]["anthropic-oauth"]
-    assert service["hosts"] == ["api.anthropic.com"]
-    assert service["placeholder"] == "CLAUDE_CODE_OAUTH_TOKEN" and service["headers"] == ["Authorization"], "where Claude Code reads and sends it"
-
-
-def test_the_opencode_service_is_built_in(project):
-    """The key of an OpenCode Go or Console workspace (a service account's) is for opencode.ai, which is also the website: it goes
-    only to the paths OpenCode sends it to, the model calls and the workspace's config and web search. OpenCode and pi send it the way
-    the model's own API takes a key: a bearer token, x-api-key for the models served as Anthropic's API (Claude, Qwen, MiniMax), and
-    x-goog-api-key for Gemini."""
-    profile_ = {"allow": ["models.opencode.ai"], "services": {"opencode": "env/ANTHROPIC_API_KEY"}}
-    service = profile(project.resolved(spec(egress={"default": profile_})), "default")["services"]["opencode"]
-    assert service["hosts"] == ["opencode.ai"]
-    assert service["paths"] == ["/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"]
-    assert service["placeholder"] == "OPENCODE_API_KEY" and service["headers"] == ["Authorization", "x-api-key", "x-goog-api-key"]
-    assert service["credential"]["secret"] == "env/ANTHROPIC_API_KEY"
-
-
-def test_the_anthropic_service_is_built_in(project):
-    service = profile(project.resolved(spec(egress={"default": anthropic_profile()})), "default")["services"]["anthropic"]
-    assert service["hosts"] == ["api.anthropic.com"]
-    assert service["placeholder"] == "ANTHROPIC_API_KEY" and service["headers"] == ["x-api-key"]
-    assert service["credential"]["secret"] == "env/ANTHROPIC_API_KEY"
-
-
-def test_the_claude_service_is_built_in_as_a_sign_in(project):
-    """A Claude subscription, signed in from Claude Code's own /login: the proxy keeps the sign-in, no vault holds a secret.
-    Claude Code has no revoke URL: its logout forgets the tokens locally. The connectors of the claude.ai account are reached
-    at mcp-proxy.anthropic.com with the same token."""
-    resolved = project.resolved(spec(egress={"default": {"services": {"claude": {"credential": {"method": "oauth"}}}}}))
-    service = profile(resolved, "default")["services"]["claude"]
-    assert service["hosts"] == ["api.anthropic.com", "mcp-proxy.anthropic.com"] and "paths" not in service
-    assert service["credential"] == {"method": "oauth", "token_url": "https://platform.claude.com/v1/oauth/token"}
-
-
-def test_the_openai_service_is_built_in(project):
-    """An OpenAI API key is a bearer token for api.openai.com: what Codex and OpenCode use with an API key."""
-    resolved = project.resolved(spec(egress={"default": {"services": {"openai": "env/DEPLOY_TOKEN"}}}))
-    service = profile(resolved, "default")["services"]["openai"]
-    assert service["hosts"] == ["api.openai.com"]
-    assert service["placeholder"] == "OPENAI_API_KEY" and service["headers"] == ["Authorization"]
-
-
-@pytest.mark.parametrize("services, warns", [({}, True), ({"openai": "env/DEPLOY_TOKEN"}, False), ({"chatgpt": {"credential": {"method": "oauth"}}}, False)])
-def test_codex_needs_chatgpt_or_the_openai_api(project, services, warns):
-    result = project.config(spec(egress={"default": {"services": services}}, agents={"coder": agent(harness="codex")}))
+@pytest.mark.parametrize("allow, warns", [([], True), (["api.openai.com"], False), (["chatgpt.com"], False)])
+def test_codex_without_a_provider_needs_chatgpt_or_the_openai_api(project, allow, warns):
+    result = project.config(spec(egress={"default": {"allow": allow}}, agents={"coder": agent(harness="codex")}))
     assert result.returncode == 0, result.stderr
     assert ("cannot reach chatgpt.com or api.openai.com" in result.stderr) == warns, result.stderr
 
 
-OAUTH = {"credential": {"method": "oauth"}}
-OWN_CHATGPT = {"hosts": ["chatgpt.com"], "credential": {"method": "oauth", "token_url": "https://auth.example.com/oauth/token"}}
+def sign_in_at(host):
+    return {"hosts": [host], "credential": {"method": "oauth", "token_url": f"https://auth.{host}/oauth/token"}}
+
+
+def key_at(host):
+    return {"hosts": [host], "placeholder": "A_KEY", "headers": ["Authorization"], "credential": "env/DEPLOY_TOKEN"}
+
+
+CLAUDE, CHATGPT = sign_in_at("api.anthropic.com"), sign_in_at("chatgpt.com")
 
 
 @pytest.mark.parametrize("harness, services, warns", [
-    ("codex", {"claude": OAUTH}, "chatgpt.com"),                                   # a profile shared with Claude Code agents
-    ("codex", {"chatgpt": OAUTH}, None),
-    ("codex", {"my-chatgpt": OWN_CHATGPT}, None),                                  # the user's own service for chatgpt.com
+    ("codex", {"claude": CLAUDE}, "chatgpt.com"),                                  # a profile shared with Claude Code agents
+    ("codex", {"chatgpt": CHATGPT}, None),
     ("codex", {}, None),                                                           # no OAuth service: nothing to sign in to
-    ("codex", {"openai": "env/DEPLOY_TOKEN", "claude": OAUTH}, None),              # an API key, not a sign-in
-    ("claude-code", {"chatgpt": OAUTH}, "api.anthropic.com"),
-    ("claude-code", {"claude": OAUTH, "chatgpt": OAUTH}, None),
-    ("claude-code", {"anthropic": "env/DEPLOY_TOKEN", "chatgpt": OAUTH}, None),
+    ("codex", {"openai": key_at("api.openai.com"), "claude": CLAUDE}, None),       # an API key, not a sign-in
+    ("claude-code", {"chatgpt": CHATGPT}, "api.anthropic.com"),
+    ("claude-code", {"claude": CLAUDE, "chatgpt": CHATGPT}, None),
+    ("claude-code", {"anthropic": key_at("api.anthropic.com"), "chatgpt": CHATGPT}, None),
 ])
 def test_check_warns_when_a_template_signs_in_and_no_oauth_service_covers_its_host(project, harness, services, warns):
     """A harness whose client keeps a sign-in uses the OAuth service of its profile that covers its host, and no other
@@ -350,19 +310,19 @@ def test_a_string_for_an_unknown_service_is_an_error(project):
 
 
 def test_a_misspelled_service_suggests_the_close_name(project):
-    result = project.config(spec(egress={"default": {"services": {"antropic": "env/ANTHROPIC_API_KEY"}}}))
+    result = project.config(spec(egress={"default": {"services": {"gihub": "env/GITHUB_TOKEN"}}}))
     assert result.returncode != 0
-    assert "anthropic" in result.stderr
+    assert 'did you mean "github"' in result.stderr
 
 
 def test_a_null_service_value_is_rejected(project):
-    result = project.config(spec(egress={"default": {"services": {"anthropic": None}}}))
+    result = project.config(spec(egress={"default": {"services": {"github": None}}}))
     assert result.returncode != 0
 
 
 @pytest.mark.parametrize("reference", ["env/NOT-A-NAME", "nope/ANTHROPIC_API_KEY", "not-a-reference"])
 def test_a_secret_reference_names_a_vault_and_a_name_its_backend_can_read(project, reference):
-    result = project.config(spec(egress={"default": {"services": {"anthropic": reference}}}))
+    result = project.config(spec(egress={"default": {"services": {"github": reference}}}))
     assert result.returncode != 0
     assert reference.split("/")[-1] in result.stderr
 
@@ -395,15 +355,15 @@ def test_extends_combines_allow_and_merges_services(project):
     resolved = project.resolved(
         spec(
             egress={
-                "default": {"allow": ["a.example.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}},
+                "default": {"allow": ["a.example.com"], "services": {"deploy-api": deploy_api(credential="env/DEPLOY_TOKEN")}},
                 "coder": {"extends": "default", "allow": ["b.example.com"], "services": {"github": "env/GITHUB_TOKEN"}},
             }
         )
     )
     coder = profile(resolved, "coder")
     assert set(coder["allow"]) == {"a.example.com", "b.example.com"}
-    assert set(coder["services"]) == {"anthropic", "github"}
-    assert set(profile(resolved, "default")["services"]) == {"anthropic"}
+    assert set(coder["services"]) == {"deploy-api", "github"}
+    assert set(profile(resolved, "default")["services"]) == {"deploy-api"}
 
 
 def test_a_child_credential_overrides_only_the_secret(project):
@@ -521,7 +481,7 @@ def test_a_wildcard_service_is_an_allow_and_counts_for_reaching_the_provider(pro
 def test_host_names_are_case_insensitive_and_a_trailing_dot_is_ignored(project):
     """The proxy lowercases; the file must not warn about a host that the proxy would allow."""
     document = spec(
-        egress={"default": {"allow": ["Platform.Claude.COM.", "API.Anthropic.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}},
+        egress={"default": {"allow": ["Platform.Claude.COM.", "API.Anthropic.com"]}},
         agents={"coder": agent()},
     )
     result = project.config(document)

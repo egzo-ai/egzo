@@ -16,7 +16,7 @@ import pytest
 
 from proxykit import ECHO, SECRET, SITE_SECRET, Probe, document
 from sitekit import make_certificates, serving, upstream
-from support import anthropic_profile, custom, spec
+from support import custom, spec
 
 PLACEHOLDER = re.compile(r"egzo-ph-[0-9a-f]{32}")
 
@@ -200,7 +200,7 @@ def test_the_agent_types_a_placeholder_and_the_proxy_swaps_it_for_the_secret_whe
     assert SITE_SECRET not in refused.stdout + refused.stderr and SITE_SECRET not in json.dumps(probe.audit())
 
 
-def test_up_refuses_a_missing_secret_and_a_token_bound_to_the_wrong_service_before_creating_anything(live_project, engine, agent_image):
+def test_up_refuses_a_missing_secret_and_a_token_used_as_the_wrong_kind_of_credential_before_creating_anything(live_project, engine, agent_image):
     p = live_project
     echo = document(agent_image, "echo")
     p.write(echo)
@@ -208,12 +208,14 @@ def test_up_refuses_a_missing_secret_and_a_token_bound_to_the_wrong_service_befo
     assert missing.returncode != 0 and "env/DEPLOY_TOKEN" in missing.stderr and engine.resources(p.name) == []
 
     # api.anthropic.com answers 401 to a subscription token sent as x-api-key: say so before starting anything
-    p.write(spec(egress={"default": anthropic_profile()}, agents={"coder": custom(agent_image)}))
+    def bound(credential):
+        return spec(providers={"claude": {"type": "anthropic", "credential": credential}}, agents={"coder": custom(agent_image, provider="claude")})
+
+    p.write(bound("env/ANTHROPIC_API_KEY"))
     oauth = p.sh("project up", env={"ANTHROPIC_API_KEY": "sk-ant-oat01-" + "x" * 60}, timeout=300)
-    assert oauth.returncode != 0 and "OAuth" in oauth.stderr and "anthropic-oauth" in oauth.stderr
+    assert oauth.returncode != 0 and "OAuth" in oauth.stderr and "setup-token" in oauth.stderr
     assert "oat01" not in oauth.stderr and not engine.containers(p.name)
-    wrong = {"allow": ["platform.claude.com"], "services": {"anthropic-oauth": "env/ANTHROPIC_API_KEY"}}
-    p.write(spec(egress={"default": wrong}, agents={"coder": custom(agent_image)}))
+    p.write(bound({"method": "setup-token", "secret": "env/ANTHROPIC_API_KEY"}))
     api = p.sh("project up", env={"ANTHROPIC_API_KEY": "sk-ant-api03-" + "x" * 60}, timeout=300)
     assert api.returncode != 0 and "API key" in api.stderr and "anthropic" in api.stderr
     assert "api03" not in api.stderr and not engine.containers(p.name)

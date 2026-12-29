@@ -36,7 +36,8 @@ OTHER_ENTRY = {
     "opencode": {"type": "local", "command": ["npx", "@playwright/mcp"], "disabled": True},
     "pi": {"command": "npx", "args": ["@playwright/mcp@latest", "--headless"], "env": {"A": "1"}},
 }
-MODEL_API = {"allow": ["platform.claude.com"], "services": {"anthropic": "env/ANTHROPIC_API_KEY"}}
+PROVIDERS = {"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}}
+MODEL_API = {"allow": ["platform.claude.com"]}
 
 
 def without_browser(engine, base):
@@ -57,18 +58,19 @@ def sandbox(shared_project, engine, egzo):
     p.env.update(ANTHROPIC_API_KEY="sk-ant-egzo-spec-not-a-real-key-0000000000", DEPLOY_TOKEN=PASSWORD)
     make_certificates(p.root)
     images = {name: engine.harness_image(name, egzo.binary) for name in HARNESSES}
-    agents = {name: agent(harness=name, image=image, egress="example") for name, image in images.items()}
-    agents |= {f"{name}-bare": agent(harness=name, image=without_browser(engine, image), egress="example") for name, image in images.items()}
-    agents["wild"] = agent(harness="claude-code", image=images["claude-code"], egress="wild")
-    agents["login"] = agent(harness="claude-code", image=images["claude-code"], egress="login")
+    agents = {name: agent(harness=name, image=image, provider="anthropic", egress="example") for name, image in images.items()}
+    agents |= {f"{name}-bare": agent(harness=name, image=without_browser(engine, image), provider="anthropic", egress="example") for name, image in images.items()}
+    agents["wild"] = agent(harness="claude-code", image=images["claude-code"], provider="anthropic", egress="wild")
+    agents["login"] = agent(harness="claude-code", image=images["claude-code"], provider="anthropic", egress="login")
     p.up(
         spec(
             proxy=upstream(),
+            providers=PROVIDERS,
             egress={
                 "example": {**MODEL_API, "allow": [*MODEL_API["allow"], "example.com"]},
-                "wild": {**MODEL_API, "services": {**MODEL_API["services"], "browse": {"hosts": ["*"], "inspect": True}}},
-                "login": {**MODEL_API, "services": {**MODEL_API["services"], "login": {"hosts": ["httpbin.org"], "credential": "env/DEPLOY_TOKEN", "placeholder": "SITE_PASSWORD",
-                                                                               "fields": ["custtel"]}}},
+                "wild": {**MODEL_API, "services": {"browse": {"hosts": ["*"], "inspect": True}}},
+                "login": {**MODEL_API, "services": {"login": {"hosts": ["httpbin.org"], "credential": "env/DEPLOY_TOKEN", "placeholder": "SITE_PASSWORD",
+                                                         "fields": ["custtel"]}}},
             },
             agents=agents,
         ),

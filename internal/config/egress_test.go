@@ -14,46 +14,36 @@ func TestEgressBuiltinServices(t *testing.T) {
 egress:
   default:
     services:
-      anthropic: env/KEY
       github: env/OTHER
 `)
-	services := resolved.Egress["default"].Services
-
-	anthropic := services["anthropic"]
-	if !reflect.DeepEqual(anthropic.Hosts, []string{"api.anthropic.com"}) || anthropic.SecretRef() != "env/KEY" {
-		t.Errorf("anthropic = %+v", anthropic)
-	}
-	if anthropic.Placeholder != "ANTHROPIC_API_KEY" || !reflect.DeepEqual(anthropic.Headers, []string{"x-api-key"}) {
-		t.Errorf("anthropic = %+v", anthropic)
-	}
-	github := services["github"]
+	github := resolved.Egress["default"].Services["github"]
 	if github.Placeholder != "GH_TOKEN" || !reflect.DeepEqual(github.Headers, []string{"Authorization"}) || github.SecretRef() != "env/OTHER" {
 		t.Errorf("github = %+v", github)
 	}
 }
 
 func TestEgressBindingASecretDoesNotMutateTheBuiltin(t *testing.T) {
-	mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      anthropic: env/KEY\n")
-	if builtinServices["anthropic"].Credential != nil {
+	mustResolve(t, t.TempDir(), "egress:\n  default:\n    services:\n      github: env/KEY\n")
+	if builtinServices["github"].Credential != nil {
 		t.Error("the shared built-in service picked up a secret")
 	}
-	copied, _ := builtinService("anthropic")
+	copied, _ := builtinService("github")
 	copied.Hosts[0] = "evil.example"
 	copied.Headers[0] = "evil"
-	if builtinServices["anthropic"].Hosts[0] != "api.anthropic.com" || builtinServices["anthropic"].Headers[0] != "x-api-key" {
+	if builtinServices["github"].Hosts[0] != "github.com" || builtinServices["github"].Headers[0] != "Authorization" {
 		t.Error("builtinService returned a copy that aliases the original")
 	}
 }
 
 func TestEgressUnknownService(t *testing.T) {
-	wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      anthropc: env/KEY\n",
-		`unknown service "anthropc" (did you mean "anthropic"?)`)
+	wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      gihub: env/KEY\n",
+		`unknown service "gihub" (did you mean "github"?)`)
 	wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      kubernetes: env/KEY\n",
-		`unknown service "kubernetes" (built-in services: anthropic, anthropic-oauth, chatgpt, claude, github, openai, opencode)`)
+		`unknown service "kubernetes" (built-in services: github)`)
 }
 
 func TestEgressEmptyServiceEntryIsRejected(t *testing.T) {
-	wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      anthropic:\n", "invalid secret reference")
+	wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      github:\n", "invalid secret reference")
 }
 
 func TestEgressSecretReferences(t *testing.T) {
@@ -66,7 +56,7 @@ func TestEgressSecretReferences(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      anthropic: "+c.ref+"\n", c.want)
+			wantProblems(t, t.TempDir(), "egress:\n  default:\n    services:\n      github: "+c.ref+"\n", c.want)
 		})
 	}
 }
@@ -138,31 +128,31 @@ egress:
   base:
     allow: [pypi.org]
     services:
-      anthropic: env/KEY
+      github: env/KEY
   child:
     extends: base
     allow: [npmjs.org, pypi.org]
     services:
-      github: env/OTHER
+      docs: { hosts: [docs.example], placeholder: DOCS, headers: [H], credential: env/OTHER }
   rebind:
     extends: base
     services:
-      anthropic: env/OTHER
+      github: env/OTHER
 `)
 	child := resolved.Egress["child"]
 	if want := []string{"pypi.org", "npmjs.org"}; !reflect.DeepEqual(child.Allow, want) {
 		t.Errorf("child allow = %v, want %v", child.Allow, want)
 	}
-	if child.Services["anthropic"].SecretRef() != "env/KEY" || child.Services["github"].SecretRef() != "env/OTHER" {
+	if child.Services["github"].SecretRef() != "env/KEY" || child.Services["docs"].SecretRef() != "env/OTHER" {
 		t.Errorf("child services = %+v", child.Services)
 	}
-	if _, leaked := resolved.Egress["base"].Services["github"]; leaked {
+	if _, leaked := resolved.Egress["base"].Services["docs"]; leaked {
 		t.Error("the child's service leaked into its parent")
 	}
-	if resolved.Egress["rebind"].Services["anthropic"].SecretRef() != "env/OTHER" {
+	if resolved.Egress["rebind"].Services["github"].SecretRef() != "env/OTHER" {
 		t.Error("a child could not rebind an inherited service's secret")
 	}
-	if resolved.Egress["base"].Services["anthropic"].SecretRef() != "env/KEY" {
+	if resolved.Egress["base"].Services["github"].SecretRef() != "env/KEY" {
 		t.Error("rebinding in a child changed the parent")
 	}
 }
@@ -248,7 +238,7 @@ func TestProfileReaches(t *testing.T) {
 }
 
 func TestBuiltinsAreSortedAndComplete(t *testing.T) {
-	if got, want := builtinNames(), []string{"anthropic", "anthropic-oauth", "chatgpt", "claude", "github", "openai", "opencode"}; !reflect.DeepEqual(got, want) {
+	if got, want := builtinNames(), []string{"github"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("builtinNames = %v, want %v", got, want)
 	}
 	if got, want := HarnessNames(), []string{"claude-code", "codex", "custom", "opencode", "pi"}; !reflect.DeepEqual(got, want) {
@@ -256,21 +246,6 @@ func TestBuiltinsAreSortedAndComplete(t *testing.T) {
 	}
 	if _, ok := builtinService("nope"); ok {
 		t.Error("builtinService found a service that does not exist")
-	}
-}
-
-func TestTheAnthropicOAuthServiceIsBuiltInAndSendsABearerToken(t *testing.T) {
-	service, ok := builtinService("anthropic-oauth")
-	if !ok || service.Hosts[0] != "api.anthropic.com" || service.Placeholder != "CLAUDE_CODE_OAUTH_TOKEN" || !reflect.DeepEqual(service.Headers, []string{"Authorization"}) {
-		t.Errorf("service = %+v, ok = %v", service, ok)
-	}
-}
-
-// Claude Code sends a claude.ai sign-in's token to the MCP proxy too, for the account's connectors.
-func TestTheClaudeServiceCoversTheConnectorProxy(t *testing.T) {
-	service, ok := builtinService("claude")
-	if !ok || !reflect.DeepEqual(service.Hosts, []string{"api.anthropic.com", "mcp-proxy.anthropic.com"}) {
-		t.Errorf("service = %+v, ok = %v", service, ok)
 	}
 }
 
@@ -359,16 +334,6 @@ agents:
 			}
 		}
 	})
-}
-
-func TestTheOpenCodeServiceIsBuiltInAndSwapsTheKeyInEveryHeaderItsModelsTake(t *testing.T) {
-	service, ok := builtinService("opencode")
-	if !ok || len(service.Hosts) != 1 || service.Hosts[0] != "opencode.ai" || service.Placeholder != "OPENCODE_API_KEY" || !reflect.DeepEqual(service.Headers, []string{"Authorization", "x-api-key", "x-goog-api-key"}) {
-		t.Errorf("service = %+v, ok = %v", service, ok)
-	}
-	if want := []string{"/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"}; !reflect.DeepEqual(service.Paths, want) {
-		t.Errorf("paths = %v, want %v", service.Paths, want)
-	}
 }
 
 func TestTheBuiltInGitHubServiceIsACustomServiceWrittenOut(t *testing.T) {
