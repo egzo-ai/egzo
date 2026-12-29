@@ -361,9 +361,9 @@ agents:
 	})
 }
 
-func TestTheOpenCodeServiceIsBuiltInAndSendsABearerTokenToOpenCodeAi(t *testing.T) {
+func TestTheOpenCodeServiceIsBuiltInAndSwapsTheKeyInEveryHeaderItsModelsTake(t *testing.T) {
 	service, ok := builtinService("opencode")
-	if !ok || len(service.Hosts) != 1 || service.Hosts[0] != "opencode.ai" || service.Placeholder != "OPENCODE_API_KEY" || !reflect.DeepEqual(service.Headers, []string{"Authorization"}) {
+	if !ok || len(service.Hosts) != 1 || service.Hosts[0] != "opencode.ai" || service.Placeholder != "OPENCODE_API_KEY" || !reflect.DeepEqual(service.Headers, []string{"Authorization", "x-api-key", "x-goog-api-key"}) {
 		t.Errorf("service = %+v, ok = %v", service, ok)
 	}
 	if want := []string{"/inference/", "/zen/", "/console/api/v2/config", "/console/api/websearch"}; !reflect.DeepEqual(service.Paths, want) {
