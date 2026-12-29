@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -772,7 +773,27 @@ func (d *Engine) Archive(ctx context.Context, project, message, actor string) er
 	}
 	body, _ := json.Marshal(map[string]string{"actor": actor})
 	_, err := stack.ControlRequest(ctx, d.client, project, "POST", "/v1/messages/"+url.PathEscape(message)+"/archive", body)
+	if archiveDone(err) {
+		return nil
+	}
 	return err
+}
+
+// archiveDone reports whether control refused an archive in a way that means there is nothing left to archive: the message is gone
+// (compacted, or from a recreated control volume), or it is not addressed to that actor. A route absent from an older control sidecar
+// also answers 404, with another message, and is not this: the archive stays queued until `egzo project up` updates it.
+func archiveDone(err error) bool {
+	var sidecar *stack.SidecarError
+	if !errors.As(err, &sidecar) {
+		return false
+	}
+	switch sidecar.Status {
+	case http.StatusNotFound:
+		return strings.Contains(sidecar.Message, "no such message")
+	case http.StatusBadRequest:
+		return strings.Contains(sidecar.Message, "only it can archive it")
+	}
+	return false
 }
 
 // People is what the hub knows now of the users who started the project's agents. Only user:<id>, the hub's own.

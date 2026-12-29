@@ -511,3 +511,43 @@ func TestAnArchivedEventFromTheProjectClearsTheInboxToo(t *testing.T) {
 		t.Errorf("archive = %+v, %v", archived, err)
 	}
 }
+
+func TestARefusedArchiveDoesNotBlockALaterQueuedArchive(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	alice := r.login("alice")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	for _, code := range []string{"gone", "ok"} {
+		web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "Fix " + code, Text: "fix " + code, ID: code})
+	}
+	eventually(t, "both requests in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 2 })
+	web.Drop()
+	eventually(t, "the project to be offline", func() bool { return r.hub.connected(id) == nil })
+	for _, code := range []string{"gone", "ok"} {
+		if err := r.hub.ArchiveInboxMessage(ctx, alice, id, code); err != nil {
+			t.Fatalf("archiving %s offline: %v", code, err)
+		}
+	}
+	pending, err := r.store.PendingArchives(ctx, id, 10)
+	if err != nil || len(pending) != 2 {
+		t.Fatalf("pending archives = %+v, %v", pending, err)
+	}
+	web.FailArchive("gone", errors.New("the control sidecar refused it"))
+	r.connect(web)
+	eventually(t, "the archive behind the refused one to sync", func() bool {
+		for _, call := range web.Calls() {
+			if call == "archive ok "+to {
+				return true
+			}
+		}
+		return false
+	})
+	eventually(t, "the refused archive to stay queued", func() bool {
+		pending, _ := r.store.PendingArchives(ctx, id, 10)
+		return len(pending) == 1 && pending[0].ID == "gone"
+	})
+}

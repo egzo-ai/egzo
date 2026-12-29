@@ -263,8 +263,25 @@ func (s *Store) DeleteArchiveSync(ctx context.Context, project, id string) error
 
 // PendingArchives lists the archives the project's control sidecar has not been told about yet, oldest first, at most limit.
 func (s *Store) PendingArchives(ctx context.Context, project string, limit int) ([]ArchiveSync, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, project, actor, at FROM message_archive_sync WHERE project = ? ORDER BY at, id LIMIT ?`,
-		project, limit)
+	return s.pendingArchives(ctx, project, time.Time{}, "", limit)
+}
+
+// PendingArchivesAfter lists the pending archives of a project after the cursor (afterAt, afterID), oldest first, at most limit:
+// what a sync that keeps a row it could not send asks next, so one bad row cannot block the ones behind it.
+func (s *Store) PendingArchivesAfter(ctx context.Context, project string, afterAt time.Time, afterID string, limit int) ([]ArchiveSync, error) {
+	return s.pendingArchives(ctx, project, afterAt, afterID, limit)
+}
+
+func (s *Store) pendingArchives(ctx context.Context, project string, afterAt time.Time, afterID string, limit int) ([]ArchiveSync, error) {
+	query := `SELECT id, project, actor, at FROM message_archive_sync WHERE project = ?`
+	args := []any{project}
+	if !afterAt.IsZero() {
+		query += ` AND (at > ? OR (at = ? AND id > ?))`
+		args = append(args, afterAt.UnixMilli(), afterAt.UnixMilli(), afterID)
+	}
+	query += ` ORDER BY at, id LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -240,26 +240,32 @@ func (h *Hub) ArchiveInboxMessage(ctx context.Context, user store.User, project,
 }
 
 // archiveOnProject tells the project's control sidecar that one of its user's inbox messages was archived, so its agent still lists the
-// message with archived: true and nothing is announced. It is best effort: the hub has archived the message already, and a project
-// offline, without messages, or whose control sidecar no longer has the message changes nothing.
-func (h *Hub) archiveOnProject(project, id, actor string) bool {
+// message with archived: true and nothing is announced. synced says control accepted it (or no longer has the message, which the link
+// answers as success); askable is false when the link is offline, not served, without messages, or the call timed out, so a sync stops
+// and leaves the rest for later. A refusal for this message alone keeps askable true, so the caller moves on to the next archive.
+func (h *Hub) archiveOnProject(project, id, actor string) (synced, askable bool) {
 	c := h.connected(project)
 	if c == nil || !c.served.Load() || !c.uses(hublink.FeatureMessages) {
-		return false
+		return false, false
 	}
 	archiveCtx, cancel := context.WithTimeout(context.Background(), readLimit)
 	defer cancel()
 	if err := h.call(archiveCtx, project, func(ctx context.Context, e links.Engine) error { return e.Archive(ctx, id, actor) }); err != nil {
 		h.log.Warn("tell a project that a message was archived", "project", project, "message", id, "err", err)
-		return false
+		var offline OfflineError
+		if errors.As(err, &offline) || archiveCtx.Err() != nil {
+			return false, false
+		}
+		return false, true
 	}
-	return true
+	return true, true
 }
 
 // syncArchive tries to tell the project about one archive now; until it succeeds the archive stays queued and is sent when the link
-// next connects.
+// next connects. A refusal control no longer has is answered as success by the link, so its row leaves the queue.
 func (h *Hub) syncArchive(project, id, actor string) {
-	if !h.archiveOnProject(project, id, actor) {
+	synced, _ := h.archiveOnProject(project, id, actor)
+	if !synced {
 		return
 	}
 	if err := h.store.DeleteArchiveSync(context.Background(), project, id); err != nil {
@@ -267,12 +273,15 @@ func (h *Hub) syncArchive(project, id, actor string) {
 	}
 }
 
-// syncPendingArchives sends the project's queued archives now that its link is connected, in batches until none is left or the link
-// cannot be asked. An archive the control sidecar no longer has stays queued, as does one for a link without the feature: a later
-// reconnect makes another try.
+// syncPendingArchives sends the project's queued archives now that its link is connected, in batches paged by (at, id). A refusal for
+// one message does not stop the ones behind it; it stays queued unless the link answered that control no longer has it, and the cursor
+// moves past it so a later reconnect tries it again without blocking the rest. Only a link that cannot be asked (offline, without
+// messages, or one whose call timed out) stops the pass.
 func (h *Hub) syncPendingArchives(project string) {
+	var afterAt time.Time
+	afterID := ""
 	for {
-		pending, err := h.store.PendingArchives(context.Background(), project, 100)
+		pending, err := h.store.PendingArchivesAfter(context.Background(), project, afterAt, afterID, 100)
 		if err != nil {
 			h.log.Warn("read the archives to sync", "project", project, "err", err)
 			return
@@ -281,11 +290,15 @@ func (h *Hub) syncPendingArchives(project string) {
 			return
 		}
 		for _, p := range pending {
-			if !h.archiveOnProject(project, p.ID, p.Actor) {
-				return
+			afterAt, afterID = p.At, p.ID
+			synced, askable := h.archiveOnProject(project, p.ID, p.Actor)
+			if synced {
+				if err := h.store.DeleteArchiveSync(context.Background(), project, p.ID); err != nil {
+					h.log.Warn("forget a synced inbox archive", "project", project, "message", p.ID, "err", err)
+					return
+				}
 			}
-			if err := h.store.DeleteArchiveSync(context.Background(), project, p.ID); err != nil {
-				h.log.Warn("forget a synced inbox archive", "project", project, "message", p.ID, "err", err)
+			if !askable {
 				return
 			}
 		}
