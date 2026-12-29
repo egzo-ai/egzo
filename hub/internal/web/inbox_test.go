@@ -110,18 +110,19 @@ func TestTheInboxArchivesARequestWithoutNotifyingTheAgentEvenWhenItIsRemoved(t *
 	if len(items) != 1 || items[0]["id"] != "m1" || items[0]["archived"] == nil || items[0]["resolved"] != nil {
 		t.Errorf("archive = %v", out)
 	}
-	calls := web.Calls()
-	foundArchive, foundResolve := false, false
-	for _, c := range calls {
-		if c == "archive m1 "+me {
-			foundArchive = true
+	r.waitFor("the archive call", func() bool {
+		foundArchive := false
+		for _, c := range web.Calls() {
+			if c == "archive m1 "+me {
+				foundArchive = true
+			}
 		}
+		return foundArchive
+	})
+	for _, c := range web.Calls() {
 		if len(c) >= len("resolve ") && c[:len("resolve ")] == "resolve " {
-			foundResolve = true
+			t.Errorf("the project was asked to answer: %v", web.Calls())
 		}
-	}
-	if !foundArchive || foundResolve {
-		t.Errorf("project calls = %v; want archive and no resolve", calls)
 	}
 	r.waitFor("the archived message to leave the count", func() bool { _, s := b.get("/session"); return s["inboxOpen"] == float64(0) })
 }

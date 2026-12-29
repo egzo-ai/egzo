@@ -298,7 +298,7 @@ project: it is the record of who asked what.
 
 **Inbox** (in the common top bar, on every page and while a terminal is open, with the number waiting) is where a person answers what agents ask them and receives what agents reply, in every
 project they see. It holds the open requests and questions agents sent them, and an agent's **reply** or **progress update** on one of their own requests, newest first, with chips to filter by project (`/inbox?project=<id>`, and `&agent=<name>` for one agent's, as the
-[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. A newer update, or the reply, moves earlier updates on the same request to the archive, so the inbox keeps only its latest word. A request or question can also be archived without answering the agent, even when its agent was removed or the project is offline. The count comes with the session the app polls every 3 seconds, so the badge stays live.
+[Graph](#graph) links there). A reply or update comes as a new inbox message card, marked `agent reply` or `agent update`, until the person archives it with **Archive**. A newer update, or the reply, moves earlier updates on the same request to the archive, so the inbox keeps only its latest word. A request or question can also be archived without answering the agent, even when its agent was removed or the project is offline; an archive made while the project is away is sent when its link next connects. The count comes with the session the app polls every 3 seconds, so the badge stays live.
 
 Each one is a card: the project and the agent (links), the agent's activity and status line, when it asked (or replied or updated), a `Re:` line naming the
 person's own request when it is part of one, the subject, and the text as Markdown, folded when long. Its actions:
@@ -308,8 +308,9 @@ person's own request when it is part of one, the subject, and the text as Markdo
 - **Decline**: outcome `declined`, with an optional reason;
 - **Archive** (request, question, reply and update cards): takes the message out of the inbox and into the archive. Archiving a request
   or question does **not** answer it or notify the agent: no resolution is sent, nothing is announced, and the agent is not interrupted.
-  The message stays in the agent's record; when it lists its messages it still sees it, marked `archived`. The project is told when its
-  link has the `messages-archive` feature;
+  The message stays in the agent's list until the control sidecar's log retention drops closed messages (7 days, or sooner under log
+  pressure); when it lists its messages it sees it, marked `archived`. The project is told when its link has the `messages-archive`
+  feature, and an archive queued while it was offline is sent on reconnect;
 - **Open chat**: the agent's page, on its chat (or its activity, for an agent without the Rich UI).
 
 The **Archive** tab lists what was resolved or archived, most recent first, with the answer and who gave it, wherever that happened: in the inbox, on

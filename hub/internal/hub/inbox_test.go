@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/links"
 	"github.com/egzo-ai/egzo/hub/internal/links/fake"
@@ -338,18 +339,38 @@ func TestArchiveClearsARequestFromARemovedAgentWithoutNotifyingIt(t *testing.T) 
 			t.Errorf("archived item = %+v", item)
 		}
 	}
-	calls := web.Calls()
-	foundArchive, foundResolve := false, false
-	for _, call := range calls {
-		if call == "archive m1 "+to || call == "archive m2 "+to {
-			foundArchive = true
+	eventually(t, "both archive calls and no resolve", func() bool {
+		calls := web.Calls()
+		found1, found2, foundResolve := false, false, false
+		for _, call := range calls {
+			switch call {
+			case "archive m1 " + to:
+				found1 = true
+			case "archive m2 " + to:
+				found2 = true
+			}
+			if len(call) >= len("resolve ") && call[:len("resolve ")] == "resolve " {
+				foundResolve = true
+			}
 		}
-		if len(call) >= len("resolve ") && call[:len("resolve ")] == "resolve " {
-			foundResolve = true
+		return found1 && found2 && !foundResolve
+	})
+	eventually(t, "both archives synced", func() bool {
+		pending, _ := r.store.PendingArchives(ctx, id, 10)
+		return len(pending) == 0
+	})
+	chat, err := r.hub.AgentMessages(ctx, alice, id, fake.IDOf("coder-1"), time.Now().Add(time.Minute), 10)
+	if err != nil {
+		t.Errorf("agent messages: %v", err)
+	}
+	archivedInActivity := false
+	for _, m := range chat {
+		if m.ID == "m1" && m.Archived {
+			archivedInActivity = true
 		}
 	}
-	if !foundArchive || foundResolve {
-		t.Errorf("project calls = %v; want archive calls and no resolve", calls)
+	if !archivedInActivity {
+		t.Errorf("the agent's messages do not show m1 archived: %+v", chat)
 	}
 	entries, _ := r.store.AuditOf(ctx, id, 50)
 	if len(entries) == 0 || entries[0].Action != "inbox.archive" || entries[0].AgentID != fake.IDOf("coder-1") {
@@ -380,6 +401,95 @@ func TestArchiveStillClearsTheInboxWhenTheLinkDoesNotHaveMessagesArchive(t *test
 		if len(call) >= len("archive ") && call[:len("archive ")] == "archive " {
 			t.Errorf("an old link was asked to archive: %v", web.Calls())
 		}
+	}
+	pending, err := r.store.PendingArchives(ctx, id, 10)
+	if err != nil || len(pending) != 1 || pending[0].ID != "m1" {
+		t.Fatalf("pending archives = %+v, %v; want m1 waiting for a capable link", pending, err)
+	}
+	// Upgrading the link and reconnecting sends the archive it could not receive before.
+	f.SetFeatures(nil)
+	f.Drop()
+	eventually(t, "the old connection to end", func() bool { return r.hub.connected(id) == nil })
+	r.connect(web)
+	eventually(t, "the archive to reach the upgraded link", func() bool {
+		for _, call := range web.Calls() {
+			if call == "archive m1 "+to {
+				return true
+			}
+		}
+		return false
+	})
+	eventually(t, "the pending archive to clear", func() bool {
+		pending, _ := r.store.PendingArchives(ctx, id, 10)
+		return len(pending) == 0
+	})
+}
+
+func TestAnArchiveWhileTheProjectIsOfflineSyncsWhenTheLinkReconnects(t *testing.T) {
+	r := newRig(t)
+	web := r.link("web", "coder")
+	alice := r.login("alice")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "Fix it", Text: "fix it", ID: "m1"})
+	eventually(t, "the request in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 1 })
+	web.Drop()
+	eventually(t, "the project to be offline", func() bool { return r.hub.connected(id) == nil })
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); err != nil {
+		t.Fatalf("archiving offline: %v", err)
+	}
+	if n, _ := r.hub.InboxOpen(ctx, alice); n != 0 {
+		t.Errorf("the archive left %d open", n)
+	}
+	pending, err := r.store.PendingArchives(ctx, id, 10)
+	if err != nil || len(pending) != 1 || pending[0].ID != "m1" {
+		t.Fatalf("pending archives = %+v, %v", pending, err)
+	}
+	r.connect(web)
+	eventually(t, "the offline archive to sync on reconnect", func() bool {
+		for _, call := range web.Calls() {
+			if call == "archive m1 "+to {
+				return true
+			}
+		}
+		return false
+	})
+	eventually(t, "the pending archive to clear", func() bool {
+		pending, _ := r.store.PendingArchives(ctx, id, 10)
+		return len(pending) == 0
+	})
+}
+
+func TestTurningMessagesOffTurnsArchiveOffToo(t *testing.T) {
+	r := newRig(t)
+	f := fake.New("web", "laptop", "coder")
+	f.SetFeaturesOff([]string{hublink.FeatureMessages})
+	web := r.adopt(f)
+	alice := r.login("alice")
+	id := r.id("web")
+	r.store.SetRole(ctx, id, alice.ID, rbac.User)
+	to := rbac.Actor(alice.ID)
+	agentAddr := "agent:" + fake.IDOf("coder-1")
+	web.SetAgent(agent("coder-1", to))
+	web.PushEvent(links.Event{Type: "message", AgentID: fake.IDOf("coder-1"), AgentName: "coder-1", Actor: agentAddr, To: to, Kind: "request", Subject: "Fix it", Text: "fix it", ID: "m1"})
+	eventually(t, "the request in alice's inbox", func() bool { n, _ := r.hub.InboxOpen(ctx, alice); return n == 1 })
+	if c := r.hub.connected(id); c == nil || c.uses(hublink.FeatureMessagesArchive) {
+		t.Fatalf("turning messages off left messages-archive in use: %+v", c)
+	}
+	if err := r.hub.ArchiveInboxMessage(ctx, alice, id, "m1"); err != nil {
+		t.Fatalf("archiving with messages off: %v", err)
+	}
+	for _, call := range web.Calls() {
+		if len(call) >= len("archive ") && call[:len("archive ")] == "archive " {
+			t.Errorf("a project with messages off was asked to archive: %v", web.Calls())
+		}
+	}
+	pending, _ := r.store.PendingArchives(ctx, id, 10)
+	if len(pending) != 1 {
+		t.Errorf("pending archives = %+v, want one waiting", pending)
 	}
 }
 

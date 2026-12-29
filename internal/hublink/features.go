@@ -154,10 +154,13 @@ func Off(hub, link, turnedOff []string) []FeatureOff {
 }
 
 // TurnedOff says whether a project that turned off these features turned off this one: by its name, whatever the version (turning off
-// messages turns off messages_v2).
+// messages turns off messages_v2). messages-archive is an extension of messages, so turning off messages turns it off too.
 func TurnedOff(turnedOff []string, feature string) bool {
 	base, _ := splitFeature(feature)
-	return slices.ContainsFunc(turnedOff, func(off string) bool { b, _ := splitFeature(off); return b == base })
+	if slices.ContainsFunc(turnedOff, func(off string) bool { b, _ := splitFeature(off); return b == base }) {
+		return true
+	}
+	return base == FeatureMessagesArchive && TurnedOff(turnedOff, FeatureMessages)
 }
 
 // covered says whether another version of a feature is in use.

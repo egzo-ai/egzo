@@ -791,8 +791,8 @@ func (s *server) resolveForPerson(actor, id, text, outcome, key string) (resolut
 }
 
 // archiveForPerson archives a message an agent sent a person, as the hub's inbox does when the person clicks Archive: the message is
-// marked archived and stays listable, with no resolution, no announcement and no notice to the agent. keyed retries are naturally
-// idempotent: archiving an archived message changes nothing. Only the message's recipient (or the operator) may archive it.
+// marked archived and stays listable, with no resolution, no announcement and no notice to the agent. Archiving an archived message
+// changes nothing. Only the message's recipient (or the operator) may archive it.
 func (s *server) archiveForPerson(actor, id string) error {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()

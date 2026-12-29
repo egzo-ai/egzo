@@ -21,6 +21,7 @@ type Message struct {
 	Choices       []string
 	Outcome       string    // a resolution's; for a request or question, how it was resolved
 	ResolvedAt    time.Time // a request or question, once resolved; zero while open
+	ArchivedAt    time.Time // when a user archived it from their inbox; zero while not archived
 }
 
 // KeepMessage records a message. Recording it again (the hub reads an event again after a restart) changes nothing. A newer
@@ -78,7 +79,8 @@ func (s *Store) MessageResolved(ctx context.Context, project, id, outcome string
 
 // MessageOf is one message of a project, by its id; ErrNotFound when the hub has none.
 func (s *Store) MessageOf(ctx context.Context, project, id string) (Message, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE id = ? AND project = ?`, id, project)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages m LEFT JOIN message_archives a ON a.id = m.id
+		WHERE m.id = ? AND m.project = ?`, id, project)
 	if err != nil {
 		return Message{}, err
 	}
@@ -99,8 +101,9 @@ func (s *Store) MessagesOf(ctx context.Context, project, address string, before 
 	if !before.IsZero() {
 		until = before.UnixMilli()
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages WHERE project = ? AND (sender = ? OR recipient = ?) AND at < ?
-		ORDER BY at DESC, id DESC LIMIT ?`, project, address, address, until, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+messageColumns+` FROM messages m LEFT JOIN message_archives a ON a.id = m.id
+		WHERE m.project = ? AND (m.sender = ? OR m.recipient = ?) AND m.at < ?
+		ORDER BY m.at DESC, m.id DESC LIMIT ?`, project, address, address, until, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +117,6 @@ type Inboxed struct {
 	Message
 	ReSubject          string
 	Answer, AnsweredBy string
-	ArchivedAt         time.Time
 	// AgentAddress is the agent a reply or update card is about; for a failure reply from the operator it is the parent request's recipient.
 	AgentAddress string
 }
@@ -236,6 +238,50 @@ func (s *Store) ArchiveMessage(ctx context.Context, project, id string, at time.
 	return err
 }
 
+// ArchiveSync is an inbox archive the hub still has to tell the project's control sidecar about, so the agent lists the message marked
+// archived. It stays until the project answers, or the control sidecar reports the archive on the events feed.
+type ArchiveSync struct {
+	ID, Project, Actor string
+	At                 time.Time
+}
+
+// QueueArchiveSync records that the archive of a message must be sent to the project's control sidecar. Queueing it again changes nothing.
+func (s *Store) QueueArchiveSync(ctx context.Context, project, id, actor string, at time.Time) error {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO message_archive_sync (id, project, actor, at) VALUES (?, ?, ?, ?)`,
+		id, project, actor, at.UnixMilli())
+	return err
+}
+
+// DeleteArchiveSync forgets that an archive is still to be sent to the project: it has been answered, or the control sidecar reported it.
+func (s *Store) DeleteArchiveSync(ctx context.Context, project, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM message_archive_sync WHERE project = ? AND id = ?`, project, id)
+	return err
+}
+
+// PendingArchives lists the archives the project's control sidecar has not been told about yet, oldest first, at most limit.
+func (s *Store) PendingArchives(ctx context.Context, project string, limit int) ([]ArchiveSync, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, project, actor, at FROM message_archive_sync WHERE project = ? ORDER BY at, id LIMIT ?`,
+		project, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
+	out := []ArchiveSync{}
+	for rows.Next() {
+		var p ArchiveSync
+		var at int64
+		if err := rows.Scan(&p.ID, &p.Project, &p.Actor, &at); err != nil {
+			return nil, err
+		}
+		p.At = time.UnixMilli(at).UTC()
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // InboxOpen counts by project the requests and questions agents sent an address that are neither resolved nor archived, and the agent
 // replies and updates on that address's own requests that it has not archived.
 func (s *Store) InboxOpen(ctx context.Context, address string) (map[string]int, error) {
@@ -293,7 +339,7 @@ func (s *Store) InboxOpenFrom(ctx context.Context, project, address string) (map
 	return out, rows.Err()
 }
 
-const messageColumns = `id, project, at, sender, recipient, kind, subject, text, re, choices, outcome, resolved_at`
+const messageColumns = `m.id, m.project, m.at, m.sender, m.recipient, m.kind, m.subject, m.text, m.re, m.choices, m.outcome, m.resolved_at, a.archived_at`
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
 	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
@@ -302,13 +348,16 @@ func scanMessages(rows *sql.Rows) ([]Message, error) {
 		var m Message
 		var at int64
 		var choices string
-		var resolved sql.NullInt64
-		if err := rows.Scan(&m.ID, &m.Project, &at, &m.From, &m.To, &m.Kind, &m.Subject, &m.Text, &m.Re, &choices, &m.Outcome, &resolved); err != nil {
+		var resolved, archived sql.NullInt64
+		if err := rows.Scan(&m.ID, &m.Project, &at, &m.From, &m.To, &m.Kind, &m.Subject, &m.Text, &m.Re, &choices, &m.Outcome, &resolved, &archived); err != nil {
 			return nil, err
 		}
 		m.At = time.UnixMilli(at).UTC()
 		if resolved.Valid {
 			m.ResolvedAt = time.UnixMilli(resolved.Int64).UTC()
+		}
+		if archived.Valid {
+			m.ArchivedAt = time.UnixMilli(archived.Int64).UTC()
 		}
 		if choices != "" && json.Unmarshal([]byte(choices), &m.Choices) != nil {
 			return nil, errors.New("a message's choices are not JSON")

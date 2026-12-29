@@ -143,7 +143,7 @@ The hub relays what its users say to agents, from the inbox and the chat. It nev
   anything. It answers `{ID, Already}`: the resolution's id, the same for a retry with the same key. An answer is final: a user who
   answers again what they resolved changes nothing, and gets their first resolution with `Already` true. The same key with another answer
   is an error, and so is answering what someone else resolved.
-- **`archive`** is a hub user taking an inbox message out of their inbox without answering the agent: `Message` and `Actor` (`user:<id>`). It marks the message archived in control without sending a resolution, announcing or notifying anything; the agent still lists it, with `archived: true`. It is the `messages-archive` extension of `messages`; a link without it is not asked.
+- **`archive`** is a hub user taking an inbox message out of their inbox without answering the agent: `Message` and `Actor` (`user:<id>`). It marks the message archived in control without sending a resolution, announcing or notifying anything; the agent still lists it, with `archived: true`. It is the `messages-archive` extension of `messages`; a link without it is not asked, and turning off `messages` turns off `messages-archive` too. The hub keeps an archive queued while the link is away and sends it when the link next connects.
 - **`spawn`** takes, besides `Template` and `Name`, `Actor`, who the agent is told started it, `StarterName`, their name, and `Task`, what
   it starts on: typed once as its first prompt, or with `Unattended` sent as a request from the actor, and the agent told the person indicated
   they will not attend the session directly. `Unattended` needs a `Task`. The task's text goes to the project only. `Actor` is `operator` or
@@ -272,7 +272,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 |---------------|------------------------------------------------------------------------------------------------------------------|
 | `core`        | the `project`, `status`, `audit` and `events` feeds; `project`, `published`, `spec`, `logs`, `spawn` (with its task, `Unattended` and the starter's name), `start`, `stop`, `remove`, `events`, `services`. Required |
 | `messages`    | `send`, `resolve`, `undelivered`, and `people`                                                                   |
-| `messages-archive` | `archive`: a hub user archiving an agent's message to them without a resolution; the agent still lists it, marked `archived` |
+| `messages-archive` | `archive`: a hub user archiving an agent's message to them without a resolution; the agent still lists it, marked `archived`. An extension of `messages`; turning `messages` off turns it off too |
 | `files`       | `workspaces` and `files`                                                                                         |
 | `terminal`    | `attach`                                                                                                         |
 | `previews`    | `forward`, and the preview address in the verdict                                                                |

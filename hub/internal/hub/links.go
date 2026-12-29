@@ -103,9 +103,11 @@ type connection struct {
 	ctx      context.Context
 	end      context.CancelFunc // the connection, or the approval it ran under, has ended
 	served   atomic.Bool        // published, and not turned away: the link is told approved, and what it pushes is listened to
-	tell     sync.Mutex         // one verdict at a time, the last one being the latest decision
-	lines    pace
-	bytes    pace
+	// archivesSynced says this connection has begun telling control about inbox archives made while it was away; one try per connection.
+	archivesSynced atomic.Bool
+	tell           sync.Mutex // one verdict at a time, the last one being the latest decision
+	lines          pace
+	bytes          pace
 }
 
 // uses says whether the hub and the link both have a feature.
@@ -368,6 +370,9 @@ func (h *Hub) pushed(c *connection, update links.ProjectUpdate) {
 	if served {
 		h.seeAgents(c.project, project)
 		h.spawned(c.project, project)
+		if c.archivesSynced.CompareAndSwap(false, true) {
+			go h.syncPendingArchives(c.project)
+		}
 	}
 	go h.tellPeople(c.project) // its agents, and so who started them, may have changed
 }

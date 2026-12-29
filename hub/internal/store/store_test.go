@@ -1025,3 +1025,40 @@ func TestServiceUsesKeepTheLatestOfEachTime(t *testing.T) {
 		t.Errorf("another project's: %+v", none)
 	}
 }
+
+func TestTheArchiveOrdersResolvedAndArchivedRequestsTogether(t *testing.T) {
+	s := open(t)
+	web := registered(t, s, "web")
+	for i, id := range []string{"m1", "m2", "m3"} {
+		if _, err := s.KeepMessage(ctx, Message{ID: id, Project: web, At: time.UnixMilli(int64(1000 + i*1000)), From: "agent:a", To: "user:u1",
+			Kind: "request", Subject: "subject", Text: "text"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.MessageResolved(ctx, web, "m2", "done", time.UnixMilli(4000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ArchiveMessage(ctx, web, "m1", time.UnixMilli(5000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ArchiveMessage(ctx, web, "m3", time.UnixMilli(6000)); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := s.Inbox(ctx, "user:u1", false, 10); err != nil || len(open) != 0 {
+		t.Errorf("open = %+v, %v", open, err)
+	}
+	if n, err := s.InboxOpen(ctx, "user:u1"); err != nil || len(n) != 0 {
+		t.Errorf("open counts = %+v, %v", n, err)
+	}
+	archived, err := s.Inbox(ctx, "user:u1", true, 10)
+	if err != nil || len(archived) != 3 {
+		t.Fatalf("archive = %+v, %v", archived, err)
+	}
+	if archived[0].ID != "m3" || archived[1].ID != "m1" || archived[2].ID != "m2" {
+		t.Errorf("archive order = %s, %s, %s; want m3, m1, m2", archived[0].ID, archived[1].ID, archived[2].ID)
+	}
+	if archived[0].ArchivedAt.IsZero() || archived[1].ArchivedAt.IsZero() || archived[2].ResolvedAt.IsZero() ||
+		!archived[0].ResolvedAt.IsZero() || !archived[1].ResolvedAt.IsZero() || !archived[2].ArchivedAt.IsZero() {
+		t.Errorf("archive timestamps = %+v", archived)
+	}
+}

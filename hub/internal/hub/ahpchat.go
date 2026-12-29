@@ -168,6 +168,7 @@ type ChatMessage struct {
 	Choices   []string  `json:"choices,omitempty"`
 	Outcome   string    `json:"outcome,omitempty"`  // a resolution's, or how a request or question was resolved
 	Resolved  bool      `json:"resolved,omitempty"` // a request or question that was resolved
+	Archived  bool      `json:"archived,omitempty"` // the user archived it from their inbox
 	Time      time.Time `json:"time"`
 }
 
@@ -222,7 +223,7 @@ func (h *Hub) mayInspectAgent(ctx context.Context, user store.User, project, age
 
 func (h *Hub) chatMessage(ctx context.Context, m store.Message) ChatMessage {
 	c := ChatMessage{ID: m.ID, Kind: m.Kind, Subject: m.Subject, Text: m.Text, Re: m.Re, Choices: m.Choices, Outcome: m.Outcome,
-		Resolved: !m.ResolvedAt.IsZero(), Time: m.At}
+		Resolved: !m.ResolvedAt.IsZero(), Archived: !m.ArchivedAt.IsZero(), Time: m.At}
 	c.From, c.To = h.addressName(ctx, m.Project, m.From), h.addressName(ctx, m.Project, m.To)
 	c.FromAgent, c.ToAgent = agentIDOf(m.From), agentIDOf(m.To)
 	c.FromUser, c.ToUser = userIDOf(m.From), userIDOf(m.To)

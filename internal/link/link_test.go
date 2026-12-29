@@ -404,6 +404,10 @@ func TestTheLinkUsesWhatTheHubHasAndSaysWhatItLacks(t *testing.T) {
 	if slices.Contains(offers, hublink.FeatureFiles) || !slices.Contains(offers, hublink.FeatureCore) {
 		t.Errorf("offers %q", offers)
 	}
+	withoutMessages := New(Options{Project: "web", Hub: "https://hub", FeaturesOff: []string{hublink.FeatureMessages}}).offers()
+	if slices.Contains(withoutMessages, hublink.FeatureMessagesArchive) || slices.Contains(withoutMessages, hublink.FeatureMessages) {
+		t.Errorf("turning messages off left archive on: %q", withoutMessages)
+	}
 	approved := hublink.Verdict{State: hublink.StateApproved, Features: []string{hublink.FeatureCore, hublink.FeatureMessages, "newer"}}
 	if got := inUse(approved, offers); !slices.Equal(got, []string{hublink.FeatureCore, hublink.FeatureMessages}) {
 		t.Errorf("in use %q", got)
@@ -453,5 +457,20 @@ func TestAProjectWithoutAHPSaysNoTemplateHasIt(t *testing.T) {
 	}
 	if got := New(Options{FeaturesOff: []string{hublink.FeatureAHPPreview}}).withoutAHP(published); got.AHP != nil || got.Templates == nil {
 		t.Errorf("turned off: %+v", got)
+	}
+}
+
+func TestTurningMessagesOffRefusesArchiveToo(t *testing.T) {
+	hub, session := sessions(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var approval atomic.Pointer[context.Context]
+	approval.Store(&ctx)
+	go New(Options{Project: "web", Hub: "https://hub", FeaturesOff: []string{hublink.FeatureMessages}}).serve(ctx, session, &approval)
+	stream, lines := ask(t, hub, hublink.VerbArchive)
+	stream.SetDeadline(time.Now().Add(5 * time.Second))
+	var reply hublink.Reply
+	if err := lines.Read(&reply); err != nil || !reply.Done || !strings.Contains(reply.Error, "messages-archive is turned off by this project") {
+		t.Fatalf("archive said %+v, %v", reply, err)
 	}
 }

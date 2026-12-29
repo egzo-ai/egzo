@@ -56,7 +56,7 @@ Agents get an `egzo` MCP server with these tools:
 
 | tool | use |
 |---|---|
-| `list_messages` | what the agent owes: open requests and questions, unread replies and updates; and under `sent`, what it asked of others and still waits on, with its state (`queued`, `announced`, `fetched`, `unconfirmed`, `resolved`), the latest update, and once resolved the reply to read. A message a person archived is still listed under `sent` with `archived: true`, without a resolution or notice. What is said on what the agent asked (the reply, a question back, an update) is listed at once; new work only once it was announced |
+| `list_messages` | what the agent owes: open requests and questions, unread replies and updates; and under `sent`, what it asked of others and still waits on, with its state (`queued`, `announced`, `fetched`, `unconfirmed`, `resolved`), the latest update, and once resolved the reply to read. A message a person archived is still listed under `sent` with `archived: true`, without a resolution or notice; the agent can resolve it to clear it, and the control log eventually drops closed messages (7 days, or sooner under log pressure). What is said on what the agent asked (the reply, a question back, an update) is listed at once; new work only once it was announced |
 | `get_message` | read a message addressed to it |
 | `resolve` | close a request or question with a result (`done`, `declined`, `failed`); also one the agent sent a person that no longer needs an answer (below) |
 | `update` | a progress note for whoever asked, announced to it like a reply while the request is open; only the latest update on a request is announced |
@@ -99,7 +99,8 @@ with outcome `done`; the person can still write their own. The tools and the sys
 **Closing what it asked.** An agent can close its own open request or question to a person (`operator` or `user:<id>`) with `resolve`,
 when it no longer needs an answer, for example because the person answered in the chat. The person gets its text as the resolution, and
 the inbox moves the message to the archive. A person can also archive a message in their inbox without answering it: the agent is not
-notified, and the message stays in its record, marked `archived` in `list_messages`. What an agent sent another agent is not its to close.
+notified, and the message stays in its list, marked `archived` in `list_messages`, until it is resolved or the control log drops closed
+messages. What an agent sent another agent is not its to close.
 
 **A task to start on.** Spawning in the hub can give the agent a task:
 - Typed as its first prompt, once, as soon as the agent takes input, as if the person had typed it in its terminal. It does not wait

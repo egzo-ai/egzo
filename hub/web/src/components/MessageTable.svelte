@@ -34,7 +34,7 @@
             <code class="id" title={m.id}>{m.id.slice(0, 9)}</code>
           </td>
           <td>
-            {#if asks(m)}{#if m.resolved}<Pill kind={m.outcome === "done" ? "done" : m.outcome === "declined" ? "warn" : "error"} label={m.outcome || "resolved"} />{:else}<Pill kind="waiting" label="open" />{/if}
+            {#if asks(m)}{#if m.resolved}<Pill kind={m.outcome === "done" ? "done" : m.outcome === "declined" ? "warn" : "error"} label={m.outcome || "resolved"} />{:else if m.archived}<Pill kind="neutral" label="archived" />{:else}<Pill kind="waiting" label="open" />{/if}
             {:else if m.kind === "resolution" && m.outcome}<span class="muted">{m.outcome}</span>{/if}
           </td>
         </tr>
