@@ -130,7 +130,7 @@ The image is sparse, so a generous size costs only what is used. A disk does not
 
 How it works, and what it means when you touch the volumes yourself:
 
-- The image lives in the project volume `<project>_disks`, one `<instance>-home.img` per instance, and Kata finds it through its
+- The image lives in the project volume `<project>_disks`, one `<project>_<instance>-home.img` per instance, and Kata finds it through its
   registration, `/run/kata-containers/shared/direct-volumes/<key>/mountInfo.json` on the host (the key is the home volume's mountpoint
   in URL-safe base64). `agent spawn` makes both, with a short-lived helper that has no access but the Docker socket, the disks volume
   and that folder. On a rootless Kata the folder is elsewhere, and egzo does not write it: `disk:` has no effect there.
@@ -145,7 +145,38 @@ How it works, and what it means when you touch the volumes yourself:
   that mounts the volume do not see its files.
 - `agent rm` and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
   Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next spawn that makes a volume of that
-  name replaces them.
+  name replaces them. To delete them, see [Leftover disks](#leftover-disks).
+
+### Leftover disks
+
+An image can outlive its agent: the home volume was deleted by hand, or the volumes were restored from a backup on another machine
+without the containers and networks. egzo has no command that looks for such images. `egzo agent rm` knows an instance by its container
+or its network, and with both gone it says there is no such instance; `egzo project down` deletes only the images whose home volume it
+removes.
+
+If `egzo ps` lists the agent, `egzo agent rm NAME` deletes its home and its image. For the others, list the images, with whether the home
+volume exists and whether a container uses it:
+
+```bash
+for d in $(docker volume ls -q --filter name=_disks); do
+  docker run --rm -v "$d":/d:ro alpine sh -c 'cd /d && du -h *.img' |
+  while read -r size img; do
+    home=${img%.img}
+    docker volume inspect "$home" >/dev/null 2>&1 && vol=yes || vol=no
+    [ -n "$(docker ps -aq --filter volume="$home")" ] && used=yes || used=no
+    echo "$d $img size=$size home_volume=$vol container=$used"
+  done
+done
+```
+
+An image is the agent's whole home, with its clones and whatever it did not push. While the home volume exists, `egzo agent spawn
+TEMPLATE NAME` with the agent's old name takes the home back, disk included (add `--reuse` if it had a worktree). To delete one that no
+container uses, delete its home volume if there is one, then the image:
+
+```console
+$ docker volume rm myproj_coder-1-home
+$ docker run --rm -v myproj_disks:/d alpine rm /d/myproj_coder-1-home.img
+```
 
 ## `/tmp` and `/var/tmp`
 
