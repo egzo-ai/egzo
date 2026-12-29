@@ -56,10 +56,9 @@ func claudeSignedIn(home string) bool {
 	return json.Unmarshal(data, &stored) == nil && stored.ClaudeAiOauth.RefreshToken != ""
 }
 
-// ContainerEnv carries no key: the agent's stand-in for its API key comes in ANTHROPIC_API_KEY (the `anthropic` service), for a
-// subscription token in CLAUDE_CODE_OAUTH_TOKEN (a setup token), which Claude Code sends as a bearer token. A profile has at
-// most one of them, or the `claude` sign-in instead. IS_SANDBOX says the container is a sandbox, which it is: Claude Code refuses
-// bypassPermissions as root without it, and a template's settings: may ask for that mode.
+// ContainerEnv carries no key: the agent's stand-in comes in the variable of its provider (ANTHROPIC_API_KEY, or
+// CLAUDE_CODE_OAUTH_TOKEN for a setup token), or through its sign-in. IS_SANDBOX says the container is a sandbox, which it is: Claude
+// Code refuses bypassPermissions as root without it, and a template's settings: may ask for that mode.
 func (claudeCode) ContainerEnv() map[string]string {
 	return map[string]string{"IS_SANDBOX": "1"}
 }

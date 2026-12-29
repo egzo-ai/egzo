@@ -42,7 +42,7 @@ func TestTheTemplatesReaderReadsAResolvedStockSnapshot(t *testing.T) {
 		Agents: map[string]config.ResolvedAgent{
 			"coder": {
 				Harness: "claude-code", Image: "registry.example/team/coder:1", Runtime: &config.Runtime{Name: "kata", Disk: "8GB"},
-				Egress: "default", Model: "claude",
+				Egress: "default", Provider: "work", Model: "claude",
 				Settings:   map[string]any{"permissions": map[string]any{"defaultMode": "default", "allow": []any{"Bash"}}, "cleanupPeriodDays": int64(30)},
 				Workspaces: []config.Mount{{Name: "repo", Mount: "/workspace/repo", Mode: "rw"}, {Name: "docs", Mount: "/workspace/docs", Mode: "ro"}},
 				Ports:      map[string]config.ResolvedPort{"web": {Port: 5173, Protocol: "http"}},
@@ -79,7 +79,7 @@ func TestTheTemplatesReaderReadsAResolvedStockSnapshot(t *testing.T) {
 	}
 	coder, builder := snap.Config.Agents["coder"], snap.Config.Agents["builder"]
 	if coder.Harness != "claude-code" || coder.Image != "registry.example/team/coder:1" || coder.Build != nil || coder.Runtime.Name != "kata" ||
-		coder.Egress != "default" || coder.Model != "claude" {
+		coder.Egress != "default" || coder.Provider != "work" || coder.Model != "claude" {
 		t.Errorf("coder = %+v", coder)
 	}
 	if builder.Build == nil || builder.Runtime.Name != "" || builder.Egress != "locked" || builder.Settings != nil {
