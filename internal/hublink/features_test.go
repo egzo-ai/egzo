@@ -224,9 +224,6 @@ func TestTurningAFeatureOffTurnsOffEveryVersionOfIt(t *testing.T) {
 	if !TurnedOff([]string{"messages"}, "messages_v2") || !TurnedOff([]string{"messages_v2"}, "messages") || TurnedOff([]string{"messages"}, "files") {
 		t.Error("by name, whatever the version")
 	}
-	if !TurnedOff([]string{"messages"}, FeatureMessagesArchive) || TurnedOff([]string{FeatureMessagesArchive}, FeatureMessages) {
-		t.Error("messages-archive requires messages, and only one way")
-	}
 	off := Off([]string{"core", "messages", "messages_v2"}, []string{"core"}, []string{"messages"})
 	if len(off) != 2 || off[0].Side != SideProject || off[1].Side != SideProject {
 		t.Errorf("a hub's messages_v2 is turned off with messages, not to upgrade: %+v", off)

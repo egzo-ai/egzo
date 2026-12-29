@@ -20,11 +20,8 @@ const (
 	// whether it is unattended and its starter's name), start, stop and remove; the status feed; the audit feed; the events verb and feed.
 	// A hub and a link with no version of core in common refuse each other.
 	FeatureCore = "core"
-	// FeatureMessages is send, resolve and undelivered, and people.
+	// FeatureMessages is send, resolve, archive and undelivered, and people.
 	FeatureMessages = "messages"
-	// FeatureMessagesArchive is archive: a hub user archiving an agent's message to them without sending a resolution; the agent still
-	// lists it, marked archived. It is an extension of messages, so a link without it keeps messages.
-	FeatureMessagesArchive = "messages-archive"
 	// FeatureFiles is workspaces and files.
 	FeatureFiles = "files"
 	// FeatureTerminal is attach.
@@ -47,7 +44,7 @@ const (
 
 // Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
 // that approves a project.
-var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeatureMessagesArchive, FeaturePreviews, FeatureResources, FeatureTerminal}
+var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -154,13 +151,10 @@ func Off(hub, link, turnedOff []string) []FeatureOff {
 }
 
 // TurnedOff says whether a project that turned off these features turned off this one: by its name, whatever the version (turning off
-// messages turns off messages_v2). messages-archive is an extension of messages, so turning off messages turns it off too.
+// messages turns off messages_v2).
 func TurnedOff(turnedOff []string, feature string) bool {
 	base, _ := splitFeature(feature)
-	if slices.ContainsFunc(turnedOff, func(off string) bool { b, _ := splitFeature(off); return b == base }) {
-		return true
-	}
-	return base == FeatureMessagesArchive && TurnedOff(turnedOff, FeatureMessages)
+	return slices.ContainsFunc(turnedOff, func(off string) bool { b, _ := splitFeature(off); return b == base })
 }
 
 // covered says whether another version of a feature is in use.
@@ -223,10 +217,8 @@ func VerbFeature(verb string) string {
 		return FeaturePreviews
 	case VerbWorkspaces, VerbFiles:
 		return FeatureFiles
-	case VerbSend, VerbResolve, VerbUndelivered, VerbPeople:
+	case VerbSend, VerbResolve, VerbArchive, VerbUndelivered, VerbPeople:
 		return FeatureMessages
-	case VerbArchive:
-		return FeatureMessagesArchive
 	case VerbAHP:
 		return FeatureAHPPreview
 	case VerbResources:
