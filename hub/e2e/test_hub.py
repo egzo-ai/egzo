@@ -1,4 +1,5 @@
 import re
+import time
 
 import pytest
 
@@ -2050,7 +2051,10 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     request = page.locator('[data-message="m2"]')
     request.get_by_role("button", name="Archive").click()
     expect(page.get_by_text("Nothing waits for you")).to_be_visible()
-    expect.poll(lambda: any(c.startswith("archive m2 user:") for c in single_hub.calls())).to_be_truthy()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not any(c.startswith("archive m2 user:") for c in single_hub.calls()):
+        page.wait_for_timeout(100)
+    assert any(c.startswith("archive m2 user:") for c in single_hub.calls()), "archive reaches the project without notifying the agent"
     assert not any(c.startswith("resolve m2 ") for c in single_hub.calls()), "archiving does not answer the agent"
     expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_count(0)
 
