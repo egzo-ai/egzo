@@ -73,22 +73,23 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         <div class="intro">
           <h2>Every agent in its own container</h2>
           <p>
-            Turn off the permission prompts. An agent reaches what you listed, and everything else is denied.
+            Turn off the permission prompts. An agent reaches what you listed, and everything else is denied.{' '}
+            <a href={`${base}/docs/security/`}>How it works</a>
           </p>
         </div>
         <div class="anatomy">
           <Suit pose="empty" suit="steel" label="An empty protective suit, ready for an agent" />
           <dl>
             <div class="l" style="--y: 21px; --end: 14px"><dt>Network</dt>
-              <dd>A <a href={`${base}/docs/sandboxing/`}>built-in proxy</a> controls what agents can reach.<br />HTTPS and SSH supported.</dd></div>
+              <dd>A built-in proxy controls what agents can reach. Including SSH!</dd></div>
             <div class="r" style="--y: 120px; --end: 56px"><dt>Agent</dt>
-              <dd><a href={`${base}/docs/harnesses/`}>Claude Code, Codex, OpenCode and pi</a>.<br />In a terminal or a rich chat.</dd></div>
+              <dd>Claude Code, Codex, OpenCode and pi, in a terminal or a rich chat.</dd></div>
             <div class="l" style="--y: 150px; --end: 111px"><dt>Isolation</dt>
-              <dd>Docker, rootless Podman, <a href={`${base}/docs/gvisor/`}>gVisor</a> or <a href={`${base}/docs/kata/`}>Kata</a> microVMs.<br />All fully tested daily.</dd></div>
+              <dd>Docker, Podman, gVisor or Kata microVMs. Tested daily.</dd></div>
             <div class="r" style="--y: 267px; --end: 162px"><dt>Files</dt>
-              <dd>Mount Git repositories and Docker volumes as <a href={`${base}/docs/workspaces/`}>workspaces</a>.</dd></div>
+              <dd>Git repositories and Docker volumes.</dd></div>
             <div class="l behind" style="--y: 282px; --end: 40px"><dt>Secrets</dt>
-              <dd>Env vars, <a href={`${base}/docs/project-file/#vaults-and-secrets`}>pass and Vaultwarden</a>.<br />Agents never receive the <a href={`${base}/docs/security/#how-secret-injection-works`}>real secrets</a>.</dd></div>
+              <dd>From .env, pass or Vaultwarden, and kept hidden from agents.</dd></div>
           </dl>
         </div>
         <Code code={egressYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
@@ -331,7 +332,6 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     .anatomy > :global(.suit) { width: 24rem; max-width: none; }
     .anatomy dl { margin: 0; }
     .anatomy dl > div { position: absolute; top: var(--y); width: min(21.5rem, 50cqi - 200px); }
-    .anatomy dd { line-height: 1.45; }
     .anatomy .l { left: 0; }
     .anatomy .r { right: 0; }
     .anatomy dt { position: relative; margin-bottom: 0.25rem; }
@@ -346,5 +346,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     .anatomy .r dt::before { right: 0; }
     .anatomy .l dt::after { left: calc(50cqi - var(--end) - 5px); }
     .anatomy .r dt::after { right: calc(50cqi - var(--end) - 5px); }
+  }
+  @media (min-width: 64rem) and (max-width: 74rem) {
+    .anatomy dd { font-size: 0.925rem; }
   }
 </style>
