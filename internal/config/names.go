@@ -61,6 +61,12 @@ func checkNames(file *File, p *problems) {
 			p.addf("workspace %q: a name is %s", name, names.IdentifierRule)
 		}
 	}
+	// The policy of an agent with a provider is named <egress profile>+<provider> (ProfileName): a profile must not have such a name.
+	for _, name := range slices.Sorted(maps.Keys(file.Egress)) {
+		if !names.Identifier(name) {
+			p.addf("egress profile %q: a name is %s", name, names.IdentifierRule)
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(file.Providers)) {
 		if !names.Identifier(name) {
 			p.addf("provider %q: a name is %s", name, names.IdentifierRule)

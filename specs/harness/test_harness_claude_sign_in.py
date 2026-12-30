@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""Claude Code signed in with a Claude subscription through the built-in `claude` service: the first agent of the project shows Claude
+"""Claude Code signed in with a Claude subscription through a provider of type `anthropic`: the first agent of the project shows Claude
 Code's own /login, which the proxy captures (`proxy/test_proxy_oauth.py`); every agent after it starts signed in, with the stand-ins of the
 project's sign-in (`claude auth login` with CLAUDE_CODE_OAUTH_REFRESH_TOKEN, which the proxy answers). No agent holds a real token, and
 none gets an API key placeholder, which would win over the sign-in.

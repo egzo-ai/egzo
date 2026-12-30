@@ -98,6 +98,34 @@ func TestServicesSayTheKindTheSecretsNameTheSignInAndEachTemplatesModel(t *testi
 	}
 }
 
+// The harnesses of one account can read its key from different variables: one is named only when it is every agent's.
+func TestAProvidersVariableIsTheOneItsAgentsHave(t *testing.T) {
+	file, err := config.Parse([]byte(`
+providers:
+  one: { type: opencode-go, credential: env/A }
+  several: { type: opencode-go, credential: env/B }
+  unused: { type: opencode-go, credential: env/C }
+egress: { default: {} }
+agents:
+  claude: { harness: claude-code, provider: one, model: m }
+  claude-too: { harness: claude-code, provider: several, model: m }
+  open: { harness: opencode, provider: several, model: m }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, _, err := config.Resolve(file, "p", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"one": "ANTHROPIC_AUTH_TOKEN", "several": "", "unused": "OPENCODE_API_KEY"}
+	for _, s := range servicesOf(resolved, nil, nil).Services {
+		if s.Kind != hublink.CredentialPlaceholder || s.Placeholder != want[s.Name] {
+			t.Errorf("%s: kind %s, placeholder %q, want %q", s.Name, s.Kind, s.Placeholder, want[s.Name])
+		}
+	}
+}
+
 func TestServicesWithoutTheProxySayWhyAndNoSignIn(t *testing.T) {
 	got := servicesOf(resolvedThroughSnapshot(t), nil, errors.New("no proxy"))
 	if got.SignInError != "no proxy" {

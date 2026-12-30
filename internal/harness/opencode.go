@@ -22,8 +22,8 @@ func (openCode) IdleSignal() string { return "state" }
 // "·" is the marker.
 func (openCode) ReadyMarkers() []string { return []string{"·"} }
 
-// ContainerEnv carries nothing: the agent's stand-ins come in ANTHROPIC_API_KEY and OPENCODE_API_KEY, from the `anthropic` and
-// `opencode` services, which the proxy swaps for the keys.
+// ContainerEnv carries nothing: the agent's stand-in comes in the variable of its provider (OPENCODE_API_KEY,
+// ANTHROPIC_API_KEY...), and the proxy swaps it for the key.
 func (openCode) ContainerEnv() map[string]string { return map[string]string{} }
 
 // openCodePlugin reports OpenCode's life cycle to the control sidecar as egzo's states. It is an OpenCode 2 plugin: a default

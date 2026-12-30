@@ -464,6 +464,30 @@ func checkProvider(name string, agent Agent, profileName string, resolved *Resol
 	return agent
 }
 
+// unaddressedProvider is a warning when a provider without a type is of no use to its agent: egzo does not know where such a server is, and
+// Claude Code and Codex go to their own maker's when the template does not say.
+func unaddressedProvider(name string, agent Agent, provider *ResolvedProvider) string {
+	if provider == nil || provider.Type != "" {
+		return ""
+	}
+	var host, missing string
+	switch agent.Harness {
+	case harnessClaude:
+		settingsEnv, _ := agent.Settings["env"].(map[string]any)
+		if agent.Env["ANTHROPIC_BASE_URL"] == "" && settingsEnv["ANTHROPIC_BASE_URL"] == nil {
+			host, missing = "api.anthropic.com", "set ANTHROPIC_BASE_URL in its env"
+		}
+	case harnessCodex:
+		if agent.Settings["model_provider"] == nil && agent.Settings["openai_base_url"] == nil {
+			host, missing = "api.openai.com", "set model_provider and model_providers in its settings"
+		}
+	}
+	if host == "" || slices.Contains(provider.Hosts, host) {
+		return ""
+	}
+	return fmt.Sprintf("warning: agent %q: nothing tells %s where its provider %q is, so it calls %s: %s", name, agent.Harness, agent.Provider, host, missing)
+}
+
 // checkProviderBesideProfile refuses a provider that the agent's env or a service of its egress profile gets in the way of: one variable
 // holds one stand-in, and one credential goes to a host.
 func checkProviderBesideProfile(name string, agent Agent, provider, profileName string, service *ResolvedService, profile *ResolvedProfile, p *problems) {

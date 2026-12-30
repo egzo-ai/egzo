@@ -9,6 +9,10 @@ providers:
   claude: { type: anthropic, credential: { method: oauth } }     # a Claude subscription: sign in from the first agent
   go: { type: opencode-go, credential: env/OPENCODE_API_KEY }    # an OpenCode Go subscription, by its key
 
+egress:
+  default:
+    allow: [models.opencode.ai]     # OpenCode's list of models; the providers' own hosts need nothing here
+
 agents:
   architect: { harness: claude-code, provider: claude }
   coder: { harness: opencode, provider: go, model: glm-5.4 }
@@ -131,7 +135,7 @@ providers:
 ```
 
 That is what egzo enforces. Telling the harness about the server is the template's, in the harness's own [settings](harnesses.md#settings), so
-`model:` goes to the harness as you write it.
+`model:` goes to the harness as you write it. `egzo project check` warns when nothing tells Claude Code or Codex where the server is.
 
 OpenCode:
 
