@@ -62,7 +62,7 @@ linking the project, and [the quick start](https://egzo.ai/docs/quick-start/) up
 proxy with TLS, and add an identity provider for single sign-on. The [hub examples](https://github.com/egzo-ai/egzo-examples/tree/main/hub)
 have recipes to start from.
 
-The hub is optional: egzo also [works from the terminal](https://egzo.ai/docs/managing-projects/).
+The hub is optional: egzo also [works from the terminal](https://egzo.ai/docs/local-operations/).
 
 ## One file for the whole project
 
@@ -117,7 +117,7 @@ egzo agent attach architect-1
 [![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
-**Experimental:** [rootless Podman](https://egzo.ai/docs/podman/), Docker [sysbox](https://egzo.ai/docs/sysbox/) and Windows through [WSL2](https://egzo.ai/docs/install/#supported-platforms).
+**Experimental:** [rootless Podman](https://egzo.ai/docs/podman/), Docker [sysbox](https://egzo.ai/docs/sysbox/) and Windows through [WSL2](https://egzo.ai/docs/windows/).
 
 [![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
