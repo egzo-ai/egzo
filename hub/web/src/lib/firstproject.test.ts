@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authsOf, blanks, envFile, harnesses, harnessNames, pieces, projectFile, validName, writeCommand, type FirstProject } from "./firstproject";
+import { authsOf, blanks, envFile, harnesses, harnessNames, pieces, projectFile, validName, type FirstProject } from "./firstproject";
 
 const base: FirstProject = { harness: "opencode", provider: "free", auth: "", model: "", name: "my-project" };
 const hub = "https://hub.example.com";
@@ -48,5 +48,4 @@ it("marks the comments and the values to fill in, and changes no text", () => {
   const shown = pieces(env);
   expect(shown.filter((p) => p.kind === "blank")).toHaveLength(1);
   expect(shown.filter((p) => p.kind !== "blank").map((p) => p.text).join("")).toBe(env.trimEnd());
-  expect(writeCommand(".env", "A=1\n")).toBe("cat > .env <<'EOF'\nA=1\nEOF\n");
 });

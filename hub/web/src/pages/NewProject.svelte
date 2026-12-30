@@ -2,7 +2,7 @@
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, seesLinks, toast } from "../lib/app.svelte";
   import { copyText } from "../lib/clipboard";
-  import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, validName, writeCommand, type FirstProject } from "../lib/firstproject";
+  import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, validName, type FirstProject } from "../lib/firstproject";
   import { href } from "../lib/router.svelte";
   import type { NewLinkCode } from "../lib/types";
   import When from "../components/When.svelte";
@@ -65,7 +65,6 @@
 
 {#snippet file(name: string, text: string)}
   <div class="sh"><h2>{name}</h2>{#if name === ".env" && toFill}<span class="badge" data-tone="accent" data-testid="to-fill">{toFill} to fill in</span>{/if}<span class="grow"></span>
-    <button class="btn" data-size="sm" title="Copy a shell command that writes the file" aria-label="Copy the command that writes {name}" onclick={() => copy(writeCommand(name, text))}>Command</button>
     <button class="btn" data-size="sm" aria-label="Copy {name}" onclick={() => copy(text)}>Copy</button></div>
   <pre data-testid="file-{name}">{#each pieces(text) as p}{#if p.kind === "blank"}<span class="fill">{p.text}</span>{:else if p.kind === "comment"}<span class="comment">{p.text}</span>{:else}{p.text}{/if}{/each}</pre>
 {/snippet}
