@@ -11,7 +11,8 @@ const variants = [['a', 'A logo only', '/a-swap/'], ['b', 'B hero', '/b-hero/'],
 )}
 
 <style>
-  .trial { position: fixed; z-index: 10; left: 50%; bottom: 0.75rem; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 1rem; width: max-content; max-width: calc(100vw - 1.5rem); padding: 0.4rem 0.75rem; border: 1px solid #6b6b6b; border-radius: 10px; background: #0b1212; color: #f5f5f5; font: 0.75rem/1 'JetBrains Mono Variable', monospace; }
+  /* in the flow, above the page: it must not cover the footer */
+  .trial { display: flex; justify-content: center; padding: 0.4rem 0.75rem; background: #0b1212; color: #f5f5f5; font: 0.75rem/1 'JetBrains Mono Variable', monospace; }
   .trial div { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 0.25rem; }
   .trial a { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0 0.45rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
   .trial [aria-current] { background: #3a4646; }

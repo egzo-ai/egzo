@@ -19,7 +19,7 @@ const description =
 const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
 // The hub's words for what an agent is doing: hub/web/src/lib/agentstatus.ts
 const states = [
-  ['starting', 'green', 'starting', 'starting', 'Getting into its sandbox.'],
+  ['starting', 'pink', 'starting', 'starting', 'Getting into its sandbox.'],
   ['working', 'purple', 'working', 'working', 'On it. Nothing for you to do.'],
   ['waiting', 'blue', 'waiting', 'waiting for you', 'It asked something. The question is in your inbox.'],
   ['idle', 'bone', 'idle', 'idle', 'Done for now, ready for the next message.'],
@@ -41,6 +41,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     <link rel="apple-touch-icon" href={`${base}/apple-touch-icon.png`} />
   </head>
   <body>
+    <TrialBar />
     <div class="field">
       <header class="wrap top">
         <a class="logo" href={`${base}/`}><Logo width={170} height={56} /></a>
@@ -73,17 +74,17 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
           </p>
         </div>
         <div class="anatomy">
-          <Suit suit="steel" label="An agent in its protective suit" />
+          <Suit pose="empty" suit="steel" label="An empty protective suit, ready for an agent" />
           <dl>
-            <div class="l" style="--y: 22px; --end: 14px"><dt>Network</dt>
+            <div class="l" style="--y: 21px; --end: 14px"><dt>Network</dt>
               <dd>Only the hosts you allow, through <a href={`${base}/docs/sandboxing/`}>egzo's proxy</a>.</dd></div>
-            <div class="r" style="--y: 171px; --end: 93px"><dt>Agent</dt>
+            <div class="r" style="--y: 150px; --end: 62px"><dt>Agent</dt>
               <dd><a href={`${base}/docs/harnesses/`}>Claude Code, Codex, OpenCode and pi</a>, each with its real terminal UI.</dd></div>
-            <div class="l" style="--y: 187px; --end: 103px"><dt>Isolation</dt>
+            <div class="l" style="--y: 165px; --end: 111px"><dt>Isolation</dt>
               <dd>Docker, or <a href={`${base}/docs/gvisor/`}>gVisor</a>, or a VM per agent with <a href={`${base}/docs/kata/`}>Kata</a>.</dd></div>
-            <div class="r" style="--y: 79px; --end: 174px"><dt>Files</dt>
+            <div class="r" style="--y: 267px; --end: 162px"><dt>Files</dt>
               <dd>Only the <a href={`${base}/docs/workspaces/`}>workspaces</a> you give them.</dd></div>
-            <div class="r" style="--y: 298px; --end: 51px"><dt>Secrets</dt>
+            <div class="r" style="--y: 21px; --end: 14px"><dt>Secrets</dt>
               <dd>The proxy adds <a href={`${base}/docs/security/#how-secret-injection-works`}>your credentials</a> to requests. Agents never see them.</dd></div>
           </dl>
         </div>
@@ -146,9 +147,9 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         <div class="split">
           <Code code={agentsYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
           <figure class="team">
-            <div class="lead-agent"><Suit suit="orange" /><span>architect-1</span></div>
+            <div class="lead-agent"><Suit pose="standing" suit="orange" /><span>architect-1</span></div>
             <div class="coders">
-              {[['coder-1', 'green'], ['coder-2', 'blue'], ['coder-3', 'purple']].map(([name, suit]) => <div><Suit pose="working" suit={suit} /><span>{name}</span></div>)}
+              {[['coder-1', 'green'], ['coder-2', 'blue'], ['coder-3', 'pink']].map(([name, suit]) => <div><Suit pose="working" suit={suit} /><span>{name}</span></div>)}
             </div>
             <figcaption>What this file allows: one architect, and the coders it started.</figcaption>
           </figure>
@@ -168,7 +169,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
             <pre class="install" tabindex="0"><code>{install}</code></pre>
             <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href="https://github.com/egzo-ai/egzo-examples">Example projects</a></p>
           </div>
-          <Suit wave />
+          <Suit pose="peek" />
         </div>
       </section>
     </main>
@@ -190,7 +191,6 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
       for (const b of choices.querySelectorAll('button')) b.addEventListener('click', () => set(b.textContent!));
       again.addEventListener('click', () => set());
     </script>
-    <TrialBar />
   </body>
 </html>
 
@@ -288,7 +288,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .end .wrap { display: grid; gap: 2rem; align-items: end; }
   .end { padding-bottom: 0; }
   .end .wrap > div { padding-bottom: clamp(0rem, 5vw, 4rem); }
-  .end :global(.suit) { max-width: 20rem; margin-inline: auto; }
+  .end :global(.suit) { max-width: 27rem; margin-inline: auto; overflow: hidden; }
   .lead { margin-top: 1.5rem; font-size: 1.1rem; color: var(--text-2); }
   .note { font-size: 0.875rem; color: var(--text-2); }
   .phone { width: 100%; max-width: 22rem; margin-inline: auto; border-radius: 1.75rem; }
@@ -316,7 +316,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     .hero { grid-template-columns: 1.1fr 1fr; }
     .points { grid-template-columns: repeat(3, 1fr); }
     .facts, .ask { grid-template-columns: 1fr 1fr; }
-    .end .wrap { grid-template-columns: 1.5fr 1fr; }
+    .end .wrap { grid-template-columns: 1.3fr 1fr; }
     .screens { padding-bottom: 3rem; }
     .desktop { display: block; width: 84%; }
     .screens .phone { position: absolute; right: 0; bottom: 0; width: 25%; border-radius: 1.25rem; }
