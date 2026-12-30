@@ -49,8 +49,8 @@ export function authsOf(harness: HarnessName, provider: ProviderChoice): Auth[] 
   return ["key"];
 }
 
-/** The model of a provider that has no default of its own, or "". */
-export const defaultModel = (p: ProviderChoice): string => (p === "opencode-go" || p === "opencode" ? "glm-5.4" : "");
+/** The model of a provider that has no default of its own, or "". The two OpenCode ones do not have the same models. */
+export const defaultModel = (p: ProviderChoice): string => (p === "opencode-go" ? "glm-5.4" : p === "opencode" ? "glm-5.3" : "");
 
 export interface FirstProject {
   harness: HarnessName;

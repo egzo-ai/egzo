@@ -21,7 +21,7 @@
  },
  {
   "choice": "opencode opencode key",
-  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: opencode\n    model: glm-5.3\n    workspaces: [files]\n",
   "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
  },
  {
@@ -106,7 +106,7 @@
  },
  {
   "choice": "claude-code opencode key",
-  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: opencode\n    model: glm-5.3\n    workspaces: [files]\n",
   "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
  },
  {
@@ -126,7 +126,7 @@
  },
  {
   "choice": "codex opencode key",
-  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  codex:\n    harness: codex\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  codex:\n    harness: codex\n    provider: opencode\n    model: glm-5.3\n    workspaces: [files]\n",
   "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
  },
  {
@@ -146,7 +146,7 @@
  },
  {
   "choice": "pi opencode key",
-  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: opencode\n    model: glm-5.3\n    workspaces: [files]\n",
   "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
  },
  {

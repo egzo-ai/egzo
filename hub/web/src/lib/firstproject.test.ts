@@ -41,6 +41,7 @@ describe("the first project's files", () => {
 
   it("have a model where the provider has no default", () => {
     expect(projectFile({ ...base, provider: "opencode-go", auth: "key" }, hub)).toContain("    model: glm-5.4\n");
+    expect(projectFile({ ...base, provider: "opencode", auth: "key" }, hub)).toContain("    model: glm-5.3\n");
     expect(projectFile({ ...base, provider: "openai", auth: "key" }, hub)).not.toContain("model:");
   });
 
