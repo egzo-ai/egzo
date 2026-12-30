@@ -90,6 +90,9 @@ type Published struct {
 	// JobProfiles are the egress profiles those job templates run under, by name: a profile only jobs use is in no agent's
 	// template, so it would be lost by a proxy that reloads the policy from the published templates.
 	JobProfiles map[string]*config.ResolvedProfile `json:",omitempty"`
+	// Hub says the project names a hub, for what every agent is told of where a person can open its files. It is outside
+	// the templates' hashes: naming or removing a hub does not make instances of templates without ports stale.
+	Hub bool `json:",omitempty"`
 	// Spec is the hash of the spec snapshot `up` stored with these templates: it changes with any change to the project, also one no
 	// template hash covers (a profile's allow list), so whoever shows what the snapshot says knows to read it again.
 	Spec string `json:",omitempty"`
@@ -106,7 +109,7 @@ func Publish(project *config.Resolved, dir, image, harnessPrefix, user string) (
 		return Published{}, err
 	}
 	published := Published{Version: publishedVersion, Project: project.Name, Dir: dir, Image: image, User: user, Templates: map[string]Template{},
-		Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
+		Hub: project.Hub != nil, Jobs: project.Jobs, JobProfiles: map[string]*config.ResolvedProfile{}, FeaturesOff: project.FeaturesOff}
 	for _, job := range project.Jobs {
 		if profile := project.Egress[job.Egress]; profile != nil {
 			published.JobProfiles[job.Egress] = profile
@@ -202,6 +205,9 @@ func (p Published) View(instances map[string]string) *config.Resolved {
 		if template.Profile != nil {
 			view.Egress[agent.ProfileName()] = template.Profile
 		}
+	}
+	if p.Hub {
+		view.Hub = &config.ResolvedHub{} // every agent is told whether a hub can open its files
 	}
 	for name, profile := range p.JobProfiles {
 		view.Egress[name] = profile

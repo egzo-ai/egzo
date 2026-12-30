@@ -693,6 +693,31 @@ func TestOnlyAnAgentWithPortsIsToldThemAndTheEnvironmentSaysWhatTheProjectCanOpe
 	}
 }
 
+func TestEveryAgentIsToldItsHomeAndWhetherTheProjectHasAHub(t *testing.T) {
+	project := desireProject()
+	custom := project.Agents["review"]
+	custom.Workspaces = nil
+	project.Agents["review"] = custom
+	project.Hub = &config.ResolvedHub{URL: "https://hub.example.org"}
+	env := func(name string) []string {
+		spec, err := agentContainer(project, "/p", name, project.Agents[name], "n", Inputs{Tokens: map[string]string{name: "t"}}, engine.Identity{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return spec.Env
+	}
+	if got := env("coder"); !slices.Contains(got, `EGZO_FILES_INFO={"home":true,"hub":true}`) {
+		t.Errorf("a harness agent's files = %v", got)
+	}
+	if got := env("review"); !slices.Contains(got, `EGZO_FILES_INFO={"home":false,"hub":true}`) {
+		t.Errorf("a custom agent with no workspace's files = %v", got)
+	}
+	project.Hub = nil
+	if got := env("coder"); !slices.Contains(got, `EGZO_FILES_INFO={"home":true,"hub":false}`) {
+		t.Errorf("an agent of a project without a hub's files = %v", got)
+	}
+}
+
 func TestOnlyAnAgentWhoseTemplateSaysSoKeepsItsCapabilities(t *testing.T) {
 	project := desireProject()
 	coder := project.Agents["coder"]

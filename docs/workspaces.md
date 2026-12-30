@@ -248,6 +248,21 @@ what agents need to know to work together (who can reach what, whom to ask) belo
 image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`, `path`, `mode`, for a git workspace `branch` and
 `from`, and in clone mode only `layout: "clone"` and `origin`, the remote's URL.
 
+Every agent is also told what its files are, in its instructions, generated from its own configuration:
+
+- `/home/agent` is its disk: a volume that survives a restart of the sandbox and is deleted with the agent. A `custom` image with
+  no workspaces has no egzo home volume, and is told so instead.
+- `/tmp` and `/var/tmp` are memory, each up to half of `resources.memory`, counted toward that limit and emptied on a restart
+  (without a limit, the kernel sizes them from the host's or the VM's memory). The agent is told the real size, read when it starts.
+- People can open files only in its writable directory workspaces and its own git worktrees. A read-only (`:ro`) workspace is
+  not a place to leave a file, and a clone is never one. With `hub:` a person opens them from the hub's Files page; without one,
+  a person at the machine that runs egzo opens them with the engine's tools. An agent with none is told that a person cannot open
+  any file it writes, and that a workspace is added in the project's configuration, not by the agent. The list comes only from
+  what the agent has, so it never names another workspace.
+
+A `custom` image gets the same facts as JSON in `EGZO_FILES_INFO`: `home` and `hub`. Naming or removing `hub:` does not make
+instances of templates without ports stale; an instance spawned afterwards gets the new value.
+
 ## What removes what
 
 | | directory volume | base clone | worktree volume | an instance's home |

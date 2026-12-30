@@ -439,15 +439,18 @@ func (s *server) exposedBy(agent, template string) []Exposure {
 	return out
 }
 
-// hubNamed says whether the project names a hub, as the templates `up` published say for a template with ports. A linked hub without
-// a preview domain serves no previews, which is not the same as a project that has no hub.
+// hubNamed says whether the project names a hub, as the templates `up` published say. A linked hub without a preview domain serves
+// no previews, which is not the same as a project that has no hub.
 func (s *server) hubNamed() bool {
 	published, err := s.readPublished()
 	if err != nil {
 		return false
 	}
+	if published.Hub {
+		return true
+	}
 	for _, template := range published.Templates {
-		if template.Hub {
+		if template.Hub { // templates published before Published.Hub existed
 			return true
 		}
 	}

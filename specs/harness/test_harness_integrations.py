@@ -387,13 +387,23 @@ def test_an_agent_is_told_its_directory_workspaces_and_one_without_workspaces_is
     told = read(engine, p, shared, "$HOME/.egzo/instructions.md")
     for needed in ("/home/agent/workspace/scratch", "/home/agent/workspace/two", "read-only for you", "you can read and write it", "sees the same files"):
         assert needed in told, f"an agent with directory workspaces is not told {needed}"
+    for needed in ("Your files:", "/home/agent is your disk.", "/tmp and /var/tmp are memory",
+                   "A person at the machine that runs this project can open files only in these places",
+                   '- /home/agent/workspace/scratch (the directory workspace "scratch")'):
+        assert needed in told, f"an agent is not told about its files: {needed}"
+    assert "/home/agent/workspace/two (the directory workspace" not in told, "a :ro workspace is not a place to leave a file"
+    assert "Files page" not in told, "this project names no hub"
     assert "git show" not in told, "an agent with no git workspace is not told how to hand over commits"
     assert json.loads(env_of(engine, p, shared)["EGZO_WORKSPACE_INFO"]) == [
         {"name": "scratch", "kind": "directory", "path": "/home/agent/workspace/scratch", "mode": "rw"},
         {"name": "two", "kind": "directory", "path": "/home/agent/workspace/two", "mode": "ro"},
     ]
-    assert "Your workspaces" not in read(engine, p, plain, "$HOME/.egzo/instructions.md")
+    assert json.loads(env_of(engine, p, shared)["EGZO_FILES_INFO"]) == {"home": True, "hub": False}
+    untold = read(engine, p, plain, "$HOME/.egzo/instructions.md")
+    assert "Your workspaces" not in untold
+    assert "Your files:" in untold and "People cannot open any file you write" in untold
     assert "EGZO_WORKSPACE_INFO" not in env_of(engine, p, plain)
+    assert json.loads(env_of(engine, p, plain)["EGZO_FILES_INFO"]) == {"home": True, "hub": False}
 
 
 def test_claude_code_runs_with_its_own_permission_mode_trusts_its_workspaces_reports_to_control_and_reaches_its_tools(sandbox, engine):

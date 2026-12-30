@@ -92,3 +92,12 @@ Your workspaces:
 - /home/agent/workspace/scratch: the directory workspace "scratch"; you can read and write it. Every agent that lists "scratch" sees the same files, live.
 Another agent's paths are not yours: in a message, name a file by its workspace and its path inside it.
 
+Your files:
+- /home/agent is your disk. It survives a restart of this sandbox and is deleted with you.
+- /tmp and /var/tmp are memory, up to 1 GiB each, counted toward your memory limit and emptied on a restart. Put large builds and anything you need later in your home.
+
+A person at the machine that runs this project can open files only in these places, with the engine's tools:
+- /home/agent/workspace/scratch (the directory workspace "scratch")
+
+They cannot open any other path of yours, /tmp included. To give a person a file, put it in one of the places above and name the workspace and the path inside it, even if your harness suggests another place. Your workspaces are fixed by the project's configuration: a directory you make next to them is not a workspace, and nobody else sees it.
+

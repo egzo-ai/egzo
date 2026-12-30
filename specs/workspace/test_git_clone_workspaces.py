@@ -148,8 +148,10 @@ def test_an_instance_is_told_its_own_clone_and_to_share_work_by_pushing_and_noth
     told = in_agent(engine, p, name, "cat /tmp/egzo/instructions.md")
     assert told.returncode == 0, told.stderr
     text = told.stdout
-    for needed in (f"{CLONE}: your own full git clone", "egzo/told", "push", "origin"):
+    for needed in (f"{CLONE}: your own full git clone", "egzo/told", "push", "origin",
+                   "Your files:", "People cannot open any file you write"):
         assert needed in text, f"{needed!r} is not in what the agent is told:\n{text}"
+    assert f"{CLONE} (" not in text, "a clone is not listed as a place a person can open"
     for unwanted in ("worktree", "prune", "share its base", "git show", ".base"):
         assert unwanted not in text, f"an agent in clone mode is told about {unwanted!r}:\n{text}"
 

@@ -192,6 +192,13 @@ def test_an_instance_is_told_its_own_worktrees_their_branches_and_nothing_about_
         {"name": "repo", "kind": "git", "path": "/home/agent/workspace/repo/duo", "mode": "rw", "branch": "egzo/duo"},
         {"name": "other", "kind": "git", "path": "/home/agent/workspace/other/duo", "mode": "rw", "branch": "egzo/duo", "from": "test"},
     ], "each git workspace is described with the instance's own worktree and branch, and the branch it started from when one is configured"
+    written = in_agent(engine, p, "duo", "cat /tmp/egzo/instructions.md")
+    assert written.returncode == 0, written.stderr
+    text = written.stdout
+    for needed in ("Your files:", '- /home/agent/workspace/repo/duo (your worktree of the git workspace "repo")',
+                   '- /home/agent/workspace/other/duo (your worktree of the git workspace "other")',
+                   "A person at the machine that runs this project can open files only in these places"):
+        assert needed in text, f"{needed!r} is not in what the agent is told:\n{text}"
 
 
 def test_the_fetch_goes_through_the_proxy_as_the_instance_and_no_credential_or_hook_reaches_an_agent(sandbox, engine):
