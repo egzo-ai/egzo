@@ -58,14 +58,9 @@ export interface FirstProject {
   auth: Auth | "";
   model: string;
   name: string;
-  /** The git repository the agent works in, or "": an empty folder. */
-  repo: string;
-  /** Whether the repository needs a GitHub token. */
-  token: boolean;
 }
 
 export const validName = (name: string): boolean => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(name);
-export const validRepo = (repo: string): boolean => repo === "" || /^https:\/\/[^\s/@]+\/\S+$/.test(repo);
 
 /** The project's secret key: 32 random bytes, made in the browser. */
 export const newSecretKey = (): string => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -80,24 +75,19 @@ export function projectFile(f: FirstProject, hub: string): string {
     out.push("providers:", `  ${f.provider}: { type: ${f.provider}, credential: ${credential} }`, "");
   }
   out.push("egress:", "  default:", '    allow: ["*"]          # full internet access');
-  if (f.repo && f.token) out.push("    services:", "      github: env/GITHUB_TOKEN");
-  out.push("", "workspaces:");
-  if (f.repo) out.push("  repo:", `    git: { url: ${JSON.stringify(f.repo)} }`);
-  else out.push("  files: {}");
-  out.push("", "agents:", `  ${harnesses[f.harness].agent}:`, `    harness: ${f.harness}`);
+  out.push("", "workspaces:", "  files: {}", "", "agents:", `  ${harnesses[f.harness].agent}:`, `    harness: ${f.harness}`);
   if (f.provider !== "free") out.push(`    provider: ${f.provider}`);
   const model = f.provider === "free" ? "" : f.model || defaultModel(f.provider);
   if (model) out.push(`    model: ${scalar(model)}`);
-  out.push(`    workspaces: [${f.repo ? "repo" : "files"}]`);
+  out.push("    workspaces: [files]");
   return out.join("\n") + "\n";
 }
 
 /** The .env stub: the secret key filled in, and an empty line for each secret the person has to add. */
 export function envFile(f: FirstProject, secretKey: string): string {
-  const out = ["# made in your browser, not sent to the hub", `EGZO_PROJECT_SECRET_KEY=${secretKey}`];
+  const out = ["# made in your browser, never sent to the hub", "# can be any random value of 32 characters or more", `EGZO_PROJECT_SECRET_KEY=${secretKey}`];
   if (f.auth === "setup-token") out.push("", "# from: claude setup-token", "CLAUDE_TOKEN=");
   if (f.auth === "key" && f.provider !== "free") out.push("", `# ${types[f.provider][0].replace(/ \(.*/, "")} API key`, `${types[f.provider][1]}=`);
-  if (f.repo && f.token) out.push("", "# GitHub token", "GITHUB_TOKEN=");
   return out.join("\n") + "\n";
 }
 
