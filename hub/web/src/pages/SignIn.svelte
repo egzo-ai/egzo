@@ -39,7 +39,7 @@
 
 <div class="signin">
   <div class="box">
-    <div class="mark"><Logo /><b>egzo hub</b></div>
+    <div class="mark"><Logo full /><b>egzo hub</b></div>
     <h1 class="sr-only">Sign in</h1>
     {#if error}
       <div class="banner" role="alert"><span class="tag">✕ Sign-in failed</span><div class="body">{error}</div></div>

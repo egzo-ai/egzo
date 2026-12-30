@@ -9,7 +9,7 @@ This folder is the design for the rewrite of the egzo hub web UI (`hub/internal/
 | `tokens.css` | Every colour, font, size, space, radius, motion and layer value, as CSS custom properties. Dark on `:root`; light via `prefers-color-scheme` and `data-theme="light"` on `<html>`. | Copy as-is into the app. It is the single source of truth: components never use literal colours. |
 | `components.css` | Plain-CSS components (buttons, pills, badges, tables, tabs, forms, banners, toasts, dialogs, menus, presence, timeline, empty states). Variants are data-attributes. | Copy as-is, or split per Svelte component. `<Button variant="danger" size="sm">` renders `class="btn" data-variant="danger" data-size="sm"`. |
 | `icons.svg` | Icon sprite: 16-unit grid, 1.5 stroke, `currentColor`. | Inline once in the app shell; use `<svg class="icon"><use href="#i-term"/></svg>`. |
-| `logo/` | The egzo mark, logo and hub logo, dark and light, plus `favicon.svg` (follows the OS theme). Text is outlined. | Serve the favicon; the app shell inlines the mark using the `--logo-*` tokens. |
+| `logo/` | The blue suit: mark, logo and hub logo, dark and light, `favicon.svg` (its head, for small sizes) and the app icons' drawings. Text is outlined. Proposals, not decided: `egzo-hub-logo-*.svg` and `egzo-app-icon-maskable.svg`. | Serve the favicon; the app shell inlines the head, the sign-in page the whole character (`Logo.svelte`). `scripts/generate-icons.py` draws the PNG icons. |
 | `egzo-screens.html` | Clickable prototype of every screen and terminal state, with example data. Open it in a browser; the **Prototype screens** button (bottom right) jumps to each screen and state. | The visual and behavioural reference. Its inline `<script>` is prototype code, not production code. |
 | `egzo-system.html` | The design system reference: rules, specimens, keyboard scheme, xterm theme mapping, responsive and accessibility rules. | Read it before building a component. |
 | `src/` | Sources the two HTML pages are built from. | Ignore unless you are changing the pages. |
@@ -22,8 +22,8 @@ Published copies (same content): design system https://claude.ai/artifact/6E1H1z
 - Fonts are self-hosted, not loaded from a CDN: **JetBrains Mono** (UI and terminal) and **Martian Mono** (page titles and the wordmark only). Both are OFL.
 - Terminal is **xterm.js** (already vendored under `/static/xterm/`), themed from the `--term-*` tokens (snippet below).
 - Dark mode first, light mode required. WCAG AA contrast (already verified for every token pair), visible focus everywhere, full keyboard use.
-- Orange is the only warm colour. Never tint a neutral toward it and never use a dimmed orange as a fill: orange mixed into a dark grey is brown. Selected rows use a neutral lift plus an orange rule. In light mode orange is never text: links are text-coloured with an orange underline, and orange appears only as fills, rules and dots. Exception: the starting/busy status uses orange (`--status-starting`) on a soft orange wash in dark mode and dark orange in light mode, where it is a status colour, not decoration.
-- No scanlines or other CRT effects. The retro feel comes from orange, monospace and a faint `--glow-accent` in dark mode only.
+- Blue is the highlight: buttons, links, selected tabs, focus. Orange means one thing, an agent needs you: the waiting status, the inbox count, questions and approvals. Never decoration, never a button. Text in it is `--status-waiting`; squares and counts are `--status-waiting-fill`, a full orange in both themes, with an edge (`--status-waiting-edge`) that keeps 3:1 in light mode. Starting is blue (`--status-starting`). Neutrals are never tinted; selected rows use a neutral lift plus a blue rule.
+- No scanlines or other CRT effects. The retro feel comes from monospace and a faint `--glow-accent` in dark mode only.
 
 ## App shell
 
@@ -76,7 +76,7 @@ States map to the existing control frames in `hub/internal/web/terminal.go` (`bu
 
 | State | Overlay (over the dimmed last frame) | Sidebar glyph |
 |---|---|---|
-| connecting | checklist: websocket open, agent running, attaching to the pty, blinking caret | blinking orange dot |
+| connecting | checklist: websocket open, agent running, attaching to the pty, blinking caret | blinking blue dot |
 | connected | none | activity glyph (● ▶ ○ ?) |
 | busy | "Maria Chen is at this terminal. Since 14:22." No watch-only mode. **Take over** / Close | lock |
 | taken | "Maria Chen took over at 14:41." Last frame frozen. **Take it back** / Close | swap |
@@ -127,7 +127,7 @@ On pages (focus not in a field or terminal): `:` or Ctrl+K command menu, `/` fil
 ## Rules that are easy to miss
 
 - Status is never colour alone: every state has a glyph and a word (see the Status section of `egzo-system.html`). Unreachable uses a dashed outline.
-- One primary (orange) action per region. Danger buttons are outlined in rows, solid only inside the confirmation.
+- One primary (blue) action per region. Danger buttons are outlined in rows, solid only inside the confirmation.
 - Row actions are always visible, never on hover only.
 - Tab switching and terminal focus are instant (no animation). Durations come from `--dur-*`; all become 0 under reduced motion.
 - With a single engine, the UI never shows engine badges or filters (URLs still carry the engine).

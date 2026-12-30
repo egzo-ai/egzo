@@ -390,6 +390,9 @@ func (s *scriptedAHP) dispatch(action map[string]any, origin map[string]any) {
 			return
 		}
 		s.publish(s.main.Chat, action, origin, "")
+		if id, ok := action["turnId"].(string); ok {
+			s.part(id, action)
+		}
 		answer <- action
 	case "chat/pendingMessageRemoved":
 		s.publish(s.main.Chat, action, origin, "cannot remove a pending message: opencode has no inbox cancel")
@@ -467,12 +470,26 @@ func (s *scriptedAHP) part(id string, action map[string]any) {
 			switch action["type"] {
 			case "chat/toolCallReady":
 				tc["status"], tc["invocationMessage"], tc["toolInput"], tc["confirmed"] = "running", action["invocationMessage"], action["toolInput"], "not-needed"
+				if action["confirmed"] == nil { // it waits for the person's approval
+					tc["status"], tc["confirmationTitle"] = "pending-confirmation", action["confirmationTitle"]
+					delete(tc, "confirmed")
+				}
 			case "chat/toolCallContentChanged":
 				tc["content"] = action["content"]
 			default:
 				tc["status"] = "completed"
 				for k, v := range action["result"].(map[string]any) {
 					tc[k] = v
+				}
+			}
+		}
+	case "chat/toolCallConfirmed":
+		for _, p := range parts {
+			part, _ := p.(map[string]any)
+			if tc, _ := part["toolCall"].(map[string]any); tc != nil && tc["toolCallId"] == action["toolCallId"] {
+				tc["status"] = "running"
+				if action["approved"] != true {
+					tc["status"] = "cancelled"
 				}
 			}
 		}

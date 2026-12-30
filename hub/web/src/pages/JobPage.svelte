@@ -120,8 +120,8 @@
     <div class="layout">
       <div class="col">
         {#if detail.state === "pending"}
-          <div class="banner" data-tone="info" role="status">
-            <span class="tag">! Waiting</span>
+          <div class="banner" data-tone="waiting" role="status">
+            <span class="tag">? Waiting</span>
             <div class="body">This request waits until an admin or owner of the project approves or denies it. It does not expire.</div>
           </div>
         {/if}

@@ -23,7 +23,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; backgro
 main { max-width: 32rem; padding: 2rem; }
 h1 { margin: 0 0 1rem; font-size: 1.5rem; }
 p { color: #b3b3b3; line-height: 1.5; }
-a { display: inline-block; margin-top: 1rem; padding: 0.5rem 1rem; background: #ff9500; color: #140a00; text-decoration: none;
+a { display: inline-block; margin-top: 1rem; padding: 0.5rem 1rem; background: #6ea0ff; color: #00102e; text-decoration: none;
   border-radius: 4px; font-weight: 700; }
 </style>
 </head>

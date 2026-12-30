@@ -66,7 +66,7 @@
   .approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 6px 36px; padding: 8px 12px; border-radius: 10px; background: var(--status-waiting-soft); border: 1px solid color-mix(in srgb, var(--status-waiting) 45%, transparent); font-size: 14px; }
   .approve .ask { flex: 1 1 12em; color: var(--text); }
   .approve button { font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 10px; cursor: pointer; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); }
-  .approve .yes { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast, #fff); }
+  .approve .yes { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .approve button:disabled { opacity: 0.55; cursor: default; }
   .tool { border: 0; padding: 0; display: block; font-size: 14px; min-width: 0; max-width: 100%; }
   .tool > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; color: var(--text-2); font-size: 14px; min-width: 0; cursor: pointer; }
