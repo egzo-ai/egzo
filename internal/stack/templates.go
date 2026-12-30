@@ -180,10 +180,11 @@ func ParsePublished(data []byte) (Published, error) {
 // template), each a copy of its template under its own name, with the image resolved. The functions that compute an agent's resources work on it unchanged.
 func (p Published) View(instances map[string]string) *config.Resolved {
 	view := &config.Resolved{
-		Name:       p.Project,
-		Workspaces: map[string]config.ResolvedWorkspace{},
-		Agents:     map[string]config.ResolvedAgent{},
-		Egress:     map[string]*config.ResolvedProfile{},
+		Name:        p.Project,
+		Workspaces:  map[string]config.ResolvedWorkspace{},
+		Agents:      map[string]config.ResolvedAgent{},
+		Egress:      map[string]*config.ResolvedProfile{},
+		FeaturesOff: p.FeaturesOff,
 	}
 	for name, templateName := range instances {
 		template, ok := p.Templates[templateName]

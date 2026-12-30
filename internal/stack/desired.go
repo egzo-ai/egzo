@@ -23,6 +23,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/engine"
 	"github.com/egzo-ai/egzo/internal/gitident"
 	"github.com/egzo-ai/egzo/internal/harness"
+	"github.com/egzo-ai/egzo/internal/hublink"
 	"github.com/egzo-ai/egzo/internal/names"
 )
 
@@ -653,7 +654,9 @@ func agentContainer(
 		}
 		env[harness.SettingsEnv] = string(encoded)
 	}
-	files, err := json.Marshal(harness.Files{Home: hasHome(agent), Hub: project.Hub != nil})
+	home := hasHome(agent)
+	filesPage := project.Hub != nil && !hublink.TurnedOff(project.FeaturesOff, hublink.FeatureFiles)
+	files, err := json.Marshal(harness.Files{Home: &home, Hub: &filesPage})
 	if err != nil {
 		return spec, fmt.Errorf("agent %q: files: %w", name, err)
 	}

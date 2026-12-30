@@ -255,16 +255,19 @@ Every agent is also told what its files are, in its instructions, generated from
 
 - `/home/agent` is its disk: a volume that survives a restart of the sandbox and is deleted with the agent. A `custom` image with
   no workspaces has no egzo home volume, and is told so instead.
-- `/tmp` and `/var/tmp` are memory, each up to half of `resources.memory`, counted toward that limit and emptied on a restart
-  (without a limit, the kernel sizes them from the host's or the VM's memory). The agent is told the real size, read when it starts.
-- People can open files only in its writable directory workspaces and its own git worktrees. A read-only (`:ro`) workspace is
-  not a place to leave a file, and a clone is never one. With `hub:` a person opens them from the hub's Files page; without one,
-  a person at the machine that runs egzo opens them with the engine's tools. An agent with none is told that a person cannot open
-  any file it writes, and that a workspace is added in the project's configuration, not by the agent. The list comes only from
-  what the agent has, so it never names another workspace.
+- `/tmp` and `/var/tmp` are memory, each up to half of `resources.memory` (when one is set), counted toward that limit and
+  emptied on a restart. Without a limit, the kernel sizes them from the host's or the VM's memory. The agent is told the real
+  size, read when it starts.
+- The places where the agent can leave a file for a person are its writable directory workspaces and its own git worktrees. A
+  read-only (`:ro`) workspace is not a place to leave a file, and a clone is never one. With `hub:` and the `files` feature on
+  (not `features.off: [files]`) a person opens them from the hub's Files page; otherwise, a person at the machine that runs
+  egzo opens them with the engine's tools. An agent with none is told that a person cannot open any file it writes, and that a
+  workspace is added in the project's configuration, not by the agent. The list comes only from what the agent has, so it never
+  names another workspace.
 
-A `custom` image gets the same facts as JSON in `EGZO_FILES_INFO`: `home` and `hub`. Naming or removing `hub:` does not make
-instances of templates without ports stale; an instance spawned afterwards gets the new value.
+A `custom` image gets the same facts as JSON in `EGZO_FILES_INFO`: `home` (whether `/home/agent` is a volume) and `hub`
+(whether the hub's Files page can open its files: the project names a hub and has not turned the `files` feature off). Naming
+or removing `hub:` does not make instances of templates without ports stale; an instance spawned afterwards gets the new value.
 
 ## What removes what
 
