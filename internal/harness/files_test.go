@@ -170,3 +170,21 @@ func TestParseFiles(t *testing.T) {
 		t.Error("a value that is not JSON was taken")
 	}
 }
+
+func TestAnAgentIsToldThatPeopleOpenADirectoryOfTheHostDirectly(t *testing.T) {
+	host := Workspace{Name: "todo", Kind: "directory", Path: "/home/agent/workspace/todo", Mode: "rw", Host: true}
+	notes := Workspace{Name: "notes", Kind: "directory", Path: "/home/agent/workspace/notes", Mode: "rw"}
+	text := filesInstructions(Files{Home: flag(true), Hub: flag(true)}, 0, []Workspace{host, notes})
+	for _, needed := range []string{
+		"- /home/agent/workspace/todo (the directory workspace \"todo\", a directory of the machine that runs this project: people there open it directly, as any of their files)\n",
+		"- /home/agent/workspace/notes (the directory workspace \"notes\")\n",
+	} {
+		if !strings.Contains(text, needed) {
+			t.Errorf("the agent is not told %q:\n%s", needed, text)
+		}
+	}
+	host.Mode = "ro"
+	if text := filesInstructions(Files{Home: flag(true), Hub: flag(true)}, 0, []Workspace{host}); strings.Contains(text, "todo") {
+		t.Errorf("a read-only directory of the host is given as a place to leave a file:\n%s", text)
+	}
+}

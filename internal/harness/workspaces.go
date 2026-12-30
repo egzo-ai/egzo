@@ -26,6 +26,8 @@ type Workspace struct {
 	Path string `json:"path"`
 	// Mode is rw or ro (a directory only: a git workspace is always rw).
 	Mode string `json:"mode"`
+	// Host says a directory is one of the machine that runs the project, where a person opens it directly. Its path there is not told.
+	Host bool `json:"host,omitempty"`
 	// Branch is the branch of the worktree, and From the branch of the repository it started from (empty: the repository's default).
 	Branch string `json:"branch,omitempty"`
 	From   string `json:"from,omitempty"`

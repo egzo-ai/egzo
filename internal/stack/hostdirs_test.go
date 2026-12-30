@@ -114,6 +114,9 @@ func TestAHostDirectoryIsMountedByItsPathInAnInstanceSpawnedFromThePublishedTemp
 	if slices.Contains(spec.OwnedVolumes, "/home/me/notes") {
 		t.Errorf("owned volumes = %v: a host directory is never chowned", spec.OwnedVolumes)
 	}
+	if got := describeWorkspaces(view, agent, "viewer-1"); len(got) != 1 || got[0].Kind != "directory" || !got[0].Host || got[0].Mode != "ro" {
+		t.Errorf("described = %+v, want a read-only directory of the host", got)
+	}
 	if got := DirectoryWorkspacesOf(view, agent); len(got) != 0 {
 		t.Errorf("directory workspaces = %v: egzo makes no volume for it", got)
 	}

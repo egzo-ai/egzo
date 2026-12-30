@@ -146,6 +146,15 @@ def test_up_refuses_a_path_that_is_not_a_directory(live_project, engine, args):
     assert engine.resources(p.name) == [], "nothing was made before the path was checked"
 
 
+def test_an_agent_is_told_the_workspace_is_a_directory_of_the_host_and_not_where(live_project, engine):
+    p = live_project
+    p.up(document(engine, "./secret-place"))
+    name = p.spawn("writer")
+    told = in_agent(engine, p, name, 'printf %s "$EGZO_WORKSPACE_INFO"').stdout
+    assert json.loads(told) == [{"name": "notes", "kind": "directory", "path": "/home/agent/workspace/notes", "mode": "rw", "host": True}]
+    assert "secret-place" not in in_agent(engine, p, name, "env").stdout
+
+
 # --- the hub's Files page -----------------------------------------------------------------------------------
 
 
