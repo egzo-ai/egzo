@@ -389,7 +389,7 @@ func TestVaultwardenValidatesNamesAndOptions(t *testing.T) {
 	if _, problem := backend.ValidateOptions(map[string]string{"server": "https://example.org"}); !strings.Contains(problem, `unknown option "server"`) {
 		t.Errorf("options problem = %q", problem)
 	}
-	if command := backend.SecretKeyCommand(nil, "item/password"); !strings.Contains(command, "bw generate") {
+	if _, command := backend.SecretKeyExample(nil, "shop"); !strings.Contains(command, "bw generate") {
 		t.Errorf("key command = %q", command)
 	}
 }

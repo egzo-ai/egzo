@@ -38,10 +38,6 @@ func (vaultwardenSpec) SecretNameProblem(name string) string {
 	return ""
 }
 
-func (vaultwardenSpec) SecretKeyCommand(Settings, string) string {
-	return "bw generate -uln --length 64"
-}
-
 func (vaultwardenSpec) SecretKeyExample(_ Settings, project string) (string, string) {
 	return "egzo-" + project + "-key/password", "bw generate -uln --length 64"
 }

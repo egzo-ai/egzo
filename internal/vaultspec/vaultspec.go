@@ -31,8 +31,6 @@ type Spec interface {
 	ValidateOptions(options map[string]string) (Settings, string)
 	// SecretNameProblem says why name is not a valid secret name in this backend, or "".
 	SecretNameProblem(name string) string
-	// SecretKeyCommand is a shell command example that makes the secret key called name.
-	SecretKeyCommand(settings Settings, name string) string
 	// SecretKeyExample chooses a secret name for the project's secret key and the command that makes it.
 	SecretKeyExample(settings Settings, project string) (name, command string)
 	// SecretKeyNote is an optional short instruction after the example when the command alone does not finish it.
@@ -59,15 +57,6 @@ func Names() []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-// SecretKeyCommand is the example command for a secret key name in a backend, with no vault options.
-func SecretKeyCommand(backendName string, settings Settings, name string) string {
-	spec, ok := Lookup(backendName)
-	if !ok {
-		return ""
-	}
-	return spec.SecretKeyCommand(settings, name)
 }
 
 // SecretKeyNote is the backend's optional note for making a secret key, or "".

@@ -345,7 +345,6 @@ it covers and how the project it runs on is shared.
 | `test_egress.py` | profiles, services (wildcards only without a secret), built-ins, extends, placeholders, by-host rules, reachability warnings |
 | `test_secrets.py` | vault declarations and their strict options, the built-in `env` vault, `.env`, and `project check` secret lines (generic egzo behavior) |
 | `test_workspaces.py` | the declaration of workspaces: volumes, no `path`, references, mounts, working directory |
-| `test_wizard.py` | `egzo project wizard`: the answers, the file and `.env` |
 | `test_project_name.py` | name resolution and the same-name-other-directory refusal |
 | `test_project_check.py` | `egzo project check`, and `egzo msg` as the alias of `message` |
 | `test_images.py` | harness image names, pulled from a registry (`EGZO_SPEC_REGISTRY`, default localhost:5000), `egzo version` |

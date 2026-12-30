@@ -32,10 +32,6 @@ func (envSpec) SecretNameProblem(name string) string {
 	return ""
 }
 
-func (envSpec) SecretKeyCommand(_ Settings, name string) string {
-	return fmt.Sprintf("export %s=$(openssl rand -hex 32)", name)
-}
-
 func (envSpec) SecretKeyExample(_ Settings, _ string) (string, string) {
 	const name = "EGZO_PROJECT_SECRET_KEY"
 	return name, fmt.Sprintf("export %s=$(openssl rand -hex 32)", name)

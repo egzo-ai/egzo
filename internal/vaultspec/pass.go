@@ -46,10 +46,6 @@ func (passSpec) SecretNameProblem(name string) string {
 	return ""
 }
 
-func (passSpec) SecretKeyCommand(_ Settings, name string) string {
-	return fmt.Sprintf("openssl rand -hex 32 | pass insert --multiline %s", name)
-}
-
 func (passSpec) SecretKeyExample(_ Settings, project string) (string, string) {
 	name := "egzo/" + project + "-key"
 	return name, fmt.Sprintf("openssl rand -hex 32 | pass insert --multiline %s", name)

@@ -166,10 +166,10 @@ func TestBackendOptionAndNameValidation(t *testing.T) {
 	if reason := pass.SecretNameProblem("../outside"); reason == "" {
 		t.Error("pass accepted a path traversal name")
 	}
-	if got := SecretKeyCommand(EnvBackend, nil, "KEY"); got != "export KEY=$(openssl rand -hex 32)" {
-		t.Errorf("env key command = %q", got)
+	if name, got := env.SecretKeyExample(nil, "shop"); name != "EGZO_PROJECT_SECRET_KEY" || got != "export EGZO_PROJECT_SECRET_KEY=$(openssl rand -hex 32)" {
+		t.Errorf("env key example = %q, %q", name, got)
 	}
-	if got := SecretKeyCommand("pass", nil, "egzo/shop-key"); got != "openssl rand -hex 32 | pass insert --multiline egzo/shop-key" {
-		t.Errorf("pass key command = %q", got)
+	if name, got := pass.SecretKeyExample(nil, "shop"); name != "egzo/shop-key" || got != "openssl rand -hex 32 | pass insert --multiline egzo/shop-key" {
+		t.Errorf("pass key example = %q, %q", name, got)
 	}
 }

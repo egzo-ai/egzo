@@ -85,11 +85,6 @@ func Lookup(name string) (Backend, bool) {
 // Names lists the backends a project file may declare, sorted. env is built in and not declared.
 func Names() []string { return vaultspec.Names() }
 
-// SecretKeyCommand is the example command for a secret key name in a backend, with no vault options.
-func SecretKeyCommand(backendName string, settings Settings, name string) string {
-	return vaultspec.SecretKeyCommand(backendName, settings, name)
-}
-
 // Error is a backend failure with a stable state and a safe reason. Message is what Read's callers (up, proxy
 // restart) print; Reason is the short text project check puts after the state. Neither ever holds a secret value.
 type Error struct {
