@@ -1,41 +1,19 @@
 ---
-// Only in trial builds (PUBLIC_EGZO_TRIAL=<variant>): compares suit colours and page variants. Remove it with the experiment.
+// Only in trial builds (PUBLIC_EGZO_TRIAL=<variant>): switches between the page variants. Remove it with the experiment.
 const trial = import.meta.env.PUBLIC_EGZO_TRIAL;
-const suits = ['steel', 'bone', 'graphite', 'teal', 'blue', 'orange'];
 const variants = [['a', 'A logo only', '/a-swap/'], ['b', 'B hero', '/b-hero/'], ['c', 'C story', '/']];
 ---
 
 {trial && (
   <aside class="trial" aria-label="Trial controls">
     <div>{variants.map(([id, name, href]) => <a href={href} aria-current={id === trial ? 'page' : undefined}>{name}</a>)}</div>
-    <div role="group" aria-label="Highlight">highlight {['blue', 'orange'].map((v) => <button type="button" data-key="accent" data-pick={v}>{v}</button>)}</div>
-    <div role="group" aria-label="Agent">agent {['orange', 'blue'].map((v) => <button type="button" data-key="agent" data-pick={v}>{v}</button>)}</div>
-    <div role="group" aria-label="Suit">suit {suits.map((v) => <button type="button" data-key="suit" data-pick={v} data-suit={v}><i></i>{v}</button>)}</div>
   </aside>
-  <script is:inline>
-    {
-      const buttons = [...document.querySelectorAll('[data-pick]')];
-      const pick = (key, value) => {
-        document.documentElement.dataset[key] = value;
-        for (const b of buttons) if (b.dataset.key === key) b.setAttribute('aria-pressed', String(b.dataset.pick === value));
-        try { localStorage.setItem('egzo-' + key, value); } catch {}
-      };
-      for (const [key, first] of [['accent', 'blue'], ['agent', 'orange'], ['suit', 'steel']]) {
-        let saved;
-        try { saved = localStorage.getItem('egzo-' + key); } catch {}
-        pick(key, buttons.some((b) => b.dataset.key === key && b.dataset.pick === saved) ? saved : first);
-      }
-      for (const b of buttons) b.addEventListener('click', () => pick(b.dataset.key, b.dataset.pick));
-    }
-  </script>
 )}
 
 <style>
   .trial { position: fixed; z-index: 10; left: 50%; bottom: 0.75rem; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 1rem; width: max-content; max-width: calc(100vw - 1.5rem); padding: 0.4rem 0.75rem; border: 1px solid #6b6b6b; border-radius: 10px; background: #0b1212; color: #f5f5f5; font: 0.75rem/1 'JetBrains Mono Variable', monospace; }
   .trial div { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 0.25rem; }
-  .trial a, .trial button { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0 0.45rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
-  .trial [aria-current], .trial [aria-pressed='true'] { background: #3a4646; }
+  .trial a { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0 0.45rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+  .trial [aria-current] { background: #3a4646; }
   .trial :focus-visible { outline: 2px solid #ff9500; }
-  .trial i { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--suit); border: 2px solid var(--glove); }
-  @media (max-width: 30rem) { .trial { gap: 0; } .trial button { font-size: 0.68rem; padding-inline: 0.3rem; } }
 </style>

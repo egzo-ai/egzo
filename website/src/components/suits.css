@@ -1,22 +1,9 @@
-/* Suit colours. The defaults are also the fallbacks in assets/brand/*.svg, for the docs' logo, which is an <img>. */
-:root { --agent: #ff9500; }
-:root[data-agent='blue'] { --agent: #3d7bff; }
-:root, [data-suit='steel'] { --suit: #a9b8ba; --suit-2: #6f8386; --glove: var(--agent); }
-[data-suit='bone'] { --suit: #e6e0d2; --suit-2: #b5ad9b; --glove: var(--agent); }
-[data-suit='graphite'] { --suit: #536363; --suit-2: #364444; --glove: var(--agent); }
-[data-suit='teal'] { --suit: #1f8a83; --suit-2: #14625d; --glove: #ffc928; }
-[data-suit='blue'] { --suit: #3d7bff; --suit-2: #2457d6; --glove: #ffc928; }
+/* Suit colours. The agent inside is always orange, and blue is the main character: the logo, the inbox, the footer. The blue is
+   also the fallback in assets/brand/*.svg, for the docs' logo, which is an <img>. */
+:root, [data-suit='blue'] { --suit: #3d7bff; --suit-2: #2457d6; --glove: #ffc928; }
 [data-suit='orange'] { --suit: #ff9500; --suit-2: #c96f00; --glove: #ffc928; }
-
-/* Trial: blue as the page's highlight */
-:root[data-accent='blue'] {
-  --accent: light-dark(#2457d6, #6ea0ff);
-  --btn: var(--accent); --on-btn: light-dark(#ffffff, #00102e); --btn-hover: light-dark(#1b43a8, #94b9ff);
-  --field: light-dark(#cfe0ff, #071736);
-  --tint: light-dark(#e8f0ff, #040d20);
-  --stage: light-dark(#cfe0ff, #8fb0ea);
-}
-:root[data-accent='blue'] :is(.field, .tint) {
-  --text-2: light-dark(#35435e, #b4c2dc); --border: light-dark(#93b2ec, #23407a); --panel: light-dark(#f2f6ff, #030a1a);
-  --btn: var(--accent); --on-btn: light-dark(#ffffff, #00102e); --btn-hover: light-dark(#1b43a8, #94b9ff); --line: var(--accent);
-}
+[data-suit='green'] { --suit: #1fb573; --suit-2: #12804f; --glove: #ffc928; }
+[data-suit='purple'] { --suit: #8e63ff; --suit-2: #6538d6; --glove: #ffc928; }
+[data-suit='pink'] { --suit: #ff6b9a; --suit-2: #d43a70; --glove: #ffc928; }
+[data-suit='bone'] { --suit: #e6e0d2; --suit-2: #b5ad9b; --glove: #ff9500; }
+[data-suit='steel'] { --suit: #a9b8ba; --suit-2: #6f8386; --glove: #ff9500; }
