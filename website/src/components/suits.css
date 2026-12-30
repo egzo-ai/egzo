@@ -4,6 +4,6 @@
 [data-suit='orange'] { --suit: #ff9500; --suit-2: #c96f00; --glove: #ffc928; }
 [data-suit='green'] { --suit: #1fb573; --suit-2: #12804f; --glove: #ffc928; }
 [data-suit='purple'] { --suit: #8e63ff; --suit-2: #6538d6; --glove: #ffc928; }
-[data-suit='pink'] { --suit: #ff6b9a; --suit-2: #d43a70; --glove: #ffc928; }
+[data-suit='graphite'] { --suit: #536363; --suit-2: #364444; --glove: #ff9500; }
 [data-suit='bone'] { --suit: #e6e0d2; --suit-2: #b5ad9b; --glove: #ff9500; }
 [data-suit='steel'] { --suit: #a9b8ba; --suit-2: #6f8386; --glove: #ff9500; }
