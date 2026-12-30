@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authsOf, blanks, envFile, harnesses, harnessNames, pieces, projectFile, validName, type FirstProject } from "./firstproject";
+import { authsOf, blanks, envFile, harnesses, harnessNames, pieces, projectFile, providerPrefix, validModel, validName, type FirstProject } from "./firstproject";
 
 const base: FirstProject = { harness: "opencode", provider: "free", auth: "", model: "", name: "my-project" };
 const hub = "https://hub.example.com";
@@ -55,6 +55,20 @@ describe("the first project's files", () => {
 it("checks the name", () => {
   expect(["my-project", "a", "1_a"].map(validName)).toEqual([true, true, true]);
   expect(["", "My", "-a", "a b", "a".repeat(64)].map(validName)).toEqual([false, false, false, false, false]);
+});
+
+it("checks the model as egzo does", () => {
+  const ok = (harness: FirstProject["harness"], provider: FirstProject["provider"], model: string) => validModel({ harness, provider, model });
+  expect(ok("opencode", "openai", "")).toBe(true);
+  expect(ok("opencode", "openai", "gpt-5")).toBe(true);
+  expect(ok("opencode", "openai", "openai/gpt-5")).toBe(false);
+  expect(providerPrefix({ harness: "opencode", provider: "openai", model: "openai/gpt-5" })).toBe("openai/");
+  expect(ok("opencode", "openrouter", "openrouter/auto")).toBe(true);
+  expect(ok("opencode", "fireworks-ai", "accounts/fireworks/models/ember-1")).toBe(true);
+  // pi has its own name for some
+  expect(ok("pi", "togetherai", "together/a-model")).toBe(false);
+  expect(ok("opencode", "togetherai", "together/a-model")).toBe(true);
+  expect(ok("opencode", "openai", "a # b")).toBe(false);
 });
 
 it("marks the comments and the values to fill in, and changes no text", () => {

@@ -62,6 +62,15 @@ export interface FirstProject {
 
 export const validName = (name: string): boolean => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(name);
 
+/** What a model may not start with: its provider, which egzo adds for the harness. OpenRouter has models of its own, openrouter/... */
+export function providerPrefix(f: Pick<FirstProject, "harness" | "provider" | "model">): string {
+  if (f.provider === "openrouter") return "";
+  const pi: Partial<Record<ProviderChoice, string>> = { togetherai: "together", "fireworks-ai": "fireworks", "zai-coding-plan": "zai" };
+  const names = [f.provider, f.harness === "pi" ? pi[f.provider] : undefined];
+  return names.map((n) => n + "/").find((prefix) => f.model.startsWith(prefix)) ?? "";
+}
+export const validModel = (f: Pick<FirstProject, "harness" | "provider" | "model">): boolean => !/\s/.test(f.model) && !providerPrefix(f);
+
 /** The project's secret key: 32 random bytes, made in the browser. */
 export const newSecretKey = (): string => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
 

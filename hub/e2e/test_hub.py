@@ -267,10 +267,23 @@ def test_the_first_project_is_set_up_from_an_empty_hub(empty_hub, page):
     page.get_by_label("Credential").select_option("key")
     expect(project_file).to_contain_text("credential: env/ANTHROPIC_API_KEY")
     expect(page.get_by_test_id("to-fill")).to_have_text("1 to fill in")
+    page.locator("#np-model").fill("anthropic/claude-sonnet-5")
+    expect(page.get_by_role("alert")).to_have_text("Without anthropic/")
+    expect(project_file).not_to_contain_text("model:")
+    page.locator("#np-model").fill("claude-sonnet-5")
+    expect(project_file).to_contain_text("model: claude-sonnet-5")
+    expect(page.get_by_role("alert")).to_have_count(0)
     page.get_by_label("Project name").fill("Not a name")
     expect(page.get_by_role("alert")).to_be_visible()
     page.get_by_label("Project name").fill("shop")
     expect(project_file).to_contain_text("name: shop")
+
+    # what is copied is the file, without the marks of what to fill in
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.get_by_role("button", name="Copy .env").click()
+    expect(page.get_by_text("Copied")).to_be_visible()
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert copied.endswith("\nANTHROPIC_API_KEY=\n") and f"\nEGZO_PROJECT_SECRET_KEY={key}\n" in copied
 
     # no request takes the secret key to the hub
     sent = []
@@ -293,6 +306,19 @@ def test_the_first_project_is_set_up_from_an_empty_hub(empty_hub, page):
     page.get_by_role("main").get_by_role("link", name="shop").click()
     expect(page).to_have_url(empty_hub.url + empty_hub.p("shop", "laptop"))
     expect(page.get_by_role("link", name="Spawn agent")).to_be_visible()
+
+
+def test_a_used_code_is_not_shown_again_when_its_project_goes(empty_hub, page):
+    sign_in(page, empty_hub, "admin")
+    page.goto(empty_hub.url + "/new")
+    page.get_by_role("button", name="Get link code").click()
+    empty_hub.world("register", project="shop", machine="laptop", code=page.get_by_test_id("link-code").inner_text())
+    expect(page.get_by_test_id("linked")).to_be_visible(timeout=8000)
+    empty_hub.world("unlink", project="shop", machine="laptop")
+    expect(page.get_by_test_id("linked")).to_have_count(0, timeout=8000)
+    expect(page.get_by_test_id("link-code")).to_have_count(0)
+    page.get_by_role("button", name="Get link code").click()
+    expect(page.get_by_text("waiting for project")).to_be_visible()
 
 
 def test_a_code_that_is_gone_stops_the_wait(empty_hub, page):

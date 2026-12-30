@@ -434,7 +434,11 @@ func checkProvider(name string, agent Agent, profileName string, resolved *Resol
 		return agent
 	}
 	// openrouter has models of its own, named openrouter/...
-	if own, again := strings.CutPrefix(agent.Model, provider.Type+"/"); again && provider.Type != "openrouter" {
+	own, again := strings.CutPrefix(agent.Model, provider.Type+"/")
+	if !again && agent.Harness == harnessPi && known.pi != "" {
+		own, again = strings.CutPrefix(agent.Model, known.pi+"/")
+	}
+	if again && provider.Type != "openrouter" {
 		p.addf("agent %q: model %q names its provider again: write %q, egzo gives the harness the rest", name, agent.Model, own)
 		return agent
 	}

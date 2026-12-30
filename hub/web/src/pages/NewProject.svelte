@@ -2,7 +2,7 @@
   import { api, ApiError } from "../lib/api";
   import { app, errorText, refreshProjects, refreshSession, seesLinks, toast } from "../lib/app.svelte";
   import { copyText } from "../lib/clipboard";
-  import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, validName, type FirstProject } from "../lib/firstproject";
+  import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, providerPrefix, validModel, validName, type FirstProject } from "../lib/firstproject";
   import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
   import type { NewLinkCode } from "../lib/types";
@@ -14,8 +14,10 @@
 
   const auths = $derived(authsOf(form.harness, form.provider));
   const nameOk = $derived(validName(form.name.trim()));
+  const model = $derived({ harness: form.harness, provider: form.provider, model: form.model.trim() });
+  const modelOk = $derived(validModel(model));
   // the files stay valid while a field is not
-  const shown = $derived({ ...form, model: form.model.trim(), name: nameOk ? form.name.trim() : "my-project" });
+  const shown = $derived({ ...form, model: modelOk ? model.model : "", name: nameOk ? form.name.trim() : "my-project" });
   const yaml = $derived(projectFile(shown, app.account.hub));
   const env = $derived(envFile(shown, secretKey));
   const toFill = $derived(blanks(env));
@@ -36,14 +38,16 @@
   let expired = $state(false);
   const linked = $derived(app.projects.find((p) => p.id === registered));
   $effect(() => {
-    if (!made || registered) return;
+    if (!made) return;
     const { id } = made;
     return poll(async () => {
       try {
         const project = await api.linkCodeProject(id);
         if (!project || made?.id !== id) return;
         await refreshProjects();
+        if (made?.id !== id || !app.projects.some((p) => p.id === project)) return; // asked again: the list may not have loaded
         registered = project;
+        made = null; // it is used: nothing shows it again
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 404) || made?.id !== id) return;
         made = null;
@@ -57,6 +61,7 @@
     try {
       made = await api.createLinkCode();
       expired = false;
+      registered = "";
       await refreshSession();
     } catch (e) {
       toast(errorText(e), "error");
@@ -107,7 +112,8 @@
         {/if}
         {#if form.provider !== "free"}
           <div class="field"><label for="np-model">Model&nbsp;<span class="muted">(optional)</span></label>
-            <input id="np-model" class="input" bind:value={form.model} placeholder={defaultModel(form.provider) || "default"} autocomplete="off" autocapitalize="off" spellcheck="false" /></div>
+            <input id="np-model" class="input" bind:value={form.model} placeholder={defaultModel(form.provider) || "default"} autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={modelOk ? undefined : "true"} aria-describedby={modelOk ? undefined : "np-model-error"} />
+            {#if !modelOk}<span class="field-error" id="np-model-error" role="alert">{providerPrefix(model) ? `Without ${providerPrefix(model)}` : "No spaces"}</span>{/if}</div>
         {/if}
         <div class="field"><label for="np-name">Project name</label>
           <input id="np-name" class="input" bind:value={form.name} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={nameOk ? undefined : "true"} aria-describedby={nameOk ? undefined : "np-name-error"} />

@@ -499,12 +499,17 @@ type spentCode struct {
 // spend remembers which project a code registered, as long as a code lives: whoever made it may be waiting for that project. It is not worth
 // a place in the database. Under h.codesMu.
 func (h *Hub) spend(reg store.Registration) {
-	now := time.Now()
-	maps.DeleteFunc(h.spent, func(_ string, s spentCode) bool { return now.After(s.until) })
+	h.forgetSpent()
 	if h.spent == nil {
 		h.spent = map[string]spentCode{}
 	}
-	h.spent[reg.Code] = spentCode{project: reg.ID, owner: reg.Owner, until: now.Add(store.LinkCodeLife)}
+	h.spent[reg.Code] = spentCode{project: reg.ID, owner: reg.Owner, until: time.Now().Add(store.LinkCodeLife)}
+}
+
+// forgetSpent drops the used codes that were remembered long enough. Under h.codesMu.
+func (h *Hub) forgetSpent() {
+	now := time.Now()
+	maps.DeleteFunc(h.spent, func(_ string, s spentCode) bool { return !now.Before(s.until) })
 }
 
 // LinkCodeProject is the project a code registered, or "" while the code is still good: one's own code, or anyone's for an operator. A code
@@ -512,6 +517,7 @@ func (h *Hub) spend(reg store.Registration) {
 func (h *Hub) LinkCodeProject(ctx context.Context, user store.User, id string) (string, error) {
 	h.codesMu.Lock()
 	defer h.codesMu.Unlock()
+	h.forgetSpent()
 	if s, ok := h.spent[id]; ok && (user.IsOperator || s.owner == user.ID) {
 		return s.project, nil
 	}
