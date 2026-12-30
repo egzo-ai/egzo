@@ -12,6 +12,8 @@ export type Route =
   | { name: "home" }
   | { name: "login" }
   | { name: "invite" }
+  /** Set up a first project: its files, and its link code. */
+  | { name: "new" }
   | { name: "settings"; tab: SettingsTab }
   | { name: "inbox"; archived: boolean }
   | { name: "user"; user: string }
@@ -36,6 +38,7 @@ export function parse(pathname: string): Route {
   if (parts.length === 0) return { name: "home" };
   if (parts[0] === "login" && parts.length === 1) return { name: "login" };
   if (parts[0] === "invite" && parts.length === 1) return { name: "invite" };
+  if (parts[0] === "new" && parts.length === 1) return { name: "new" };
   if (parts[0] === "u" && parts.length === 2 && parts[1]) return { name: "user", user: parts[1] };
   // your own profile, by an address that does not need your id: the provider and the notifications send you back here
   if (parts[0] === "settings" && parts.length === 2 && parts[1] === "account") return { name: "account" };
@@ -70,6 +73,7 @@ export function parse(pathname: string): Route {
 const enc = encodeURIComponent;
 export const href = {
   home: () => "/",
+  newProject: () => "/new",
   /** The inbox, or its archive, filtered to a project's messages, or to one agent's of a project. */
   inbox: (archived = false, filter: { project?: string; agent?: string } = {}) => {
     const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();

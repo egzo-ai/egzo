@@ -5,6 +5,8 @@ describe("the router", () => {
   it("knows the app's addresses", () => {
     expect(parse("/")).toEqual({ name: "home" });
     expect(parse("/login")).toEqual({ name: "login" });
+    expect(parse(href.newProject())).toEqual({ name: "new" });
+    expect(parse("/new/x")).toEqual({ name: "notfound" });
     expect(parse("/settings/links")).toEqual({ name: "settings", tab: "links" });
     expect(parse("/settings/invites")).toEqual({ name: "settings", tab: "invites" });
     expect(parse("/settings/users")).toEqual({ name: "settings", tab: "users" });

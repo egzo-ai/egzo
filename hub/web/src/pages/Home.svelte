@@ -60,13 +60,15 @@
       <pre class="art" aria-hidden="true">┌──────────────┐
 │  0 projects  │
 └──────────────┘</pre>
-      <h2>Nothing here yet</h2>
       {#if seesLinks()}
-        <p>No project has linked to this hub yet. Name it in a project file, <code>hub: {app.account.hub}</code>, run <code>egzo project up</code>, then <a href={href.settings("links")}>make a link code</a> for <code>egzo project register</code>.</p>
+        <h2>No projects</h2>
+        <p>A project runs on your machine and links to this hub.</p>
+        <p><a class="btn" data-variant="primary" href={href.newProject()}>Set up your first project</a></p>
+        <p><a href={href.links()}>Link an existing project</a></p>
       {:else}
+        <h2>Nothing here yet</h2>
         <p>You don't have a role on any project. Projects appear here when one of their owners invites you. Tell them your username: <code>{app.user?.username}</code>.</p>
       {/if}
-      <p class="muted">Projects are created from the command line with <code>egzo project register</code>, not from the hub.</p>
     </div>
   {:else if rows.length === 0 && app.projects.length}
     <p class="muted">No project matches. <a href={href.home()}>Show all</a></p>
