@@ -21,45 +21,6 @@
         "required_approving_review_count": 0,
         "required_review_thread_resolution": false
       }
-    },
-    {
-      "type": "merge_queue",
-      "parameters": {
-        "merge_method": "REBASE",
-        "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 5,
-        "max_entries_to_merge": 5,
-        "min_entries_to_merge": 1,
-        "min_entries_to_merge_wait_minutes": 5,
-        "check_response_timeout_minutes": 60
-      }
-    },
-    {
-      "type": "required_status_checks",
-      "parameters": {
-        "strict_required_status_checks_policy": true,
-        "do_not_enforce_on_create": true,
-        "required_status_checks": [
-          { "context": "specs (docker, smoke)", "integration_id": 15368 },
-          { "context": "specs (docker-arm64, smoke)", "integration_id": 15368 },
-          { "context": "specs (docker-gvisor, smoke)", "integration_id": 15368 },
-          { "context": "specs (docker-sysbox, smoke)", "integration_id": 15368 },
-          { "context": "specs (docker-kata, smoke)", "integration_id": 15368 },
-          { "context": "specs (podman-rootless, smoke)", "integration_id": 15368 },
-          { "context": "specs (docker-gvisor, harness-ahp)", "integration_id": 15368 },
-          { "context": "specs (docker-gvisor, harness-tui)", "integration_id": 15368 },
-          { "context": "specs (docker-gvisor, project)", "integration_id": 15368 },
-          { "context": "specs (docker-gvisor, rest)", "integration_id": 15368 },
-          { "context": "specs (docker-kata, harness-ahp)", "integration_id": 15368 },
-          { "context": "specs (docker-kata, harness-tui)", "integration_id": 15368 },
-          { "context": "specs (docker-kata, project)", "integration_id": 15368 },
-          { "context": "specs (docker-kata, rest)", "integration_id": 15368 },
-          { "context": "specs (podman-rootless, harness-ahp)", "integration_id": 15368 },
-          { "context": "specs (podman-rootless, harness-tui)", "integration_id": 15368 },
-          { "context": "specs (podman-rootless, project)", "integration_id": 15368 },
-          { "context": "specs (podman-rootless, rest)", "integration_id": 15368 }
-        ]
-      }
     }
   ]
 }

@@ -28,7 +28,7 @@ summaries by default; --include-experimental includes them. The list holds only
 rootful `podman`, which has had no cell since it was dropped from CI (#252): its
 old artifacts would swamp the report. Every cell that runs today is ranked,
 the experimental docker-sysbox and podman-rootless included, since their
-pull-request jobs are required checks like every cell's.
+pull-request jobs can fail a run like every cell's.
 
 Usage:
   scripts/flake-report [--cache DIR] [--limit 300] [--top 30]
@@ -65,7 +65,7 @@ SHARDS = ("smoke", "harness-ahp", "harness-tui", "project", "rest")
 # Only rootful `podman`: it has no cell since it was dropped from CI (#252), and its old
 # artifacts, still in the window, would swamp the report. Not the `experimental` cells of
 # .github/workflows/specs.yml (docker-sysbox, podman-rootless): they cannot fail a run on
-# main, but their pull-request jobs are required checks like every cell's, so their flakes
+# main, but their pull-request jobs can fail a run like every cell's, so their flakes
 # are ranked with the rest.
 EXPERIMENTAL_CELLS = ("podman",)
 

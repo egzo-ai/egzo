@@ -1,12 +1,14 @@
 name: vaults
 
 # Real vault backend integration tests, separate from the specs platform matrix. It runs on Ubuntu with Go, needs no
-# egzo engine, and is not per engine/platform cell. Both jobs need no repository secrets and can be required checks on
-# pull requests.
+# egzo engine, and is not per engine/platform cell. Both jobs need no repository secrets. A change of
+# only docs or the website does not run them.
 on:
   pull_request:
+    paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
   push:
     branches: [main]
+    paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:

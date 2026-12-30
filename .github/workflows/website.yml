@@ -4,7 +4,7 @@ name: website
 # the next version: they are built to check them, and never published.
 on:
   pull_request:
-    paths: [website/**, docs/**, assets/**, .github/workflows/website.yml]
+    paths: ['*.md', '**/README.md', website/**, docs/**, assets/**, .github/workflows/website.yml]
   push:
     branches: [main]
     paths: [website/**, .github/workflows/website.yml]
@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # Also in `make lint` (ci.yml), which a change of only docs does not run.
+      - run: scripts/check-doc-pins.sh
       - run: npm ci
         working-directory: website
       - run: npm run build

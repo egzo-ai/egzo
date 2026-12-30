@@ -94,11 +94,11 @@ The specs run on GitHub Actions, one fresh VM per reference platform (`.github/w
 | `podman-rootless` | a rootless Podman host, no gVisor | smoke set, four shards | four shards, experimental |
 
 The smoke set is the specs marked `smoke` (`pytest -m smoke`): one or two per core area, about a minute on Docker. Every job a pull
-request runs is a required check ([#373](https://github.com/egzo-ai/egzo/issues/373)): `specs (<cell>, smoke)` and
-`specs (<cell>, <shard>)`.
+request runs can fail its run ([#373](https://github.com/egzo-ai/egzo/issues/373)): `specs (<cell>, smoke)` and
+`specs (<cell>, <shard>)`. A pull request that changes only docs or the website runs none of them.
 
 Every cell is Ubuntu 26.04, so a green cell reads as "works on Ubuntu 26.04 for that platform" ([#139](https://github.com/egzo-ai/egzo/issues/139)
-for other distributions). Still open: red specs for unbuilt features against the required checks
+for other distributions). Still open: red specs for unbuilt features against a green pull request
 ([#135](https://github.com/egzo-ai/egzo/issues/135)).
 
 The README shows one badge per cell (rootful Podman has no cell) from the last run on `main`. GitHub's own badge is per
@@ -118,12 +118,13 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
 
   | Event | Platforms | Blocks? |
   |---|---|---|
-  | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | yes: every one of these jobs is a required check for merging into `main` |
+  | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | no: a red job fails the run, and whoever merges decides. Not run when only docs or the website changed (`paths-ignore`) |
   | a push to `main` | all | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
   | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
 
-  A pull request merges once its jobs pass: `main` is linear (rebase merges only, no merge queue), and a
+  No check is required to merge (`.github/rulesets/main.json`): a required check that a path filter skips stays pending and blocks
+  the merge. Merge once the jobs pass. `main` is linear (rebase merges only, no merge queue), and a
   pull request need not be up to date with `main` to merge, as "Rebase and merge" rebases it then. The whole matrix runs on
   every push to `main`, after the merge, so what one platform rejects, or two pull requests that pass apart and break together,
   shows there. The nightly run catches what no push touched: a new runner image
@@ -199,7 +200,7 @@ failures are listed separately as probably real, and specs whose failure says `b
 marked intentionally red. Rootful `podman`, which has had no cell since #252, is excluded from
 the flake ranking, broken section, consistent section and summaries unless `--include-experimental`
 is given, so its old artifacts do not swamp the report. Every cell that runs today is ranked: the
-experimental `docker-sysbox` and `podman-rootless` too, as their pull-request jobs are required checks.
+experimental `docker-sysbox` and `podman-rootless` too, as their pull-request jobs can fail a run.
 
 Known issues come from the issues labelled `flaky`, read read-only from GitHub with
 `gh issue list --label flaky --state all`. Failures are matched by signature/mechanism: built-in

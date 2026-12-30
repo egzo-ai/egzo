@@ -3,7 +3,8 @@ name: specs
 # The images, built once per architecture, and the specs (specs/) run on them on the reference platforms: one fresh VM per job.
 # What runs where:
 #   pull_request   the smoke set (`pytest -m smoke`) on every platform, and the whole suite, in four shards, on
-#                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373);
+#                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373).
+#                  Nothing when only docs or the website changed;
 #   push           every platform's whole suite, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
 #   dispatch       the same, by hand;
@@ -18,6 +19,8 @@ name: specs
 # releases; a pull request only reads it.
 on:
   pull_request:
+    paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
+  # No filter: release.yml needs a run for the commit that is tagged, whatever it changed.
   push:
     branches: [main]
   schedule:
