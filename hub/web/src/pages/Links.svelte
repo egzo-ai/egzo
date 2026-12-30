@@ -99,6 +99,7 @@
   <div style="display:grid;gap:var(--space-4)">
     <div class="btn-group">
       <button class="btn" data-variant="primary" disabled={busy || !app.account.canLink} onclick={makeCode}>Link a project</button>
+      <a class="btn" href={href.newProject()}>New project</a>
       {#if !app.user?.isOperator}<span class="muted" data-testid="quota">{app.account.connectedProjects} of {app.user?.projectQuota} projects</span>{/if}
     </div>
     {#if made}
