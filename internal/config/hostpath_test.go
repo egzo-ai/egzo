@@ -59,9 +59,58 @@ func TestAWorkspaceThatHoldsTheProjectDirectoryIsWarnedAbout(t *testing.T) {
 			value = "../..data"
 		}
 		resolved, _ := mustResolve(t, dir, "workspaces:\n  w: { volume: "+value+" }\n")
-		got := resolved.ExposedProjectDirectory(dir)
+		got := resolved.HostDirectoryWarnings(dir)
 		if (len(got) == 1) != warned || warned && !strings.Contains(got[0], `workspace "w"`) {
 			t.Errorf("%q: warnings %q, want one: %v", value, got, warned)
 		}
+	}
+}
+
+func TestAHostDirectoryInsideOneAnAgentCanWriteIsWarnedAbout(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// alias is another way to data; data/swapped is what an agent left in place of a directory
+	for name, target := range map[string]string{"alias": filepath.Join(dir, "data"), "data/swapped": "/etc"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		outer, inner, listed string
+		warned               bool
+	}{
+		{"./data", "./data/out", "w", true},
+		{"./data", "./data/out", "w:ro", false},
+		{"./data", "./data/out", "v", false}, // nobody can write the outer one
+		{"./data", "./data", "w", false},     // the same directory: an agent cannot replace the root of its mount
+		{"./data", "./database", "w", false},
+		{"./data", "./alias/new/out", "w", true},
+		{"./alias", "./data/out", "w", true},
+		{"./data", "./data/swapped", "w", true},
+		{"./data", "name", "w", false},
+	} {
+		resolved, _ := mustResolve(t, dir, "workspaces:\n  w: { volume: "+c.outer+" }\n  v: { volume: "+c.inner+" }\n"+
+			"agents:\n  a: { harness: custom, image: x, workspaces: ['"+c.listed+"'] }\n")
+		got := resolved.HostDirectoryWarnings(dir)
+		if (len(got) == 1) != c.warned || c.warned && !strings.Contains(got[0], `workspace "v"`) {
+			t.Errorf("%+v: warnings %q", c, got)
+		}
+	}
+}
+
+func TestAVolumeWithNoValueIsRefused(t *testing.T) {
+	for _, value := range []string{"~", "", "null", "''"} {
+		_, err := Parse([]byte("workspaces:\n  w:\n    volume: " + value + "\n"))
+		if err == nil || !strings.Contains(err.Error(), "egzo.yaml:3:") || !strings.Contains(err.Error(), "workspaces.w: volume has no value") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+	if _, err := Parse([]byte("workspaces:\n  w: { volume: '~' }\n")); err != nil {
+		t.Errorf("a quoted ~ is refused: %v", err)
 	}
 }

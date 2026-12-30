@@ -55,23 +55,68 @@ func (w ResolvedWorkspace) HostDirectory() string {
 	return ""
 }
 
-// ExposedProjectDirectory are the warnings `project check` gives about the workspaces that hold dir, the project directory: their
-// agents reach the project file and .env. Like UnusedVaults, they are not warnings of Resolve.
-func (r *Resolved) ExposedProjectDirectory(dir string) []string {
+// spellings are the forms of an absolute path to compare: as it is written, and with its symbolic links resolved as far as it exists.
+// Both count: a link an agent left in place of a directory must not hide where the path is written to be.
+func spellings(path string) []string {
+	for existing, rest := path, ""; ; existing, rest = filepath.Dir(existing), filepath.Join(filepath.Base(existing), rest) {
+		if real, err := filepath.EvalSymlinks(existing); err == nil {
+			if real = filepath.Join(real, rest); real != path {
+				return []string{path, real}
+			}
+			return []string{path}
+		}
+		if existing == filepath.Dir(existing) {
+			return []string{path}
+		}
+	}
+}
+
+// holds says whether path is dir, or under it, in any of their spellings; strictly leaves out the same directory.
+func holds(dir, path string, strictly bool) bool {
+	for _, d := range spellings(dir) {
+		for _, p := range spellings(path) {
+			relative, err := filepath.Rel(d, p)
+			if err == nil && relative != ".." && !strings.HasPrefix(relative, "../") && !(strictly && relative == ".") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// HostDirectoryWarnings are the warnings `project check` gives about the workspaces that are directories of the host: one that holds
+// dir, the project directory, whose agents reach the project file and .env; and one inside another that an agent can write, which can
+// put a symbolic link in its place for the engine to follow at the next spawn. Like UnusedVaults, they are not warnings of Resolve.
+func (r *Resolved) HostDirectoryWarnings(dir string) []string {
 	var warnings []string
 	for _, name := range slices.Sorted(maps.Keys(r.Workspaces)) {
 		path := r.Workspaces[name].HostDirectory()
 		if path == "" {
 			continue
 		}
-		if real, err := filepath.EvalSymlinks(path); err == nil {
-			path = real
+		if holds(path, dir, false) {
+			warnings = append(warnings, fmt.Sprintf("warning: workspace %q: %s holds the project directory: the agents that list it can read "+
+				"egzo.yaml and .env and, without :ro, change the configuration of their own sandbox for the next `egzo project up`", name, path))
 		}
-		if relative, err := filepath.Rel(path, dir); err != nil || relative == ".." || strings.HasPrefix(relative, "../") {
+		if !r.writable(name) {
 			continue
 		}
-		warnings = append(warnings, fmt.Sprintf("warning: workspace %q: %s holds the project directory: the agents that list it can read "+
-			"egzo.yaml and .env and, without :ro, change the configuration of their own sandbox for the next `egzo project up`", name, path))
+		for _, inner := range slices.Sorted(maps.Keys(r.Workspaces)) {
+			if within := r.Workspaces[inner].HostDirectory(); within != "" && inner != name && holds(path, within, true) {
+				warnings = append(warnings, fmt.Sprintf("warning: workspace %q: %s is inside workspace %q, which an agent can write: it can put a "+
+					"symbolic link in its place, and the next agent that lists %q gets the directory of the host the link names", inner, within, name, inner))
+			}
+		}
 	}
 	return warnings
+}
+
+// writable says whether an agent template lists the workspace without :ro.
+func (r *Resolved) writable(workspace string) bool {
+	for _, agent := range r.Agents {
+		if slices.ContainsFunc(agent.Workspaces, func(m Mount) bool { return m.Name == workspace && m.Mode != "ro" }) {
+			return true
+		}
+	}
+	return false
 }

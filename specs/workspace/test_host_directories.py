@@ -73,6 +73,21 @@ def test_check_warns_about_a_directory_that_is_or_holds_the_project_directory(pr
     assert any(line.startswith("warn") and '"notes"' in line and "egzo.yaml" in line for line in lines) == warned, lines
 
 
+@pytest.mark.parametrize("listed, warned", [("outer", True), ("outer:ro", False)])
+def test_check_warns_about_a_directory_inside_one_an_agent_can_write(project, listed, warned):
+    project.write(spec(workspaces={"outer": {"volume": "./data"}, "inner": {"volume": "./data/out"}},
+                       agents={"writer": custom("example/writer", workspaces=[listed]), "reader": custom("example/reader", workspaces=["inner:ro"])}))
+    lines = project.sh("project check").stdout.splitlines()
+    assert any(line.startswith("warn") and '"inner"' in line and "symbolic link" in line for line in lines) == warned, lines
+
+
+def test_a_bare_tilde_is_null_in_yaml_and_is_refused(project):
+    project.write("name: demo\nworkspaces:\n  notes:\n    volume: ~\n")
+    refused = project.sh("project check --resolved")
+    assert refused.returncode != 0
+    assert "egzo.yaml:4:5: workspaces.notes: volume has no value" in refused.stderr and "~/" in refused.stderr
+
+
 # --- agents and the host share the files --------------------------------------------------------------------
 
 

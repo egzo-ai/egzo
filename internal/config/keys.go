@@ -39,6 +39,7 @@ func (l located) String() string {
 var (
 	serviceEntryType = reflect.TypeOf(ServiceEntry{})
 	vaultType        = reflect.TypeOf(Vault{})
+	workspaceType    = reflect.TypeOf(Workspace{})
 )
 
 // unknownKeys walks the document against the types of the file and reports every key no type has, with the
@@ -62,6 +63,12 @@ func unknownKeys(node *yaml.Node, t reflect.Type, path string, found *[]located)
 			field, ok := fields[key.Value]
 			if !ok {
 				*found = append(*found, located{key.Line, key.Column, unknownKeyMessage(path, key.Value, fields)})
+				continue
+			}
+			if t == workspaceType && key.Value == "volume" && value.Kind == yaml.ScalarNode && (value.ShortTag() == "!!null" || value.Value == "") {
+				// left alone, it would be an empty workspace of egzo's own
+				*found = append(*found, located{key.Line, key.Column, path + ": volume has no value: write a path or the name of an engine volume " +
+					"(a bare ~ is null in YAML: write ~/ for your home)"})
 				continue
 			}
 			unknownKeys(value, field, join(path, key.Value), found)

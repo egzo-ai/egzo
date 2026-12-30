@@ -207,6 +207,29 @@ def test_an_instance_has_one_disk_that_holds_its_home_and_its_clone(project, eng
     assert not registered(engine, home)
 
 
+def test_a_directory_of_the_host_is_shared_over_the_disk_both_ways(project, engine, kata):
+    p = project
+    notes = p.root / "notes"
+    p.write({**document(engine.agent_image(), {"name": kata, "disk": "1GB"}, workspaces=["notes"]), "workspaces": {"notes": {"volume": "./notes"}}})
+    p.up()
+    (notes / "before.txt").write_text("from the host\n")
+    p.ok("agent spawn coder sharing", timeout=300)
+    there = "/home/agent/workspace/notes"
+    assert on_disk(engine, p, "sharing", "/home/agent")
+    assert mount(engine, p, "sharing", there) is not None and not on_disk(engine, p, "sharing", there), "the directory is shared, not on the disk"
+    assert in_agent(engine, p, "sharing", f"cat {there}/before.txt").stdout == "from the host\n"
+    wrote = in_agent(engine, p, "sharing", f"echo from the agent > {there}/agent.txt")
+    assert wrote.returncode == 0, wrote.stderr
+    assert (notes / "agent.txt").read_text() == "from the agent\n"
+    (notes / "after.txt").write_text("while it runs\n")
+    deadline = time.time() + 10
+    while (seen := in_agent(engine, p, "sharing", f"cat {there}/after.txt").stdout) != "while it runs\n" and time.time() < deadline:
+        time.sleep(0.5)
+    assert seen == "while it runs\n"
+    p.ok("agent rm --force", "sharing")
+    assert sorted(f.name for f in notes.iterdir()) == ["after.txt", "agent.txt", "before.txt"], "only the disk goes with the instance"
+
+
 def test_a_disk_that_a_container_mounts_is_not_removed_with_its_instance(project, engine, kata, session_image, github):
     p = project
     p.write(kata_document(session_image, {"name": kata, "disk": "2GB"}))
