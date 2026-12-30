@@ -4,6 +4,7 @@ import '@fontsource/martian-mono/latin-600.css';
 import { Code } from 'astro:components';
 import Logo from '../assets/brand/egzo-wave-compact-inline.svg';
 import HubMock from '../components/HubMock.astro';
+import '../components/status.css';
 import Suit from '../components/Suit.astro';
 import TrialBar from '../components/TrialBar.astro';
 import agentsYaml from '../snippets/agents.yaml?raw';
@@ -18,12 +19,12 @@ const description =
 const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
 // The hub's words for what an agent is doing: hub/web/src/lib/agentstatus.ts
 const states = [
-  ['starting', 'green', 'starting', 'Getting into its sandbox.'],
-  ['working', 'purple', 'working', 'On it. Nothing for you to do.'],
-  ['waiting', 'blue', 'waiting for you', 'It asked something. The question is in your inbox.'],
-  ['idle', 'bone', 'idle', 'Done for now, ready for the next message.'],
-  ['stopped', 'steel', 'stopped', 'Not running. Messages wait until it runs again.'],
-  ['failed', 'graphite', 'error', 'Something went wrong, and the hub shows it.'],
+  ['starting', 'green', 'starting', 'starting', 'Getting into its sandbox.'],
+  ['working', 'purple', 'working', 'working', 'On it. Nothing for you to do.'],
+  ['waiting', 'blue', 'waiting', 'waiting for you', 'It asked something. The question is in your inbox.'],
+  ['idle', 'bone', 'idle', 'idle', 'Done for now, ready for the next message.'],
+  ['stopped', 'steel', 'stopped', 'stopped', 'Not running. Messages wait until it runs again.'],
+  ['failed', 'graphite', 'error', 'error', 'Something went wrong, and the hub shows it.'],
 ];
 const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' } as const;
 ---
@@ -105,7 +106,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         </div>
         <h3>See what each one is doing</h3>
         <ul class="states">
-          {states.map(([pose, suit, name, text]) => <li><Suit pose={pose} suit={suit} /><strong>{name}</strong><span>{text}</span></li>)}
+          {states.map(([pose, suit, kind, name, text]) => <li><Suit pose={pose} suit={suit} /><strong class="pill" data-s={kind}>{name}</strong><span>{text}</span></li>)}
         </ul>
       </section>
 
@@ -116,7 +117,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
             <h2>Answer from the inbox</h2>
             <p>Agents offer choices, and one tap unblocks them. This one is waiting:</p>
             <div class="message">
-              <p class="from">coder-2 <span class="status" role="status">waiting for you</span></p>
+              <p class="from">coder-2 <span class="status pill" data-s="waiting" role="status">waiting for you</span></p>
               <p><strong>Database for sessions</strong></p>
               <p>Sessions need a store. Redis is already in the stack, Postgres would add a table. Which one?</p>
               <p class="choices"><button type="button">Redis</button> <button type="button">Postgres</button> <button type="button">Keep them in memory</button></p>
@@ -173,12 +174,13 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     </main>
     <script>
       const ask = document.querySelector<HTMLElement>('.ask')!;
-      const status = ask.querySelector('.status')!;
+      const status = ask.querySelector<HTMLElement>('.status')!;
       const choices = ask.querySelector<HTMLElement>('.choices')!;
       const answer = ask.querySelector<HTMLElement>('.answer')!;
       const again = answer.querySelector('button')!;
       const set = (picked?: string) => {
         ask.dataset.state = picked ? 'working' : 'waiting';
+        status.dataset.s = ask.dataset.state;
         status.textContent = picked ? 'working' : 'waiting for you';
         choices.hidden = !!picked;
         answer.hidden = !picked;
@@ -252,7 +254,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .anatomy dl { display: grid; grid-template-columns: 1fr; gap: 1rem; }
 
   .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 1.75rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
-  .states strong { display: block; margin: 0.75rem 0 0.15rem; color: var(--text); }
+  .states .pill { margin: 0.75rem 0 0.4rem; }
+  .states span { display: block; }
   .states :global(.suit), .poses, .team { background: var(--stage); border-radius: 1rem; }
   .states :global(.suit) { padding: 0.75rem; }
 
@@ -263,8 +266,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .message { padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg); }
   .message p:last-child { margin: 0; }
   .from { font-size: 0.875rem; }
-  .status { margin-left: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: light-dark(#ffe9a8, #3b2c05); }
-  .ask[data-state='working'] .status { background: light-dark(#d9f2d9, #163216); }
+  .status { margin-left: 0.5rem; }
   .choices { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   .answer { min-height: 2.75rem; }
   [hidden] { display: none; }

@@ -1,0 +1,18 @@
+/* What an agent is doing: the hub's labels and symbols (hub/web/src/styles/components.css), in the new colours. Orange only ever means
+   that an agent needs you; blue is the highlight, and a start in progress. The suit says who an agent is, never what it is doing. */
+[data-s='working'], [data-s='idle'] { --c: light-dark(#226024, #7fd67f); --c-soft: light-dark(#ddf0dd, #13290f); --c-dot: light-dark(#2f8a33, #7fd67f); }
+[data-s='waiting'] { --c: light-dark(#8a4500, #ffab3d); --c-soft: light-dark(#ffe6c4, #382100); --c-dot: #ff9500; }
+[data-s='starting'] { --c: light-dark(#1b43a8, #94b9ff); --c-soft: light-dark(#dbe7ff, #0b2456); --c-dot: light-dark(#2457d6, #6ea0ff); }
+[data-s='stopped'] { --c: light-dark(#4b5858, #a5adad); --c-soft: light-dark(#e6eaea, #1d2222); --c-dot: var(--c); }
+[data-s='error'] { --c: light-dark(#a32125, #ff8a8a); --c-soft: light-dark(#fbe3e4, #3a1012); --c-dot: var(--c); }
+.pill[data-s] { display: inline-block; padding: 0.1em 0.55em; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-radius: 0.3em; background: var(--c-soft); color: var(--c); font-weight: 400; white-space: nowrap; }
+.pill[data-s]::before { display: inline-block; width: 1em; margin-right: 0.35em; font-size: 0.8em; text-align: center; }
+.pill[data-s='working']::before { content: '▶'; }
+.pill[data-s='waiting'] { font-weight: 700; }
+.pill[data-s='waiting']::before { content: '?'; font-size: 1em; }
+.pill[data-s='starting']::before { content: '◐'; }
+.pill[data-s='idle'] { background: none; }
+.pill[data-s='idle']::before { content: '○'; }
+.pill[data-s='stopped']::before { content: '■'; }
+.pill[data-s='error']::before { content: '✕'; }
+.dot[data-s] { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 0.12em; background: var(--c-dot); }
