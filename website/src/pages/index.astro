@@ -19,12 +19,12 @@ const description =
 const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
 // The hub's words for what an agent is doing: hub/web/src/lib/agentstatus.ts
 const states = [
-  ['starting', 'pink', 'starting', 'starting', 'Climbing into its suit.'],
-  ['working', 'purple', 'working', 'working', 'On it. Nothing for you to do.'],
-  ['waiting', 'blue', 'waiting', 'waiting for you', 'It asked something. The question is in your inbox.'],
-  ['idle', 'bone', 'idle', 'idle', 'Done for now, ready for the next message.'],
-  ['stopped', 'steel', 'stopped', 'stopped', 'Not running. Messages wait until it runs again.'],
-  ['failed', 'graphite', 'error', 'error', 'Something went wrong, and the hub shows it.'],
+  ['starting', 'pink', 'starting', 'starting'],
+  ['working', 'purple', 'working', 'working'],
+  ['waiting', 'blue', 'waiting', 'waiting for you'],
+  ['idle', 'bone', 'idle', 'idle'],
+  ['stopped', 'steel', 'stopped', 'stopped'],
+  ['failed', 'graphite', 'error', 'error'],
 ];
 const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' } as const;
 ---
@@ -111,7 +111,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         </div>
         <h3>See what each one is doing</h3>
         <ul class="states">
-          {states.map(([pose, suit, kind, name, text]) => <li><Suit pose={pose} suit={suit} /><strong class="pill" data-s={kind}>{name}</strong><span>{text}</span></li>)}
+          {states.map(([pose, suit, kind, name]) => <li><Suit pose={pose} suit={suit} /><strong class="pill" data-s={kind}>{name}</strong></li>)}
         </ul>
       </section>
 
@@ -257,9 +257,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .anatomy > :global(.suit) { max-width: 13rem; margin-inline: auto; }
   .anatomy dl { display: grid; grid-template-columns: 1fr; gap: 1rem; }
 
-  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 1.75rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
-  .states .pill { margin: 0.75rem 0 0.4rem; }
-  .states span { display: block; }
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 1.75rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.5; text-align: center; }
+  .states .pill { margin-top: 0.75rem; font-size: 0.8125rem; }
   .states :global(.suit), .poses, .team { background: var(--stage); border-radius: 1rem; }
   .states :global(.suit) { padding: 0.75rem; }
 
