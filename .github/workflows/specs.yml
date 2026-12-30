@@ -4,7 +4,7 @@ name: specs
 # What runs where:
 #   pull_request   the smoke set (`pytest -m smoke`) on every platform, and the whole suite, in four shards, on
 #                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373).
-#                  Nothing when only docs or the website changed;
+#                  Nothing when only docs or the website changed, here and on push;
 #   push           every platform's whole suite, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
 #   dispatch       the same, by hand;
@@ -17,12 +17,13 @@ name: specs
 # shows on the pull request, and hand them to the specs as workflow artifacts (scripts/ci-images.sh): the specs run on the real
 # images, and on the egzo binary out of the egzo image, that a release pushes. The registry cache is written by main and by
 # releases; a pull request only reads it.
+# scripts/specs-commit.sh (the release gate) reads paths-ignore: keep each on one line, and the two the same.
 on:
   pull_request:
     paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
-  # No filter: release.yml needs a run for the commit that is tagged, whatever it changed.
   push:
     branches: [main]
+    paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:

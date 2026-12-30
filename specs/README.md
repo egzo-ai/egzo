@@ -119,14 +119,14 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   | Event | Platforms | Blocks? |
   |---|---|---|
   | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | no: a red job fails the run, and whoever merges decides. Not run when only docs or the website changed (`paths-ignore`) |
-  | a push to `main` | all | no; a release tag requires every cell that is not experimental to have passed |
+  | a push to `main` | all; none when only docs or the website changed | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
-  | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded, which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
+  | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded (or, when only docs or the website changed since, that of the last commit that has one: `scripts/specs-commit.sh`), which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
 
   No check is required to merge (`.github/rulesets/main.json`): a required check that a path filter skips stays pending and blocks
   the merge. Merge once the jobs pass. `main` is linear (rebase merges only, no merge queue), and a
   pull request need not be up to date with `main` to merge, as "Rebase and merge" rebases it then. The whole matrix runs on
-  every push to `main`, after the merge, so what one platform rejects, or two pull requests that pass apart and break together,
+  every push to `main` that changes more than docs or the website, after the merge, so what one platform rejects, or two pull requests that pass apart and break together,
   shows there. The nightly run catches what no push touched: a new runner image
   (an engine version), a new engine release, an online service the specs reach going away.
 - **The platforms supported in 1.0 are required; the others are `experimental`**
