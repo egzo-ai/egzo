@@ -18,6 +18,7 @@ what exists, and has its own."""
 import json
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -30,7 +31,7 @@ OTHER_REPO = "https://github.com/octocat/Spoon-Knife.git"
 pytestmark = pytest.mark.usefixtures("github")
 
 
-def project_document(image, allow=("github.com",), url=REPO, user_image=None):
+def project_document(image, allow=("github.com",), url=REPO, user_image=None, session_image=None):
     agents = {"named": custom(user_image, workspaces=["repo", "notes"])} if user_image else {}
     return spec(
         egress={"default": {"allow": list(allow)}},
@@ -40,21 +41,21 @@ def project_document(image, allow=("github.com",), url=REPO, user_image=None):
             "coder": custom(image, workspaces=["repo"]),
             "reviewer": custom(image, workspaces=["repo"]),
             "branched": custom(image, workspaces=["other"]),
-            "pair": custom(image, workspaces=["repo", "other"]),
+            "pair": custom(session_image or image, workspaces=["repo", "other"], **({"env": {"FAKE_TUI": "cat"}} if session_image else {})),
         },
     )
 
 
 @pytest.fixture(scope="module")
-def sandbox(shared_project, engine):
-    shared_project.up(project_document(engine.agent_image(), user_image=engine.user_image()))
+def sandbox(shared_project, engine, egzo):
+    shared_project.up(project_document(engine.agent_image(), user_image=engine.user_image(), session_image=engine.session_image(egzo.binary)))
     return shared_project
 
 
 @pytest.fixture(autouse=True)
-def start_from_no_instance(sandbox, engine):
+def start_from_no_instance(sandbox, engine, egzo):
     sandbox.retire()
-    sandbox.write(project_document(engine.agent_image(), user_image=engine.user_image()))
+    sandbox.write(project_document(engine.agent_image(), user_image=engine.user_image(), session_image=engine.session_image(egzo.binary)))
     yield
 
 
@@ -192,8 +193,14 @@ def test_an_instance_is_told_its_own_worktrees_their_branches_and_nothing_about_
         {"name": "repo", "kind": "git", "path": "/home/agent/workspace/repo/duo", "mode": "rw", "branch": "egzo/duo"},
         {"name": "other", "kind": "git", "path": "/home/agent/workspace/other/duo", "mode": "rw", "branch": "egzo/duo", "from": "test"},
     ], "each git workspace is described with the instance's own worktree and branch, and the branch it started from when one is configured"
-    written = in_agent(engine, p, "duo", "cat /tmp/egzo/instructions.md")
-    assert written.returncode == 0, written.stderr
+    deadline = time.time() + 120
+    while True:
+        written = in_agent(engine, p, "duo", "cat /tmp/egzo/instructions.md")
+        if written.returncode == 0:
+            break
+        if time.time() >= deadline:
+            pytest.fail(f"the instance wrote no instructions file: {written.stderr}")
+        time.sleep(1)
     text = written.stdout
     for needed in ("Your files:", '- /home/agent/workspace/repo/duo (your worktree of the git workspace "repo")',
                    '- /home/agent/workspace/other/duo (your worktree of the git workspace "other")',
