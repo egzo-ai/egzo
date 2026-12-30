@@ -64,7 +64,7 @@
 <svelte:window onkeydown={tabsKey} />
 <header class="topbar">
   <button class="btn menu-btn" data-variant="quiet" data-icon-only aria-label="Open menu" onclick={() => (workspace.navOpen = true)}><Icon name="list" /></button>
-  <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPage}><Logo /><b>egzo<span>/hub</span></b></a>
+  <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPage}><Logo /><b>egzo <span>hub</span></b></a>
   <span class="ctx">
     {#if status}<span class="ast" data-testid="mbar-agent-status" data-s={status.kind} title={status.title || status.label} role="status" aria-live="polite"><StatusDot kind={status.kind} /><span class="sr-only">{status.label}</span></span>{/if}
     {#if agentTabs}

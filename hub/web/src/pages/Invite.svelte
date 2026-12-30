@@ -78,7 +78,7 @@
 
 <div class="signin">
   <div class="box" data-testid="invite">
-    <div class="mark"><Logo /><b>egzo hub</b></div>
+    <div class="mark"><Logo /><b>egzo <span>hub</span></b></div>
     <h1 class="sr-only">Invite</h1>
     {#if gone}
       <div class="banner" role="alert" data-testid="invite-gone"><span class="tag">✕ Invite</span><div class="body">{gone}</div></div>

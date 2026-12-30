@@ -150,6 +150,7 @@ html[data-keyboard] .app { min-height: 0; }
 .signin .signin-form { display: grid; gap: var(--space-3); }
 .signin .mark svg { width: 56px; height: 56px; }
 .signin .mark b { font-family: var(--font-display); font-weight: 300; font-size: var(--text-2xl); letter-spacing: -0.03em; }
+.signin .mark b span { color: var(--text-3); }
 .boot { margin: 0; font-size: var(--text-xs); color: var(--text-3); line-height: 1.7; white-space: pre-wrap; }
 .boot .ok { color: var(--status-running); }
 .boot .cur { display: inline-block; width: .6em; height: 1.1em; background: var(--accent); vertical-align: -2px; animation: blink var(--blink); box-shadow: var(--glow-accent); }
