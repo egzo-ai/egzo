@@ -3,6 +3,7 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource/martian-mono/latin-600.css';
 import { Image } from 'astro:assets';
 import { Code } from 'astro:components';
+import Logo from '../assets/brand/egzo-wave-compact-inline.svg';
 import agentsDesktop from '../assets/agents-desktop.png';
 import agentsPhone from '../assets/agents-phone.png';
 import inboxPhone from '../assets/inbox-phone.png';
@@ -28,10 +29,11 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     <meta name="description" content={description} />
     <link rel="canonical" href={new URL(`${base}/`, Astro.site)} />
     <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+    <link rel="apple-touch-icon" href={`${base}/apple-touch-icon.png`} />
   </head>
   <body>
     <header class="wrap top">
-      <a class="logo" href={`${base}/`}><img src={`${base}/favicon.svg`} alt="" width="26" height="26" /> egzo</a>
+      <a class="logo" href={`${base}/`}><Logo width={134} height={44} /></a>
       <nav><a href={`${base}/docs/`}>Docs</a> <a href={github}>GitHub</a></nav>
     </header>
 
@@ -138,7 +140,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   body { margin: 0; font: 1rem/1.65 'JetBrains Mono Variable', monospace; color: var(--text); background: var(--bg); }
   .wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.25rem; }
   section { padding-block: clamp(3rem, 8vw, 6rem); }
-  h1, h2, .logo { font-family: 'Martian Mono', monospace; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
+  h1, h2 { font-family: 'Martian Mono', monospace; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
   h1 { margin: 0; font-size: clamp(1.75rem, 4.2vw, 2.75rem); line-height: 1.2; }
   h2 { margin: 0 0 1rem; font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.25; }
   p { margin: 0 0 1rem; text-wrap: pretty; }
@@ -147,7 +149,13 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   a:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
   .top { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
-  .logo { display: flex; align-items: center; gap: 0.6rem; font-size: 1.2rem; text-decoration: none; }
+  .logo { display: block; line-height: 0; }
+  .logo :global(svg) { overflow: visible; }
+  .logo :global(.egzo-arm) { transform-origin: 96px 66px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .logo:is(:hover, :focus-visible) :global(.egzo-arm) { animation: egzo-wave 0.5s ease-in-out 3; }
+  }
+  @keyframes egzo-wave { 50% { transform: rotate(12deg); } }
   nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem; }
   .button { padding: 0.65rem 1.1rem; border-radius: 4px; background: var(--accent); color: #140a00; font-weight: 700; text-decoration: none; }
   .button:hover { background: #ffaa33; }
