@@ -58,7 +58,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
           <p class="lead">Claude Code, Codex, OpenCode and pi, from your desk or your phone.</p>
           <pre class="install" tabindex="0"><code>{install}</code></pre>
           <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href={github}>View on GitHub</a></p>
-          <p class="note">Runs on Linux, with Docker or rootless Podman. No telemetry. Open source, AGPL-3.0.</p>
+          <p class="note">Runs on Docker or Podman. No telemetry. Open source, AGPL-3.0.</p>
         </div>
         <div class="scene">
           <Suit suit="orange" wave />
@@ -71,10 +71,9 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     <main>
       <section class="wrap" id="sandboxing">
         <div class="intro">
-          <h2>Every agent in its own suit</h2>
+          <h2>Every agent in its own container</h2>
           <p>
-            Turn off the permission prompts. Each agent runs in a container of its own, and everything you did not list is
-            denied.
+            Turn off the permission prompts. An agent reaches what you listed, and everything else is denied.
           </p>
         </div>
         <div class="anatomy">
