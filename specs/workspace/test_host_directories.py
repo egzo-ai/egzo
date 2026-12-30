@@ -173,26 +173,37 @@ def test_an_agent_is_told_the_workspace_is_a_directory_of_the_host_and_not_where
 # --- the hub's Files page -----------------------------------------------------------------------------------
 
 
-def test_the_hub_lists_and_reads_a_host_directory_read_only_and_makes_none(live_project, engine, fake_hub):
-    p = live_project
+def linked(p, engine, fake_hub):
     p.up(document(engine, "./notes", hub={"url": fake_hub.url, "ca": str(fake_hub.ca)}))
-    (p.root / "notes" / "note.txt").write_text("on the host\n")
     p.ok("project register", input=fake_hub.code("alice") + "\n")
     assert eventually(lambda: fake_hub.verb(p.name, "workspaces").get("result") is not None, seconds=30), "the link never came"
+
+
+def read(fake_hub, p, path):
+    request = f"GET {path} HTTP/1.1\r\nHost: files\r\nConnection: close\r\n\r\n"
+    return fake_hub.verb(p.name, "files", Workspace="notes", Instance="", Input=request, Seconds=30)
+
+
+def test_the_hub_lists_and_reads_a_host_directory_read_only(live_project, engine, fake_hub):
+    p = live_project
+    linked(p, engine, fake_hub)
+    (p.root / "notes" / "note.txt").write_text("on the host\n")
     [listed] = fake_hub.must(p.name, "workspaces")
     assert (listed["Name"], listed["Kind"]) == ("notes", "directory")
 
-    def get(path):
-        request = f"GET {path} HTTP/1.1\r\nHost: files\r\nConnection: close\r\n\r\n"
-        return fake_hub.verb(p.name, "files", Workspace="notes", Instance="", Input=request, Seconds=30)
-
-    assert get("/note.txt")["result"].endswith("\r\n\r\non the host\n")
-    assert [e["name"] for e in json.loads(get("/")["result"].partition("\r\n\r\n")[2])["entries"]] == ["note.txt"]
+    assert read(fake_hub, p, "/note.txt")["result"].endswith("\r\n\r\non the host\n")
+    assert [e["name"] for e in json.loads(read(fake_hub, p, "/")["result"].partition("\r\n\r\n")[2])["entries"]] == ["note.txt"]
     [helper] = [c for c in engine.containers(p.name) if c.labels.get(f"{LABEL_PREFIX}kind") == "files"]
     [mount] = [m for m in helper.raw["Mounts"] if m["Destination"] == "/w"]
     assert mount["Type"] == "bind" and mount["RW"] is False
 
-    assert engine.run("rm", "-f", helper.name).returncode == 0
+
+def test_the_hub_does_not_make_a_host_directory_that_is_gone(live_project, engine, fake_hub, request):
+    if engine.cli == "podman":
+        request.applymarker(pytest.mark.xfail(strict=True, reason="Podman's Docker API makes the missing source of any mount"))
+    p = live_project
+    linked(p, engine, fake_hub)
     shutil.rmtree(p.root / "notes")
-    assert "no directory" in get("/")["error"]
+    answer = read(fake_hub, p, "/")
+    assert "no directory" in answer.get("error", ""), answer
     assert not (p.root / "notes").exists(), "looking at the files makes no directory"

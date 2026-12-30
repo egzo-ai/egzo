@@ -84,7 +84,7 @@ var FilesConnectCommand = []string{"/egzo", "files", "connect", "--announce"}
 // FileHelper finds the running file helper of a workspace volume, or makes one, and returns its container's id. The volume must be one of
 // the project's workspace volumes that holds files: a directory, or a worktree (a base clone has none checked out). A workspace that names
 // an existing engine volume opens only that volume, when a published template of the project names it for the workspace;
-// one that is a directory of the host opens it on the same terms, and never makes it.
+// one that is a directory of the host opens it on the same terms. A missing one is an error, except on Podman, whose Docker API makes it.
 //
 // The helper runs the egzo image as the agents' user, with the volume read only at /w, no network, a read-only root and no capability,
 // and bounded memory, pids and CPU. It removes itself when its server has been idle for five minutes.
@@ -114,7 +114,7 @@ func FileHelper(ctx context.Context, c *engine.Client, source func(context.Conte
 	mounted := mount.Mount{Type: mount.TypeVolume, Source: volume, Target: "/w", ReadOnly: true}
 	switch {
 	case directory:
-		name, mounted.Type = hostFileHelperName(project, volume), mount.TypeBind // without CreateMountpoint: a missing one is an error
+		name, mounted.Type = hostFileHelperName(project, volume), mount.TypeBind // without CreateMountpoint: Docker refuses a missing one
 	case external:
 		name = externalFileHelperName(project, volume)
 	}
