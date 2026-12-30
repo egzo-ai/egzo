@@ -1,0 +1,27 @@
+---
+import './suits.css';
+// The egzo character, inlined so that CSS can colour the suit (--suit, --suit-2, --glove) and move the arm.
+// Decorative unless it gets a label.
+interface Props { pose?: string; label?: string; suit?: string; wave?: boolean; class?: string }
+const { pose = 'waving', label, suit, wave = false, class: cls } = Astro.props;
+const files = import.meta.glob('../assets/brand/character/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const raw = files[`../assets/brand/character/${pose}.svg`];
+if (!raw) throw new Error(`no pose ${pose}`);
+const viewBox = raw.match(/viewBox="([^"]+)"/)![1];
+// starting.svg has an id: unique for each use on a page
+const id = `suit-${Math.random().toString(36).slice(2, 9)}`;
+const body = raw.replace(/^[\s\S]*?<\/title>/, '').replace(/<\/svg>\s*$/, '').replaceAll('egzo-starting-window', id);
+---
+
+<svg class:list={['suit', { wave }, cls]} data-suit={suit} viewBox={viewBox} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} set:html={body} />
+
+<style is:global>
+  .suit { display: block; width: 100%; height: auto; overflow: visible; }
+  .suit .egzo-arm { transform-origin: 96px 66px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .suit.wave .egzo-arm { animation: suit-wave 0.6s ease-in-out 0.6s 4; }
+    .suit.wave:hover .egzo-arm { animation: suit-wave-again 0.6s ease-in-out 3; }
+  }
+  @keyframes suit-wave { 50% { transform: rotate(12deg); } }
+  @keyframes suit-wave-again { 50% { transform: rotate(12deg); } }
+</style>
