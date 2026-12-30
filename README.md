@@ -1,66 +1,50 @@
-# egzo: simple agent sandboxing and orchestration
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/egzo-logo-dark.svg">
+    <img src="assets/logo/egzo-logo-light.svg" alt="egzo" height="72">
+  </picture>
+</h1>
+
+**An exoskeleton for your agents.** Don't lock your agents in a restrictive sandbox. Give them a suit they can work in at full power,
+while you control what they reach.
+
+[Website](https://egzo.ai/) · [Quick start](https://egzo.ai/docs/quick-start/) · [Documentation](https://egzo.ai/docs/) ·
+[Examples](https://github.com/egzo-ai/egzo-examples)
 
 [![specs](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml/badge.svg?branch=main)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml)
 [![ci](https://github.com/egzo-ai/egzo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/egzo-ai/egzo/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/egzo-ai/egzo?sort=semver)](https://github.com/egzo-ai/egzo/releases)
 [![license](https://img.shields.io/github/license/egzo-ai/egzo)](LICENSE)
 
-![The egzo hub: a dealer agent spawned with a task starts a randomizer and two players, the randomizer asks to approve its shuffle command, the answer comes from the inbox, and the Graph shows each agent's status](assets/hub.gif)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hub-dark.png">
+  <img src="assets/hub-light.png" alt="A drawing of the egzo hub on a desktop and on a phone: a project's agents by template, three working and one waiting for you">
+</picture>
 
-Egzo is a CLI tool to sandbox coding agents and organize your projects, with an optional [web UI](docs/hub.md),
-to watch and drive them from a browser.
+Egzo runs Claude Code, Codex, OpenCode and pi in containers that reach only what you allow. You watch and answer them from a
+self-hosted web UI, on your desk or your phone, or from the terminal alone.
 
-A project is one YAML file: the files and services you are working on, and the agents you want to use.
+I built it to stop wondering what each of my agents has access to. No web forms with dozens of options, no complex state kept in
+databases and daemons: a project is one short YAML file, and your container engine does the rest.
 
-I built it to stop wondering what each of my agents has access to. No web forms with dozens of options, no complex state
-kept in databases and daemons. Just a short project file that you apply with `egzo project up`, and your container engine
-does the rest.
+- **[Denied by default](docs/sandboxing.md).** Turn off the permission prompts: an agent sees the files you gave it and reaches the
+  hosts you listed, over HTTPS and SSH. Nothing else.
+- **[Secrets stay out](docs/security.md#how-secret-injection-works).** A proxy adds your credentials on the way out. Agents can't leak
+  tokens they never see.
+- **[Real TUIs](docs/managing-projects.md), or a [chat](docs/hub.md#rich-ui).** Each harness's own interface, in your terminal or in the
+  browser. Chat with Claude Code, OpenCode and pi.
+- **[Teams](docs/messaging.md).** Agents message each other, and start the agents you let them start. When one needs you, its question
+  lands in your [inbox](docs/hub.md#the-inbox).
+- **[Git](docs/workspaces.md).** A worktree or a full clone for each agent, so they do not step on each other.
+- **[One hub](docs/hub.md) for every machine.** Projects connect out to it. [Previews](docs/hub.md#previews) of what agents build,
+  notifications, single sign-on and roles.
+- **[Stronger isolation](docs/install.md#pick-an-engine) when you want it.** gVisor, or a Kata VM for each agent.
 
-## How it works
-
-![A project on one machine: the CLI, three agents, the control sidecar and the proxy, which lets through the hosts you listed and denies the rest. The project and one on another machine dial out to the hub, where a browser or a phone connects.](assets/overview.svg)
-
-Egzo isolates agents in standard containers, with all file and network access denied by default. Network access goes
-through a built-in proxy that injects the credentials. Services, allowed hosts and file access are configured in a short
-YAML project file.
-
-Agents work as a team: they [message each other](docs/messaging.md), and an agent can [spawn the agents](docs/messaging.md#agents-that-spawn-agents)
-its template lists, to delegate. When one needs you, its question lands in your [inbox](docs/hub.md#the-inbox).
-
-Projects can live on different machines and connect out to a central hub over a WebSocket. There you control every agent, watch
-who talks to whom on the [Graph](docs/hub.md#graph), get [notifications](docs/hub.md#notifications) when they need you,
-and [invite other people](docs/hub-access.md#invites) to collaborate on your projects.
-
-Agents can expose [TCP/UDP ports on your LAN](docs/project-file.md#local-ports), so you can reach the Minecraft mod or game server
-your agent is working on. You can also use [web previews](docs/hub.md#previews) to securely access any web app it is working on,
-through the hub.
-
-## Features
-
-- **Claude Code, OpenCode, Codex and pi.** More harnesses planned.
-- **[Real TUIs](docs/managing-projects.md).** The harness's own interface, in your terminal or in the web UI. Or a [chat](docs/hub.md#rich-ui)
-  in the web UI, for OpenCode, Claude Code and pi.
-- **[Templates and instances](docs/project-file.md).** Declare an agent once, spawn as many instances as you need, each with its
-  own container, network and workspace.
-- **[Isolation by default](docs/security.md).** List the files your agents can reach.
-- **[gVisor and Kata](docs/install.md#pick-an-engine).** Optional, for stronger isolation. Under
-  [Kata](docs/kata.md), each agent is a VM with its own kernel, and can run Docker inside it. Sysbox and rootless Podman are
-  experimental.
-- **[Built-in HTTPS and SSH proxy](docs/sandboxing.md).** List the services your agents can reach, everything else is denied by default.
-- **[Credential injection](docs/security.md#how-secret-injection-works).** Agents can't leak tokens they never see.
-- **[Secrets](docs/project-file.md#vaults-and-secrets).** Read from `pass`, Vaultwarden/Bitwarden (through `bw`), environment variables or a `.env` file. Read-only: create and change secrets in your password manager.
-- **[Git integration](docs/workspaces.md).** A worktree or a [full clone](docs/workspaces.md#clone-mode) per agent, and multiple repos per agent.
-- **[Messaging](docs/messaging.md).** User to agent, agent to agent and agent to user. Through the hub's [inbox](docs/hub.md#the-inbox) too.
-- **[Agents spawn agents](docs/project-file.md#spawns).** A template lists what its agents may start. The children get their own
-  template's access, never their parent's.
-- **[Built-in browser](docs/browser.md).** Batteries included with Chromium and the Playwright MCP pre-installed in our default
-  harness images.
-- **[Your own tools](docs/images.md).** Add software to a harness image, or run any image with the `custom` harness.
-- **[The hub](docs/hub.md).** A web UI: every project and agent, terminals in the browser, previews of what agents build, single sign-on and per-project roles.
+No telemetry.
 
 ## Quick start
 
-You need Linux (amd64 or arm64) with Docker. Start the hub, the web UI, on this machine:
+You need Linux (amd64 or arm64) with Docker. Start the hub, the web UI:
 
 ```sh
 PW=$(openssl rand -hex 12); docker run -d --name egzo-hub --restart unless-stopped -p 8080:8080 \
@@ -70,146 +54,77 @@ PW=$(openssl rand -hex 12); docker run -d --name egzo-hub --restart unless-stopp
   ghcr.io/egzo-ai/egzo-hub:latest && echo "admin password: $PW"
 ```
 
-Open http://localhost:8080, sign in as `admin` and click **Set up your first project**: the page has the rest, from installing the CLI to
-linking the project. [The quick start](docs/quick-start.md) has every step, up to your first agent.
+Open http://localhost:8080, sign in as `admin` and click **Set up your first project**. The page takes you from installing the CLI to
+linking the project, and [the quick start](docs/quick-start.md) up to your first agent.
 
-This hub is plain HTTP, and other machines on your network can reach it. [The hub](docs/hub.md) says how to run it for real, behind TLS and
-single sign-on, for example with [`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github).
+This hub is plain HTTP, and other machines on your network can reach it. [The hub](docs/hub.md) says how to run it for real, with TLS and
+single sign-on. It is also optional: [work from the terminal alone](docs/local-operations.md).
 
-The hub is optional: [install the CLI](docs/install.md#get-egzo) and [work from the terminal alone](docs/local-operations.md).
-
-## Example: architect with Claude, code with OpenCode
-
-A GitHub repo and two agents. [`projects/multi-providers`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/multi-providers) has Claude Code,
-OpenCode and Codex in one project, ready to run.
+## One file for the whole project
 
 ```yaml
 # egzo.yaml
-secret_key: env/EGZO_PROJECT_SECRET_KEY    # seals what egzo keeps at rest: `openssl rand -hex 32`
-providers:                           # your accounts: the agents never see the real keys
+secret_key: env/EGZO_PROJECT_SECRET_KEY   # seals what egzo keeps at rest: `openssl rand -hex 32`
+providers:                                # the proxy holds the real key
   anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }
 
 egress:
-  default:                           # one profile for everyone; anything not allowed is denied
+  default:                                # everything not listed is denied
     allow: [platform.claude.com, models.opencode.ai]
     services:
       github: env/GITHUB_TOKEN
 
 workspaces:
   repo:
-    git: { url: https://github.com/egzo-ai/egzo.git, branch: main }
+    git: { url: https://github.com/you/shop.git, branch: main }
 
 agents:
   architect:
     harness: claude-code
     provider: anthropic
     workspaces: [repo]
-    prompt: ./prompts/architect.md   # "You are a senior software architect..."
-    spawns: [coder]                  # it may start coders, to hand them the work
-    # It's a sandbox, we can remove the annoying permission prompts and let it go full throttle.
-    settings:                        # Claude Code's settings
-      permissions: { defaultMode: bypassPermissions }
-      skipDangerousModePermissionPrompt: true
+    spawns: [coder]                       # it can start coders
 
   coder:
     harness: opencode
     provider: anthropic
     model: claude-sonnet-5-5
     workspaces: [repo]
-    prompt: ./prompts/coder.md       # "Make no mistake"
-    settings:                        # same for OpenCode
-      permissions: [{ action: "*", resource: "*", effect: allow }]
 ```
 
-Without `settings:` each harness runs with its own defaults and may stop to ask before a tool call
-([settings](docs/harnesses.md#settings)).
-
-Each `agents:` entry is a template: `egzo project up` starts the infra, `egzo agent spawn` starts a throwaway agent.
-
-```bash
-export ANTHROPIC_API_KEY=... GITHUB_TOKEN=...
-egzo project up                                       # the proxy, the control sidecar, the templates
-egzo agent spawn architect -m "I want to build my own agent orchestration system"
-egzo agent spawn coder issue-123 -m "Start work on the oldest backlog item" --attach
-egzo ps
+```sh
+# start the proxy and the control sidecar
+egzo project up
+# start an agent, with a task
+egzo agent spawn architect -m "Plan the 2.0 milestone"
+# open its real Claude Code TUI; detach with Ctrl-]
+egzo agent attach architect-1
 ```
 
-```text
-NAME             SERVICE    STATE    HEALTH   ACTIVITY  OPEN  WAITING  ACTOR     AGE  STALE  PORTS  STATUS
-architect-1      architect  running           working   1              operator  2m
-issue-123        coder      running           working   1              operator  1m
-myapp-control-1  control    running  healthy                                     3m
-myapp-proxy-1    proxy      running  healthy                                     3m
-```
-
-```bash
-egzo agent attach architect-1  # the real Claude Code TUI; detach with Ctrl-]
-egzo agent spawn coder review-123 -m "Review the new PR" --wait    # waits for the answer, exits 0 when done
-egzo agent rm review-123
-```
-
-## Similar projects
-
-I am aware of similar projects and took inspiration from some of them. [Scion](https://googlecloudplatform.github.io/scion/) was the
-main inspiration, and this is what I wanted to improve:
-
-- [declarative projects](docs/project-file.md) in a single config file, with no REST API or database to configure them.
-- [network and file isolation](docs/security.md) (sandbox), with [secret injection](docs/security.md#how-secret-injection-works)
-  through the proxy.
-- easily authenticate agents to claude/chatgpt/opencode-go using subscriptions and the normal browser based login flow.
-- explore enhanced container security using [gVisor](docs/gvisor.md), [rootless Podman](docs/podman.md),
-  [sysbox](docs/sysbox.md) and [Kata Containers](docs/kata.md).
-
-| | **egzo** | **Docker sbx** | **Claude Code (bubblewrap)** | **NVIDIA OpenShell** | **Scion** |
-|---|---|---|---|---|---|
-| **Config lives in** | one `egzo.yaml` | `sbxenv.yaml` (experimental) + `sbx policy` | `settings.json` files | policy YAML + gateway state | Hub database (UI, API, CLI) |
-| **Isolation** | container | microVM | shell commands only | container, kernel rules | container |
-| **Network** | denied by default | a preset you pick | allowlist | denied by default | open by default |
-| **Credentials** | kept in the proxy | kept in the proxy | in the agent by default | kept out of the agent | given to the agent |
-| **Your files** | the paths you declare | mounted by default | used in place | the paths you declare | worktree or clone |
-| **Web UI, chat** | yes | no | no | no | yes |
-| **License** | AGPL-3.0-only | proprietary | Apache-2.0 (sandbox part) | Apache-2.0 | Apache-2.0 |
-
-Docker sbx and OpenShell are sandboxes. Scion is more an orchestration platform. With Egzo I am attempting to do both.
-More of them in [Alternatives](docs/alternatives.md).
+[The project file](docs/project-file.md) has every setting, and
+[`projects/multi-providers`](https://github.com/egzo-ai/egzo-examples/tree/main/projects/multi-providers) is ready to run.
 
 ## Supported platforms
 
-Egzo needs a working Docker or Podman engine.
-
-Supported:
-
-- Docker engine on Linux (amd64 and arm64)
-- Docker with [gVisor](docs/gvisor.md)
-- Docker with [Kata Containers](docs/kata.md)
+**Supported:** Docker on Linux, alone, with [gVisor](docs/gvisor.md) or with [Kata Containers](docs/kata.md).
 
 [![docker](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-arm64](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-arm64.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
-Experimental:
-
-- Rootless Podman on Linux
-- Docker with [sysbox](docs/sysbox.md)
-- Windows, with Docker inside a [WSL2](docs/windows.md) distro
+**Experimental:** [rootless Podman](docs/podman.md), Docker with [sysbox](docs/sysbox.md), and Windows through [WSL2](docs/windows.md).
 
 [![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
-All of them on Ubuntu 26.04: other distributions with a supported engine likely work, but are untested.
+**Not yet:** macOS, and Windows with Docker Desktop ([#147](https://github.com/egzo-ai/egzo/issues/147)).
+[Installation](docs/install.md) has the details.
 
-Rootful Podman is unsupported: see [Using Podman](docs/podman.md).
+## Similar projects
 
-Not supported yet:
-
-- macOS, and Windows with Docker Desktop: [#147](https://github.com/egzo-ai/egzo/issues/147).
-
-See [Installation](docs/install.md) for more details.
-
-## Documentation
-
-See [`docs/`](docs/README.md): the CLI and the project file, then [the hub](docs/hub.md), the web UI.
+[Scion](https://googlecloudplatform.github.io/scion/) was the main inspiration. Most tools either sandbox an agent or orchestrate several of
+them; egzo tries to do both. [Alternatives](docs/alternatives.md) compares it with the others.
 
 ## License
 
