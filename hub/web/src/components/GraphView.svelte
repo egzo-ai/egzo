@@ -311,7 +311,7 @@
   .dot[data-s="idle-tasks"] { fill: var(--status-running); fill-opacity: .4; stroke: var(--status-running); }
   .dot[data-s="running"] { fill: var(--status-running); }
   .dot[data-s="starting"] { fill: var(--status-starting); }
-  .dot[data-s="waiting"] { fill: var(--status-waiting); }
+  .dot[data-s="waiting"] { fill: var(--status-waiting-fill); stroke: var(--status-waiting-edge); }
   .dot[data-s="error"] { fill: var(--status-error); }
   .dot[data-s="warn"] { fill: var(--status-warn); }
   .dot[data-s="stopped"] { fill: var(--status-stopped); }
@@ -334,7 +334,7 @@
   .legend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); margin: 0; }
   .legend i { display: inline-block; width: 22px; border-top: 2px solid var(--accent-line); vertical-align: middle; margin-right: var(--space-1); }
   .legend i.p { border-top: 2px dashed var(--status-unreachable); }
-  .env { color: var(--accent); }
+  .env { color: var(--status-waiting); }
   g.env { cursor: pointer; outline: none; }
   .env:focus-visible rect { stroke: var(--focus); }
   .tip { position: absolute; z-index: var(--z-menu); width: max-content; max-width: min(360px, calc(100% - 8px)); display: grid; gap: var(--space-1);

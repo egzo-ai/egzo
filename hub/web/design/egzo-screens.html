@@ -12,7 +12,7 @@
 :root {
   color-scheme: dark;
 
-  /* ── Surfaces: true black and pure grey. Neutrals are never tinted toward the orange ─────────── */
+  /* ── Surfaces: true black and pure grey. Neutrals are never tinted toward the accent ─────────── */
   --bg:            #000000;  /* page */
   --surface-1:     #0a0a0a;  /* panels, tables, tab strip */
   --surface-2:     #121212;  /* hover, raised rows, inputs */
@@ -29,25 +29,26 @@
   --border:        #262626;  /* hairlines between rows (decorative) */
   --border-strong: #6b6b6b;  /* inputs, controls: ≥3:1 */
 
-  /* ── Accent: orange. The only warm colour in the UI ────────────────────────────────────── */
-  --accent:        #ff9500;  /* fills: primary buttons, active tab rule, cursor */
-  --accent-hover:  #ffaa33;
-  --accent-text:   #ff9f1f;  /* accent used as text/links (≥9:1) */
-  --on-accent:     #140a00;  /* text on accent fills (9:1) */
-  --accent-soft:   rgb(245 245 245 / 0.08);  /* selected row bg: a neutral lift (an orange wash reads brown in dark, peach in light) */
-  --accent-line:   rgb(255 149 0 / 0.62);
-  --focus:         #ffc061;  /* focus ring, always 2px + 2px offset */
-  --brand:         #ff9500;  /* the logo's orange, same as the UI */
-  --logo-front:    #ff9500;  /* front container */
-  --logo-prompt:   #000000;  /* the >_ knocked out of it */
-  --logo-line-1:   #6b6b6b;  /* back container outline (neutral) */
-  --logo-line-2:   #b3b3b3;  /* middle container outline (neutral) */
+  /* ── Accent: blue, the highlight: buttons, links, selected tabs, focus. Never orange: orange means an agent needs you ── */
+  --accent:        #6ea0ff;  /* fills: primary buttons, active tab rule, cursor */
+  --accent-hover:  #94b9ff;
+  --accent-text:   #94b9ff;  /* accent used as text/links (≥8:1) */
+  --on-accent:     #00102e;  /* text on accent fills (7:1) */
+  --accent-soft:   rgb(245 245 245 / 0.08);  /* selected row bg: a neutral lift, so the blue stays a mark */
+  --accent-line:   rgb(110 160 255 / 0.62);
+  --focus:         #a9c6ff;  /* focus ring, always 2px + 2px offset */
+  --brand:         #6ea0ff;  /* same as the accent */
 
   /* ── Status (each paired with a glyph; never colour alone) ─────────── */
   --status-running:      #7fd67f;  /* ● running / working */
   --status-running-soft: rgb(127 214 127 / 0.12);
-  --status-waiting:      #5cc8ff;  /* ? waiting on a human answer */
-  --status-waiting-soft: rgb(92 200 255 / 0.13);
+  --status-starting:     #94b9ff;  /* ◐ a task in progress: spawning, starting, stopping, removing */
+  --status-starting-soft: rgb(110 160 255 / 0.15);
+  --status-waiting:      #ffab3d;  /* ? waiting on a human answer: the only orange in the UI */
+  --status-waiting-soft: rgb(255 149 0 / 0.16);
+  --status-waiting-fill: #ffab3d;  /* squares and counts: a full orange in both themes, where the light text colour reads brown */
+  --status-waiting-edge: #ffab3d;  /* the edge of a fill: ≥3:1 on every surface */
+  --on-waiting:          #140a00;  /* text on a fill (≥8:1) */
   --status-stopped:      #8a8a8a;  /* ■ stopped / exited */
   --status-stopped-soft: rgb(138 138 138 / 0.12);
   --status-error:        #ff6464;  /* ✕ error / unhealthy / refused */
@@ -60,9 +61,9 @@
   /* ── Terminal theme (xterm.js ITheme; read at runtime, see docs) ──── */
   --term-bg:          #000000;
   --term-fg:          #f0f0f0;
-  --term-cursor:      #ff9500;
+  --term-cursor:      #6ea0ff;
   --term-cursor-accent: #000000;
-  --term-selection:   rgb(255 149 0 / 0.3);
+  --term-selection:   rgb(110 160 255 / 0.3);
   --term-black:       #121212;  --term-bright-black:   #777777;
   --term-red:         #ff6b5e;  --term-bright-red:     #ff9a8f;
   --term-green:       #8fd18a;  --term-bright-green:   #b6e8a8;
@@ -72,8 +73,8 @@
   --term-cyan:        #5cc8ff;  --term-bright-cyan:    #9edfff;
   --term-white:       #cccccc;  --term-bright-white:   #ffffff;
 
-  /* ── Faint glow on orange rules (dark only; set to none to disable) ─ */
-  --glow-accent:   0 0 6px rgb(255 149 0 / 0.45);
+  /* ── Faint glow on accent rules (dark only; set to none to disable) ─ */
+  --glow-accent:   0 0 6px rgb(110 160 255 / 0.45);
 
   /* ── Elevation: borders, not shadows; one shadow for floating layers ─ */
   --shadow-float:  0 10px 30px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border);
@@ -145,7 +146,7 @@
   --z-hud:    80;   /* leader-key overlay */
 }
 
-/* ── Light: mid slate grey, near-black text. Orange only as fills, rules and underlines, never as text or a tint ── */
+/* ── Light: mid slate grey, near-black text. Blue is the accent; orange only marks what waits for you ── */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
@@ -153,18 +154,18 @@
     --overlay: rgb(11 18 18 / 0.45);
     --text: #0b1212; --text-2: #2f3c3c; --text-3: #4b5858; --text-invert: #eef2f2;
     --border: #b4c0c0; --border-strong: #667272;
-    --accent: #ff9500; --accent-hover: #eb8900; --accent-text: #0b1212; --on-accent: #140a00;
-    --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #ff9500;
-    --focus: #0b1212; --brand: #ff9500;
-    --logo-front: #0b1212; --logo-prompt: #ff9500; --logo-line-1: #667272; --logo-line-2: #2f3c3c;
+    --accent: #2457d6; --accent-hover: #1b43a8; --accent-text: #1b43a8; --on-accent: #ffffff;
+    --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #2457d6;
+    --focus: #0b1212; --brand: #2457d6;
     --status-running: #226024; --status-running-soft: rgb(39 112 43 / 0.10);
-    --status-waiting: #095888; --status-waiting-soft: rgb(9 100 154 / 0.10);
+    --status-starting: #1b43a8; --status-starting-soft: rgb(36 87 214 / 0.12);
+    --status-waiting: #7a3c00; --status-waiting-soft: #ffe2b8; --status-waiting-fill: #ff9500; --status-waiting-edge: #7a3c00;
     --status-stopped: #4b5858; --status-stopped-soft: rgb(75 88 88 / 0.12);
     --status-error: #a32125;   --status-error-soft: rgb(184 36 43 / 0.09);
     --status-unreachable: #5d3eaa; --status-unreachable-soft: rgb(101 68 184 / 0.09);
     --status-warn: #6b5200;    --status-warn-soft: rgb(255 204 0 / 0.28);
-    --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #ff9500; --term-cursor-accent: #f4f7f7;
-    --term-selection: rgb(255 149 0 / 0.3);
+    --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #2457d6; --term-cursor-accent: #f4f7f7;
+    --term-selection: rgb(36 87 214 / 0.3);
     --term-black: #0b1212; --term-bright-black: #4f5e5e;
     --term-red: #b8242b; --term-bright-red: #d1453f;
     --term-green: #27702b; --term-bright-green: #3a8a3c;
@@ -183,18 +184,18 @@
   --overlay: rgb(11 18 18 / 0.45);
   --text: #0b1212; --text-2: #2f3c3c; --text-3: #4b5858; --text-invert: #eef2f2;
   --border: #b4c0c0; --border-strong: #667272;
-  --accent: #ff9500; --accent-hover: #eb8900; --accent-text: #0b1212; --on-accent: #140a00;
-  --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #ff9500;
-  --focus: #0b1212; --brand: #ff9500;
-  --logo-front: #0b1212; --logo-prompt: #ff9500; --logo-line-1: #667272; --logo-line-2: #2f3c3c;
+  --accent: #2457d6; --accent-hover: #1b43a8; --accent-text: #1b43a8; --on-accent: #ffffff;
+  --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #2457d6;
+  --focus: #0b1212; --brand: #2457d6;
   --status-running: #226024; --status-running-soft: rgb(39 112 43 / 0.10);
-  --status-waiting: #095888; --status-waiting-soft: rgb(9 100 154 / 0.10);
+  --status-starting: #1b43a8; --status-starting-soft: rgb(36 87 214 / 0.12);
+  --status-waiting: #7a3c00; --status-waiting-soft: #ffe2b8; --status-waiting-fill: #ff9500; --status-waiting-edge: #7a3c00;
   --status-stopped: #4b5858; --status-stopped-soft: rgb(75 88 88 / 0.12);
   --status-error: #a32125;   --status-error-soft: rgb(184 36 43 / 0.09);
   --status-unreachable: #5d3eaa; --status-unreachable-soft: rgb(101 68 184 / 0.09);
   --status-warn: #6b5200;    --status-warn-soft: rgb(255 204 0 / 0.28);
-  --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #ff9500; --term-cursor-accent: #f4f7f7;
-  --term-selection: rgb(255 149 0 / 0.3);
+  --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #2457d6; --term-cursor-accent: #f4f7f7;
+  --term-selection: rgb(36 87 214 / 0.3);
   --term-black: #0b1212; --term-bright-black: #4f5e5e;
   --term-red: #b8242b; --term-bright-red: #d1453f;
   --term-green: #27702b; --term-bright-green: #3a8a3c;
@@ -246,7 +247,6 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .btn[data-variant="primary"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: var(--weight-bold); }
 .btn[data-variant="primary"]:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-:root[data-theme="light"] .btn[data-variant="primary"] { border-color: var(--accent-text); }
 .btn[data-variant="danger"] { color: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 55%, transparent); background: transparent; }
 .btn[data-variant="danger"]:hover { background: var(--status-error-soft); border-color: var(--status-error); }
 .btn[data-variant="danger-solid"] { background: var(--status-error); color: var(--text-invert); border-color: var(--status-error); font-weight: var(--weight-bold); }
@@ -279,7 +279,7 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .pill[data-s="running"]  { --c: var(--status-running); --c-soft: var(--status-running-soft); }
 .pill[data-s="running"]::before { content: "●"; }
 .pill[data-s="working"]  { --c: var(--status-running); --c-soft: var(--status-running-soft); }
-.pill[data-s="working"]::before { content: "▶"; font-size: 8px; animation: pulse 1.4s var(--ease-out) infinite; }
+.pill[data-s="working"]::before { content: ""; width: 7px; height: 8px; margin: 0 1.5px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); animation: pulse 1.4s var(--ease-out) infinite; }
 .pill[data-s="idle"]     { --c: var(--status-running); --c-soft: transparent; }
 .pill[data-s="idle"]::before { content: "○"; }
 .pill[data-s="done"]     { --c: var(--status-running); --c-soft: transparent; }
@@ -306,7 +306,7 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .dot { --c: var(--status-stopped); width: 8px; height: 8px; border-radius: 1px; background: var(--c); flex: none; display: inline-block; }
 .dot[data-s="running"], .dot[data-s="working"], .dot[data-s="idle"] { --c: var(--status-running); }
 .dot[data-s="idle"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); }
-.dot[data-s="waiting"] { --c: var(--status-waiting); }
+.dot[data-s="waiting"] { --c: var(--status-waiting-fill); box-shadow: inset 0 0 0 1px var(--status-waiting-edge); }
 .dot[data-s="error"] { --c: var(--status-error); }
 .dot[data-s="unreachable"] { --c: var(--status-unreachable); background: transparent; box-shadow: inset 0 0 0 1.5px var(--c); border-radius: 50%; }
 .dot[data-s="starting"] { --c: var(--accent); animation: blink var(--blink); }
@@ -731,7 +731,6 @@ html, body { height: 100%; }
 <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 2.75v10.5 M2.75 8h10.5"/></symbol>
 <symbol id="i-engine" viewBox="0 0 16 16"><path d="M1.75 2.25h12.5v4.5H1.75z M1.75 9.25h12.5v4.5H1.75z M4.25 4.5h1 M4.25 11.5h1 M8 4.5h3.75 M8 11.5h3.75"/></symbol>
 <symbol id="i-key" viewBox="0 0 16 16"><path d="M7.5 10.5a2.75 2.75 0 1 1-5.5 0 2.75 2.75 0 0 1 5.5 0z M6.75 8.5l6.5-6.5 M10.5 4.75l1.75 1.75"/></symbol>
-<symbol id="i-bot" viewBox="0 0 16 16"><path d="M4.75 4.75h6.5a2.25 2.25 0 0 1 2.25 2.25v4a2.25 2.25 0 0 1-2.25 2.25h-6.5A2.25 2.25 0 0 1 2.5 11V7a2.25 2.25 0 0 1 2.25-2.25z M8 4.75V2.75 M5.75 8.25h1 M9.25 8.25h1"/><circle cx="8" cy="2" r=".75"/></symbol>
 <symbol id="i-users" viewBox="0 0 16 16"><path d="M8.5 5.25a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z M1.5 13.75c0-2.5 2-4.25 4.5-4.25s4.5 1.75 4.5 4.25 M10.75 3a2.25 2.25 0 0 1 0 4.5 M12.25 9.75c1.4.6 2.25 2 2.25 4"/></symbol>
 <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.5l5.5 2v4.25c0 3.25-2.25 5.5-5.5 6.75-3.25-1.25-5.5-3.5-5.5-6.75V3.5z"/></symbol>
 <symbol id="i-list" viewBox="0 0 16 16"><path d="M2.25 4h1.5 M6 4h7.75 M2.25 8h1.5 M6 8h7.75 M2.25 12h1.5 M6 12h7.75"/></symbol>
@@ -762,6 +761,7 @@ html, body { height: 100%; }
 <symbol id="i-swap" viewBox="0 0 16 16"><path d="M2 5h11 M10 2l3 3-3 3 M14 11H3 M6 8l-3 3 3 3"/></symbol>
 <symbol id="i-plug-off" viewBox="0 0 16 16"><path d="M2 14l3-3 M5.5 6.5l4 4 M4.5 7.5l-.75.75a2.5 2.5 0 0 0 3.5 3.5l.75-.75 M10 2l-2 2 M14 6l-2 2 M7 5l1-1 3.5 3.5-1 1z M2 2l12 12"/></symbol>
 
+<symbol id="i-bot" viewBox="0 0 16 16"><path d="M4.75 4.75h6.5a2.25 2.25 0 0 1 2.25 2.25v4a2.25 2.25 0 0 1-2.25 2.25h-6.5A2.25 2.25 0 0 1 2.5 11V7a2.25 2.25 0 0 1 2.25-2.25z M8 4.75V2.75 M5.75 8.25h1 M9.25 8.25h1"/><circle cx="8" cy="2" r=".75"/></symbol>
 </svg>
 
 <div id="root"></div>
@@ -943,7 +943,7 @@ const eng = (n) => { const e = ENGINES.find((x) => x.name === n); return `<span 
 const actLabel = { working: 'working', idle: 'idle', waiting: 'waiting for you', starting: 'starting', stopped: 'stopped', unknown: 'unknown' };
 const tabById = (id) => S.tabs.find((t) => t.id === id);
 const tabFor = (agent, project = 'payments') => S.tabs.find((t) => t.agent === agent && t.project === project);
-const LOGO = `<svg viewBox="0 0 32 32" aria-hidden="true" class="logo-mark"><path d="M12 6V2h18v18h-4" fill="none" stroke="var(--logo-line-1)" stroke-width="2"/><path d="M7 11V7h18v18h-4" fill="none" stroke="var(--logo-line-2)" stroke-width="2"/><rect x="1" y="11" width="20" height="20" rx="1.5" fill="var(--logo-front)"/><path d="M6 16.5l4 4-4 4M12 25.5h5" fill="none" stroke="var(--logo-prompt)" stroke-width="2.5" stroke-linecap="square"/></svg>`;
+const LOGO = `<svg viewBox="0 0 16 16" aria-hidden="true" class="logo-mark"><rect x="7" y="0" width="2" height="3" rx=".6" fill="#FF4F5E"/><rect x="0" y="2" width="16" height="14" rx="5" fill="#3D7BFF"/><rect x="2" y="4" width="12" height="10" rx="4" fill="#0B1212"/><path d="M3 13V9A3 3 0 0 1 6 6H10A3 3 0 0 1 13 9V11A3 3 0 0 1 10 14H6A3 3 0 0 1 3 11Z" fill="#FF9500"/><rect x="4" y="8" width="3" height="3" rx="1" fill="#fff"/><rect x="9" y="8" width="3" height="3" rx="1" fill="#fff"/><rect x="5" y="9" width="2" height="2" rx=".3" fill="#0B1212"/><rect x="10" y="9" width="2" height="2" rx=".3" fill="#0B1212"/></svg>`;
 
 function toast(text, tone = 'ok') {
   const el = document.createElement('div');
@@ -1208,7 +1208,7 @@ function pageAgent(down) {
 
 function pageSignin() {
   return `<div class="signin"><div class="box">
-    <div class="mark" role="img" aria-label="egzo hub"><svg viewBox="0 0 214.0 38" aria-hidden="true" class="logo-lockup" style="width:260px;height:auto"><path d="M12 6V2h18v18h-4" fill="none" stroke="var(--logo-line-1)" stroke-width="2"/><path d="M7 11V7h18v18h-4" fill="none" stroke="var(--logo-line-2)" stroke-width="2"/><rect x="1" y="11" width="20" height="20" rx="1.5" fill="var(--logo-front)"/><path d="M6 16.5l4 4-4 4M12 25.5h5" fill="none" stroke="var(--logo-prompt)" stroke-width="2.5" stroke-linecap="square"/><g transform="translate(42 29) scale(.3)"><path d="M17.900000000000002 -36.1H54.0L50.300000000000004 -30.900000000000002Q50.300000000000004 -41.0 46.7 -46.3Q43.1 -51.6 36.2 -51.6Q28.700000000000003 -51.6 24.5 -46.05Q20.3 -40.5 20.3 -30.5Q20.3 -19.8 24.5 -14.100000000000001Q28.700000000000003 -8.4 36.5 -8.4Q41.6 -8.4 45.400000000000006 -10.95Q49.2 -13.5 51.800000000000004 -18.400000000000002H62.1Q60.6 -12.200000000000001 57.05 -7.700000000000001Q53.5 -3.2 48.25 -0.8Q43.0 1.6 36.5 1.6Q28.1 1.6 22.05 -2.2Q16.0 -6.0 12.8 -13.200000000000001Q9.600000000000001 -20.400000000000002 9.600000000000001 -30.5Q9.600000000000001 -40.1 12.850000000000001 -47.05Q16.1 -54.0 22.1 -57.8Q28.1 -61.6 36.2 -61.6Q43.900000000000006 -61.6 49.300000000000004 -58.0Q54.7 -54.400000000000006 57.6 -47.550000000000004Q60.5 -40.7 60.5 -31.0Q60.5 -29.900000000000002 60.45 -28.700000000000003Q60.400000000000006 -27.5 60.300000000000004 -26.400000000000002H17.900000000000002Z M129.8 -2.0Q129.8 5.2 126.65 10.5Q123.5 15.8 117.65 18.700000000000003Q111.80000000000001 21.6 103.6 21.6Q96.0 21.6 90.3 19.25Q84.6 16.900000000000002 81.3 12.55Q78.0 8.200000000000001 77.7 2.3000000000000003H88.2Q89.8 6.800000000000001 93.8 9.200000000000001Q97.8 11.600000000000001 103.6 11.600000000000001Q110.80000000000001 11.600000000000001 114.80000000000001 7.850000000000001Q118.80000000000001 4.1000000000000005 118.80000000000001 -2.7V-9.1H115.80000000000001Q113.80000000000001 -6.2 110.0 -4.5Q106.2 -2.8000000000000003 101.8 -2.8000000000000003Q94.5 -2.8000000000000003 89.1 -6.3500000000000005Q83.7 -9.9 80.80000000000001 -16.5Q77.9 -23.1 77.9 -32.0Q77.9 -41.1 80.80000000000001 -47.75Q83.7 -54.400000000000006 89.1 -58.0Q94.5 -61.6 101.8 -61.6Q106.30000000000001 -61.6 110.10000000000001 -59.8Q113.9 -58.0 115.80000000000001 -55.0H118.80000000000001V-60.0H129.8ZM88.8 -32.0Q88.8 -22.900000000000002 92.85 -17.8Q96.9 -12.700000000000001 104.1 -12.700000000000001Q111.4 -12.700000000000001 115.45 -17.8Q119.5 -22.900000000000002 119.5 -32.0Q119.5 -41.1 115.45 -46.2Q111.4 -51.300000000000004 104.1 -51.300000000000004Q96.9 -51.300000000000004 92.85 -46.2Q88.8 -41.1 88.8 -32.0Z M152.4 -60.0H197.6V-40.900000000000006L159.3 -11.3V-10.3H197.6V0.0H152.4V-19.1L190.7 -48.7V-49.7H152.4Z M245.0 1.6Q236.7 1.6 230.6 -2.25Q224.5 -6.1000000000000005 221.15 -13.200000000000001Q217.8 -20.3 217.8 -30.0Q217.8 -39.7 221.15 -46.800000000000004Q224.5 -53.900000000000006 230.6 -57.75Q236.7 -61.6 245.0 -61.6Q253.4 -61.6 259.45 -57.75Q265.5 -53.900000000000006 268.85 -46.800000000000004Q272.2 -39.7 272.2 -30.0Q272.2 -20.3 268.85 -13.200000000000001Q265.5 -6.1000000000000005 259.45 -2.25Q253.4 1.6 245.0 1.6ZM245.0 -8.700000000000001Q252.7 -8.700000000000001 257.0 -14.3Q261.3 -19.900000000000002 261.3 -30.0Q261.3 -40.1 257.0 -45.7Q252.7 -51.300000000000004 245.0 -51.300000000000004Q237.3 -51.300000000000004 233.0 -45.7Q228.7 -40.1 228.7 -30.0Q228.7 -19.900000000000002 233.0 -14.3Q237.3 -8.700000000000001 245.0 -8.700000000000001Z" fill="var(--text)"/></g><g transform="translate(129.0 29) scale(.3)"><path d="M57.1 -84.80000000000001 22.400000000000002 17.0H12.9L47.6 -84.80000000000001Z M82.0 0.0V-84.80000000000001H91.6V-55.0H94.4Q96.7 -58.0 100.4 -59.650000000000006Q104.1 -61.300000000000004 108.5 -61.300000000000004Q114.9 -61.300000000000004 119.5 -58.5Q124.1 -55.7 126.64999999999999 -50.650000000000006Q129.2 -45.6 129.2 -38.7V0.0H119.6V-36.1Q119.6 -43.900000000000006 116.0 -48.0Q112.4 -52.1 105.6 -52.1Q98.8 -52.1 95.19999999999999 -48.0Q91.6 -43.900000000000006 91.6 -36.1V0.0Z M198.0 -59.800000000000004V0.0H188.4V-4.800000000000001H185.6Q183.3 -1.8 179.60000000000002 -0.15000000000000002Q175.9 1.5 171.5 1.5Q165.2 1.5 160.55 -1.25Q155.9 -4.0 153.35000000000002 -9.100000000000001Q150.8 -14.200000000000001 150.8 -21.1V-59.800000000000004H160.4V-23.6Q160.4 -15.9 164.0 -11.75Q167.6 -7.6000000000000005 174.4 -7.6000000000000005Q181.2 -7.6000000000000005 184.8 -11.75Q188.4 -15.9 188.4 -23.6V-59.800000000000004Z M248.9 1.5Q243.9 1.5 239.75 -0.5Q235.6 -2.5 233.5 -6.0H230.7V0.0H221.1V-84.80000000000001H230.7V-53.7H233.5Q235.6 -57.300000000000004 239.75 -59.300000000000004Q243.9 -61.300000000000004 248.9 -61.300000000000004Q256.3 -61.300000000000004 261.8 -57.45Q267.3 -53.6 270.25 -46.6Q273.2 -39.6 273.2 -29.900000000000002Q273.2 -20.200000000000003 270.25 -13.150000000000002Q267.3 -6.1000000000000005 261.8 -2.3000000000000003Q256.3 1.5 248.9 1.5ZM247.0 -7.5Q254.9 -7.5 259.25 -13.4Q263.6 -19.3 263.6 -29.900000000000002Q263.6 -40.5 259.25 -46.400000000000006Q254.9 -52.300000000000004 247.0 -52.300000000000004Q239.1 -52.300000000000004 234.7 -46.400000000000006Q230.3 -40.5 230.3 -29.900000000000002Q230.3 -19.3 234.7 -13.4Q239.1 -7.5 247.0 -7.5Z" fill="var(--text-3)"/></g></svg></div>
+    <div class="mark" role="img" aria-label="egzo hub"><svg viewBox="0 0 16 16" aria-hidden="true" class="logo-mark" style="width:56px;height:56px"><rect x="7" y="0" width="2" height="3" rx=".6" fill="#FF4F5E"/><rect x="0" y="2" width="16" height="14" rx="5" fill="#3D7BFF"/><rect x="2" y="4" width="12" height="10" rx="4" fill="#0B1212"/><path d="M3 13V9A3 3 0 0 1 6 6H10A3 3 0 0 1 13 9V11A3 3 0 0 1 10 14H6A3 3 0 0 1 3 11Z" fill="#FF9500"/><rect x="4" y="8" width="3" height="3" rx="1" fill="#fff"/><rect x="9" y="8" width="3" height="3" rx="1" fill="#fff"/><rect x="5" y="9" width="2" height="2" rx=".3" fill="#0B1212"/><rect x="10" y="9" width="2" height="2" rx=".3" fill="#0B1212"/></svg> <b>egzo hub</b></div>
 <pre class="boot" aria-hidden="true">hub.example.dev · egzo-hub 0.9.2
 engines ....... <span class="ok">3 configured</span>
 identity ...... OIDC (sso.example.dev)

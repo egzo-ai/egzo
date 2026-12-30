@@ -41,6 +41,9 @@
   --status-starting-soft: rgb(110 160 255 / 0.15);
   --status-waiting:      #ffab3d;  /* ? waiting on a human answer: the only orange in the UI */
   --status-waiting-soft: rgb(255 149 0 / 0.16);
+  --status-waiting-fill: #ffab3d;  /* squares and counts: a full orange in both themes, where the light text colour reads brown */
+  --status-waiting-edge: #ffab3d;  /* the edge of a fill: ≥3:1 on every surface */
+  --on-waiting:          #140a00;  /* text on a fill (≥8:1) */
   --status-stopped:      #8a8a8a;  /* ■ stopped / exited */
   --status-stopped-soft: rgb(138 138 138 / 0.12);
   --status-error:        #ff6464;  /* ✕ error / unhealthy / refused */
@@ -151,7 +154,7 @@
     --focus: #0b1212; --brand: #2457d6;
     --status-running: #226024; --status-running-soft: rgb(39 112 43 / 0.10);
     --status-starting: #1b43a8; --status-starting-soft: rgb(36 87 214 / 0.12);
-    --status-waiting: #7a3c00; --status-waiting-soft: rgb(255 149 0 / 0.22);
+    --status-waiting: #7a3c00; --status-waiting-soft: #ffe2b8; --status-waiting-fill: #ff9500; --status-waiting-edge: #7a3c00;
     --status-stopped: #4b5858; --status-stopped-soft: rgb(75 88 88 / 0.12);
     --status-error: #a32125;   --status-error-soft: rgb(184 36 43 / 0.09);
     --status-unreachable: #5d3eaa; --status-unreachable-soft: rgb(101 68 184 / 0.09);
@@ -181,7 +184,7 @@
   --focus: #0b1212; --brand: #2457d6;
   --status-running: #226024; --status-running-soft: rgb(39 112 43 / 0.10);
   --status-starting: #1b43a8; --status-starting-soft: rgb(36 87 214 / 0.12);
-  --status-waiting: #7a3c00; --status-waiting-soft: rgb(255 149 0 / 0.22);
+  --status-waiting: #7a3c00; --status-waiting-soft: #ffe2b8; --status-waiting-fill: #ff9500; --status-waiting-edge: #7a3c00;
   --status-stopped: #4b5858; --status-stopped-soft: rgb(75 88 88 / 0.12);
   --status-error: #a32125;   --status-error-soft: rgb(184 36 43 / 0.09);
   --status-unreachable: #5d3eaa; --status-unreachable-soft: rgb(101 68 184 / 0.09);

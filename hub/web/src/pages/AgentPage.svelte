@@ -180,7 +180,7 @@
         {#if a.task.canDismiss}<button class="btn" data-size="sm" onclick={dismiss}>Dismiss</button>{/if}</div>
     {/if}
     {#if a.waiting}
-      <div class="banner" data-tone="info" role="status"><span class="tag">? Waiting for an answer</span><div class="body">The agent asked a question and nobody has answered it. Answer it in the terminal, or from a messaging client.</div></div>
+      <div class="banner" data-tone="waiting" role="status"><span class="tag">? Waiting for an answer</span><div class="body">The agent asked a question and nobody has answered it. Answer it in the terminal, or from a messaging client.</div></div>
     {/if}
 
     {#if overseeing}

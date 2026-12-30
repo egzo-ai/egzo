@@ -32,8 +32,6 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .btn[data-variant="primary"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: var(--weight-bold); }
 .btn[data-variant="primary"]:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-/* the terminal pane is always dark (.theme-dark, see tokens.css): the light border does not belong there */
-:root[data-theme="light"] .btn[data-variant="primary"]:not(.theme-dark *) { border-color: #b37a00; }
 .btn[data-variant="danger"] { color: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 55%, transparent); background: transparent; }
 .btn[data-variant="danger"]:hover { background: var(--status-error-soft); border-color: var(--status-error); }
 .btn[data-variant="danger-solid"] { background: var(--status-error); color: var(--text-invert); border-color: var(--status-error); font-weight: var(--weight-bold); }
@@ -68,7 +66,8 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .pill[data-s="running"]  { --c: var(--status-running); --c-soft: var(--status-running-soft); }
 .pill[data-s="running"]::before { content: "●"; }
 .pill[data-s="working"]  { --c: var(--status-running); --c-soft: var(--status-running-soft); }
-.pill[data-s="working"]::before { content: "▶"; font-size: 8px; animation: pulse 1.4s var(--ease-out) infinite; }
+/* ▶, drawn: some fonts have it only as an emoji, an orange box */
+.pill[data-s="working"]::before { content: ""; width: 7px; height: 8px; margin: 0 1.5px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); animation: pulse 1.4s var(--ease-out) infinite; }
 .pill[data-s="idle"], .pill[data-s="idle-tasks"] { --c: var(--status-running); --c-soft: transparent; }
 .pill[data-s="idle"]::before, .pill[data-s="idle-tasks"]::before { content: "○"; }
 .pill[data-s="done"]     { --c: var(--status-running); --c-soft: transparent; }
@@ -102,7 +101,7 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 /* idle with background tasks running: the idle box, its level going up and down */
 .dot[data-s="idle-tasks"] { background: linear-gradient(var(--c), var(--c)) bottom / 100% 50% no-repeat; box-shadow: inset 0 0 0 1.5px var(--c); animation: level 1.6s ease-in-out infinite alternate; }
 @keyframes level { from { background-size: 100% 25%; } to { background-size: 100% 70%; } }
-.dot[data-s="waiting"] { --c: var(--status-waiting); }
+.dot[data-s="waiting"] { --c: var(--status-waiting-fill); box-shadow: inset 0 0 0 1px var(--status-waiting-edge); }
 .dot[data-s="error"] { --c: var(--status-error); }
 .dot[data-s="warn"] { --c: var(--status-warn); }
 .dot[data-s="unreachable"] { --c: var(--status-unreachable); background: var(--status-unreachable-soft); box-shadow: none; border: 1px dashed var(--c); }
@@ -121,6 +120,8 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 /* ── Badges: neutral metadata ───────────────────────────────────────── */
 .badge { display: inline-flex; align-items: center; gap: var(--space-1); height: 18px; padding: 0 6px; font-size: var(--text-2xs);
   color: var(--text-2); border: 1px solid var(--border); border-radius: var(--radius-1); white-space: nowrap; background: var(--surface-1); }
+/* how many things wait for the person: the one count that stands out */
+.badge[data-tone="waiting"] { color: var(--on-waiting); border-color: var(--status-waiting-edge); background: var(--status-waiting-fill); font-weight: var(--weight-bold); }
 .badge[data-tone="accent"] { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
 
 /* ── Tables ─────────────────────────────────────────────────────────── */
@@ -197,6 +198,7 @@ fieldset.group legend { padding: 0 var(--space-1); font-size: var(--text-xs); co
 .banner[data-tone="unreachable"] { --c: var(--status-unreachable); --c-soft: var(--status-unreachable-soft); border-style: dashed; border-left-style: solid; }
 .banner[data-tone="warn"] { --c: var(--status-warn); --c-soft: var(--status-warn-soft); }
 .banner[data-tone="error"] { --c: var(--status-error); --c-soft: var(--status-error-soft); }
+.banner[data-tone="waiting"] { --c: var(--status-waiting); --c-soft: var(--status-waiting-soft); }
 .banner[data-tone="info"] { --c: var(--accent-text); --c-soft: var(--accent-soft); }
 
 /* ── Toasts (bottom-right, stack, 5s; errors stay until dismissed) ──── */

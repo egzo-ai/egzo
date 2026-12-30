@@ -185,7 +185,7 @@
   .choice { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); cursor: pointer; }
   .choice:hover:not(:disabled) { border-color: var(--accent); }
   .choice[data-recommended] { border-color: var(--accent); }
-  .choice:first-child { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast, #fff); }
+  .choice:first-child { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .choice:disabled { opacity: 0.6; cursor: default; }
   .options { display: grid; gap: 6px; }
   .opt { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
@@ -193,7 +193,7 @@
   .text { font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); min-width: 0; width: 100%; box-sizing: border-box; }
   .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .primary, .ghost { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 10px; cursor: pointer; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); }
-  .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast, #fff); }
+  .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .primary:disabled, .ghost:disabled { opacity: 0.55; cursor: default; }
   .muted { color: var(--text-3); font-size: 14px; margin: 0; }
   .link { margin: 0; font-size: 14px; }
