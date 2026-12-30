@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(here, process.env.EGZO_DOCS_ROOT || '..');
 export const ref = process.env.EGZO_DOCS_REF || 'main';
+// The hub image of the version the docs describe, for the commands people copy.
+export const hubImage = `ghcr.io/egzo-ai/egzo-hub:${ref === 'main' ? 'latest' : ref}`;
 export const docs = path.join(root, 'docs');
 // Where the site is served. The workflow gives the address GitHub Pages has: https://egzo.ai/, or one with a path
 // (https://egzo-ai.github.io/egzo/), which every link then starts with.
