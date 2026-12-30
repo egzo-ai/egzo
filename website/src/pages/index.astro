@@ -205,6 +205,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     --text-2: light-dark(#4a5353, #b3b3b3);
     --border: light-dark(#d9d9d9, #262626);
     --accent: #ff9500;
+    --line: var(--accent);
+    --btn: var(--accent); --on-btn: #140a00; --btn-hover: #ffaa33;
     --field: light-dark(#ffdfad, #241703);
     --tint: light-dark(#fff1da, #160e02);
     /* the poses' speech bubble is white and their zzz black: this stays a mid tone in both themes */
@@ -220,7 +222,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   h3 { margin: 0 0 1.25rem; font-size: 1.1rem; }
   p { margin: 0 0 1rem; text-wrap: pretty; }
   img { display: block; max-width: 100%; height: auto; }
-  a { color: inherit; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
+  a { color: inherit; text-decoration-color: var(--line); text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
   a:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
   .top { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
@@ -232,8 +234,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   }
   @keyframes egzo-wave { 50% { transform: rotate(12deg); } }
   nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem; }
-  .button { padding: 0.65rem 1.1rem; border-radius: 4px; background: var(--accent); color: #140a00; font-weight: 700; text-decoration: none; }
-  .button:hover { background: #ffaa33; }
+  .button { padding: 0.65rem 1.1rem; border-radius: 4px; background: var(--btn); color: var(--on-btn); font-weight: 700; text-decoration: none; }
+  .button:hover { background: var(--btn-hover); }
 
   .split { display: grid; gap: 2.5rem clamp(2rem, 6vw, 5rem); align-items: center; }
   .split > * { min-width: 0; }
@@ -241,10 +243,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .field, .tint { --text-2: light-dark(#4a4335, #c9bfae); --border: light-dark(#dcb679, #4d3a1c); --panel: light-dark(#fff6e6, #120b01); }
   .tint { background: var(--tint); }
   /* On the orange field the button is ink, in light mode */
-  .field .button { background: light-dark(#0b1212, #ff9500); color: light-dark(#ffffff, #140a00); }
-  .field .button:hover { background: light-dark(#2f3c3c, #ffaa33); }
-  .field a { text-decoration-color: light-dark(#0b1212, #ff9500); }
-  .field a:focus-visible, .field pre:focus-visible { outline-color: light-dark(#0b1212, #ff9500); }
+  .field { --btn: light-dark(#0b1212, #ff9500); --on-btn: light-dark(#ffffff, #140a00); --btn-hover: light-dark(#2f3c3c, #ffaa33); --line: light-dark(#0b1212, #ff9500); }
+  .field a:focus-visible, .field pre:focus-visible { outline-color: var(--line); }
   .hero { padding-block: clamp(1rem, 3vw, 2rem) 0; }
   .pitch { padding-bottom: clamp(0rem, 5vw, 4rem); }
   /* The character stands behind the phone, on the same ground */
@@ -275,7 +275,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .answer { min-height: 2.75rem; }
   [hidden] { display: none; }
   .message button { min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid light-dark(#6b6b6b, #8a8a8a); border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 0.875rem; cursor: pointer; }
-  .message .choices button:first-child { border-color: var(--accent); background: var(--accent); color: #140a00; font-weight: 700; }
+  .message .choices button:first-child { border-color: var(--btn); background: var(--btn); color: var(--on-btn); font-weight: 700; }
   .message button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .answer button { margin-left: 0.5rem; }
 
