@@ -236,6 +236,11 @@ def test_a_model_that_names_its_provider_again_is_refused(project, harness):
     refused(project, using(of("opencode-go"), harness=harness, model="opencode-go/glm-5.4"), 'agent "coder"', 'model "opencode-go/glm-5.4"', 'write "glm-5.4"')
 
 
+def test_a_model_that_has_pis_own_name_of_its_provider_is_refused(project):
+    """pi calls togetherai `together`: the model as pi writes it has the provider too."""
+    refused(project, using(of("togetherai"), harness="pi", model="together/a-model"), 'agent "coder"', 'model "together/a-model"', 'write "a-model"')
+
+
 def test_without_a_type_the_model_is_the_harnesss_own(project):
     for document in (using(own(), model="company/a-model"), spec(agents={"coder": agent(harness="opencode", model="company/a-model")})):
         assert project.resolved(document)["agents"]["coder"]["model"] == "company/a-model"
