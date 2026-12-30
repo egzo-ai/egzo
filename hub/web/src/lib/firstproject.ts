@@ -91,9 +91,6 @@ export function envFile(f: FirstProject, secretKey: string): string {
   return out.join("\n") + "\n";
 }
 
-/** A shell command that writes a file. */
-export const writeCommand = (file: string, text: string): string => `cat > ${file} <<'EOF'\n${text}EOF\n`;
-
 /** How many values of a .env stub are still to fill in. */
 export const blanks = (env: string): number => (env.match(/^[A-Z_]+=$/gm) ?? []).length;
 
