@@ -73,6 +73,11 @@ func filesInstructions(files Files, tmpfsBytes int64, workspaces []Workspace) st
 		if workspace.Mode == "ro" {
 			continue
 		}
+		if workspace.Host {
+			places = append(places, fmt.Sprintf("- %s (the directory workspace %q, a directory of the machine that runs this project: people there open it directly, as any of their files)",
+				workspace.Path, workspace.Name))
+			continue
+		}
 		places = append(places, fmt.Sprintf("- %s (the directory workspace %q)", workspace.Path, workspace.Name))
 	}
 	if len(places) == 0 {

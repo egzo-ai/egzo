@@ -557,7 +557,9 @@ func describeWorkspaces(project *config.Resolved, agent config.ResolvedAgent, in
 		if mount.Mode == "ro" {
 			ws.Mode = "ro"
 		}
-		if declared := project.Workspaces[mount.Name]; declared.Git != nil {
+		declared := project.Workspaces[mount.Name]
+		ws.Host = declared.HostDirectory() != ""
+		if declared.Git != nil {
 			ws.Kind, ws.Path, ws.Mode = "git", containerWorktree(mount.Name, instance), "rw"
 			ws.Branch, ws.From = gitprep.Branch(instance), declared.Git.Branch
 			if declared.Git.Clone() {

@@ -287,7 +287,7 @@ configured branch), and how to hand code to another agent: commit it and send th
 `/home/agent/workspace/<name>` on the branch `egzo/<instance>`, that nothing it does there reaches another agent or egzo, and that to share work
 it pushes to the remote (`origin`) if it was given a way to; nothing about a shared base. It is never told which other templates list a workspace, or anything else about them:
 what agents need to know to work together (who can reach what, whom to ask) belongs in their [prompts](project-file.md). A `custom`
-image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`, `path`, `mode`, for a git workspace `branch` and
+image gets the same description as JSON in `EGZO_WORKSPACE_INFO`: `name`, `kind`, `path`, `mode`, `host: true` for a directory of the host, for a git workspace `branch` and
 `from`, and in clone mode only `layout: "clone"` and `origin`, the remote's URL.
 
 Every agent is also told what its files are, in its instructions, generated from its own configuration:
@@ -300,7 +300,8 @@ Every agent is also told what its files are, in its instructions, generated from
 - The places where the agent can leave a file for a person are its writable directory workspaces and its own git worktrees. A
   read-only (`:ro`) workspace is not a place to leave a file, and a clone is never one. With `hub:` and the `files` feature on
   (not `features.off: [files]`) a person opens them from the hub's Files page; otherwise, a person at the machine that runs
-  egzo opens them with the engine's tools. An agent with none is told that a person cannot open any file it writes, and that a
+  egzo opens them with the engine's tools. For a [directory of the host](#directories-of-the-host) it is told that people open it
+  directly on that machine, not its path there. An agent with none is told that a person cannot open any file it writes, and that a
   workspace is added in the project's configuration, not by the agent. The list comes only from what the agent has, so it never
   names another workspace.
 
