@@ -13,13 +13,13 @@ import egressYaml from '../snippets/egress.yaml?raw';
 // "" at the root of a domain, else the path the site is under
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const github = 'https://github.com/egzo-ai/egzo';
-const title = 'egzo: sandbox your coding agents, run them from your phone';
+const title = 'egzo: an exoskeleton for your coding agents';
 const description =
   'Egzo runs Claude Code, Codex, OpenCode and pi in containers that reach only what you allow, with a self-hosted web UI that works on your phone.';
 const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
 // The hub's words for what an agent is doing: hub/web/src/lib/agentstatus.ts
 const states = [
-  ['starting', 'pink', 'starting', 'starting', 'Getting into its sandbox.'],
+  ['starting', 'pink', 'starting', 'starting', 'Climbing into its suit.'],
   ['working', 'purple', 'working', 'working', 'On it. Nothing for you to do.'],
   ['waiting', 'blue', 'waiting', 'waiting for you', 'It asked something. The question is in your inbox.'],
   ['idle', 'bone', 'idle', 'idle', 'Done for now, ready for the next message.'],
@@ -50,11 +50,15 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
 
       <section class="wrap split hero">
         <div class="pitch">
-          <h1>Sandbox your coding agents. Run them from your phone.</h1>
-          <p class="lead">{description}</p>
+          <h1>An exoskeleton for your agents.</h1>
+          <p class="lead">
+            Don't lock your agents in a restrictive sandbox. Give them a suit they can work in at full power, while you control
+            what they reach.
+          </p>
+          <p class="lead">Claude Code, Codex, OpenCode and pi, from your desk or your phone.</p>
           <pre class="install" tabindex="0"><code>{install}</code></pre>
           <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href={github}>View on GitHub</a></p>
-          <p class="note">Linux, with Docker. Open source, AGPL-3.0.</p>
+          <p class="note">Runs on Linux, with Docker or rootless Podman. No telemetry. Open source, AGPL-3.0.</p>
         </div>
         <div class="scene">
           <Suit suit="orange" wave />
@@ -67,7 +71,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     <main>
       <section class="wrap" id="sandboxing">
         <div class="intro">
-          <h2>Every agent in its own sandbox</h2>
+          <h2>Every agent in its own suit</h2>
           <p>
             Turn off the permission prompts. Each agent runs in a container of its own, and everything you did not list is
             denied.
@@ -290,6 +294,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .end .wrap > div { padding-bottom: clamp(0rem, 5vw, 4rem); }
   .end :global(.suit) { max-width: 27rem; margin-inline: auto; overflow: hidden; }
   .lead { margin-top: 1.5rem; font-size: 1.1rem; color: var(--text-2); }
+  .lead + .lead { margin-top: 0; }
   .note { font-size: 0.875rem; color: var(--text-2); }
   .phone { width: 100%; max-width: 22rem; margin-inline: auto; border-radius: 1.75rem; }
 
