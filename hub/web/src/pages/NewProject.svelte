@@ -2,20 +2,19 @@
   import { api } from "../lib/api";
   import { app, errorText, refreshSession, seesLinks, toast } from "../lib/app.svelte";
   import { copyText } from "../lib/clipboard";
-  import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, validName, validRepo, writeCommand, type FirstProject } from "../lib/firstproject";
+  import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, validName, writeCommand, type FirstProject } from "../lib/firstproject";
   import { href } from "../lib/router.svelte";
   import type { NewLinkCode } from "../lib/types";
   import When from "../components/When.svelte";
 
-  let form = $state<FirstProject>({ harness: "opencode", provider: "free", auth: "", model: "", name: "my-project", repo: "", token: false });
+  let form = $state<FirstProject>({ harness: "opencode", provider: "free", auth: "", model: "", name: "my-project" });
   // it stays in this page: the hub never gets it
   const secretKey = newSecretKey();
 
   const auths = $derived(authsOf(form.harness, form.provider));
   const nameOk = $derived(validName(form.name.trim()));
-  const repoOk = $derived(validRepo(form.repo.trim()));
   // the files stay valid while a field is not
-  const shown = $derived({ ...form, model: form.model.trim(), name: nameOk ? form.name.trim() : "my-project", repo: repoOk ? form.repo.trim() : "" });
+  const shown = $derived({ ...form, model: form.model.trim(), name: nameOk ? form.name.trim() : "my-project" });
   const yaml = $derived(projectFile(shown, app.account.hub));
   const env = $derived(envFile(shown, secretKey));
   const toFill = $derived(blanks(env));
@@ -96,12 +95,6 @@
         <div class="field"><label for="np-name">Project name</label>
           <input id="np-name" class="input" bind:value={form.name} maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={nameOk ? undefined : "true"} aria-describedby={nameOk ? undefined : "np-name-error"} />
           {#if !nameOk}<span class="field-error" id="np-name-error" role="alert">Lowercase letters, digits, - and _</span>{/if}</div>
-        <details><summary>More</summary><div>
-          <div class="field"><label for="np-repo">Git repository&nbsp;<span class="muted">(optional)</span></label>
-            <input id="np-repo" class="input" bind:value={form.repo} placeholder="https://github.com/you/repo.git" autocomplete="off" autocapitalize="off" spellcheck="false" aria-invalid={repoOk ? undefined : "true"} aria-describedby={repoOk ? undefined : "np-repo-error"} />
-            {#if !repoOk}<span class="field-error" id="np-repo-error" role="alert">An https:// address, without credentials</span>{/if}</div>
-          <label class="check" title="Adds a GitHub token to .env"><input type="checkbox" bind:checked={form.token} disabled={!form.repo.trim()} /> Private, or agents push</label>
-        </div></details>
       </form>
 
       <ol class="steps">
@@ -137,10 +130,7 @@
   .harness label { display: flex; gap: var(--space-2); align-items: center; height: 40px; padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-2); cursor: pointer; white-space: nowrap; }
   .harness label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
   .harness label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-  input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
-  summary { cursor: pointer; font-size: var(--text-xs); color: var(--text-2); }
-  details > div { display: grid; gap: var(--space-3); }
-  .check { display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
+  input[type="radio"] { accent-color: var(--accent); margin: 0; }
   .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-5); counter-reset: step; }
   .steps > li { counter-increment: step; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 var(--space-3); }
   .steps > li::before { content: counter(step); width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: var(--radius-1); font-size: var(--text-xs); color: var(--text-2); }
