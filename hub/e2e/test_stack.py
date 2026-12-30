@@ -158,6 +158,6 @@ def test_a_project_that_came_back_is_the_same_project(page):
 
 def test_a_project_that_unlinked_is_forgotten(page):
     sign_in(page)
-    expect(page.get_by_text("No project has linked to this hub yet")).to_be_visible(timeout=10000)
+    expect(page.get_by_role("link", name="Set up your first project")).to_be_visible(timeout=10000)
     page.goto(URL + "/settings/links")
     expect(page.get_by_test_id("links")).to_contain_text("No project has linked to this hub yet")
