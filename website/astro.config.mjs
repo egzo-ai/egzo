@@ -14,8 +14,8 @@ export default defineConfig({
     starlight({
       title: 'egzo',
       logo: {
-        light: './src/assets/brand/egzo-wave-compact-light.svg',
-        dark: './src/assets/brand/egzo-wave-compact-dark.svg',
+        light: './src/assets/brand/egzo-suit-light.svg',
+        dark: './src/assets/brand/egzo-suit-dark.svg',
         alt: 'egzo',
         replacesTitle: true,
       },
