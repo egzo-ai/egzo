@@ -22,7 +22,7 @@ Published copies (same content): design system https://claude.ai/artifact/6E1H1z
 - Fonts are self-hosted, not loaded from a CDN: **JetBrains Mono** (UI and terminal) and **Martian Mono** (page titles and the wordmark only). Both are OFL.
 - Terminal is **xterm.js** (already vendored under `/static/xterm/`), themed from the `--term-*` tokens (snippet below).
 - Dark mode first, light mode required. WCAG AA contrast (already verified for every token pair), visible focus everywhere, full keyboard use.
-- Blue is the highlight: buttons, links, selected tabs, focus. Orange means one thing, an agent needs you: the waiting status, the inbox count, questions and approvals. Never decoration, never a button. Text in it is `--status-waiting`; squares and counts are `--status-waiting-fill`, a full orange in both themes, with an edge (`--status-waiting-edge`) that keeps 3:1 in light mode. Starting is blue (`--status-starting`). Neutrals are never tinted; selected rows use a neutral lift plus a blue rule.
+- Blue is the highlight: buttons, links, selected tabs, focus. Orange means one thing, an agent needs you: the waiting status, questions and approvals (the inbox count is blue). Never decoration, never a button. Text in it is `--status-waiting`; squares and "?" marks are `--status-waiting-fill`, a full orange in both themes, with an edge (`--status-waiting-edge`) that keeps 3:1 in light mode. Starting is blue (`--status-starting`). Neutrals are never tinted; selected rows use a neutral lift plus a blue rule.
 - No scanlines or other CRT effects. The retro feel comes from monospace and a faint `--glow-accent` in dark mode only.
 
 ## App shell
