@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,22 +12,44 @@ import (
 	"github.com/egzo-ai/egzo/internal/vault"
 )
 
-// Every file the first-project page can write is one egzo takes, without a warning, and its .env holds the secrets it names.
-// The web app's own test (firstproject.test.ts) keeps the list equal to what the page writes.
-func TestFirstProjectFilesAreValid(t *testing.T) {
+// firstProject is what the first-project page writes for one choice: harness, provider and credential.
+type firstProject struct{ Choice, Project, Env string }
+
+// firstProjects is everything the page can write. The web app's own test (firstproject.test.ts) keeps the list equal to the page.
+func firstProjects(t *testing.T) []firstProject {
+	t.Helper()
 	data, err := os.ReadFile("../../web/src/lib/testdata/firstproject.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var all []struct{ Choice, Project, Env string }
+	var all []firstProject
 	if err := json.Unmarshal(data, &all); err != nil {
 		t.Fatal(err)
 	}
 	if len(all) == 0 {
 		t.Fatal("no file to check")
 	}
+	return all
+}
+
+// A provider type added to egzo is on the page, and one removed is not.
+func TestFirstProjectOffersEveryProviderType(t *testing.T) {
+	var offered []string
+	for _, c := range firstProjects(t) {
+		if words := strings.Fields(c.Choice); words[0] == "opencode" && words[1] != "free" { // OpenCode takes them all
+			offered = append(offered, words[1])
+		}
+	}
+	slices.Sort(offered)
+	if want := config.ProviderTypes(); !slices.Equal(offered, want) {
+		t.Errorf("hub/web/src/lib/firstproject.ts offers %v, internal/config/providers.go has %v", offered, want)
+	}
+}
+
+// Every file the first-project page can write is one egzo takes, without a warning, and its .env holds the secrets it names.
+func TestFirstProjectFilesAreValid(t *testing.T) {
 	reference := regexp.MustCompile(`env/([A-Z_]+)`)
-	for _, c := range all {
+	for _, c := range firstProjects(t) {
 		t.Run(c.Choice, func(t *testing.T) {
 			file, err := config.Parse([]byte(c.Project))
 			if err != nil {

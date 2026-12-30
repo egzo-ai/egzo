@@ -61,6 +61,7 @@ const (
 
 // providerType is what egzo knows of a provider: a hand-written table, as it decides where a key may go. The variables and headers were
 // recorded from OpenCode 2.6.7 and pi 1.12.0; models.dev is a reference for them, not a source.
+// internal/config/PROVIDERS.md is how it is kept current.
 type providerType struct {
 	ResolvedProvider
 	// methods are the credentials it takes beside a secret, each with what is different about it. A harness makes a sign-in itself, so
@@ -157,7 +158,8 @@ var providerTypes = map[string]providerType{
 	"zai": {ResolvedProvider: keyUnder("api.z.ai", []string{"/api/paas/"}, "ZHIPU_API_KEY"), pi: "-"},
 }
 
-func providerTypeNames() []string { return slices.Sorted(maps.Keys(providerTypes)) }
+// ProviderTypes are the names of the types, sorted.
+func ProviderTypes() []string { return slices.Sorted(maps.Keys(providerTypes)) }
 
 // takes reports whether egzo can connect a harness to the type.
 func (t providerType) takes(typeName, harness string) bool {
@@ -227,11 +229,11 @@ func resolveProvider(file *File, name string, provider Provider, secrets map[str
 	}
 	known, ok := providerTypes[provider.Type]
 	if !ok {
-		if close := suggest(provider.Type, providerTypeNames()); close != "" {
+		if close := suggest(provider.Type, ProviderTypes()); close != "" {
 			p.addf("provider %q: unknown type %q (did you mean %q?)", name, provider.Type, close)
 		} else {
 			p.addf("provider %q: unknown type %q (types: %s); for another provider leave type out and give hosts, env and headers", name, provider.Type,
-				strings.Join(providerTypeNames(), ", "))
+				strings.Join(ProviderTypes(), ", "))
 		}
 		return nil
 	}
@@ -282,7 +284,7 @@ func resolveProvider(file *File, name string, provider Provider, secrets map[str
 // service it is to the proxy.
 func resolveOwnProvider(file *File, name string, provider Provider, secrets map[string]SecretRef, p *problems) *ResolvedProvider {
 	if provider.Hosts == nil {
-		p.addf("provider %q needs a type or hosts (types: %s)", name, strings.Join(providerTypeNames(), ", "))
+		p.addf("provider %q needs a type or hosts (types: %s)", name, strings.Join(ProviderTypes(), ", "))
 		return nil
 	}
 	valid := true
@@ -411,7 +413,7 @@ func checkProvider(name string, agent Agent, profileName string, resolved *Resol
 	known := providerTypes[provider.Type]
 	if !known.takes(provider.Type, agent.Harness) {
 		var types []string
-		for _, candidate := range providerTypeNames() {
+		for _, candidate := range ProviderTypes() {
 			if providerTypes[candidate].takes(candidate, agent.Harness) {
 				types = append(types, candidate)
 			}

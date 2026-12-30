@@ -29,6 +29,7 @@ host; it does not ask egzo for anything. See `specs/README.md`.
   (compose, Dex, a real project that links itself). Docs in `docs/hub*.md`, part of the main docs. A change to core that the hub needs still gets specs and unit tests first.
 - Docker is the engine to run the specs against day to day; do not run the whole suite more than needed
   (about 12 minutes).
+- Model providers and the first-project page's models are kept by hand: `make check-providers`, internal/config/PROVIDERS.md.
 - Commit when something meaningful works.
 
 ## UI text in the hub: terse labels and values, not sentences
