@@ -104,6 +104,7 @@
         <li><div class="step">{@render file(".env", env)}</div></li>
         <li><div class="step">
           {@render commands("Start and link", start)}
+          {#if !made}<p class="ask"><code>egzo project register</code> will ask for a link code. Click below to generate it.</p>{/if}
           <div class="link" aria-live="polite">
             {#if linked}
               <span class="pill" data-s="running" data-testid="linked">linked</span><a href={href.project(linked.id)}>{linked.name}</a>
@@ -113,7 +114,7 @@
               <code data-testid="link-code">{made.code}</code><button class="btn" data-size="sm" aria-label="Copy the link code" onclick={() => copy(made!.code)}>Copy</button>
               <span class="muted">expires <When at={made.expiresAt} /></span><span class="pill" data-s="starting">waiting for project</span>
             {:else}
-              <button class="btn" data-variant="primary" disabled={busy || !app.account.canLink} title={app.account.canLink ? undefined : "You have no project left in your quota"} onclick={makeCode}>Get link code</button><span class="muted">asked by <code>register</code></span>
+              <button class="btn" data-variant="primary" disabled={busy || !app.account.canLink} title={app.account.canLink ? undefined : "You have no project left in your quota"} onclick={makeCode}>Get link code</button>
             {/if}
           </div>
         </div></li>
@@ -141,6 +142,7 @@
   .step pre { margin: 0; padding: var(--space-3); background: var(--term-bg); color: var(--term-fg); border: 1px solid var(--border); border-radius: var(--radius-2); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; overflow-x: auto; }
   .comment { opacity: .6; }
   .fill { background: var(--accent); color: var(--on-accent); padding: 0 6px; border-radius: 2px; font-weight: var(--weight-bold); user-select: none; }
+  .ask { margin: var(--space-1) 0 0; font-size: var(--text-sm); }
   .link { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; min-height: 32px; }
   @media (max-width: 1000px) {
     .cols { grid-template-columns: minmax(0, 1fr); }
