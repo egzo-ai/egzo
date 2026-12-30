@@ -74,7 +74,7 @@ const EnvBackendInfo = "using an encrypted password store for secrets is recomme
 
 // checkWarnings are the warnings every command gives and those only `egzo project check` does.
 func checkWarnings(p *project) []string {
-	return slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes(), p.Resolved.ExposedProjectDirectory(p.Dir))
+	return slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes(), p.Resolved.HostDirectoryWarnings(p.Dir))
 }
 
 func checkProject(cmd *cobra.Command, opts *options) error {

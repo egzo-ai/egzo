@@ -23,7 +23,7 @@ one of the two, a more focused tool may suit you better.
 | Boundary | container; optional [gVisor](gvisor.md) or a [Kata](kata.md) microVM per agent |
 | Credentials | [placeholder, swapped by the proxy](security.md#how-secret-injection-works) |
 | Network | [denied by default](sandboxing.md), HTTPS and SSH to the hosts you list |
-| Your files | not mounted; a git worktree or clone per agent ([workspaces](workspaces.md)) |
+| Your files | the paths you declare; a git worktree or clone per agent ([workspaces](workspaces.md)) |
 | Orchestration | several agents and harnesses in one YAML file, [messaging](messaging.md), agents that spawn agents |
 | Web UI | optional, self-hosted, works on a phone ([the hub](hub.md)) |
 | License | AGPL-3.0-only |

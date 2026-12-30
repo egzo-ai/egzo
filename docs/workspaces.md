@@ -156,7 +156,7 @@ agents:
 ```
 
 - **Path or name.** A value that starts with `.`, `/` or `~` is a path; anything else is the name of an engine volume. `notes` is a
-  volume, `./notes` a directory. A path that holds a `:` cannot be mounted.
+  volume, `./notes` a directory. A bare `~` is null in YAML, so write `~/` for the home itself. A path that holds a `:` cannot be mounted.
 - **The rest is as for any directory workspace:** it is at `/home/agent/workspace/<name>`, `:ro` on an agent's reference makes it
   read-only for that agent, and it cannot be combined with `git:`.
 - **A missing directory is created.** `egzo project up` creates it as you (as the agents' user when root runs egzo). It refuses a path

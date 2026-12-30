@@ -105,6 +105,11 @@ part of your machine. egzo mounts what you name and does not look at what is in 
   [hub's Files page](hub.md#files) shows it too.
 - **The project directory holds the sandbox's configuration.** Mounting it, or a directory above it, shows agents `egzo.yaml` and `.env`,
   and without `:ro` lets them change their own sandbox for your next `egzo project up`. `egzo project check` warns about it.
+- **So does what the project file names.** An agent that can write a template's `build:` context or `prompt:` file changes the image or the
+  instructions your next `egzo project up` uses.
+- **Do not mount a directory inside another that agents can write.** With `./data` writable and `./data/out` a workspace too, an agent can
+  replace `./data/out` with a symbolic link to any directory, your `~/.ssh` for example. The engine follows it, and the next agent that
+  lists the inner workspace, or the hub's Files page, opens that directory. `egzo project check` warns about it.
 - **Never mount a directory that holds an engine's socket** (`/var/run`, `$XDG_RUNTIME_DIR`): an agent that can open the socket controls
   the engine, and with it your account or the machine. With an engine on this machine, `egzo project up` refuses the socket itself, not a directory around it.
 
