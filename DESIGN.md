@@ -19,7 +19,7 @@ and secure workflows, all while the user keeps the Claude Code experience they k
 
 Rules:
 1. **Minimal fuss to a working Claude Code.** From zero to a sandboxed Claude Code prompt is a
-   tiny explicit `egzo.yaml` (written by `egzo project wizard`), then `egzo project up` and `egzo agent spawn AGENT --attach`. There is
+   tiny explicit `egzo.yaml` (the hub's **New project** page writes a first one), then `egzo project up` and `egzo agent spawn AGENT --attach`. There is
    no implicit project and no implicit mounting of the user's directory: everything an agent can
    see is declared in the file.
 2. **The TUI is untouched.** What the user sees is the real `claude` TUI, not an Egzo
@@ -223,7 +223,6 @@ control: {}                    # orchestrator MCP + status sidecar (always prese
 
 Commands are grouped by what they act on. There are no aliases for names that moved: egzo is pre-1.0.
 
-    egzo project wizard                            # ask a few questions; write egzo.yaml and .env
     egzo project up [--recreate] [--dry-run]       # reconcile the infrastructure, publish templates, clone the git bases.
                                                    #   --dry-run lists what would change and exits 1 when something would
     egzo project down [--force]                    # remove what egzo made except the workspace volumes; refused while an agent runs
@@ -967,7 +966,7 @@ talk to real hosts (they fail when offline) and a registry for the image-name sp
       clitree.py           # the command tree of the real binary, so a spec's command line is checked against it
       agentapi.py          # an agent as the control sidecar sees it; a team of agents sharing one project
       proxykit.py          # the proxy specs' profiles and probe
-      test_*.py            # what needs no engine: schema, egress profiles, secrets, workspaces, wizard, project name, meta
+      test_*.py            # what needs no engine: schema, egress profiles, secrets, workspaces, project name, meta
       project/ agent/ service/ system/ message/ workspace/ session/ proxy/ harness/ browser/
                            # what runs on the engine, laid out like the CLI; one project per module, scenarios that follow a story
 
@@ -979,7 +978,7 @@ agent env, agent filesystem, or logs; assert direct egress fails.
 ## Implementation notes (what exists, and where it differs from the drafts above)
 
 Built and covered by specs (Docker is the engine the specs run against now; Podman works through its
-compatible socket but is not exercised by the current suite): `project wizard|up|down|check|rotate-ca|unlock`
+compatible socket but is not exercised by the current suite): `project up|down|check|rotate-ca|unlock`
 (`up --dry-run`, `check --resolved`), `agent spawn|ls|rm|start|stop|attach`, `message send|ls|reply`,
 `ps` (`--json`), `logs`, `exec`, `start|stop|restart`, `events`, `proxy log|rules`,
 `system check`, `version`, plus the in-container roles `egzo control`, `egzo proxy serve`, `egzo agent run|browser`,

@@ -27,49 +27,37 @@ PW=$(openssl rand -hex 12); docker run -d --name egzo-hub --restart unless-stopp
 
 Open http://localhost:8080 and sign in as `admin` with the password it printed.
 
-## Create and link a project
+## Create a project
 
-In a new or existing folder, run the wizard:
+The hub has no project yet: click **Set up your first project**. Pick a harness and a model provider on the left, or keep OpenCode with its
+free models, which needs no account. The page writes your files as you choose. Then follow its steps, in a terminal on this machine:
 
-```sh
-egzo project wizard
-```
+1. **Make a folder** for the project.
+2. **Copy `egzo.yaml` and `.env`** into it. What `.env` still needs, such as an API key, is highlighted: fill it in there, never in the
+   hub. Keep `.env` out of git.
+3. **Start the project and link it.** Click **Get link code** on the page, and give the code when `egzo project register` asks for it:
 
-It asks a few questions and writes `egzo.yaml` and `.env`:
+   ```sh
+   egzo project up
+   egzo project register
+   ```
 
-```text
-Agent?                 > Claude Code / Codex / OpenCode / pi
-Git repository?        [enter for none]
-Hub address?           [http://localhost:8080, "none" for no hub]
-Internet access?       > Limited / Full
-Package registries?    [ ] npm  [ ] PyPI  [ ] Go  ...
-Created egzo.yaml. Secrets are in .env.
-
-Next:
-  egzo project up
-  egzo project register       # code: Settings, Links in the hub
-Then spawn an agent in the hub, or with: egzo agent spawn claude --attach
-Sign in with your Claude subscription where Claude Code asks (/login): the proxy keeps the sign-in, and every agent after the first starts signed in
-```
-
-Press Enter to keep the repository shown, or for none when none is shown; type `none` to skip it. A github.com repository also asks for a GitHub token; Enter skips it. Keep `Hub address?` at `http://localhost:8080`, and answer the rest. OpenCode and pi also ask for an Anthropic API key.
-
-Then bring the project up and link it. In the hub, open **Settings, Links**, click **Link a project**, and give the code it shows when `egzo project register` asks for it:
-
-```sh
-egzo project up
-egzo project register
-```
+The page says **linked**, with a link to your project.
 
 ## Spawn an agent
 
-In the hub, open the project, click **Spawn agent**, then **Spawn**. On the agent's page, open **Terminal**, run `/login` and choose your Claude subscription. The proxy keeps the sign-in.
+Open the project, click **Spawn agent**, then **Spawn**. On the agent's page, open **Terminal**: this is the harness's own interface. With a
+Claude subscription, run `/login` there; with a ChatGPT one, choose **Sign in with Device Code**. The proxy keeps the sign-in, and the next
+agents start signed in.
 
-Or spawn it from the project folder:
+Or spawn it from the project folder, by its name under `agents:` in `egzo.yaml`:
 
 ```sh
-egzo agent spawn claude --attach
+egzo agent spawn opencode --attach
 ```
+
+The project starts with full internet access and an empty workspace. To limit what agents reach and give them your repository, edit
+`egzo.yaml` ([the project file](project-file.md)) and run `egzo project up` again.
 
 > **Trying only.** This hub runs over plain `http://` and its port is published on every address of this machine, so anyone on your network who reaches it can sign in. Web previews need a domain and TLS and are off. For a real setup, see [the hub](hub.md).
 
@@ -97,7 +85,7 @@ docker volume rm egzo-hub-data
 
 ## Rootless Podman
 
-Docker's `localhost` host-gateway alias does not apply there. Start the hub with `-e EGZO_LINK_URL=http://host.containers.internal:8080` as well, and give the wizard `http://host.containers.internal:8080` as the hub address. `EGZO_PUBLIC_URL` stays `http://localhost:8080`.
+Docker's `localhost` host-gateway alias does not apply there. Start the hub with `-e EGZO_LINK_URL=http://host.containers.internal:8080` as well: the page then writes that address in `egzo.yaml`. `EGZO_PUBLIC_URL` stays `http://localhost:8080`.
 
 ## What next
 

@@ -914,11 +914,6 @@ func vaultSettings(backend string, options map[string]string) (vaultstore.Settin
 	return settings, problem == ""
 }
 
-// SecretKeyCommand is the command that makes the secret key ref names, for `project wizard` to print.
-func SecretKeyCommand(backend, name string) string {
-	return vaultstore.SecretKeyCommand(backend, nil, name)
-}
-
 // resolveUpstream checks proxy.upstream: the CA is a file of certificates and nothing else (its path made absolute, its
 // content read again at `up`), a private host one exact host name.
 func resolveUpstream(upstream *Upstream, dir string, p *problems) *Upstream {
