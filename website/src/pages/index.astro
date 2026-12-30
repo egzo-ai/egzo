@@ -4,7 +4,7 @@ import '@fontsource/martian-mono/latin-600.css';
 import { Image } from 'astro:assets';
 import { Code } from 'astro:components';
 import Logo from '../assets/brand/egzo-wave-compact-inline.svg';
-import '../components/suits.css';
+import Suit from '../components/Suit.astro';
 import TrialBar from '../components/TrialBar.astro';
 import agentsDesktop from '../assets/agents-desktop.png';
 import agentsPhone from '../assets/agents-phone.png';
@@ -19,6 +19,15 @@ const title = 'egzo: sandbox your coding agents, run them from your phone';
 const description =
   'Egzo runs Claude Code, Codex, OpenCode and pi in containers that reach only what you allow, with a self-hosted web UI that works on your phone.';
 const install = `curl -fsSL ${github}/releases/latest/download/install.sh | sh`;
+// The hub's words for what an agent is doing: hub/web/src/lib/agentstatus.ts
+const states = [
+  ['starting', 'starting', 'Getting into its sandbox.'],
+  ['working', 'working', 'On it. Nothing for you to do.'],
+  ['waiting', 'waiting for you', 'It asked something. The question is in your inbox.'],
+  ['idle', 'idle', 'Done for now, ready for the next message.'],
+  ['stopped', 'stopped', 'Not running. Messages wait until it runs again.'],
+  ['failed', 'error', 'Something went wrong, and the hub shows it.'],
+];
 const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-contrast' } as const;
 ---
 
@@ -34,42 +43,50 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     <link rel="apple-touch-icon" href={`${base}/apple-touch-icon.png`} />
   </head>
   <body>
-    <header class="wrap top">
-      <a class="logo" href={`${base}/`}><Logo width={134} height={44} /></a>
-      <nav><a href={`${base}/docs/`}>Docs</a> <a href={github}>GitHub</a></nav>
-    </header>
+    <div class="field">
+      <header class="wrap top">
+        <a class="logo" href={`${base}/`}><Logo width={134} height={44} /></a>
+        <nav><a href={`${base}/docs/`}>Docs</a> <a href={github}>GitHub</a></nav>
+      </header>
 
-    <main>
       <section class="wrap split hero">
-        <div>
+        <div class="pitch">
           <h1>Sandbox your coding agents. Run them from your phone.</h1>
           <p class="lead">{description}</p>
           <pre class="install" tabindex="0"><code>{install}</code></pre>
           <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href={github}>View on GitHub</a></p>
           <p class="note">Linux, with Docker. Open source, AGPL-3.0.</p>
         </div>
-        <Image class="phone" src={inboxPhone} width={390} densities={[1, 2]} loading="eager"
-          alt="The hub's inbox on a phone: a planner asks whether to start the coders, a coder asks which database to use, each with buttons to answer" />
+        <div class="scene">
+          <Suit wave />
+          <Image class="phone" src={inboxPhone} width={390} densities={[1, 2]} loading="eager"
+            alt="The hub's inbox on a phone: a planner asks whether to start the coders, a coder asks which database to use, each with buttons to answer" />
+        </div>
       </section>
+    </div>
 
-      <section class="wrap split" id="sandboxing">
-        <div>
+    <main>
+      <section class="wrap" id="sandboxing">
+        <div class="intro">
           <h2>Every agent in its own sandbox</h2>
           <p>
             Turn off the permission prompts. Each agent runs in a container of its own, and everything you did not list is
             denied.
           </p>
+        </div>
+        <div class="anatomy">
+          <Suit label="An agent in its protective suit" />
           <dl>
-            <dt>Agents</dt>
-            <dd><a href={`${base}/docs/harnesses/`}>Claude Code, Codex, OpenCode and pi</a>, each with its real terminal UI.</dd>
-            <dt>Network</dt>
-            <dd>Only the hosts you allow, through <a href={`${base}/docs/sandboxing/`}>egzo's proxy</a>.</dd>
-            <dt>Secrets</dt>
-            <dd>The proxy adds <a href={`${base}/docs/security/#how-secret-injection-works`}>your credentials</a> to requests. Agents never see them.</dd>
-            <dt>Files</dt>
-            <dd>Only the <a href={`${base}/docs/workspaces/`}>workspaces</a> you give them.</dd>
-            <dt>Isolation</dt>
-            <dd>Docker, or <a href={`${base}/docs/gvisor/`}>gVisor</a>, or a VM per agent with <a href={`${base}/docs/kata/`}>Kata</a>.</dd>
+            <div class="l" style="--y: 22px; --end: 14px"><dt>Network</dt>
+              <dd>Only the hosts you allow, through <a href={`${base}/docs/sandboxing/`}>egzo's proxy</a>.</dd></div>
+            <div class="r" style="--y: 171px; --end: 93px"><dt>Agent</dt>
+              <dd><a href={`${base}/docs/harnesses/`}>Claude Code, Codex, OpenCode and pi</a>, each with its real terminal UI.</dd></div>
+            <div class="l" style="--y: 187px; --end: 103px"><dt>Isolation</dt>
+              <dd>Docker, or <a href={`${base}/docs/gvisor/`}>gVisor</a>, or a VM per agent with <a href={`${base}/docs/kata/`}>Kata</a>.</dd></div>
+            <div class="r" style="--y: 79px; --end: 174px"><dt>Files</dt>
+              <dd>Only the <a href={`${base}/docs/workspaces/`}>workspaces</a> you give them.</dd></div>
+            <div class="r" style="--y: 298px; --end: 51px"><dt>Secrets</dt>
+              <dd>The proxy adds <a href={`${base}/docs/security/#how-secret-injection-works`}>your credentials</a> to requests. Agents never see them.</dd></div>
           </dl>
         </div>
         <Code code={egressYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
@@ -89,41 +106,91 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
           <Image class="phone" src={agentsPhone} width={300} densities={[1, 2]}
             alt="The same agents on a phone, each as a card" />
         </div>
+        <h3>See what each one is doing</h3>
+        <ul class="states">
+          {states.map(([pose, name, text]) => <li><Suit pose={pose} /><strong>{name}</strong><span>{text}</span></li>)}
+        </ul>
+      </section>
+
+      <section class="tint" id="inbox">
+        <div class="wrap ask" data-state="waiting">
+          <div class="poses"><Suit pose="waiting" class="is-waiting" /><Suit pose="working" class="is-working" /></div>
+          <div>
+            <h2>Answer from the inbox</h2>
+            <p>Agents offer choices, and one tap unblocks them. This one is waiting:</p>
+            <div class="message">
+              <p class="from">coder-2 <span class="status" role="status">waiting for you</span></p>
+              <p><strong>Database for sessions</strong></p>
+              <p>Sessions need a store. Redis is already in the stack, Postgres would add a table. Which one?</p>
+              <p class="choices"><button type="button">Redis</button> <button type="button">Postgres</button> <button type="button">Keep them in memory</button></p>
+              <p class="answer" hidden>You answered: <strong></strong> <button type="button">Ask again</button></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap">
         <ul class="points">
-          <li><strong>Answer from the inbox.</strong> Agents offer choices, and one tap unblocks them.</li>
           <li><strong>Get notified.</strong> Install it as an app, and a push notification tells you when an agent needs you.</li>
           <li><strong>Chat or terminal.</strong> Chat with Claude Code, OpenCode and pi, or open any agent's terminal.</li>
           <li><strong>See what they build.</strong> Open <a href={`${base}/docs/hub/#previews`}>a preview</a> of the web app an agent is working on.</li>
         </ul>
       </section>
 
-      <section class="wrap split" id="projects">
-        <div>
+      <section class="wrap projects" id="projects">
+        <div class="intro">
           <h2>One file for the whole project</h2>
           <p>
             <a href={`${base}/docs/project-file/`}>egzo.yaml</a> describes your repositories, your agents and what they may do. Commit it,
             and <code>egzo project up</code> does the rest.
           </p>
-          <dl>
-            <dt>Templates</dt>
-            <dd>Declare an agent once, and start as many as you need.</dd>
-            <dt>Teams</dt>
-            <dd>Agents <a href={`${base}/docs/messaging/`}>message each other</a>, and start the agents you let them start.</dd>
-            <dt>Git</dt>
-            <dd>A <a href={`${base}/docs/workspaces/`}>worktree or a clone</a> for each agent, so they do not step on each other.</dd>
-            <dt>Machines</dt>
-            <dd>Projects on different machines connect to one hub.</dd>
-          </dl>
         </div>
-        <Code code={agentsYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
+        <div class="split">
+          <Code code={agentsYaml} lang="yaml" themes={themes} defaultColor="light-dark()" />
+          <figure class="team">
+            <div class="lead-agent"><Suit suit="graphite" /><span>architect-1</span></div>
+            <div class="coders">
+              {['coder-1', 'coder-2', 'coder-3'].map((name) => <div><Suit pose="working" /><span>{name}</span></div>)}
+            </div>
+            <figcaption>What this file allows: one architect, and the coders it started.</figcaption>
+          </figure>
+        </div>
+        <dl class="facts">
+          <div><dt>Templates</dt><dd>Declare an agent once, and start as many as you need.</dd></div>
+          <div><dt>Teams</dt><dd>Agents <a href={`${base}/docs/messaging/`}>message each other</a>, and start the agents you let them start.</dd></div>
+          <div><dt>Git</dt><dd>A <a href={`${base}/docs/workspaces/`}>worktree or a clone</a> for each agent, so they do not step on each other.</dd></div>
+          <div><dt>Machines</dt><dd>Projects on different machines connect to one hub.</dd></div>
+        </dl>
       </section>
 
-      <section class="wrap end">
-        <h2>Try it</h2>
-        <pre class="install" tabindex="0"><code>{install}</code></pre>
-        <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href="https://github.com/egzo-ai/egzo-examples">Example projects</a></p>
+      <section class="field end">
+        <div class="wrap">
+          <div>
+            <h2>Try it</h2>
+            <pre class="install" tabindex="0"><code>{install}</code></pre>
+            <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href="https://github.com/egzo-ai/egzo-examples">Example projects</a></p>
+          </div>
+          <Suit pose="starting" />
+        </div>
       </section>
     </main>
+    <script>
+      const ask = document.querySelector<HTMLElement>('.ask')!;
+      const status = ask.querySelector('.status')!;
+      const choices = ask.querySelector<HTMLElement>('.choices')!;
+      const answer = ask.querySelector<HTMLElement>('.answer')!;
+      const again = answer.querySelector('button')!;
+      const set = (picked?: string) => {
+        ask.dataset.state = picked ? 'working' : 'waiting';
+        status.textContent = picked ? 'working' : 'waiting for you';
+        choices.hidden = !!picked;
+        answer.hidden = !picked;
+        answer.querySelector('strong')!.textContent = picked ?? '';
+        (picked ? again : choices.querySelector('button')!).focus({ preventScroll: true });
+      };
+      for (const b of choices.querySelectorAll('button')) b.addEventListener('click', () => set(b.textContent!));
+      again.addEventListener('click', () => set());
+    </script>
     <TrialBar />
   </body>
 </html>
@@ -138,14 +205,19 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     --text-2: light-dark(#4a5353, #b3b3b3);
     --border: light-dark(#d9d9d9, #262626);
     --accent: #ff9500;
+    --field: light-dark(#ffdfad, #241703);
+    --tint: light-dark(#fff1da, #160e02);
+    /* the poses' speech bubble is white and their zzz black: this stays a mid tone in both themes */
+    --stage: light-dark(#ffdfad, #d9a864);
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 1rem/1.65 'JetBrains Mono Variable', monospace; color: var(--text); background: var(--bg); }
   .wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.25rem; }
   section { padding-block: clamp(3rem, 8vw, 6rem); }
-  h1, h2 { font-family: 'Martian Mono', monospace; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
+  h1, h2, h3 { font-family: 'Martian Mono', monospace; font-weight: 600; letter-spacing: -0.04em; text-wrap: balance; }
   h1 { margin: 0; font-size: clamp(1.75rem, 4.2vw, 2.75rem); line-height: 1.2; }
   h2 { margin: 0 0 1rem; font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.25; }
+  h3 { margin: 0 0 1.25rem; font-size: 1.1rem; }
   p { margin: 0 0 1rem; text-wrap: pretty; }
   img { display: block; max-width: 100%; height: auto; }
   a { color: inherit; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
@@ -165,7 +237,62 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
 
   .split { display: grid; gap: 2.5rem clamp(2rem, 6vw, 5rem); align-items: center; }
   .split > * { min-width: 0; }
-  .hero { padding-top: clamp(1.5rem, 4vw, 3rem); }
+  .field { background: var(--field); }
+  .field, .tint { --text-2: light-dark(#4a4335, #c9bfae); --border: light-dark(#dcb679, #4d3a1c); --panel: light-dark(#fff6e6, #120b01); }
+  .tint { background: var(--tint); }
+  /* On the orange field the button is ink, in light mode */
+  .field .button { background: light-dark(#0b1212, #ff9500); color: light-dark(#ffffff, #140a00); }
+  .field .button:hover { background: light-dark(#2f3c3c, #ffaa33); }
+  .field a { text-decoration-color: light-dark(#0b1212, #ff9500); }
+  .field a:focus-visible, .field pre:focus-visible { outline-color: light-dark(#0b1212, #ff9500); }
+  .hero { padding-block: clamp(1rem, 3vw, 2rem) 0; }
+  .pitch { padding-bottom: clamp(0rem, 5vw, 4rem); }
+  /* The character stands behind the phone, on the same ground */
+  .scene { position: relative; align-self: end; width: 100%; max-width: 33rem; margin-inline: auto; }
+  .scene .phone { position: relative; width: 57%; margin: 0; }
+  .scene :global(.suit) { position: absolute; right: 0; bottom: 0; width: 57%; }
+
+  /* The suit, with what each part stands for. On a phone: the suit, then the list */
+  .anatomy { margin-block: 2.5rem; }
+  .anatomy > :global(.suit) { max-width: 13rem; margin-inline: auto; }
+  .anatomy dl { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 1.75rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.875rem; line-height: 1.5; color: var(--text-2); }
+  .states strong { display: block; margin: 0.75rem 0 0.15rem; color: var(--text); }
+  .states :global(.suit), .poses, .team { background: var(--stage); border-radius: 1rem; }
+  .states :global(.suit) { padding: 0.75rem; }
+
+  .ask { display: grid; gap: 2rem clamp(2rem, 6vw, 5rem); align-items: center; }
+  .poses { padding: 1.5rem; }
+  .poses :global(.suit) { max-width: 22rem; margin-inline: auto; }
+  .ask[data-state='waiting'] :global(.is-working), .ask[data-state='working'] :global(.is-waiting) { display: none; }
+  .message { padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg); }
+  .message p:last-child { margin: 0; }
+  .from { font-size: 0.875rem; }
+  .status { margin-left: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: light-dark(#d7eefb, #12303f); }
+  .ask[data-state='working'] .status { background: light-dark(#d9f2d9, #163216); }
+  .choices { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+  .answer { min-height: 2.75rem; }
+  [hidden] { display: none; }
+  .message button { min-height: 2.75rem; padding: 0 0.9rem; border: 1px solid light-dark(#6b6b6b, #8a8a8a); border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 0.875rem; cursor: pointer; }
+  .message .choices button:first-child { border-color: var(--accent); background: var(--accent); color: #140a00; font-weight: 700; }
+  .message button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  .answer button { margin-left: 0.5rem; }
+
+  .projects { padding-top: 0; }
+  .projects > .split { margin-block: 2rem; align-items: stretch; }
+  .team { display: grid; align-content: center; margin: 0; padding: 1.5rem; color: #0b1212; font-size: 0.875rem; text-align: center; }
+  .lead-agent { width: 32%; margin-inline: auto; }
+  .lead-agent span { display: block; white-space: nowrap; }
+  .lead-agent::after { content: ''; display: block; width: 3px; height: 1rem; margin: 0.5rem auto 0; background: #0b1212; }
+  .coders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; padding-top: 1rem; background: linear-gradient(#0b1212, #0b1212) top / 70% 3px no-repeat; }
+  .team figcaption { margin-top: 1.25rem; }
+  .facts { grid-template-columns: 1fr; gap: 1.25rem 3rem; }
+
+  .end .wrap { display: grid; gap: 2rem; align-items: end; }
+  .end { padding-bottom: 0; }
+  .end .wrap > div { padding-bottom: clamp(0rem, 5vw, 4rem); }
+  .end :global(.suit) { max-width: 20rem; margin-inline: auto; }
   .lead { margin-top: 1.5rem; font-size: 1.1rem; color: var(--text-2); }
   .note { font-size: 0.875rem; color: var(--text-2); }
   .phone { width: 100%; max-width: 22rem; margin-inline: auto; border: 1px solid light-dark(#0b1212, #6b6b6b); border-radius: 1.75rem; }
@@ -173,8 +300,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   pre { margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; font: 0.875rem/1.7 'JetBrains Mono Variable', monospace; }
   pre code { font: inherit; }
   .install { margin-block: 1.75rem; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .split :global(.astro-code) { background-color: var(--panel) !important; margin: 0; padding: 1.1rem 1.25rem; border: 1px solid var(--border); border-radius: 6px; font: 0.85rem/1.7 'JetBrains Mono Variable', monospace; }
-  .split :global(.astro-code code) { font: inherit; }
+  main :global(.astro-code) { background-color: var(--panel) !important; margin: 0; padding: 1.1rem 1.25rem; border: 1px solid var(--border); border-radius: 6px; font: 0.85rem/1.7 'JetBrains Mono Variable', monospace; }
+  main :global(.astro-code code) { font: inherit; }
 
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.75rem 1.5rem; margin: 1.75rem 0 0; }
   dt { font-weight: 700; }
@@ -190,10 +317,30 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
 
   @media (min-width: 52rem) {
     .split { grid-template-columns: 1fr 1fr; }
-    .hero { grid-template-columns: 1.5fr 1fr; }
-    .points { grid-template-columns: 1fr 1fr; }
+    .hero { grid-template-columns: 1.1fr 1fr; }
+    .points { grid-template-columns: repeat(3, 1fr); }
+    .facts, .ask { grid-template-columns: 1fr 1fr; }
+    .end .wrap { grid-template-columns: 1.5fr 1fr; }
     .screens { padding-bottom: 3rem; }
     .desktop { display: block; width: 84%; }
     .screens .phone { position: absolute; right: 0; bottom: 0; width: 25%; border-radius: 1.25rem; }
+  }
+  @media (min-width: 64rem) {
+    .anatomy { container-type: inline-size; position: relative; margin-block: 3rem 4rem; }
+    .anatomy > :global(.suit) { width: 24rem; max-width: none; }
+    .anatomy dl { margin: 0; }
+    .anatomy dl > div { position: absolute; top: var(--y); width: min(21.5rem, 50cqi - 200px); }
+    .anatomy .l { left: 0; }
+    .anatomy .r { right: 0; }
+    .anatomy dt { position: relative; margin-bottom: 0.25rem; }
+    /* A rule under each label runs to its part of the suit: --y is that part's height, --end its distance from the centre */
+    .anatomy dl > div { transform: translateY(-1.9rem); }
+    .anatomy dt { position: relative; margin-bottom: 0.6rem; padding-bottom: 0.25rem; line-height: 1.65rem; }
+    .anatomy dt::before { content: ''; position: absolute; z-index: 1; top: 1.9rem; width: calc(50cqi - var(--end)); border-top: 2px solid var(--text); }
+    .anatomy dt::after { content: ''; position: absolute; z-index: 1; top: calc(1.9rem - 4px); width: 10px; height: 10px; border: 2px solid var(--bg); border-radius: 50%; background: var(--text); box-sizing: content-box; margin: -2px; }
+    .anatomy .l dt::before { left: 0; }
+    .anatomy .r dt::before { right: 0; }
+    .anatomy .l dt::after { left: calc(50cqi - var(--end) - 5px); }
+    .anatomy .r dt::after { right: calc(50cqi - var(--end) - 5px); }
   }
 </style>

@@ -16,7 +16,7 @@ const body = raw.replace(/^[\s\S]*?<\/title>/, '').replace(/<\/svg>\s*$/, '').re
 <svg class:list={['suit', { wave }, cls]} data-suit={suit} viewBox={viewBox} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} set:html={body} />
 
 <style is:global>
-  .suit { display: block; width: 100%; height: auto; overflow: visible; }
+  .suit { box-sizing: border-box; display: block; width: 100%; height: auto; overflow: visible; }
   .suit .egzo-arm { transform-origin: 96px 66px; }
   @media (prefers-reduced-motion: no-preference) {
     .suit.wave .egzo-arm { animation: suit-wave 0.6s ease-in-out 0.6s 4; }
