@@ -1,3 +1,5 @@
+<script lang="ts"></script>
+
 <!-- The empty blue suit: the drawing of public/favicon.svg, in its own colours in both themes. -->
 <svg viewBox="1.5 1 122 122" aria-hidden="true" class="logo-mark">
   <path d="M64 26V12" fill="none" stroke="#2457d6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
