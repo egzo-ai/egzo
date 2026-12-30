@@ -56,7 +56,7 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 				if missing := p.Resolved.MissingSecretKey(); missing != "" {
 					return errors.New(missing)
 				}
-				printWarnings(slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes()))
+				printWarnings(checkWarnings(p))
 				encoder := yaml.NewEncoder(cmd.OutOrStdout())
 				encoder.SetIndent(2)
 				defer func() { _ = encoder.Close() }() // done with it: a failed close changes nothing
@@ -71,6 +71,11 @@ func newProjectCheckCommand(opts *options) *cobra.Command {
 
 // EnvBackendInfo is what `egzo project check` says of a project that reads a secret from the environment or .env.
 const EnvBackendInfo = "using an encrypted password store for secrets is recommended"
+
+// checkWarnings are the warnings every command gives and those only `egzo project check` does.
+func checkWarnings(p *project) []string {
+	return slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes(), p.Resolved.ExposedProjectDirectory(p.Dir))
+}
 
 func checkProject(cmd *cobra.Command, opts *options) error {
 	out := cmd.OutOrStdout()
@@ -102,7 +107,7 @@ func checkProject(cmd *cobra.Command, opts *options) error {
 		return ExitError{Code: 1}
 	}
 	report("ok", "%s is valid (project %s, %d template(s))", filepath.Base(path), p.Resolved.Name, len(p.Resolved.Agents))
-	for _, warning := range slices.Concat(p.Warnings, p.Resolved.UnusedVaults(), p.Resolved.UnreachableRemotes()) {
+	for _, warning := range checkWarnings(p) {
 		report("warn", "%s", strings.TrimPrefix(warning, "warning: "))
 	}
 	check := vault.CheckOptions{Dir: p.Dir, MinKeyBytes: seal.MinKeyBytes}

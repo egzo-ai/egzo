@@ -60,6 +60,8 @@ Be clear about these before running agents on something you care about.
   steering can do; it does not stop the agent from being steered.
 - **The workspace is writable.** Agents can delete or corrupt what you mount read-write. Use `:ro` for directories and git for
   code. Every agent has its own worktree, or in clone mode its own clone.
+- **A directory of the host is part of your machine.** A workspace whose `volume:` is a path gives agents that directory itself, not a
+  copy: see [directories of the host](#directories-of-the-host).
 - **The engine is trusted.** Anyone who can reach the engine socket controls the containers. On a rootful engine
   that is root-equivalent. Prefer a rootless engine. [The hub](hub.md) holds no engine access: it can do what the link below lets it, on the projects that linked.
 - **A local port is open to whoever can reach `bind`, with no sign-in.** In a project with [`local_ports`](project-file.md#local-ports) an agent can
@@ -89,6 +91,22 @@ Be clear about these before running agents on something you care about.
 - **A kernel escape** from a normal container is possible in principle; gVisor reduces that risk, it does not remove it. Sysbox does not
   address it either: a sysbox container still uses the host's kernel, but an escape lands as an unprivileged user id rather than root
   ([sysbox](sysbox.md)).
+
+## Directories of the host
+
+A workspace whose `volume:` is a path ([workspaces](workspaces.md#directories-of-the-host)) is the one way the project file gives agents
+part of your machine. egzo mounts what you name and does not look at what is in it. Before you do:
+
+- **What an agent writes there can run on your machine, outside the sandbox.** `.git/hooks`, a `Makefile` or a build script, an
+  editor's tasks, a harness's settings: an agent that can write them waits for you, or a tool of yours, to run them. It can also leave a
+  symbolic link that a program of yours follows out of the directory. List it with `:ro` when agents only read it, and use a
+  [git workspace](workspaces.md#git-workspaces) for code: you review what it pushes before anything runs.
+- **Everything in it can be read**, a `.env` and keys included, and leave through any host the agent may reach. The
+  [hub's Files page](hub.md#files) shows it too.
+- **The project directory holds the sandbox's configuration.** Mounting it, or a directory above it, shows agents `egzo.yaml` and `.env`,
+  and without `:ro` lets them change their own sandbox for your next `egzo project up`. `egzo project check` warns about it.
+- **Never mount a directory that holds an engine's socket** (`/var/run`, `$XDG_RUNTIME_DIR`): an agent that can open the socket controls
+  the engine, and with it your account or the machine. With an engine on this machine, `egzo project up` refuses the socket itself, not a directory around it.
 
 ## The base clone of a git workspace
 
@@ -259,4 +277,4 @@ it is answering.
 ## Reporting a problem
 
 egzo is tested against an agent assumed to be hostile: no egress except through the proxy, no secrets in the agent, no host
-access. Tests are not a proof. If you find a way around one of these limits, [report it privately](../SECURITY.md).
+access but the directories you mount. Tests are not a proof. If you find a way around one of these limits, [report it privately](../SECURITY.md).

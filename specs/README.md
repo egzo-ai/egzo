@@ -303,7 +303,7 @@ when the file is invalid. The specs read these keys:
 ```yaml
 name: <project>
 workspaces:
-  <name>: {} | { git: {url, branch} }   # a volume either way; there is no path (an engine volume has no host directory)
+  <name>: {} | { git: {url, branch} } | { volume: <name> | <absolute path> }   # a path is a directory of the host
 agents:
   <agent>:
     workdir: /workspace/<name> | /workspace
@@ -325,7 +325,8 @@ jobs:
     resources: { cpus, memory, pids }            # only when the file names them
 ```
 
-`agents:` entries are templates; there is no `depends_on`, no cross-agent workspace reference and no host path.
+`agents:` entries are templates; there is no `depends_on`, no cross-agent workspace reference and no host path
+(a directory of the host is declared under `workspaces:`).
 Warnings (for example an agent whose profile cannot reach its harness's provider) go to stderr and
 do not change the exit code. Changing this contract means changing these specs first.
 
@@ -374,6 +375,7 @@ it covers and how the project it runs on is shared.
 | `harness/test_harness_claude_ahp.py` | Claude Code's AHP chat with a scripted model: streaming, approvals, questions, steering, cancel, subagents, title, restart |
 | `harness/test_harness_pi_ahp.py` | pi's AHP chat with a scripted model: streaming, tool calls that run unasked, a codemode script's nested call, steering, cancel, another session opened in the TUI, restart |
 | `browser/test_browser.py` | the Chromium and Playwright MCP server built into the harness images (Claude Code, OpenCode, pi), browsing through the proxy, a form login with a placeholder |
+| `workspace/test_host_directories.py` | a directory of the host as a workspace (`volume: ./path`): made at `up`, shared both ways, never removed |
 | `workspace/test_git_workspaces.py` | the base clone at `up`, a worktree per instance at spawn, fetch, `--reuse`, removal with the instance (clones from github.com) |
 
 ## Not covered

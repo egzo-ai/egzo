@@ -260,14 +260,16 @@ workspaces:
   docs: {}                     # a directory egzo keeps
   media:
     volume: nas-media          # an existing engine volume
+  notes:
+    volume: ./notes            # a directory of the host
 
 agents:
   coder:
     harness: claude-code
-    workspaces: [repo, "docs:ro", media]   # two or more: the working directory is /home/agent/workspace
+    workspaces: [repo, "docs:ro", media, notes]   # two or more: the working directory is /home/agent/workspace
 ```
 
-- Every workspace is an engine volume: nothing of it is on your machine, and there is no `path:`. Files go in and out
+- A workspace is an engine volume, unless `volume:` gives a path. Files go in and out of a volume
   through the engine's own tools ([workspaces](workspaces.md)), and [the hub](hub.md#files) shows them.
 - A **directory** workspace is shared by every agent that lists it. `egzo project up` creates it, empty, and egzo never
   deletes it on its own. `:ro` makes it read-only for an agent.
@@ -275,13 +277,17 @@ agents:
   be combined with `git:`. `egzo project up` and `egzo agent spawn` refuse a missing volume or one with any `ai.egzo.*`
   label; egzo never creates, labels, chowns, copies into or removes it. `:ro` makes it read-only for an agent, and the
   agent's user needs access to its files ([permissions](workspaces.md#existing-engine-volumes)).
+- A **directory of the host** (`volume:` with a path, which starts with `.`, `/` or `~`) is bind-mounted, as in Docker Compose. A
+  relative path starts at the project directory. `egzo project up` creates a missing directory; egzo never changes or removes one that
+  exists. Agents can read everything in it, and change it unless they list it with `:ro`
+  ([directories of the host](workspaces.md#directories-of-the-host), [security](security.md#directories-of-the-host)).
 - A **git** workspace holds a base clone made by `egzo project up` and a worktree per instance, made by `egzo agent spawn`
   on its own branch `egzo/<instance>`. It cannot be `:ro`. `egzo agent rm` keeps the instance's worktree (`--worktrees`
   deletes it); what it committed stays on its branch in the base either way.
 - `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, inside its home
   ([clone mode](workspaces.md#clone-mode)).
 - Git sources are HTTPS only, cloned through the proxy with the profile's credentials.
-- egzo keeps nothing in the project directory.
+- egzo keeps nothing of its own in the project directory.
 
 ## Agents
 

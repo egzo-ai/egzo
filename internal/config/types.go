@@ -266,10 +266,10 @@ func (e *ServiceEntry) UnmarshalYAML(node *yaml.Node) error {
 
 // Workspace declares a workspace of the project. Without git or volume it is an empty directory kept in an engine volume;
 // with git, a base clone and, per instance, a worktree of it or a clone of its own (Git.Layout), each in a volume; with
-// volume, an existing engine volume that egzo never creates, changes or removes. Nothing of it is on the host.
+// volume, an existing engine volume or a directory of the host, which egzo never changes or removes.
 type Workspace struct {
 	Git *Git `yaml:"git,omitempty"`
-	// Volume is the name of an existing engine volume to mount as this workspace.
+	// Volume is what to mount as this workspace: a path, which starts with '.', '/' or '~', or the name of an existing engine volume.
 	Volume string `yaml:"volume,omitempty"`
 }
 

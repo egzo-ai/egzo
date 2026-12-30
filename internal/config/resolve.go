@@ -601,7 +601,7 @@ func Resolve(file *File, name, dir string) (*Resolved, []string, error) {
 		SecretKey:  file.SecretKey,
 		Secrets:    secrets,
 		Vaults:     map[string]ResolvedVault{},
-		Workspaces: resolveWorkspaces(file, p),
+		Workspaces: resolveWorkspaces(file, dir, p),
 		Agents:     map[string]ResolvedAgent{},
 		Providers:  providers,
 		Egress:     egress,

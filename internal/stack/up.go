@@ -69,6 +69,14 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err := CheckExternalVolumes(ctx, c, project.Workspaces); err != nil {
 		return err
 	}
+	missingDirs, err := missingHostDirectories(c, project.Workspaces)
+	if err != nil {
+		return err
+	}
+	warnings := opts.Warnings
+	if warnings == nil {
+		warnings = io.Discard
+	}
 	if value := os.Getenv("EGZO_UPSTREAM_RESOLVES"); value != "" && value != "0" && value != "1" {
 		return errors.New("EGZO_UPSTREAM_RESOLVES must be 1 or unset")
 	}
@@ -135,6 +143,9 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	}
 	ResolveImages(ctx, c, &desired)
 	plan := BuildPlan(desired, observed, opts.Recreate)
+	if err := makeHostDirectories(missingDirs, AgentUser(c), opts.DryRun, out, warnings); err != nil {
+		return err
+	}
 	if project.Hub == nil && !opts.DryRun {
 		unlink(ctx, c, observed, out) // before the plan removes the link
 	}
@@ -211,14 +222,10 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 			return err
 		}
 	}
-	if len(plan) == 0 && !repaired && !pinnedImages && !built && !pushed && !stored && !published2 {
+	if len(plan) == 0 && len(missingDirs) == 0 && !repaired && !pinnedImages && !built && !pushed && !stored && !published2 {
 		fmt.Fprintln(out, "nothing to do")
 	}
 	if !opts.DryRun {
-		warnings := opts.Warnings
-		if warnings == nil {
-			warnings = io.Discard
-		}
 		if desired.Link != "" {
 			if err := unlockLink(ctx, c, project.Name, secrets[project.SecretKey], out, warnings); err != nil {
 				return err

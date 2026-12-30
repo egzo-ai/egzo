@@ -36,6 +36,9 @@ func Connect(ctx context.Context) (*Client, error) {
 		"systemctl --user enable --now podman.socket; export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock", true)
 }
 
+// IsLocal reports whether the engine is reached through a socket of this machine, so that a path is the same directory for both.
+func (c *Client) IsLocal() bool { return strings.HasPrefix(c.Host, "unix://") }
+
 func (c *Client) Close() error {
 	if c.attach != nil {
 		_ = c.attach.Close() // best effort: a failed close changes nothing

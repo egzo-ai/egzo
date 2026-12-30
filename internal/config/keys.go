@@ -188,8 +188,8 @@ func removedKeyMessage(path, key string) string {
 func removedKeyHint(path, key string) string {
 	if key == "path" && strings.HasPrefix(path, "workspaces.") && strings.Count(path, ".") == 1 {
 		name := strings.TrimPrefix(path, "workspaces.")
-		return fmt.Sprintf("workspaces live in engine volumes, not in a directory of the host: `egzo project up` makes the volume "+
-			"PROJECT_ws.%s, and the engine's own tools copy files into it (docs/workspaces.md)", name)
+		return fmt.Sprintf("a directory of the host is given to volume:, as a path that starts with '.', '/' or '~', for example "+
+			"`%s: {volume: ./%s}` (docs/workspaces.md#directories-of-the-host)", name, name)
 	}
 	if path == "jobs" || strings.HasPrefix(path, "jobs.") {
 		// The settings that give an agent extra privileges are not for jobs: a job always runs with nothing extra.

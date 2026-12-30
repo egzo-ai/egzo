@@ -469,6 +469,8 @@ a folder at a time. A file opens in a viewer as plain text, with a download; tha
 - **Read only.** Nothing the hub sends can change a file: the project's link serves each workspace from a helper container that mounts
   its volume read only, with no network and no capability, and the server in it answers `GET` only. The helper goes once it has been
   idle for five minutes, and before its volume is deleted.
+- **A [directory of the host](workspaces.md#directories-of-the-host) opens too**, read only: whoever can read the project's workspaces can
+  read and download everything in it, a `.env` included. A project keeps its files off the hub with `features: {off: [files]}`.
 - **Nothing leaves the workspace.** A symbolic link is listed, never followed; pipes, sockets and devices are not listed. A folder of
   more than 10,000 entries is cut, and says so.
 - **A file is a download, never a page.** What an agent wrote does not run on the hub's address: every file comes as

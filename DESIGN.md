@@ -191,6 +191,7 @@ workspaces:                    # project-scoped; referenced by name from agents
   repo:
     git: { url: https://github.com/me/repo.git, branch: main }   # https only: a base clone, a worktree per agent
   scratch: {}                  # a directory, in an engine volume (filled with the engine's own tools)
+  notes: { volume: ./notes }   # a directory of the host, bind-mounted; a name instead of a path is an existing engine volume
   docs: {}
 
 agents:                        # templates: nothing runs until `egzo agent spawn <name>`
@@ -277,11 +278,15 @@ Commands are grouped by what they act on. There are no aliases for names that mo
 ## Workspaces (engine volumes)
 - Declared at top level and **project-scoped**: one workspace is shared by every template that lists it. An agent
   references them in `workspaces:` as a list of `name[:ro]`; a name that is not declared is an error, and so is a
-  path (`./docs`, `/srv/data`), with a message that says to declare it. Nothing of the host is ever mounted: a
-  workspace has no `path:` (the key is an error that names the volume `up` makes), and egzo leaves nothing in the
-  project directory. Everything that works on agents needs the engine and nothing else, so it works from another
+  path (`./docs`, `/srv/data`), with a message that says to declare it. Nothing of the host is mounted unless the
+  file names it (`volume:` with a path, below), and egzo leaves nothing of its own in the project directory. Everything that works on agents needs the engine and nothing else, so it works from another
   machine and from the hub.
-- Two kinds, both **engine volumes** (labelled `ai.egzo.kind=workspace`):
+- `volume:` mounts what is already there, by Compose's rule: a value that starts with `.`, `/` or `~` is a **directory of the host**,
+  anything else the name of an existing engine volume. egzo never labels, chowns or removes either. The CLI makes the path absolute
+  before the templates are published, so a spawn from the hub mounts the same directory; the engine looks it up on its own machine.
+  With an engine on a unix socket, `up` refuses what is not a directory and creates a missing one as the invoking user (a rootful
+  engine would make it root's); otherwise the engine creates it at the spawn. No container checks or creates it.
+- egzo makes two kinds itself, both **engine volumes** (labelled `ai.egzo.kind=workspace`):
   - **Directory** (no `git`): `<project>_ws.<name>`, mounted at `/home/agent/workspace/<name>` in every agent that lists it. `up`
     creates it empty and owned by the agent user; egzo never deletes it and never looks inside. Files go in and
     out with the engine's own tools (`docker cp`, `docker run -v`, `docker volume rm`): egzo has no command to manage

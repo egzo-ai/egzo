@@ -214,6 +214,18 @@ func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSp
 			host.Binds = append(host.Binds, m.Source+":"+m.Target+":"+mode)
 			continue
 		}
+		if m.Bind && m.Create {
+			// Through HostConfig.Binds, as Docker Compose does: every engine and API version creates a missing directory there.
+			if strings.ContainsAny(m.Source+m.Target, ":\r\n") {
+				return "", fmt.Errorf("cannot mount %q at %q: the engine takes no ':' in either", m.Source, m.Target)
+			}
+			mode := "rw"
+			if m.ReadOnly {
+				mode = "ro"
+			}
+			host.Binds = append(host.Binds, m.Source+":"+m.Target+":"+mode)
+			continue
+		}
 		kind := mount.TypeVolume
 		if m.Bind {
 			kind = mount.TypeBind

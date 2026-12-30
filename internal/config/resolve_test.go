@@ -532,10 +532,8 @@ func TestResolveWorkspaces(t *testing.T) {
 		{"ssh url", "workspaces:\n  w: { git: { url: 'git@github.com:o/r.git' } }\n", "must be an https URL"},
 		{"local path url", "workspaces:\n  w: { git: { url: /srv/repo } }\n", "must be an https URL"},
 		{"volume with git", "workspaces:\n  w: { git: { url: 'https://github.com/o/r.git' }, volume: data }\n", "cannot be combined with git"},
-		{"volume as absolute path", "workspaces:\n  w: { volume: /srv/data }\n", "not an engine volume name"},
-		{"volume as relative path", "workspaces:\n  w: { volume: ./data }\n", "not an engine volume name"},
-		{"volume with a slash", "workspaces:\n  w: { volume: dir/data }\n", "not an engine volume name"},
-		{"volume starting with a dot", "workspaces:\n  w: { volume: .hidden }\n", "not an engine volume name"},
+		{"path with git", "workspaces:\n  w: { git: { url: 'https://github.com/o/r.git' }, volume: ./data }\n", "cannot be combined with git"},
+		{"volume with a slash", "workspaces:\n  w: { volume: dir/data }\n", "'.', '/' or '~': ./dir/data"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { wantProblems(t, dir, c.yaml, c.want) })

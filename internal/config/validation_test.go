@@ -130,7 +130,7 @@ func TestWorkdirCannotClimbOut(t *testing.T) {
 
 func TestAWorkspaceHasNoPathAndTheErrorSaysWhatToDo(t *testing.T) {
 	_, err := Parse([]byte("workspaces:\n  docs:\n    path: ./docs\n"))
-	if err == nil || !strings.Contains(err.Error(), `workspaces.docs: unknown key "path"`) || !strings.Contains(err.Error(), "PROJECT_ws.docs") {
+	if err == nil || !strings.Contains(err.Error(), `workspaces.docs: unknown key "path"`) || !strings.Contains(err.Error(), "docs: {volume: ./docs}") {
 		t.Errorf("err = %v", err)
 	}
 }
