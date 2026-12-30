@@ -89,6 +89,9 @@ code { color: var(--text); background: var(--surface-2); padding: 0 var(--space-
 .pill[data-s="neutral"]  { --c: var(--text-2); --c-soft: var(--surface-2); }
 .pill[data-s="neutral"]::before { content: none; }
 .pill[data-s="neutral"] { padding-left: var(--space-2); }
+/* a pill or a chip that is a link: its box says so, no underline */
+a.pill, a.chip { text-decoration: none; }
+a.pill:hover, a.chip:hover { border-color: currentColor; }
 @keyframes pulse { 50% { opacity: .35; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes blink { 50% { opacity: 0; } }
