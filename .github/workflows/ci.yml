@@ -1,8 +1,11 @@
 name: ci
+# A change of only docs or the website runs none of this: website.yml checks it. The doc pins are checked there too.
 on:
   push:
     branches: [main]
+    paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
   pull_request:
+    paths-ignore: ['*.md', '**/README.md', docs/**, website/**, assets/**]
 
 permissions:
   contents: read

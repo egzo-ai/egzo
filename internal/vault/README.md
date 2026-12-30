@@ -37,5 +37,5 @@ directory are removed at the end. No Bitwarden cloud account or repository secre
 
 In CI, `.github/workflows/vaults.yml` runs `make test-vaults` separately from the specs platform matrix. The
 `vaults (pass)` and `vaults (vaultwarden)` jobs need no repository secrets and run on pull requests and pushes to
-`main`; they can be required checks. The Vaultwarden job installs the pinned `bw` binary and the fixture starts its
+`main`, unless only docs or the website changed. The Vaultwarden job installs the pinned `bw` binary and the fixture starts its
 own pinned local Vaultwarden container, so no Bitwarden cloud account or secret is needed.
