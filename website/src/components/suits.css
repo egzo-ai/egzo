@@ -1,0 +1,6 @@
+/* Suit colours. The defaults are also the fallbacks in assets/brand/*.svg, for the docs' logo, which is an <img>. */
+:root, [data-suit='steel'] { --suit: #a9b8ba; --suit-2: #6f8386; --glove: #ff9500; }
+[data-suit='bone'] { --suit: #e6e0d2; --suit-2: #b5ad9b; --glove: #ff9500; }
+[data-suit='graphite'] { --suit: #536363; --suit-2: #364444; --glove: #ff9500; }
+[data-suit='teal'] { --suit: #1f8a83; --suit-2: #14625d; --glove: #ffc928; }
+[data-suit='blue'] { --suit: #3d7bff; --suit-2: #2457d6; --glove: #ffc928; }

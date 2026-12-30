@@ -4,6 +4,8 @@ import '@fontsource/martian-mono/latin-600.css';
 import { Image } from 'astro:assets';
 import { Code } from 'astro:components';
 import Logo from '../assets/brand/egzo-wave-compact-inline.svg';
+import '../components/suits.css';
+import TrialBar from '../components/TrialBar.astro';
 import agentsDesktop from '../assets/agents-desktop.png';
 import agentsPhone from '../assets/agents-phone.png';
 import inboxPhone from '../assets/inbox-phone.png';
@@ -122,6 +124,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         <p class="actions"><a class="button" href={`${base}/docs/quick-start/`}>Get started</a> <a href="https://github.com/egzo-ai/egzo-examples">Example projects</a></p>
       </section>
     </main>
+    <TrialBar />
   </body>
 </html>
 
