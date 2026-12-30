@@ -1,5 +1,4 @@
-/* Suit colours. The agent inside is always orange, and blue is the main character: the logo, the inbox, the footer. The blue is
-   also the fallback in assets/brand/*.svg, for the docs' logo, which is an <img>. */
+/* Suit colours. The agent inside is always orange, and blue is the main character: the logo, the inbox, the footer. */
 :root, [data-suit='blue'] { --suit: #3d7bff; --suit-2: #2457d6; --glove: #ffc928; }
 [data-suit='orange'] { --suit: #ff9500; --suit-2: #c96f00; --glove: #ffc928; }
 [data-suit='green'] { --suit: #1fb573; --suit-2: #12804f; --glove: #ffc928; }
