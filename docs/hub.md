@@ -41,7 +41,7 @@ validation error and no **Cancel**.
 What is rarely needed is under **Advanced**, the last entry of the project's menu: the project's health, the **Spec** it last applied
 and, for admins and owners, its **Audit log** of who did what on the project, allowed or refused (at `/p/{project}/audit`).
 
-![Two agents' terminals side by side in the hub: one waiting on a question, one answering](../assets/hub-terminals.png)
+![Two agents' terminals side by side in the hub: one waiting for an answer, one idle after fixing a bug](../assets/hub-terminals.png)
 
 It does not create or change projects: the project file and the `egzo` CLI stay the only way to do that (`egzo project up`,
 secrets, recreate). This page is how to run it; [access](hub-access.md) is who may do what, and [the hub
