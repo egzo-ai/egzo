@@ -34,8 +34,8 @@ concurrency:
 
 jobs:
   # Nothing is built or pushed unless the tagged commit is on main and the specs passed there on every platform that is not
-  # experimental (specs.yml runs every platform on each push to main). The images of a version are another build than main's
-  # (the version is in the binary), so `specs` runs those platforms again on them.
+  # experimental (specs.yml runs every platform on each push to main that changes more than docs or the website). The images of a
+  # version are another build than main's (the version is in the binary), so `specs` runs those platforms again on them.
   gate:
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -62,6 +62,10 @@ jobs:
         specs (docker-kata, project)
         specs (docker-kata, rest)
     steps:
+      # The history, for scripts/specs-commit.sh.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       # The token of this job cannot see drafts, so this only finds a published release: a draft from an earlier attempt is
       # reused by `draft`.
       - name: The release is not published yet
@@ -83,12 +87,19 @@ jobs:
       # A run of specs.yml succeeds only when every cell that is not experimental passed: the experimental cells are
       # continue-on-error, so they show red and do not fail the run. The run's conclusion is therefore the release rule, and it
       # stays right when a platform loses its `experimental` mark, with nothing to update here.
+      # A push of only docs or the website runs no specs: those of the last commit that ran them stand for it.
       - name: The specs passed on main, on every platform that is not experimental
         run: |
+          if ! COMMIT=$(scripts/specs-commit.sh "$GITHUB_SHA" 2>error); then
+            cat error
+            echo "::error::$(head -1 error)"
+            exit 1
+          fi
+          [ "$COMMIT" = "$GITHUB_SHA" ] || echo "only docs or the website changed since $COMMIT: its specs stand for $GITHUB_SHA"
           for _ in $(seq 1 50); do
-            runs=$(gh api "repos/$GH_REPO/actions/workflows/specs.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" -q '.workflow_runs')
+            runs=$(gh api "repos/$GH_REPO/actions/workflows/specs.yml/runs?head_sha=$COMMIT&event=push&branch=main" -q '.workflow_runs')
             if [ "$(echo "$runs" | jq length)" = 0 ]; then
-              echo "::error::no run of specs for $GITHUB_SHA on main"
+              echo "::error::no run of specs for $COMMIT on main"
               exit 1
             fi
             run=$(echo "$runs" | jq -c '[.[] | select(.status == "completed")][0] // empty')
@@ -103,22 +114,22 @@ jobs:
               failed=0
               while IFS= read -r cell; do
                 if ! grep -qxF "$cell: success" <<< "$cells"; then
-                  echo "::error::$cell did not run and pass for $GITHUB_SHA: $url"
+                  echo "::error::$cell did not run and pass for $COMMIT: $url"
                   failed=1
                 fi
               done <<< "$REQUIRED"
               case "$conclusion" in
                 success) ;;
                 # specs.yml keeps one pending run per branch: a newer push to main cancels this one before it starts.
-                cancelled) echo "::error::the specs of $GITHUB_SHA were cancelled: re-run them ($url), then this job"; failed=1 ;;
-                *) echo "::error::the specs of $GITHUB_SHA failed on a platform that is not experimental ($conclusion): $url"; failed=1 ;;
+                cancelled) echo "::error::the specs of $COMMIT were cancelled: re-run them ($url), then this job"; failed=1 ;;
+                *) echo "::error::the specs of $COMMIT failed on a platform that is not experimental ($conclusion): $url"; failed=1 ;;
               esac
               exit "$failed"
             fi
-            echo "the specs of $GITHUB_SHA are still running; waiting"
+            echo "the specs of $COMMIT are still running; waiting"
             sleep 60
           done
-          echo "::error::the specs of $GITHUB_SHA did not finish in time; re-run this job once they have"
+          echo "::error::the specs of $COMMIT did not finish in time; re-run this job once they have"
           exit 1
 
   # The images of this version for both architectures, pushed by digest with their provenance as they are built (they stay
