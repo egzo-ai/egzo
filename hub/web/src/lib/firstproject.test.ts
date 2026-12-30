@@ -26,6 +26,19 @@ describe("the first project's files", () => {
     }
   });
 
+  // hub/internal/web/firstproject_test.go puts these through egzo's own parser
+  it("are the ones egzo is tested with", async () => {
+    const all = harnessNames.flatMap((harness) =>
+      harnesses[harness].providers.flatMap((provider) =>
+        (provider === "free" ? ([""] as const) : authsOf(harness, provider)).map((auth) => {
+          const f: FirstProject = { ...base, harness, provider, auth };
+          return { choice: [harness, provider, auth].filter(Boolean).join(" "), project: projectFile(f, hub), env: envFile(f, "0123456789abcdef".repeat(4)) };
+        }),
+      ),
+    );
+    await expect(JSON.stringify(all, null, 1) + "\n").toMatchFileSnapshot("testdata/firstproject.json");
+  });
+
   it("have a model where the provider has no default", () => {
     expect(projectFile({ ...base, provider: "opencode-go", auth: "key" }, hub)).toContain("    model: glm-5.4\n");
     expect(projectFile({ ...base, provider: "openai", auth: "key" }, hub)).not.toContain("model:");

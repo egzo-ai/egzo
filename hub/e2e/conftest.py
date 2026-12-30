@@ -72,6 +72,15 @@ def single_hub():
 
 
 @pytest.fixture
+def empty_hub():
+    """A hub no project has linked to, as on its first day."""
+    server = start("empty")
+    yield server
+    server.process.kill()
+    server.process.wait()
+
+
+@pytest.fixture
 def browser_context_args(browser_context_args):
     return {**browser_context_args, "viewport": {"width": 1100, "height": 800}}
 

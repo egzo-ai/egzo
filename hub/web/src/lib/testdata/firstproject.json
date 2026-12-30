@@ -1,0 +1,207 @@
+[
+ {
+  "choice": "opencode free",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+ },
+ {
+  "choice": "opencode anthropic key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: anthropic\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Anthropic API key\nANTHROPIC_API_KEY=\n"
+ },
+ {
+  "choice": "opencode openai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  openai: { type: openai, credential: env/OPENAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: openai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenAI API key\nOPENAI_API_KEY=\n"
+ },
+ {
+  "choice": "opencode opencode-go key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode-go: { type: opencode-go, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: opencode-go\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode Go API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "opencode opencode key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "opencode openrouter key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  openrouter: { type: openrouter, credential: env/OPENROUTER_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: openrouter\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenRouter API key\nOPENROUTER_API_KEY=\n"
+ },
+ {
+  "choice": "opencode google key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  google: { type: google, credential: env/GEMINI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: google\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Google Gemini API key\nGEMINI_API_KEY=\n"
+ },
+ {
+  "choice": "opencode xai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  xai: { type: xai, credential: env/XAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: xai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# xAI API key\nXAI_API_KEY=\n"
+ },
+ {
+  "choice": "opencode groq key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  groq: { type: groq, credential: env/GROQ_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: groq\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Groq API key\nGROQ_API_KEY=\n"
+ },
+ {
+  "choice": "opencode mistral key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  mistral: { type: mistral, credential: env/MISTRAL_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: mistral\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Mistral API key\nMISTRAL_API_KEY=\n"
+ },
+ {
+  "choice": "opencode deepseek key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  deepseek: { type: deepseek, credential: env/DEEPSEEK_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: deepseek\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# DeepSeek API key\nDEEPSEEK_API_KEY=\n"
+ },
+ {
+  "choice": "opencode cerebras key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  cerebras: { type: cerebras, credential: env/CEREBRAS_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: cerebras\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Cerebras API key\nCEREBRAS_API_KEY=\n"
+ },
+ {
+  "choice": "opencode togetherai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  togetherai: { type: togetherai, credential: env/TOGETHER_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: togetherai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Together AI API key\nTOGETHER_API_KEY=\n"
+ },
+ {
+  "choice": "opencode moonshotai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  moonshotai: { type: moonshotai, credential: env/MOONSHOT_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: moonshotai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Moonshot AI API key\nMOONSHOT_API_KEY=\n"
+ },
+ {
+  "choice": "opencode fireworks-ai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  fireworks-ai: { type: fireworks-ai, credential: env/FIREWORKS_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: fireworks-ai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Fireworks AI API key\nFIREWORKS_API_KEY=\n"
+ },
+ {
+  "choice": "opencode zai-coding-plan key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  zai-coding-plan: { type: zai-coding-plan, credential: env/ZAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: zai-coding-plan\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Z.AI Coding Plan API key\nZAI_API_KEY=\n"
+ },
+ {
+  "choice": "opencode zai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  zai: { type: zai, credential: env/ZAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  opencode:\n    harness: opencode\n    provider: zai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Z.AI API key\nZAI_API_KEY=\n"
+ },
+ {
+  "choice": "claude-code anthropic oauth",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  anthropic: { type: anthropic, credential: { method: oauth } }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: anthropic\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+ },
+ {
+  "choice": "claude-code anthropic setup-token",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  anthropic: { type: anthropic, credential: { method: setup-token, secret: env/CLAUDE_TOKEN } }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: anthropic\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# from: claude setup-token\nCLAUDE_TOKEN=\n"
+ },
+ {
+  "choice": "claude-code anthropic key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: anthropic\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Anthropic API key\nANTHROPIC_API_KEY=\n"
+ },
+ {
+  "choice": "claude-code opencode-go key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode-go: { type: opencode-go, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: opencode-go\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode Go API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "claude-code opencode key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  claude:\n    harness: claude-code\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "codex openai oauth",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  openai: { type: openai, credential: { method: oauth } }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  codex:\n    harness: codex\n    provider: openai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+ },
+ {
+  "choice": "codex openai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  openai: { type: openai, credential: env/OPENAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  codex:\n    harness: codex\n    provider: openai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenAI API key\nOPENAI_API_KEY=\n"
+ },
+ {
+  "choice": "codex opencode-go key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode-go: { type: opencode-go, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  codex:\n    harness: codex\n    provider: opencode-go\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode Go API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "codex opencode key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  codex:\n    harness: codex\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "pi opencode-go key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode-go: { type: opencode-go, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: opencode-go\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode Go API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "pi anthropic key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  anthropic: { type: anthropic, credential: env/ANTHROPIC_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: anthropic\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Anthropic API key\nANTHROPIC_API_KEY=\n"
+ },
+ {
+  "choice": "pi openai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  openai: { type: openai, credential: env/OPENAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: openai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenAI API key\nOPENAI_API_KEY=\n"
+ },
+ {
+  "choice": "pi opencode key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  opencode: { type: opencode, credential: env/OPENCODE_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: opencode\n    model: glm-5.4\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenCode API key\nOPENCODE_API_KEY=\n"
+ },
+ {
+  "choice": "pi openrouter key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  openrouter: { type: openrouter, credential: env/OPENROUTER_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: openrouter\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# OpenRouter API key\nOPENROUTER_API_KEY=\n"
+ },
+ {
+  "choice": "pi google key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  google: { type: google, credential: env/GEMINI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: google\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Google Gemini API key\nGEMINI_API_KEY=\n"
+ },
+ {
+  "choice": "pi xai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  xai: { type: xai, credential: env/XAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: xai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# xAI API key\nXAI_API_KEY=\n"
+ },
+ {
+  "choice": "pi groq key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  groq: { type: groq, credential: env/GROQ_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: groq\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Groq API key\nGROQ_API_KEY=\n"
+ },
+ {
+  "choice": "pi mistral key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  mistral: { type: mistral, credential: env/MISTRAL_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: mistral\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Mistral API key\nMISTRAL_API_KEY=\n"
+ },
+ {
+  "choice": "pi deepseek key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  deepseek: { type: deepseek, credential: env/DEEPSEEK_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: deepseek\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# DeepSeek API key\nDEEPSEEK_API_KEY=\n"
+ },
+ {
+  "choice": "pi cerebras key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  cerebras: { type: cerebras, credential: env/CEREBRAS_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: cerebras\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Cerebras API key\nCEREBRAS_API_KEY=\n"
+ },
+ {
+  "choice": "pi togetherai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  togetherai: { type: togetherai, credential: env/TOGETHER_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: togetherai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Together AI API key\nTOGETHER_API_KEY=\n"
+ },
+ {
+  "choice": "pi moonshotai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  moonshotai: { type: moonshotai, credential: env/MOONSHOT_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: moonshotai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Moonshot AI API key\nMOONSHOT_API_KEY=\n"
+ },
+ {
+  "choice": "pi fireworks-ai key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  fireworks-ai: { type: fireworks-ai, credential: env/FIREWORKS_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: fireworks-ai\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Fireworks AI API key\nFIREWORKS_API_KEY=\n"
+ },
+ {
+  "choice": "pi zai-coding-plan key",
+  "project": "name: my-project\nhub: https://hub.example.com\nsecret_key: env/EGZO_PROJECT_SECRET_KEY\n\nproviders:\n  zai-coding-plan: { type: zai-coding-plan, credential: env/ZAI_API_KEY }\n\negress:\n  default:\n    allow: [\"*\"]          # full internet access\n\nworkspaces:\n  files: {}\n\nagents:\n  pi:\n    harness: pi\n    provider: zai-coding-plan\n    workspaces: [files]\n",
+  "env": "# made in your browser, never sent to the hub\n# can be any random value of 32 characters or more\nEGZO_PROJECT_SECRET_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\n# Z.AI Coding Plan API key\nZAI_API_KEY=\n"
+ }
+]

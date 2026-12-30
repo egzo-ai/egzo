@@ -249,6 +249,53 @@ def test_an_operator_makes_a_code_and_a_project_registers_with_it(single_hub, pa
     expect(page.get_by_test_id("new-code")).to_have_count(0)  # and it is never shown again
 
 
+def test_the_first_project_is_set_up_from_an_empty_hub(empty_hub, page):
+    sign_in(page, empty_hub, "admin")
+    page.get_by_role("link", name="Set up your first project").click()
+    expect(page).to_have_url(empty_hub.url + "/new")
+
+    # the default needs no account: nothing to fill in
+    project_file, env = page.get_by_test_id("file-egzo.yaml"), page.get_by_test_id("file-.env")
+    expect(project_file).to_contain_text(f"hub: {empty_hub.url}")
+    expect(project_file).to_contain_text("harness: opencode")
+    expect(page.get_by_test_id("to-fill")).to_have_count(0)
+    key = re.search(r"^EGZO_PROJECT_SECRET_KEY=([0-9a-f]{64})$", env.inner_text(), re.M).group(1)
+
+    # the files follow the form
+    page.get_by_text("Claude Code", exact=True).click()
+    expect(project_file).to_contain_text("credential: { method: oauth }")
+    page.get_by_label("Credential").select_option("key")
+    expect(project_file).to_contain_text("credential: env/ANTHROPIC_API_KEY")
+    expect(page.get_by_test_id("to-fill")).to_have_text("1 to fill in")
+    page.get_by_label("Project name").fill("Not a name")
+    expect(page.get_by_role("alert")).to_be_visible()
+    page.get_by_label("Project name").fill("shop")
+    expect(project_file).to_contain_text("name: shop")
+
+    # no request takes the secret key to the hub
+    sent = []
+    page.on("request", lambda request: sent.append(request.url + (request.post_data or "")))
+    page.get_by_role("button", name="Get link code").click()
+    code = page.get_by_test_id("link-code").inner_text()
+    expect(page.get_by_text("waiting for project")).to_be_visible()
+
+    empty_hub.world("register", project="shop", machine="laptop", code=code)
+    expect(page.get_by_test_id("linked")).to_be_visible(timeout=8000)
+    assert sent and not [s for s in sent if key in s]
+    page.get_by_role("main").get_by_role("link", name="shop").click()
+    expect(page).to_have_url(empty_hub.url + empty_hub.p("shop", "laptop"))
+    expect(page.get_by_role("link", name="Spawn agent")).to_be_visible()
+
+
+def test_a_person_with_no_quota_is_not_offered_a_new_project(empty_hub, page):
+    sign_in(page, empty_hub, "alice")
+    expect(page.get_by_text("You don't have a role on any project")).to_be_visible()
+    expect(page.get_by_role("link", name="Set up your first project")).to_have_count(0)
+    page.goto(empty_hub.url + "/new")
+    expect(page.get_by_text("You cannot link projects to this hub")).to_be_visible()
+    expect(page.get_by_test_id("new-project")).to_have_count(0)
+
+
 def test_a_code_that_is_cancelled_registers_nobody(single_hub, page):
     sign_in(page, single_hub, "admin")
     code = make_code(page, single_hub)
