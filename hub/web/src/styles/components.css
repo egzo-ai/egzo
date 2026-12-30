@@ -123,8 +123,8 @@ a.pill:hover, a.chip:hover { border-color: currentColor; }
 /* ── Badges: neutral metadata ───────────────────────────────────────── */
 .badge { display: inline-flex; align-items: center; gap: var(--space-1); height: 18px; padding: 0 6px; font-size: var(--text-2xs);
   color: var(--text-2); border: 1px solid var(--border); border-radius: var(--radius-1); white-space: nowrap; background: var(--surface-1); }
-/* how many things wait for the person: the one count that stands out */
-.badge[data-tone="waiting"] { color: var(--on-waiting); border-color: var(--status-waiting-edge); background: var(--status-waiting-fill); font-weight: var(--weight-bold); }
+/* the inbox count: a full accent, not the waiting orange, which marks agents */
+.badge[data-tone="count"] { color: var(--on-accent); border-color: var(--accent); background: var(--accent); font-weight: var(--weight-bold); }
 .badge[data-tone="accent"] { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
 
 /* ── Tables ─────────────────────────────────────────────────────────── */

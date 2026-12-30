@@ -46,7 +46,7 @@
   --status-starting-soft: rgb(110 160 255 / 0.15);
   --status-waiting:      #ffab3d;  /* ? waiting on a human answer: the only orange in the UI */
   --status-waiting-soft: rgb(255 149 0 / 0.16);
-  --status-waiting-fill: #ffab3d;  /* squares and counts: a full orange in both themes, where the light text colour reads brown */
+  --status-waiting-fill: #ffab3d;  /* squares and "?" marks: a full orange in both themes, where the light text colour reads brown */
   --status-waiting-edge: #ffab3d;  /* the edge of a fill: ≥3:1 on every surface */
   --on-waiting:          #140a00;  /* text on a fill (≥8:1) */
   --status-stopped:      #8a8a8a;  /* ■ stopped / exited */
@@ -748,7 +748,7 @@ pre.code .c { color: var(--term-bright-black); } pre.code .k { color: var(--term
     <h3>Surface and text</h3><div class="swatches" data-sw="--bg --surface-1 --surface-2 --surface-3 --text --text-2 --text-3 --border --border-strong"></div>
     <h3>Accent</h3><div class="swatches" data-sw="--accent --accent-hover --accent-text --on-accent --accent-soft --focus --brand"></div>
     <h3>Status</h3><div class="swatches" data-sw="--status-running --status-waiting --status-stopped --status-error --status-unreachable --status-warn"></div>
-    <div class="prose"><p><b>Rules.</b> Accent fills appear at most once per view region (the primary action, the active tab rule, the cursor). <code>--accent-text</code> is the accent as text. <code>--accent-soft</code> (selected rows) is a neutral lift, so the blue stays a mark. <code>--status-waiting</code> is orange as text; <code>--status-waiting-fill</code>, with its edge, is for squares and counts. Every text token passes 4.5:1 on every surface in both themes; <code>--border-strong</code> passes 3:1 for control outlines.</p></div>
+    <div class="prose"><p><b>Rules.</b> Accent fills appear at most once per view region (the primary action, the active tab rule, the cursor). <code>--accent-text</code> is the accent as text. <code>--accent-soft</code> (selected rows) is a neutral lift, so the blue stays a mark. <code>--status-waiting</code> is orange as text; <code>--status-waiting-fill</code>, with its edge, is for squares and "?" marks. Every text token passes 4.5:1 on every surface in both themes; <code>--border-strong</code> passes 3:1 for control outlines.</p></div>
   </section>
 
   <section class="s" id="status"><header><h2><span class="no">03</span>Status semantics</h2>
