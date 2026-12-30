@@ -3,7 +3,7 @@
 
 """Workspaces that name an existing engine volume (`volume: NAME`): egzo never creates, labels, chowns, copies into or
 removes the volume; agents read and write it (or only read it with :ro); up and spawn refuse a missing volume or one of
-egzo's own; config refuses a path or a volume combined with git; and down/agent rm leave the volume and its content."""
+egzo's own; config refuses a name with a slash or a volume combined with git (a path is a directory of the host: test_host_directories.py); and down/agent rm leave the volume and its content."""
 
 import json
 import secrets
@@ -68,8 +68,8 @@ def test_a_volume_workspace_with_the_engines_form_is_accepted(project, volume):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("volume", ["/srv/data", "./data", "../data", "dir/data", ".hidden", "a b"])
-def test_a_path_is_not_a_volume_name(project, volume):
+@pytest.mark.parametrize("volume", ["dir/data", "a b", "-data"])
+def test_what_is_neither_a_path_nor_a_volume_name_is_refused(project, volume):
     result = project.config(
         spec(workspaces={"media": {"volume": volume}}, agents={"writer": custom("example/writer", workspaces=["media"])})
     )

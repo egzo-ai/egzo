@@ -18,7 +18,8 @@ import (
 	"github.com/egzo-ai/egzo/internal/engine"
 )
 
-// Workspaces live in engine volumes, never on the host, so everything that needs them needs only the engine.
+// Workspaces live in engine volumes, so everything that needs them needs only the engine. The one that does not is a directory of the
+// host (hostdirs.go), which only the engine mounts.
 //
 //	<project>_ws.<name>              a directory workspace
 //	<project>_ws.<name>.base         the base clone of a git workspace
@@ -145,11 +146,12 @@ func DirectoryWorkspacesOf(project *config.Resolved, agent config.ResolvedAgent)
 }
 
 // CheckExternalVolumes refuses a workspace whose existing engine volume (volume:) is missing or egzo's own. The engine would
-// silently create a missing volume when a container mounts it, and egzo never creates, labels or changes the volume itself.
+// silently create a missing volume when a container mounts it, and egzo never creates, labels or changes the volume itself. A directory
+// of the host is not a volume, and is not looked at here.
 func CheckExternalVolumes(ctx context.Context, c *engine.Client, workspaces map[string]config.ResolvedWorkspace) error {
 	for _, name := range sortedKeys(workspaces) {
 		ws := workspaces[name]
-		if ws.Volume == "" {
+		if ws.Volume == "" || ws.HostDirectory() != "" {
 			continue
 		}
 		if !config.ValidVolumeName(ws.Volume) {

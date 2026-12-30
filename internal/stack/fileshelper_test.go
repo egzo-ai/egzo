@@ -325,7 +325,7 @@ func TestCheckExternalVolumesNamesTheWorkspaceAndRefusesMissingAndEgzosVolumes(t
 	c, fake := newHelperEngine(t)
 	fake.volumes["external"] = map[string]string{"driver": "local"}
 	if err := CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{
-		"media": {Volume: "external"}, "docs": {},
+		"media": {Volume: "external"}, "docs": {}, "notes": {Volume: "/srv/notes"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestCheckExternalVolumesNamesTheWorkspaceAndRefusesMissingAndEgzosVolumes(t
 	if err == nil || !strings.Contains(err.Error(), `"media"`) || !strings.Contains(err.Error(), "egzo's own") {
 		t.Errorf("egzo volume err = %v", err)
 	}
-	err = CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{"media": {Volume: "/srv/data"}})
+	err = CheckExternalVolumes(context.Background(), c, map[string]config.ResolvedWorkspace{"media": {Volume: "srv/data"}})
 	if err == nil || !strings.Contains(err.Error(), `"media"`) || !strings.Contains(err.Error(), "not an engine volume name") {
 		t.Errorf("path volume err = %v", err)
 	}

@@ -5,6 +5,8 @@ package stack
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,6 +61,13 @@ func externalFileHelperName(project, volume string) string {
 	return "files." + project + "." + volume + "-files"
 }
 
+// hostFileHelperName is the helper's container for a directory of the host: the project, and a hash of the path, which is not a
+// container name. No other helper's name starts with "files-dir.".
+func hostFileHelperName(project, path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return "files-dir." + project + "." + hex.EncodeToString(sum[:8]) + "-files"
+}
+
 // publishedWorkspace is the declaration of a workspace in the published templates, if any template lists it.
 func publishedWorkspace(published Published, workspace string) (config.ResolvedWorkspace, bool) {
 	for _, template := range published.Templates {
@@ -74,7 +83,8 @@ var FilesConnectCommand = []string{"/egzo", "files", "connect", "--announce"}
 
 // FileHelper finds the running file helper of a workspace volume, or makes one, and returns its container's id. The volume must be one of
 // the project's workspace volumes that holds files: a directory, or a worktree (a base clone has none checked out). A workspace that names
-// an existing engine volume opens only that volume, when a published template of the project names it for the workspace.
+// an existing engine volume opens only that volume, when a published template of the project names it for the workspace;
+// one that is a directory of the host opens it on the same terms, and never makes it.
 //
 // The helper runs the egzo image as the agents' user, with the volume read only at /w, no network, a read-only root and no capability,
 // and bounded memory, pids and CPU. It removes itself when its server has been idle for five minutes.
@@ -82,36 +92,30 @@ var FilesConnectCommand = []string{"/egzo", "files", "connect", "--announce"}
 // source is asked for the published templates only when a helper has to be made, or to find an external volume: it costs a question to
 // the control sidecar.
 func FileHelper(ctx context.Context, c *engine.Client, source func(context.Context) (Published, error), project string, target FilesTarget) (string, error) {
-	volume, external := target.Volume(project), false
+	volume, external, directory := target.Volume(project), false, false
 	if published, err := source(ctx); err == nil {
 		if ws, ok := publishedWorkspace(published, target.Workspace); ok && ws.Volume != "" {
 			if target.Instance != "" {
-				return "", fmt.Errorf("workspace %q is an existing engine volume and has no instance %q", target.Workspace, target.Instance)
+				return "", fmt.Errorf("workspace %q is not a git workspace and has no instance %q", target.Workspace, target.Instance)
 			}
-			if !config.ValidVolumeName(ws.Volume) {
+			directory = ws.HostDirectory() != ""
+			if !directory && !config.ValidVolumeName(ws.Volume) {
 				return "", fmt.Errorf("workspace %q: volume %q is not an engine volume name", target.Workspace, ws.Volume)
 			}
 			volume, external = ws.Volume, true
 		}
 	}
-	inspected, err := c.API.VolumeInspect(ctx, volume)
-	switch {
-	case cerrdefs.IsNotFound(err):
-		return "", fmt.Errorf("there is no volume %s", volume)
-	case err != nil:
-		return "", err
-	}
-	if external {
-		for _, key := range sortedKeys(inspected.Labels) {
-			if strings.HasPrefix(key, engine.LabelPrefix) {
-				return "", fmt.Errorf("the volume %s is egzo's own (label %s): a volume: workspace must be an existing volume without ai.egzo.* labels", volume, key)
-			}
+	if !directory {
+		if err := checkFilesVolume(ctx, c, project, target, volume, external); err != nil {
+			return "", err
 		}
-	} else if identity, err := engine.IdentityOf(inspected.Labels); err != nil || identity.Project != project || identity.Kind != kindWorkspace || identity.Workspace != target.Workspace || identity.Instance != target.Instance {
-		return "", fmt.Errorf("the volume %s is not a workspace of project %s", volume, project)
 	}
 	name := fileHelperName(volume)
-	if external {
+	mounted := mount.Mount{Type: mount.TypeVolume, Source: volume, Target: "/w", ReadOnly: true}
+	switch {
+	case directory:
+		name, mounted.Type = hostFileHelperName(project, volume), mount.TypeBind // without CreateMountpoint: a missing one is an error
+	case external:
 		name = externalFileHelperName(project, volume)
 	}
 	deadline := time.Now().Add(filesStarting)
@@ -126,7 +130,10 @@ func FileHelper(ctx context.Context, c *engine.Client, source func(context.Conte
 				return "", err
 			}
 			prep := PrepEnv{Image: published.Image, User: published.User}
-			id, err = startFileHelper(ctx, c, prep, project, target, volume, name)
+			id, err = startFileHelper(ctx, c, prep, project, target, mounted, name)
+			if directory && err != nil && (strings.Contains(err.Error(), "does not exist") || strings.Contains(err.Error(), "no such file or directory")) {
+				return "", fmt.Errorf("there is no directory %s on the engine's machine", volume)
+			}
 			if err == nil || !cerrdefs.IsConflict(err) && !cerrdefs.IsNotFound(err) {
 				return id, err
 			}
@@ -141,6 +148,31 @@ func FileHelper(ctx context.Context, c *engine.Client, source func(context.Conte
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// checkFilesVolume refuses a volume that is not there, or not the target's: an external one that is egzo's own, or one egzo made for
+// something else.
+func checkFilesVolume(ctx context.Context, c *engine.Client, project string, target FilesTarget, volume string, external bool) error {
+	inspected, err := c.API.VolumeInspect(ctx, volume)
+	switch {
+	case cerrdefs.IsNotFound(err):
+		return fmt.Errorf("there is no volume %s", volume)
+	case err != nil:
+		return err
+	}
+	if external {
+		for _, key := range sortedKeys(inspected.Labels) {
+			if strings.HasPrefix(key, engine.LabelPrefix) {
+				return fmt.Errorf("the volume %s is egzo's own (label %s): a volume: workspace must be an existing volume without ai.egzo.* labels", volume, key)
+			}
+		}
+		return nil
+	}
+	identity, err := engine.IdentityOf(inspected.Labels)
+	if err != nil || identity.Project != project || identity.Kind != kindWorkspace || identity.Workspace != target.Workspace || identity.Instance != target.Instance {
+		return fmt.Errorf("the volume %s is not a workspace of project %s", volume, project)
+	}
+	return nil
 }
 
 // filesStarting is how long a helper that another connection made may take to start before it is taken for one that never will.
@@ -171,7 +203,7 @@ func runningHelper(ctx context.Context, c *engine.Client, name string) (id strin
 	return "", false, nil
 }
 
-func startFileHelper(ctx context.Context, c *engine.Client, env PrepEnv, project string, target FilesTarget, volume, name string) (string, error) {
+func startFileHelper(ctx context.Context, c *engine.Client, env PrepEnv, project string, target FilesTarget, mounted mount.Mount, name string) (string, error) {
 	if err := ensureImage(ctx, c, env.Image); err != nil {
 		return "", err
 	}
@@ -185,7 +217,7 @@ func startFileHelper(ctx context.Context, c *engine.Client, env PrepEnv, project
 	pids := int64(filesPids)
 	host := &container.HostConfig{
 		NetworkMode:    "none",
-		Mounts:         []mount.Mount{{Type: mount.TypeVolume, Source: volume, Target: "/w", ReadOnly: true}},
+		Mounts:         []mount.Mount{mounted},
 		ReadonlyRootfs: true,
 		Tmpfs:          map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=1m,mode=1777"},
 		CapDrop:        strslice.StrSlice{"ALL"},
@@ -200,7 +232,7 @@ func startFileHelper(ctx context.Context, c *engine.Client, env PrepEnv, project
 	}
 	if err := c.API.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
 		_ = c.API.ContainerRemove(context.WithoutCancel(ctx), created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
-		return "", fmt.Errorf("start the file helper of %s: %w", volume, err)
+		return "", fmt.Errorf("start the file helper of %s: %w", mounted.Source, err)
 	}
 	return created.ID, nil
 }

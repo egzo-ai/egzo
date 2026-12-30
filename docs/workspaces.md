@@ -1,7 +1,7 @@
 # Workspaces
 
 A workspace is something the agents work in. It is declared once, at the top of the project file, and belongs to the
-project: any number of agents may list it. There are three kinds. The short version is in
+project: any number of agents may list it. There are four kinds. The short version is in
 [the project file](project-file.md); for the egress side of cloning see [sandboxing](sandboxing.md).
 
 ```yaml
@@ -13,17 +13,19 @@ workspaces:
   docs: {}                               # a directory egzo keeps
   media:                                 # an existing engine volume
     volume: nas-media
+  notes:                                 # a directory of the host
+    volume: ./notes
 agents:
-  coder: { harness: claude-code, workspaces: [shop, "docs:ro", "media:ro"] }
+  coder: { harness: claude-code, workspaces: [shop, "docs:ro", "media:ro", notes] }
 ```
 
 An agent lists declared names only (`name` or `name:ro`); a path in an agent's list is an error that says to declare
 it.
 
-**A workspace lives in an engine volume, never on your machine.** egzo leaves nothing in the project directory except
-what you wrote in it, and every command that works on agents (`spawn`, `rm`, `start`, `attach`, `send`) needs only the
+**A workspace lives in an engine volume, unless you give it a [directory of the host](#directories-of-the-host).** egzo leaves nothing
+in the project directory except what you wrote in it and the directories you name there, and every command that works on agents (`spawn`, `rm`, `start`, `attach`, `send`) needs only the
 engine: it works the same against a Docker or Podman on another machine, and from a tool that has no access to your
-files, such as the hub. The price is that you cannot open an agent's files in your editor as they change: agents put
+files, such as the hub. The price is that you cannot open the files of a volume in your editor as they change: agents put
 their work back with `git push`, [the hub's Files page](hub.md#files) shows and downloads what is in a workspace, and
 anything else is the engine's job. egzo has no command of its own to manage the volumes; they are plain engine volumes,
 and `docker volume`, `docker cp` and `docker run -v` (or Podman's same commands) work on them.
@@ -110,7 +112,7 @@ agents:
 ```
 
 `volume:` is the engine's volume name: letters, digits, `_`, `.` and `-`, starting with a letter or digit (at least two
-characters); a host path is refused. It cannot be combined with `git:`. Every agent that lists the workspace sees the
+characters). A value that starts with `.`, `/` or `~` is a [path](#directories-of-the-host) instead. It cannot be combined with `git:`. Every agent that lists the workspace sees the
 volume at `/home/agent/workspace/<name>`, and `:ro` makes it read-only for that agent.
 
 egzo never creates, labels, chowns or removes an existing engine volume. `egzo project up` and `egzo agent spawn` refuse
@@ -135,6 +137,43 @@ setting; `:ro` on an agent's reference does it.
 docker run --rm -u 1000:1000 -v nas-media:/w alpine sh -c 'echo hello > /w/hello'   # rootless: -u 0:0
 docker run --rm -v nas-media:/w alpine cat /w/hello
 ```
+
+## Directories of the host
+
+`volume:` also takes a path, as in Docker Compose. The directory is bind-mounted into every agent that lists the workspace: you and
+the agents see each other's changes as they are made.
+
+```yaml
+workspaces:
+  notes:
+    volume: ./notes            # relative to the project directory
+  media:
+    volume: /mnt/nas/media     # absolute
+  todo:
+    volume: ~/todo             # in the home of the user who runs egzo
+agents:
+  coder: { harness: claude-code, workspaces: [notes, todo, "media:ro"] }
+```
+
+- **Path or name.** A value that starts with `.`, `/` or `~` is a path; anything else is the name of an engine volume. `notes` is a
+  volume, `./notes` a directory. A path that holds a `:` cannot be mounted.
+- **The rest is as for any directory workspace:** it is at `/home/agent/workspace/<name>`, `:ro` on an agent's reference makes it
+  read-only for that agent, and it cannot be combined with `git:`.
+- **A missing directory is created.** `egzo project up` creates it as you (as the agents' user when root runs egzo). It refuses a path
+  that is not a directory. If you delete the directory after `up`, or `up` may not create it (it says so), the engine creates it when
+  an agent is spawned: on a rootful engine it then belongs to root, and agents cannot write in it until you `chown` it.
+- **egzo never changes a directory that exists:** no chown and no label, and `egzo project down` and `egzo agent rm` leave it alone.
+- **Permissions.** Agents run as you ([the table above](#directory-workspaces)), so they can read and write what you can, and what they
+  write is yours. When root runs egzo, agents are `1000:1000`, and need access to the files.
+- **A remote engine** (`DOCKER_HOST` is not a `unix://` socket) mounts the directory of *its* machine. The path is made absolute on
+  yours, `./` and `~` included, and the engine looks up the result on its own. egzo checks and creates nothing there: a missing
+  directory is made by the engine, as above.
+- **SELinux** (Fedora, RHEL): egzo does not relabel the directory, as Compose does not without `:z`, so agents are denied access until
+  you label it: `chcon -Rt container_file_t ./notes`. Do not do that to a system directory or your whole home.
+
+[The hub's Files page](hub.md#files) shows the directory read-only, like any shared workspace: everyone who may open the project's files
+there can read all of it. Read [what an agent can do with a directory of yours](security.md#directories-of-the-host) before you mount
+one.
 
 ## Git workspaces
 
@@ -270,6 +309,8 @@ A `custom` image gets the same facts as JSON in `EGZO_FILES_INFO`: `home` (wheth
 or removing `hub:` does not make instances of templates without ports stale; an instance spawned afterwards gets the new value.
 
 ## What removes what
+
+Nothing here removes an [existing engine volume](#existing-engine-volumes) or a [directory of the host](#directories-of-the-host).
 
 | | directory volume | base clone | worktree volume | an instance's home |
 |---|---|---|---|---|

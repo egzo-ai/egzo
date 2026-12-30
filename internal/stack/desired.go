@@ -70,7 +70,7 @@ type MountSpec struct {
 	Source   string
 	Target   string
 	ReadOnly bool
-	// Create makes a host directory that is not there (a bind mount of a prep container).
+	// Create makes the engine create a host directory that is not there.
 	Create bool `json:",omitempty"`
 	// NoCopy mounts a volume without copying the image's files into an empty one (an existing engine volume).
 	NoCopy bool `json:",omitempty"`
@@ -698,6 +698,9 @@ func agentContainer(
 		case declared.Git != nil:
 			spec.Mounts = append(spec.Mounts, worktreeMounts(project.Name, mount.Name, name)...)
 			spec.OwnedVolumes = append(spec.OwnedVolumes, WorktreeVolume(project.Name, mount.Name, name))
+		case declared.HostDirectory() != "":
+			// A directory of the host: never owned or changed. The engine makes it again if it was deleted since `up`.
+			spec.Mounts = append(spec.Mounts, MountSpec{Bind: true, Create: true, Source: declared.HostDirectory(), Target: mount.Mount, ReadOnly: mount.Mode == "ro"})
 		case declared.Volume != "":
 			// An existing engine volume: egzo never owns, labels or changes it, and the engine copies nothing into it.
 			spec.Mounts = append(spec.Mounts, MountSpec{Source: declared.Volume, Target: mount.Mount, ReadOnly: mount.Mode == "ro", NoCopy: true})

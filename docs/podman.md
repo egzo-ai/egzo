@@ -33,7 +33,7 @@ owned by container root. Running it as `0:0` would let it change or replace them
 
 So you can read and edit a workspace's files on the host, and an agent can edit what you put there: both are the same uid. The volumes are
 under `~/.local/share/containers/storage/volumes/<volume>/_data` (`podman volume inspect --format '{{.Mountpoint}}'`), though
-`podman cp` through a container that mounts the volume is the way that also works with a remote engine ([workspaces](workspaces.md#directory-workspaces)). egzo mounts nothing of your machine into an agent.
+`podman cp` through a container that mounts the volume is the way that also works with a remote engine ([workspaces](workspaces.md#directory-workspaces)). egzo mounts nothing of your machine into an agent, except the [directories you name](workspaces.md#directories-of-the-host).
 
 Root in the container is only you, and only while it holds no capability, so it can do nothing to your files that you could not.
 What it can do that a rootful agent cannot is write the image's own root-owned files (`/etc`, `/usr`) in its container, which a

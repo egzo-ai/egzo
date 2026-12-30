@@ -19,9 +19,9 @@ const WorkspaceRoot = homeDir + "/workspace"
 // homeDir is where every harness image keeps the agent's home: a volume, and under Kata with `disk:` the instance's disk.
 const homeDir = "/home/agent"
 
-// ResolvedWorkspace is a declared workspace. A workspace is never on the host: it is an engine volume, an empty
-// directory without Git, an existing engine volume named by Volume, or with Git a base clone and one worktree per instance,
-// each in a volume of its own.
+// ResolvedWorkspace is a declared workspace: an engine volume egzo makes, an empty directory without Git or with Git a base clone and
+// one worktree per instance, each in a volume of its own; or what Volume says, an existing engine volume by its name or a directory of
+// the host by its absolute path (HostDirectory).
 type ResolvedWorkspace struct {
 	Git    *Git   `yaml:"git,omitempty"`
 	Volume string `yaml:"volume,omitempty" json:",omitempty"`
@@ -41,7 +41,7 @@ var volumeName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]+$`)
 // ValidVolumeName says whether s is the engine's form of an existing volume name.
 func ValidVolumeName(s string) bool { return volumeName.MatchString(s) }
 
-func resolveWorkspaces(file *File, p *problems) map[string]ResolvedWorkspace {
+func resolveWorkspaces(file *File, dir string, p *problems) map[string]ResolvedWorkspace {
 	resolved := map[string]ResolvedWorkspace{}
 	for _, name := range sortedWorkspaceNames(file) {
 		workspace := file.Workspaces[name]
@@ -60,9 +60,15 @@ func resolveWorkspaces(file *File, p *problems) map[string]ResolvedWorkspace {
 		if workspace.Volume != "" {
 			switch {
 			case workspace.Git != nil:
-				p.addf("workspace %q: volume cannot be combined with git: volume names an existing engine volume, git a repository to clone", name)
+				p.addf("workspace %q: volume cannot be combined with git: volume is an existing engine volume or a directory, git a repository to clone", name)
+			case isPath(workspace.Volume):
+				path, problem := hostPath(dir, workspace.Volume)
+				if problem != "" {
+					p.addf("workspace %q: the path %q %s", name, workspace.Volume, problem)
+				}
+				workspace.Volume = path
 			case !ValidVolumeName(workspace.Volume):
-				p.addf("workspace %q: volume %q is not an engine volume name: use letters, digits, '_', '.' and '-', starting with a letter or digit (a host path is not a volume)", name, workspace.Volume)
+				p.addf("workspace %q: volume %q is not an engine volume name: use letters, digits, '_', '.' and '-', starting with a letter or digit (a directory is a path that starts with '.', '/' or '~': ./%s)", name, workspace.Volume, workspace.Volume)
 			}
 		}
 		resolved[name] = ResolvedWorkspace(workspace)
@@ -110,9 +116,9 @@ func agentRefs(file *File, p *problems) map[string][]ref {
 		for _, raw := range agent.Workspaces {
 			parsed, ok := parseRef(raw)
 			if !ok {
-				if strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../") || strings.HasPrefix(raw, "/") {
+				if isPath(raw) {
 					p.addf("agent %q: workspace %q is a path, and an agent lists only declared workspaces: declare it once under workspaces: "+
-						"(for example `docs: {path: %s}`) and list its name", name, raw, strings.TrimSuffix(strings.TrimSuffix(raw, ":ro"), ":rw"))
+						"(for example `docs: {volume: %s}`) and list its name", name, raw, strings.TrimSuffix(strings.TrimSuffix(raw, ":ro"), ":rw"))
 				} else {
 					p.addf("agent %q: unsupported workspace reference %q (use name or name:ro; a template cannot mount another agent's worktree)", name, raw)
 				}

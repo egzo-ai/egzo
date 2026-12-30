@@ -957,7 +957,7 @@ func (d *Engine) Workspaces(ctx context.Context, project string) ([]hublink.Work
 			ws.Worktrees = append(ws.Worktrees, hublink.Worktree{InstanceID: instanceID, Name: instance, State: states[instance], Actor: a.Labels[engine.LabelActor], Clone: true})
 		}
 	}
-	// An external engine volume is named by the published templates, not by its labels: a workspace with volume: is a
+	// An external engine volume or a directory of the host is named by the published templates, not by labels: a workspace with volume: is a
 	// directory the Files page opens read-only, like any shared directory.
 	if published, err := stack.ReadPublished(ctx, d.client, project); err == nil {
 		for _, template := range published.Templates {

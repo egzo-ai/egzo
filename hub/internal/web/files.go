@@ -322,7 +322,7 @@ func (s *Server) filesFailed(w http.ResponseWriter, r *http.Request, err error) 
 		return // the person left
 	case errors.As(err, new(hub.OfflineError)):
 		s.problem(w, r, err)
-	case strings.Contains(err.Error(), "no volume") || strings.Contains(err.Error(), "not a workspace") || strings.Contains(err.Error(), "no workspace"):
+	case strings.Contains(err.Error(), "no volume") || strings.Contains(err.Error(), "no directory") || strings.Contains(err.Error(), "not a workspace") || strings.Contains(err.Error(), "no workspace"):
 		s.apiFail(w, http.StatusNotFound, "not_found", "There is no such workspace, or its volume is gone.")
 	default:
 		s.log.Info("the files of a workspace could not be reached", "err", err)

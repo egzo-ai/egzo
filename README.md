@@ -166,7 +166,7 @@ main inspiration, and this is what I wanted to improve:
 | **Isolation** | container | microVM | shell commands only | container, kernel rules | container |
 | **Network** | denied by default | a preset you pick | allowlist | denied by default | open by default |
 | **Credentials** | kept in the proxy | kept in the proxy | in the agent by default | kept out of the agent | given to the agent |
-| **Your files** | not mounted | mounted by default | used in place | the paths you declare | worktree or clone |
+| **Your files** | the paths you declare | mounted by default | used in place | the paths you declare | worktree or clone |
 | **Web UI, chat** | yes | no | no | no | yes |
 | **License** | AGPL-3.0-only | proprietary | Apache-2.0 (sandbox part) | Apache-2.0 | Apache-2.0 |
 
