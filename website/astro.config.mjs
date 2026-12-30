@@ -13,6 +13,12 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'egzo',
+      logo: {
+        light: './src/assets/brand/egzo-wave-compact-light.svg',
+        dark: './src/assets/brand/egzo-wave-compact-dark.svg',
+        alt: 'egzo',
+        replacesTitle: true,
+      },
       favicon: '/favicon.svg',
       customCss: ['./src/styles/theme.css'],
       social: [{ icon: 'github', label: 'GitHub', href: github }],
