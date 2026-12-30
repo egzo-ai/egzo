@@ -6,7 +6,6 @@ import Logo from '../assets/brand/egzo-wave-compact-inline.svg';
 import HubMock from '../components/HubMock.astro';
 import '../components/status.css';
 import Suit from '../components/Suit.astro';
-import TrialBar from '../components/TrialBar.astro';
 import { hubImage } from '../../repo.mjs';
 import agentsYaml from '../snippets/agents.yaml?raw';
 import egressYaml from '../snippets/egress.yaml?raw';
@@ -48,7 +47,6 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     <link rel="apple-touch-icon" href={`${base}/apple-touch-icon.png`} />
   </head>
   <body>
-    <TrialBar />
     <div class="field">
       <header class="wrap top">
         <a class="logo" href={`${base}/`}><Logo width={170} height={56} /></a>
