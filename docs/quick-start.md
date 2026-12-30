@@ -6,9 +6,9 @@ A hub, a project and an agent on this machine in a few commands. See [the hub](h
 
 Linux, amd64 or arm64, with Docker or rootless Podman:
 
-```console
-$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
-$ egzo system check
+```bash
+curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
+egzo system check
 ```
 
 See [installing](install.md) to download the binary by hand or pick an engine.
@@ -37,7 +37,7 @@ egzo project wizard
 
 It asks a few questions and writes `egzo.yaml` and `.env`:
 
-```console
+```text
 Agent?                 > Claude Code / Codex / OpenCode / pi
 Git repository?        [enter for none]
 Hub address?           [http://localhost:8080, "none" for no hub]

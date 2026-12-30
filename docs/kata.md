@@ -31,8 +31,8 @@ Kata needs KVM: `/dev/kvm` on the host (a bare-metal machine, or a VM with neste
 1. Install a release from [Kata's releases](https://github.com/kata-containers/kata-containers/releases): the static archive
    `kata-static-<version>-<arch>.tar.zst` unpacks under `/opt/kata`.
 
-   ```console
-   $ sudo tar --zstd -xf kata-static-4.5.0-amd64.tar.zst -C /
+   ```bash
+   sudo tar --zstd -xf kata-static-4.5.0-amd64.tar.zst -C /
    ```
 
 2. Register it as a runtime named `kata`, besides the default, in `/etc/docker/daemon.json`:
@@ -55,11 +55,9 @@ Kata needs KVM: `/dev/kvm` on the host (a bare-metal machine, or a VM with neste
 
 3. Check it: a container under Kata has the guest's kernel, not the host's.
 
-   ```console
-   $ docker run --rm --runtime kata alpine uname -r
-   6.18.62
-   $ uname -r
-   7.0.0-44-generic
+   ```bash
+   docker run --rm --runtime kata alpine uname -r    # the guest's, e.g. 6.18.62
+   uname -r                                          # the host's, e.g. 7.0.0-44-generic
    ```
 
    `egzo system check` lists `kata` among the engine's runtimes.
@@ -78,8 +76,8 @@ agents:
    the VM freezes or dies. Nothing says why: the guest has free memory, its cgroup counts no OOM, the host's kernel logs no OOM (a
    tmpfs is not the OOM killer's). Make it larger, here for VMs of 10 GB in all:
 
-   ```console
-   $ sudo mount -o remount,size=10G /dev/shm
+   ```bash
+   sudo mount -o remount,size=10G /dev/shm
    ```
 
    and in `/etc/fstab`, so a restart keeps it: `tmpfs /dev/shm tmpfs defaults,size=10G 0 0`. `/dev/shm` takes RAM only as it fills,
@@ -102,9 +100,9 @@ its memory again: size `/dev/shm` for the agents you run at once, not for the te
 
 What a VM holds is QEMU's `RssShmem` on the host, not what `docker stats` (or the hub) says, which is the guest's own use:
 
-```console
-$ for p in $(pgrep -f qemu-system-x86_64); do echo "$p $(grep RssShmem /proc/$p/status)"; done
-$ df -h /dev/shm
+```bash
+for p in $(pgrep -f qemu-system-x86_64); do echo "$p $(grep RssShmem /proc/$p/status)"; done
+df -h /dev/shm
 ```
 
 ## Disks: `disk:`
@@ -173,9 +171,9 @@ An image is the agent's whole home, with its clones and whatever it did not push
 TEMPLATE NAME` with the agent's old name takes the home back, disk included (add `--reuse` if it had a worktree). To delete one that no
 container uses, delete its home volume if there is one, then the image:
 
-```console
-$ docker volume rm myproj_coder-1-home
-$ docker run --rm -v myproj_disks:/d alpine rm /d/myproj_coder-1-home.img
+```bash
+docker volume rm myproj_coder-1-home
+docker run --rm -v myproj_disks:/d alpine rm /d/myproj_coder-1-home.img
 ```
 
 ## `/tmp` and `/var/tmp`

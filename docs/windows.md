@@ -14,15 +14,15 @@ Tried with egzo 0.23.0 on Windows 11, Ubuntu 26.04.1, Docker 29.1.3 (Ubuntu's `d
 
 1. In PowerShell, install the distro, then open it:
 
-   ```console
-   > wsl --install -d Ubuntu-26.04
+   ```powershell
+   wsl --install -d Ubuntu-26.04
    ```
 
 2. In the distro, install Docker, and let your user reach it:
 
-   ```console
-   $ sudo apt update && sudo apt install docker.io
-   $ sudo usermod -aG docker $USER
+   ```bash
+   sudo apt update && sudo apt install docker.io
+   sudo usermod -aG docker $USER
    ```
 
    Run `wsl --shutdown` in PowerShell and open the distro again, for the group to apply. egzo needs

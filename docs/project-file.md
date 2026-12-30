@@ -99,8 +99,8 @@ vaults:
   main: { backend: pass }
 ```
 
-```console
-$ openssl rand -hex 32 | pass insert --multiline egzo/shop-key
+```bash
+openssl rand -hex 32 | pass insert --multiline egzo/shop-key
 ```
 
 - **Required.** A file without it is refused, and the error gives the command above for the file's own vault.

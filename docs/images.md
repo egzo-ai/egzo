@@ -15,8 +15,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ```
 
-```console
-$ docker build -f Dockerfile.agent -t registry.example/shop-agent:1 .
+```bash
+docker build -f Dockerfile.agent -t registry.example/shop-agent:1 .
 ```
 
 ```yaml
@@ -187,17 +187,17 @@ The proxy passes HTTPS through untouched, except to the hosts of a service, wher
 requests: there it terminates TLS with the project CA, which the agent trusts and its containers do not. HTTPS from a container to
 such a host fails until the container trusts the CA too, for example:
 
-```console
-$ docker run --rm -v /etc/egzo/ca/ca-bundle.crt:/etc/egzo/ca-bundle.crt:ro -e SSL_CERT_FILE=/etc/egzo/ca-bundle.crt alpine/curl https://api.example.com/
+```bash
+docker run --rm -v /etc/egzo/ca/ca-bundle.crt:/etc/egzo/ca-bundle.crt:ro -e SSL_CERT_FILE=/etc/egzo/ca-bundle.crt alpine/curl https://api.example.com/
 ```
 
 ## Building the stock images yourself
 
 (See also [installing](install.md).)
 
-```console
-$ make images                   # builds egzo, egzo-harness-{claude-code,opencode,codex,pi} and their -docker variants
-$ EGZO_HARNESS_PREFIX=registry.example/team egzo agent spawn coder
+```bash
+make images                   # builds egzo, egzo-harness-{claude-code,opencode,codex,pi} and their -docker variants
+EGZO_HARNESS_PREFIX=registry.example/team egzo agent spawn coder
 ```
 
 `EGZO_HARNESS_PREFIX` moves where the default names are looked up (the `EGZO_HARNESS_IMAGE` build arguments too), so a team can mirror

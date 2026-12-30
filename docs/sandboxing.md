@@ -493,10 +493,10 @@ The secret only ever goes to the host it was bound to, which belongs to the part
 
 ## See what happened
 
-```console
-$ egzo proxy rules       # what each agent may reach, and which credentials go where
-$ egzo proxy log         # the audit trail, one JSON event per line
-$ egzo project check --resolved            # every profile fully resolved
+```bash
+egzo proxy rules       # what each agent may reach, and which credentials go where
+egzo proxy log         # the audit trail, one JSON event per line
+egzo project check --resolved            # every profile fully resolved
 ```
 
 Each event is one step of one connection:
