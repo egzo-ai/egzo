@@ -90,6 +90,8 @@ export const api = {
   createLinkCode: () => request<NewLinkCode>("POST", "/links/codes"),
   /** The codes that are still good, without their values: everyone's for an operator, one's own otherwise. */
   linkCodes: () => request<{ codes: LinkCode[] }>("GET", "/links/codes").then((r) => r.codes),
+  /** The project a code registered, "" until then. A code that expired or was cancelled is a 404. */
+  linkCodeProject: (id: string) => request<{ project: string }>("GET", `/links/codes/${enc(id)}`).then((r) => r.project),
   cancelLinkCode: (id: string) => request<{ ok: true }>("DELETE", `/links/codes/${enc(id)}`),
 
   profile: (id: string) => request<Profile>("GET", `/users/${enc(id)}`),

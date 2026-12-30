@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -201,7 +203,12 @@ func (h *Hub) register(ctx context.Context, hello links.Hello, code string) (sto
 	if code == "" {
 		return store.Registration{}, ErrUnregistered
 	}
+	h.codesMu.Lock() // a code is still good or it is spent: nobody asking finds it neither
 	reg, err := h.store.RedeemLinkCode(ctx, code, store.Registration{Key: hello.Key, Name: hello.Project, Host: hello.Host, Release: hello.Release, Templates: hello.Templates}, time.Now())
+	if err == nil {
+		h.spend(reg)
+	}
+	h.codesMu.Unlock()
 	switch {
 	case errors.Is(err, store.ErrKeyTaken):
 		return h.store.RegistrationByKey(ctx, hello.Key)
@@ -481,6 +488,41 @@ func (h *Hub) LinkCodes(ctx context.Context, user store.User) ([]LinkCodeView, e
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// spentCode is a link code that registered a project: who made it, and until when it is remembered.
+type spentCode struct {
+	project, owner string
+	until          time.Time
+}
+
+// spend remembers which project a code registered, as long as a code lives: whoever made it may be waiting for that project. It is not worth
+// a place in the database. Under h.codesMu.
+func (h *Hub) spend(reg store.Registration) {
+	now := time.Now()
+	maps.DeleteFunc(h.spent, func(_ string, s spentCode) bool { return now.After(s.until) })
+	if h.spent == nil {
+		h.spent = map[string]spentCode{}
+	}
+	h.spent[reg.Code] = spentCode{project: reg.ID, owner: reg.Owner, until: now.Add(store.LinkCodeLife)}
+}
+
+// LinkCodeProject is the project a code registered, or "" while the code is still good: one's own code, or anyone's for an operator. A code
+// that expired or was cancelled is not found.
+func (h *Hub) LinkCodeProject(ctx context.Context, user store.User, id string) (string, error) {
+	h.codesMu.Lock()
+	defer h.codesMu.Unlock()
+	if s, ok := h.spent[id]; ok && (user.IsOperator || s.owner == user.ID) {
+		return s.project, nil
+	}
+	codes, err := h.store.LinkCodes(ctx, only(user), time.Now())
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(codes, func(c store.LinkCode) bool { return c.ID == id }) {
+		return "", ErrNotFound
+	}
+	return "", nil
 }
 
 // CancelLinkCode takes a code back before it is used: one's own, or anyone's for an operator.

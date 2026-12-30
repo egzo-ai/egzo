@@ -118,8 +118,19 @@ func TestARealLinkRegistersWithACodeAndIsForgottenWhenItUnlinks(t *testing.T) {
 		t.Fatalf("codes = %v", codes)
 	}
 
+	mine := "/links/codes/" + made["id"].(string)
+	if code, out := root.get(mine); code != 200 || out["project"] != "" {
+		t.Errorf("the project of a code nobody used = %d %v", code, out)
+	}
+
 	status = register(t, l, made["code"].(string))
 	regs, _ := r.store.Registrations(ctx)
+	if code, out := root.get(mine); code != 200 || out["project"] != status.Project {
+		t.Errorf("the project of the code = %d %v, want %s", code, out, status.Project)
+	}
+	if code, _ := alice.get(mine); code != 404 {
+		t.Errorf("somebody else's code = %d", code)
+	}
 	if status.State != hublink.StateApproved || status.Owner != "admin" || len(regs) != 1 || status.Project != regs[0].ID || regs[0].Host != "the-laptop" {
 		t.Fatalf("registered = %+v, %+v", status, regs)
 	}
@@ -165,6 +176,9 @@ func TestACodeCanBeCancelled(t *testing.T) {
 	}
 	if code, _ := root.del("/links/codes/" + id); code != 404 {
 		t.Errorf("cancelled twice = %d", code)
+	}
+	if code, _ := root.get("/links/codes/" + id); code != 404 {
+		t.Errorf("the project of a cancelled code = %d", code)
 	}
 	l, _ := dial(t, r.linkURL)
 	r.state(l, hublink.StateUnregistered)

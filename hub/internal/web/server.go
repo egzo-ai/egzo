@@ -124,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET "+apiPrefix+"/links", s.operatorOnly(s.listLinks))
 	api("POST "+apiPrefix+"/links/codes", s.createLinkCode)
 	api("GET "+apiPrefix+"/links/codes", s.listLinkCodes)
+	api("GET "+apiPrefix+"/links/codes/{id}", s.linkCodeProject)
 	api("DELETE "+apiPrefix+"/links/codes/{id}", s.cancelLinkCode)
 	api("POST "+apiPrefix+"/links/{id}/revoke", s.operatorOnly(s.revokeLink))
 	api("DELETE "+apiPrefix+"/links/{id}", s.operatorOnly(s.forgetLink))

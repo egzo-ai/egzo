@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { api } from "../lib/api";
-  import { app, errorText, refreshSession, seesLinks, toast } from "../lib/app.svelte";
+  import { api, ApiError } from "../lib/api";
+  import { app, errorText, refreshProjects, refreshSession, seesLinks, toast } from "../lib/app.svelte";
   import { copyText } from "../lib/clipboard";
   import { authLabel, authsOf, blanks, defaultModel, envFile, harnesses, harnessNames, newSecretKey, pieces, projectFile, providerLabel, validName, type FirstProject } from "../lib/firstproject";
+  import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
   import type { NewLinkCode } from "../lib/types";
   import When from "../components/When.svelte";
@@ -29,16 +30,33 @@
   }
 
   let made = $state<NewLinkCode | null>(null);
-  let before: string[] = [];
   let busy = $state(false);
-  // the project that linked since the code was made
-  const linked = $derived(made ? app.projects.find((p) => !before.includes(p.id)) : undefined);
+  // the project that registered with this page's code: others may link to the hub meanwhile
+  let registered = $state("");
+  let expired = $state(false);
+  const linked = $derived(app.projects.find((p) => p.id === registered));
+  $effect(() => {
+    if (!made || registered) return;
+    const { id } = made;
+    return poll(async () => {
+      try {
+        const project = await api.linkCodeProject(id);
+        if (!project || made?.id !== id) return;
+        await refreshProjects();
+        registered = project;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404) || made?.id !== id) return;
+        made = null;
+        expired = true;
+      }
+    });
+  });
 
   async function makeCode() {
     busy = true;
     try {
-      before = app.projects.map((p) => p.id);
       made = await api.createLinkCode();
+      expired = false;
       await refreshSession();
     } catch (e) {
       toast(errorText(e), "error");
@@ -112,7 +130,7 @@
               <code data-testid="link-code">{made.code}</code><button class="btn" data-size="sm" aria-label="Copy the link code" onclick={() => copy(made!.code)}>Copy</button>
               <span class="muted">expires <When at={made.expiresAt} /></span><span class="pill" data-s="starting">waiting for project</span>
             {:else}
-              <button class="btn" data-variant="primary" disabled={busy || !app.account.canLink} title={app.account.canLink ? undefined : "You have no project left in your quota"} onclick={makeCode}>Get link code</button>
+              <button class="btn" data-variant="primary" disabled={busy || !app.account.canLink} title={app.account.canLink ? undefined : "You have no project left in your quota"} onclick={makeCode}>Get link code</button>{#if expired}<span class="muted" data-testid="expired">code no longer valid</span>{/if}
             {/if}
           </div>
         </div></li>
