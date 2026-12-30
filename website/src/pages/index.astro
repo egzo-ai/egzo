@@ -78,13 +78,13 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
           <dl>
             <div class="l" style="--y: 21px; --end: 14px"><dt>Network</dt>
               <dd>Only the hosts you allow, through <a href={`${base}/docs/sandboxing/`}>egzo's proxy</a>.</dd></div>
-            <div class="r" style="--y: 150px; --end: 62px"><dt>Agent</dt>
+            <div class="r" style="--y: 120px; --end: 56px"><dt>Agent</dt>
               <dd><a href={`${base}/docs/harnesses/`}>Claude Code, Codex, OpenCode and pi</a>, each with its real terminal UI.</dd></div>
-            <div class="l" style="--y: 165px; --end: 111px"><dt>Isolation</dt>
+            <div class="l" style="--y: 150px; --end: 111px"><dt>Isolation</dt>
               <dd>Docker, or <a href={`${base}/docs/gvisor/`}>gVisor</a>, or a VM per agent with <a href={`${base}/docs/kata/`}>Kata</a>.</dd></div>
             <div class="r" style="--y: 267px; --end: 162px"><dt>Files</dt>
               <dd>Only the <a href={`${base}/docs/workspaces/`}>workspaces</a> you give them.</dd></div>
-            <div class="r" style="--y: 21px; --end: 14px"><dt>Secrets</dt>
+            <div class="l behind" style="--y: 282px; --end: 40px"><dt>Secrets</dt>
               <dd>The proxy adds <a href={`${base}/docs/security/#how-secret-injection-works`}>your credentials</a> to requests. Agents never see them.</dd></div>
           </dl>
         </div>
@@ -335,6 +335,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
     .anatomy dt::before { content: ''; position: absolute; z-index: 1; top: 1.9rem; width: calc(50cqi - var(--end)); border-top: 2px solid var(--text); }
     .anatomy dt::after { content: ''; position: absolute; z-index: 1; top: calc(1.9rem - 4px); width: 10px; height: 10px; border: 2px solid var(--bg); border-radius: 50%; background: var(--text); box-sizing: content-box; margin: -2px; }
     .anatomy .l dt::before { left: 0; }
+    /* this one passes behind the glove */
+    .anatomy .behind dt::before { height: 2px; border: 0; background: linear-gradient(to left, var(--text) 66px, transparent 66px 142px, var(--text) 142px); }
     .anatomy .r dt::before { right: 0; }
     .anatomy .l dt::after { left: calc(50cqi - var(--end) - 5px); }
     .anatomy .r dt::after { right: calc(50cqi - var(--end) - 5px); }
