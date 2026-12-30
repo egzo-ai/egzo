@@ -388,7 +388,7 @@ def test_an_agent_is_told_its_directory_workspaces_and_one_without_workspaces_is
     for needed in ("/home/agent/workspace/scratch", "/home/agent/workspace/two", "read-only for you", "you can read and write it", "sees the same files"):
         assert needed in told, f"an agent with directory workspaces is not told {needed}"
     for needed in ("Your files:", "/home/agent is your disk.", "/tmp and /var/tmp are memory",
-                   "A person at the machine that runs this project can open files only in these places",
+                   "The places where you can leave a file for a person (they open them on the machine that runs this project, with the engine's tools):",
                    '- /home/agent/workspace/scratch (the directory workspace "scratch")'):
         assert needed in told, f"an agent is not told about its files: {needed}"
     assert "/home/agent/workspace/two (the directory workspace" not in told, "a :ro workspace is not a place to leave a file"

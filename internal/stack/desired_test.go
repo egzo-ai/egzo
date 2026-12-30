@@ -712,7 +712,12 @@ func TestEveryAgentIsToldItsHomeAndWhetherTheProjectHasAHub(t *testing.T) {
 	if got := env("review"); !slices.Contains(got, `EGZO_FILES_INFO={"home":false,"hub":true}`) {
 		t.Errorf("a custom agent with no workspace's files = %v", got)
 	}
+	project.FeaturesOff = []string{"files"}
+	if got := env("coder"); !slices.Contains(got, `EGZO_FILES_INFO={"home":true,"hub":false}`) {
+		t.Errorf("a project that turned the files feature off still promises the hub's Files page: %v", got)
+	}
 	project.Hub = nil
+	project.FeaturesOff = nil
 	if got := env("coder"); !slices.Contains(got, `EGZO_FILES_INFO={"home":true,"hub":false}`) {
 		t.Errorf("an agent of a project without a hub's files = %v", got)
 	}

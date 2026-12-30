@@ -529,6 +529,7 @@ func TestTheHubIsPublishedForEveryAgentWithoutMakingTemplatesWithoutPortsStale(t
 	project, dir := templateProject(t)
 	before := publish(t, project, dir)
 	project.Hub = &config.ResolvedHub{URL: "https://hub.example.org"}
+	project.FeaturesOff = []string{"files"}
 	after := publish(t, project, dir)
 	if before.Hub || !after.Hub {
 		t.Errorf("Published.Hub before %v, after %v", before.Hub, after.Hub)
@@ -539,6 +540,9 @@ func TestTheHubIsPublishedForEveryAgentWithoutMakingTemplatesWithoutPortsStale(t
 	view := after.View(map[string]string{"review-1": "review"})
 	if view.Hub == nil {
 		t.Error("the view of a template without ports does not say the project names a hub")
+	}
+	if !slices.Equal(view.FeaturesOff, []string{"files"}) {
+		t.Errorf("the view an instance is spawned from does not carry features.off: %v", view.FeaturesOff)
 	}
 	data, err := after.Marshal()
 	if err != nil {

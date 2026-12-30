@@ -40,7 +40,7 @@ def sandbox(shared_project, engine, egzo):
     make_certificates(p.root, also=HOSTS)  # one certificate for the model APIs' stub and the sites
     images = {name: engine.harness_image(name, egzo.binary) for name in HARNESSES}
     # A fixed memory limit makes /tmp's size in the pinned prompts deterministic.
-    quick = {"inject": {"human_quiet": "1s"}, "resources": {"memory": "2g"}}
+    quick = {"inject": {"human_quiet": "1s"}, "resources": {"memory": "1g"}}
     p.up(
         spec(
             proxy=upstream(also=HOSTS),

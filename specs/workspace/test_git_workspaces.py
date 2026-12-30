@@ -197,7 +197,7 @@ def test_an_instance_is_told_its_own_worktrees_their_branches_and_nothing_about_
     text = written.stdout
     for needed in ("Your files:", '- /home/agent/workspace/repo/duo (your worktree of the git workspace "repo")',
                    '- /home/agent/workspace/other/duo (your worktree of the git workspace "other")',
-                   "A person at the machine that runs this project can open files only in these places"):
+                   "The places where you can leave a file for a person (they open them on the machine that runs this project, with the engine's tools):"):
         assert needed in text, f"{needed!r} is not in what the agent is told:\n{text}"
 
 

@@ -5,5 +5,5 @@
 
 package harness
 
-// TmpfsBytes is the size of /tmp, the tmpfs shared with /var/tmp, read when an agent starts. It is unknown outside Linux.
+// TmpfsBytes is the size of /tmp (the same as /var/tmp, a separate tmpfs of the same size), read when an agent starts. It is unknown outside Linux.
 func TmpfsBytes() int64 { return 0 }
