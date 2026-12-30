@@ -243,6 +243,16 @@ func (s *Server) listLinkCodes(w http.ResponseWriter, r *http.Request, user stor
 	writeJSON(w, http.StatusOK, map[string]any{"codes": rows})
 }
 
+// linkCodeProject says which project a code registered, for the page that waits for it.
+func (s *Server) linkCodeProject(w http.ResponseWriter, r *http.Request, user store.User) {
+	project, err := s.hub.LinkCodeProject(r.Context(), user, r.PathValue("id"))
+	if err != nil {
+		s.problem(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"project": project})
+}
+
 func (s *Server) cancelLinkCode(w http.ResponseWriter, r *http.Request, user store.User) {
 	if err := s.hub.CancelLinkCode(r.Context(), user, r.PathValue("id")); err != nil {
 		s.problem(w, r, err)

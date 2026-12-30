@@ -26,6 +26,8 @@ type Registration struct {
 	Decided   time.Time // when it was approved, then when it was revoked
 	// Offline is when its link went away; zero while it is connected.
 	Offline time.Time
+	// Code is the id of the link code it registered with: RedeemLinkCode says it, and nothing keeps it.
+	Code string
 }
 
 // Online reports whether its link is connected.

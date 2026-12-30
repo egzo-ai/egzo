@@ -58,6 +58,9 @@ type Hub struct {
 
 	people peopleState // what each project was told of who started its agents (people.go)
 
+	codesMu sync.Mutex
+	spent   map[string]spentCode // the link codes used lately, by their id (links.go)
+
 	refusals map[string]Refusal // why each project's latest connection was refused at the handshake, by project id (links.go)
 
 	pushMu      sync.Mutex

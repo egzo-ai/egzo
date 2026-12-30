@@ -118,7 +118,7 @@ func (s *Store) RedeemLinkCode(ctx context.Context, code string, r Registration,
 		return Registration{}, err
 	}
 	defer func() { _ = tx.Rollback() }() // a no-op once committed
-	err = tx.QueryRowContext(ctx, `DELETE FROM link_codes WHERE hash = ? AND expires_at > ? RETURNING created_by`, hashCode(code), now.UnixMilli()).Scan(&r.Owner)
+	err = tx.QueryRowContext(ctx, `DELETE FROM link_codes WHERE hash = ? AND expires_at > ? RETURNING id, created_by`, hashCode(code), now.UnixMilli()).Scan(&r.Code, &r.Owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Registration{}, ErrBadCode
 	}

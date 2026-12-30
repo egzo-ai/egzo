@@ -279,12 +279,33 @@ def test_the_first_project_is_set_up_from_an_empty_hub(empty_hub, page):
     code = page.get_by_test_id("link-code").inner_text()
     expect(page.get_by_text("waiting for project")).to_be_visible()
 
+    # somebody else's project links first: it is not the one this page waits for
+    other = page.context.new_page()
+    empty_hub.world("register", project="another", machine="desk", code=make_code(other, empty_hub))
+    page.bring_to_front()
+    for _ in range(2):  # the first may have been asked before the other project was there
+        page.wait_for_event("response", lambda response: "/links/codes/" in response.url)
+    expect(page.get_by_text("waiting for project")).to_be_visible()
+
     empty_hub.world("register", project="shop", machine="laptop", code=code)
     expect(page.get_by_test_id("linked")).to_be_visible(timeout=8000)
     assert sent and not [s for s in sent if key in s]
     page.get_by_role("main").get_by_role("link", name="shop").click()
     expect(page).to_have_url(empty_hub.url + empty_hub.p("shop", "laptop"))
     expect(page.get_by_role("link", name="Spawn agent")).to_be_visible()
+
+
+def test_a_code_that_is_gone_stops_the_wait(empty_hub, page):
+    sign_in(page, empty_hub, "admin")
+    page.goto(empty_hub.url + "/new")
+    page.get_by_role("button", name="Get link code").click()
+    expect(page.get_by_test_id("link-code")).to_be_visible()
+    other = page.context.new_page()
+    other.goto(empty_hub.url + "/settings/links")
+    other.get_by_role("button", name=re.compile("^Cancel code")).click()
+    page.bring_to_front()
+    expect(page.get_by_test_id("expired")).to_be_visible(timeout=8000)
+    expect(page.get_by_role("button", name="Get link code")).to_be_enabled()
 
 
 def test_a_person_with_no_quota_is_not_offered_a_new_project(empty_hub, page):
