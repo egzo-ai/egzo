@@ -1,7 +1,7 @@
 // The first-project page's choices, and the two files they make: egzo.yaml and a .env stub. It gets a first agent running; everything
 // else is in the docs. The keys are filled in on the person's machine: none is typed in the hub.
 
-/** The provider types offered: their label, and the variable their key goes in. */
+/** The provider types offered: their label, and the variable their key goes in. internal/config/PROVIDERS.md is how they are kept current. */
 const types = {
   anthropic: ["Anthropic", "ANTHROPIC_API_KEY"],
   openai: ["OpenAI", "OPENAI_API_KEY"],

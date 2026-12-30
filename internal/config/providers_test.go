@@ -4,6 +4,7 @@
 package config
 
 import (
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -81,5 +82,31 @@ func TestEveryProviderTypeSaysWhereItsKeyGoes(t *testing.T) {
 				t.Errorf("%s: method %s = %+v", name, method, m)
 			}
 		}
+	}
+}
+
+// docs/providers.md lists every type, with the variable and a host its key goes to.
+func TestTheDocsListEveryProviderType(t *testing.T) {
+	docs, err := os.ReadFile("../../docs/providers.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(docs), "\n## Types\n")
+	table, _, _ = strings.Cut(table, "\n\nThe list is best effort")
+	rows := map[string]string{}
+	for _, line := range strings.Split(table, "\n") {
+		if name, rest, ok := strings.Cut(strings.TrimPrefix(line, "| `"), "` |"); ok {
+			rows[name] = rest
+		}
+	}
+	for _, name := range ProviderTypes() {
+		row, ok := rows[name]
+		if known := providerTypes[name]; !ok || !strings.Contains(row, "`"+known.Hosts[0]+"`") || !strings.Contains(row, "`"+known.Env+"`") {
+			t.Errorf("docs/providers.md: the row of %s is missing, or lacks %s or %s: %q", name, known.Hosts[0], known.Env, row)
+		}
+		delete(rows, name)
+	}
+	for name := range rows {
+		t.Errorf("docs/providers.md lists %q, which egzo does not have", name)
 	}
 }

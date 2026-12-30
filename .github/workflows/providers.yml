@@ -1,0 +1,42 @@
+name: providers
+
+# What egzo knows by hand of the model providers, and the models the hub's first-project page writes, against models.dev and the pinned
+# pi (hub/internal/web/upstream_test.go). They change without a commit here, so this runs weekly, after bump.yml. When it fails:
+# internal/config/PROVIDERS.md.
+on:
+  schedule:
+    - cron: '43 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/providers.yml
+      - harness/pi/Dockerfile
+      - hub/internal/web/firstproject_test.go
+      - hub/internal/web/upstream_test.go
+      - hub/web/src/lib/firstproject.ts
+      - hub/web/src/lib/testdata/firstproject.json
+      - internal/config/providers.go
+
+permissions:
+  contents: read
+
+jobs:
+  providers:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: hub/go.mod
+      - name: Compare with models.dev and pi
+        run: |
+          set -o pipefail
+          make check-providers 2>&1 | tee providers.log
+      - name: Summary
+        if: always()
+        run: |
+          grep -h '_test.go:' providers.log | sed 's/^ *[a-z_]*\.go:[0-9]*: /- /' | sort -u >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Annotate the failure
+        if: failure()
+        run: scripts/ci-annotate.sh "providers (internal/config/PROVIDERS.md)" providers.log tail

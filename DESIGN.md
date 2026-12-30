@@ -692,7 +692,8 @@ egress:
     own, and an agent never gets another account's credential. A provider and a service cannot share a name, and one agent's provider and
     services cannot share a variable, a host or a token URL.
   - **The types are a hand-written table** (`internal/config/providers.go`): hosts, paths, variable, headers and sign-ins. It decides where a
-    key may go, so it is never fetched or generated; models.dev is only a reference. An entry without a `type` gives the same itself.
+    key may go, so it is never fetched or generated; models.dev is only a reference, which a weekly check compares it with
+    ([internal/config/PROVIDERS.md](internal/config/PROVIDERS.md)). An entry without a `type` gives the same itself.
   - What a harness needs to find a provider that is not its own (Claude Code and Codex on OpenCode's models) is filled in when the file is
     resolved, as the template's `env` and `settings`, which win over it.
   - A subscription token (`method: setup-token`) and an API key are told apart at `up`, by the value's prefix. OpenCode's types need a

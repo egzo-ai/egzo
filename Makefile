@@ -4,7 +4,7 @@ BIN := bin/egzo
 # The lint tools (staticcheck, errcheck, govulncheck), at the versions tools/go.mod pins, which Dependabot keeps current.
 TOOL = $(GO) tool -modfile=$(CURDIR)/tools/go.mod
 
-.PHONY: build test test-vaults lint specs clean image images hub-web hub-web-test hub-build hub-test hub-lint hub-image hub-e2e hub-stack
+.PHONY: build test test-vaults lint specs clean image images hub-web hub-web-test hub-build hub-test hub-lint hub-image hub-e2e hub-stack check-providers
 
 VERSION ?= dev
 REGISTRY ?= ghcr.io/egzo-ai
@@ -70,6 +70,10 @@ hub-build: hub-web
 
 hub-test:
 	cd hub && $(GO) vet ./... && $(GO) test -race ./...
+
+# The model providers and models egzo knows by hand against what models.dev and pi say today: internal/config/PROVIDERS.md. It needs the network.
+check-providers:
+	cd hub && $(GO) test -count=1 -tags upstream -run TestProvidersMatchUpstream -v ./internal/web
 
 hub-lint:
 	scripts/check-hub-no-engine.sh
