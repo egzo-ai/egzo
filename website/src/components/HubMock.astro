@@ -1,4 +1,5 @@
 ---
+import './status.css';
 // The hub, drawn: the layout of its real pages (hub/web/src), simplified. One picture for a screen reader: `label` says what it shows.
 // Everything is in em, and 1em is a share of the drawing's own width, so it scales like an image.
 interface Props { view: 'inbox' | 'agents' | 'desktop'; label: string; class?: string; [attr: string]: unknown }
@@ -30,7 +31,7 @@ const words: Record<string, string> = { working: 'working', waiting: 'waiting fo
           <div class="side">
             <p class="project"><b class="tile">WE</b><b>web</b></p>
             <p class="on"><b>Agents</b><span class="dim">4</span></p>
-            {agents.map((a) => <p class="sub"><i class:list={['dot', a.status]}></i>{a.name}</p>)}
+            {agents.map((a) => <p class="sub"><i class="dot" data-s={a.status}></i>{a.name}</p>)}
             {['Jobs', 'Graph', 'Files', 'Network', 'Members'].map((n) => <p>{n}</p>)}
           </div>
           <div class="main">
@@ -39,7 +40,7 @@ const words: Record<string, string> = { working: 'working', waiting: 'waiting fo
               <div class="card">
                 <p><b>{t.name}</b> <span class="dim">{t.harness}</span></p>
                 {t.agents.map((a) => (
-                  <div class="row"><b><i class:list={['dot', a.status]}></i>{a.name}</b><span><span class:list={['pill', a.status]}>{words[a.status]}</span></span>
+                  <div class="row"><b><i class="dot" data-s={a.status}></i>{a.name}</b><span><span class="pill" data-s={a.status}>{words[a.status]}</span></span>
                     <i class="gauge" style={`--v:${a.mem}%`}></i><span class="btn quiet">Terminal</span></div>
                 ))}
               </div>
@@ -57,7 +58,7 @@ const words: Record<string, string> = { working: 'working', waiting: 'waiting fo
               <p class="tabs"><span class="tab">Waiting for you</span><span class="dim">Archive</span></p>
               {messages.map((m) => (
                 <div class="card">
-                  <p><i class:list={['dot', m.status]}></i><b>{m.from}</b> <span class:list={['pill', m.status]}>{words[m.status]}</span></p>
+                  <p><i class="dot" data-s={m.status}></i><b>{m.from}</b> <span class="pill" data-s={m.status}>{words[m.status]}</span></p>
                   <p><b>{m.subject}</b></p>
                   <p>{m.text}</p>
                   <p class="choices">{m.choices.map((c, i) => <span class:list={['btn', { quiet: i > 0 }]}>{c}</span>)}</p>
@@ -71,7 +72,7 @@ const words: Record<string, string> = { working: 'working', waiting: 'waiting fo
                 <>
                   <p class="group"><b>{t.name}</b> <span class="dim">{t.harness}</span></p>
                   {t.agents.map((a) => (
-                    <div class="card"><p><i class:list={['dot', a.status]}></i><b>{a.name}</b></p><p class:list={['doing', a.status]}>{a.doing}</p>
+                    <div class="card"><p><i class="dot" data-s={a.status}></i><b>{a.name}</b></p><p class="doing" data-s={a.status}>{a.doing}</p>
                       {a.status === 'working' && <div class="gauges"><i class="gauge" style={`--v:${a.mem}%`}></i><i class="gauge" style={`--v:${a.cpu}%`}></i></div>}</div>
                   ))}
                 </>
@@ -88,8 +89,6 @@ const words: Record<string, string> = { working: 'working', waiting: 'waiting fo
   .mock {
     --ui: light-dark(#ffffff, #05080f); --raised: light-dark(#f1f5fd, #0e1524); --rule: light-dark(#c5d2ea, #263654);
     --ink: light-dark(#0b1212, #f5f5f5); --soft: light-dark(#5a667c, #9aa8c2);
-    --go: light-dark(#12804f, #4fd69a); --go-bg: light-dark(#d5f3e3, #0c3322);
-    --ask: light-dark(#7a4a00, #ffc928); --ask-bg: light-dark(#ffe9a8, #3b2c05); --ask-dot: #ffb300;
     container-type: inline-size; overflow: hidden; border: 3px solid light-dark(#0b1212, #4a5f8a); background: var(--ui); color: var(--ink); text-align: left;
   }
   .tall { aspect-ratio: 1 / 1.95; }
@@ -112,12 +111,10 @@ const words: Record<string, string> = { working: 'working', waiting: 'waiting fo
   .choices { display: flex; flex-wrap: wrap; gap: 0.5em; margin-top: 0.5em; }
   .card { margin-bottom: 0.9em; padding: 0.9em 1em; border: 1px solid var(--rule); border-radius: 0.6em; background: var(--raised); }
   .card > p + p { margin-top: 0.35em; }
-  .dot { display: inline-block; width: 0.7em; height: 0.7em; margin-right: 0.55em; border-radius: 0.12em; background: var(--go); }
-  .dot.waiting { background: var(--ask-dot); }
-  .pill { display: inline-block; margin-left: 0.3em; padding: 0.05em 0.5em; border-radius: 0.3em; background: var(--go-bg); color: var(--go); font-size: 0.9em; white-space: nowrap; }
-  .pill.waiting { background: var(--ask-bg); color: var(--ask); }
+  .dot { margin-right: 0.55em; }
+  .pill { margin-left: 0.3em; font-size: 0.88em; }
   .doing { color: var(--soft); }
-  .doing.waiting { color: var(--ask); }
+  .doing[data-s='waiting'] { color: var(--c); }
   .gauges { display: flex; gap: 1em; margin-top: 0.6em; }
   .gauge { flex: 1; height: 0.6em; border-radius: 1em; background: linear-gradient(var(--accent), var(--accent)) left / var(--v) 100% no-repeat, var(--rule); }
   .group { margin: 0.2em 0 0.4em; }
