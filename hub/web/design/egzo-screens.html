@@ -620,6 +620,7 @@ html, body { height: 100%; }
 .signin .mark { display: flex; align-items: center; gap: var(--space-3); }
 .signin .mark svg { width: 44px; height: 44px; }
 .signin .mark b { font-family: var(--font-display); font-weight: 300; font-size: var(--text-2xl); letter-spacing: -0.03em; }
+.signin .mark b span { color: var(--text-3); }
 .boot { margin: 0; font-size: var(--text-xs); color: var(--text-3); line-height: 1.7; white-space: pre-wrap; }
 .boot .ok { color: var(--status-running); }
 .boot .cur { display: inline-block; width: .6em; height: 1.1em; background: var(--accent); vertical-align: -2px; animation: blink var(--blink); box-shadow: var(--glow-accent); }
@@ -1004,7 +1005,7 @@ function sidebar() {
   }).join('');
   const down = ENGINES.filter((e) => !e.up).length;
   return `<nav class="side" aria-label="Main">
-    <div class="side-head"><a class="brand" href="#" data-go="home" aria-label="egzo hub, all projects">${LOGO}<b>egzo<span>/hub</span></b></a>
+    <div class="side-head"><a class="brand" href="#" data-go="home" aria-label="egzo hub, all projects">${LOGO}<b>egzo <span>hub</span></b></a>
       <button class="btn collapse" data-variant="quiet" data-size="sm" data-icon-only data-act="rail" aria-label="${S.rail ? 'Expand' : 'Collapse'} sidebar" title="${S.rail ? 'Expand' : 'Collapse'} sidebar (Ctrl+] b)">${ic(S.rail ? 'chev-r' : 'single', 'data-size="sm"')}</button>
       <button class="btn close-nav" data-variant="quiet" data-size="sm" data-icon-only data-act="nav" aria-label="Close menu">${ic('x')}</button></div>
     <button class="goto" data-act="palette" aria-label="Go to a project or agent">${ic('search', 'data-size="sm"')}<span class="t">Go to…</span><span class="kbd">:</span></button>
@@ -1208,7 +1209,7 @@ function pageAgent(down) {
 
 function pageSignin() {
   return `<div class="signin"><div class="box">
-    <div class="mark" role="img" aria-label="egzo hub"><svg viewBox="1.5 1 122 122" aria-hidden="true" class="logo-mark" style="width:56px;height:56px"><path d="M64 26V12" fill="none" stroke="#2457d6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64" cy="10" r="8" fill="#FF4F5E"/><path d="M48 98V110M80 98V110" fill="none" stroke="#2457d6" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><rect x="30" y="106" width="30" height="16" rx="8" fill="#2457d6"/><rect x="68" y="106" width="30" height="16" rx="8" fill="#2457d6"/><path d="M32 66Q13 70 13 90" fill="none" stroke="#2457d6" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><path d="M96 66Q116 58 112 28" fill="none" stroke="#2457d6" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><rect x="22" y="20" width="84" height="86" rx="36" fill="#3d7bff"/><circle cx="64" cy="57" r="33" fill="#FFFFFF"/><circle cx="64" cy="57" r="26" fill="#0B1212"/><path d="M74 39.500Q81.500 45 83 53" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="4" stroke-linecap="round"/></svg> <b>egzo hub</b></div>
+    <div class="mark" role="img" aria-label="egzo hub"><svg viewBox="1.5 1 122 122" aria-hidden="true" class="logo-mark" style="width:56px;height:56px"><path d="M64 26V12" fill="none" stroke="#2457d6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64" cy="10" r="8" fill="#FF4F5E"/><path d="M48 98V110M80 98V110" fill="none" stroke="#2457d6" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><rect x="30" y="106" width="30" height="16" rx="8" fill="#2457d6"/><rect x="68" y="106" width="30" height="16" rx="8" fill="#2457d6"/><path d="M32 66Q13 70 13 90" fill="none" stroke="#2457d6" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><path d="M96 66Q116 58 112 28" fill="none" stroke="#2457d6" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><rect x="22" y="20" width="84" height="86" rx="36" fill="#3d7bff"/><circle cx="64" cy="57" r="33" fill="#FFFFFF"/><circle cx="64" cy="57" r="26" fill="#0B1212"/><path d="M74 39.500Q81.500 45 83 53" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="4" stroke-linecap="round"/></svg> <b>egzo <span>hub</span></b></div>
 <pre class="boot" aria-hidden="true">hub.example.dev · egzo-hub 0.9.2
 engines ....... <span class="ok">3 configured</span>
 identity ...... OIDC (sso.example.dev)
