@@ -9,7 +9,7 @@
 :root, .theme-dark {
   color-scheme: dark;
 
-  /* ── Surfaces: true black and pure grey. Neutrals are never tinted toward the orange ─────────── */
+  /* ── Surfaces: true black and pure grey. Neutrals are never tinted toward the accent ─────────── */
   --bg:            #000000;  /* page */
   --surface-1:     #0a0a0a;  /* panels, tables, tab strip */
   --surface-2:     #121212;  /* hover, raised rows, inputs */
@@ -26,27 +26,23 @@
   --border:        #262626;  /* hairlines between rows (decorative) */
   --border-strong: #6b6b6b;  /* inputs, controls: ≥3:1 */
 
-  /* ── Accent: orange. The only warm colour in the UI ────────────────────────────────────── */
-  --accent:        #ff9500;  /* fills: primary buttons, active tab rule, cursor */
-  --accent-hover:  #ffaa33;
-  --accent-text:   #ff9f1f;  /* accent used as text/links (≥9:1) */
-  --on-accent:     #140a00;  /* text on accent fills (9:1) */
-  --accent-soft:   rgb(245 245 245 / 0.08);  /* selected row bg: a neutral lift (an orange wash reads brown in dark, peach in light) */
-  --accent-line:   rgb(255 149 0 / 0.62);
-  --focus:         #ffc061;  /* focus ring, always 2px + 2px offset */
-  --brand:         #ff9500;  /* the logo's orange, same as the UI */
-  --logo-front:    #ff9500;  /* front container */
-  --logo-prompt:   #000000;  /* the >_ knocked out of it */
-  --logo-line-1:   #6b6b6b;  /* back container outline (neutral) */
-  --logo-line-2:   #b3b3b3;  /* middle container outline (neutral) */
+  /* ── Accent: blue, the highlight: buttons, links, selected tabs, focus. Never orange: orange means an agent needs you ── */
+  --accent:        #6ea0ff;  /* fills: primary buttons, active tab rule, cursor */
+  --accent-hover:  #94b9ff;
+  --accent-text:   #94b9ff;  /* accent used as text/links (≥8:1) */
+  --on-accent:     #00102e;  /* text on accent fills (7:1) */
+  --accent-soft:   rgb(245 245 245 / 0.08);  /* selected row bg: a neutral lift, so the blue stays a mark */
+  --accent-line:   rgb(110 160 255 / 0.62);
+  --focus:         #a9c6ff;  /* focus ring, always 2px + 2px offset */
+  --brand:         #6ea0ff;  /* same as the accent */
 
   /* ── Status (each paired with a glyph; never colour alone) ─────────── */
   --status-running:      #7fd67f;  /* ● running / working */
   --status-running-soft: rgb(127 214 127 / 0.12);
-  --status-starting:     #ff9f1f;  /* ◐ a task in progress: spawning, starting, stopping, removing */
-  --status-starting-soft: rgb(255 149 0 / 0.14);
-  --status-waiting:      #5cc8ff;  /* ? waiting on a human answer */
-  --status-waiting-soft: rgb(92 200 255 / 0.13);
+  --status-starting:     #94b9ff;  /* ◐ a task in progress: spawning, starting, stopping, removing */
+  --status-starting-soft: rgb(110 160 255 / 0.15);
+  --status-waiting:      #ffab3d;  /* ? waiting on a human answer: the only orange in the UI */
+  --status-waiting-soft: rgb(255 149 0 / 0.16);
   --status-stopped:      #8a8a8a;  /* ■ stopped / exited */
   --status-stopped-soft: rgb(138 138 138 / 0.12);
   --status-error:        #ff6464;  /* ✕ error / unhealthy / refused */
@@ -59,9 +55,9 @@
   /* ── Terminal theme (xterm.js ITheme; read at runtime, see docs) ──── */
   --term-bg:          #000000;
   --term-fg:          #f0f0f0;
-  --term-cursor:      #ff9500;
+  --term-cursor:      #6ea0ff;
   --term-cursor-accent: #000000;
-  --term-selection:   rgb(255 149 0 / 0.3);
+  --term-selection:   rgb(110 160 255 / 0.3);
   --term-black:       #121212;  --term-bright-black:   #777777;
   --term-red:         #ff6b5e;  --term-bright-red:     #ff9a8f;
   --term-green:       #8fd18a;  --term-bright-green:   #b6e8a8;
@@ -71,8 +67,8 @@
   --term-cyan:        #5cc8ff;  --term-bright-cyan:    #9edfff;
   --term-white:       #cccccc;  --term-bright-white:   #ffffff;
 
-  /* ── Faint glow on orange rules (dark only; set to none to disable) ─ */
-  --glow-accent:   0 0 6px rgb(255 149 0 / 0.45);
+  /* ── Faint glow on accent rules (dark only; set to none to disable) ─ */
+  --glow-accent:   0 0 6px rgb(110 160 255 / 0.45);
 
   /* ── Elevation: borders, not shadows; one shadow for floating layers ─ */
   --shadow-float:  0 10px 30px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border);
@@ -145,7 +141,7 @@
   --z-hud:    80;   /* leader-key overlay */
 }
 
-/* ── Light: mid slate grey, near-black text. Orange only as fills, rules and underlines, never as text or a tint ── */
+/* ── Light: mid slate grey, near-black text. Blue is the accent; orange only marks what waits for you ── */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     color-scheme: light;
@@ -153,19 +149,18 @@
     --overlay: rgb(11 18 18 / 0.45);
     --text: #0b1212; --text-2: #2f3c3c; --text-3: #4b5858; --text-invert: #eef2f2;
     --border: #b4c0c0; --border-strong: #667272;
-    --accent: #ff9500; --accent-hover: #eb8900; --accent-text: #0b1212; --on-accent: #140a00;
-    --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #ff9500;
-    --focus: #0b1212; --brand: #ff9500;
-    --logo-front: #0b1212; --logo-prompt: #ff9500; --logo-line-1: #667272; --logo-line-2: #2f3c3c;
+    --accent: #2457d6; --accent-hover: #1b43a8; --accent-text: #1b43a8; --on-accent: #ffffff;
+    --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #2457d6;
+    --focus: #0b1212; --brand: #2457d6;
     --status-running: #226024; --status-running-soft: rgb(39 112 43 / 0.10);
-    --status-starting: #8a4500; --status-starting-soft: rgb(255 149 0 / 0.17);
-    --status-waiting: #095888; --status-waiting-soft: rgb(9 100 154 / 0.10);
+    --status-starting: #1b43a8; --status-starting-soft: rgb(36 87 214 / 0.12);
+    --status-waiting: #7a3c00; --status-waiting-soft: rgb(255 149 0 / 0.22);
     --status-stopped: #4b5858; --status-stopped-soft: rgb(75 88 88 / 0.12);
     --status-error: #a32125;   --status-error-soft: rgb(184 36 43 / 0.09);
     --status-unreachable: #5d3eaa; --status-unreachable-soft: rgb(101 68 184 / 0.09);
     --status-warn: #6b5200;    --status-warn-soft: rgb(255 204 0 / 0.28);
-    --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #ff9500; --term-cursor-accent: #f4f7f7;
-    --term-selection: rgb(255 149 0 / 0.3);
+    --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #2457d6; --term-cursor-accent: #f4f7f7;
+    --term-selection: rgb(36 87 214 / 0.3);
     --term-black: #0b1212; --term-bright-black: #4f5e5e;
     --term-red: #b8242b; --term-bright-red: #d1453f;
     --term-green: #27702b; --term-bright-green: #3a8a3c;
@@ -184,19 +179,18 @@
   --overlay: rgb(11 18 18 / 0.45);
   --text: #0b1212; --text-2: #2f3c3c; --text-3: #4b5858; --text-invert: #eef2f2;
   --border: #b4c0c0; --border-strong: #667272;
-  --accent: #ff9500; --accent-hover: #eb8900; --accent-text: #0b1212; --on-accent: #140a00;
-  --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #ff9500;
-  --focus: #0b1212; --brand: #ff9500;
-  --logo-front: #0b1212; --logo-prompt: #ff9500; --logo-line-1: #667272; --logo-line-2: #2f3c3c;
+  --accent: #2457d6; --accent-hover: #1b43a8; --accent-text: #1b43a8; --on-accent: #ffffff;
+  --accent-soft: rgb(11 18 18 / 0.07); --accent-line: #2457d6;
+  --focus: #0b1212; --brand: #2457d6;
   --status-running: #226024; --status-running-soft: rgb(39 112 43 / 0.10);
-  --status-starting: #8a4500; --status-starting-soft: rgb(255 149 0 / 0.17);
-  --status-waiting: #095888; --status-waiting-soft: rgb(9 100 154 / 0.10);
+  --status-starting: #1b43a8; --status-starting-soft: rgb(36 87 214 / 0.12);
+  --status-waiting: #7a3c00; --status-waiting-soft: rgb(255 149 0 / 0.22);
   --status-stopped: #4b5858; --status-stopped-soft: rgb(75 88 88 / 0.12);
   --status-error: #a32125;   --status-error-soft: rgb(184 36 43 / 0.09);
   --status-unreachable: #5d3eaa; --status-unreachable-soft: rgb(101 68 184 / 0.09);
   --status-warn: #6b5200;    --status-warn-soft: rgb(255 204 0 / 0.28);
-  --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #ff9500; --term-cursor-accent: #f4f7f7;
-  --term-selection: rgb(255 149 0 / 0.3);
+  --term-bg: #f4f7f7; --term-fg: #0b1212; --term-cursor: #2457d6; --term-cursor-accent: #f4f7f7;
+  --term-selection: rgb(36 87 214 / 0.3);
   --term-black: #0b1212; --term-bright-black: #4f5e5e;
   --term-red: #b8242b; --term-bright-red: #d1453f;
   --term-green: #27702b; --term-bright-green: #3a8a3c;
