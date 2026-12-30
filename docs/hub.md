@@ -84,7 +84,8 @@ Each project is a **registration**: an id from the hub, the name the project giv
 `web` on two machines are two projects, and addresses carry the id (`/p/p1a2b3c4d5e6/a/coder-1`).
 
 A project registers with a **link code**. An operator makes one, and so does anybody with room in their
-[project quota](hub-access.md#project-quotas): **Link a project** in Settings, Links shows it once, with the commands to run.
+[project quota](hub-access.md#project-quotas): **Link a project** in Settings, Links shows it once, with the commands to run. For a new project, **New project** there also writes a first `egzo.yaml` and `.env` to copy:
+pick a harness and a model provider. The keys are filled in on your machine, never in the hub.
 The project presents it with `egzo project register`, and is then approved, owned by whoever made the code, with no further step. From then on
 its key is all it takes.
 

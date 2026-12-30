@@ -46,7 +46,7 @@ import (
 const hubRelease = "0.5.0"
 
 func main() {
-	scenario := flag.String("scenario", "multi", "multi (two machines) or single")
+	scenario := flag.String("scenario", "multi", "multi (two machines), single, or empty (no project)")
 	flag.Parse()
 	if err := run(*scenario); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -137,8 +137,11 @@ func run(scenario string) error {
 
 	w := &world{hub: h, db: db, address: address, projects: map[string]*project{}, ahps: map[string]*scriptedAHP{}, push: fakePushService}
 	machines := []string{"local"}
-	if scenario == "multi" {
+	switch scenario {
+	case "multi":
 		machines = append(machines, "lab")
+	case "empty":
+		machines = nil
 	}
 	for _, machine := range machines {
 		if err := w.seed(machine); err != nil {

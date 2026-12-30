@@ -68,7 +68,7 @@ def test_a_preview_through_a_real_proxy_opens_for_who_signed_in_and_keeps_its_co
 
 def test_the_admin_makes_a_link_code(page):
     sign_in(page)
-    expect(page.get_by_text("No project has linked to this hub yet")).to_be_visible()
+    expect(page.get_by_role("link", name="Set up your first project")).to_be_visible()
     page.goto(URL + "/settings/links")
     page.get_by_role("button", name="Link a project").click()
     # stack.sh hands it to a real `egzo project register`, through a file only that script reads
