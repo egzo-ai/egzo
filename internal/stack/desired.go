@@ -653,6 +653,11 @@ func agentContainer(
 		}
 		env[harness.SettingsEnv] = string(encoded)
 	}
+	files, err := json.Marshal(harness.Files{Home: hasHome(agent), Hub: project.Hub != nil})
+	if err != nil {
+		return spec, fmt.Errorf("agent %q: files: %w", name, err)
+	}
+	env[harness.FilesEnv] = string(files)
 	if len(agent.Ports) > 0 {
 		// only an agent with ports is told: the others learn nothing about them
 		ports := harness.Ports{Ports: map[string]string{}, Hub: project.Hub != nil, Local: project.LocalPorts != nil}

@@ -259,6 +259,12 @@ func runAgent(args []string) error {
 		return err
 	}
 	options.WorkspaceInfo = workspaces
+	files, err := harness.ParseFiles(os.Getenv(harness.FilesEnv))
+	if err != nil {
+		return err
+	}
+	options.Files = files
+	options.TmpfsBytes = harness.TmpfsBytes()
 	if err := makeClones(workspaces, os.Getenv("EGZO_AGENT_NAME")); err != nil {
 		return err
 	}

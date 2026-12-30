@@ -525,6 +525,31 @@ func TestLocalPortsAndTheHubDecideTheStalenessOfATemplateWithPortsOnly(t *testin
 	}
 }
 
+func TestTheHubIsPublishedForEveryAgentWithoutMakingTemplatesWithoutPortsStale(t *testing.T) {
+	project, dir := templateProject(t)
+	before := publish(t, project, dir)
+	project.Hub = &config.ResolvedHub{URL: "https://hub.example.org"}
+	after := publish(t, project, dir)
+	if before.Hub || !after.Hub {
+		t.Errorf("Published.Hub before %v, after %v", before.Hub, after.Hub)
+	}
+	if before.Templates["review"].Hash != after.Templates["review"].Hash {
+		t.Error("naming a hub made an instance of a template without ports stale")
+	}
+	view := after.View(map[string]string{"review-1": "review"})
+	if view.Hub == nil {
+		t.Error("the view of a template without ports does not say the project names a hub")
+	}
+	data, err := after.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParsePublished(data)
+	if err != nil || !parsed.Hub {
+		t.Errorf("Published.Hub after a reload = %v, %v", parsed.Hub, err)
+	}
+}
+
 func TestPsShowsTheNameAndWhereOfEachOpenPort(t *testing.T) {
 	observed := Observed{Resources: []Resource{{Type: "container", Name: "p-coder-1", Kind: kindAgent, Instance: "coder-1", State: "running", Service: "coder"}}}
 	var out strings.Builder

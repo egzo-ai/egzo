@@ -36,6 +36,10 @@ type Options struct {
 	Ports *Ports
 	// WorkspaceInfo is what the agent is told about its own workspaces; nil when it lists none.
 	WorkspaceInfo []Workspace
+	// Files is what the agent is told about its file system and where a person can open its files: from FilesEnv.
+	Files Files
+	// TmpfsBytes is the actual size of /tmp and /var/tmp, read at start; 0 when unknown.
+	TmpfsBytes int64
 	// Starter is who started the agent (operator or user:<id>), StarterName a hub user's name, and Unattended whether
 	// nobody reads its terminal: from StarterEnv, StarterNameEnv and UnattendedEnv.
 	Starter, StarterName string
@@ -369,8 +373,8 @@ func portsInstructions(ports *Ports) string {
 		"call expose again. Call unexpose(name) when you are done.\n\n"
 }
 
-// Instructions is the platform instructions, then what the agent is told about its workspaces and its ports if it has any, then the agent's
-// own prompt.
+// Instructions is the platform instructions, then what the agent is told about its workspaces and files, its ports if it has any,
+// then the agent's own prompt.
 func Instructions(prompt string, ports *Ports, workspaces []Workspace) []byte {
 	return instructions(Options{Prompt: prompt, Ports: ports, WorkspaceInfo: workspaces})
 }
@@ -391,6 +395,8 @@ func instructions(o Options) []byte {
 		text += "\n" + workspacesInstructions(workspaces)
 		text = strings.TrimSuffix(text, "\n")
 	}
+	text += "\n" + filesInstructions(o.Files, o.TmpfsBytes, workspaces)
+	text = strings.TrimSuffix(text, "\n")
 	if o.GitName != "" && o.GitEmail != "" {
 		text += "\n" + gitIdentityInstructions(o.GitName, o.GitEmail, o.CoAuthor)
 	}

@@ -227,6 +227,7 @@ type publishedTemplate struct {
 // publishedFile is what `up` wrote to the control sidecar's templates.json, read once per call site that needs it.
 type publishedFile struct {
 	Templates   map[string]publishedTemplate
+	Hub         bool
 	Jobs        map[string]config.ResolvedJob
 	JobProfiles map[string]*config.ResolvedProfile
 	FeaturesOff []string
