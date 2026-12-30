@@ -60,21 +60,23 @@ through the hub.
 
 ## Quick start
 
-Install egzo (Linux, amd64 or arm64; the binary is checked against the release's `SHA256SUMS` and goes in `~/.local/bin`):
+You need Linux (amd64 or arm64) with Docker. Start the hub, the web UI, on this machine:
 
-```bash
-curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
-egzo system check                   # is your container engine ready?
+```sh
+PW=$(openssl rand -hex 12); docker run -d --name egzo-hub --restart unless-stopped -p 8080:8080 \
+  -e EGZO_PUBLIC_URL=http://localhost:8080 \
+  -e EGZO_ADMIN_PASSWORD="$PW" \
+  -v egzo-hub-data:/data \
+  ghcr.io/egzo-ai/egzo-hub:latest && echo "admin password: $PW"
 ```
 
-Then follow [the quick start](docs/quick-start.md): a hub on this machine, a project and an agent in a few commands. To read the
-script first, or download the binary by hand, see [Installation](docs/install.md#get-egzo).
+Open http://localhost:8080, sign in as `admin` and click **Set up your first project**: the page has the rest, from installing the CLI to
+linking the project. [The quick start](docs/quick-start.md) has every step, up to your first agent.
 
-## Web UI
+This hub is plain HTTP, and other machines on your network can reach it. [The hub](docs/hub.md) says how to run it for real, behind TLS and
+single sign-on, for example with [`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github).
 
-The hub runs as one container, and your projects link to it. Try it with [the quick start](docs/quick-start.md), or set it up for real with
-[the hub](docs/hub.md) behind TLS and single sign-on, for example with
-[`hub/caddy-dex-github`](https://github.com/egzo-ai/egzo-examples/tree/main/hub/caddy-dex-github).
+The hub is optional: [install the CLI](docs/install.md#get-egzo) and [work from the terminal alone](docs/local-operations.md).
 
 ## Example: architect with Claude, code with OpenCode
 
