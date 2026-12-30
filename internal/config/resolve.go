@@ -718,6 +718,9 @@ func resolveAgent(
 		}
 	}
 
+	if warning := unaddressedProvider(name, agent, resolved.Providers[string(agent.Provider)]); warning != "" {
+		warnings = append(warnings, warning)
+	}
 	agent = checkProvider(name, agent, profileName, resolved, file, p)
 
 	mounts, workdir := resolveMounts(name, agent, resolved.Workspaces, refs, p)

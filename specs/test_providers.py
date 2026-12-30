@@ -250,6 +250,13 @@ def test_a_provider_and_a_service_cannot_share_a_name(project):
     refused(project, document, 'provider "mine"', "a service of egress profile \"default\" has the same name")
 
 
+@pytest.mark.parametrize("name", ["default+mine", "Default", "a.b"])
+def test_an_egress_profiles_name_is_a_plain_one(project, name):
+    """An agent's policy is named `<egress profile>+<provider>`: a profile of that name would stand in for it."""
+    document = using(of("opencode-go"), egress={"default": {}, name: {"allow": ["other.example.com"]}})
+    refused(project, document, f'egress profile "{name}"', "a name is")
+
+
 def test_an_agents_env_cannot_set_a_variable_of_its_provider(project):
     refused(project, using(of("opencode-go"), env={"OPENCODE_API_KEY": "x"}), 'agent "coder"', "OPENCODE_API_KEY", 'provider "mine"')
 
@@ -264,6 +271,14 @@ def test_a_provider_and_a_service_of_the_agents_profile_share_neither_a_variable
     elsewhere = using(own(), egress=shared)
     elsewhere["agents"]["coder"]["egress"] = "other"
     assert project.resolved(elsewhere), "another profile's services are not the agent's"
+
+
+def test_a_sign_in_and_a_service_of_the_agents_profile_do_not_share_a_token_url(project):
+    """The proxy answers a token URL for one sign-in: it could not tell which of the two an agent makes."""
+    url = "https://platform.claude.com/v1/oauth/token"
+    service = {"hosts": ["api.example.com"], "credential": {"method": "oauth", "token_url": url}}
+    document = using(of("anthropic", SIGN_IN), harness="claude-code", egress={"default": {"services": {"idp": service}}})
+    refused(project, document, 'agent "coder"', 'provider "mine"', 'service "idp"', url)
 
 
 # --- a provider egzo does not know --------------------------------------------------------------
@@ -339,3 +354,26 @@ def test_a_service_of_ones_own_can_have_such_a_name(project):
     service = {"hosts": ["gateway.example.com"], "placeholder": "GATEWAY_KEY", "headers": ["X-Key"], "credential": KEY}
     resolved = project.resolved(using(of("opencode-go"), egress={"default": {"services": {"openai": service}}}))
     assert resolved["egress"]["default"]["services"]["openai"]["hosts"] == ["gateway.example.com"]
+
+
+ADDRESS = "https://llm.example.com"
+
+
+@pytest.mark.parametrize("harness, fields, provider, warns", [
+    ("claude-code", {}, {}, "ANTHROPIC_BASE_URL"),
+    ("claude-code", {"env": {"ANTHROPIC_BASE_URL": ADDRESS}}, {}, None),
+    ("claude-code", {"settings": {"env": {"ANTHROPIC_BASE_URL": ADDRESS}}}, {}, None),
+    ("claude-code", {}, {"hosts": ["api.anthropic.com"]}, None),  # where it goes by itself
+    ("codex", {}, {}, "model_provider"),
+    ("codex", {"settings": {"model_provider": "llm", "model_providers": {"llm": {"base_url": ADDRESS}}}}, {}, None),
+    ("codex", {"settings": {"openai_base_url": ADDRESS}}, {}, None),
+    ("codex", {}, {"hosts": ["api.openai.com"]}, None),
+    ("custom", {"image": "example/img:1"}, {}, None),
+])
+def test_check_warns_when_nothing_tells_the_harness_where_a_provider_without_a_type_is(project, harness, fields, provider, warns):
+    result = project.config(using(own(**provider), harness=harness, **fields))
+    assert result.returncode == 0, result.stderr
+    warnings = [line for line in result.stderr.splitlines() if 'provider "mine"' in line]
+    assert len(warnings) == (1 if warns else 0), result.stderr
+    if warns:
+        assert warnings[0].startswith("warning:") and warns in warnings[0]

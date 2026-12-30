@@ -22,8 +22,8 @@ func (pi) IdleSignal() string { return "state" }
 // Pi's footer shows the context meter once the TUI is up; its startup header offers the ctrl+o help.
 func (pi) ReadyMarkers() []string { return []string{" (auto)", "ctrl+o more"} }
 
-// ContainerEnv carries nothing: the agent's stand-ins come from its egress profile in the variables the providers read
-// (OPENCODE_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY...). Pi keeps its own defaults: on a restricted profile its
+// ContainerEnv carries nothing: the agent's stand-in comes in the variable of its provider (OPENCODE_API_KEY,
+// ANTHROPIC_API_KEY, OPENAI_API_KEY...). Pi keeps its own defaults: on a restricted profile its
 // pi.dev catalog refresh and version check simply fail, as any other denied host would.
 func (pi) ContainerEnv() map[string]string {
 	return map[string]string{}

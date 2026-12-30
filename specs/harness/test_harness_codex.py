@@ -5,8 +5,8 @@
 question, reporting its life cycle through hooks, and never holding a real credential: a placeholder API key for an `openai` provider, or
 the stand-ins of the project's ChatGPT sign-in, which the proxy keeps (`proxy/test_proxy_oauth.py`).
 
-Codex signs in to the OAuth service of its profile that covers chatgpt.com, the built-in `chatgpt` or one of the project's own that
-replaces it, and to no other: a profile shared with Claude Code agents also has `claude`, whose stand-ins are not Codex's.
+Codex signs in to its provider, of type `openai`, or without one to the OAuth service of its profile that covers chatgpt.com, and to no
+other: the stand-ins of a profile's sign-in at Anthropic are not Codex's.
 
 No model is called. The sign-in is made against the stub provider of `oauthkit`, which answers as chatgpt.com under a service of the
 project's own: what the sign-in of an `openai` provider does with auth.openai.com, which needs an account

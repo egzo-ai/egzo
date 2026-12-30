@@ -70,15 +70,27 @@ func servicesOf(resolved *config.Resolved, statuses map[string]proxy.SignInStatu
 	}
 	// A provider is listed as a service is: to the proxy it is one, of the profiles of the agents that use it.
 	for name, provider := range resolved.Providers {
-		var in []string
+		var in, variables []string
 		for _, agent := range resolved.Agents {
-			if agent.Provider == name && !slices.Contains(in, agent.Egress) {
+			if agent.Provider != name {
+				continue
+			}
+			if !slices.Contains(in, agent.Egress) {
 				in = append(in, agent.Egress)
+			}
+			if variable := resolved.ProfileOf(agent).Services[name].Placeholder; !slices.Contains(variables, variable) {
+				variables = append(variables, variable)
 			}
 		}
 		sort.Strings(in)
 		info := serviceInfo(name, provider.Service(), statuses, statusErr)
 		info.Profiles = in
+		if info.Placeholder != "" && len(variables) > 0 { // the harness decides the variable: none is named when they differ
+			info.Placeholder = ""
+			if len(variables) == 1 {
+				info.Placeholder = variables[0]
+			}
+		}
 		byName[name] = append(byName[name], &entry{info: info})
 	}
 	names := make([]string, 0, len(byName))
