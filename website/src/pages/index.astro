@@ -1,14 +1,11 @@
 ---
 import '@fontsource-variable/jetbrains-mono';
 import '@fontsource/martian-mono/latin-600.css';
-import { Image } from 'astro:assets';
 import { Code } from 'astro:components';
 import Logo from '../assets/brand/egzo-wave-compact-inline.svg';
+import HubMock from '../components/HubMock.astro';
 import Suit from '../components/Suit.astro';
 import TrialBar from '../components/TrialBar.astro';
-import agentsDesktop from '../assets/agents-desktop.png';
-import agentsPhone from '../assets/agents-phone.png';
-import inboxPhone from '../assets/inbox-phone.png';
 import agentsYaml from '../snippets/agents.yaml?raw';
 import egressYaml from '../snippets/egress.yaml?raw';
 
@@ -59,8 +56,8 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
         </div>
         <div class="scene">
           <Suit suit="orange" wave />
-          <Image class="phone" src={inboxPhone} width={390} densities={[1, 2]} loading="eager"
-            alt="The hub's inbox on a phone: a planner asks whether to start the coders, a coder asks which database to use, each with buttons to answer" />
+          <HubMock class="phone" view="inbox"
+            label="The hub's inbox on a phone: a planner asks whether to start the coders, a coder asks which database to use, each with buttons to answer" />
         </div>
       </section>
     </div>
@@ -101,10 +98,10 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
           </p>
         </div>
         <div class="screens">
-          <Image class="desktop" src={agentsDesktop} width={960} densities={[1, 1.5]}
-            alt="The hub on a desktop: a project's agents by template, with what each one is doing" />
-          <Image class="phone" src={agentsPhone} width={300} densities={[1, 2]}
-            alt="The same agents on a phone, each as a card" />
+          <HubMock class="desktop" view="desktop"
+            label="The hub on a desktop: a project's agents by template, with what each one is doing" />
+          <HubMock class="phone" view="agents"
+            label="The same agents on a phone, each as a card" />
         </div>
         <h3>See what each one is doing</h3>
         <ul class="states">
@@ -266,7 +263,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .message { padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--bg); }
   .message p:last-child { margin: 0; }
   .from { font-size: 0.875rem; }
-  .status { margin-left: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: light-dark(#d7eefb, #12303f); }
+  .status { margin-left: 0.5rem; padding: 0.15rem 0.5rem; border-radius: 4px; background: light-dark(#ffe9a8, #3b2c05); }
   .ask[data-state='working'] .status { background: light-dark(#d9f2d9, #163216); }
   .choices { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   .answer { min-height: 2.75rem; }
@@ -292,7 +289,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
   .end :global(.suit) { max-width: 20rem; margin-inline: auto; }
   .lead { margin-top: 1.5rem; font-size: 1.1rem; color: var(--text-2); }
   .note { font-size: 0.875rem; color: var(--text-2); }
-  .phone { width: 100%; max-width: 22rem; margin-inline: auto; border: 1px solid light-dark(#0b1212, #6b6b6b); border-radius: 1.75rem; }
+  .phone { width: 100%; max-width: 22rem; margin-inline: auto; border-radius: 1.75rem; }
 
   pre { margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; font: 0.875rem/1.7 'JetBrains Mono Variable', monospace; }
   pre code { font: inherit; }
@@ -307,7 +304,7 @@ const themes = { light: 'github-light-high-contrast', dark: 'github-dark-high-co
 
   .intro { max-width: 42rem; }
   .screens { position: relative; margin-block: 2.5rem; }
-  .desktop { display: none; border: 1px solid light-dark(#0b1212, #6b6b6b); border-radius: 8px; }
+  .desktop { display: none; border-radius: 10px; }
   .points { display: grid; gap: 1.25rem 3rem; margin: 0; padding: 0; list-style: none; color: var(--text-2); }
   .points strong { color: var(--text); }
   .points a { color: var(--text); }
