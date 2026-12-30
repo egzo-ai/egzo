@@ -30,45 +30,45 @@ agents:
 
 The secret key seals what egzo stores. Make it once, in a `.env` file next to `egzo.yaml`, and keep that file out of git:
 
-```console
-$ echo "EGZO_PROJECT_SECRET_KEY=$(openssl rand -hex 32)" >> .env
-$ chmod 600 .env
-$ egzo project check
+```bash
+echo "EGZO_PROJECT_SECRET_KEY=$(openssl rand -hex 32)" >> .env
+chmod 600 .env
+egzo project check
 ```
 
 [The project file](project-file.md) has the rest of the format, and [model providers](providers.md) the other subscriptions and API keys.
 
 ## Run it
 
-```console
-$ egzo project up                          # once, and after editing egzo.yaml
-$ egzo agent spawn claude --attach         # a new agent, in your terminal; Ctrl-] detaches, and it keeps running
-$ egzo ps                                  # every agent, and what it is doing
-$ egzo agent attach claude-1               # back to it
-$ egzo stop claude-1                       # stop it, and egzo start claude-1 to start it again
-$ egzo agent rm claude-1                   # remove it; its git worktree stays
-$ egzo project down                        # remove the project; its workspaces stay
+```bash
+egzo project up                          # once, and after editing egzo.yaml
+egzo agent spawn claude --attach         # a new agent, in your terminal; Ctrl-] detaches, and it keeps running
+egzo ps                                  # every agent, and what it is doing
+egzo agent attach claude-1               # back to it
+egzo stop claude-1                       # stop it, and egzo start claude-1 to start it again
+egzo agent rm claude-1                   # remove it; its git worktree stays
+egzo project down                        # remove the project; its workspaces stay
 ```
 
 After a reboot, run `egzo project up`, then `egzo start` for each agent.
 
 ## Talk to agents
 
-```console
-$ egzo message send claude-1 "Fix the flaky checkout test" --wait    # give it a task and wait for the result
-$ egzo message ls --kind question                                    # what agents asked you
-$ egzo message reply ID "Use the v2 API"                             # answer one
+```bash
+egzo message send claude-1 "Fix the flaky checkout test" --wait    # give it a task and wait for the result
+egzo message ls --kind question                                    # what agents asked you
+egzo message reply ID "Use the v2 API"                             # answer one
 ```
 
 Agents of a project can also [message each other](messaging.md).
 
 ## Look around
 
-```console
-$ egzo proxy log                 # what the agents tried to reach
-$ egzo logs claude-1             # an agent's container log
-$ egzo exec claude-1 -- sh       # a shell in its container
-$ egzo system check              # is the engine fit for egzo
+```bash
+egzo proxy log                 # what the agents tried to reach
+egzo logs claude-1             # an agent's container log
+egzo exec claude-1 -- sh       # a shell in its container
+egzo system check              # is the engine fit for egzo
 ```
 
 To open a web app an agent runs, give the project [local ports](managing-projects.md#opening-an-agents-dev-server).

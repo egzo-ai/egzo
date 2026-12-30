@@ -27,12 +27,12 @@ instance later; an id never is.
 
 ## Sending a task
 
-```console
-$ egzo message send coder-1 "Fix the flaky checkout test, then open a PR"
-$ egzo message send coder-1 --subject "Flaky checkout test" "It fails one run in ten on CI: ..."
-$ egzo message send coder-1 "Stop, use the v2 API instead" --interrupt    # stops what it is doing first
-$ egzo message send reviewer-1 "Review PR 88" --wait                      # block until it answers
-$ egzo agent spawn coder issue-412 -m "..." --wait                      # spawn, send, and wait
+```bash
+egzo message send coder-1 "Fix the flaky checkout test, then open a PR"
+egzo message send coder-1 --subject "Flaky checkout test" "It fails one run in ten on CI: ..."
+egzo message send coder-1 "Stop, use the v2 API instead" --interrupt    # stops what it is doing first
+egzo message send reviewer-1 "Review PR 88" --wait                      # block until it answers
+egzo agent spawn coder issue-412 -m "..." --wait                      # spawn, send, and wait
 ```
 
 A message waits in the queue until the agent is idle, nobody has typed in its terminal for a while (30 s by default)
@@ -174,11 +174,11 @@ one only when a person needs it, and which values of `where` this project has. A
 
 ## Questions from agents
 
-```console
-$ egzo message ls --kind question                  # what agents have asked and nobody has answered
-$ egzo message ls [--all]           # every open message, and where it stands
-$ egzo message reply m3f... "Use the v2 API"
-$ egzo message reply m3f... "No, skip it" --outcome declined
+```bash
+egzo message ls --kind question                  # what agents have asked and nobody has answered
+egzo message ls [--all]           # every open message, and where it stands
+egzo message reply m3f... "Use the v2 API"
+egzo message reply m3f... "No, skip it" --outcome declined
 ```
 
 A message to a person is not typed into any terminal; it waits here until answered. The answer goes back to the

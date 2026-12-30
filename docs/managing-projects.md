@@ -19,13 +19,13 @@ Every project names a **secret key**, kept in a vault: make it once, before the 
 
 ## The daily loop
 
-```console
-$ egzo project up                                   # once, and after editing egzo.yaml
-$ egzo agent spawn coder issue-412 -m "Fix the flaky checkout test, then open a PR" --attach
-$ egzo ps                                   # the sidecars and every instance, with what each is doing
-$ egzo agent attach issue-412                     # the real TUI; Ctrl-] detaches
-$ egzo message send issue-412 "Also bump the changelog" --wait
-$ egzo agent rm issue-412                         # when the work is pushed
+```bash
+egzo project up                                   # once, and after editing egzo.yaml
+egzo agent spawn coder issue-412 -m "Fix the flaky checkout test, then open a PR" --attach
+egzo ps                                   # the sidecars and every instance, with what each is doing
+egzo agent attach issue-412                     # the real TUI; Ctrl-] detaches
+egzo message send issue-412 "Also bump the changelog" --wait
+egzo agent rm issue-412                         # when the work is pushed
 ```
 
 `agent spawn -m` sends the first message (the task); `--wait` blocks until the agent resolves it and prints the answer,
@@ -134,10 +134,10 @@ How `up` gets run is yours to arrange, by hand or from your own boot script.
 
 ## Editing the file
 
-```console
-$ egzo project check                 # is the file valid, can every secret be read
-$ egzo project up --dry-run          # what `up` would change; exit 1 if anything
-$ egzo project up                    # applies it
+```bash
+egzo project check                 # is the file valid, can every secret be read
+egzo project up --dry-run          # what `up` would change; exit 1 if anything
+egzo project up                    # applies it
 ```
 
 If a template changed, running instances of it become **stale**: `ps` marks them and `up` refuses until you retire
@@ -148,25 +148,25 @@ sidecars.
 
 ## Tearing down
 
-```console
-$ egzo agent rm NAME...          # an instance: container, network, home volume; its worktrees stay (--worktrees deletes them)
-$ egzo agent rm --stale       # remove instances matching a filter (see --help)
-$ egzo project down                # the whole project: sidecars, networks, volumes, CA. Refused while an agent runs
-$ egzo project down --force        # removes the running agents too, with their homes
-$ docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one (a base clone after its worktrees)
+```bash
+egzo agent rm NAME...          # an instance: container, network, home volume; its worktrees stay (--worktrees deletes them)
+egzo agent rm --stale       # remove instances matching a filter (see --help)
+egzo project down                # the whole project: sidecars, networks, volumes, CA. Refused while an agent runs
+egzo project down --force        # removes the running agents too, with their homes
+docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one (a base clone after its worktrees)
 ```
 
 ## Looking around
 
-```console
-$ egzo ps [--json]         # state, health, activity (idle/working/blocked), open requests
-$ egzo logs -f proxy       # a service's engine logs
-$ egzo exec coder-1 -- sh  # a command in a container
-$ egzo events              # typed event stream
-$ egzo message ls            # open requests; `egzo message ls --kind question` lists what agents asked people
-$ egzo message reply ID "text"    # answer a question an agent asked
-$ egzo proxy log           # what the agents tried to reach
-$ egzo system check              # engine, isolation, git, and the control sidecar of every project (no project needed)
+```bash
+egzo ps [--json]         # state, health, activity (idle/working/blocked), open requests
+egzo logs -f proxy       # a service's engine logs
+egzo exec coder-1 -- sh  # a command in a container
+egzo events              # typed event stream
+egzo message ls            # open requests; `egzo message ls --kind question` lists what agents asked people
+egzo message reply ID "text"    # answer a question an agent asked
+egzo proxy log           # what the agents tried to reach
+egzo system check              # engine, isolation, git, and the control sidecar of every project (no project needed)
 ```
 
 Workspaces are engine volumes, `<project>_ws.<name>` and so on: `docker volume ls --filter label=ai.egzo.project=NAME --filter

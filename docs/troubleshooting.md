@@ -38,9 +38,9 @@ Start with `egzo system check` ([installing](install.md)), then `egzo ps`, then 
 
 ## The agent cannot reach something
 
-```console
-$ egzo proxy log            # look for "decision":"deny" and its reason
-$ egzo proxy rules          # what this agent may reach
+```bash
+egzo proxy log            # look for "decision":"deny" and its reason
+egzo proxy rules          # what this agent may reach
 ```
 
 See [sandboxing agents](sandboxing.md) for how to change a profile.
@@ -56,8 +56,8 @@ A TLS error on a host with a credential usually means the tool pins certificates
 
 ## A browser page does not load
 
-```console
-$ egzo proxy log                     # the host, and the decision with its reason (`--agent NAME` for one agent)
+```bash
+egzo proxy log                     # the host, and the decision with its reason (`--agent NAME` for one agent)
 ```
 
 - `deny` with the code `not-in-profile`: the page pulls from a host the profile does not list. Add it, or
@@ -74,10 +74,10 @@ $ egzo proxy log                     # the host, and the decision with its reaso
 
 (How messages work: [messaging](messaging.md).)
 
-```console
-$ egzo ps                   # ACTIVITY: is it working, idle or blocked?
-$ egzo message ls             # is the message queued, announced, fetched or unconfirmed?
-$ egzo agent attach NAME          # look at the real terminal
+```bash
+egzo ps                   # ACTIVITY: is it working, idle or blocked?
+egzo message ls             # is the message queued, announced, fetched or unconfirmed?
+egzo agent attach NAME          # look at the real terminal
 ```
 
 - `blocked`: the harness is waiting on its own UI, often a login. Attach and answer it.
@@ -87,10 +87,10 @@ $ egzo agent attach NAME          # look at the real terminal
 
 ## Logs and shells
 
-```console
-$ egzo logs -f proxy        # or control, or an instance name
-$ egzo exec NAME -- sh
-$ egzo events               # the typed event stream
+```bash
+egzo logs -f proxy        # or control, or an instance name
+egzo exec NAME -- sh
+egzo events               # the typed event stream
 ```
 
 The control sidecar writes JSON lines. The agents' status goes to standard output, one `{"type":"status",...}` line when

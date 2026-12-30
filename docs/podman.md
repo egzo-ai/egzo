@@ -8,9 +8,9 @@ use Docker or rootless Podman.
 
 Start Podman's user socket and point `DOCKER_HOST` at it:
 
-```console
-$ systemctl --user enable --now podman.socket
-$ export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+```bash
+systemctl --user enable --now podman.socket
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
 ```
 
 ### Who owns an agent's files
@@ -94,8 +94,8 @@ Once a container has `no-new-privileges` (egzo sets it on every container), the 
 processes are in different AppArmor contexts: `containers-default-0.66.0` for init and the container's processes,
 `containers-default-0.66.0//&crun (mixed)` for an exec'd one. They cannot ptrace or signal each other, even with the same uid:
 
-```console
-$ sudo podman run --rm --init --user 1001:1001 --security-opt no-new-privileges alpine:3 \
+```bash
+sudo podman run --rm --init --user 1001:1001 --security-opt no-new-privileges alpine:3 \
     sh -c 'ls -l /proc/1/exe; echo x > /proc/1/fd/1'     # Permission denied on both
 ```
 

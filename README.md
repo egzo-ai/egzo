@@ -62,9 +62,9 @@ through the hub.
 
 Install egzo (Linux, amd64 or arm64; the binary is checked against the release's `SHA256SUMS` and goes in `~/.local/bin`):
 
-```console
-$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
-$ egzo system check                   # is your container engine ready?
+```bash
+curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
+egzo system check                   # is your container engine ready?
 ```
 
 Then follow [the quick start](docs/quick-start.md): a hub on this machine, a project and an agent in a few commands. To read the
@@ -124,21 +124,26 @@ Without `settings:` each harness runs with its own defaults and may stop to ask 
 
 Each `agents:` entry is a template: `egzo project up` starts the infra, `egzo agent spawn` starts a throwaway agent.
 
-```console
-$ export ANTHROPIC_API_KEY=... GITHUB_TOKEN=...
-$ egzo project up                                     # the proxy, the control sidecar, the templates
-$ egzo agent spawn architect -m "I want to build my own agent orchestration system"
-$ egzo agent spawn coder issue-123 -m "Start work on the oldest backlog item" --attach
-$ egzo ps
+```bash
+export ANTHROPIC_API_KEY=... GITHUB_TOKEN=...
+egzo project up                                       # the proxy, the control sidecar, the templates
+egzo agent spawn architect -m "I want to build my own agent orchestration system"
+egzo agent spawn coder issue-123 -m "Start work on the oldest backlog item" --attach
+egzo ps
+```
+
+```text
 NAME             SERVICE    STATE    HEALTH   ACTIVITY  OPEN  WAITING  ACTOR     AGE  STALE  PORTS  STATUS
 architect-1      architect  running           working   1              operator  2m
 issue-123        coder      running           working   1              operator  1m
 myapp-control-1  control    running  healthy                                     3m
 myapp-proxy-1    proxy      running  healthy                                     3m
+```
 
-$ egzo agent attach architect-1  # the real Claude Code TUI; detach with Ctrl-]
-$ egzo agent spawn coder review-123 -m "Review the new PR" --wait    # waits for the answer, exits 0 when done
-$ egzo agent rm review-123
+```bash
+egzo agent attach architect-1  # the real Claude Code TUI; detach with Ctrl-]
+egzo agent spawn coder review-123 -m "Review the new PR" --wait    # waits for the answer, exits 0 when done
+egzo agent rm review-123
 ```
 
 ## Similar projects

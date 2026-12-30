@@ -40,8 +40,8 @@ Some terminal behaviours differ too (Ctrl-D at the start of a line, `tty` in `do
 1. Install `runsc`. Use a recent release: the OpenCode terminal needs `release-20261012` or later.
 2. Register it with Docker, with two flags:
 
-   ```console
-   $ sudo runsc install -- --network=host --host-uds=open
+   ```bash
+   sudo runsc install -- --network=host --host-uds=open
    ```
 
    This adds the `runsc` runtime to `/etc/docker/daemon.json`.

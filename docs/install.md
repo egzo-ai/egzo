@@ -17,8 +17,8 @@ egzo runs on **Linux**, amd64 and arm64, with Docker or Podman: [pick an engine]
 Egzo is a single static binary. The installer downloads the one for your machine (Linux, amd64 or arm64), checks it against
 the release's `SHA256SUMS` and puts it in `~/.local/bin` (`/usr/local/bin` as root), with no sudo:
 
-```console
-$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
+```bash
+curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | sh
 ```
 
 It says when that directory is not on your `PATH`, prints the installed version and the next step, `egzo system check`. Run
@@ -30,16 +30,16 @@ it again to upgrade. Variables change what it does:
 | `EGZO_INSTALL_DIR` | `~/.local/bin`, or `/usr/local/bin` when run as root |
 | `EGZO_RELEASES_URL` | `https://github.com/egzo-ai/egzo/releases`; a mirror laid out the same way (`latest/download/`, `download/<version>/`) |
 
-```console
-$ curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | EGZO_INSTALL_DIR=$HOME/bin sh
+```bash
+curl -fsSL https://github.com/egzo-ai/egzo/releases/latest/download/install.sh | EGZO_INSTALL_DIR=$HOME/bin sh
 ```
 
 To read the script before running it, download it first:
 
-```console
-$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/install.sh
-$ less install.sh
-$ sh install.sh
+```bash
+curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/install.sh
+less install.sh
+sh install.sh
 ```
 
 ### Download by hand
@@ -47,12 +47,12 @@ $ sh install.sh
 Each [release](https://github.com/egzo-ai/egzo/releases) has `egzo-linux-amd64`, `egzo-linux-arm64`, `install.sh` and a
 `SHA256SUMS` file. Download the binary for your machine, check it, make it executable and put it on your `PATH`:
 
-```console
-$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/egzo-linux-amd64
-$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/SHA256SUMS
-$ sha256sum --ignore-missing -c SHA256SUMS
-$ install -m 0755 egzo-linux-amd64 ~/.local/bin/egzo      # or /usr/local/bin with sudo, any directory on your PATH
-$ egzo version
+```bash
+curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/egzo-linux-amd64
+curl -fsSLO https://github.com/egzo-ai/egzo/releases/latest/download/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+install -m 0755 egzo-linux-amd64 ~/.local/bin/egzo      # or /usr/local/bin with sudo, any directory on your PATH
+egzo version
 ```
 
 That is all the CLI needs. It talks to your container engine, and pulls the images it uses the first time you
@@ -69,19 +69,19 @@ GitHub's OIDC token, and every signature is recorded in Sigstore's public log. T
 `SHA256SUMS.sigstore.json`, a signature bundle for `SHA256SUMS`, and the checksums in turn cover the binaries and `install.sh`. With cosign 3 or
 later:
 
-```console
-$ v=<version>      # the release you downloaded, e.g. from `egzo version`
-$ curl -fsSLO https://github.com/egzo-ai/egzo/releases/download/$v/SHA256SUMS.sigstore.json
-$ cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+```bash
+v=<version>      # the release you downloaded, e.g. from `egzo version`
+curl -fsSLO https://github.com/egzo-ai/egzo/releases/download/$v/SHA256SUMS.sigstore.json
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
     --certificate-identity "https://github.com/egzo-ai/egzo/.github/workflows/release.yml@refs/tags/$v" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
-$ sha256sum --ignore-missing -c SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
 ```
 
 Each image is signed by the digest its tags point to (the multi-architecture index), for example the sidecar image:
 
-```console
-$ cosign verify ghcr.io/egzo-ai/egzo:$v \
+```bash
+cosign verify ghcr.io/egzo-ai/egzo:$v \
     --certificate-identity "https://github.com/egzo-ai/egzo/.github/workflows/release.yml@refs/tags/$v" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -120,8 +120,8 @@ check` passes, and agents clone and write their workspaces with the same file ow
 (When something fails, [troubleshooting](troubleshooting.md) is the next page; [the security model](security.md) explains
 why a rootless engine, or a sandboxed runtime such as gVisor or sysbox, matters.)
 
-```console
-$ egzo system check
+```bash
+egzo system check
 ```
 
 It tells you whether the engine answers, whether it is rootless, which OCI runtime the engine's containers run under (`runsc` is gVisor, `sysbox-runc` is sysbox), whether the engine
@@ -145,11 +145,11 @@ your choice (journald is common). Two things follow.
 
 To run a version that is not released. You need Go 1.27 or later, Docker (to build images) and `make`:
 
-```console
-$ git clone https://github.com/egzo-ai/egzo && cd egzo
-$ make build            # bin/egzo
-$ make images           # builds the sidecar image and the harness images locally
-$ bin/egzo version
+```bash
+git clone https://github.com/egzo-ai/egzo && cd egzo
+make build            # bin/egzo
+make images           # builds the sidecar image and the harness images locally
+bin/egzo version
 ```
 
 `make images` builds `ghcr.io/egzo-ai/egzo:<version>`, `ghcr.io/egzo-ai/egzo-harness-{claude-code,opencode,codex,pi}:<version>` and

@@ -70,16 +70,16 @@ run on a host with SELinux enabled.
    changes Docker's settings itself on install: it registers `sysbox-runc` as a runtime and adjusts Docker's network
    subnets, then restarts Docker (or sends it `SIGHUP`) if it had to. Check that its service is up:
 
-   ```console
-   $ systemctl status sysbox
+   ```bash
+   systemctl status sysbox
    ```
 
 2. Make it the engine's default runtime, in `/etc/docker/daemon.json`:
 
-   ```console
-   $ sudo jq '. + {"default-runtime": "sysbox-runc"}' /etc/docker/daemon.json > /tmp/daemon.json
-   $ sudo mv /tmp/daemon.json /etc/docker/daemon.json
-   $ sudo systemctl restart docker
+   ```bash
+   sudo jq '. + {"default-runtime": "sysbox-runc"}' /etc/docker/daemon.json > /tmp/daemon.json
+   sudo mv /tmp/daemon.json /etc/docker/daemon.json
+   sudo systemctl restart docker
    ```
 
    This is what makes every container, agents included, a sysbox container, unless a template names another runtime.
@@ -97,23 +97,22 @@ run on a host with SELinux enabled.
   the rest of the project ran. To check, mount the socket into a container and read its owner: the engine's host uid (0)
   means idmapped mounts are working.
 
-  ```console
-  $ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c %u /var/run/docker.sock
-  0
+  ```bash
+  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock alpine stat -c %u /var/run/docker.sock    # 0
   ```
 - **On Ubuntu 25.04 and later**, an AppArmor profile for `fusermount3` denies the FUSE mounts `sysbox-fs` makes, and no
   sysbox container starts: `failed to pre-register with sysbox-fs`, with `fusermount3: mount failed: Permission denied` in
   `journalctl -u sysbox-fs`. The fix is pending in sysbox (issue #947); until it lands, allow sysbox in the profile's local
   file and reload it:
 
-  ```console
-  $ sudo tee -a /etc/apparmor.d/local/fusermount3 <<'EOF'
+  ```bash
+  sudo tee -a /etc/apparmor.d/local/fusermount3 <<'EOF'
   mount fstype=@{fuse_types} options=(nosuid,nodev,rw) -> /var/lib/sysboxfs/**/,
   mount fstype=@{fuse_types} options=(nosuid,nodev,ro) -> /var/lib/sysboxfs/**/,
   umount /var/lib/sysboxfs/**/,
   EOF
-  $ sudo apparmor_parser -r /etc/apparmor.d/fusermount3
-  $ sudo systemctl restart sysbox
+  sudo apparmor_parser -r /etc/apparmor.d/fusermount3
+  sudo systemctl restart sysbox
   ```
 - **Docker's embedded DNS and internal networks** need no setting under sysbox: containers keep a normal network namespace,
   so `127.0.0.11` and the project's internal networks work as they do for any other container. (This is where gVisor needs

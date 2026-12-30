@@ -40,8 +40,11 @@ A clone, in a workspace in [clone mode](#clone-mode), has no volume: it is a dir
 `/home/agent/workspace/<name>`. Under Kata with [`disk:`](kata.md#disks-disk) that home is a disk image, and from outside the volume is an
 empty folder.
 
-```console
-$ docker volume ls --filter label=ai.egzo.project=myproj --filter label=ai.egzo.kind=workspace
+```bash
+docker volume ls --filter label=ai.egzo.project=myproj --filter label=ai.egzo.kind=workspace
+```
+
+```text
 DRIVER    VOLUME NAME
 local     myproj_ws.docs
 local     myproj_ws.shop.base
@@ -67,8 +70,8 @@ capability, so a file root owns is read-only to them. egzo picks that user, what
 Write the uid out (`1000:1000` below, for a rootful engine and egzo run by uid 1000): `$(id -u)` is not it in a root shell, nor on a rootless engine, where a uid
 other than 0 is a subordinate uid of yours that the agents cannot write as.
 
-```console
-$ docker run --rm -u 1000:1000 -v myproj_ws.docs:/w -v "$PWD/notes":/src:ro alpine cp -r /src/. /w/
+```bash
+docker run --rm -u 1000:1000 -v myproj_ws.docs:/w -v "$PWD/notes":/src:ro alpine cp -r /src/. /w/
 # the contents of ./notes, into the root of the workspace (rootless: -u 0:0)
 ```
 
@@ -76,12 +79,12 @@ $ docker run --rm -u 1000:1000 -v myproj_ws.docs:/w -v "$PWD/notes":/src:ro alpi
 writes depends on the files and the engine (Docker 29 keeps the local owner), so hand the files to the agents' user
 afterwards, with a container that runs as root of the engine, which may chown:
 
-```console
-$ docker create --name seed -v myproj_ws.docs:/w alpine
-$ docker cp ./notes seed:/w/notes             # into the workspace
-$ docker cp seed:/w/out ./results             # and out of it
-$ docker rm seed
-$ docker run --rm -v myproj_ws.docs:/w alpine chown -R 1000:1000 /w/notes    # rootless: 0:0
+```bash
+docker create --name seed -v myproj_ws.docs:/w alpine
+docker cp ./notes seed:/w/notes             # into the workspace
+docker cp seed:/w/out ./results             # and out of it
+docker rm seed
+docker run --rm -v myproj_ws.docs:/w alpine chown -R 1000:1000 /w/notes    # rootless: 0:0
 ```
 
 `podman cp` gives what it copies to the container's user, so with Podman create the container as the agents' user
@@ -93,8 +96,8 @@ $ docker run --rm -v myproj_ws.docs:/w alpine chown -R 1000:1000 /w/notes    # r
 
 A workspace can name a volume that already exists in the engine, made with Docker or Podman, with any driver and options:
 
-```console
-$ docker volume create -d local -o type=none -o o=bind -o device=/mnt/nas/media nas-media
+```bash
+docker volume create -d local -o type=none -o o=bind -o device=/mnt/nas/media nas-media
 ```
 
 ```yaml
@@ -128,9 +131,9 @@ The [hub's Files page](hub.md#files) shows the volume read-only, like any shared
 `subpath`: the whole volume is mounted (create a volume on the subfolder instead), and `readonly:` is not a workspace
 setting; `:ro` on an agent's reference does it.
 
-```console
-$ docker run --rm -u 1000:1000 -v nas-media:/w alpine sh -c 'echo hello > /w/hello'   # rootless: -u 0:0
-$ docker run --rm -v nas-media:/w alpine cat /w/hello
+```bash
+docker run --rm -u 1000:1000 -v nas-media:/w alpine sh -c 'echo hello > /w/hello'   # rootless: -u 0:0
+docker run --rm -v nas-media:/w alpine cat /w/hello
 ```
 
 ## Git workspaces
@@ -266,10 +269,16 @@ Deleting a base clone deletes the branches `egzo/<instance>` it holds that were 
 pointing at a git directory that is gone: a new base does not know them, and `agent spawn --reuse` refuses one, with
 the volume to delete. Delete a git workspace's worktree volumes first, then its base:
 
-```console
-$ docker volume ls -q --filter label=ai.egzo.project=myproj --filter label=ai.egzo.workspace=shop --filter label=ai.egzo.instance
+```bash
+docker volume ls -q --filter label=ai.egzo.project=myproj --filter label=ai.egzo.workspace=shop --filter label=ai.egzo.instance
+```
+
+```text
 myproj_ws.shop.wt.coder-1
 myproj_ws.shop.wt.coder-2
-$ docker volume rm myproj_ws.shop.wt.coder-1 myproj_ws.shop.wt.coder-2
-$ docker volume rm myproj_ws.shop.base
+```
+
+```bash
+docker volume rm myproj_ws.shop.wt.coder-1 myproj_ws.shop.wt.coder-2
+docker volume rm myproj_ws.shop.base
 ```
