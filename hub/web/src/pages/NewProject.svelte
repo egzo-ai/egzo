@@ -108,8 +108,7 @@
           <div class="link" aria-live="polite">
             {#if linked}
               <span class="pill" data-s="running" data-testid="linked">linked</span><a href={href.project(linked.id)}>{linked.name}</a>
-              <a class="btn" data-variant="primary" href={href.spawn(linked.id)}>Spawn agent</a>
-              {#if form.auth === "oauth"}<span class="muted">then, in its terminal: {form.harness === "codex" ? "Sign in with Device Code" : "/login"}</span>{/if}
+              {#if form.auth === "oauth"}<span class="muted">in the agent's terminal: {form.harness === "codex" ? "Sign in with Device Code" : "/login"}</span>{/if}
             {:else if made}
               <code data-testid="link-code">{made.code}</code><button class="btn" data-size="sm" aria-label="Copy the link code" onclick={() => copy(made!.code)}>Copy</button>
               <span class="muted">expires <When at={made.expiresAt} /></span><span class="pill" data-s="starting">waiting for project</span>
