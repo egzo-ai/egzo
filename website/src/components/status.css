@@ -10,7 +10,8 @@
 .pill[data-s='working']::before { content: '▶'; }
 .pill[data-s='waiting'] { font-weight: 700; }
 .pill[data-s='waiting']::before { content: '?'; font-size: 1em; }
-.pill[data-s='starting']::before { content: '◐'; }
+/* the hub's ◐, drawn: fonts draw it at any size */
+.pill[data-s='starting']::before { content: ''; box-sizing: border-box; width: 0.9em; height: 0.9em; border: 0.13em solid; border-radius: 50%; background: linear-gradient(to right, currentColor 50%, transparent 50%); vertical-align: -0.05em; }
 .pill[data-s='idle'] { background: none; }
 .pill[data-s='idle']::before { content: '○'; }
 .pill[data-s='stopped']::before { content: '■'; }
