@@ -16,6 +16,7 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/go-connections/nat"
@@ -33,6 +34,8 @@ type Resource struct {
 	State    string   // containers only
 	Health   string   // containers only
 	Networks []string // containers only: names of the networks it is attached to
+	Volumes  []string // containers only: names of the volumes it mounts
+	Runtime  string   // containers only: the OCI runtime it was made for, when the engine says
 	// HostPorts are the ports a container publishes on the host, as it was created with them: they stay taken while it is stopped.
 	HostPorts []int
 	// Bindings are the ports a container was made to publish (HostConfig.PortBindings), and Published those the engine publishes for it
@@ -65,6 +68,9 @@ type Resource struct {
 // Observed is everything that exists on the engine for a project.
 type Observed struct {
 	Resources []Resource
+	// Replaced are the containers a recreate set aside and did not get to remove, whose successor is there. They only wait to be removed:
+	// nothing else may take one for its instance, which would start two agents on one home.
+	Replaced []Resource
 	// Ignored is what carries the project's label but labels egzo never writes (engine.IdentityOf): it is not the project's, and
 	// nothing is done to it. Each says what and why.
 	Ignored []string
@@ -207,6 +213,7 @@ func observeContainers(ctx context.Context, c *engine.Client, f filters.Args) (O
 	for i := range found {
 		observed.take(found[i], ignored[i])
 	}
+	observed.splitReplaced()
 	return observed, nil
 }
 
@@ -226,9 +233,15 @@ func inspectedInto(resource *Resource, inspected container.InspectResponse) {
 		}
 	}
 	if inspected.HostConfig != nil {
+		resource.Runtime = inspected.HostConfig.Runtime
 		resource.Bindings = bindingsOf(inspected.HostConfig.PortBindings)
 		for _, b := range resource.Bindings {
 			resource.HostPorts = append(resource.HostPorts, b.HostPort)
+		}
+	}
+	for _, mounted := range inspected.Mounts {
+		if mounted.Type == mount.TypeVolume {
+			resource.Volumes = append(resource.Volumes, mounted.Name)
 		}
 	}
 	if inspected.NetworkSettings != nil {

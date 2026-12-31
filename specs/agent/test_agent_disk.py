@@ -273,6 +273,19 @@ def test_a_disk_whose_home_volume_is_gone_is_never_replaced_and_reuse_takes_it_u
     assert in_agent(engine, p, "orphan", "cat ~/note").stdout.strip() == "kept"
 
 
+def test_a_recreated_instance_is_on_the_disk_it_had(project, engine, kata):
+    p = project
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))
+    p.up()
+    assert p.sh("agent spawn coder remade", timeout=300).returncode == 0
+    assert in_agent(engine, p, "remade", "echo kept > ~/note && sync").returncode == 0
+    said = p.ok("agent recreate remade --force", timeout=300)
+    assert NO_EFFECT not in said.stdout + said.stderr
+    assert on_disk(engine, p, "remade", "/home/agent")
+    assert in_agent(engine, p, "remade", "cat ~/note").stdout.strip() == "kept"
+    assert images(engine, p) == [f"{p.home_volume('remade')}.img"]
+
+
 def test_down_keeps_a_disk_that_reuse_takes_up_again_and_volumes_deletes_it(project, engine, kata):
     p = project
     p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))

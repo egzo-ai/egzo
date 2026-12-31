@@ -359,6 +359,17 @@ def test_control_is_told_the_bound_when_it_is_made(project, engine):
 # --- the end of an instance and of the project -------------------------------------------------------------------------
 
 
+def test_a_recreated_agent_has_its_local_ports_at_the_same_address(project, engine):
+    before = serve(engine, Agent(engine, project, project.spawn("web", "again")), "again")
+    address = expose(before, "site")
+    old = relay_of(engine, project, "again").raw["Id"]
+    project.ok("agent recreate again --force", timeout=300)
+    assert relay_of(engine, project, "again").raw["Id"] != old
+    after = serve(engine, Agent(engine, project, "again"), "again")
+    assert expose(after, "site") == address and "again" in urllib.request.urlopen(address, timeout=10).read().decode()
+    project.ok("agent rm --force again")
+
+
 def test_agent_rm_removes_the_relay(project, engine, alpha):
     spare = project.spawn("web", "spare")
     assert relay_of(engine, project, spare)

@@ -503,7 +503,7 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 		}
 		var actions []Action
 		kept := false
-		for _, r := range observed.Resources {
+		for _, r := range slices.Concat(observed.Resources, observed.Replaced) {
 			if r.Type != kind || (r.Type == "volume" && r.Kind == kindDisks) {
 				continue
 			}
