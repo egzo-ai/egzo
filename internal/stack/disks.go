@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -439,9 +440,9 @@ func OnDisk(mountinfo, target string) bool {
 	return false
 }
 
-// checkDiskUsers refuses to start an instance on a disk volume another container mounts: Kata attaches an image to every VM that asks, and
+// checkDiskUsers refuses to start an instance on a disk volume another container mounts, but for except, which its caller stops first: Kata attaches an image to every VM that asks, and
 // ext4 does not survive two writers.
-func checkDiskUsers(ctx context.Context, c *engine.Client, disks []diskVolume) error {
+func checkDiskUsers(ctx context.Context, c *engine.Client, disks []diskVolume, except ...string) error {
 	for _, d := range disks {
 		listed, err := c.API.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("volume", d.name))})
 		if err != nil {
@@ -449,7 +450,9 @@ func checkDiskUsers(ctx context.Context, c *engine.Client, disks []diskVolume) e
 		}
 		var names []string
 		for _, item := range listed {
-			names = append(names, helperName(item))
+			if !slices.Contains(except, item.ID) {
+				names = append(names, helperName(item))
+			}
 		}
 		if len(names) > 0 {
 			return fmt.Errorf("the volume %s is a disk image and the container %s mounts it: a disk is mounted by one container at a time; remove %s first",

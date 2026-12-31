@@ -234,6 +234,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo agent prune [--force] [--dry-run]         # delete what instances that are gone left
     egzo agent ls [--removed] [--json]             # the instances, without the sidecars; or those that are gone and left data
     egzo agent rm NAME... | --stale|--stopped|--older-than D [--dry-run] [--yes] [--force] [--keep-data]   # remove instances, with their data
+    egzo agent recreate NAME... [--force]          # a new container for the same instance, on its data
     egzo agent start|stop <name>                   # the same as start and stop below, for agents
     egzo agent attach <agent>                      # native TUI; detach key configurable (default Ctrl-])
     egzo message send <agent> "message" [--wait]   # a request from the operator; --wait prints the resolution
@@ -1022,6 +1023,14 @@ Decisions taken while building (reversible; each is covered by specs):
   not undo itself, its network (labelled with the instance) still makes it an instance: `agent rm`
   and a second spawn of the name see it, and removing it clears its registrations too. `project down` unregisters
   every instance from control before it removes anything, and removes the control volume with the rest.
+- **Recreate keeps the instance.** `agent recreate` makes a new container under the same id, so its token, its messages, its stand-ins and
+  who started it stay (its labels and environment say who). Everything that can fail beside the old container is done first. Then the old
+  one is stopped and renamed `<container>.old` (no instance's name has a dot), and removed once the new one is up; when that fails it gets
+  its name back and starts again. A recreate that was cut short leaves the `.old` one, which the next recreate or `agent rm` clears; once there is a
+  new container beside it, nothing else sees it. What takes something from an agent needs `--force`, and nothing is changed without it: it
+  runs, or would not see all its files any more, because its template no longer uses its worktree or its home, has a directory where its clone
+  is, or names another runtime than
+  the one its disk image was made for. That data stays on the engine until `agent rm`.
 - **An agent must be registered to be heard**, not only hold a valid token: a removed instance that is still
   running, and an id nobody registered, are refused by the agent API. A removed instance's registration and nonce are
   gone, so its token does not open a later instance of the same name.

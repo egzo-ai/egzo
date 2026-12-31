@@ -196,17 +196,13 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		}
 	}
 
-	instances := map[string]string{name: req.Template}
-	view := published.View(instances)
 	gitIdentity := req.GitIdentity
 	if gitIdentity != nil && !wantsGitIdentity(published, req.Template) {
 		gitIdentity = nil
 	}
 	identity := InstanceIdentity{ID: NewInstanceID(), Template: req.Template, Actor: actor, Principal: principal, TemplateHash: template.Hash, StarterName: req.StarterName,
 		Unattended: req.Unattended, AHP: ahp, GitIdentity: gitIdentity}
-	// The resources first: their specs do not depend on the token, which only exists once the instance is
-	// registered, and the registration must wait until the network has decided who wins a race.
-	desired, err := DesireInstance(view, dir, published.inputs(instances, map[string]string{}, nil), name, identity)
+	plan, err := planInstance(ctx, c, project, dir, published, name, identity)
 	if err != nil {
 		return Spawned{}, err
 	}
@@ -225,25 +221,49 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		}
 		return Spawned{}, &LeftError{Left: left}
 	}
-	worktrees := PlanWorktrees(view, name)
-	for _, worktree := range worktrees { // as for the home: a volume without the instance's label is not one egzo made, and no removal would find it
+	for _, worktree := range plan.worktrees { // as for the home: a volume without the instance's label is not one egzo made, and no removal would find it
 		if r := observed.find("volume", worktree.Volume); r != nil && r.Instance != name {
 			return Spawned{}, fmt.Errorf("the name %q is taken: the volume %s already exists, and egzo did not make it; delete it with `docker volume rm %s`, or pick another name",
 				name, r.Name, r.Name)
 		}
 	}
-	homeExisted, diskLeft := observed.find("volume", homeVolume(project, name)) != nil, left.has(DataDisk)
-	var own []diskVolume // the volumes that can be disks, and whether this spawn makes them
-	for _, volume := range desired.Volumes {
-		own = append(own, diskVolume{name: volume.Name, target: homeDir, made: !homeExisted && !diskLeft})
+	plan.homeExisted = observed.find("volume", homeVolume(project, name)) != nil
+	for _, volume := range plan.resources.Volumes { // the volumes that can be disks, and whether this spawn makes them
+		plan.own = append(plan.own, diskVolume{name: volume.Name, target: homeDir, made: !plan.homeExisted && !left.has(DataDisk)})
 	}
+	plan.options, plan.task, plan.subject = WorktreeOptions{NoFetch: req.NoFetch, Reuse: req.Reuse}, req.Task, req.Subject
 
 	var undo undoStack
 	spawned := Spawned{Name: name, ID: identity.ID, Template: req.Template, Container: InstanceContainer(project, name), Actor: actor, TemplateHash: template.Hash}
-	plan := spawnPlan{
-		project: project, dir: dir, name: name, published: published, view: view, template: template, templateName: req.Template, resources: desired,
-		env: env, identity: identity, worktrees: worktrees, homeExisted: homeExisted, own: own, options: WorktreeOptions{NoFetch: req.NoFetch, Reuse: req.Reuse},
-		task: req.Task, subject: req.Subject,
+	if err := spawnSteps(ctx, c, plan, &undo, out); err != nil {
+		cleanup := context.WithoutCancel(ctx)
+		undo.run(cleanup)
+		// Another spawn of the same name may have won the race. The network is the arbiter: its name is the
+		// first thing a spawn creates, so a spawn that created nothing lost, and says so instead of the clash.
+		if again, observeErr := Observe(cleanup, c, project); observeErr == nil {
+			if existing, ok := again.Instance(name); ok && undo.empty() {
+				return Spawned{}, &ExistsError{Name: name, Template: existing.Template}
+			}
+		}
+		return Spawned{}, err
+	}
+	return spawned, nil
+}
+
+// planInstance is what an instance of a published template is made of, whether a spawn or a recreate makes it.
+func planInstance(ctx context.Context, c *engine.Client, project, dir string, published Published, name string, identity InstanceIdentity) (spawnPlan, error) {
+	template := published.Templates[identity.Template]
+	instances := map[string]string{name: identity.Template}
+	view := published.View(instances)
+	// The resources first: their specs do not depend on the token, which only exists once the instance is
+	// registered, and the registration must wait until the network has decided who wins a race.
+	desired, err := DesireInstance(view, dir, published.inputs(instances, map[string]string{}, nil), name, identity)
+	if err != nil {
+		return spawnPlan{}, err
+	}
+	return spawnPlan{
+		project: project, dir: dir, name: name, published: published, view: view, template: template, templateName: identity.Template, resources: desired,
+		env: PrepEnv{Image: published.Image, User: published.User}, identity: identity, worktrees: PlanWorktrees(view, name),
 		container: func(tokens map[string]string) (ContainerSpec, error) {
 			inputs := published.inputs(instances, tokens, nil)
 			inputs.SignIns = map[string]map[string]string{name: signInEnv(ctx, c, project, view, name)}
@@ -273,20 +293,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 			}
 			return full.Containers[1], nil
 		},
-	}
-	if err := spawnSteps(ctx, c, plan, &undo, out); err != nil {
-		cleanup := context.WithoutCancel(ctx)
-		undo.run(cleanup)
-		// Another spawn of the same name may have won the race. The network is the arbiter: its name is the
-		// first thing a spawn creates, so a spawn that created nothing lost, and says so instead of the clash.
-		if again, observeErr := Observe(cleanup, c, project); observeErr == nil {
-			if existing, ok := again.Instance(name); ok && undo.empty() {
-				return Spawned{}, &ExistsError{Name: name, Template: existing.Template}
-			}
-		}
-		return Spawned{}, err
-	}
-	return spawned, nil
+	}, nil
 }
 
 // ahpMode says whether the instance is spawned in AHP mode. Asked for, it needs a harness that has one; inherited from the parent, it
@@ -405,8 +412,10 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		}
 		p.localAddresses = addresses
 	}
-	if err := putControlPorts(ctx, c, p.project, p.identity.ID, p.view.Agents[p.name].Ports, p.localAddresses); err != nil {
-		return err
+	if ports := p.view.Agents[p.name].Ports; len(ports) > 0 {
+		if err := putControlPorts(ctx, c, p.project, p.identity.ID, ports, p.localAddresses); err != nil {
+			return err
+		}
 	}
 
 	if len(p.worktrees) > 0 {
@@ -450,7 +459,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		undo.add(func(ctx context.Context) {
 			timeout := stopTimeoutSeconds
 			_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort cleanup
-			_ = c.API.ContainerRemove(ctx, id, forceRemove)   // best effort cleanup
+			_ = c.API.ContainerRemove(ctx, id, forceRemove)                            // best effort cleanup
 		})
 	}
 	if err != nil {

@@ -81,7 +81,7 @@ func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, e
 // removeContainers removes what an instance runs on: its containers, its registrations and its network.
 func removeContainers(ctx context.Context, c *engine.Client, observed Observed, project string, instance Instance, out io.Writer) error {
 	var agents, relays, networks []Resource
-	for _, r := range observed.Resources {
+	for _, r := range slices.Concat(observed.Resources, observed.Replaced) {
 		switch {
 		case r.Instance != instance.Name:
 		case r.Type == "container" && r.Kind == kindAgent:

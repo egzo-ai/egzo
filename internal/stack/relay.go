@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	stdnet "net"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,11 +49,12 @@ func outsidePorts(instanceID string, names []string, low, high int, taken map[in
 	return chosen, nil
 }
 
-// portsInUse are the host ports the project's other relays publish, whether they run or not.
+// portsInUse are the host ports the project's other relays publish, whether they run or not. except is a relay's name: it can keep its ports,
+// also when it was set aside for a new one.
 func portsInUse(observed Observed, except string) map[int]bool {
 	taken := map[int]bool{}
-	for _, r := range observed.Resources {
-		if r.Type == "container" && r.Kind == kindRelay && r.Name != except {
+	for _, r := range slices.Concat(observed.Resources, observed.Replaced) {
+		if r.Type == "container" && r.Kind == kindRelay && strings.TrimSuffix(r.Name, replacedSuffix) != except {
 			for _, port := range r.HostPorts {
 				taken[port] = true
 			}
@@ -111,7 +113,7 @@ func startRelay(ctx context.Context, c *engine.Client, p spawnPlan, tokens map[s
 			undo.add(func(ctx context.Context) {
 				timeout := stopTimeoutSeconds
 				_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort cleanup
-				_ = c.API.ContainerRemove(ctx, id, forceRemove)   // best effort cleanup
+				_ = c.API.ContainerRemove(ctx, id, forceRemove)                            // best effort cleanup
 			})
 			addresses := map[string]string{}
 			for _, portName := range names {

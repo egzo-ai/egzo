@@ -146,6 +146,15 @@ secret value only reloads the proxy, and running agents follow at the next `up`.
 the agent is given in its variable), or another kind of model credential, changes what the agent's container holds, and does make it stale. Remove them with `egzo agent rm NAME` or `egzo agent rm --stale`, then spawn again. `up --recreate` rebuilds the
 sidecars.
 
+`egzo agent recreate NAME` makes an agent's container again from the published template, on the data it has: its home, disk image, worktrees
+and branches, and its open messages. Running processes, `/tmp` and files outside its home and its workspaces go. A stopped agent stays
+stopped, and when the new container does not come up, the old one is put back.
+
+It is refused, and nothing is changed, for an agent that runs, and for one that would not see all its files any more: its template no longer uses
+its git worktree (the workspace is gone from it, or moved to `layout: clone`), has a directory where its clone is, or names another `runtime:` than the one its disk image was made for.
+Stop the agent, or use `--force`. The worktree and the disk image stay with the agent until `egzo agent rm` deletes them: going back to the
+former template shows them again.
+
 ## Tearing down
 
 ```bash
