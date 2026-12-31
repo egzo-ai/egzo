@@ -19,11 +19,11 @@
   // the agent's status, from the project's list, which has every agent the project has
   const live = $derived(actor.kind === "agent" && project && actor.id ? app.projects.find((p) => p.id === project)?.agents.find((a) => a.id === actor.id) : undefined);
   const box = $derived(removed ? "gone" : live ? agentStatus(live).kind : "neutral");
-  const me = $derived(actor.kind === "user" && !!app.user && (actor.id ? actor.id === app.user.id : actor.name === app.user.username));
+  const me = $derived(actor.kind === "user" && !!app.user && actor.id === app.user.id);
 </script>
 
 {#if actor.kind === "user"}
-  <span class="actor" data-kind="user" data-actor={actor.id || undefined} title="person{me ? ' (you)' : ''}: {actor.name}"><Icon name="person" size="sm" />{#if actor.id}<a class="nm" href={href.user(actor.id)}>{you && me ? "you" : actor.name}</a>{:else}<span class="nm">{you && me ? "you" : actor.name}</span>{/if}</span>
+  <span class="actor" data-kind="user" data-actor={actor.id} title="person{me ? ' (you)' : ''}: {actor.name}"><Icon name="person" size="sm" /><a class="nm" href={href.user(actor.id)}>{you && me ? "you" : actor.name}</a></span>
 {:else if actor.kind === "agent"}
   <span class="actor" class:muted={removed} data-kind="agent" data-actor={actor.id || undefined} data-removed={removed || undefined} title={live?.template ? `agent template: ${live.template}` : removed ? "removed agent" : "agent"}><StatusDot kind={box} />{#if project && actor.id}<a class="nm" href={href.agent(project, actor.id)}>{actor.name}</a>{:else}<span class="nm">{actor.name}</span>{/if}</span>
 {:else if actor.kind === "cli" && operator}

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { userNamed } from "../lib/actors";
   import Actor from "./Actor.svelte";
   import { stamp, until } from "../lib/format";
   import type { Invite } from "../lib/types";
@@ -21,7 +20,7 @@
         <tr data-invite={i.id}>
           <td class="muted">{i.id}</td>
           <td>{grants(i)}</td>
-          <td><Actor actor={userNamed(i.createdBy)} /></td>
+          <td><Actor actor={i.createdBy} /></td>
           <td class="muted" title={stamp(i.expiresAt)}>{until(i.expiresAt)}</td>
           <td class="actions"><button class="btn" data-size="sm" aria-label="Revoke invite {i.id}" onclick={() => onrevoke(i)}>Revoke</button></td>
         </tr>

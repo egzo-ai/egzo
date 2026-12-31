@@ -90,7 +90,7 @@ export interface InboxItem {
   resolved?: string;
   outcome?: string;
   answer?: string;
-  answeredBy?: string;
+  answeredBy?: ActorRef;
   /** When a person archived it: a reply or update, or a request/question archived without answering the agent. */
   archived?: string;
   /** The job request a kind "job" card waits on. */
@@ -478,7 +478,8 @@ export interface UserRow extends User {
 
 /** A person's page, as the signed-in user may see it: nothing they do not see elsewhere (docs/hub-access.md, "Profiles"). */
 export interface Profile {
-  /** `email` is "" where the signed-in user may not see it; `projectQuota` 0 unless `full`. */
+  /** `email` is "" where the signed-in user may not see it; `projectQuota` 0 unless `full`; `isOperator` and `disabled` false where they
+   * share no project. */
   user: User;
   self: boolean;
   /** Their own profile, or an operator's view of anyone's: the account, and an operator's controls. */
@@ -543,7 +544,8 @@ export interface AuditEntry {
   action: string;
   /** null when it is about no agent. */
   agent: ActorRef | null;
-  detail: string;
+  /** Text, and the people in it, which link to their pages. */
+  detail: (string | ActorRef)[];
   allowed: boolean;
   client?: string;
 }
@@ -660,9 +662,9 @@ export interface Link {
   templates: string[];
   state: "approved" | "revoked";
   /** Who connected it. */
-  owner?: string;
+  owner?: ActorRef;
   /** Who can answer for it now: none, on an approved project, is for the operators to deal with. */
-  owners: string[];
+  owners: ActorRef[];
   message?: string;
   createdAt: string;
   /** When its link went away; null while it is connected. */
@@ -687,7 +689,7 @@ export interface FeatureOff {
 /** A link code as it is listed: the code itself is shown once, when it is made. */
 export interface LinkCode {
   id: string;
-  createdBy: string;
+  createdBy: ActorRef;
   createdAt: string;
   expiresAt: string;
 }
@@ -704,7 +706,7 @@ export interface NewLinkCode {
 /** An invite as it is listed: its link is shown once, when it is made. With a project it grants a role, without one the flags on a user. */
 export interface Invite {
   id: string;
-  createdBy: string;
+  createdBy: ActorRef;
   createdAt: string;
   expiresAt: string;
   project?: string;
@@ -730,8 +732,8 @@ export interface InvitePreview {
 
 /** The control frames of the terminal websocket (text frames; binary frames are the terminal's bytes). */
 export type ControlFrame =
-  | { type: "busy"; holder: string }
-  | { type: "taken"; holder: string }
+  | { type: "busy"; holder: ActorRef }
+  | { type: "taken"; holder: ActorRef }
   | { type: "error"; message: string };
 
 /** A workspace volume of a project. A directory's files open; a git workspace's base clone has none checked out, its worktrees do. */

@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -94,7 +95,7 @@ func (s *Server) problem(w http.ResponseWriter, r *http.Request, err error) {
 		s.apiFail(w, http.StatusConflict, "conflict", "There is already an agent named "+errorAs[hub.ExistsError](err).Agent+". Pick another name.")
 	case errors.As(err, new(hub.BusyError)):
 		t := errorAs[hub.BusyError](err).Task
-		s.apiFail(w, http.StatusConflict, "busy", fmt.Sprintf("%s is being %s by %s. Wait for it to end.", t.Name, beingDone[t.Verb], s.namer(r.Context()).actor(t.Project, t.Actor)))
+		s.apiFail(w, http.StatusConflict, "busy", fmt.Sprintf("%s is being %s. Wait for it to end.", t.Name, beingDone[t.Verb]))
 	case errors.Is(err, hub.ErrNotDisabled):
 		s.apiFail(w, http.StatusConflict, "conflict", "Only a disabled user's account can be removed. Disable the user first.")
 	case errors.Is(err, hub.ErrResolved), errors.Is(err, hub.ErrAnsweredAlready):
@@ -460,6 +461,12 @@ func (s *Server) unlink(w http.ResponseWriter, r *http.Request, user store.User)
 
 // --- the inbox ---------------------------------------------------------------------------------------------------------------
 
+// inboxJSON is an item of the inbox, with who answered it as every page shows a person or an agent.
+type inboxJSON struct {
+	hub.InboxItem
+	AnsweredBy *actorJSON `json:"answeredBy,omitempty"`
+}
+
 // inbox lists what agents asked the user and is open, or with ?archived=1, what was resolved.
 func (s *Server) inbox(w http.ResponseWriter, r *http.Request, user store.User) {
 	list, err := s.hub.Inbox(r.Context(), user, r.URL.Query().Get("archived") == "1")
@@ -467,7 +474,17 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request, user store.User) 
 		s.problem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string][]hub.InboxItem{"items": list})
+	n := s.namer(r.Context())
+	items := make([]inboxJSON, 0, len(list))
+	for _, i := range list {
+		item := inboxJSON{InboxItem: i}
+		if i.AnsweredBy != "" {
+			by := n.ref(i.Project, i.AnsweredBy)
+			item.AnsweredBy = &by
+		}
+		items = append(items, item)
+	}
+	writeJSON(w, http.StatusOK, map[string][]inboxJSON{"items": items})
 }
 
 // answer resolves one of them: {text, outcome} or {choice}.
@@ -840,14 +857,14 @@ type auditJSON struct {
 	Action      string     `json:"action"`
 	Project     string     `json:"project,omitempty"`
 	ProjectName string     `json:"projectName,omitempty"`
-	Agent       *actorJSON `json:"agent"` // null when it is about no agent
-	Detail      string     `json:"detail"`
+	Agent       *actorJSON `json:"agent"`  // null when it is about no agent
+	Detail      []any      `json:"detail"` // text, and the people in it as actors (namer.detail)
 	Allowed     bool       `json:"allowed"`
 	Client      string     `json:"client,omitempty"`
 }
 
 func auditOf(e store.AuditEntry, n *namer) auditJSON {
-	return auditJSON{At: e.At, Actor: n.ref(e.Project, e.Actor), Action: e.Action, Agent: n.agentRef(e.Project, e.AgentID), Detail: e.Detail, Allowed: e.Allowed, Client: e.Client}
+	return auditJSON{At: e.At, Actor: n.ref(e.Project, e.Actor), Action: e.Action, Agent: n.agentRef(e.Project, e.AgentID), Detail: n.detail(e.Detail), Allowed: e.Allowed, Client: e.Client}
 }
 
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, user store.User) {
@@ -913,6 +930,24 @@ func (s *Server) namer(ctx context.Context) *namer {
 	return n
 }
 
+// A person in the detail of an audit entry: user:<id>.
+var inDetail = regexp.MustCompile(`\buser:u[0-9a-f]{12}\b`)
+
+// detail is the detail of an audit entry in parts: text, and an actor for each person in it, which a page links.
+func (n *namer) detail(text string) []any {
+	parts, from := []any{}, 0
+	for _, at := range inDetail.FindAllStringIndex(text, -1) {
+		if at[0] > from {
+			parts = append(parts, text[from:at[0]])
+		}
+		parts, from = append(parts, n.ref("", text[at[0]:at[1]])), at[1]
+	}
+	if from < len(text) {
+		parts = append(parts, text[from:])
+	}
+	return parts
+}
+
 // actorJSON is who did something, as every page shows it, so that a person and an agent can never be taken for one another, whatever
 // their names: a user by id, an agent by its id (the names are read now, so a rename follows), the CLI, or the hub.
 type actorJSON struct {
@@ -963,26 +998,6 @@ func (n *namer) agentRef(project, id string) *actorJSON {
 	}
 	a := n.agent(project, id)
 	return &a
-}
-
-// actor is an actor of a project in words, for an error.
-func (n *namer) actor(project, actor string) string {
-	switch {
-	case actor == "" || actor == rbac.CLI:
-		return "the CLI"
-	case actor == "hub":
-		return "the hub"
-	}
-	if id, ok := rbac.UserOf(actor); ok {
-		if name, ok := n.users[id]; ok {
-			return name
-		}
-		return "an unknown user"
-	}
-	if a := n.ref(project, actor); a.Kind == "agent" {
-		return a.Name
-	}
-	return actor
 }
 
 // --- users -------------------------------------------------------------------------------------------------------------------

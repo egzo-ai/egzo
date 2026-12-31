@@ -114,7 +114,7 @@ func TestARealLinkRegistersWithACodeAndIsForgottenWhenItUnlinks(t *testing.T) {
 	}
 	_, listed := root.get("/links/codes")
 	codes := list(listed, "codes")
-	if len(codes) != 1 || codes[0]["id"] != made["id"] || codes[0]["createdBy"] != "admin" || codes[0]["code"] != nil {
+	if len(codes) != 1 || codes[0]["id"] != made["id"] || !isActor(codes[0]["createdBy"], "user", "admin") || codes[0]["code"] != nil {
 		t.Fatalf("codes = %v", codes)
 	}
 
@@ -643,7 +643,7 @@ func TestAnOperatorListsRevokesAndForgetsLinks(t *testing.T) {
 		t.Fatalf("links = %v", all)
 	}
 	for _, one := range all {
-		if one["state"] != hublink.StateApproved || one["owner"] != "admin" || one["code"] != nil {
+		if one["state"] != hublink.StateApproved || !isActor(one["owner"], "user", "admin") || one["code"] != nil {
 			t.Errorf("link = %v", one)
 		}
 	}

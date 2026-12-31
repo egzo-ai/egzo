@@ -7,6 +7,7 @@
   import { failureText } from "../lib/signin";
   import { currentPushSubscription, notificationPermission, pushSupported, subscribePush, subscriptionPayload } from "../lib/pwa";
   import type { Identity, PushDevice } from "../lib/types";
+  import Actor from "./Actor.svelte";
   import When from "./When.svelte";
 
   const params = $derived(new URLSearchParams(nav.path.split("?")[1] ?? ""));
@@ -185,7 +186,7 @@
   <section class="panel" aria-labelledby="ways-in">
     <header><h2 class="h-section" id="ways-in">How you sign in</h2></header>
     <div class="pad" style="display:grid;gap:var(--space-3)">
-      {#if app.account.hasPassword}<p style="margin:0">With a password, as <b>{app.user?.username}</b>.</p>{/if}
+      {#if app.account.hasPassword}<p style="margin:0">With a password, as {#if app.user}<Actor actor={{ kind: "user", id: app.user.id, name: app.user.username }} />{/if}.</p>{/if}
       {#if current}
         <p style="margin:0" data-testid="linked-as">Linked as <b>{current.email || current.name || current.id}</b> at {current.issuer}.
           <button class="btn" data-size="sm" data-variant="danger" disabled={ways < 2} title={ways < 2 ? "This is your last way to sign in" : ""} onclick={() => unlink(current)}>Unlink</button></p>

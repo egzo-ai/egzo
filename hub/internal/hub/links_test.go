@@ -147,7 +147,7 @@ func TestCodesAreOfWhoMayConnectAProjectAndEachLeavesATrace(t *testing.T) {
 		t.Errorf("a user lists somebody else's: %+v", got)
 	}
 	listed, err := r.hub.LinkCodes(ctx, op)
-	if err != nil || len(listed) != 1 || listed[0].ID != made.ID || listed[0].CreatorName != "admin" {
+	if err != nil || len(listed) != 1 || listed[0].ID != made.ID || listed[0].CreatedBy != op.ID {
 		t.Fatalf("codes = %+v, %v", listed, err)
 	}
 	if err := r.hub.CancelLinkCode(ctx, op, made.ID); err != nil {
@@ -574,7 +574,7 @@ func TestALinkThatUnlinksIsForgottenWithItsRolesAndComesBackNew(t *testing.T) {
 	if tasks, _ := r.store.TasksOf(ctx, id, "", 10); len(tasks) != 0 {
 		t.Errorf("tasks outlived their project: %+v", tasks)
 	}
-	if entries, _ := r.store.AuditOf(ctx, id, 10); len(entries) == 0 || entries[0].Action != "project.unlink" {
+	if entries, _ := r.store.AuditOf(ctx, id, 10); len(entries) == 0 || entries[0].Action != "project.unlink" || entries[0].Actor != rbac.CLI {
 		t.Errorf("the audit log = %+v", entries)
 	}
 	select {

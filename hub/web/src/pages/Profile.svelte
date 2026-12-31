@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A person's page: what the signed-in user may see of them, nothing they do not see elsewhere (docs/hub-access.md, "Profiles"). An
+  // A person's page: their name for anyone signed in, the rest only as the signed-in user sees it elsewhere (docs/hub-access.md, "Profiles"). An
   // operator manages the person here: the Users list links to it.
   import { api, ApiError } from "../lib/api";
   import { app, errorText, refreshProjects, refreshSession, toast } from "../lib/app.svelte";
@@ -7,7 +7,7 @@
   import { poll } from "../lib/live";
   import { href } from "../lib/router.svelte";
   import { pushSummary } from "../lib/users";
-  import type { Identity, Profile } from "../lib/types";
+  import type { ActorRef, Identity, Profile } from "../lib/types";
   import AccountSettings from "../components/AccountSettings.svelte";
   import AuditTable from "../components/AuditTable.svelte";
   import Avatar from "../components/Avatar.svelte";
@@ -55,55 +55,58 @@
 
   async function setOperator(on: boolean) {
     if (!u) return;
+    const who: ActorRef = { kind: "user", id: u.id, name: u.username };
     const ok = await ask(
       on
         ? {
-            title: `Make ${u.username} an operator?`,
+            title: "Make operator?",
             lines: [
-              `${u.username} will manage the links, the invites and the users, and oversee every project.`,
+              [who, " will manage the links, the invites and the users, and oversee every project."],
               "A terminal, logs or a project's network still take a role on it, which they can give themselves, on the record.",
             ],
             confirm: "Make operator", tone: "normal",
           }
         : {
-            title: `Remove operator from ${u.username}?`,
-            lines: [`${u.username} stops managing the links, the invites and the users, and stops overseeing the projects.`, "They keep any role they hold on a project."],
+            title: "Remove operator?",
+            lines: [[who, " stops managing the links, the invites and the users, and stops overseeing the projects."], "They keep any role they hold on a project."],
             confirm: "Remove operator",
           },
     );
-    if (ok) await run(() => api.setOperator(u.id, on), on ? `${u.username} is an operator` : `${u.username} is no longer an operator`);
+    if (ok) await run(() => api.setOperator(u.id, on), on ? "Now an operator" : "No longer an operator");
   }
 
   async function setDisabled(on: boolean) {
     if (!u) return;
+    const who: ActorRef = { kind: "user", id: u.id, name: u.username };
     const ok = await ask(
       on
         ? {
-            title: `Disable ${u.username}?`,
+            title: "Disable sign-in?",
             lines: [
-              `${u.username} is signed out, their open terminals close, and they cannot sign in again.`,
+              [who, " is signed out, their open terminals close, and they cannot sign in again."],
               "Their roles stay, unused, and come back if they are enabled. Their agents keep running.",
             ],
             confirm: "Disable",
           }
-        : { title: `Enable ${u.username}?`, lines: [`${u.username} can sign in again, with the roles they had.`], confirm: "Enable", tone: "normal" },
+        : { title: "Enable sign-in?", lines: [[who, " can sign in again, with the roles they had."]], confirm: "Enable", tone: "normal" },
     );
-    if (ok) await run(() => api.setDisabled(u.id, on), on ? `${u.username} is disabled` : `${u.username} is enabled`);
+    if (ok) await run(() => api.setDisabled(u.id, on), on ? "Sign-in disabled" : "Sign-in enabled");
   }
 
   async function saveQuota(e: Event) {
     e.preventDefault();
     if (!u || quota === undefined || quota === u.projectQuota) return;
     const value = quota;
-    await run(() => api.setProjectQuota(u.id, value), `${u.username} may connect ${value} ${value === 1 ? "project" : "projects"}`);
+    await run(() => api.setProjectQuota(u.id, value), `Project quota: ${value}`);
     quota = undefined;
   }
 
   async function removeIdentity(i: Identity) {
     if (!u) return;
+    const who: ActorRef = { kind: "user", id: u.id, name: u.username };
     const ok = await ask({
-      title: `Remove ${i.email || i.issuer} from ${u.username}?`,
-      lines: ["The account at the provider is freed: somebody who signs in with it can then link it to their own user."],
+      title: `Remove ${i.email || i.issuer}?`,
+      lines: [[who, " can no longer sign in with it."], "The account at the provider is freed: somebody who signs in with it can then link it to their own user."],
       confirm: "Remove account",
     });
     if (ok) await run(() => api.removeIdentity(u.id, i.id), "Account removed");
@@ -111,7 +114,7 @@
 </script>
 
 {#if notFound}
-  <ErrorPage error={new ApiError(404, "not_found", "There is nobody to show here: you share no project with this person, or there is no such person.")} />
+  <ErrorPage error={new ApiError(404, "not_found", "There is no such person.")} />
 {:else if failure && !profile}
   <ErrorPage error={failure} />
 {:else if profile && u}

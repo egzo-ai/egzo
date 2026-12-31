@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { userNamed } from "../lib/actors";
   import Actor from "./Actor.svelte";
   import { onMount, untrack } from "svelte";
   import { Terminal } from "@xterm/xterm";
@@ -237,11 +236,11 @@
             <h3>Connecting to {name}…</h3>
             <div class="connecting"><span class="now">attaching to the terminal…</span></div>
           {:else if shown === "busy"}
-            <h3><Icon name="lock" /> {term.holder || "Someone"} is at this terminal</h3>
+            <h3><Icon name="lock" /> {#if term.holder}<Actor actor={term.holder} />{:else}Someone{/if} is at this terminal</h3>
             <p>One person holds a terminal at a time. Taking it over ends their session.</p>
             <div class="acts"><button class="btn" data-variant="primary" onclick={() => reconnect(term.id, true)}>Take over</button><button class="btn" onclick={() => closeTerm(term.id)}>Close</button></div>
           {:else if shown === "taken"}
-            <h3><Icon name="swap" /> {term.holder || "Someone"} took over this terminal</h3>
+            <h3><Icon name="swap" /> {#if term.holder}<Actor actor={term.holder} />{:else}Someone{/if} took over this terminal</h3>
             <p>The last screen is kept. The agent keeps running.</p>
             <div class="acts"><button class="btn" data-variant="primary" onclick={() => reconnect(term.id, true)}>Take it back</button><button class="btn" onclick={() => closeTerm(term.id)}>Close</button></div>
           {:else if shown === "disconnected"}
@@ -264,7 +263,7 @@
 
   <div class="tfoot">
     <span class="st"><StatusDot kind={shown === "connected" ? "running" : shown === "error" ? "error" : shown === "connecting" ? "starting" : "stopped"} /><span data-testid="terminal-state">{stateLabel[shown]}</span></span>
-    {#if term.holder && (shown === "busy" || shown === "taken")}<Actor actor={userNamed(term.holder)} />{/if}
+    {#if term.holder && (shown === "busy" || shown === "taken")}<Actor actor={term.holder} />{/if}
     <span class="grow"></span>
     {#if shown === "connected"}<span>{size.cols}×{size.rows}</span>{/if}
     <span class="hide-sm">Ctrl+] then ? for shortcuts</span>

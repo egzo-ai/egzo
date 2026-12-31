@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { userNamed } from "../lib/actors";
+  import { actorText } from "../lib/actors";
   import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
   import { app, errorText, refreshProjects, refreshSession, toast } from "../lib/app.svelte";
@@ -123,9 +123,9 @@ egzo project register</pre>
           <tbody>
             {#each codes as c (c.id)}
               <tr data-code={c.id}>
-                <td><Actor actor={userNamed(c.createdBy)} /></td>
+                <td><Actor actor={c.createdBy} /></td>
                 <td class="muted" title={stamp(c.expiresAt)}>{until(c.expiresAt)}</td>
-                <td class="actions"><button class="btn" data-size="sm" aria-label="Cancel code made by {c.createdBy}, expires {until(c.expiresAt)}" onclick={() => cancelCode(c)}>Cancel</button></td>
+                <td class="actions"><button class="btn" data-size="sm" aria-label="Cancel code made by {actorText(c.createdBy)}, expires {until(c.expiresAt)}" onclick={() => cancelCode(c)}>Cancel</button></td>
               </tr>
             {/each}
           </tbody>
@@ -144,8 +144,8 @@ egzo project register</pre>
               <td class="muted"><ReleaseTag release={l.release} refused={l.refused} />{#if upgradeable(l).length} <span class="pill" data-s="warn" data-testid="features-off" title={upgradeable(l).map((f) => `${f.feature}: ${f.reason}`).join("\n")}>{upgradeable(l).length} off</span>{/if}{#if turnedOff(l).length} <span class="muted" data-testid="features-turned-off" title={turnedOff(l).map((f) => f.reason).join("\n")}>{turnedOff(l).map((f) => f.feature).join(", ")} turned off</span>{/if}</td>
               <td><span class="pill" data-s={tone[l.state]}>{l.state}</span> {#if l.message}<span class="muted">{l.message}</span>{/if}</td>
               <td>{#if !l.offlineSince}connected{:else}<span class="muted" title={stamp(l.offlineSince)}>offline {ago(l.offlineSince)}</span>{/if}</td>
-              <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{#each l.owners as o, i (o)}{#if i}, {/if}<Actor actor={userNamed(o)} />{:else}–{/each}{/if}</td>
-              <td>{#if l.owner}<Actor actor={userNamed(l.owner)} />{:else}<span class="muted">–</span>{/if}</td>
+              <td>{#if ownerless(l)}<a class="pill" data-s="warn" data-testid="no-owner" href={href.project(l.id, "members")}>no owner</a>{:else}{#each l.owners as o, i (i)}{#if i}, {/if}<Actor actor={o} />{:else}–{/each}{/if}</td>
+              <td>{#if l.owner}<Actor actor={l.owner} />{:else}<span class="muted">–</span>{/if}</td>
               <td class="actions">
                 {#if l.state === "approved"}<button class="btn" data-variant="danger" data-size="sm" aria-label="Revoke {l.name}" onclick={() => revoke(l)}>Revoke</button>{/if}
                 {#if l.state === "revoked"}<button class="btn" data-size="sm" aria-label="Forget {l.name}" onclick={() => forget(l)}>Forget</button>{/if}

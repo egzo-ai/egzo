@@ -1,12 +1,12 @@
 // The client side of the terminal websocket: binary frames are the terminal's bytes in both directions; text frames are control
 // messages (the size going up; "busy", "taken" and "error" coming down). One session is one websocket; a terminal reconnects by
 // making a new one.
-import type { ControlFrame } from "./types";
+import type { ActorRef, ControlFrame } from "./types";
 
 export type TermState = "connecting" | "connected" | "busy" | "taken" | "disconnected" | "error";
 
 export interface SessionEvents {
-  onState(state: TermState, info: { holder?: string; message?: string }): void;
+  onState(state: TermState, info: { holder?: ActorRef; message?: string }): void;
   onData(bytes: Uint8Array): void;
 }
 
@@ -16,7 +16,7 @@ export class TermSession {
   private socket: WebSocket | null = null;
   private encoder = new TextEncoder();
   private state: TermState = "connecting";
-  private info: { holder?: string; message?: string } = {};
+  private info: { holder?: ActorRef; message?: string } = {};
 
   constructor(private url: string, private events: SessionEvents, private size: () => { cols: number; rows: number }, private open: SocketFactory = (u) => new WebSocket(u)) {}
 
@@ -61,7 +61,7 @@ export class TermSession {
     else if (frame.type === "error") this.set("error", { message: frame.message });
   }
 
-  private set(state: TermState, info: { holder?: string; message?: string } = {}): void {
+  private set(state: TermState, info: { holder?: ActorRef; message?: string } = {}): void {
     this.state = state;
     this.info = info;
     this.events.onState(state, info);
@@ -88,7 +88,7 @@ export class TermSession {
     }
   }
 
-  get current(): { state: TermState; info: { holder?: string; message?: string } } {
+  get current(): { state: TermState; info: { holder?: ActorRef; message?: string } } {
     return { state: this.state, info: this.info };
   }
 }

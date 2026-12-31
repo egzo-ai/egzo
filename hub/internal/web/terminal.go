@@ -20,11 +20,11 @@ import (
 // control is a text frame: the browser tells the size of its terminal; the hub says when the terminal is in use by somebody else ("busy"),
 // was taken over ("taken") or failed ("error").
 type control struct {
-	Type    string `json:"type"`
-	Cols    uint   `json:"cols,omitempty"`
-	Rows    uint   `json:"rows,omitempty"`
-	Holder  string `json:"holder,omitempty"`
-	Message string `json:"message,omitempty"`
+	Type    string     `json:"type"`
+	Cols    uint       `json:"cols,omitempty"`
+	Rows    uint       `json:"rows,omitempty"`
+	Holder  *actorJSON `json:"holder,omitempty"`
+	Message string     `json:"message,omitempty"`
 }
 
 // terminal bridges a browser's xterm.js to an agent's session: binary frames are the terminal's bytes in both directions, text
@@ -73,7 +73,8 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request, user store.Use
 		_ = conn.Write(ctx, websocket.MessageText, data)
 	}
 	if inUse != nil {
-		sendControl(control{Type: "busy", Holder: inUse.Holder})
+		holder := s.namer(ctx).ref("", inUse.Holder)
+		sendControl(control{Type: "busy", Holder: &holder})
 		_ = conn.Close(websocket.StatusNormalClosure, "the terminal is in use") // best effort: a failed close changes nothing
 		return
 	}
@@ -128,7 +129,8 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request, user store.Use
 	err = att.Run(ctx, links.Terminal{In: input, Out: out, Size: size, Resize: resize})
 	select {
 	case <-att.Taken():
-		sendControl(control{Type: "taken", Holder: att.TakenBy()})
+		holder := s.namer(ctx).ref("", att.TakenBy())
+		sendControl(control{Type: "taken", Holder: &holder})
 		_ = conn.Close(websocket.StatusNormalClosure, "taken over") // best effort: a failed close changes nothing
 		return
 	case <-att.Revoked():

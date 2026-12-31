@@ -21,7 +21,7 @@ const invitePath = "/invite#"
 // ProjectQuota for the flags on a user.
 type inviteJSON struct {
 	ID           string    `json:"id"`
-	CreatedBy    string    `json:"createdBy"`
+	CreatedBy    actorJSON `json:"createdBy"`
 	CreatedAt    time.Time `json:"createdAt"`
 	ExpiresAt    time.Time `json:"expiresAt"`
 	Project      string    `json:"project,omitempty"`
@@ -31,8 +31,8 @@ type inviteJSON struct {
 	ProjectQuota int       `json:"projectQuota"`
 }
 
-func inviteOf(v hub.InviteView) inviteJSON {
-	return inviteJSON{ID: v.ID, CreatedBy: v.CreatorName, CreatedAt: v.Created, ExpiresAt: v.Expires, Project: v.Project, ProjectName: v.ProjectName, Role: v.Role,
+func (n *namer) invite(v hub.InviteView) inviteJSON {
+	return inviteJSON{ID: v.ID, CreatedBy: n.ref("", rbac.Actor(v.CreatedBy)), CreatedAt: v.Created, ExpiresAt: v.Expires, Project: v.Project, ProjectName: v.ProjectName, Role: v.Role,
 		Operator: v.Operator, ProjectQuota: v.ProjectQuota}
 }
 
@@ -41,9 +41,10 @@ func (s *Server) writeInvites(w http.ResponseWriter, r *http.Request, views []hu
 		s.problem(w, r, err)
 		return
 	}
+	n := s.namer(r.Context())
 	rows := make([]inviteJSON, 0, len(views))
 	for _, v := range views {
-		rows = append(rows, inviteOf(v))
+		rows = append(rows, n.invite(v))
 	}
 	writeJSON(w, http.StatusOK, map[string][]inviteJSON{"invites": rows})
 }
@@ -113,7 +114,7 @@ func (s *Server) peekInvite(w http.ResponseWriter, r *http.Request) {
 	if s.auth != nil {
 		sso = s.opts.SSOName
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"invite": inviteOf(view), "local": s.hub.SignIn().LocalLogin, "sso": sso})
+	writeJSON(w, http.StatusOK, map[string]any{"invite": s.namer(r.Context()).invite(view), "local": s.hub.SignIn().LocalLogin, "sso": sso})
 }
 
 // acceptInvite spends a code on whoever is signed in.
@@ -127,7 +128,7 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request, user store
 		s.problem(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]inviteJSON{"invite": inviteOf(view)})
+	writeJSON(w, http.StatusOK, map[string]inviteJSON{"invite": s.namer(r.Context()).invite(view)})
 }
 
 // registerInvite makes an account with a password from a code, and signs its owner in.

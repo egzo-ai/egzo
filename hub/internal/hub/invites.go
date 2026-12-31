@@ -33,15 +33,11 @@ const maxPassword = 1024
 // InviteView is an invite with what it takes to show it: never the code.
 type InviteView struct {
 	store.Invite
-	CreatorName string
 	ProjectName string
 }
 
 func (h *Hub) inviteView(ctx context.Context, i store.Invite) InviteView {
 	view := InviteView{Invite: i}
-	if creator, err := h.store.User(ctx, i.CreatedBy); err == nil {
-		view.CreatorName = creator.Username
-	}
 	if i.Project != "" {
 		if reg, err := h.store.Registration(ctx, i.Project); err == nil {
 			view.ProjectName = reg.Name
@@ -196,7 +192,7 @@ func (h *Hub) RegisterLocal(ctx context.Context, code, username, password string
 	if err != nil {
 		return store.User{}, err
 	}
-	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.create", Detail: user.Username + ", with a password", Allowed: true})
+	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.create", Detail: "with a password", Allowed: true})
 	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.signin", Detail: "password, on making the account", Allowed: true})
 	return user, nil
 }

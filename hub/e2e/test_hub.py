@@ -449,6 +449,7 @@ def test_removing_a_member_asks_first(hub, page, new_person):
     page.goto(hub.url + hub.p("web") + "/members")
     expect(page.locator("tr[data-user]")).to_have_count(2)
     page.get_by_role("button", name="Remove alice").click()
+    expect(page.get_by_role("dialog").get_by_role("link", name="alice")).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
     expect(page.locator("tr[data-user]")).to_have_count(2)
     page.get_by_role("button", name="Remove alice").click()
@@ -944,6 +945,7 @@ def test_the_terminal_types_into_the_agent_and_a_second_person_can_take_it_over(
     alice.locator("tr[data-agent=coder-1]").get_by_role("button", name="Terminal coder-1").click()
     expect(terminal_state(alice)).to_have_text("in use by someone else")
     expect(alice.get_by_role("status")).to_contain_text("admin is at this terminal")
+    expect(alice.get_by_role("status").get_by_role("link", name="admin")).to_have_attribute("href", re.compile("^/u/"))
     expect(terminal_text(alice)).not_to_contain_text("attached to")
     alice.get_by_role("button", name="Take over").click()
     expect(terminal_text(alice)).to_contain_text("attached to web/coder-1")
@@ -1089,7 +1091,7 @@ def test_an_operator_makes_another_person_an_operator_and_the_last_one_stays(hub
     expect(head.get_by_test_id("operator-badge")).to_have_count(0)
     panel.get_by_role("button", name="Make operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Make operator").click()
-    expect(page.get_by_role("status")).to_contain_text("alice is an operator")
+    expect(page.get_by_role("status")).to_contain_text("Now an operator")
     expect(head.get_by_test_id("operator-badge")).to_be_visible()
 
     # alice now has the settings, and oversees every project
@@ -1103,7 +1105,7 @@ def test_an_operator_makes_another_person_an_operator_and_the_last_one_stays(hub
     expect(panel.get_by_role("button", name="Remove operator")).to_be_enabled()
     panel.get_by_role("button", name="Remove operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Remove operator").click()
-    expect(page.get_by_role("status")).to_contain_text("admin is no longer an operator")
+    expect(page.get_by_role("status")).to_contain_text("No longer an operator")
     expect(page.get_by_test_id("manage")).to_have_count(0)
     expect(page.get_by_role("link", name=re.compile("^Settings"))).to_have_count(0)
 
@@ -1184,10 +1186,21 @@ def test_a_persons_name_opens_their_profile_which_shows_each_viewer_only_what_th
     expect(page.get_by_test_id("profile-activity")).to_be_visible()
     expect(page.get_by_test_id("manage")).to_be_visible()
 
-    # somebody who shares no project with her: nothing, as for nobody at all
+    # somebody who shares no project with her: who she is, and nothing else
     carol.goto(alice_url)
-    expect(carol.get_by_test_id("profile")).to_have_count(0)
-    expect(carol.get_by_text("you share no project with this person")).to_be_visible()
+    expect(carol.get_by_test_id("profile").get_by_role("heading", name="alice")).to_be_visible()
+    expect(carol.get_by_test_id("profile-projects").locator("tr[data-project]")).to_have_count(0)
+    for hidden in ("profile-email", "manage", "profile-account", "profile-activity"):
+        expect(carol.get_by_test_id(hidden)).to_have_count(0)
+    carol.goto(hub.url + "/u/u000000000000")
+    expect(carol.get_by_text("There is no such person")).to_be_visible()
+
+    # an invite's reader who is signed in, and shares no project with the inviter yet: the name opens the inviter's profile
+    page.goto(hub.url + hub.p("web") + "/members")
+    page.get_by_role("button", name="Make an invite").click()
+    carol.goto(page.get_by_test_id("invite-link").inner_text())
+    carol.get_by_test_id("invite-grants").get_by_role("link", name="admin").click()
+    expect(carol.get_by_test_id("profile").get_by_role("heading", name="admin")).to_be_visible()
 
     # your own profile, from your name in the top bar, is where you change how you sign in and your notifications
     bob.get_by_test_id("signed-in-as").click()
@@ -1330,7 +1343,7 @@ def test_a_disabled_person_is_signed_out_and_cannot_sign_in_again(hub, page, new
     alice = new_person("alice")
     manage(page, hub, "alice").get_by_role("button", name="Disable").click()
     page.get_by_role("dialog").get_by_role("button", name="Disable").click()
-    expect(page.get_by_role("status")).to_contain_text("alice is disabled")
+    expect(page.get_by_role("status")).to_contain_text("Sign-in disabled")
     expect(page.get_by_test_id("profile").get_by_test_id("disabled-badge")).to_be_visible()
     # disabled users are hidden behind a filter
     page.goto(hub.url + "/settings/users")
@@ -1420,6 +1433,9 @@ def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_l
     card = graph.locator('[data-card="coder-1"]')
     expect(card.get_by_test_id("waiting-on-you")).to_have_count(1)
     expect(graph.locator('[data-card="admin"]').get_by_test_id("waiting-on-you")).to_have_count(0)  # people's cards do not change
+    graph.locator('[data-card="admin"] a').click()
+    expect(page).to_have_url(re.compile("/u/"))
+    page.go_back()
 
     # the hover card: the whole status line, inside the chart, on hover and on keyboard focus
     tip = page.get_by_test_id("graph-tip")
@@ -1435,7 +1451,7 @@ def test_the_graph_marks_the_agents_waiting_on_you_and_says_each_agents_status_l
     expect(tip).to_contain_text(status)
 
     page.get_by_role("button", name="List").click()
-    row = page.get_by_test_id("graph-agents").locator("tr").filter(has=page.get_by_role("link", name="coder-1", exact=True))
+    row = page.get_by_test_id("graph-agents").locator("tr").filter(has=page.locator("td:first-child").get_by_role("link", name="coder-1", exact=True))
     expect(row).to_contain_text(status)
     coder = single_hub.world("agent-id", project="web", agent="coder-1")
     expect(row.get_by_test_id("waiting-on-you")).to_have_attribute("href", "/inbox?project=" + web[3:] + "&agent=" + coder)
@@ -1666,7 +1682,7 @@ def test_an_operator_quota_and_a_person_over_it(hub, page, new_person):
     panel = manage(page, hub, "alice")
     panel.get_by_label("Project quota of alice").fill("1")
     panel.get_by_role("button", name="Save").click()
-    expect(page.get_by_role("status")).to_contain_text("alice may connect 1 project")
+    expect(page.get_by_role("status")).to_contain_text("Project quota: 1")
     alice.reload()
     expect(alice.get_by_role("button", name="Link a project")).to_be_enabled()
 
@@ -1676,7 +1692,7 @@ def test_an_operator_goes_further_only_with_a_role_they_give_themselves(hub, pag
     alice = new_person("alice")
     manage(page, hub, "alice").get_by_role("button", name="Make operator").click()
     page.get_by_role("dialog").get_by_role("button", name="Make operator").click()
-    expect(page.get_by_role("status")).to_contain_text("alice is an operator")
+    expect(page.get_by_role("status")).to_contain_text("Now an operator")
 
     alice.goto(hub.url + hub.p("web"))
     expect(section(alice, "Network")).to_have_count(0)
@@ -1694,6 +1710,7 @@ def test_an_operator_goes_further_only_with_a_role_they_give_themselves(hub, pag
     expect(alice.get_by_test_id("members")).to_contain_text("alice")
     alice.goto(hub.url + hub.p("web") + "/audit")
     expect(alice.get_by_test_id("audit")).to_contain_text("role.set")
+    expect(alice.get_by_test_id("audit").locator("tr", has_text="role.set").first.locator("td.wrap a[href^='/u/']")).to_have_text("alice")
     alice.goto(hub.url + hub.p("web"))
     expect(section(alice, "Network")).to_be_visible()
 
@@ -1718,7 +1735,7 @@ def test_a_project_left_without_an_owner_is_shown_to_the_operators(hub, page, ne
     hub.world("grant", project="web", user="admin", role="user")
     manage(page, hub, "alice").get_by_role("button", name="Disable").click()
     page.get_by_role("dialog").get_by_role("button", name="Disable").click()
-    expect(page.get_by_role("status")).to_contain_text("alice is disabled")
+    expect(page.get_by_role("status")).to_contain_text("Sign-in disabled")
     page.goto(hub.url + "/")
     expect(page.get_by_test_id("ownerless")).to_contain_text("web")
     page.goto(hub.url + "/settings/links")
@@ -2352,6 +2369,7 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     question.get_by_role("button", name="dev").click()
     expect(cards).to_have_count(1)
     assert any(c.startswith("resolve m1 user:") and c.endswith(" dev ") for c in single_hub.calls()), "a choice is its text, outcome done"
+    single_hub.world("message-event", project="web", agent="coder-1", code="m1-answer", fromUser="admin", role="agent:coder-1", kind="resolution", re="m1", text="dev")
     single_hub.world("message-event", project="web", agent="coder-1", code="m1", actor="agent:coder-1", state="done")  # the project says it is resolved
     expect(page.get_by_role("navigation", name="Hub").get_by_test_id("inbox-count")).to_have_text("1")
 
@@ -2368,6 +2386,8 @@ def test_the_inbox_holds_what_agents_ask_and_answers_it_in_one_click(single_hub,
     # the archive shows an archived request as archived, with when
     page.get_by_role("tab", name="Archive").click()
     expect(page.locator('[data-message="m2"]').get_by_test_id("inbox-answer")).to_contain_text("archived")
+    # and who answered a question, their name a link to their profile
+    expect(page.locator('[data-message="m1"]').get_by_test_id("inbox-answer").get_by_role("link", name="admin")).to_have_attribute("href", re.compile("^/u/"))
     page.get_by_role("tab", name="Waiting for you").click()
     single_hub.world("message-event", project="web", agent="coder-1", code="m3", actor="agent:coder-1", user="admin", subject="One more", text="?")
     expect(page.locator('[data-message="m3"]')).to_be_visible()  # the 3 s poll brings it in

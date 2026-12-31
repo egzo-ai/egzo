@@ -93,9 +93,12 @@ func TestPushSubscriptionsArePerUserAndEndpointAndGoneWithTheUser(t *testing.T) 
 	if list, _ := s.PushSubscriptionsOfUser(ctx, alice.ID); len(list) != 0 {
 		t.Errorf("a disabled user's subscriptions = %+v", list)
 	}
-	// Deleting a user drops their subscriptions.
+	// Deleting a user, which their audit entries otherwise stop, drops their subscriptions.
 	bob := login(t, s, "bob")
 	if err := s.SavePushSubscription(ctx, PushSubscription{Endpoint: "https://push.example.net/bob", UserID: bob.ID, P256dh: "p", Auth: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM audit WHERE user_id = ?`, bob.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, bob.ID); err != nil {

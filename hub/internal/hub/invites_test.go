@@ -45,7 +45,7 @@ func TestAnOwnerInvitesToARoleOnTheirProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err := r.hub.PeekInvite(ctx, code)
-	if err != nil || view.ProjectName != "web" || view.Role != rbac.Admin || view.CreatorName != "admin" {
+	if err != nil || view.ProjectName != "web" || view.Role != rbac.Admin || view.CreatedBy != op.ID {
 		t.Errorf("peek = %+v %v", view, err)
 	}
 	user, _, unspent, err := r.hub.IdentityLogin(ctx, testIssuer, "alice", store.Profile{PreferredUsername: "alice"}, code)
@@ -358,7 +358,7 @@ func TestRedeemingAnInviteSaysWhatItChanged(t *testing.T) {
 	if got := audited(r, "", "invite.redeem"); len(got) == 0 || !strings.Contains(got[0].Detail, "operator, project quota 0 -> 3") {
 		t.Errorf("an invite that made an operator = %+v", got)
 	}
-	if got := audited(r, "", "operator.grant"); len(got) != 1 || got[0].Actor != rbac.Actor(op.ID) || !strings.Contains(got[0].Detail, bob.Username) {
+	if got := audited(r, "", "operator.grant"); len(got) != 1 || got[0].Actor != rbac.Actor(op.ID) || !strings.Contains(got[0].Detail, rbac.Actor(bob.ID)) {
 		t.Errorf("operator.grant = %+v", got)
 	}
 }

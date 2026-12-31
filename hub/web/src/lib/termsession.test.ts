@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ActorRef } from "./types";
 import { TermSession, type TermState } from "./termsession";
 
 class FakeSocket {
@@ -17,7 +18,7 @@ class FakeSocket {
 function setup() {
   (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket;
   const socket = new FakeSocket();
-  const states: [TermState, { holder?: string; message?: string }][] = [];
+  const states: [TermState, { holder?: ActorRef; message?: string }][] = [];
   const data: string[] = [];
   const session = new TermSession(
     "ws://hub/terminal",
@@ -47,17 +48,17 @@ describe("TermSession", () => {
   it("keeps the reason of a busy terminal after the hub closes the socket", () => {
     const { socket, states } = setup();
     socket.onopen!();
-    socket.onmessage!({ data: JSON.stringify({ type: "busy", holder: "root" }) });
+    socket.onmessage!({ data: JSON.stringify({ type: "busy", holder: { kind: "user", id: "u1", name: "root" } }) });
     socket.onclose!();
-    expect(states.at(-1)).toEqual(["busy", { holder: "root" }]);
+    expect(states.at(-1)).toEqual(["busy", { holder: { kind: "user", id: "u1", name: "root" } }]);
   });
 
   it("reports a takeover and an error, and a plain close as a lost connection", () => {
     const a = setup();
     a.socket.onopen!();
-    a.socket.onmessage!({ data: JSON.stringify({ type: "taken", holder: "alice" }) });
+    a.socket.onmessage!({ data: JSON.stringify({ type: "taken", holder: { kind: "user", id: "u1", name: "alice" } }) });
     a.socket.onclose!();
-    expect(a.states.at(-1)).toEqual(["taken", { holder: "alice" }]);
+    expect(a.states.at(-1)).toEqual(["taken", { holder: { kind: "user", id: "u1", name: "alice" } }]);
 
     const b = setup();
     b.socket.onopen!();

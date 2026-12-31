@@ -146,11 +146,12 @@ did to agents by the instance id, showing the name for people.
 ## Profiles
 
 Every person's name in the hub (who started an agent, who sent a message, who did something in an audit log, a member, a user) opens their
-**profile**, at `/u/{id}`. A profile shows nothing the person opening it does not see elsewhere:
+**profile**, at `/u/{id}`. Anyone signed in can open it; what it shows depends on who they are:
 
 | What | Who sees it |
 |---|---|
-| The username, display name, avatar, and whether they are an operator or disabled | anyone who shares a project with them, the operators, the person |
+| The username, display name and avatar | anyone signed in |
+| Whether they are an operator or disabled | anyone who shares a project with them, the operators, the person |
 | The projects they are part of, among those you see | the same |
 | Their role on each of those projects | that project's owners, the operators, the person: who holds what is the owners' to see, as on the Members tab |
 | Their email | the owners of a project they are on, the operators, the person |
@@ -159,8 +160,7 @@ Every person's name in the hub (who started an agent, who sent a message, who di
 | **Manage**: make or remove an operator, disable or enable, the project quota, free an account at the provider | the operators |
 
 "Shares a project" means a project the viewer sees on which the person holds a role (other than viewer) or has an agent that works for them.
-Anyone else, and an id that is no person, gets the same "not found": a profile does not say whether an account exists. Your own profile,
-opened from your name in the top bar (or `/settings/account`), is also where you change how you sign in and your notifications.
+Your own profile, opened from your name in the top bar (or `/settings/account`), is also where you change how you sign in and your notifications.
 
 ## Operators
 

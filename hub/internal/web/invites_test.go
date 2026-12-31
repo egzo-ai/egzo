@@ -47,7 +47,7 @@ func TestAnInviteLinkBringsANewPersonInThroughTheProvider(t *testing.T) {
 
 	b := r.browser()
 	status, seen := b.post("/invites/peek", json_{"code": code})
-	if status != 200 || seen["sso"] != "Corp" || seen["local"] != true || at(seen, "invite", "projectName") != "web" || at(seen, "invite", "role") != "user" || at(seen, "invite", "createdBy") != "admin" {
+	if status != 200 || seen["sso"] != "Corp" || seen["local"] != true || at(seen, "invite", "projectName") != "web" || at(seen, "invite", "role") != "user" || at(seen, "invite", "createdBy", "name") != "admin" {
 		t.Errorf("peek = %d %v", status, seen)
 	}
 	if final := b.sso(b.ssoAddress(code), "alice"); final.Path != "/" {
@@ -281,7 +281,7 @@ func TestOperatorsSeeAProjectLeftWithoutAnOwner(t *testing.T) {
 		t.Errorf("projects = %v", projects)
 	}
 	_, linksOut := root.get("/links")
-	if row := list(linksOut, "links")[0]; len(row["owners"].([]any)) != 0 || row["owner"] != "admin" {
+	if row := list(linksOut, "links")[0]; len(row["owners"].([]any)) != 0 || !isActor(row["owner"], "user", "admin") {
 		t.Errorf("links = %v", linksOut)
 	}
 	if status, out := root.get("/p/" + id + "/members"); status != 200 || len(list(out, "members")) != 1 {

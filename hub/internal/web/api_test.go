@@ -200,7 +200,7 @@ func TestSpawnStopStartAndRemoveAreTasks(t *testing.T) {
 		t.Errorf("while it is made: %v", a)
 	}
 	if code, out := b.post("/p/"+r.id("web")+"/spawn", json_{"template": "coder", "name": "fix-bug"}); code != http.StatusConflict ||
-		out["message"] != "fix-bug is being made by admin. Wait for it to end." {
+		out["message"] != "fix-bug is being made. Wait for it to end." {
 		t.Errorf("a second spawn of the name = %d %v", code, out)
 	}
 	if code, _ := b.del("/p/" + r.id("web") + "/tasks/" + started["id"].(string)); code != http.StatusConflict {
@@ -583,7 +583,7 @@ func TestTheTerminalBridgesTheBrowserToTheAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer busy.CloseNow()
-	if m := readControl(t, busy); m["type"] != "busy" || m["holder"] != "admin" {
+	if m := readControl(t, busy); m["type"] != "busy" || !isActor(m["holder"], "user", "admin") {
 		t.Errorf("the second terminal should be refused: %v", m)
 	}
 	taker, err := alice.dial(path + "?takeover=1")
@@ -593,7 +593,7 @@ func TestTheTerminalBridgesTheBrowserToTheAgent(t *testing.T) {
 	defer taker.CloseNow()
 	taker.Write(ctx, websocket.MessageText, []byte(`{"type":"resize","cols":80,"rows":24}`))
 	readUntil(t, taker, "attached to web/coder-1 (80x24)")
-	if m := readControl(t, writer); m["type"] != "taken" || m["holder"] != "alice" {
+	if m := readControl(t, writer); m["type"] != "taken" || !isActor(m["holder"], "user", "alice") {
 		t.Errorf("the first terminal should be told: %v", m)
 	}
 	taker.Write(ctx, websocket.MessageBinary, []byte("mine\r"))

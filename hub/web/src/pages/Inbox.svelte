@@ -177,7 +177,7 @@
               {:else}
                 <footer class="answer" data-testid="inbox-answer">
                   <Pill kind={outcomeKind(i.outcome)} label={i.outcome || "resolved"} />
-                  {#if i.answeredBy}<span><b>{i.answeredBy}</b>{#if i.answer}:{/if}</span>{/if}
+                  {#if i.answeredBy}<span><b><Actor actor={i.answeredBy} project={i.project} operator /></b>{#if i.answer}:{/if}</span>{/if}
                   {#if i.answer}<span class="said"><Markdown source={i.answer} inline /></span>{/if}
                   <span class="grow"></span>
                   {#if i.resolved}<time class="muted" title={stamp(i.resolved)}>{ago(i.resolved)}</time>{/if}

@@ -23,7 +23,7 @@ import (
 type Store struct{ db *sql.DB }
 
 // schemaVersion is kept in SQLite's user_version. Pre-1.0 has no migrations: a database of another version is refused.
-const schemaVersion = 15
+const schemaVersion = 16
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -125,11 +125,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS audit (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	at INTEGER NOT NULL,
-	actor TEXT NOT NULL,
+	actor TEXT NOT NULL CHECK (actor IN ('hub', 'operator') OR actor GLOB 'user:?*' OR actor GLOB 'agent:?*'),
+	user_id TEXT GENERATED ALWAYS AS (CASE WHEN actor GLOB 'user:*' THEN substr(actor, 6) END) STORED REFERENCES users(id), -- a person is one the hub knows
 	action TEXT NOT NULL,
 	project TEXT NOT NULL DEFAULT '',
 	agent_id TEXT NOT NULL DEFAULT '',
-	detail TEXT NOT NULL DEFAULT '',
+	detail TEXT NOT NULL DEFAULT '', -- a person in it is user:<id>, never a name
 	allowed INTEGER NOT NULL,
 	client TEXT NOT NULL DEFAULT ''  -- the address the request came from, as far as the hub can tell (publicurl.ClientIP)
 );
@@ -1009,9 +1010,9 @@ func (s *Store) GrantsOn(ctx context.Context, project string) ([]Grant, error) {
 	return s.grants(ctx, `SELECT project, user_id, role FROM grants WHERE project = ? ORDER BY user_id`, project)
 }
 
-// ValidOwners lists the usernames of the enabled owners of each project: one that is not in the answer has nobody who can answer for it.
+// ValidOwners lists the ids of the enabled owners of each project, by username: one that is not in the answer has nobody who can answer for it.
 func (s *Store) ValidOwners(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.project, u.username FROM grants g JOIN users u ON u.id = g.user_id
+	rows, err := s.db.QueryContext(ctx, `SELECT g.project, u.id FROM grants g JOIN users u ON u.id = g.user_id
 		WHERE g.role = ? AND u.disabled_at IS NULL ORDER BY g.project, u.username`, string(rbac.Owner))
 	if err != nil {
 		return nil, err
@@ -1019,11 +1020,11 @@ func (s *Store) ValidOwners(ctx context.Context) (map[string][]string, error) {
 	defer func() { _ = rows.Close() }() // rows.Err reports a failed read
 	owners := map[string][]string{}
 	for rows.Next() {
-		var project, username string
-		if err := rows.Scan(&project, &username); err != nil {
+		var project, id string
+		if err := rows.Scan(&project, &id); err != nil {
 			return nil, err
 		}
-		owners[project] = append(owners[project], username)
+		owners[project] = append(owners[project], id)
 	}
 	return owners, rows.Err()
 }
