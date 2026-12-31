@@ -103,7 +103,7 @@
         <tbody>
           {#each rows as { p, running, stopped } (p.id)}
             <tr data-row tabindex="-1" data-project={p.name}>
-              <td><a class="name" href={href.project(p.id)}>{p.name}</a>{#if p.offlineSince} <span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up} <span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}{#if p.ownerless} <span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}{#if p.denied} <a class="pill" data-s="error" data-testid="denied" href={href.project(p.id, "network")} title="hosts the proxy refused its agents in the last hour">{p.denied} denied</a>{/if}</td>
+              <td><span class="mini-ini" aria-hidden="true">{p.name.slice(0, 2)}</span><a class="name" href={href.project(p.id)}>{p.name}</a>{#if p.offlineSince} <span class="pill" data-s="unreachable" data-testid="offline" title="offline since {stamp(p.offlineSince)}">offline {ago(p.offlineSince)}</span>{:else if !p.up} <span class="pill" data-s="warn" title="the project's sidecars are not running">down</span>{/if}{#if p.ownerless} <span class="pill" data-s="warn" title="nobody who can sign in owns it">no owner</span>{/if}{#if p.denied} <a class="pill" data-s="error" data-testid="denied" href={href.project(p.id, "network")} title="hosts the proxy refused its agents in the last hour">{p.denied} denied</a>{/if}</td>
               <td class="muted">{p.host}</td>
               <td class="muted"><ReleaseTag release={p.release} refused={p.refused} /></td>
               <td class="muted">{p.templates.join(", ") || "–"}</td>
