@@ -46,7 +46,7 @@ egzo agent spawn claude --attach         # a new agent, in your terminal; Ctrl-]
 egzo ps                                  # every agent, and what it is doing
 egzo agent attach claude-1               # back to it
 egzo stop claude-1                       # stop it, and egzo start claude-1 to start it again
-egzo agent rm claude-1                   # remove it; its git worktree stays
+egzo agent rm claude-1                   # remove it, with its home, worktree and branch
 egzo project down                        # remove the project; its workspaces stay
 ```
 

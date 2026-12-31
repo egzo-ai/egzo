@@ -231,8 +231,9 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo project rotate-ca                         # new project CA; restarts agents
     egzo project unlock                            # remove the project lock left by a command that was killed
     egzo agent spawn TEMPLATE [NAME] [-m MSG] [--attach|--wait] [--reuse] [--no-fetch]   # an agent from a template
+    egzo agent prune [--force] [--dry-run]         # delete what instances that are gone left
     egzo agent ls [--removed] [--json]             # the instances, without the sidecars; or those that are gone and left data
-    egzo agent rm NAME... | --stale|--stopped|--older-than D [--dry-run] [--yes] [--force]   # remove instances
+    egzo agent rm NAME... | --stale|--stopped|--older-than D [--dry-run] [--yes] [--force] [--keep-data]   # remove instances, with their data
     egzo agent start|stop <name>                   # the same as start and stop below, for agents
     egzo agent attach <agent>                      # native TUI; detach key configurable (default Ctrl-])
     egzo message send <agent> "message" [--wait]   # a request from the operator; --wait prints the resolution
@@ -312,8 +313,8 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   git, correct ownership under rootless engines, the same behaviour for local and remote engines, and no credentials on
   the CLI: the proxy injects the HTTPS token (the `github` service). Agents push the same way, so no agent holds a git
   credential. Questions about a volume that the CLI cannot read (is the base cloned, what url, which `egzo/*` branches
-  exist) are answered by `egzo prep git info` in a prep container; `egzo prep git forget` makes a base forget the
-  worktrees whose volumes were deleted.
+  exist) are answered by `egzo prep git info` in a prep container; `egzo prep git discard` deletes the branches of removed
+  instances and makes a base forget their worktrees.
 - **`up`** clones each base that an agent lists and that is missing, last and never fatally (a failure is a warning;
   `spawn` tries again, and an empty base volume that a failed clone made is removed). The clone has no instance to speak
   as, so it runs on a network of its own under the reserved identity `prep`, bound in the proxy to the egress profile of
@@ -326,12 +327,11 @@ Commands are grouped by what they act on. There are no aliases for names that mo
 - **Relative links.** Git writes the links between a worktree and its base as relative paths, `../.base/.git/...` and
   back, which resolve in every container because the two volumes are mounted side by side under these names. There
   is no worktree to open on the host: the hub's Files page shows it, and `docker cp` copies files out.
-- **Removal.** An instance's worktree outlives it: `agent rm` and `project down` keep its volume, with what the agent
-  left uncommitted, and the base keeps it as a worktree, so `spawn --reuse` continues in it and the hub shows its files.
-  `agent rm --worktrees` deletes it with the instance, with no check for unsaved work, and the base forgets it;
-  `docker volume rm` deletes one later, and the base keeps listing it, harmlessly (`spawn --reuse` adds it again with
-  `--force`). The branch `egzo/<name>` stays in the base, so
-  what was committed outlives the worktree too. `project down` keeps the base clones, the worktrees and the directory
+- **Removal.** `agent rm` deletes all an instance has: containers, registrations and network first, then its volumes, its branches in the
+  base clones (which forget its worktrees) and its disk image. A removal that fails partway leaves a name with data and no container, which
+  `agent rm` takes too, so asking again finishes it. `--keep-data` stops after the network, and `spawn --reuse` continues with the rest.
+  `stack.FindRemoved` is the one inventory of what names without an instance hold; `agent ls --removed` prints it and `agent prune`
+  deletes it. `project down` keeps the base clones, the worktrees and the directory
   volumes and says so, with the `docker volume rm` that deletes each. A base goes after its worktrees: a worktree
   whose base was deleted and cloned again points at a git directory that is gone, and `spawn --reuse` refuses it
   (`gitprep.Orphaned`) with the volume to delete, rather than hand the agent a broken worktree. `up` after `down`
@@ -405,7 +405,7 @@ said in the message. Anything else per instance belongs in another template.
   the token and the profile's name. That is what lets the hub, which never touches secrets, spawn. Spawn with
   `-m` then sends the message; it waits in the queue until the harness is ready, as every message does.
   A spawn that fails halfway removes what it created, and never a worktree that holds work.
-- **`rm`** removes the instance's container, network and home volume; its worktrees stay unless `--worktrees` (the branch stays in the base either way).
+- **`rm`** removes the instance's container and network and all its data: home, worktrees, branches. `--keep-data` leaves the data.
   A running instance needs `--force`.
 - **`down`** removes every instance, like every other resource of the project. It never deletes a workspace volume:
   a base clone, a worktree or a directory.
@@ -1105,7 +1105,7 @@ Decisions taken while building (reversible; each is covered by specs):
   and a prep container does the git, on the instance's own network so the clone and the fetch go through the proxy
   as that instance (`up`'s base clone, which has no instance, uses a network and a binding of its own under the
   reserved name `prep`). The relative links `git worktree add --relative-paths` writes resolve in every container that
-  has the two volumes. Deleting a worktree volume with `agent rm --worktrees` has a prep container make the base forget
+  has the two volumes. Deleting a worktree volume with `agent rm` has a prep container delete its branch and make the base forget
   the entry it keeps about it (only that one: a `git worktree prune` would take the other instances' worktrees,
   which are not mounted there, for gone). `egzo prep git info` answers what the CLI cannot read in a volume.
 - **Sidecar image** (`Dockerfile`) is the static binary on Alpine with CA roots and git >= 2.48.

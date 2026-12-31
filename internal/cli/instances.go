@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -215,9 +216,8 @@ func attachAfterSpawn(ctx context.Context, s *session, name string) error {
 	return attachTo(ctx, s, name, envOr("EGZO_DETACH_KEYS", "ctrl-]"), false)
 }
 
-// removeInstances removes the instances named, and with them their worktrees. Nothing is removed unless
-// everything may be.
-func removeInstances(ctx context.Context, cmd *cobra.Command, s *session, names []string, force, worktrees bool) ([]string, error) {
+// removeInstances removes the instances named, under the project's lock. Nothing is removed unless everything may be.
+func removeInstances(ctx context.Context, cmd *cobra.Command, s *session, names []string, options stack.RemoveOptions) ([]string, error) {
 	release, err := lockOrWait(ctx, s, cmd)
 	if err != nil {
 		return nil, err
@@ -227,49 +227,66 @@ func removeInstances(ctx context.Context, cmd *cobra.Command, s *session, names 
 	if err != nil {
 		return nil, err
 	}
-	return removeObserved(ctx, cmd, s, observed, names, force, worktrees)
+	return stack.RemoveInstances(ctx, s.engine, observed, s.ownPrepEnv(ctx), s.Resolved.Name, s.Dir, names, options, cmd.ErrOrStderr())
 }
 
-// removeObserved is removeInstances under the lock, for what was just observed. An instance's worktrees stay
-// unless worktrees says to delete them, with no check for work in them: what was committed stays on the branch
-// egzo/NAME in the base clone either way.
-func removeObserved(ctx context.Context, cmd *cobra.Command, s *session, observed stack.Observed, names []string, force, worktrees bool) ([]string, error) {
-	if err := checkRemovable(s, observed, names, force); err != nil {
-		return nil, err
-	}
-	return stack.RemoveInstances(ctx, s.engine, observed, s.prepEnv(ctx), s.Resolved.Name, s.Dir, names, true, worktrees, cmd.ErrOrStderr())
-}
-
-// checkRemovable says why `egzo agent rm` refuses these names: one is not an instance, or is running without force.
-func checkRemovable(s *session, observed stack.Observed, names []string, force bool) error {
+// notATemplate says so when a name given to `egzo agent rm` is a template's, which is an easy mistake.
+func notATemplate(s *session, observed stack.Observed, names []string) error {
 	for _, name := range names {
-		instance, ok := observed.Instance(name)
-		if !ok {
-			if _, isTemplate := s.Resolved.Agents[name]; isTemplate {
-				return fmt.Errorf("%s is a template, not an instance: nothing to remove (instances: %s; `egzo agent spawn %s` makes one)", name, strings.Join(observed.InstanceNames(), ", "), name)
-			}
-			return fmt.Errorf("no instance %q in this project (instances: %s)", name, strings.Join(observed.InstanceNames(), ", "))
+		if _, ok := observed.Instance(name); ok {
+			continue
 		}
-		if instance.State == "running" && !force {
-			return fmt.Errorf("instance %q is running: stop it first (egzo stop %s) or use --force", name, name)
+		if _, isTemplate := s.Resolved.Agents[name]; isTemplate {
+			return fmt.Errorf("%s is a template, not an instance: nothing to remove (instances: %s; `egzo agent spawn %s` makes one)", name, strings.Join(observed.InstanceNames(), ", "), name)
 		}
 	}
 	return nil
 }
 
+// checkRemovable says why `egzo agent rm` refuses these names, for a dry run.
+func checkRemovable(ctx context.Context, s *session, names []string, options stack.RemoveOptions) error {
+	var removed []stack.RemovedAgent
+	if slices.ContainsFunc(names, func(name string) bool { _, ok := s.observed.Instance(name); return !ok }) {
+		var err error
+		if removed, err = stack.FindRemoved(ctx, s.engine, s.ownPrepEnv(ctx), s.observed, s.Resolved.Name, s.Dir); err != nil {
+			return err
+		}
+	}
+	return stack.CheckRemovable(s.observed, removed, names, options)
+}
+
+// printRemoved prints what a command removed, for --json.
+func printRemoved(cmd *cobra.Command, removed []string) {
+	if removed == nil {
+		removed = []string{}
+	}
+	data, _ := json.Marshal(map[string][]string{"removed": removed})
+	fmt.Fprintln(cmd.OutOrStdout(), string(data))
+}
+
+// confirmed asks a yes or no question on stderr.
+func confirmed(cmd *cobra.Command, question string) bool {
+	fmt.Fprintf(cmd.ErrOrStderr(), "%s [y/N] ", question)
+	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes"
+}
+
 func newAgentRmCommand(opts *options) *cobra.Command {
-	var force, asJSON, stopped, stale, dryRun, yes, worktrees bool
+	var force, asJSON, stopped, stale, dryRun, yes, keepData bool
 	var olderThan time.Duration
 	cmd := &cobra.Command{
 		Use:   "rm [INSTANCE...]",
 		Short: "Remove instances",
-		Long: "Remove instances: the container, the network, the home volume, and the agent's registration in the\n" +
-			"control sidecar and the proxy. What was asked of the agent and is still open is closed as failed. A\n" +
-			"running instance needs --force. The worktrees of its git workspaces stay, with what the agent left\n" +
-			"uncommitted in them: --worktrees deletes them too, with no check first (what the agent committed stays\n" +
-			"on its branch egzo/NAME in the base clone), and `docker volume rm PROJECT_ws.WORKSPACE.wt.NAME` deletes\n" +
-			"one later. Directory workspaces are never touched. In clone mode the same goes for its clone\n" +
-			"(PROJECT_ws.WORKSPACE.clone.NAME), which holds whatever the agent did not push.\n" +
+		Long: "Remove instances and everything they have: the container, the network, the agent's registration in the control\n" +
+			"sidecar and the proxy, the home with its clones and its disk image, the worktrees, and the branches egzo/NAME in\n" +
+			"the project's base clones. Work that was not pushed goes too: each branch deleted is printed with its last commit\n" +
+			"and how many of its commits were not pushed. What was asked of the agent and is still open is closed as failed.\n" +
+			"A running instance needs --force. Directory workspaces are never touched.\n" +
+			"\n" +
+			"--keep-data leaves the home, the disk image, the worktrees and the branches: `egzo agent ls --removed` lists them,\n" +
+			"`egzo agent spawn TEMPLATE NAME --reuse` continues with them, and `egzo agent rm NAME` deletes them. The same\n" +
+			"command finishes a removal that failed partway.\n" +
 			"\n" +
 			"Instead of names, a filter removes every instance that matches any of them: --stopped (not running),\n" +
 			"--stale (their template changed or is gone) and --older-than DURATION (created longer ago). It lists what\n" +
@@ -287,7 +304,7 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 			case olderThan < 0:
 				return fmt.Errorf("--older-than must be a positive duration like 24h")
 			case filtered:
-				return removeMatching(cmd, opts, stopped, stale, olderThan, dryRun, yes, asJSON, worktrees)
+				return removeMatching(cmd, opts, removeFilters{stopped: stopped, stale: stale, olderThan: olderThan}, dryRun, yes, asJSON, keepData)
 			}
 			ctx, stop := commandContext(cmd)
 			defer stop()
@@ -296,28 +313,28 @@ func newAgentRmCommand(opts *options) *cobra.Command {
 				return err
 			}
 			defer s.close()
+			options := stack.RemoveOptions{Force: force, KeepData: keepData}
 			var removed []string
+			if err = notATemplate(s, s.observed, args); err != nil {
+				return err
+			}
 			if dryRun {
-				if err = checkRemovable(s, s.observed, args, force); err == nil {
+				if err = checkRemovable(ctx, s, args, options); err == nil {
 					for _, name := range args {
 						fmt.Fprintf(cmd.OutOrStdout(), "would remove %s\n", name)
 					}
 				}
 			} else {
-				removed, err = removeInstances(ctx, cmd, s, args, force, worktrees)
+				removed, err = removeInstances(ctx, cmd, s, args, options)
 			}
 			if asJSON {
-				if removed == nil {
-					removed = []string{}
-				}
-				data, _ := json.Marshal(map[string][]string{"removed": removed})
-				fmt.Fprintln(cmd.OutOrStdout(), string(data))
+				printRemoved(cmd, removed)
 			}
 			return err
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove a running instance")
-	cmd.Flags().BoolVar(&worktrees, "worktrees", false, "delete the instances' worktrees too, with what they hold that was not committed")
+	cmd.Flags().BoolVar(&keepData, "keep-data", false, "leave the homes, disk images, worktrees and branches, for a later spawn of the name")
 	cmd.Flags().BoolVar(&stopped, "stopped", false, "instances that are not running")
 	cmd.Flags().BoolVar(&stale, "stale", false, "instances whose template changed or is gone")
 	cmd.Flags().DurationVar(&olderThan, "older-than", 0, "instances created longer ago than this (a duration like 24h)")
@@ -359,7 +376,7 @@ func removalCandidates(instances []stack.Instance, filters removeFilters, curren
 }
 
 // removeMatching removes the instances that match any filter, after listing them and asking.
-func removeMatching(cmd *cobra.Command, opts *options, stopped, stale bool, olderThan time.Duration, dryRun, yes, asJSON, worktrees bool) error {
+func removeMatching(cmd *cobra.Command, opts *options, filters removeFilters, dryRun, yes, asJSON, keepData bool) error {
 	ctx, stop := commandContext(cmd)
 	defer stop()
 	s, err := openSession(ctx, opts)
@@ -368,12 +385,12 @@ func removeMatching(cmd *cobra.Command, opts *options, stopped, stale bool, olde
 	}
 	defer s.close()
 	var current stack.Published
-	if stale {
+	if filters.stale {
 		if current, err = currentTemplates(s); err != nil {
 			return err
 		}
 	}
-	candidates := removalCandidates(s.observed.Instances(), removeFilters{stopped: stopped, stale: stale, olderThan: olderThan}, current, time.Now())
+	candidates := removalCandidates(s.observed.Instances(), filters, current, time.Now())
 	names := make([]string, len(candidates))
 	for i, c := range candidates {
 		names[i] = c.Name
@@ -383,16 +400,14 @@ func removeMatching(cmd *cobra.Command, opts *options, stopped, stale bool, olde
 			fmt.Fprintf(cmd.OutOrStdout(), "would remove %s (%s)\n", c.Name, c.Reason)
 		}
 		if asJSON {
-			data, _ := json.Marshal(map[string][]string{"removed": []string{}})
-			fmt.Fprintln(cmd.OutOrStdout(), string(data))
+			printRemoved(cmd, nil)
 		}
 		return nil
 	}
 	if len(candidates) == 0 {
 		fmt.Fprintln(cmd.ErrOrStderr(), "nothing to remove")
 		if asJSON {
-			data, _ := json.Marshal(map[string][]string{"removed": []string{}})
-			fmt.Fprintln(cmd.OutOrStdout(), string(data))
+			printRemoved(cmd, nil)
 		}
 		return nil
 	}
@@ -401,9 +416,11 @@ func removeMatching(cmd *cobra.Command, opts *options, stopped, stale bool, olde
 		for _, c := range candidates {
 			listing = append(listing, fmt.Sprintf("%s (%s)", c.Name, c.Reason))
 		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "Remove these instances?\n  %s\n[y/N] ", strings.Join(listing, "\n  "))
-		answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		question := "Remove these instances and their data?"
+		if keepData {
+			question = "Remove these instances and keep their data?"
+		}
+		if !confirmed(cmd, fmt.Sprintf("%s\n  %s\n", question, strings.Join(listing, "\n  "))) {
 			return fmt.Errorf("aborted: nothing was removed")
 		}
 	}
@@ -418,23 +435,20 @@ func removeMatching(cmd *cobra.Command, opts *options, stopped, stale bool, olde
 	if err != nil {
 		return err
 	}
-	confirmed := map[string]bool{}
+	agreed := map[string]bool{}
 	for _, name := range names {
-		confirmed[name] = true
+		agreed[name] = true
 	}
 	var still []string
-	for _, c := range removalCandidates(observed.Instances(), removeFilters{stopped: stopped, stale: stale, olderThan: olderThan}, current, time.Now()) {
-		if confirmed[c.Name] {
+	for _, c := range removalCandidates(observed.Instances(), filters, current, time.Now()) {
+		if agreed[c.Name] {
 			still = append(still, c.Name)
 		}
 	}
-	removed, err := removeObserved(ctx, cmd, s, observed, still, true, worktrees)
+	removed, err := stack.RemoveInstances(ctx, s.engine, observed, s.ownPrepEnv(ctx), s.Resolved.Name, s.Dir, still,
+		stack.RemoveOptions{Force: true, KeepData: keepData}, cmd.ErrOrStderr())
 	if asJSON {
-		if removed == nil {
-			removed = []string{}
-		}
-		data, _ := json.Marshal(map[string][]string{"removed": removed})
-		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		printRemoved(cmd, removed)
 	}
 	return err
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -130,6 +131,8 @@ func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir s
 			job.Disks[i].Key = DiskKey(volume.Mountpoint)
 		} else if d.Do != "forget" {
 			return result, fmt.Errorf("inspect volume %s: %w", d.Name, err)
+		} else if there, ok := siblingMountpoint(inspected.Mountpoint, disks, d.Name); ok {
+			job.Disks[i].Key = DiskKey(there)
 		}
 	}
 	if err := ensureImage(ctx, c, env.Image); err != nil {
@@ -170,6 +173,15 @@ func runDisks(ctx context.Context, c *engine.Client, env PrepEnv, project, dir s
 		}
 	}
 	return result, nil
+}
+
+// siblingMountpoint is where a volume that is gone was mounted from, told from the mountpoint of another one: an engine keeps its volumes in
+// a folder each, by name.
+func siblingMountpoint(mountpoint, volume, gone string) (string, bool) {
+	if strings.Count(mountpoint, "/"+volume+"/") != 1 {
+		return "", false
+	}
+	return strings.Replace(mountpoint, "/"+volume+"/", "/"+gone+"/", 1), true
 }
 
 // ownVolumes lists the volumes of an instance that are its own and can be disks: its home, which holds its workspaces too.
@@ -234,8 +246,19 @@ func removedOnly(keys map[string]string, exists func(name string) bool) map[stri
 	return gone
 }
 
+var errImagesLeft = errors.New("the disk images and their registrations were not deleted")
+
+// warnImagesLeft makes a warning of errImagesLeft, for `project down`: a few files are no reason to keep what is being removed.
+func warnImagesLeft(err error, out io.Writer) error {
+	if errors.Is(err, errImagesLeft) {
+		fmt.Fprintf(out, "warning: %v\n", err)
+		return nil
+	}
+	return err
+}
+
 // forgetDisks deletes the images and the registrations of the volumes in keys (diskKeys) that were removed. With all, it also removes
-// the disks volume when no image is left in it. A helper that fails is a warning.
+// the disks volume when no image is left in it. It fails with errImagesLeft when the helper does.
 func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, keys map[string]string, all bool, out io.Writer) error {
 	disks := observed.find("volume", DisksVolume(project))
 	gone := removedOnly(keys, func(name string) bool {
@@ -250,9 +273,8 @@ func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Ob
 		job.Disks = append(job.Disks, DiskEntry{Name: name, Key: gone[name], Do: "forget"})
 	}
 	result, err := runDisks(ctx, c, env, project, dir, job)
-	if err != nil { // what is left is a few files: never a reason to keep what is being removed
-		fmt.Fprintf(out, "warning: the disk images in %s and their registrations were not deleted: %v\n", disks.Name, err)
-		return nil
+	if err != nil {
+		return fmt.Errorf("%w in %s: %w", errImagesLeft, disks.Name, err)
 	}
 	for _, d := range job.Disks {
 		if result.done[d.Name] == "forgot" {

@@ -460,7 +460,7 @@ RAM. A project whose link does not have the feature `resources` has no such colu
 ## Files
 
 The **Files** section of a project lists its [workspaces](workspaces.md). A directory workspace opens; a git workspace lists the worktree
-of each of its agents, running, stopped or removed ([`agent rm` keeps it](workspaces.md#git-workspaces)), and a worktree opens. A git
+of each of its agents, running, stopped or removed ([`agent rm --keep-data` keeps it](workspaces.md#git-workspaces)), and a worktree opens. A git
 workspace shows the remote and branch it clones from, as text. The base clone has no files checked out and does not open. In [clone mode](workspaces.md#clone-mode) a git
 workspace lists the clone of each of its agents, running or stopped, instead: it does not open, because a clone belongs to its agent,
 lives in its home, and is not readable by egzo. A folder opens

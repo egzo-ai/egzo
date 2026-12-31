@@ -206,12 +206,11 @@ workspace) and the base at `/home/agent/workspace/shop/.base`, never another age
 - **Looking at an agent's files.** [The hub's Files page](hub.md#files) shows an instance's worktree; `docker cp` copies
   a path of it out, through a container that mounts `myproj_ws.shop.wt.coder-1`. What an agent should keep, it commits
   and pushes.
-- **Removing** an instance (`egzo agent rm`, `egzo project down`) keeps its worktree volume, with what the agent left
-  uncommitted in it: [the hub](hub.md#files) shows it, `docker cp` copies it out, and `egzo agent spawn --reuse`
-  continues in it. `egzo agent rm --worktrees` deletes the worktrees with the instance, with no check, and
-  `docker volume rm <project>_ws.<name>.wt.<instance>` deletes one later (the base clone still lists it in
-  `git worktree list`, which harms nothing: `--reuse` replaces it). What the agent committed stays on its branch in the base clone,
-  `egzo/<instance>`, either way. Tell agents to commit and push when they are done.
+- **Removing** an instance (`egzo agent rm`) deletes its worktrees and its branch `egzo/<instance>` in the base clone, with whatever it did
+  not push: it prints each branch it deletes, its last commit and how many commits were not pushed. Tell agents to commit and push when
+  they are done. `egzo agent rm --keep-data` leaves its home, worktrees and branches: [the hub](hub.md#files) shows the worktree,
+  `docker cp` copies it out, `egzo agent spawn --reuse` continues in it, and `egzo agent rm` with the same name deletes it.
+  `egzo project down` keeps the worktrees and the branches.
 - **Spawning a name again** fails while its worktree volume or its branch is still there. `egzo agent spawn --reuse`
   continues with them (the branch is checked out again in a fresh worktree). A name egzo picks itself
   (`coder-2`) skips the names that left a worktree volume or a branch behind.
@@ -252,8 +251,8 @@ There is no base clone and no clone volume. The clone lives in the instance's ho
   gets an empty `/home/agent/workspace/<name>`.
 - **Sharing work.** Agents share it themselves, with whatever you give them: usually a `git push` to the remote, through the proxy,
   with the `github` service, as for worktrees. Nothing of one agent's clone reaches another, or egzo.
-- **Removing** an instance deletes the clone with its home: what the agent did not push is gone. `--worktrees` has nothing to do for
-  a clone, and `--reuse` only continues in an instance that still exists.
+- **Removing** an instance deletes the clone with its home: what the agent did not push is gone. With `--keep-data` the
+  home stays, and `--reuse` continues in it.
 - **Looking at an agent's files.** egzo does not read clones: [the hub's Files page](hub.md#files) says an instance's clone belongs to
   its agent and is not readable by egzo. `docker cp` sees nothing of a home either: it is a volume, and under Kata with `disk:` an
   empty folder.
@@ -315,13 +314,16 @@ Nothing here removes an [existing engine volume](#existing-engine-volumes) or a 
 
 | | directory volume | base clone | worktree volume | an instance's home |
 |---|---|---|---|---|
-| `egzo agent rm` | kept | kept | kept | removed, with its clone |
-| `egzo agent rm --worktrees` | kept | kept | removed | removed, with its clone |
+| `egzo agent rm` | kept | kept, without its branch | removed | removed, with its clone |
+| `egzo agent rm --keep-data` | kept | kept | kept | kept |
+| `egzo agent prune` | kept | kept, without the branches of removed instances | removed, of removed instances | removed, of removed instances |
 | `egzo project down` | kept | kept | kept | removed, with its clone |
 | `docker volume rm VOLUME` | removed | removed | removed | removed, with its clone |
 
 `egzo agent ls --removed` lists what removed instances left, by name: worktrees, homes, and the branches `egzo/<instance>` with how many of
-their commits are on no branch of the remote, as far as the base clone knows.
+their commits are on no branch of the remote, as far as the base clone knows. `egzo agent rm NAME` deletes that of one name, and
+`egzo agent prune` that of all of them, after asking. An agent that made a branch `egzo/<something>` of its own in the base clone left it
+under that name.
 
 `down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the

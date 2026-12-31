@@ -6,10 +6,13 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
+	"github.com/egzo-ai/egzo/internal/config"
 	"github.com/egzo-ai/egzo/internal/gitprep"
+	"github.com/egzo-ai/egzo/internal/stack"
 )
 
 // warningPrefix starts a line of a git job's output that is a warning, not an answer: the CLI shows it.
@@ -76,15 +79,16 @@ func newPrepGitCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  func(cmd *cobra.Command, args []string) error { return gitprep.Remote(url) },
 	}
-	var forgetBase string
-	forget := &cobra.Command{
-		Use:   "forget INSTANCE...",
-		Short: "Make the base clone forget the worktrees of instances whose volumes are gone",
+	var workspaces []string
+	discardCommand := &cobra.Command{
+		Use:   "discard INSTANCE...",
+		Short: "Make base clones forget the worktrees of instances whose volumes are gone, delete their branches, and print those as JSON",
 		Args:  cobra.MinimumNArgs(1),
-		RunE:  func(cmd *cobra.Command, args []string) error { return gitprep.Forget(forgetBase, args) },
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(discard(config.WorkspaceRoot, workspaces, args))
+		},
 	}
-	forget.Flags().StringVar(&forgetBase, "base", "", "the base clone")
-	_ = forget.MarkFlagRequired("base") // fails only for a flag that does not exist
+	discardCommand.Flags().StringArrayVar(&workspaces, "workspace", nil, "a workspace whose base clone is mounted")
 	for _, c := range []*cobra.Command{clone, worktree, fetch, base, remote} {
 		c.Flags().StringVar(&url, "url", "", "the repository (https)")
 		c.Flags().StringVar(&branch, "branch", "", "the branch to start from")
@@ -98,6 +102,20 @@ func newPrepGitCommand() *cobra.Command {
 	worktree.Flags().BoolVar(&options.Reuse, "reuse", false, "continue an existing branch or worktree")
 	_ = worktree.MarkFlagRequired("base")  // fails only for a flag that does not exist
 	_ = worktree.MarkFlagRequired("agent") // fails only for a flag that does not exist
-	cmd.AddCommand(clone, worktree, fetch, base, info, remote, forget)
+	cmd.AddCommand(clone, worktree, fetch, base, info, remote, discardCommand)
 	return cmd
+}
+
+// discard deletes the branches of instances in the base clones of workspaces under root. A workspace that fails does not hide what was
+// deleted in the others.
+func discard(root string, workspaces, instances []string) stack.Discarded {
+	discarded := stack.Discarded{Deleted: map[string][]gitprep.BranchInfo{}, Failed: map[string]string{}}
+	for _, workspace := range workspaces {
+		branches, err := gitprep.Discard(filepath.Join(root, workspace, gitprep.BaseName), instances)
+		discarded.Deleted[workspace] = branches
+		if err != nil {
+			discarded.Failed[workspace] = err.Error()
+		}
+	}
+	return discarded
 }

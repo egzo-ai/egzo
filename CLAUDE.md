@@ -82,8 +82,7 @@ These were all asked for as fixes:
 
 ## Intended behaviour that surprises an agent
 
-- **Auto-chosen instance names skip numbers.** In a project with a git workspace in worktree mode, every instance gets a branch `egzo/<name>` in the
-  base clone, and `agent rm` / `project down` keep it so what the agent committed survives. A name is taken as long as its branch
-  exists, so after `agent-1` and `agent-2` are removed, the next unnamed agent is `agent-3`, not `agent-1`. This is intended: do not
-  "fix" it, and do not write a spec that expects a number to be reused. Specs that need a known name pass one. In clone mode there is
-  no base and no clone volume: the clone lives in the instance's home, `agent rm` deletes it, and the name is free again.
+- **Auto-chosen instance names skip numbers that have data.** `agent rm` deletes all an instance has, its branch `egzo/<name>` in the base
+  clone included, and its name is free again. With `--keep-data`, and after `project down`, the worktree and the branch stay, and a name is
+  taken as long as they do: after `agent-1` was removed with `--keep-data`, the next unnamed agent is `agent-2`. This is intended: do not
+  "fix" it. Specs that need a known name pass one.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -32,6 +33,84 @@ func listRemoved(ctx context.Context, s *session, asJSON bool, out io.Writer) er
 	}
 	stack.WriteRemoved(removed, time.Now(), out)
 	return nil
+}
+
+func newAgentPruneCommand(opts *options) *cobra.Command {
+	var force, dryRun, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "prune",
+		Short: "Delete the data of every removed instance",
+		Long: "Delete what instances that are gone left in the project, as `egzo agent ls --removed` lists it: homes, disk images,\n" +
+			"worktrees and branches, with the work in them that was not pushed. It lists them and asks first (--force does not).\n" +
+			"An instance that exists is never touched, stopped or not: `egzo agent rm --stopped` removes those.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := commandContext(cmd)
+			defer stop()
+			s, err := openSession(ctx, opts)
+			if err != nil {
+				return err
+			}
+			defer s.close()
+			found, err := stack.FindRemoved(ctx, s.engine, s.ownPrepEnv(ctx), s.observed, s.Resolved.Name, s.Dir)
+			if err != nil {
+				return err
+			}
+			if len(found) == 0 || dryRun {
+				if len(found) == 0 {
+					fmt.Fprintln(cmd.ErrOrStderr(), "nothing to delete")
+				} else {
+					fmt.Fprintln(cmd.OutOrStdout(), "would delete:")
+					stack.WriteRemoved(found, time.Now(), cmd.OutOrStdout())
+				}
+				if asJSON {
+					printRemoved(cmd, nil)
+				}
+				return nil
+			}
+			if !force {
+				stack.WriteRemoved(found, time.Now(), cmd.ErrOrStderr())
+				if !confirmed(cmd, "Delete all of this?") {
+					return fmt.Errorf("aborted: nothing was deleted")
+				}
+			}
+			removed, err := pruneFound(ctx, cmd, s, found)
+			if asJSON {
+				printRemoved(cmd, removed)
+			}
+			return err
+		},
+	}
+	cmd.Flags().BoolVarP(&force, "force", "f", false, "do not ask before deleting")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "list what would be deleted and change nothing")
+	cmd.Flags().BoolVar(&asJSON, "json", false, `print {"removed": [names]}`)
+	return cmd
+}
+
+// pruneFound deletes the data of the names listed and agreed to that still have no instance, under the project's lock: one can have been
+// spawned again meanwhile, or its data deleted.
+func pruneFound(ctx context.Context, cmd *cobra.Command, s *session, found []stack.RemovedAgent) ([]string, error) {
+	release, err := lockOrWait(ctx, s, cmd)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseLock(cmd, release)
+	observed, err := stack.Observe(ctx, s.engine, s.Resolved.Name)
+	if err != nil {
+		return nil, err
+	}
+	env := s.ownPrepEnv(ctx)
+	now, err := stack.FindRemoved(ctx, s.engine, env, observed, s.Resolved.Name, s.Dir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, r := range now {
+		if slices.ContainsFunc(found, func(f stack.RemovedAgent) bool { return f.Name == r.Name }) {
+			names = append(names, r.Name)
+		}
+	}
+	return stack.RemoveInstances(ctx, s.engine, observed, env, s.Resolved.Name, s.Dir, names, stack.RemoveOptions{}, cmd.ErrOrStderr())
 }
 
 // newPrepContentsCommand is the contents helper: it reads the base clones of the workspaces named and the disk images, and prints

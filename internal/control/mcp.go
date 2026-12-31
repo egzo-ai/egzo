@@ -424,8 +424,8 @@ func (a *agentAPI) addSpawnTools(server *mcp.Server) {
 	for _, verb := range []struct{ name, op, description string }{
 		{"stop_agent", "stop", "Stop an agent you spawned. Its work, its home and its messages stay: start_agent brings it back." + endsLater},
 		{"start_agent", "start", "Start again an agent you spawned and stopped." + endsLater},
-		{"remove_agent", "rm", "Remove an agent you spawned, running or not, once its work is done: its container and its home go, " +
-			"its worktrees and branches stay." + endsLater},
+		{"remove_agent", "rm", "Remove an agent you spawned, running or not, once its work is done: its container, its home, its worktrees and its " +
+			"branches egzo/<name> are deleted. Merge or push what you want of its work first." + endsLater},
 	} {
 		mcp.AddTool(server, &mcp.Tool{Name: verb.name, Description: verb.description},
 			func(ctx context.Context, req *mcp.CallToolRequest, in agentArgs) (*mcp.CallToolResult, operationResult, error) {

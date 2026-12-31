@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) Neopeak Internet Solutions inc.
 
-"""`egzo agent ls --removed`: the instances that are gone and left data in the project (#644).
+"""What an instance has besides its container, and what is left of it once the container is gone (#644).
 
-    home       the volume <project>_<name>-home, after a removal that did not finish
+    home       the volume <project>_<name>-home
     disk       the image of a home under Kata, <project>_<name>-home.img in the volume <project>_disks
-    worktree   the volume <project>_ws.<workspace>.wt.<name>, which `agent rm` keeps
-    branch     egzo/<name> in the base clone of a git workspace, which `agent rm --worktrees` keeps too
+    worktree   the volume <project>_ws.<workspace>.wt.<name>
+    branch     egzo/<name> in the base clone of a git workspace
 
-What an instance has is not listed, and neither is what the project shares: base clones and directory workspaces."""
+`agent rm` deletes all of it. It stays with `--keep-data`, or when a removal fails partway: `agent ls --removed` lists it by name,
+`agent spawn --reuse` takes it up again, `agent rm NAME` deletes it, and `agent prune` deletes that of every such name. What the project
+shares is never in it: base clones and directory workspaces."""
 
 import json
 
@@ -46,68 +48,112 @@ def removed(project):
     return {left["name"]: {**left, "items": {item["kind"]: item for item in left["items"]}} for left in found}
 
 
+def work_in(engine, project, name):
+    """Commit once in the instance's worktree, and leave a file that is not committed."""
+    done = engine.exec(project.container(name), "sh", "-c", f"cd /home/agent/workspace/repo/{name} && echo wip > wip.txt && "
+                       "git -c user.email=a@b.c -c user.name=a commit --allow-empty -qm work && echo mine > /home/agent/note")
+    assert done.returncode == 0, done.stderr
+
+
+def lose_container(engine, project, name):
+    """Take away an instance's container and network by hand: what a removal that failed partway leaves."""
+    assert engine.run("rm", "-f", project.container(name)).returncode == 0
+    for sidecar in ("control", "proxy"):
+        engine.run("network", "disconnect", "-f", f"{project.name}_{name}", f"{project.name}-{sidecar}-1")
+    gone = engine.run("network", "rm", f"{project.name}_{name}")
+    assert gone.returncode == 0, gone.stderr
+
+
 @pytest.mark.usefixtures("github")
-def test_what_agent_rm_keeps_is_listed_and_what_an_instance_has_is_not(sandbox, engine):
+def test_rm_keep_data_leaves_what_the_instance_had_and_a_plain_rm_deletes_it_all(sandbox, engine):
     p = sandbox
     before = set(removed(p))
     p.spawn("coder", "alive")
     p.spawn("coder", "gone")
-    commit = 'cd /home/agent/workspace/repo/gone && git -c user.email=a@b.c -c user.name=a commit --allow-empty -qm work'
-    done = engine.exec(p.container("gone"), "sh", "-c", commit)
-    assert done.returncode == 0, done.stderr
+    work_in(engine, p, "gone")
     assert not {"alive", "gone"} & set(removed(p)), "both have an instance"
 
-    p.ok("agent rm --force gone")
+    p.ok("agent rm --force --keep-data gone")
+    assert engine.instance(p.name, "gone") is None
     found = removed(p)
     assert set(found) - before == {"gone"}
     gone = found["gone"]
     assert gone["template"] == "coder" and gone["actor"] == "operator"
-    assert set(gone["items"]) == {"worktree", "branch"}, "the home went with the instance"
+    assert set(gone["items"]) == {"home", "worktree", "branch"}
+    assert gone["items"]["home"] == {"kind": "home", "name": p.home_volume("gone")}
     assert gone["items"]["worktree"] == {"kind": "worktree", "workspace": "repo", "name": p.worktree_volume("repo", "gone")}
     branch = gone["items"]["branch"]
     assert branch["workspace"] == "repo" and branch["name"] == "egzo/gone" and branch["unpushed"] == 1 and branch["committed"]
     shown = p.ok("agent ls --removed").stdout
     assert shown.split()[:4] == ["NAME", "TEMPLATE", "ACTOR", "KIND"] and "egzo/gone" in shown and "alive" not in shown
+    again = p.sh("agent rm --keep-data gone")
+    assert again.returncode != 0 and "gone" in again.stderr and "gone" in removed(p), "there is nothing left to remove but the data"
 
     p.ok("agent spawn coder gone --reuse", timeout=300)
     assert "gone" not in removed(p), "taken up again"
-    p.ok("agent rm --force --worktrees gone")
-    gone = removed(p)["gone"]
-    assert set(gone["items"]) == {"branch"} and "actor" not in gone, "a branch alone does not say who started the instance"
+    seen = engine.exec(p.container("gone"), "sh", "-c", "cat /home/agent/note /home/agent/workspace/repo/gone/wip.txt")
+    assert seen.stdout == "mine\nwip\n", "with its home and its worktree"
+
+    deleted = p.ok("agent rm --force gone").stderr
+    assert "egzo/gone" in deleted and "1 commit" in deleted, "the work that was not pushed is named"
+    assert "gone" not in removed(p)
+    assert not engine.volume_exists(p.home_volume("gone")) and not engine.volume_exists(p.worktree_volume("repo", "gone"))
+    assert engine.volume_exists(p.base_volume("repo")) and engine.volume_exists(p.volume("notes")), "what is shared stays"
+    p.ok("agent spawn coder gone", timeout=300)
+    assert engine.exec(p.container("gone"), "sh", "-c", "test ! -e /home/agent/note && test ! -e /home/agent/workspace/repo/gone/wip.txt").returncode == 0
 
 
 @pytest.mark.usefixtures("github")
-def test_a_branch_git_cannot_read_is_listed_and_hides_no_other(sandbox, engine):
-    """Agents write the base clone: a branch there can name a commit that is missing."""
+def test_a_branch_git_cannot_read_is_listed_hides_no_other_and_is_deleted(sandbox, engine):
+    """Agents write the base clone: a branch there can name a commit that is missing, and a crash can leave its file empty."""
     p = sandbox
     p.spawn("coder", "whole")
-    p.ok("agent rm --force whole")
+    p.ok("agent rm --force --keep-data whole")
     refs = {p.base_volume("repo"): "/base"}
-    broken = "/base/.git/refs/heads/egzo/broken"
+    heads = "/base/.git/refs/heads/egzo"
     try:
-        made = engine.in_volumes(refs, f"echo {'ab' * 20} > {broken}")
+        made = engine.in_volumes(refs, f"echo {'ab' * 20} > {heads}/broken && : > {heads}/empty")
         assert made.returncode == 0, made.stderr
         found = removed(p)
-        assert found["broken"]["items"]["branch"] == {"kind": "branch", "workspace": "repo", "name": "egzo/broken"}
+        for name in ("broken", "empty"):
+            assert found[name]["items"] == {"branch": {"kind": "branch", "workspace": "repo", "name": f"egzo/{name}"}}
         assert found["whole"]["items"]["branch"]["unpushed"] == 0
+        p.ok("agent rm broken empty whole")
+        assert set(found) - set(removed(p)) == {"broken", "empty", "whole"}
+        p.ok("agent spawn coder empty", timeout=300)
     finally:
-        engine.in_volumes(refs, f"rm -f {broken}")
+        engine.in_volumes(refs, f"rm -f {heads}/broken {heads}/empty")
 
 
-def test_the_home_of_a_removal_that_did_not_finish_is_listed(sandbox, engine):
+def test_rm_finishes_a_removal_that_failed_partway(sandbox, engine):
     p = sandbox
-    before = set(removed(p))
     p.spawn("plain", "halfway")
-    assert engine.run("rm", "-f", p.container("halfway")).returncode == 0
-    assert "halfway" not in removed(p), "its network is there: it is an instance `agent rm` removes"
-    for sidecar in ("control", "proxy"):
-        engine.run("network", "disconnect", "-f", f"{p.name}_halfway", f"{p.name}-{sidecar}-1")
-    gone = engine.run("network", "rm", f"{p.name}_halfway")
-    assert gone.returncode == 0, gone.stderr
-    found = removed(p)
-    assert set(found) - before == {"halfway"}
-    halfway = found["halfway"]
-    assert halfway["items"] == {"home": {"kind": "home", "name": p.home_volume("halfway")}} and halfway["template"] == "plain"
+    intruder = f"{p.name}-intruder"
+    assert engine.run("run", "-d", "--name", intruder, "-v", f"{p.home_volume('halfway')}:/x", engine.agent_image()).returncode == 0
+    try:
+        failed = p.sh("agent rm --force halfway")
+        assert failed.returncode != 0 and p.home_volume("halfway") in failed.stderr and "agent rm halfway" in failed.stderr
+        assert engine.instance(p.name, "halfway") is None and set(removed(p)["halfway"]["items"]) == {"home"}
+    finally:
+        engine.run("rm", "-f", intruder)
+    p.ok("agent rm halfway")
+    assert "halfway" not in removed(p) and not engine.volume_exists(p.home_volume("halfway"))
+    unknown = p.sh("agent rm halfway")
+    assert unknown.returncode != 0 and "halfway" in unknown.stderr
+
+
+def test_what_is_left_without_a_network_is_listed_and_before_that_it_is_an_instance(sandbox, engine):
+    p = sandbox
+    p.spawn("plain", "lost")
+    assert engine.run("rm", "-f", p.container("lost")).returncode == 0
+    assert "lost" not in removed(p), "its network is there: it is an instance"
+    p.ok("agent rm lost")
+    p.spawn("plain", "lost")
+    lose_container(engine, p, "lost")
+    lost = removed(p)["lost"]
+    assert set(lost["items"]) == {"home"} and lost["template"] == "plain"
+    p.ok("agent rm lost")
+    assert "lost" not in removed(p)
 
 
 @pytest.fixture
@@ -126,8 +172,24 @@ def disk_image(sandbox, engine):
         engine.run("volume", "rm", "-f", disks)
 
 
-def test_a_disk_image_whose_home_is_gone_is_listed(sandbox, disk_image):
-    assert {kind: item["name"] for kind, item in removed(sandbox)["imaged"]["items"].items()} == {"disk": disk_image}
+def test_a_disk_image_whose_home_is_gone_is_listed_and_deleted(sandbox, engine, disk_image, request):
+    if engine.rootless:
+        # the helper that deletes an image needs Kata's folder in /run, which a rootless engine cannot make: it makes no image either
+        request.applymarker(pytest.mark.xfail(strict=True, reason="a rootless engine has no disk images"))
+    p = sandbox
+    assert {kind: item["name"] for kind, item in removed(p)["imaged"]["items"].items()} == {"disk": disk_image}
+    p.ok("agent rm imaged")
+    assert "imaged" not in removed(p)
+    assert engine.in_volumes({f"{p.name}_disks": "/d"}, "ls /d").stdout.split() == ["other.img"], "only its own"
+
+
+def test_a_disk_image_that_cannot_be_deleted_fails_the_removal(sandbox, engine, disk_image):
+    p = sandbox
+    disks = {f"{p.name}_disks": "/d"}
+    assert engine.in_volumes(disks, f"rm /d/{disk_image} && mkdir -p /d/{disk_image}/x").returncode == 0  # nothing deletes it as a file
+    failed = p.sh("agent rm --json imaged")
+    assert failed.returncode != 0 and "disk images" in failed.stderr and json.loads(failed.stdout) == {"removed": []}
+    assert "imaged" in removed(p)
 
 
 def test_a_disk_image_is_listed_with_the_space_it_takes_on_the_host_not_its_size(sandbox, engine, disk_image, request):
@@ -135,3 +197,48 @@ def test_a_disk_image_is_listed_with_the_space_it_takes_on_the_host_not_its_size
         # stat(2) in a sandbox gives a sparse file the blocks of a full one, and the helper that looks runs in one
         request.applymarker(pytest.mark.xfail(strict=True, reason="under gVisor a sparse file seems to take its whole size"))
     assert removed(sandbox)["imaged"]["items"]["disk"]["bytes"] < 1 << 20
+
+
+@pytest.mark.usefixtures("github")
+def test_a_branch_another_instance_has_checked_out_stays_and_does_not_stop_a_prune(sandbox, engine):
+    p = sandbox
+    for name in ("blocked", "holder", "zed"):
+        p.spawn("coder", name)
+    p.ok("agent rm --force --keep-data blocked zed")
+    checkout = lambda branch: engine.exec(p.container("holder"), "git", "-C", "/home/agent/workspace/repo/holder", "checkout", "-q",
+                                          "--ignore-other-worktrees", branch)
+    taken = checkout("egzo/blocked")
+    assert taken.returncode == 0, taken.stderr
+
+    pruned = p.sh("agent prune --force --json")
+    assert pruned.returncode != 0 and "egzo/blocked" in pruned.stderr and "worktree" in pruned.stderr, "it says what is in the way"
+    assert json.loads(pruned.stdout) == {"removed": ["zed"]}, "the others go"
+    left = removed(p)
+    assert set(left) == {"blocked"} and set(left["blocked"]["items"]) == {"branch"}
+
+    assert checkout("egzo/holder").returncode == 0
+    p.ok("agent rm blocked")
+    assert removed(p) == {}
+
+
+@pytest.mark.usefixtures("github")
+def test_prune_deletes_the_data_of_removed_instances_and_touches_no_instance(sandbox, engine):
+    p = sandbox
+    for name, template in (("old-1", "plain"), ("old-2", "coder"), ("resting", "coder")):
+        p.spawn(template, name)
+    p.ok("agent rm --force --keep-data old-1 old-2")
+    p.ok("stop resting")
+
+    dry = p.ok("agent prune --dry-run").stdout
+    assert p.home_volume("old-1") in dry and p.home_volume("old-2") in dry and "resting" not in dry
+    assert p.worktree_volume("repo", "old-2") in dry and "egzo/old-2" in dry
+    refused = p.sh("agent prune", input="n\n")
+    assert refused.returncode != 0 and "[y/N]" in refused.stderr and p.home_volume("old-1") in refused.stderr, "it lists what goes, and asks"
+    assert {"old-1", "old-2"} <= set(removed(p))
+
+    assert json.loads(p.ok("agent prune --force --json").stdout) == {"removed": ["old-1", "old-2"]}
+    assert removed(p) == {}
+    assert not engine.volume_exists(p.worktree_volume("repo", "old-2"))
+    assert engine.instance(p.name, "resting") is not None and engine.volume_exists(p.home_volume("resting"))
+    assert engine.volume_exists(p.worktree_volume("repo", "resting"))
+    assert "nothing to delete" in p.ok("agent prune").stderr

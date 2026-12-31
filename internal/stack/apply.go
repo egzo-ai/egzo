@@ -524,7 +524,7 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 		})
 		if kind == "volume" {
 			// the images of the volumes that went, and only those; the disks volume goes when no kept volume has one
-			if forgetErr := forgetDisks(context.WithoutCancel(ctx), c, env, observed, project, dir, keys, err == nil, out); forgetErr != nil && err == nil {
+			if forgetErr := warnImagesLeft(forgetDisks(context.WithoutCancel(ctx), c, env, observed, project, dir, keys, err == nil, out), out); forgetErr != nil && err == nil {
 				err = forgetErr
 			}
 		}

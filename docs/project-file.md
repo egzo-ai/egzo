@@ -282,8 +282,8 @@ agents:
   exists. Agents can read everything in it, and change it unless they list it with `:ro`
   ([directories of the host](workspaces.md#directories-of-the-host), [security](security.md#directories-of-the-host)).
 - A **git** workspace holds a base clone made by `egzo project up` and a worktree per instance, made by `egzo agent spawn`
-  on its own branch `egzo/<instance>`. It cannot be `:ro`. `egzo agent rm` keeps the instance's worktree (`--worktrees`
-  deletes it); what it committed stays on its branch in the base either way.
+  on its own branch `egzo/<instance>`. It cannot be `:ro`. `egzo agent rm` deletes the worktree and the branch
+  with the instance, unless `--keep-data`.
 - `layout: clone` (`git: {url: ..., layout: clone}`) gives each instance a full clone of its own instead, inside its home
   ([clone mode](workspaces.md#clone-mode)).
 - Git sources are HTTPS only, cloned through the proxy with the profile's credentials.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ import (
 // BranchInfo is a branch egzo/<instance> of a base clone.
 type BranchInfo struct {
 	Name string `json:"name"`
+	// Commit is its last commit, "" when its file is damaged: empty, or no commit id.
+	Commit string `json:"commit"`
 	// Committed is when its last commit was made. It and Unpushed are nil for a branch git cannot read: agents write the base clone, and one
 	// broken branch must not hide the others.
 	Committed *time.Time `json:"committed"`
@@ -31,13 +34,17 @@ func Branches(base string) ([]BranchInfo, error) {
 		}
 		return nil, err
 	}
-	// the names alone: git gives up on the whole list when one of the commits it needs for more is missing
-	listed, err := Git(base, "for-each-ref", "--format=%(refname)", "refs/heads/egzo/")
-	if err != nil || listed == "" {
+	// the names and commits alone: git gives up on the whole list when one of the commits it needs for more is missing
+	listed, err := Git(base, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/egzo/")
+	if err != nil {
 		return branches, err
 	}
-	for _, ref := range strings.Split(listed, "\n") {
-		branch := BranchInfo{Name: strings.TrimPrefix(ref, "refs/heads/")}
+	for _, line := range strings.Split(listed, "\n") {
+		ref, commit, _ := strings.Cut(line, " ")
+		if !strings.HasPrefix(ref, "refs/heads/egzo/") {
+			continue // no branch, or a warning about a damaged one
+		}
+		branch := BranchInfo{Name: strings.TrimPrefix(ref, "refs/heads/"), Commit: commit}
 		if seconds, ok := gitNumber(base, "for-each-ref", "--format=%(committerdate:unix)", ref); ok {
 			committed := time.Unix(int64(seconds), 0).UTC()
 			branch.Committed = &committed
@@ -48,7 +55,65 @@ func Branches(base string) ([]BranchInfo, error) {
 		}
 		branches = append(branches, branch)
 	}
+	// git skips a branch whose file is damaged, as a crash can leave it, and then makes none of that name
+	files, err := os.ReadDir(filepath.Join(base, ".git", "refs", "heads", "egzo"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, file := range files {
+		name := Branch(file.Name())
+		if !file.IsDir() && !strings.HasSuffix(name, ".lock") && !slices.ContainsFunc(branches, func(b BranchInfo) bool { return b.Name == name }) {
+			branches = append(branches, BranchInfo{Name: name})
+		}
+	}
 	return branches, nil
+}
+
+// Discard makes the base clone in base forget the worktrees of instances, whose volumes are gone (Forget), and deletes their branches. It
+// returns the branches it deleted, as they were, with an error too when others could not be. Git refuses to delete a branch that a worktree
+// of another instance has checked out.
+func Discard(base string, instances []string) ([]BranchInfo, error) {
+	deleted := []BranchInfo{}
+	if err := Forget(base, instances); err != nil {
+		return deleted, err
+	}
+	ofInstances := func() ([]BranchInfo, error) {
+		branches, err := Branches(base)
+		return slices.DeleteFunc(branches, func(b BranchInfo) bool {
+			return !slices.ContainsFunc(instances, func(name string) bool { return Branch(name) == b.Name })
+		}), err
+	}
+	branches, err := ofInstances()
+	if err != nil {
+		return deleted, err
+	}
+	var failed []error
+	for _, branch := range branches {
+		if branch.Commit != "" {
+			continue
+		}
+		if err := os.Remove(filepath.Join(base, ".git", "refs", "heads", filepath.FromSlash(branch.Name))); err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		deleted = append(deleted, branch)
+	}
+	if len(deleted) > 0 { // without its file, a branch can be back as git last packed it
+		if branches, err = ofInstances(); err != nil {
+			return deleted, err
+		}
+	}
+	for _, branch := range branches {
+		if branch.Commit == "" {
+			continue
+		}
+		if _, err := Git(base, "branch", "-D", "--", branch.Name); err != nil {
+			failed = append(failed, err)
+			continue
+		}
+		deleted = append(slices.DeleteFunc(deleted, func(b BranchInfo) bool { return b.Name == branch.Name }), branch)
+	}
+	return deleted, errors.Join(failed...)
 }
 
 // gitNumber is the number a git command prints, if it prints one.
