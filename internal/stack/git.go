@@ -183,62 +183,6 @@ func baseInfo(ctx context.Context, c *engine.Client, env PrepEnv, project, dir, 
 	return info, nil
 }
 
-// CheckWorktrees refuses a plan that would take over what is already there: a worktree volume, or the branch of the
-// instance in the base. Both are somebody's work, so only reuse continues with them. A clone is not planned: it is the
-// instance's own repository in its home, and a spawn of its name is refused while that home exists.
-func CheckWorktrees(ctx context.Context, c *engine.Client, env PrepEnv, project, dir string, plan []Worktree, reuse bool) error {
-	if reuse {
-		return nil
-	}
-	for _, worktree := range plan {
-		exists, err := volumeExists(ctx, c, worktree.Volume)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return fmt.Errorf("the volume %s already exists: it is the %s of %q in workspace %q; pass --reuse to continue with it, "+
-				"or delete it with `docker volume rm %s`", worktree.Volume, worktree.what(), worktree.Instance, worktree.Workspace, worktree.Volume)
-		}
-		info, err := baseInfo(ctx, c, env, project, dir, worktree.Workspace)
-		if err != nil {
-			return err
-		}
-		branch := gitprep.Branch(worktree.Instance)
-		for _, have := range info.Branches {
-			if have == branch {
-				return fmt.Errorf("the branch %s already exists in the base clone of workspace %q, left by an earlier instance of that name: "+
-					"pass --reuse to continue it, or pick another name", branch, worktree.Workspace)
-			}
-		}
-	}
-	return nil
-}
-
-// leftOverNames are the instance names that an earlier instance left a worktree volume or a branch under in the git
-// workspaces: such a name is not free for an automatic name, which would fail on it. A clone leaves nothing: it goes with
-// its instance's home, and the name with it.
-func leftOverNames(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir string, workspaces map[string]config.ResolvedWorkspace) (map[string]bool, error) {
-	left := map[string]bool{}
-	for _, r := range observed.Resources {
-		if r.Type == "volume" && r.Kind == kindWorkspace && r.Instance != "" {
-			left[r.Instance] = true
-		}
-	}
-	for _, name := range sortedKeys(workspaces) {
-		if workspaces[name].Git == nil {
-			continue
-		}
-		info, err := baseInfo(ctx, c, env, project, dir, name)
-		if err != nil {
-			return nil, err
-		}
-		for _, branch := range info.Branches {
-			left[strings.TrimPrefix(branch, "egzo/")] = true
-		}
-	}
-	return left, nil
-}
-
 // proxyEnv is how an agent, or a prep container acting for it, reaches the world: only through the
 // project's proxy, as that agent's instance id, trusting the project CA.
 func proxyEnv(project, agentID, token string) map[string]string {

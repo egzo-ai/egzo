@@ -242,11 +242,10 @@ def test_a_worktree_is_never_replaced_and_is_kept_or_deleted_with_its_branch_as_
     volume = p.worktree_volume("repo", "issue-0")
     labels = ["--label", f"{LABEL_PREFIX}project={p.name}", "--label", f"{LABEL_PREFIX}kind=workspace"]
     assert engine.run("volume", "create", *labels, volume).returncode == 0
-    refused = p.sh("agent spawn coder issue-0", timeout=400)
-    assert refused.returncode != 0 and volume in refused.stderr and "--reuse" in refused.stderr
+    for reuse in ("", " --reuse"):
+        refused = p.sh(f"agent spawn coder issue-0{reuse}", timeout=400)
+        assert refused.returncode != 0 and f"docker volume rm {volume}" in refused.stderr, "egzo did not make it, and no removal would find it"
     assert engine.instances(p.name) == []
-    p.ok("agent spawn coder issue-0 --reuse", timeout=400)
-    assert has_file(engine, p, "README", "issue-0")
 
     p.ok("agent spawn coder issue-1", timeout=400)
 
@@ -259,7 +258,7 @@ def test_a_worktree_is_never_replaced_and_is_kept_or_deleted_with_its_branch_as_
     assert "issue-1" in git(engine, p, "worktree", "list"), "a worktree that is kept stays a worktree of its base"
     refused = p.sh("agent spawn coder issue-1", timeout=400)
     assert refused.returncode != 0 and p.worktree_volume("repo", "issue-1") in refused.stderr and "--reuse" in refused.stderr
-    assert f"`docker volume rm {p.worktree_volume('repo', 'issue-1')}`" in refused.stderr, "and says how to delete it instead"
+    assert "egzo/issue-1, with 1 commit" in refused.stderr and "`egzo agent rm issue-1`" in refused.stderr, "and says how to delete it instead"
     p.ok("agent spawn coder issue-1 --reuse", timeout=400)
     assert shell(engine, p, "cat wip.txt", instance="issue-1").stdout == "not committed, and nobody asks\n", "reuse continues in it"
     assert git(engine, p, "status", "--porcelain", instance="issue-1") == "?? wip.txt"

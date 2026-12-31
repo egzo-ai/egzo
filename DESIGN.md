@@ -323,7 +323,8 @@ Commands are grouped by what they act on. There are no aliases for names that mo
 - **`spawn`** fetches the configured branch (the url of the file, never the base's remote, which may be one the proxy
   cannot serve) into a ref of its own, as the instance, and runs `git worktree add --relative-paths -b egzo/<name>`
   from it. A failed fetch warns and uses the base as it is (`--no-fetch` skips it); a missing base is cloned first.
-  It refuses a worktree volume or a branch that is already there; `--reuse` continues with them.
+  It refuses a name `stack.FindRemoved` finds anything under (a home, a disk image, a worktree, a branch), whether the template would use
+  it or not, and lists it; `--reuse` continues with it.
 - **Relative links.** Git writes the links between a worktree and its base as relative paths, `../.base/.git/...` and
   back, which resolve in every container because the two volumes are mounted side by side under these names. There
   is no worktree to open on the host: the hub's Files page shows it, and `docker cp` copies files out.
@@ -389,7 +390,7 @@ said in the message. Anything else per instance belongs in another template.
   instance's durable id (`ai.egzo.instance-id`): `agent:<instance id>` in an address, the proxy credential's user name,
   the actor of an agent's child. A name is resolved to the live instance's id at the edge (CLI, MCP tool); a removed id
   is refused as "that agent was removed", and a name can come back with a new id. Omitted, a name is `<template>-<n>`
-  with the first free `n`. It cannot equal a template name, `control` or `proxy`, or make a container name that
+  with the first `n` that no instance has and nothing is left under. It cannot equal a template name, `control` or `proxy`, or make a container name that
   a sidecar has. Container `<project>-<name>`, network `<project>_<name>`.
 - **Spawn refuses a name that exists.** It fails with exit code 17 (`EEXIST`) and says which instance and
   template the name belongs to; no message is sent and nothing changes. A script that retries an event treats 17

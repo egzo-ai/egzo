@@ -44,10 +44,11 @@ func newSpawnCommand(opts *options) *cobra.Command {
 			"instance's name, `<template>-<n>` when left out. -m sends it a first message, the task. A name that\n" +
 			"is taken fails with exit code 17 and changes nothing. Each git workspace the template lists gives the\n" +
 			"instance a worktree of its base clone on a branch of its own, egzo/NAME, made from a fresh fetch\n" +
-			"(--no-fetch skips it; a fetch that fails only warns). A worktree or a branch that is there already\n" +
-			"fails the spawn; --reuse continues with it. In clone mode (git: {layout: clone}) the instance gets a\n" +
-			"clone of its own instead, inside its home, which it makes from the remote when it starts; spawn does no\n" +
-			"git work for it, and --no-fetch has nothing to skip.\n" +
+			"(--no-fetch skips it; a fetch that fails only warns). In clone mode (git: {layout: clone}) the instance\n" +
+			"gets a clone of its own instead, inside its home, which it makes from the remote when it starts; spawn\n" +
+			"does no git work for it, and --no-fetch has nothing to skip.\n" +
+			"A name an earlier instance left data under (a home, a disk image, a worktree or a branch) fails with exit\n" +
+			"code 1 and lists it: --reuse continues with it, `egzo agent rm NAME` deletes it.\n" +
 			"The instance's name is printed to stdout. --attach attaches to it; --wait (with -m) waits for the\n" +
 			"message to be resolved, prints the resolution to stdout and exits as `send --wait` does.",
 		Args: cobra.RangeArgs(1, 2),
@@ -74,7 +75,7 @@ func newSpawnCommand(opts *options) *cobra.Command {
 			}
 			defer s.close()
 
-			request := stack.SpawnRequest{Template: args[0], Actor: operatorActor, NoFetch: noFetch, Reuse: reuse, AHP: ahp}
+			request := stack.SpawnRequest{Template: args[0], Actor: operatorActor, NoFetch: noFetch, Reuse: reuse, AHP: ahp, Image: imageRef()}
 			if len(args) == 2 {
 				request.Name = args[1]
 			}
@@ -128,7 +129,7 @@ func newSpawnCommand(opts *options) *cobra.Command {
 	cmd.Flags().BoolVar(&wait, "wait", false, "wait for the first message to be resolved and print the answer (needs -m)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "with --wait, give up after this long (exit code 5); the message stays open")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the instance as one JSON object")
-	cmd.Flags().BoolVar(&reuse, "reuse", false, "continue with the worktree or the branch an earlier instance of this name left")
+	cmd.Flags().BoolVar(&reuse, "reuse", false, "continue with what an earlier instance of this name left: its home, disk image, worktrees and branches")
 	cmd.Flags().BoolVar(&noFetch, "no-fetch", false, "make the worktrees from the base clones as they are, without fetching first")
 	cmd.Flags().BoolVar(&ahp, "ahp", false, "spawn in AHP mode: the harness serves its chat over the Agent Host Protocol, for the hub; kept for the instance's life")
 	return cmd

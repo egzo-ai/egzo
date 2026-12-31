@@ -50,8 +50,10 @@ type SpawnRequest struct {
 	GitIdentity *gitident.Identity
 	// NoFetch makes the worktrees from the base clones as they are, without fetching first.
 	NoFetch bool
-	// Reuse continues with a worktree or a branch an earlier instance of the name left, instead of refusing it.
+	// Reuse continues with what an earlier instance of the name left (RemovedAgent), instead of refusing it.
 	Reuse bool
+	// Image is this egzo's own image, which reads what is left under a name: the one `up` ran with can be older. Empty is that one.
+	Image string
 }
 
 // Spawned is the instance a spawn made.
@@ -73,6 +75,18 @@ type ExistsError struct {
 
 func (e *ExistsError) Error() string {
 	return fmt.Sprintf("instance %q already exists (from template %q); nothing was changed", e.Name, e.Template)
+}
+
+// LeftError is what a spawn answers when an earlier instance left data under the name, and Reuse does not take it up.
+type LeftError struct{ Left RemovedAgent }
+
+func (e *LeftError) Error() string {
+	var items strings.Builder
+	for _, item := range e.Left.Items {
+		fmt.Fprintf(&items, "  %s\n", item)
+	}
+	return fmt.Sprintf("an earlier instance %q left data:\n%spass --reuse to continue with it, delete it with `egzo agent rm %s`, or pick another name",
+		e.Left.Name, items.String(), e.Left.Name)
 }
 
 // NotUpError means the infrastructure a spawn needs is not running.
@@ -124,10 +138,16 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 		dir = published.Dir
 	}
 	name := req.Name
+	var removed []RemovedAgent
+	findRemoved := func() (err error) {
+		removed, err = FindRemoved(ctx, c, PrepEnv{Image: cmp.Or(req.Image, env.Image), User: env.User}, observed, project, dir)
+		return err
+	}
 	if name == "" {
-		if name, err = freeName(ctx, c, env, observed, project, dir, req.Template, template.Workspaces); err != nil {
+		if err := findRemoved(); err != nil {
 			return Spawned{}, err
 		}
+		name = freeName(req.Template, observed, removed)
 	}
 	if err := config.CheckInstanceName(name, published.Names()); err != nil {
 		return Spawned{}, err
@@ -142,8 +162,7 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 			return Spawned{}, fmt.Errorf("the name %q is taken: the %s %s already exists", name, taken.kind, r.Name)
 		}
 	}
-	// The home of an instance whose removal did not finish is taken up again by a spawn of the name;
-	// a volume of that name that is not an instance's home is something else's.
+	// A volume of that name that is not an instance's home is something else's.
 	if r := observed.find("volume", homeVolume(project, name)); r != nil && r.Instance != name {
 		return Spawned{}, fmt.Errorf("the name %q is taken: the volume %s already exists", name, r.Name)
 	}
@@ -191,14 +210,32 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	if err != nil {
 		return Spawned{}, err
 	}
-	worktrees := PlanWorktrees(view, name)
-	if err := CheckWorktrees(ctx, c, env, project, dir, worktrees, req.Reuse); err != nil {
-		return Spawned{}, err
+	if req.Name != "" { // a name picked here has nothing left under it
+		if err := findRemoved(); err != nil {
+			return Spawned{}, err
+		}
 	}
-	homeExisted := observed.find("volume", homeVolume(project, name)) != nil
+	left := leftUnder(name, removed)
+	if len(left.Items) > 0 && !req.Reuse {
+		// What was found can be that of a spawn of the name that began meanwhile.
+		if again, err := Observe(ctx, c, project); err != nil {
+			return Spawned{}, err
+		} else if existing, ok := again.Instance(name); ok {
+			return Spawned{}, &ExistsError{Name: name, Template: existing.Template}
+		}
+		return Spawned{}, &LeftError{Left: left}
+	}
+	worktrees := PlanWorktrees(view, name)
+	for _, worktree := range worktrees { // as for the home: a volume without the instance's label is not one egzo made, and no removal would find it
+		if r := observed.find("volume", worktree.Volume); r != nil && r.Instance != name {
+			return Spawned{}, fmt.Errorf("the name %q is taken: the volume %s already exists, and egzo did not make it; delete it with `docker volume rm %s`, or pick another name",
+				name, r.Name, r.Name)
+		}
+	}
+	homeExisted, diskLeft := observed.find("volume", homeVolume(project, name)) != nil, left.has(DataDisk)
 	var own []diskVolume // the volumes that can be disks, and whether this spawn makes them
 	for _, volume := range desired.Volumes {
-		own = append(own, diskVolume{name: volume.Name, target: homeDir, made: !homeExisted})
+		own = append(own, diskVolume{name: volume.Name, target: homeDir, made: !homeExisted && !diskLeft})
 	}
 
 	var undo undoStack
@@ -318,7 +355,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	undo.add(func(ctx context.Context) { _ = c.API.NetworkRemove(ctx, network.Name) })
 	for _, volume := range p.resources.Volumes {
 		if p.homeExisted {
-			fmt.Fprintf(out, "reuse volume %s\n", volume.Name) // the instance's home, left by a removal that did not finish
+			fmt.Fprintf(out, "reuse volume %s\n", volume.Name) // the home an earlier instance left
 			continue
 		}
 		if err := do(Action{Verb: "create", Type: "volume", Name: volume.Name}); err != nil {
@@ -423,19 +460,18 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 	return nil
 }
 
-// freeName is `<template>-<n>` for the first n that no instance has and that no worktree volume or branch of an
-// earlier instance is left under.
-func freeName(ctx context.Context, c *engine.Client, env PrepEnv, observed Observed, project, dir, template string, workspaces map[string]config.ResolvedWorkspace) (string, error) {
-	taken, err := leftOverNames(ctx, c, env, observed, project, dir, workspaces)
-	if err != nil {
-		return "", err
-	}
+// freeName is `<template>-<n>` for the first n that no instance has and that no earlier instance left data under.
+func freeName(template string, observed Observed, removed []RemovedAgent) string {
+	taken := map[string]bool{}
 	for _, name := range observed.InstanceNames() {
 		taken[name] = true
 	}
+	for _, left := range removed {
+		taken[left.Name] = true
+	}
 	for n := 1; ; n++ {
 		if name := fmt.Sprintf("%s-%d", template, n); !taken[name] {
-			return name, nil
+			return name
 		}
 	}
 }
