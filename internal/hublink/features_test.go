@@ -151,6 +151,18 @@ func TestAVerbOfAFeatureNotInUseIsNotAsked(t *testing.T) {
 	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", AHP: true}, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAHPPreview {
 		t.Errorf("a spawn in AHP mode needs ahp-preview: %v", err)
 	}
+	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", Name: "web-1", Reuse: true}, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAgentData {
+		t.Errorf("a spawn that takes up data needs agent-data: %v", err)
+	}
+	if err := peer.Remove(ctx, "a", true, nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAgentData {
+		t.Errorf("an older link would delete the data it is asked to keep: %v", err)
+	}
+	if _, err := peer.Removed(ctx); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAgentData {
+		t.Errorf("removed: %v", err)
+	}
+	if err := peer.Prune(ctx, "web-1", nil); !errors.As(err, &unsupported) || unsupported.Feature != FeatureAgentData {
+		t.Errorf("prune: %v", err)
+	}
 	if _, err := peer.Spawn(ctx, SpawnRequest{Template: "web", Task: "fix it", Unattended: true, StarterName: "Alice"}, nil); err != nil {
 		t.Errorf("a task is core: %v", err)
 	}

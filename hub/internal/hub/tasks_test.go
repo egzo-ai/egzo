@@ -165,12 +165,12 @@ func TestOneTaskAtATimeOnAnAgentAndItIsPartOfTheAgentForEveryone(t *testing.T) {
 	r.store.SetRole(ctx, r.id("web"), carol.ID, rbac.Admin)
 	r.fakes["web"].Hold()
 
-	stop, err := r.hub.StartOperation(ctx, op, VerbStop, r.id("web"), r.aid(r.id("web"), "coder-1"))
+	stop, err := r.hub.StartOperation(ctx, op, VerbStop, r.id("web"), r.aid(r.id("web"), "coder-1"), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var busy BusyError
-	if _, err := r.hub.StartOperation(ctx, carol, VerbRm, r.id("web"), r.aid(r.id("web"), "coder-1")); !errors.As(err, &busy) || busy.Task.ID != stop.ID {
+	if _, err := r.hub.StartOperation(ctx, carol, VerbRm, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.As(err, &busy) || busy.Task.ID != stop.ID {
 		t.Errorf("a removal while it is being stopped: %v", err)
 	}
 	// the task is shown next to what the engine says, never instead of it
@@ -201,7 +201,7 @@ func TestTheSpawnsAndRemovalsOfAProjectRunOneAfterTheOtherInOrder(t *testing.T) 
 	op := r.operator()
 	r.fakes["web"].Hold()
 	first, _ := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "one"})
-	removal, _ := r.hub.StartOperation(ctx, op, VerbRm, r.id("web"), r.aid(r.id("web"), "old"))
+	removal, _ := r.hub.StartOperation(ctx, op, VerbRm, r.id("web"), r.aid(r.id("web"), "old"), false)
 	second, _ := r.hub.StartSpawn(ctx, op, r.id("web"), Spawning{Template: "coder", Name: "two"})
 	eventually(t, "the later ones to wait", func() bool {
 		a, _ := r.agentIn(op, r.id("web"), "two")

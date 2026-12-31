@@ -40,11 +40,13 @@ const (
 	// FeatureGitIdentity is a spawn's GitName, GitEmail and GitCoAuthor: the commit identity a hub user gives an agent whose template
 	// has a git workspace.
 	FeatureGitIdentity = "git-identity"
+	// FeatureAgentData is what removed agents left: removed and prune, a removal's KeepData and a spawn's Reuse.
+	FeatureAgentData = "agent-data"
 )
 
 // Features is what this egzo supports, sorted: what a link says in its Hello (less what the project turned off) and a hub in the verdict
 // that approves a project.
-var Features = []string{FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
+var Features = []string{FeatureAgentData, FeatureAHPPreview, FeatureCore, FeatureFiles, FeatureGitIdentity, FeatureJobs, FeatureMessages, FeaturePreviews, FeatureResources, FeatureTerminal}
 
 // A peer's list of features is untrusted: so many names of so many bytes are taken, and what is not a name is dropped.
 const (
@@ -223,13 +225,16 @@ func VerbFeature(verb string) string {
 		return FeatureAHPPreview
 	case VerbResources:
 		return FeatureResources
+	case VerbRemoved, VerbPrune:
+		return FeatureAgentData
 	case VerbApproveJob, VerbDenyJob, VerbKillJob:
 		return FeatureJobs
 	}
 	return ""
 }
 
-// SpawnNeeds is what a spawn needs beyond core: ahp-preview for AHP mode, git-identity for a commit identity.
+// SpawnNeeds is what a spawn needs beyond core: ahp-preview for AHP mode, git-identity for a commit identity, agent-data to take up
+// what an earlier agent left.
 func SpawnNeeds(s SpawnRequest) []string {
 	var needs []string
 	if s.AHP {
@@ -237,6 +242,9 @@ func SpawnNeeds(s SpawnRequest) []string {
 	}
 	if s.GitName != "" || s.GitEmail != "" {
 		needs = append(needs, FeatureGitIdentity)
+	}
+	if s.Reuse {
+		needs = append(needs, FeatureAgentData)
 	}
 	return needs
 }

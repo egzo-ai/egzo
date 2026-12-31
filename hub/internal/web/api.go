@@ -127,7 +127,7 @@ func errorAs[E error](err error) E {
 }
 
 // beingDone says what a task does to its agent: "agent-3 is being removed".
-var beingDone = map[string]string{hub.VerbSpawn: "made", hub.VerbStart: "started", hub.VerbStop: "stopped", hub.VerbRm: "removed"}
+var beingDone = map[string]string{hub.VerbSpawn: "made", hub.VerbStart: "started", hub.VerbStop: "stopped", hub.VerbRm: "removed", hub.VerbPrune: "cleaned up"}
 
 // decode reads a JSON body of a state-changing request.
 func decode(w http.ResponseWriter, r *http.Request, into any) bool {
@@ -300,8 +300,8 @@ type projectJSON struct {
 // it ran).
 type taskJSON struct {
 	ID        string     `json:"id"`
-	Verb      string     `json:"verb"`  // spawn, start, stop or rm
-	Agent     actorJSON  `json:"agent"` // a spawn that has not made it yet has its name and no id
+	Verb      string     `json:"verb"`  // spawn, start, stop, rm or prune
+	Agent     actorJSON  `json:"agent"` // a spawn that has not made it yet, and a prune, have its name and no id
 	Template  string     `json:"template,omitempty"`
 	Creator   actorJSON  `json:"creator"` // who asked
 	State     string     `json:"state"`
@@ -577,13 +577,14 @@ func (s *Server) spawn(w http.ResponseWriter, r *http.Request, user store.User) 
 		RichUI               bool
 		GitName, GitEmail    string
 		GitCoAuthor          bool
+		Reuse                bool
 	}
 	if !decode(w, r, &body) {
 		return
 	}
 	t, err := s.hub.StartSpawn(r.Context(), user, r.PathValue("project"), hub.Spawning{Template: strings.TrimSpace(body.Template),
 		Name: strings.TrimSpace(body.Name), Task: strings.TrimSpace(body.Task), Unattended: body.Unattended, RichUI: body.RichUI,
-		GitName: strings.TrimSpace(body.GitName), GitEmail: strings.TrimSpace(body.GitEmail), GitCoAuthor: body.GitCoAuthor})
+		GitName: strings.TrimSpace(body.GitName), GitEmail: strings.TrimSpace(body.GitEmail), GitCoAuthor: body.GitCoAuthor, Reuse: body.Reuse})
 	if err != nil {
 		s.problem(w, r, err)
 		return
@@ -598,7 +599,13 @@ func (s *Server) operate(w http.ResponseWriter, r *http.Request, user store.User
 		s.apiFail(w, http.StatusNotFound, "not_found", "There is nothing here.")
 		return
 	}
-	t, err := s.hub.StartOperation(r.Context(), user, verb, project, agent)
+	var body struct {
+		KeepData bool // rm
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	t, err := s.hub.StartOperation(r.Context(), user, verb, project, agent, body.KeepData)
 	if err != nil {
 		s.problem(w, r, err)
 		return

@@ -358,7 +358,7 @@ func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnReque
 		git = &gitident.Identity{Name: s.GitName, Email: s.GitEmail, CoAuthor: s.GitCoAuthor}
 	}
 	return d.spawn(ctx, project, stack.SpawnRequest{Template: s.Template, Name: s.Name, Actor: s.Actor, StarterName: s.StarterName, Task: s.Task,
-		Unattended: s.Unattended, AHP: s.AHP, GitIdentity: git}, progress)
+		Unattended: s.Unattended, AHP: s.AHP, GitIdentity: git, Reuse: s.Reuse}, progress)
 }
 
 func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (string, error) {
@@ -366,21 +366,30 @@ func (d *Engine) spawn(ctx context.Context, project string, request stack.SpawnR
 	return spawned.Name, err
 }
 
-func (d *Engine) spawnResult(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (stack.Spawned, error) {
+// lock takes the project's lock, for a change to its containers and volumes, and reads what is published.
+func (d *Engine) lock(ctx context.Context, project string, progress func(string)) (stack.Published, func(), error) {
 	published, err := stack.ReadPublished(ctx, d.client, project)
 	if err != nil {
-		return stack.Spawned{}, err
+		return stack.Published{}, nil, err
 	}
 	progress("take the project's lock")
 	release, err := stack.LockWait(ctx, d.client, project, published.Image, 30*time.Second)
 	if err != nil {
+		return stack.Published{}, nil, err
+	}
+	return published, func() {
+		if err := release(); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: the project lock was not released: %v\n", err)
+		}
+	}, nil
+}
+
+func (d *Engine) spawnResult(ctx context.Context, project string, request stack.SpawnRequest, progress func(string)) (stack.Spawned, error) {
+	_, release, err := d.lock(ctx, project, progress)
+	if err != nil {
 		return stack.Spawned{}, err
 	}
-	defer func() {
-		if releaseErr := release(); releaseErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: the project lock was not released: %v\n", releaseErr)
-		}
-	}()
+	defer release()
 	return stack.Spawn(ctx, d.client, project, "", request, &steps{progress: progress})
 }
 
@@ -419,27 +428,65 @@ func (d *Engine) Stop(ctx context.Context, project, agent string) error {
 	return d.client.API.ContainerStop(ctx, target.ID, container.StopOptions{Timeout: &timeout})
 }
 
-func (d *Engine) Remove(ctx context.Context, project, agent string, progress func(string)) error {
-	published, err := stack.ReadPublished(ctx, d.client, project)
+func (d *Engine) Remove(ctx context.Context, project, agent string, keepData bool, progress func(string)) error {
+	published, release, err := d.lock(ctx, project, progress)
 	if err != nil {
 		return err
 	}
-	progress("take the project's lock")
-	release, err := stack.LockWait(ctx, d.client, project, published.Image, 30*time.Second)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if releaseErr := release(); releaseErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: the project lock was not released: %v\n", releaseErr)
-		}
-	}()
+	defer release()
 	observed, target, err := d.instance(ctx, project, agent)
 	if err != nil {
 		return err
 	}
 	env := stack.PrepEnv{Image: published.Image, User: published.User}
-	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{target.Instance}, stack.RemoveOptions{Force: true}, &steps{progress: progress})
+	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{target.Instance}, stack.RemoveOptions{Force: true, KeepData: keepData}, &steps{progress: progress})
+	return err
+}
+
+// Removed lists the agents that are gone and left data.
+func (d *Engine) Removed(ctx context.Context, project string) ([]hublink.RemovedAgent, error) {
+	published, err := stack.ReadPublished(ctx, d.client, project)
+	if err != nil {
+		return nil, err
+	}
+	observed, err := stack.Observe(ctx, d.client, project)
+	if err != nil {
+		return nil, err
+	}
+	found, err := stack.FindRemoved(ctx, d.client, stack.PrepEnv{Image: published.Image, User: published.User}, observed, project, published.Dir)
+	if err != nil {
+		return nil, err
+	}
+	removed := make([]hublink.RemovedAgent, 0, len(found))
+	for _, left := range found {
+		agent := hublink.RemovedAgent{Name: left.Name, Template: left.Template, Actor: left.Actor}
+		for _, item := range left.Items {
+			agent.Items = append(agent.Items, hublink.AgentData(item))
+		}
+		removed = append(removed, agent)
+	}
+	return removed, nil
+}
+
+// Prune deletes what the agent that had this name left. It fails for a name an agent has now, or that has nothing left.
+func (d *Engine) Prune(ctx context.Context, project, name string, progress func(string)) error {
+	if !names.Instance(name) {
+		return fmt.Errorf("%q is no agent's name", name)
+	}
+	published, release, err := d.lock(ctx, project, progress)
+	if err != nil {
+		return err
+	}
+	defer release()
+	observed, err := stack.Observe(ctx, d.client, project)
+	if err != nil {
+		return err
+	}
+	if _, ok := observed.Instance(name); ok {
+		return fmt.Errorf("there is an agent %q now: its data is in use", name)
+	}
+	env := stack.PrepEnv{Image: published.Image, User: published.User}
+	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{name}, stack.RemoveOptions{}, &steps{progress: progress})
 	return err
 }
 

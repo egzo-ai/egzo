@@ -50,6 +50,7 @@ type Engine struct {
 	servers    map[string]*server // what listens in an agent, by "agent:port"
 	workspaces []links.Workspace
 	resources  []links.Resources
+	removed    []links.RemovedAgent                          // what agents that are gone left: SetRemoved, Remove with keepData
 	files      map[string]*server                            // the file server of a workspace, by "workspace/instance"
 	jobs       map[string]*fakeJob                           // job requests seeded by a test or the e2e server, by job id
 	ahps       map[string]func(conn net.Conn, readOnly bool) // the AHP server of an agent: ServeAHP
@@ -804,6 +805,12 @@ func (e *Engine) Spawn(ctx context.Context, s links.SpawnRequest, progress func(
 	} else if _, err := e.agent(name); err == nil {
 		return "", fmt.Errorf("instance %q already exists", name)
 	}
+	if left := e.leftUnder(name); left >= 0 {
+		if !s.Reuse {
+			return "", fmt.Errorf("an earlier instance %q left data", name)
+		}
+		e.removed = slices.Delete(e.removed, left, left+1)
+	}
 	e.record("spawn %s %s", name, actor)
 	e.spawns = append(e.spawns, s)
 	e.project.Agents = append(e.project.Agents, links.Agent{Name: name, ID: newInstanceID(), Template: template, State: "running", Activity: "idle", Actor: actor,
@@ -852,9 +859,14 @@ func (e *Engine) Stop(ctx context.Context, agent string) error {
 }
 
 // Remove removes an agent.
-func (e *Engine) Remove(ctx context.Context, agent string, progress func(string)) error {
+func (e *Engine) Remove(ctx context.Context, agent string, keepData bool, progress func(string)) error {
 	if err := e.unsupported(hublink.VerbFeature(hublink.VerbRemove)); err != nil {
 		return err
+	}
+	if keepData {
+		if err := e.unsupported(hublink.FeatureAgentData); err != nil {
+			return err
+		}
 	}
 	project := e.project.Name
 	progress(fmt.Sprintf("remove container %s-%s-1", project, agent))
@@ -869,13 +881,66 @@ func (e *Engine) Remove(ctx context.Context, agent string, progress func(string)
 	if err != nil {
 		return err
 	}
-	e.record("rm %s", gone.Name)
+	if keepData {
+		e.record("rm %s keep-data", gone.Name)
+		e.removed = append(e.removed, links.RemovedAgent{Name: gone.Name, Template: gone.Template, Actor: gone.Actor,
+			Items: []links.AgentData{{Kind: hublink.DataHome, Name: project + "_" + gone.Name + "-home"}}})
+	} else {
+		e.record("rm %s", gone.Name)
+	}
 	for i := range e.project.Agents {
 		if e.project.Agents[i].Name == agent || e.project.Agents[i].ID == agent {
 			e.project.Agents = append(e.project.Agents[:i], e.project.Agents[i+1:]...)
 			break
 		}
 	}
+	return nil
+}
+
+// SetRemoved sets what agents that are gone left.
+func (e *Engine) SetRemoved(list ...links.RemovedAgent) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.removed = list
+}
+
+func (e *Engine) leftUnder(name string) int {
+	return slices.IndexFunc(e.removed, func(left links.RemovedAgent) bool { return left.Name == name })
+}
+
+// Removed lists what agents that are gone left.
+func (e *Engine) Removed(ctx context.Context) ([]links.RemovedAgent, error) {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbRemoved)); err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.dropped(); err != nil {
+		return nil, err
+	}
+	return slices.Clone(e.removed), nil
+}
+
+// Prune deletes what an agent that is gone left.
+func (e *Engine) Prune(ctx context.Context, name string, progress func(string)) error {
+	if err := e.unsupported(hublink.VerbFeature(hublink.VerbPrune)); err != nil {
+		return err
+	}
+	progress(fmt.Sprintf("remove volume %s_%s-home", e.project.Name, name))
+	if err := e.wait(ctx); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.dropped(); err != nil {
+		return err
+	}
+	left := e.leftUnder(name)
+	if left < 0 {
+		return fmt.Errorf("no instance %q in this project, and none that left data", name)
+	}
+	e.record("prune %s", name)
+	e.removed = slices.Delete(e.removed, left, left+1)
 	return nil
 }
 

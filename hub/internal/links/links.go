@@ -24,8 +24,12 @@ type Engine interface {
 	People(ctx context.Context, people map[string]Person) error
 	Start(ctx context.Context, agent string) error
 	Stop(ctx context.Context, agent string) error
-	// Remove removes an instance and what it owns, calling progress with each step, as `egzo agent rm` prints them.
-	Remove(ctx context.Context, agent string, progress func(step string)) error
+	// Remove removes an instance and all it has, with keepData not its data, calling progress with each step, as `egzo agent rm` prints them.
+	Remove(ctx context.Context, agent string, keepData bool, progress func(step string)) error
+	// Removed lists the agents that are gone and left data, by name.
+	Removed(ctx context.Context) ([]RemovedAgent, error)
+	// Prune deletes what the agent that had this name left. A name an agent has now is refused.
+	Prune(ctx context.Context, name string, progress func(step string)) error
 	// Attach connects a terminal to an agent's session until it ends or ctx is cancelled.
 	Attach(ctx context.Context, agent string, term Terminal) error
 	// DialPort connects to a port an agent exposed. ctx covers the dial and nothing after it, as with a net.Dialer: the connection lasts until
@@ -105,6 +109,8 @@ type (
 	Worktree         = hublink.Worktree
 	Resources        = hublink.Resources
 	Usage            = hublink.Usage
+	RemovedAgent     = hublink.RemovedAgent
+	AgentData        = hublink.AgentData
 	Size             = hublink.Size
 	Terminal         = hublink.Terminal
 	Hello            = hublink.Hello

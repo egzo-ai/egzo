@@ -337,3 +337,32 @@ type TemplateServices struct {
 	// its key. None for a harness egzo knows nothing of, or a profile that has no such service.
 	Model []string `json:",omitempty"`
 }
+
+// The kinds of what an agent leaves.
+const (
+	DataHome     = "home"
+	DataDisk     = "disk"
+	DataWorktree = "worktree"
+	DataBranch   = "branch"
+)
+
+// RemovedAgent is an agent that is gone and left data: what the project still holds under a name no agent has.
+type RemovedAgent struct {
+	Name string
+	// Template and Actor are the gone agent's, when its data says them: a branch or a disk image alone does not.
+	Template string `json:",omitempty"`
+	Actor    string `json:",omitempty"`
+	Items    []AgentData
+}
+
+// AgentData is one thing an agent left.
+type AgentData struct {
+	Kind      string // DataHome and the others
+	Workspace string `json:",omitempty"` // the git workspace of a worktree or a branch
+	Name      string // the volume of a home or a worktree, the branch, or the file of a disk image
+	// Bytes is what a disk image takes on the host.
+	Bytes *int64 `json:",omitempty"`
+	// Unpushed counts the commits of a branch that are on no branch of the remote; Committed is when its last one was made.
+	Unpushed  *int       `json:",omitempty"`
+	Committed *time.Time `json:",omitempty"`
+}
