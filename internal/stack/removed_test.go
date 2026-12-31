@@ -11,7 +11,7 @@ import (
 	"github.com/egzo-ai/egzo/internal/gitprep"
 )
 
-func TestLeftoversAreWhatNoInstanceHas(t *testing.T) {
+func TestRemovedAgentsAreWhatNoInstanceHas(t *testing.T) {
 	observed := Observed{Resources: []Resource{
 		{Type: "container", Name: "p-live", Instance: "live", Kind: kindAgent},
 		{Type: "volume", Name: "p_live-home", Instance: "live", Kind: kindAgent},
@@ -32,11 +32,11 @@ func TestLeftoversAreWhatNoInstanceHas(t *testing.T) {
 		Images: map[string]int64{"p_gone-home.img": 4096, "p_live-home.img": 1, "other_x-home.img": 1, "stray.img": 1},
 	}
 	var got []string
-	for _, left := range leftoversOf(observed, "p", contents) {
+	for _, left := range removedOf(observed, "p", contents) {
 		got = append(got, left.Name+" "+left.Template+" "+left.Actor)
 		for _, item := range left.Items {
 			got = append(got, "  "+item.Kind+" "+item.Workspace+" "+item.Name)
-			if (item.Kind == LeftoverBranch) != (item.Unpushed != nil && item.Committed != nil) || (item.Kind == LeftoverDisk) != (item.Bytes != nil) {
+			if (item.Kind == DataBranch) != (item.Unpushed != nil && item.Committed != nil) || (item.Kind == DataDisk) != (item.Bytes != nil) {
 				t.Errorf("%s says what is not its own, or not what is: %+v", item.Name, item)
 			}
 		}
@@ -46,9 +46,9 @@ func TestLeftoversAreWhatNoInstanceHas(t *testing.T) {
 		"old  ", "  branch repo egzo/old",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("leftovers:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		t.Errorf("removed agents:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if none := leftoversOf(Observed{}, "p", VolumeContents{}); none == nil || len(none) != 0 {
-		t.Errorf("no leftovers = %#v, want an empty list, which is [] in JSON", none)
+	if none := removedOf(Observed{}, "p", VolumeContents{}); none == nil || len(none) != 0 {
+		t.Errorf("none = %#v, want an empty list, which is [] in JSON", none)
 	}
 }

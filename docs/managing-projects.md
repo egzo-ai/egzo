@@ -151,7 +151,7 @@ sidecars.
 ```bash
 egzo agent rm NAME...          # an instance: container, network, home volume; its worktrees stay (--worktrees deletes them)
 egzo agent rm --stale       # remove instances matching a filter (see --help)
-egzo agent leftovers        # what removed instances left: worktrees, branches with their unpushed commits, homes, disk images
+egzo agent ls --removed     # what removed instances left: worktrees, branches with their unpushed commits, homes, disk images
 egzo project down                # the whole project: sidecars, networks, volumes, CA. Refused while an agent runs
 egzo project down --force        # removes the running agents too, with their homes
 docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one (a base clone after its worktrees)

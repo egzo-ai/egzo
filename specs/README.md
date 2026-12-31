@@ -358,7 +358,7 @@ it covers and how the project it runs on is shared.
 | `system/test_system_check.py` | `egzo system check`: engine, isolation, log driver, git |
 | `agent/test_agent_spawn.py` | `agent spawn`: names, exit 17, published templates, `-m`, `--wait`, `--attach`, refusals |
 | `agent/test_agent_lifecycle.py` | `ps`, `agent ls`, `agent rm` and its filters, `start`, `stop`, what a removed container leaves |
-| `agent/test_agent_leftovers.py` | `agent leftovers`: what instances that are gone left, by name: homes, disk images, worktrees, branches |
+| `agent/test_agent_removed.py` | `agent ls --removed`: the instances that are gone and what they left: homes, disk images, worktrees, branches |
 | `agent/test_agent_stale.py` | stale instances, the `up` refusal, `down` and a name that was an instance |
 | `agent/test_agent_docker.py` | Docker inside an agent with `drop_capabilities: false`, on the harness image with Docker (sysbox only) |
 | `agent/test_agent_containers.py` | the network, who an agent runs as, limits, whether it runs under gVisor or sysbox on those platforms, and the workspace volumes it mounts |
