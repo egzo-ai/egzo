@@ -5,8 +5,7 @@
   </picture>
 </h1>
 
-**An exoskeleton for your agents.** Don't lock your agents in a restrictive sandbox. Give them a suit they can work in at full power,
-while you control what they reach.
+**An exoskeleton for your agents.** Let them work at full power, while you control what they reach.
 
 [Website](https://egzo.ai/) · [Quick start](https://egzo.ai/docs/quick-start/) · [Documentation](https://egzo.ai/docs/) ·
 [Examples](https://github.com/egzo-ai/egzo-examples)
