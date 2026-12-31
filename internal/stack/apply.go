@@ -119,10 +119,14 @@ func run(ctx context.Context, c *engine.Client, desired Desired, action Action) 
 	return fmt.Errorf("no such action")
 }
 
+// forceRemove removes a container, running or not, with the anonymous volumes the engine made for the VOLUMEs of its image: nothing else
+// uses them, and no label says whose they are. Volumes with a name stay.
+var forceRemove = container.RemoveOptions{Force: true, RemoveVolumes: true}
+
 func removeContainer(ctx context.Context, c *engine.Client, id string) error {
 	timeout := stopTimeoutSeconds
 	_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
-	err := c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	err := c.API.ContainerRemove(ctx, id, forceRemove)
 	if cerrdefs.IsNotFound(err) {
 		return nil // already gone: a file helper may have removed itself after the listing
 	}
@@ -256,17 +260,17 @@ func createContainerSpec(ctx context.Context, c *engine.Client, spec ContainerSp
 	}
 	if spec.Identity.Kind == kindAgent || spec.Identity.Kind == kindJob {
 		if err := ensureUserEntry(ctx, c, created.ID, spec.Env); err != nil {
-			_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
+			_ = c.API.ContainerRemove(ctx, created.ID, forceRemove) // best effort cleanup
 			return "", err
 		}
 	}
 	if err := chownVolumes(ctx, c, prepImage, spec.User, spec.OwnedVolumes, spec.Identity); err != nil {
-		_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
+		_ = c.API.ContainerRemove(ctx, created.ID, forceRemove) // best effort cleanup
 		return "", err
 	}
 	if spec.ExtraNetwork != "" {
 		if err := c.API.NetworkConnect(ctx, spec.ExtraNetwork, created.ID, &network.EndpointSettings{}); err != nil {
-			_ = c.API.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
+			_ = c.API.ContainerRemove(ctx, created.ID, forceRemove) // best effort cleanup
 			return "", err
 		}
 	}

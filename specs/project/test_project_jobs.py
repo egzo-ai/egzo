@@ -58,9 +58,9 @@ def document(engine, egzo, hub, ssh_server, ssh_image):
 
 @pytest.fixture(scope="module")
 def ssh_job_image(engine, registry):
-    """A job image with openssh-client: the specs' base image, pushed to the test registry, since `up` pins a job's image to the
+    """A job image with openssh-client and a VOLUME: the specs' base image, pushed to the test registry, since `up` pins a job's image to the
     digest a registry gave it."""
-    return registry.push(engine.base_image(), "egzo-spec-base", engine.base_image().split(":")[1])
+    return registry.push(engine.volume_image(), "egzo-spec-agent-volume", engine.volume_image().split(":")[1])
 
 
 @pytest.fixture(scope="module")
@@ -559,6 +559,19 @@ def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
     assert event["Job"]["killed_by"] == "user:7" and "killed" in event["Job"]["reason"], event
     assert eventually(lambda: gone(engine, project, job))
+
+
+def test_a_jobs_anonymous_volume_goes_with_it(project, coder, fake_hub, engine):
+    """The engine makes one for each VOLUME of the job's image, with no label that says whose it is (#657)."""
+    job, request = approve(fake_hub, project, coder, template="ssh",
+                           files={"sleep.sh": "#!/bin/sh\nsleep 50\n"}, command=["./sleep.sh"])
+    container = f"{project.name}-job-{job.lower()}"
+    assert eventually(lambda: engine.run("container", "inspect", container).returncode == 0), "the job runs"
+    volume = engine.anonymous_volume(container)
+    assert engine.volume_exists(volume)
+    fake_hub.must(project.name, "kill_job", Job=job, Request=request, Actor="user:7")
+    assert eventually(lambda: gone(engine, project, job), 30)
+    assert not engine.volume_exists(volume)
 
 
 def host_pids_max(raw):

@@ -97,7 +97,7 @@ func lock(ctx context.Context, c *engine.Client, project, image string, wait tim
 				defer cancel()
 				// by id: a lease that expired and was taken over is somebody else's now, and is not ours to remove.
 				// A lease that is gone already is released (taken over after we expired, or removed by unlock).
-				err := c.API.ContainerRemove(cleanup, id, container.RemoveOptions{Force: true})
+				err := c.API.ContainerRemove(cleanup, id, forceRemove)
 				if err == nil || engine.IsNoSuchContainer(err) {
 					return nil
 				}
@@ -158,7 +158,7 @@ func takeLease(ctx context.Context, c *engine.Client, project, image string) (st
 		}
 		// expired, or its holder is proven gone. Removed by the id that was read: another command may have replaced it
 		// since, and that lease is live.
-		if err := c.API.ContainerRemove(ctx, lease.id, container.RemoveOptions{Force: true}); err != nil && !engine.IsNoSuchContainer(err) {
+		if err := c.API.ContainerRemove(ctx, lease.id, forceRemove); err != nil && !engine.IsNoSuchContainer(err) {
 			return "", fmt.Errorf("take over the expired project lock: %w", err)
 		}
 	}
@@ -198,7 +198,7 @@ func Unlock(ctx context.Context, c *engine.Client, project string) (holder strin
 	if err != nil || !ok {
 		return "", false, err
 	}
-	if err := c.API.ContainerRemove(ctx, LockName(project), container.RemoveOptions{Force: true}); err != nil && !engine.IsNoSuchContainer(err) {
+	if err := c.API.ContainerRemove(ctx, LockName(project), forceRemove); err != nil && !engine.IsNoSuchContainer(err) {
 		return found.holder, true, fmt.Errorf("remove the project lock: %w", err)
 	}
 	return found.holder, true, nil

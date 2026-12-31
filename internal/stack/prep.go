@@ -79,7 +79,7 @@ func RunPrep(ctx context.Context, c *engine.Client, spec PrepSpec) (string, erro
 		// the caller's context may be the thing that ended
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stop()
-		_ = c.API.ContainerRemove(cleanup, created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
+		_ = c.API.ContainerRemove(cleanup, created.ID, forceRemove) // best effort cleanup
 	}()
 	if err := c.API.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
 		return "", err

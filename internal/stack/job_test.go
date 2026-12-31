@@ -132,7 +132,7 @@ func TestCleanupJobRemovesItsContainerAndNetwork(t *testing.T) {
 			reply(204, nil)
 		case r.Method == "DELETE" && has("/containers/cid"):
 			mu.Lock()
-			removed = append(removed, "container")
+			removed = append(removed, "container v="+r.URL.Query().Get("v"))
 			mu.Unlock()
 			reply(204, nil)
 		case r.Method == "GET" && has("/networks"):
@@ -166,7 +166,7 @@ func TestCleanupJobRemovesItsContainerAndNetwork(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	got := strings.Join(removed, ",")
-	for _, want := range []string{"container", "disconnect p-control-1", "disconnect p-proxy-1", "network"} {
+	for _, want := range []string{"container v=1", "disconnect p-control-1", "disconnect p-proxy-1", "network"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("cleanup did %q, lacks %q", got, want)
 		}
