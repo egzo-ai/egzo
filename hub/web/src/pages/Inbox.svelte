@@ -237,7 +237,10 @@
   .more { justify-self: start; font: inherit; font-size: var(--text-xs); color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
   .answer .said { min-width: 0; overflow-wrap: anywhere; }
   .card .actions { gap: var(--space-2); align-items: center; margin-top: var(--space-1); }
-  .card .actions .btn, .card .write .btn { height: 32px; padding: 0 var(--space-3); font-size: var(--text-xs); border-radius: var(--radius-2); }
+  .card .actions .btn, .card .write .btn { height: auto; min-height: 32px; max-width: 100%; padding: 6px var(--space-3); font-size: var(--text-xs); line-height: 1.35; border-radius: var(--radius-2); }
+  /* a choice can be a whole sentence: let it wrap inside the card instead of running off the screen */
+  .card .actions .btn { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+  .card .actions .btn[data-variant="primary"] { text-align: left; }
   .write { display: grid; gap: var(--space-2); }
   .write .row { display: flex; gap: var(--space-2); }
   .job-meta { margin: 0; font-size: var(--text-xs); }

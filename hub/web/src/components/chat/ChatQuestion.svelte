@@ -181,8 +181,8 @@
   .field legend { padding: 0; margin-bottom: 8px; color: var(--text); }
   .qt { font-weight: 600; margin-right: 6px; }
   .req { color: var(--status-error); }
-  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
-  .choice { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); cursor: pointer; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .choice { font: inherit; font-size: 14px; line-height: 1.35; max-width: 100%; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); cursor: pointer; white-space: normal; text-align: left; overflow-wrap: anywhere; }
   .choice:hover:not(:disabled) { border-color: var(--accent); }
   .choice[data-recommended] { border-color: var(--accent); }
   .choice:first-child { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
