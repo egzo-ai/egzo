@@ -1,0 +1,33 @@
+# A demo project for the hub inside the sandbox: no model, no credential, nothing reached outside.
+# Its agents run a stand-in TUI, so the hub has a project, agents, terminals and statuses to show.
+hub: http://172.17.0.1:8080
+
+secret_key: env/EGZO_PROJECT_SECRET_KEY
+
+egress:
+  default:
+    allow: []          # the demo agents reach nothing; they need nothing
+  scripted:
+    allow: [models.opencode.ai]   # what the opencode harness asks for; the scripted agent never reaches it
+
+workspaces:
+  notes: {}            # a directory workspace, shared by every agent
+
+agents:
+  coder:
+    harness: custom
+    image: egzo-demo-harness:dev
+    workspaces: [notes]
+    env:
+      DEMO_MODE: chat
+  shell:
+    harness: custom
+    image: egzo-demo-harness:dev
+    workspaces: [notes]
+    env:
+      DEMO_MODE: shell
+  scripted:            # the hub's Rich UI chat, with the turns played by a scripted AHP server: no model, no credential, no network
+    harness: opencode
+    egress: scripted
+    image: egzo-demo-scripted:dev
+    workspaces: [notes]

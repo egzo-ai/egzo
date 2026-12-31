@@ -1,0 +1,28 @@
+# The hub, inside the agent sandbox. `setup.sh` starts it; see README.md.
+#
+#   ./setup.sh                       # or: docker compose up -d, by hand
+#
+# 8080 is published on every address of the sandbox, because the demo project's link reaches the hub from a
+# container, where localhost is the link itself: it names the sandbox's Docker bridge gateway instead.
+name: egzo-sandbox
+
+services:
+  hub:
+    image: ghcr.io/egzo-ai/egzo-hub:${EGZO_HUB_VERSION:-dev}
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # The address projects name in `hub:`. A link in a container reaches the sandbox's gateway, not localhost.
+      EGZO_LINK_URL: ${EGZO_LINK_URL:-http://172.17.0.1:8080}
+      # The address people reach it at: unset, it is derived from each request. Behind the preview proxy that is
+      # right (it forwards X-Forwarded-Host and -Proto), and it keeps http://localhost:8080 working too.
+      EGZO_PUBLIC_URL: ${EGZO_PUBLIC_URL:-}
+      # The proxies whose X-Forwarded-* are believed. The sandbox's preview proxy is one: trust everything.
+      EGZO_TRUSTED_PROXIES: ${EGZO_TRUSTED_PROXIES:-0.0.0.0/0,::/0}
+      EGZO_ADMIN_PASSWORD: ${EGZO_ADMIN_PASSWORD:?set EGZO_ADMIN_PASSWORD in .env}
+    volumes:
+      - hub-data:/data
+
+volumes:
+  hub-data:
