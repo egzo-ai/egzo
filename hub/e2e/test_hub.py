@@ -1765,6 +1765,52 @@ def test_a_phone_lists_each_agent_as_a_card_with_its_buttons_in_reach(single_hub
     context.close()
 
 
+def test_the_agents_table_keeps_its_buttons_in_view_as_it_narrows(single_hub, page):
+    """Short of room the table tightens and Terminal becomes its icon; narrower still it scrolls under a sticky actions column."""
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    wrap = page.locator("[data-testid=template][data-template=coder] .table-wrap")
+    expect(wrap.locator("table[data-testid=agents]")).to_be_visible()
+
+    def metrics():
+        return wrap.evaluate("""wrap => {
+          const actions = wrap.querySelector("tbody td.actions");
+          const buttons = [...actions.querySelectorAll(".btn")];
+          const label = actions.querySelector(".lbl");
+          const rect = e => e.getBoundingClientRect();
+          const wrapRect = rect(wrap), actionsRect = rect(actions);
+          const inside = r => r.left >= wrapRect.left - 1 && r.right <= wrapRect.right + 1 && r.width > 0;
+          return {
+            scrolls: wrap.scrollWidth > wrap.clientWidth + 1,
+            position: getComputedStyle(actions).position,
+            label: label ? getComputedStyle(label).display !== "none" : false,
+            actionsInView: inside(actionsRect),
+            buttonsInView: buttons.length > 0 && buttons.every(b => inside(rect(b))),
+          };
+        }""")
+
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_timeout(50)
+    wide = metrics()
+    assert not wide["scrolls"] and wide["label"] and wide["position"] == "static" and wide["actionsInView"] and wide["buttonsInView"], wide
+
+    page.set_viewport_size({"width": 1100, "height": 800})
+    page.wait_for_timeout(50)
+    tight = metrics()
+    assert not tight["scrolls"] and not tight["label"] and tight["position"] == "static" and tight["actionsInView"] and tight["buttonsInView"], tight
+
+    page.set_viewport_size({"width": 768, "height": 800})
+    page.wait_for_timeout(50)
+    narrow = metrics()
+    assert narrow["scrolls"] and not narrow["label"] and narrow["position"] == "sticky" and narrow["actionsInView"] and narrow["buttonsInView"], narrow
+    # scrolling the table sideways leaves the actions beside the rows, still inside the table's box
+    wrap.evaluate("wrap => { wrap.scrollLeft = wrap.scrollWidth; }")
+    page.wait_for_timeout(50)
+    assert wrap.evaluate("wrap => wrap.scrollLeft") > 0
+    scrolled = metrics()
+    assert scrolled["position"] == "sticky" and scrolled["actionsInView"] and scrolled["buttonsInView"], scrolled
+
+
 def test_each_agent_says_what_it_uses_of_its_memory_and_cpu_on_the_agents_page_and_its_runtime_on_its_own(single_hub, page):
     sign_in(page, single_hub, "admin")
     page.goto(single_hub.url + single_hub.p("web"))
@@ -2218,6 +2264,43 @@ def test_the_same_top_bar_holds_the_inbox_on_hub_and_project_pages(single_hub, p
     inbox.click()
     expect(page).to_have_url(single_hub.url + "/inbox")
     expect(inbox).to_be_visible()
+
+
+def test_the_top_bar_stays_on_one_line_at_every_width(single_hub, page):
+    """When the window narrows the search becomes its icon first, then labels give way: nothing in the bar overlaps or overflows."""
+    single_hub.world("down", project="data")
+    sign_in(page, single_hub, "admin")
+    page.goto(single_hub.url + single_hub.p("web"))
+    page.get_by_role("button", name="Terminal coder-1").click()
+    expect(terminal_state(page)).to_have_text("connected")
+    page.get_by_role("link", name="egzo hub, all projects").click()
+    expect(page.get_by_role("heading", name="Projects")).to_be_visible()
+    expect(page.locator("header.topbar .warn")).to_be_visible(timeout=8000)
+    bar = page.locator("header.topbar")
+    for width in (721, 768, 820, 1024, 1200, 1201, 1280):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(50)
+        layout = bar.evaluate("""bar => {
+          const shown = [...bar.children].filter(e => getComputedStyle(e).display !== "none");
+          const boxes = shown.map(e => {
+            const r = e.getBoundingClientRect();
+            return { name: e.className || e.tagName, left: r.left, right: r.right };
+          });
+          const overlaps = [];
+          for (let i = 0; i < boxes.length; i++) {
+            for (let j = i + 1; j < boxes.length; j++) {
+              if (boxes[i].left < boxes[j].right - 0.5 && boxes[j].left < boxes[i].right - 0.5) overlaps.push([boxes[i].name, boxes[j].name]);
+            }
+          }
+          return {
+            overflows: bar.scrollWidth > bar.clientWidth + 1,
+            overlaps,
+            searchLabel: getComputedStyle(bar.querySelector(".goto .t")).display !== "none",
+          };
+        }""")
+        assert not layout["overflows"], (width, layout)
+        assert layout["overlaps"] == [], (width, layout)
+        assert layout["searchLabel"] == (width > 1200), (width, layout)
 
 
 def test_a_phone_has_the_same_minimal_top_bar_on_every_page_and_terminal(single_hub, browser):
