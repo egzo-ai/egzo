@@ -84,17 +84,28 @@ def test_the_home_of_a_removal_that_did_not_finish_is_listed(sandbox, engine):
     assert halfway["items"]["home"] == {"kind": "home", "name": p.home_volume("halfway")} and halfway["template"] == "plain"
 
 
-def test_a_disk_image_whose_home_is_gone_is_listed_with_the_space_it_takes(sandbox, engine):
+@pytest.fixture
+def disk_image(sandbox, engine):
+    """The disk image of the home of `imaged`, which has no home, made as egzo makes one: sparse, and readable by root alone."""
     p = sandbox
     disks, image = f"{p.name}_disks", f"{p.home_volume('imaged')}.img"
     labels = [f"{LABEL_PREFIX}{key}={value}" for key, value in {"project": p.name, "service": "disks", "kind": "disks"}.items()]
     created = engine.run("volume", "create", *[word for label in labels for word in ("--label", label)], disks)
     assert created.returncode == 0, created.stderr
     try:
-        # as egzo makes one: sparse, and readable by root alone
-        made = engine.in_volumes({disks: "/d"}, f"truncate -s 1G /d/{image} && chmod 600 /d/{image}")
+        made = engine.in_volumes({disks: "/d"}, f"truncate -s 1G /d/{image} && chmod 600 /d/{image} && touch /d/other.img")
         assert made.returncode == 0, made.stderr
-        disk = removed(p)["imaged"]["items"]["disk"]
-        assert disk["name"] == image and disk["bytes"] < 1 << 20, "what it takes on the host, not its size"
+        yield image
     finally:
         engine.run("volume", "rm", "-f", disks)
+
+
+def test_a_disk_image_whose_home_is_gone_is_listed(sandbox, disk_image):
+    assert {kind: item["name"] for kind, item in removed(sandbox)["imaged"]["items"].items()} == {"disk": disk_image}
+
+
+def test_a_disk_image_is_listed_with_the_space_it_takes_on_the_host_not_its_size(sandbox, engine, disk_image, request):
+    if engine.gvisor:
+        # stat(2) in a sandbox gives a sparse file the blocks of a full one, and the helper that looks runs in one
+        request.applymarker(pytest.mark.xfail(strict=True, reason="under gVisor a sparse file seems to take its whole size"))
+    assert removed(sandbox)["imaged"]["items"]["disk"]["bytes"] < 1 << 20

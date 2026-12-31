@@ -95,6 +95,11 @@ Not a bug of egzo, and not a failure: under gVisor the terminal of an exec is a 
 (`ls -l /proc/self/fd/0` shows `host:[4]`), so `tty` finds no name while `[ -t 0 ]` is true and `stty size` works.
 In a script, test `[ -t 0 ]`: it is right on every engine.
 
+### A sparse file seems to take its whole size
+
+`du` in a sandbox shows the full size of a file with holes. `egzo agent ls --removed` looks from a container, so with gVisor as the
+engine's default runtime its SIZE of a disk image (for Kata agents) is the image's size, not the space it takes on the host.
+
 ### File watching across agents
 
 Each agent is a sandbox of its own, and gVisor's inotify sees only the changes made in its own sandbox: a change another agent makes to a
