@@ -217,10 +217,10 @@ def test_the_graph_shows_an_agent_waiting_on_a_job_approval(single_hub, page):
     icon.click()
     expect(page).to_have_url(re.compile(r"/inbox\?project="))
     expect(page.get_by_test_id("inbox-item")).to_have_count(1)
-    # The project's Jobs tab lists it too, with its clipboard icon, not the inbox's envelope.
+    # The project's Jobs tab lists it too, with the icon the graph shows for a job.
     page.goto(single_hub.url + single_hub.p("web"))
     jobs_link = page.get_by_role("navigation", name="Project").get_by_role("link", name="Jobs")
-    expect(jobs_link.locator("use")).to_have_attribute("href", "#i-clipboard")
+    expect(jobs_link.locator("use")).to_have_attribute("href", "#i-job")
     jobs_link.click()
     expect(page).to_have_url(re.compile(r"/jobs$"))
     expect(page.get_by_role("heading", level=1)).to_have_text("Jobs")
