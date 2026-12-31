@@ -113,7 +113,7 @@ html[data-keyboard] .app { min-height: 0; }
 .toolbar { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; }
 .toolbar .grow { flex: 1; }
 .search { position: relative; width: min(280px, 100%); }
-.search .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-3); }
+.search .icon { position: absolute; left: 10px; top: calc(50% + 1px); transform: translateY(-50%); color: var(--text-3); }
 .search .input { padding-left: 34px; padding-right: 34px; }
 .search .kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
 .agentsbar { display: inline-flex; gap: 1px; height: 6px; width: 64px; vertical-align: middle; margin-right: var(--space-2); background: var(--surface-3); }
