@@ -27,7 +27,7 @@ def test_the_manifest_is_served_and_valid_without_a_session(hub):
     assert page.status_code == 200
     html = page.text
     assert 'rel="manifest"' in html and 'href="/manifest.webmanifest"' in html
-    assert 'name="theme-color"' in html and "#000000" in html
+    assert 'name="theme-color"' in html and "#05080f" in html
     assert "apple-mobile-web-app-capable" in html
 
     response = requests.get(base + "/manifest.webmanifest", timeout=10)
@@ -39,8 +39,8 @@ def test_the_manifest_is_served_and_valid_without_a_session(hub):
     assert manifest["display"] == "standalone"
     assert manifest["start_url"] == "/"
     assert manifest["scope"] == "/"
-    assert manifest["theme_color"] == "#000000"
-    assert manifest["background_color"] == "#000000"
+    assert manifest["theme_color"] == "#05080f"
+    assert manifest["background_color"] == "#05080f"
     icons = {(i["sizes"], i.get("purpose", "any")): i for i in manifest["icons"]}
     for key in [("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")]:
         assert key in icons, f"manifest lacks {key}: {manifest['icons']}"
