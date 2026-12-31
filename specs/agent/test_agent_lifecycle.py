@@ -4,7 +4,7 @@
 """The life of an instance after `egzo agent spawn`: `ps`, `agent rm` with its filters, `start`, `stop`, and what is left of an
 instance whose container was removed by hand.
 
-One project is up for the whole module (`sandbox`: templates `coder` and `reviewer` on the spec agent image) and every spec starts
+One project is up for the whole module (`sandbox`: templates `coder` and `reviewer` on the spec agent image, `scratch` on one with a VOLUME) and every spec starts
 from no instance (what a spec leaves is removed after it). Staleness, which changes the templates, is in test_agent_stale.py."""
 
 import json
@@ -23,7 +23,7 @@ PS_COLUMNS = ["NAME", "SERVICE", "STATE", "HEALTH", "ACTIVITY", "OPEN", "WAITING
 @pytest.fixture(scope="module")
 def sandbox(shared_project, engine):
     image = engine.agent_image()
-    shared_project.up(spec(agents={"coder": custom(image), "reviewer": custom(image)}))
+    shared_project.up(spec(agents={"coder": custom(image), "reviewer": custom(image), "scratch": custom(engine.volume_image())}))
     return shared_project
 
 
@@ -93,6 +93,14 @@ def test_rm_removes_an_instance_whole_and_refuses_what_it_should(sandbox, engine
     sandbox.ok("stop coder-2")
     sandbox.ok("agent rm coder-2")  # a stopped instance needs no --force
     assert engine.instance(sandbox.name, "coder-2") is None
+
+
+def test_rm_deletes_the_anonymous_volume_of_the_instances_image(sandbox, engine):
+    sandbox.spawn("scratch", "s1")
+    volume = engine.anonymous_volume(sandbox.container("s1"))
+    assert engine.volume_exists(volume)
+    sandbox.ok("agent rm --force s1")
+    assert not engine.volume_exists(volume), "no label says whose it is: nothing would ever delete it"
 
 
 def test_rm_dry_run_with_names_says_what_it_would_remove_and_removes_nothing(sandbox, engine):

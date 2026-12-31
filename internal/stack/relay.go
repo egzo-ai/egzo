@@ -111,7 +111,7 @@ func startRelay(ctx context.Context, c *engine.Client, p spawnPlan, tokens map[s
 			undo.add(func(ctx context.Context) {
 				timeout := stopTimeoutSeconds
 				_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort cleanup
-				_ = c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})   // best effort cleanup
+				_ = c.API.ContainerRemove(ctx, id, forceRemove)   // best effort cleanup
 			})
 			addresses := map[string]string{}
 			for _, portName := range names {
@@ -120,7 +120,7 @@ func startRelay(ctx context.Context, c *engine.Client, p spawnPlan, tokens map[s
 			return addresses, nil
 		}
 		if id != "" {
-			_ = c.API.ContainerRemove(context.WithoutCancel(ctx), id, container.RemoveOptions{Force: true}) // best effort cleanup
+			_ = c.API.ContainerRemove(context.WithoutCancel(ctx), id, forceRemove) // best effort cleanup
 		}
 		if !portConflict(err) {
 			return nil, fmt.Errorf("create container %s: %w", spec.Name, err)

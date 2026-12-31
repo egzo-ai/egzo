@@ -421,6 +421,17 @@ class Engine:
         assert built.returncode == 0, f"could not build the agent image with a user with {self.cli}:\n{built.stderr}"
         return tag
 
+    def volume_image(self):
+        """The agent image with a VOLUME, as many published images have: the engine makes each container an anonymous volume for it."""
+        tag = f"egzo-spec-agent-volume:{self.agent_image().split(':')[1]}"
+        if self.run("image", "inspect", tag).returncode == 0:
+            return tag
+        with tempfile.TemporaryDirectory() as context:
+            (Path(context) / "Dockerfile").write_text(f"FROM {self.agent_image()}\nVOLUME /scratch\n")
+            built = self.run("build", "-t", tag, context)
+        assert built.returncode == 0, f"could not build the agent image with a volume with {self.cli}:\n{built.stderr}"
+        return tag
+
     def session_image(self, binary):
         """An agent image whose entrypoint is the egzo session holder, running the fake TUI of the specs."""
         script = Path(__file__).parent / "fixtures" / "fake-tui.sh"
@@ -576,6 +587,11 @@ class Engine:
             f"could not inspect {container} with {self.cli}: no object in the answer\nstdout:\n{stdout}\nstderr:\n{result.stderr.strip()}"
         )
         return raws[0]
+
+    def anonymous_volume(self, container):
+        """The volume the engine made for the VOLUME /scratch of a container's image (volume_image)."""
+        mounts = json.loads(self.run("inspect", container).stdout)[0]["Mounts"]
+        return next(mount["Name"] for mount in mounts if mount["Destination"] == "/scratch")
 
     def volume_exists(self, name):
         return self.run("volume", "inspect", name).returncode == 0

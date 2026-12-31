@@ -256,7 +256,7 @@ func removeJobContainer(ctx context.Context, c *engine.Client, id string) error 
 	return RetryUntil(ctx, 45*time.Second, 200*time.Millisecond, func() (bool, error) {
 		timeout := stopTimeoutSeconds
 		_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort: removal kills it anyway
-		err := c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+		err := c.API.ContainerRemove(ctx, id, forceRemove)
 		if err == nil || engine.IsNoSuchContainer(err) {
 			return true, nil
 		}

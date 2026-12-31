@@ -414,7 +414,7 @@ func spawnSteps(ctx context.Context, c *engine.Client, p spawnPlan, undo *undoSt
 		undo.add(func(ctx context.Context) {
 			timeout := stopTimeoutSeconds
 			_ = c.API.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout}) // best effort cleanup
-			_ = c.API.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})   // best effort cleanup
+			_ = c.API.ContainerRemove(ctx, id, forceRemove)   // best effort cleanup
 		})
 	}
 	if err != nil {

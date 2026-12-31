@@ -197,7 +197,7 @@ func runningHelper(ctx context.Context, c *engine.Client, name string) (id strin
 			return "", true, nil
 		}
 	}
-	if err := c.API.ContainerRemove(ctx, inspected.ID, container.RemoveOptions{Force: true}); err != nil && !cerrdefs.IsNotFound(err) && !cerrdefs.IsConflict(err) {
+	if err := c.API.ContainerRemove(ctx, inspected.ID, forceRemove); err != nil && !cerrdefs.IsNotFound(err) && !cerrdefs.IsConflict(err) {
 		return "", false, err
 	}
 	return "", false, nil
@@ -231,7 +231,7 @@ func startFileHelper(ctx context.Context, c *engine.Client, env PrepEnv, project
 		return "", err
 	}
 	if err := c.API.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		_ = c.API.ContainerRemove(context.WithoutCancel(ctx), created.ID, container.RemoveOptions{Force: true}) // best effort cleanup
+		_ = c.API.ContainerRemove(context.WithoutCancel(ctx), created.ID, forceRemove) // best effort cleanup
 		return "", fmt.Errorf("start the file helper of %s: %w", mounted.Source, err)
 	}
 	return created.ID, nil
@@ -260,7 +260,7 @@ func RemoveFileHelpers(ctx context.Context, c *engine.Client, project string, vo
 			return fmt.Errorf("the file helpers %s are still there", strings.Join(left, ", "))
 		}
 		for _, helper := range listed {
-			err := c.API.ContainerRemove(ctx, helper.ID, container.RemoveOptions{Force: true})
+			err := c.API.ContainerRemove(ctx, helper.ID, forceRemove)
 			if err != nil && !cerrdefs.IsNotFound(err) && !cerrdefs.IsConflict(err) {
 				return fmt.Errorf("remove the file helper %s: %w", helperName(helper), err)
 			}
