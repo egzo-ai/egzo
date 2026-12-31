@@ -97,7 +97,7 @@ renaming a project creates a new one and orphans the old containers. `egzo proje
 the resolved name. To catch two directories with the same basename, containers also carry
 `ai.egzo.project-dir=<abs path>`. If a project of that name already exists from another directory,
 every command (not only `up`) fails with a clear error naming the other directory and refuses
-to work. There is no override flag; rename the project (`-p`, env or `name:`) or `down` the other.
+to work. There is no override flag; rename the project (`-p`, env or `name:`) or `down --volumes` the other: its data keeps the name.
 
 ## Naming (decided)
 - Product, CLI and binary: `egzo`. Hub + web UI: `egzo-hub` (one project; the web UI lives inside it,
@@ -226,7 +226,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
 
     egzo project up [--recreate] [--dry-run]       # reconcile the infrastructure, publish templates, clone the git bases.
                                                    #   --dry-run lists what would change and exits 1 when something would
-    egzo project down [--force]                    # remove what egzo made except the workspace volumes; refused while an agent runs
+    egzo project down [--force] [--volumes]        # remove the containers, networks and egzo's state; --volumes the data too; refused while an agent runs
     egzo project check [--resolved]                # the file, the secrets (set, never their values), drift as a warning; exit 1 on error
     egzo project rotate-ca                         # new project CA; restarts agents
     egzo project unlock                            # remove the project lock left by a command that was killed
@@ -332,8 +332,8 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   base clones (which forget its worktrees) and its disk image. A removal that fails partway leaves a name with data and no container, which
   `agent rm` takes too, so asking again finishes it. `--keep-data` stops after the network, and `spawn --reuse` continues with the rest.
   `stack.FindRemoved` is the one inventory of what names without an instance hold; `agent ls --removed` prints it and `agent prune`
-  deletes it. `project down` keeps the base clones, the worktrees and the directory
-  volumes and says so, with the `docker volume rm` that deletes each. A base goes after its worktrees: a worktree
+  deletes it. `project down` keeps every volume with data (homes, disk images, base clones, worktrees, directories) and says so, as compose
+  does; `--volumes` deletes them. Deleted by hand, a base goes after its worktrees: a worktree
   whose base was deleted and cloned again points at a git directory that is gone, and `spawn --reuse` refuses it
   (`gitprep.Orphaned`) with the volume to delete, rather than hand the agent a broken worktree. `up` after `down`
   finds them again.
@@ -408,8 +408,8 @@ said in the message. Anything else per instance belongs in another template.
   A spawn that fails halfway removes what it created, and never a worktree that holds work.
 - **`rm`** removes the instance's container and network and all its data: home, worktrees, branches. `--keep-data` leaves the data.
   A running instance needs `--force`.
-- **`down`** removes every instance, like every other resource of the project. It never deletes a workspace volume:
-  a base clone, a worktree or a directory.
+- **`down`** removes every instance, like every other resource of the project, and keeps the data: the agents' and the workspaces'.
+  `--volumes` deletes it too.
 - **Stale.** An instance whose template changed since it was spawned, or whose template no longer exists, is
   **stale**: its `ai.egzo.template-hash` differs from the hash of the template in `egzo.yaml` (the hash covers
   everything that went into the instance's container: the agent, the workspaces it lists, its prompt's content, its
@@ -1019,7 +1019,7 @@ Decisions taken while building (reversible; each is covered by specs):
   store ids. Unregistering closes every request still open for the agent as failed (so `send --wait`
   returns 4) and forgets its status. Messages to an unregistered id are refused as "that agent was removed".
 - **What is left of an instance counts as the instance.** If its container was removed by hand, or a spawn could
-  not undo itself, the network and home volume (labelled with the instance) still make it an instance: `agent rm`
+  not undo itself, its network (labelled with the instance) still makes it an instance: `agent rm`
   and a second spawn of the name see it, and removing it clears its registrations too. `project down` unregisters
   every instance from control before it removes anything, and removes the control volume with the rest.
 - **An agent must be registered to be heard**, not only hold a valid token: a removed instance that is still

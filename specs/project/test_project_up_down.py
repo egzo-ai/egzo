@@ -11,9 +11,9 @@ from support import custom, spec
 
 
 @pytest.mark.smoke
-def test_up_makes_the_sidecars_and_no_agent_and_down_removes_everything_but_refuses_while_an_agent_runs(live_project, engine, agent_image):
+def test_up_makes_the_sidecars_and_no_agent_and_down_removes_them_keeps_the_data_and_refuses_while_an_agent_runs(live_project, engine, agent_image):
     p = live_project
-    p.write(spec(agents={"coder": custom(agent_image), "reviewer": custom(agent_image)}))
+    p.write(spec(workspaces={"notes": {}}, agents={"coder": custom(agent_image, workspaces=["notes"]), "reviewer": custom(agent_image)}))
     dry = p.sh("project up --dry-run")
     assert dry.returncode == 1 and "control" in dry.stdout and "would" in dry.stdout
     assert engine.resources(p.name) == [], "a dry run creates nothing"
@@ -33,14 +33,22 @@ def test_up_makes_the_sidecars_and_no_agent_and_down_removes_everything_but_refu
     assert refused.returncode != 0 and first in refused.stderr and "--force" in refused.stderr
     assert len(engine.containers(p.name)) == 3, "a refused down removes nothing"
     p.ok("stop", first)
-    p.ok("project down")
-    assert engine.resources(p.name) == [], "down removes everything egzo made, once the agents are stopped"
+    down = p.ok("project down")
+    assert sorted(r.name for r in engine.resources(p.name)) == sorted([p.home_volume(first), p.volume("notes")]), "down keeps the data, and only that"
+    assert p.home_volume(first) in down.stdout and first in down.stdout and "--volumes" in down.stdout, "and says so, with what deletes it"
 
     p.up()
-    p.spawn("coder")
+    assert p.sh("agent spawn coder", first).returncode != 0, "its name still has data"
+    p.ok("agent spawn coder --reuse", first)
     p.spawn("coder", "issue-7")
     p.ok("project down --force")
-    assert engine.resources(p.name) == [], "down --force removes the instances with their networks, the home volumes, the control state and the CA"
+    assert sorted(r.name for r in engine.resources(p.name)) == sorted([p.home_volume(first), p.home_volume("issue-7"), p.volume("notes")])
+    p.ok("project down -v")
+    assert engine.resources(p.name) == [], "--volumes deletes it, also when the project is down already"
+    p.up()
+    p.spawn("coder", "issue-7")
+    p.ok("project down --force --volumes")
+    assert engine.resources(p.name) == [], "with the instances, their networks, the control state and the CA"
     assert p.sh("project down").returncode == 0 and engine.resources(p.name) == [], "down of a project that is not up changes nothing"
 
 

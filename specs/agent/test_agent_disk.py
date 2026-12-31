@@ -273,6 +273,23 @@ def test_a_disk_whose_home_volume_is_gone_is_never_replaced_and_reuse_takes_it_u
     assert in_agent(engine, p, "orphan", "cat ~/note").stdout.strip() == "kept"
 
 
+def test_down_keeps_a_disk_that_reuse_takes_up_again_and_volumes_deletes_it(project, engine, kata):
+    p = project
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))
+    p.up()
+    assert p.sh("agent spawn coder downed", timeout=300).returncode == 0
+    assert in_agent(engine, p, "downed", "echo kept > ~/note && sync").returncode == 0
+    home = p.home_volume("downed")
+    p.ok("project down --force", timeout=300)
+    assert engine.volume_exists(home) and f"{home}.img" in images(engine, p)
+    p.up()
+    p.ok("agent spawn coder downed --reuse", timeout=300)
+    assert on_disk(engine, p, "downed", "/home/agent")
+    assert in_agent(engine, p, "downed", "cat ~/note").stdout.strip() == "kept"
+    p.ok("project down --force --volumes", timeout=300)
+    assert engine.resources(p.name) == [] and not registered(engine, home)
+
+
 def test_up_and_start_write_the_registrations_again_after_the_host_restarts(project, engine, kata):
     p = project
     with host_state_on_failure(engine, p):

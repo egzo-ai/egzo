@@ -285,7 +285,7 @@ func forgetDisks(ctx context.Context, c *engine.Client, env PrepEnv, observed Ob
 		return nil
 	}
 	if result.left > 0 {
-		fmt.Fprintf(out, "keep volume %s (the disk images of %d kept volumes)\n", disks.Name, result.left)
+		fmt.Fprintf(out, "keep volume %s (the disk images of %d homes)\n", disks.Name, result.left)
 		return nil
 	}
 	fmt.Fprintf(out, "remove volume %s\n", disks.Name)

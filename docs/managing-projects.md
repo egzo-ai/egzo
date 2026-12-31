@@ -153,10 +153,14 @@ egzo agent rm NAME...          # an instance and all it has: container, network,
 egzo agent rm --stale       # remove instances matching a filter (see --help)
 egzo agent ls --removed     # what removed instances left: worktrees, branches with their unpushed commits, homes, disk images
 egzo agent prune            # delete all of that, after asking; `egzo agent rm NAME` deletes that of one
-egzo project down                # the whole project: sidecars, networks, volumes, CA. Refused while an agent runs
-egzo project down --force        # removes the running agents too, with their homes
-docker volume rm VOLUME          # down keeps the workspace volumes (your files, the base clones, the worktrees) and names them; this deletes one (a base clone after its worktrees)
+egzo project down                # the whole project: agents, sidecars, networks, CA, sign-ins. Refused while an agent runs
+egzo project down --force        # removes the running agents too
+egzo project down --volumes      # deletes the data too: workspaces, base clones, and the agents' homes, disk images, worktrees and branches
+docker volume rm VOLUME          # one workspace volume (a base clone after its worktrees)
 ```
+
+`down` names the volumes it keeps, as `docker compose down` keeps volumes. After the next `egzo project up`, `egzo agent spawn TEMPLATE NAME
+--reuse` continues with what the agent of that name had. What is waiting in the messages goes with `down`.
 
 ## Looking around
 

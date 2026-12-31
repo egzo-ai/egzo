@@ -235,14 +235,15 @@ func dryRunUp(ctx context.Context, s *session, options stack.Options, out io.Wri
 
 func newDownCommand(opts *options) *cobra.Command {
 	var force bool
+	var options stack.DownOptions
 	cmd := &cobra.Command{
 		Use:   "down",
-		Short: "Remove the project's containers, networks and volumes",
-		Long: "Remove everything egzo made for the project: the sidecars, the networks, the volumes (the control state and the\n" +
-			"CA, and the home of every agent). It is refused while an agent runs, and removes nothing then; --force removes\n" +
-			"the agents too, as `egzo agent rm --force` does. The volumes of the workspaces are kept, the directories, the\n" +
-			"base clones and the agents' worktrees: they are your work, and a later `egzo project up` finds them again.\n" +
-			"They are engine volumes: `docker volume rm` deletes them (docs/workspaces.md).",
+		Short: "Remove the project's containers and networks",
+		Long: "Remove the project's containers (the sidecars and the agents), its networks and egzo's own state: the messages, the CA\n" +
+			"and the sign-ins. It is refused while an agent runs, and removes nothing then; --force removes running agents too.\n" +
+			"The data stays: the workspaces, the base clones, and what each agent has, its home, disk image, worktrees and branches.\n" +
+			"After the next `egzo project up`, `egzo agent spawn TEMPLATE NAME --reuse` continues with that of an agent.\n" +
+			"--volumes deletes all of it. Existing engine volumes and directories of the host are never touched.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := commandContext(cmd)
@@ -268,13 +269,14 @@ func newDownCommand(opts *options) *cobra.Command {
 				}
 			}
 			if len(running) > 0 && !force {
-				return fmt.Errorf("agents are running: %s; stop them (egzo stop NAME) or use --force to remove them, with their worktrees and homes",
+				return fmt.Errorf("agents are running: %s; stop them (egzo stop NAME) or use --force to remove them",
 					strings.Join(running, ", "))
 			}
-			return stack.Down(ctx, s.engine, s.observed, s.prepEnv(ctx), s.Resolved.Name, s.Dir, cmd.OutOrStdout())
+			return stack.Down(ctx, s.engine, s.observed, s.ownPrepEnv(ctx), s.Resolved.Name, s.Dir, options, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "remove running agents too")
+	cmd.Flags().BoolVarP(&options.Volumes, "volumes", "v", false, "delete the data too: the workspaces, and the agents' homes, disk images, worktrees and branches")
 	return cmd
 }
 

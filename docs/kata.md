@@ -141,13 +141,13 @@ How it works, and what it means when you touch the volumes yourself:
 - A disk is mounted by one container at a time (two VMs writing one ext4 image would corrupt it): `agent spawn --reuse` refuses a disk
   volume another container mounts, and names it. From outside the VM a disk volume is an empty folder: `docker cp` and a container
   that mounts the volume do not see its files.
-- `agent rm` (without `--keep-data`) and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
+- `agent rm` and `project down --volumes` delete the image with the home. `agent rm --keep-data` and `project down` keep both.
   Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration, and a spawn of the
   name then needs `--reuse`, which takes the image up again. To delete them, see [Leftover disks](#leftover-disks).
 
 ### Leftover disks
 
-An image can outlive its agent: `egzo agent rm --keep-data` kept it, the home volume was deleted by hand, or the volumes were restored
+An image can outlive its agent: `egzo agent rm --keep-data` or `egzo project down` kept it, the home volume was deleted by hand, or the volumes were restored
 from a backup on another machine without the containers and networks. `egzo agent ls --removed` lists them for a project, with the space
 each takes and the home volume if there is one. `egzo agent rm NAME` deletes the image and the home of one, and `egzo agent prune` those of
 all removed agents.

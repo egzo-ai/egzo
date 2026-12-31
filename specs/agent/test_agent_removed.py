@@ -12,6 +12,7 @@
 `agent spawn --reuse` takes it up again, `agent rm NAME` deletes it, and `agent prune` deletes that of every such name. What the project
 shares is never in it: base clones and directory workspaces."""
 
+import contextlib
 import json
 
 import pytest
@@ -162,10 +163,9 @@ def test_what_is_left_without_a_network_is_listed_and_before_that_it_is_an_insta
     assert "lost" not in removed(p)
 
 
-@pytest.fixture
-def disk_image(sandbox, engine):
+@contextlib.contextmanager
+def orphan_image(engine, p):
     """The disk image of the home of `imaged`, which has no home, made as egzo makes one: sparse, and readable by root alone."""
-    p = sandbox
     disks, image = f"{p.name}_disks", f"{p.home_volume('imaged')}.img"
     labels = [f"{LABEL_PREFIX}{key}={value}" for key, value in {"project": p.name, "service": "disks", "kind": "disks"}.items()]
     created = engine.run("volume", "create", *[word for label in labels for word in ("--label", label)], disks)
@@ -176,6 +176,12 @@ def disk_image(sandbox, engine):
         yield image
     finally:
         engine.run("volume", "rm", "-f", disks)
+
+
+@pytest.fixture
+def disk_image(sandbox, engine):
+    with orphan_image(engine, sandbox) as image:
+        yield image
 
 
 def test_a_disk_image_whose_home_is_gone_is_listed_refuses_a_spawn_and_is_deleted(sandbox, engine, disk_image, request):
@@ -210,6 +216,19 @@ def test_a_disk_image_is_listed_with_the_space_it_takes_on_the_host_not_its_size
         # stat(2) in a sandbox gives a sparse file the blocks of a full one, and the helper that looks runs in one
         request.applymarker(pytest.mark.xfail(strict=True, reason="under gVisor a sparse file seems to take its whole size"))
     assert removed(sandbox)["imaged"]["items"]["disk"]["bytes"] < 1 << 20
+
+
+def test_down_keeps_the_disk_images_and_volumes_deletes_them(live_project, engine):
+    if engine.cli == "podman":
+        pytest.skip("disk images are Kata's, which needs Docker")
+    p = live_project
+    p.up(spec(agents={"plain": custom(engine.agent_image())}))
+    with orphan_image(engine, p) as image:
+        down = p.ok("project down").stdout
+        assert f"keep volume {p.name}_disks" in down
+        assert removed(p)["imaged"]["items"]["disk"]["name"] == image
+        p.ok("project down --volumes")
+        assert engine.resources(p.name) == [], "with the disks volume, whatever it holds"
 
 
 def test_an_automatic_name_skips_the_names_that_left_a_home(sandbox):

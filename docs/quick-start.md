@@ -69,7 +69,7 @@ Stop the project from its folder, while the hub is still running to hear that it
 egzo project down --force
 ```
 
-That keeps the workspace volumes. `docker volume ls --filter label=ai.egzo.project` lists them, and `docker volume rm` removes them.
+That keeps the workspaces and the agents' homes. `egzo project down --force --volumes` deletes them too.
 
 Remove the hub; its database stays in the `egzo-hub-data` volume:
 

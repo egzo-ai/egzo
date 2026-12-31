@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -159,7 +160,7 @@ func TestDirectoryWorkspacesOfAnAgentAreTheOnesWithoutGit(t *testing.T) {
 	}
 }
 
-func TestOnlyBaseVolumesAreBasesAndDownKeepsEveryWorkspaceVolume(t *testing.T) {
+func TestOnlyBaseVolumesAreBasesAndDownKeepsEveryVolumeWithData(t *testing.T) {
 	observed := Observed{Resources: []Resource{
 		{Type: "volume", Name: "proj_ws.repo.base", Kind: kindWorkspace, Workspace: "repo"},
 		{Type: "volume", Name: "proj_ws.data", Kind: kindWorkspace, Workspace: "data"},
@@ -172,14 +173,17 @@ func TestOnlyBaseVolumesAreBasesAndDownKeepsEveryWorkspaceVolume(t *testing.T) {
 	if got := baseWorkspaces(observed); !slices.Equal(got, []string{"repo"}) {
 		t.Errorf("bases = %v", got)
 	}
-	kept := []string{}
+	kept := map[string]string{}
 	for _, r := range observed.Resources {
-		if keptByDown(r) {
-			kept = append(kept, r.Name)
+		if what := dataVolume(r); what != "" {
+			kept[r.Name] = what
 		}
 	}
-	if !slices.Equal(kept, []string{"proj_ws.repo.base", "proj_ws.data", "proj_ws.repo.wt.a", "proj_ws.repo.wt.gone"}) {
-		t.Errorf("down keeps %v: the bases, the directories and every worktree, an instance's or not", kept)
+	if want := map[string]string{
+		"proj_ws.repo.base": "base clone of workspace repo", "proj_ws.data": "workspace data", "proj_ws.repo.wt.a": "worktree of a in workspace repo",
+		"proj_ws.repo.wt.gone": "worktree of gone in workspace repo", "proj_a-home": "home of a",
+	}; !maps.Equal(kept, want) {
+		t.Errorf("down keeps %v, want %v", kept, want)
 	}
 }
 

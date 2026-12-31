@@ -111,7 +111,7 @@ def test_the_host_and_an_agent_see_each_others_files_and_up_made_the_directory(l
     assert not engine.volume_exists(p.volume("notes")), "no volume is made for it"
 
     p.ok("agent rm --force", name)
-    p.ok("project down --force")
+    p.ok("project down --force --volumes")
     assert sorted(f.name for f in notes.iterdir()) == ["after.txt", "agent.txt", "before.txt"], "agent rm and down leave the files"
 
 
