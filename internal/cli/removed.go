@@ -21,9 +21,7 @@ import (
 
 // listRemoved is `egzo agent ls --removed`.
 func listRemoved(ctx context.Context, s *session, asJSON bool, out io.Writer) error {
-	// this egzo's own image, not the one `up` ran with: an older one has no contents helper
-	env := stack.PrepEnv{Image: imageRef(), User: stack.AgentUser(s.engine)}
-	removed, err := stack.FindRemoved(ctx, s.engine, env, s.observed, s.Resolved.Name, s.Dir)
+	removed, err := stack.FindRemoved(ctx, s.engine, s.ownPrepEnv(ctx), s.observed, s.Resolved.Name, s.Dir)
 	if err != nil {
 		return err
 	}

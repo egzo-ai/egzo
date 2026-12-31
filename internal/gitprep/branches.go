@@ -5,7 +5,6 @@ package gitprep
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -16,10 +15,11 @@ import (
 // BranchInfo is a branch egzo/<instance> of a base clone.
 type BranchInfo struct {
 	Name string `json:"name"`
-	// Committed is when its last commit was made.
-	Committed time.Time `json:"committed"`
+	// Committed is when its last commit was made. It and Unpushed are nil for a branch git cannot read: agents write the base clone, and one
+	// broken branch must not hide the others.
+	Committed *time.Time `json:"committed"`
 	// Unpushed is how many of its commits are on no branch of the remote that the base knows of.
-	Unpushed int `json:"unpushed"`
+	Unpushed *int `json:"unpushed"`
 }
 
 // Branches reads the branches egzo made in the base clone in base. A directory with no clone has none.
@@ -31,26 +31,33 @@ func Branches(base string) ([]BranchInfo, error) {
 		}
 		return nil, err
 	}
-	listed, err := Git(base, "for-each-ref", "--format=%(refname) %(committerdate:unix)", "refs/heads/egzo/")
+	// the names alone: git gives up on the whole list when one of the commits it needs for more is missing
+	listed, err := Git(base, "for-each-ref", "--format=%(refname)", "refs/heads/egzo/")
 	if err != nil || listed == "" {
 		return branches, err
 	}
-	for _, line := range strings.Split(listed, "\n") {
-		ref, date, _ := strings.Cut(line, " ")
-		seconds, err := strconv.ParseInt(date, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("the date of %s: %w", ref, err)
+	for _, ref := range strings.Split(listed, "\n") {
+		branch := BranchInfo{Name: strings.TrimPrefix(ref, "refs/heads/")}
+		if seconds, ok := gitNumber(base, "for-each-ref", "--format=%(committerdate:unix)", ref); ok {
+			committed := time.Unix(seconds, 0).UTC()
+			branch.Committed = &committed
 		}
-		// what the base knows of the remote: what it cloned and what agents pushed or fetched, and what egzo fetched (fetched)
-		counted, err := Git(base, "rev-list", "--count", ref, "--not", "--remotes", "--glob=refs/egzo/*")
-		if err != nil {
-			return nil, err
+		// what the base knows of the remote: what it cloned and what agents pushed or fetched, and what egzo fetched
+		if count, ok := gitNumber(base, "rev-list", "--count", ref, "--not", "--remotes", "--glob="+fetched); ok {
+			unpushed := int(count)
+			branch.Unpushed = &unpushed
 		}
-		unpushed, err := strconv.Atoi(counted)
-		if err != nil {
-			return nil, fmt.Errorf("the unpushed commits of %s: %w", ref, err)
-		}
-		branches = append(branches, BranchInfo{Name: strings.TrimPrefix(ref, "refs/heads/"), Committed: time.Unix(seconds, 0).UTC(), Unpushed: unpushed})
+		branches = append(branches, branch)
 	}
 	return branches, nil
+}
+
+// gitNumber is the number a git command prints, if it prints one.
+func gitNumber(dir string, args ...string) (int64, bool) {
+	out, err := Git(dir, args...)
+	if err != nil {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(out, 10, 64)
+	return n, err == nil
 }

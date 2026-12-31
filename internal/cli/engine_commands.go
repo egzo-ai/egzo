@@ -60,6 +60,13 @@ func (s *session) prepEnv(ctx context.Context) stack.PrepEnv {
 	return stack.PrepEnv{Image: imageRef(), User: stack.AgentUser(s.engine)}
 }
 
+// ownPrepEnv is prepEnv with this egzo's own image: the one `up` ran with can be older, and lack what a helper is asked to do.
+func (s *session) ownPrepEnv(ctx context.Context) stack.PrepEnv {
+	env := s.prepEnv(ctx)
+	env.Image = imageRef()
+	return env
+}
+
 func openSession(ctx context.Context, opts *options) (*session, error) {
 	p, err := loadProject(opts)
 	if err != nil {
