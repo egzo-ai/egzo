@@ -503,6 +503,17 @@ func control(w *world, h *hub.Hub, db *store.Store) http.Handler {
 				Created: time.Now()})
 		case "rm-agent": // the agent is removed, as `egzo agent rm` would: the hub keeps its history
 			e.RemoveAgent(c.Agent)
+		case "leave": // agents that are gone left data: one named c.Agent, which c.User made, with 2 commits it did not push, and nothing else
+			user, err := db.UserByName(ctx, c.User)
+			if err != nil {
+				http.Error(rw, err.Error(), http.StatusNotFound)
+				return
+			}
+			unpushed, committed := 2, time.Now().Add(-3*24*time.Hour)
+			e.SetRemoved(links.RemovedAgent{Name: c.Agent, Template: "coder", Actor: "user:" + user.ID, Items: []links.AgentData{
+				{Kind: hublink.DataHome, Name: c.Project + "_" + c.Agent + "-home"},
+				{Kind: hublink.DataWorktree, Workspace: "repo", Name: c.Project + "_ws.repo.wt." + c.Agent},
+				{Kind: hublink.DataBranch, Workspace: "repo", Name: "egzo/" + c.Agent, Unpushed: &unpushed, Committed: &committed}}})
 		case "audit":
 			a, ok := agentOf(e, c.Agent)
 			if !ok {

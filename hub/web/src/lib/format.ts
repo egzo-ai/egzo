@@ -48,6 +48,7 @@ const taskWords: Record<string, [string, string, string]> = {
   start: ["starting", "Started", "start"],
   stop: ["stopping", "Stopped", "stop"],
   rm: ["removing", "Removed", "remove"],
+  prune: ["deleting the data of", "Deleted the data of", "delete the data of"],
 };
 
 /** What a task does, for its pill: "stopping". */

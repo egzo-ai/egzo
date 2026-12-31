@@ -1,6 +1,7 @@
 import type {
   JobDetail, JobView,
   AgentAnswer, AgentResources, AuditEntry, InboxItem, ChatMessage, FileView, Graph, HubAuditEntry, Invite, InvitePreview, Link, LinkCode, Listing, Members, Network, NewInvite, NewLinkCode, Profile, Project, ProjectList, PushDevice, Services, Session, SignInOptions, Task, Template, UserRow, WorkspaceRow,
+  RemovedAgent,
 } from "./types";
 
 /** An error answer of the hub: {code, message} with a status. */
@@ -116,11 +117,11 @@ export const api = {
   project: (id: string) => request<Project>("GET", project(id)),
   /** Answered at once: the hub runs the spawn as a task, and the agent is in the project from then on. */
   /** task is what the agent starts on: typed as its first prompt, or, unattended, sent to it as a request from the user.
-   * git is the commit identity for a template that takes one (Template.gitIdentity). */
-  spawn: (id: string, template: string, agentName: string, task = "", unattended = false, richUI = false, git?: { name: string; email: string; coAuthor: boolean }) =>
+   * git is the commit identity for a template that takes one (Template.gitIdentity). reuse takes up what a removed agent left under the name. */
+  spawn: (id: string, template: string, agentName: string, task = "", unattended = false, richUI = false, git?: { name: string; email: string; coAuthor: boolean }, reuse = false) =>
     request<{ task: Task }>("POST", `${project(id)}/spawn`, {
       template, name: agentName, task, unattended, richUI,
-      gitName: git?.name ?? "", gitEmail: git?.email ?? "", gitCoAuthor: git?.coAuthor ?? false,
+      gitName: git?.name ?? "", gitEmail: git?.email ?? "", gitCoAuthor: git?.coAuthor ?? false, reuse,
     }).then((r) => r.task),
   /** The project's activity, or one agent's: the latest tasks, newest first. */
   tasks: (id: string, agentName = "") =>
@@ -146,9 +147,13 @@ export const api = {
     request<Network>("GET", `${project(id)}/network${agentName ? "?agent=" + enc(agentName) : ""}`),
 
   agent: (id: string, a: string) => request<AgentAnswer>("GET", agent(id, a)),
-  /** Answered at once: the hub runs it as a task, shown on the agent. */
-  operate: (id: string, a: string, verb: "start" | "stop" | "rm") =>
-    request<{ task: Task }>("POST", `${agent(id, a)}/${verb}`).then((r) => r.task),
+  /** Answered at once: the hub runs it as a task, shown on the agent. keepData: a removal leaves the agent's data. */
+  operate: (id: string, a: string, verb: "start" | "stop" | "rm", keepData = false) =>
+    request<{ task: Task }>("POST", `${agent(id, a)}/${verb}`, keepData ? { keepData } : undefined).then((r) => r.task),
+  /** What agents that are gone left, as the project's link reads it now. */
+  removed: (id: string) => request<{ removed: RemovedAgent[] }>("GET", `${project(id)}/removed`).then((r) => r.removed),
+  /** Deletes what a removed agent left. Answered at once, as a task. */
+  prune: (id: string, name: string) => request<{ task: Task }>("DELETE", `${project(id)}/removed/${enc(name)}`).then((r) => r.task),
   /** A message a person sent the agent, which egzo's line in its chat announces: whoever may watch the chat. */
   chatMessage: (id: string, a: string, message: string) => request<ChatMessage>("GET", `${agent(id, a)}/messages/${enc(message)}`),
   /** The project as the Graph tab draws it: people, agents, message counts and hosts. */

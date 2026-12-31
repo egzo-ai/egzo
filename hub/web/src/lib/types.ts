@@ -300,13 +300,13 @@ export interface Preview {
   address: string;
 }
 
-export type TaskVerb = "spawn" | "start" | "stop" | "rm";
+export type TaskVerb = "spawn" | "start" | "stop" | "rm" | "prune";
 
 /** One action of the hub on a project. `interrupted`: the hub stopped, or the link dropped, while it ran. */
 export interface Task {
   id: string;
   verb: TaskVerb;
-  /** A spawn that has not made the agent yet has its name and no id. */
+  /** A spawn that has not made the agent yet, and a prune, have its name and no id. */
   agent: ActorRef;
   template?: string;
   /** Who asked. */
@@ -319,6 +319,30 @@ export interface Task {
   endedAt?: string;
   /** The user may take an ended one off its agent. */
   canDismiss: boolean;
+}
+
+/** An agent that is gone and left data in the project: a spawn under its name takes it up, or waits for it to be deleted. */
+export interface RemovedAgent {
+  name: string;
+  /** What its data says of it; a branch or a disk image alone says neither. */
+  template?: string;
+  creator?: ActorRef;
+  items: LeftItem[];
+  /** The deletion that runs, or the one that failed. */
+  task?: Task;
+}
+
+export interface LeftItem {
+  kind: "home" | "disk" | "worktree" | "branch";
+  /** The git workspace of a worktree or a branch. */
+  workspace?: string;
+  /** The volume, the file or the branch. */
+  name: string;
+  /** What a disk image takes on the project's machine. */
+  bytes?: number;
+  /** A branch's commits that were not pushed, and when its last one was made. */
+  unpushed?: number;
+  committed?: string;
 }
 
 export interface Service {

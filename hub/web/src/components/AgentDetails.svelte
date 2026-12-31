@@ -38,7 +38,7 @@
   }
 
   async function act(verb: "start" | "stop" | "rm") {
-    if (!(await operate(project, agent, verb))) return;
+    if (!(await operate(project, agent, verb, { keepOff: featureOff(data?.project, "agent-data") }))) return;
     if (verb === "rm") {
       navigate(href.project(project));
       return;

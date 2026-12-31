@@ -116,7 +116,7 @@ its hub runs: `egzo ps` and `egzo project check` say `linked to https://hub.exam
 **A feature that is off.** A hub and a link of different releases work together, with the features both have
 ([Features](reference/hub-link.md#features)). A feature one side lacks is off, and nothing else is: the project's page shows a **Features
 off** banner that names each one and which side to upgrade, Settings, Links shows **N off**, and what needs it says so instead of asking the
-link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp-preview`, no git identity without `git-identity`, no files without `files`, no terminal
+link: its button or field is disabled, and its tooltip says why (no Rich UI without `ahp-preview`, no git identity without `git-identity`, no **Keep data** without `agent-data`, no files without `files`, no terminal
 without `terminal`, no preview link without `previews`). A project can turn features off itself (`features: {off: [files]}` in its
 file): those show as **turned off by this project**, which is its choice, and the banner leaves them out. The project's link says what the hub lacks in `egzo ps`: `…; off: files (the hub does
 not have it: upgrade the hub)`.
@@ -457,10 +457,26 @@ couple of seconds after an agent starts or stops. **Under
 Kata** the usage is the container's inside the guest, not the virtual machine's footprint on the host; the memory limit is also the VM's
 RAM. A project whose link does not have the feature `resources` has no such columns ([Features](reference/hub-link.md#features)). Whoever sees the project's agents sees them.
 
+## Removed agents
+
+**Remove** deletes all an agent has: its container, home, worktrees and branches. **Keep data**, off by default, leaves all but the
+container. An agent can also leave data another way: `egzo agent rm --keep-data`, `egzo project down`, or a removal that failed partway.
+
+- **The Agents page** lists what is left under **Removed agents**: the home, the disk image under Kata, the worktrees and the branches, the
+  commits that were not pushed, and who made the agent, when its home or a worktree says it. **Delete data** and **Delete all data** ask
+  first, and say whose data it is when it is somebody else's.
+- **The spawn form** says so as a name that has data is typed, and lists it. **Spawn** waits until you tick **Re-use**, which starts the
+  new agent on that data, delete it, or pick another name.
+- **Any user of the project** may re-use or delete it, whoever made the agent: people of one project are not isolated from each other.
+  The audit log has each deletion (`agent.prune`).
+
+The project's machine reads the list when a page opens, in a second or so. It needs the feature `agent-data`
+([Features](reference/hub-link.md#features)): without it there is no list, and **Keep data** is disabled.
+
 ## Files
 
 The **Files** section of a project lists its [workspaces](workspaces.md). A directory workspace opens; a git workspace lists the worktree
-of each of its agents, running, stopped or removed ([`agent rm --keep-data` keeps it](workspaces.md#git-workspaces)), and a worktree opens. A git
+of each of its agents, running, stopped or removed ([with its data kept](#removed-agents)), and a worktree opens. A git
 workspace shows the remote and branch it clones from, as text. The base clone has no files checked out and does not open. In [clone mode](workspaces.md#clone-mode) a git
 workspace lists the clone of each of its agents, running or stopped, instead: it does not open, because a clone belongs to its agent,
 lives in its home, and is not readable by egzo. A folder opens
