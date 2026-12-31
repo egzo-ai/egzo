@@ -233,6 +233,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo agent spawn TEMPLATE [NAME] [-m MSG] [--attach|--wait] [--reuse] [--no-fetch]   # an agent from a template
     egzo agent ls [--json]                         # the instances, without the sidecars
     egzo agent rm NAME... | --stale|--stopped|--older-than D [--dry-run] [--yes] [--force]   # remove instances
+    egzo agent leftovers [--json]                  # what instances that are gone left, by name
     egzo agent start|stop <name>                   # the same as start and stop below, for agents
     egzo agent attach <agent>                      # native TUI; detach key configurable (default Ctrl-])
     egzo message send <agent> "message" [--wait]   # a request from the operator; --wait prints the resolution

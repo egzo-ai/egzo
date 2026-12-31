@@ -320,6 +320,9 @@ Nothing here removes an [existing engine volume](#existing-engine-volumes) or a 
 | `egzo project down` | kept | kept | kept | removed, with its clone |
 | `docker volume rm VOLUME` | removed | removed | removed | removed, with its clone |
 
+`egzo agent leftovers` lists what removed instances left, by name: worktrees, homes, and the branches `egzo/<instance>` with how many of
+their commits are on no branch of the remote, as far as the base clone knows.
+
 `down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the
 instance first (`egzo agent rm`). A volume the hub's Files page looked at in the last five minutes is mounted by its

@@ -144,7 +144,7 @@ func newAgentCommand(opts *options) *cobra.Command {
 	ahpCommand.Flags().BoolVar(&prompt, "prompt", false, `start a turn of the main session with {"text": ...} (the argument), as a person's prompt, and wait for the server to take it`)
 	forward.Flags().BoolVar(&announce, "announce", false, "say on stderr when the server has been reached")
 	forward.Flags().BoolVar(&closeOnEOF, "close-on-eof", false, "end at the end of stdin")
-	cmd.AddCommand(newSpawnCommand(opts), newAgentListCommand(opts), newAgentRmCommand(opts),
+	cmd.AddCommand(newSpawnCommand(opts), newAgentListCommand(opts), newAgentRmCommand(opts), newLeftoversCommand(opts),
 		newLifecycleCommand(opts, "start", "Start an agent's container"), newLifecycleCommand(opts, "stop", "Stop an agent's container"),
 		newAttachCommand(opts), run, browserCommand, forward, ahpCommand, newAHPHelperCommand(), newSSHSetupCommand(), newAgentAccessCommand())
 	return group(cmd)
