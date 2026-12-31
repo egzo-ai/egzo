@@ -247,7 +247,11 @@ html[data-keyboard] .app { min-height: 0; }
 .topbar .brand { flex: none; gap: var(--space-2); }
 .topbar .brand svg { width: 28px; height: 28px; }
 .topbar .grow { flex: 1; }
-.topbar .goto { margin: 0; width: 240px; background: var(--surface-2); border-color: var(--border); }
+/* One line, whatever is in it: when room runs out the search field gives way first, then the username is cut. */
+.topbar > .muted, .topbar .me .t, .topbar .goto .t, .hubbar-links a { white-space: nowrap; }
+.topbar > .muted, .topbar > .btn, .hubbar-links { flex: none; }
+.topbar .me .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.topbar .goto { flex: 0 1000 240px; min-width: 116px; margin: 0; background: var(--surface-2); border-color: var(--border); }
 .topbar .goto:hover { background: var(--surface-3); border-color: var(--accent-line); }
 .hubbar-links { display: flex; align-items: center; gap: var(--space-1); }
 .hubbar-links a { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 var(--space-3); color: var(--text-2); text-decoration: none; border-radius: var(--radius-2); font-size: var(--text-sm); font-weight: var(--weight-medium);
@@ -258,17 +262,18 @@ html[data-keyboard] .app { min-height: 0; }
 .hubbar-links a:hover .icon, .hubbar-links a[aria-current="page"] .icon { color: currentColor; }
 .hubbar-links .warn { color: var(--status-unreachable); font-size: var(--text-xs); }
 .topbar .me { height: 34px; }
+/* No room for everything: the search is a button, and the sidebar alone counts the terminals. */
+@media (max-width: 1200px) and (min-width: 721px) {
+  .topbar .goto { flex: none; min-width: 0; width: var(--control-h); padding: 0; justify-content: center; }
+  .topbar .goto .t, .topbar .goto .kbd { display: none; }
+  .topbar > .muted { display: none; }
+}
 @media (max-width: 1024px) and (min-width: 721px) {
   .topbar { gap: var(--space-2); padding: 0 var(--space-3); }
   .topbar .brand svg { width: 24px; height: 24px; }
   .topbar .brand b { font-size: var(--text-sm); }
-  .topbar .goto { width: var(--control-h); padding: 0; justify-content: center; }
-  .topbar .goto .t, .topbar .goto .kbd { display: none; }
   .hubbar-links a { padding: 0 var(--space-2); }
   .hubbar-links .warn { display: none; }
-  .topbar > .muted { display: none; }
-  .topbar .me { min-width: 0; }
-  .topbar .me .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (max-width: 720px) {
   .topbar { gap: var(--space-2); height: 44px; padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
@@ -278,7 +283,7 @@ html[data-keyboard] .app { min-height: 0; }
   .topbar .ctx { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
   .topbar .ctx .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .topbar .ctx .ast { flex: none; display: inline-flex; align-items: center; }
-  .topbar .goto { width: var(--control-h); padding: 0; justify-content: center; border-color: transparent; background: transparent; color: var(--text-2); }
+  .topbar .goto { flex: none; min-width: 0; width: var(--control-h); padding: 0; justify-content: center; border-color: transparent; background: transparent; color: var(--text-2); }
   .topbar .goto:hover { background: var(--surface-2); color: var(--text); border-color: transparent; }
   .topbar .goto .t, .topbar .goto .kbd { display: none; }
   .hubbar-links .inbox-link { position: relative; width: var(--control-h); padding: 0; justify-content: center; }
