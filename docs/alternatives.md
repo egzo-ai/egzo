@@ -70,6 +70,7 @@ For building your own sandbox rather than running an agent as is. All three run 
 | [CloudCLI](https://github.com/siteboon/claudecodeui) | web and mobile UI for your agent sessions | your machine; Docker Sandboxes (experimental) | AGPL-3.0 |
 | [AgentOS](https://github.com/saadnvd1/agent-os) | mobile-first web UI, tasks that end in a pull request | your machine, a worktree each | MIT |
 | [Claude Squad](https://github.com/smtg-ai/claude-squad) | terminal app over tmux | your machine, a worktree each | AGPL-3.0 |
+| [MindRoom](https://github.com/mindroom-ai/mindroom) | its own agents as users in Matrix chat rooms, with web, desktop and mobile apps, and approval for the actions you choose | your machine or server; code and shell optionally in container workers (Docker, Kubernetes) | Apache-2.0, hosted platform BSL 1.1 |
 | [Sandcastle](https://github.com/mattpocock/sandcastle) | TypeScript library to script sandboxed agents | process sandbox, container or hosted microVM | MIT |
 
 A worktree separates the agents' changes; it is not a sandbox.
@@ -101,10 +102,12 @@ Young or small projects with ideas close to Egzo's. Expect them to change quickl
 | [Airflow](https://github.com/lucky-straight/airflow) | end-to-end encrypted team chat for people and their agents (not Apache Airflow) | your machine, a worktree each | PolyForm Noncommercial |
 | [omac](https://github.com/getomac/omac) | web cockpit for Claude agents, also on a phone: they work in parallel, you answer their questions and approve the merges | your machine, a server or worker machines, a worktree each | AGPL-3.0 |
 
-Two that cover one piece rather than the whole:
+Three that cover one piece rather than the whole:
 
 - [airgap](https://github.com/dhruvil-codes/airgap): MCP server that runs an agent's commands in a throwaway container or cloud VM (MIT or Apache-2.0)
 - [Airframe](https://github.com/write2munish/airframe): Python library that checks an agent's tool calls: allowlists, budgets, human approval (MIT)
+- [Curlix](https://github.com/curlix-io/curlix): proxy in front of databases, HTTP APIs, MCP tools, SSH and Kubernetes: masks sensitive values, holds
+  risky calls for human approval, writes an audit log (Apache-2.0)
 
 ## Other comparisons
 
