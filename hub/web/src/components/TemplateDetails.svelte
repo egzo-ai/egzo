@@ -32,7 +32,7 @@
 </script>
 
 <div class="tcards-wrap"><div class="tcards" data-testid="template-facts">
-  <section class="tcard" aria-labelledby="tc-harness">
+  <section class="fact" aria-labelledby="tc-harness">
     <h3 id="tc-harness">Harness</h3>
     <dl>
       <dt>harness</dt><dd>{d.harness}</dd>
@@ -52,7 +52,7 @@
     </dl>
   </section>
 
-  <section class="tcard" aria-labelledby="tc-net">
+  <section class="fact" aria-labelledby="tc-net">
     <h3 id="tc-net">Network</h3>
     <p>egress profile <span class="chip">{d.egress.profile}</span></p>
     {#if d.egress.allow.length}
@@ -65,7 +65,7 @@
     {:else}<p class="muted">none</p>{/if}
   </section>
 
-  <section class="tcard wide" aria-labelledby="tc-ws">
+  <section class="fact wide" aria-labelledby="tc-ws">
     <h3 id="tc-ws">Workspaces</h3>
     {#if d.workspaces.length}
       <ul>
@@ -102,22 +102,22 @@
      four (Workspaces under them, the whole width), one on a phone */
   .tcards-wrap { container-type: inline-size; }
   .tcards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-  @container (min-width: 540px) { .tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tcard.wide { grid-column: span 2; } }
+  @container (min-width: 540px) { .tcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fact.wide { grid-column: span 2; } }
   @container (min-width: 1080px) { .tcards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  .tcard { border: 1px solid var(--border); border-radius: var(--radius-3); background: var(--surface-1); padding: var(--space-3) var(--space-4); display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
-  .tcard h3 { margin: 0; font-size: var(--text-2xs); color: var(--text-3); text-transform: uppercase; letter-spacing: var(--tracking-label); }
-  .tcard p { margin: 0; }
-  .tcard ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
-  .tcard li { min-width: 0; overflow-wrap: anywhere; }
+  .fact { border: 1px solid var(--border); border-radius: var(--radius-3); background: var(--surface-1); padding: var(--space-4); display: grid; gap: var(--space-2); align-content: start; min-width: 0; }
+  .fact h3 { margin: 0; font-size: var(--text-2xs); color: var(--text-3); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+  .fact p { margin: 0; }
+  .fact ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+  .fact li { min-width: 0; overflow-wrap: anywhere; }
   /* a label over its value: a card is too narrow for both on one line */
-  .tcard dl { margin: 0; display: grid; gap: 2px; }
-  .tcard dt { color: var(--text-3); font-size: var(--text-xs); }
-  .tcard dt:not(:first-child) { margin-top: var(--space-2); }
-  .tcard dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .fact dl { margin: 0; display: grid; gap: 2px; }
+  .fact dt { color: var(--text-3); font-size: var(--text-xs); }
+  .fact dt:not(:first-child) { margin-top: var(--space-2); }
+  .fact dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .tag { margin-left: var(--space-2); }
   .small { font-size: var(--text-xs); }
   .facts-line { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
-  .tcard h4 { margin: var(--space-2) 0 0; font-size: var(--text-xs); font-weight: normal; color: var(--text-3); }
+  .fact h4 { margin: var(--space-2) 0 0; font-size: var(--text-xs); font-weight: normal; color: var(--text-3); }
   .hosts { gap: 2px !important; font-size: var(--text-xs); }
   .tsvc { display: grid; gap: var(--space-2); min-width: 0; }
   .tsvc p { margin: 0; }

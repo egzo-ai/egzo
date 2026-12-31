@@ -2,14 +2,14 @@
    Targets follow Apple's 44pt and Material's 48dp: a finger needs 44×44 CSS px whatever the drawing inside it.
    - (pointer: coarse): any touch screen, phone or tablet: bigger controls, 16px inputs (iOS zooms on less), 20px icons.
    - (max-width: 720px): the phone layout: a 44px top bar whose buttons fill its height, and a full-screen menu with room to spare.
-   Icons keep a constant stroke (vector-effect: non-scaling-stroke in the sprite), so a larger icon is not a thinner one. */
+   An icon's strokes scale with it, so it has the same weight at every size. */
 :root { --tap: 44px; }
 .side .back .t { display: none; }
 .side .back .icon { width: 16px; height: 16px; }
 
 @media (pointer: coarse) {
   :root { --control-h-sm: 32px; --control-h: 40px; --control-h-lg: 44px; }
-  .icon { width: 20px; height: 20px; stroke-width: 1.75; vertical-align: -5px; }
+  .icon { width: 20px; height: 20px; vertical-align: -5px; }
   .icon[data-size="sm"] { width: 18px; height: 18px; vertical-align: -4px; }
   .btn[data-icon-only] { position: relative; }
   /* the target reaches 44×44 even where the button is drawn smaller */
@@ -17,7 +17,6 @@
   .input, .select, .textarea, .palette input { font-size: 16px; }
   .tab { height: 36px; padding: 0 var(--space-3); font-size: var(--text-sm); }
   .palette .q { height: 52px; }
-  .search .icon { top: 10px; left: 10px; }
   .search .input { padding-left: 38px; }
   .search .kbd { display: none; }
   .palette .menu-item { min-height: 44px; }
@@ -28,7 +27,7 @@
   .topbar { gap: 0; padding-left: max(2px, env(safe-area-inset-left, 0px)); padding-right: max(2px, env(safe-area-inset-right, 0px)); }
   .topbar .menu-btn, .topbar .goto, .topbar .hubbar-links .inbox-link, .topbar [data-testid="details-toggle"] {
     width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--radius-2); justify-content: center; flex: none; }
-  .topbar .icon, .topbar .icon[data-size="sm"] { width: 22px; height: 22px; stroke-width: 1.75; vertical-align: middle; }
+  .topbar .icon, .topbar .icon[data-size="sm"] { width: 22px; height: 22px; vertical-align: middle; }
   .topbar .hubbar-links { gap: 0; }
   .topbar .hubbar-links .inbox-link .badge { top: 5px; right: 3px; height: 16px; min-width: 16px; font-size: 10px; }
   .topbar .ctx { padding: 0 var(--space-1); font-size: 15px; height: var(--tap); }
@@ -60,7 +59,7 @@
   .side .proj-title { padding-left: var(--space-2); border-left: 1px solid var(--border); height: 28px; }
   .side-head .close-nav, .side-head .close-nav[data-size="sm"] { width: var(--tap); height: var(--tap); }
   .side-head .icon { width: 22px; height: 22px; }
-  .side .back .icon { width: 20px; height: 20px; stroke-width: 2; }
+  .side .back .icon { width: 20px; height: 20px; }
   .side .proj-title .ini { width: 26px; height: 26px; }
   .side .proj-title .who b { font-size: 15px; }
   .side .proj-title .who small { font-size: var(--text-2xs); }
@@ -72,7 +71,6 @@
   .side .nav-item { grid-template-columns: 24px minmax(0, 1fr) auto; gap: 0 var(--space-3); min-height: 48px; padding: 0 var(--space-3); font-size: 16px; border-radius: var(--radius-2); }
   .side .nav-item .ic .icon { width: 20px; height: 20px; }
   .side .nav-item .n { font-size: var(--text-xs); }
-  .side .nav-item[aria-current="page"]::before { top: 10px; bottom: 10px; width: 3px; }
   .side .nav-sub { padding-left: 36px; gap: 2px; }
   .side .nav-sub .nav-item { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; font-size: 15px; padding: 0 var(--space-3); }
   .side .nav-sub .agent-item { grid-template-columns: 10px minmax(0, 1fr) auto; }
@@ -118,7 +116,7 @@
   .tg-head > .btn { flex: none; }
   /* a template is a heading over its agents' cards, not a box around boxes */
   .tgroups { gap: var(--space-5); }
-  .tgroup { padding: 0; border: 0; background: none; }
+  .tgroup { padding: 0; border: 0; background: none; overflow: visible; border-radius: 0; }
   .tg-head > .pill { flex: none; max-width: 45%; white-space: normal; }
 
 }
@@ -146,5 +144,5 @@
 .tg-head-sm .tg-harness { font-size: var(--text-xs); color: var(--text-3); }
 .tg-head-sm .tg-details { flex: none; font-size: var(--text-xs); }
 .tg-head-sm .grow { flex: 1; }
-.agent-card .c-res { flex: 1; min-width: 0; min-height: 18px; line-height: 18px; }
+.agent-card .c-res { flex: 1; min-width: 0; min-height: 20px; line-height: 20px; }
 

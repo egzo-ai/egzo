@@ -231,7 +231,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
     egzo project rotate-ca                         # new project CA; restarts agents
     egzo project unlock                            # remove the project lock left by a command that was killed
     egzo agent spawn TEMPLATE [NAME] [-m MSG] [--attach|--wait] [--reuse] [--no-fetch]   # an agent from a template
-    egzo agent ls [--json]                         # the instances, without the sidecars
+    egzo agent ls [--removed] [--json]             # the instances, without the sidecars; or those that are gone and left data
     egzo agent rm NAME... | --stale|--stopped|--older-than D [--dry-run] [--yes] [--force]   # remove instances
     egzo agent start|stop <name>                   # the same as start and stop below, for agents
     egzo agent attach <agent>                      # native TUI; detach key configurable (default Ctrl-])

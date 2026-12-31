@@ -68,6 +68,7 @@ func newPrepCommand() *cobra.Command {
 	})
 	cmd.AddCommand(newPrepGitCommand())
 	cmd.AddCommand(newPrepDiskCommand())
+	cmd.AddCommand(newPrepContentsCommand())
 	return cmd
 }
 

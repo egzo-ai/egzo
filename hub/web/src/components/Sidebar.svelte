@@ -96,7 +96,7 @@
       <a class="proj-title" href={href.project(p.id)} title="{p.name} on {p.host}" onclick={showPage}>
         <span class="ini" aria-hidden="true">{p.name.slice(0, 2)}</span>
         <span class="who"><b>{p.name}</b><small>{p.host}</small></span>
-        {#if p.offlineSince}<span class="pill" data-s="unreachable" style="height:16px;font-size:10px">offline</span>{:else if !p.up}<span class="pill" data-s="warn" style="height:16px;font-size:10px">down</span>{/if}
+        {#if p.offlineSince}<span class="pill pill-sm" data-s="unreachable">offline</span>{:else if !p.up}<span class="pill pill-sm" data-s="warn">down</span>{/if}
       </a>
     {:else}
       <a class="brand" href={href.home()} aria-label="egzo hub, all projects" onclick={showPage}><Logo /><b>egzo <span>hub</span></b></a>
@@ -109,9 +109,9 @@
       {@const p = sections.project}
       <div class="side-list" style="padding-top:var(--space-2)">
         {#each sections.list as [tab, name, count]}
-          {@const ic = ({ agents: "bot", jobs: "clipboard", graph: "graph", files: "folder", network: "swap", spec: "list", audit: "shield", members: "users", advanced: "more" } as Record<string, string>)[tab] ?? "list"}
+          {@const ic = ({ agents: "bot", jobs: "job", graph: "graph", files: "folder", network: "swap", spec: "list", audit: "shield", members: "users", advanced: "more" } as Record<string, string>)[tab] ?? "list"}
           <a class="nav-item" href={href.project(p.id, tab)} title={name} aria-current={onPage && ((route.name === "spawn" && tab === "agents") || route.name === "project" && (route.tab === tab || ((route.tab === "spec" || route.tab === "audit") && tab === "advanced") || (route.tab === "services" && tab === "network"))) ? "page" : undefined} onclick={showPage}>
-            <span class="ic"><Icon name={ic} size="sm" /></span><span class="nm">{name}</span><span class="end">{#if tab === "network" && count}<span class="pill" data-s="error" data-testid="denied" style="height:16px;font-size:10px" title="hosts the proxy refused the agents in the last hour">{count} denied</span>{:else}<span class="n">{count ?? ""}</span>{/if}</span>
+            <span class="ic"><Icon name={ic} size="sm" /></span><span class="nm">{name}</span><span class="end">{#if tab === "network" && count}<span class="pill pill-sm" data-s="error" data-testid="denied" title="hosts the proxy refused the agents in the last hour">{count} denied</span>{:else}<span class="n">{count ?? ""}</span>{/if}</span>
           </a>
           {#if tab === "agents" && p.agents.length}
             <!-- Every agent, whatever its template, one click from its chat: a box says what it is doing. -->
@@ -141,7 +141,7 @@
               <a class="nav-item" href={href.project(p.id)} aria-label="{p.name} on {p.host}" title="{p.name} on {p.host}" onclick={showPage}>
                 <span class="nm">{p.name}</span>
                 <span class="end">
-                  {#if p.offlineSince}<span class="pill" data-s="unreachable" style="height:16px;font-size:10px">offline</span>{:else if !p.up}<span class="pill" data-s="warn" style="height:16px;font-size:10px">down</span>{/if}
+                  {#if p.offlineSince}<span class="pill pill-sm" data-s="unreachable">offline</span>{:else if !p.up}<span class="pill pill-sm" data-s="warn">down</span>{/if}
                   <span class="n">{p.host}</span>
                 </span>
               </a>

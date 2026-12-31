@@ -35,11 +35,11 @@
     if (role === "overseer") return null;
     const rich = !!agentRec?.richUI && !agentRec.removedAt;
     const shown = r.tab === "overview" ? (rich ? "chat" : "activity") : r.tab;
-    const list: { key: string; label: string; icon: string; href: string; count?: number }[] = [
-      { key: "chat", label: "Chat", icon: "ask", href: href.agent(r.project, r.agent, "chat") },
-      { key: "activity", label: "Activity", icon: "pulse", href: href.agent(r.project, r.agent, rich ? "activity" : "overview") },
-      { key: "network", label: "Network", icon: "swap", href: href.agent(r.project, r.agent, "network"), count: agentRec?.denied || undefined },
-      ...(agentRec?.removedAt ? [] : [{ key: "logs", label: "Logs", icon: "logs", href: href.agent(r.project, r.agent, "logs") }]),
+    const list: { key: string; label: string; href: string; count?: number }[] = [
+      { key: "chat", label: "Chat", href: href.agent(r.project, r.agent, "chat") },
+      { key: "activity", label: "Activity", href: href.agent(r.project, r.agent, rich ? "activity" : "overview") },
+      { key: "network", label: "Network", href: href.agent(r.project, r.agent, "network"), count: agentRec?.denied || undefined },
+      ...(agentRec?.removedAt ? [] : [{ key: "logs", label: "Logs", href: href.agent(r.project, r.agent, "logs") }]),
     ];
     return { agent: agentName(r.project, r.agent), shown, current: list.find((t) => t.key === shown), list };
   });

@@ -5,6 +5,7 @@
   import { formatDuration, formatTokens, modelName, type PartView, type SteerView, type TurnView } from "../../lib/richchat";
   import type { ChatMessage } from "../../lib/types";
   import ChatPrompt from "./ChatPrompt.svelte";
+  import Icon from "../Icon.svelte";
   import ChatQuestion from "./ChatQuestion.svelte";
   import Markdown from "./Markdown.svelte";
   import ToolCall from "./ToolCall.svelte";
@@ -98,7 +99,7 @@
         <div class="steps" data-live={live || undefined} data-open={open || undefined}>
           <button type="button" class="steps-head" aria-expanded={open} onclick={() => (opened = { ...opened, [seg.key]: !open })}>
             {#if live}<span><span class="shimmer">{activity || "Working"}…</span>{#if formatDuration(elapsed)}<span class="elapsed">{formatDuration(elapsed)}</span>{/if}</span>{:else}<span>{summary(seg.parts)}</span>{/if}
-            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+            <span class="chev"><Icon name="chev-r" /></span>
           </button>
           {#if open}
             <div class="steps-body">
@@ -140,7 +141,7 @@
   </div>
   {#if !running}
     <footer class="meta" data-testid="turn-meta">
-      {#if answer}<button type="button" class="act" onclick={copyAnswer} aria-label="Copy the answer" title="Copy the answer">{#if copied}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>{/if}</button>{/if}
+      {#if answer}<button type="button" class="act" onclick={copyAnswer} aria-label="Copy the answer" title="Copy the answer">{#if copied}<Icon name="check" />{:else}<Icon name="copy" />{/if}</button>{/if}
       {#if turn.state === "cancelled"}<span class="end" data-end="cancelled">Stopped</span>{:else if turn.state === "error"}<span class="end" data-end="error">Failed</span>{/if}
       {#if formatDuration(elapsed)}<span>{formatDuration(elapsed)}</span>{/if}
       {#if turn.usage?.model}<span title={turn.usage.model}>{modelName(turn.usage.model)}</span>{/if}
@@ -159,7 +160,7 @@
   .steps-head { width: 100%; display: flex; align-items: center; gap: 8px; font: inherit; font-size: 14px; color: var(--text-2); background: transparent; border: 0; padding: 10px 14px; cursor: pointer; text-align: left; }
   .steps-head:hover { color: var(--text); }
   .steps-head > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chev { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur-fast); }
+  .chev { display: grid; flex: none; transition: transform var(--dur-fast); }
   .steps[data-open] .chev { transform: rotate(90deg); }
   .steps-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0 8px 8px; min-width: 0; }
   .shimmer { background: linear-gradient(90deg, var(--text-3) 0%, var(--text) 40%, var(--text-3) 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.8s linear infinite; }
@@ -188,7 +189,7 @@
   .meta:empty { display: none; }
   .act { width: 28px; height: 28px; margin-left: -6px; border-radius: 8px; border: 0; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; }
   .act:hover { background: var(--surface-2); color: var(--text); }
-  .act svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .act :global(.icon), .chev :global(.icon) { width: 16px; height: 16px; }
   .end[data-end="error"] { color: var(--status-error); }
   .elapsed { margin-left: 10px; color: var(--text-3); font-variant-numeric: tabular-nums; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

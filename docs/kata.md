@@ -148,12 +148,13 @@ How it works, and what it means when you touch the volumes yourself:
 ### Leftover disks
 
 An image can outlive its agent: the home volume was deleted by hand, or the volumes were restored from a backup on another machine
-without the containers and networks. egzo has no command that looks for such images. `egzo agent rm` knows an instance by its container
-or its network, and with both gone it says there is no such instance; `egzo project down` deletes only the images whose home volume it
-removes.
+without the containers and networks. `egzo agent ls --removed` lists them for a project, with the space each takes and the home volume if
+there is one. `egzo agent rm` knows an instance by its container or its network, and with both gone it says there is no such instance;
+`egzo project down` deletes only the images whose home volume it removes.
 
-If `egzo ps` lists the agent, `egzo agent rm NAME` deletes its home and its image. For the others, list the images, with whether the home
-volume exists and whether a container uses it:
+If `egzo ps` lists the agent, `egzo agent rm NAME` deletes its home and its image. For the others, use `egzo agent ls --removed` in the
+project's directory. Without the project file, or for every project of the engine at once, list the images yourself, with whether the
+home volume exists and whether a container uses it:
 
 ```bash
 for d in $(docker volume ls -q --filter name=_disks); do

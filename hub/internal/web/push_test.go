@@ -30,7 +30,7 @@ func TestTheManifestIconsAndServiceWorkerAreServedWithoutASession(t *testing.T) 
 	}
 	// index.html links the manifest and theme colour.
 	_, page := get("/")
-	for _, want := range []string{`rel="manifest"`, `href="/manifest.webmanifest"`, `name="theme-color"`, `content="#000000"`} {
+	for _, want := range []string{`rel="manifest"`, `href="/manifest.webmanifest"`, `name="theme-color"`, `content="#05080f"`} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("index.html does not have %s", want)
 		}
@@ -61,7 +61,7 @@ func TestTheManifestIconsAndServiceWorkerAreServedWithoutASession(t *testing.T) 
 		t.Fatalf("manifest is not JSON: %v", err)
 	}
 	if manifest.Name == "" || manifest.ShortName == "" || manifest.Display != "standalone" || manifest.StartURL != "/" || manifest.Scope != "/" ||
-		manifest.ThemeColor != "#000000" || manifest.BackgroundColor != "#000000" {
+		manifest.ThemeColor != "#05080f" || manifest.BackgroundColor != "#05080f" {
 		t.Errorf("manifest = %+v", manifest)
 	}
 	seen := map[string]bool{}

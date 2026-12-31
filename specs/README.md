@@ -45,7 +45,8 @@ specs with what to set up.
 
 A spec that needs a feature a platform lacks is marked to fail there (strict xfail), so it shows as unsupported on
 that platform: on `docker-kata`, a pids limit inside the agent and file watching across agents; on `docker-gvisor`, end of input
-typed at the start of a line, a pids limit inside the agent and file watching across agents. One spec checks, from inside an
+typed at the start of a line, a pids limit inside the agent, file watching across agents and the
+space a sparse disk image takes. One spec checks, from inside an
 agent, that it runs under gVisor exactly when the platform says so, and that its ids are mapped when the platform is sysbox or a rootless engine. Nothing is probed or skipped: egzo is
 asked, and the outcome is the result. CI runs them on every platform: see [In CI](#in-ci).
 
@@ -358,6 +359,7 @@ it covers and how the project it runs on is shared.
 | `system/test_system_check.py` | `egzo system check`: engine, isolation, log driver, git |
 | `agent/test_agent_spawn.py` | `agent spawn`: names, exit 17, published templates, `-m`, `--wait`, `--attach`, refusals |
 | `agent/test_agent_lifecycle.py` | `ps`, `agent ls`, `agent rm` and its filters, `start`, `stop`, what a removed container leaves |
+| `agent/test_agent_removed.py` | `agent ls --removed`: the instances that are gone and what they left: homes, disk images, worktrees, branches |
 | `agent/test_agent_stale.py` | stale instances, the `up` refusal, `down` and a name that was an instance |
 | `agent/test_agent_docker.py` | Docker inside an agent with `drop_capabilities: false`, on the harness image with Docker (sysbox only) |
 | `agent/test_agent_containers.py` | the network, who an agent runs as, limits, whether it runs under gVisor or sysbox on those platforms, and the workspace volumes it mounts |
