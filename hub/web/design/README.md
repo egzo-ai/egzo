@@ -1,3 +1,5 @@
+> **Note:** the files here are the original v1 design handoff. The live implementation lives in `hub/web/src/styles/` and its palette and radii have since been updated to match the egzo.ai marketing site; `hub/web/src/styles/tokens.css` is the current source of truth.
+
 # egzo hub UI design: handoff for implementation
 
 This folder is the design for the rewrite of the egzo hub web UI (`hub/internal/web`) as a Svelte single-page app that the Go binary embeds and serves. It covers a design system and every screen of the current hub. **It adds no feature**: every screen maps to a route the hub already serves.

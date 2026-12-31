@@ -216,7 +216,7 @@ html[data-keyboard] .app { min-height: 0; }
 .palette input { flex: 1; background: none; border: 0; color: var(--text); font: inherit; font-size: var(--text-md); outline: none; }
 .palette .list { max-height: 50vh; overflow: auto; padding: var(--space-1); display: grid; }
 .palette .grp { padding: var(--space-2) var(--space-2) 2px; }
-.palette .menu-item small { color: var(--text-3); }
+.palette .menu-item small { color: var(--text-2); }
 
 /* ═══ Responsive ═══ */
 @media (max-width: 1024px) {
@@ -257,6 +257,18 @@ html[data-keyboard] .app { min-height: 0; }
 .hubbar-links a:hover .icon, .hubbar-links a[aria-current="page"] .icon { color: currentColor; }
 .hubbar-links .warn { color: var(--status-unreachable); font-size: var(--text-xs); }
 .topbar .me { height: 34px; }
+@media (max-width: 1024px) and (min-width: 721px) {
+  .topbar { gap: var(--space-2); padding: 0 var(--space-3); }
+  .topbar .brand svg { width: 24px; height: 24px; }
+  .topbar .brand b { font-size: var(--text-sm); }
+  .topbar .goto { width: var(--control-h); padding: 0; justify-content: center; }
+  .topbar .goto .t, .topbar .goto .kbd { display: none; }
+  .hubbar-links a { padding: 0 var(--space-2); }
+  .hubbar-links .warn { display: none; }
+  .topbar > .muted { display: none; }
+  .topbar .me { min-width: 0; }
+  .topbar .me .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 @media (max-width: 720px) {
   .topbar { gap: var(--space-2); height: 44px; padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
   .topbar .menu-btn { display: inline-flex; }
@@ -352,7 +364,7 @@ button.chip { cursor: pointer; font-family: inherit; }
 .table.agentcols[data-resources] .c-by { width: 8rem; }
 .table.agentcols[data-resources] .c-actions { width: 13rem; }
 /* a running agent's memory and CPU: a gauge of its limit each, as on its page; the numbers beside */
-.table.agentcols td.c-res { padding-top: 4px; padding-bottom: 4px; line-height: 18px; }
+.table.agentcols td.c-res { padding-top: 4px; padding-bottom: 4px; line-height: 20px; }
 .meters { display: grid; grid-template-columns: auto minmax(2rem, 1fr) auto; align-items: center; gap: 3px var(--space-2); white-space: nowrap; }
 .meter { display: contents; }
 .meter .k { color: var(--text-3); font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-label); }
