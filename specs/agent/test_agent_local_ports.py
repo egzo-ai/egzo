@@ -368,5 +368,5 @@ def test_agent_rm_removes_the_relay(project, engine, alpha):
 
 
 def test_project_down_leaves_no_relay_and_no_network_for_local_ports(project, engine, alpha, beta):
-    project.ok("project down --force")
+    project.ok("project down --force --volumes")
     assert not [r for r in engine.resources(project.name)], "nothing of the project is left"

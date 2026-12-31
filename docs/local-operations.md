@@ -47,7 +47,7 @@ egzo ps                                  # every agent, and what it is doing
 egzo agent attach claude-1               # back to it
 egzo stop claude-1                       # stop it, and egzo start claude-1 to start it again
 egzo agent rm claude-1                   # remove it, with its home, worktree and branch
-egzo project down                        # remove the project; its workspaces stay
+egzo project down                        # remove the project; its data stays (--volumes deletes it)
 ```
 
 After a reboot, run `egzo project up`, then `egzo start` for each agent.

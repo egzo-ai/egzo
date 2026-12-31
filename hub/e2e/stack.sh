@@ -24,7 +24,7 @@ cleanup() {
 	status=$?
 	[ $status -ne 0 ] && $COMPOSE logs --tail 50 2>&1 | sed 's/^/  stack: /' >&2
 	$COMPOSE down -v >/dev/null 2>&1 || true
-	(cd "$WORK/$NAME" 2>/dev/null && EGZO_IMAGE=$SIDECAR "$BIN" project down --force >/dev/null 2>&1) || true
+	(cd "$WORK/$NAME" 2>/dev/null && EGZO_IMAGE=$SIDECAR "$BIN" project down --force --volumes >/dev/null 2>&1) || true
 	rm -rf "$WORK"
 	exit $status
 }

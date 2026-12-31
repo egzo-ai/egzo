@@ -52,7 +52,7 @@ def linked(shared_project, engine, fake_hub):
     # a clone has no volume of its own: it is a directory of the instance's home, and the hub lists the instance from its agent
     yield p
     for _ in range(20):
-        result = p.run("project", "down", "--force")
+        result = p.run("project", "down", "--force", "--volumes")
         if result.returncode == 0 or "another egzo command" not in result.stderr and "removal of container" not in result.stderr:
             break
         time.sleep(0.25)

@@ -119,7 +119,7 @@ def test_up_recreates_a_sidecar_whose_image_was_rebuilt_under_the_same_tag(live_
         again = live_project.run("project", "up", "--dry-run")
         assert again.returncode == 0, f"and then there is nothing to change:\n{again.stdout}"
     finally:
-        live_project.run("project", "down", "--force")
+        live_project.run("project", "down", "--force", "--volumes")
         engine.run("image", "rm", tag)
 
 

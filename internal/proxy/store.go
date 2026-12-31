@@ -37,7 +37,7 @@ const (
 // ErrClearStore says the private volume is from an egzo before the secret key, which kept the private keys in clear.
 // Before 1.0 egzo does not read what an older one made: the project is made again.
 var ErrClearStore = errors.New("the proxy's volume holds a CA key in clear, made by an egzo from before the secret key, which this one does not read: " +
-	"run `egzo project down`, then `egzo project up` (a new CA; the workspaces are kept)")
+	"run `egzo project down`, then `egzo project up` (a new CA; the workspaces and the agents' data are kept)")
 
 // ErrWrongSecretKey says the private volume was sealed with another secret key (or for another project).
 var ErrWrongSecretKey = errors.New("the CA in the proxy's volume was sealed with another secret key: " + wrongSecretKeyHelp)

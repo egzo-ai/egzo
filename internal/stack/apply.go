@@ -473,9 +473,15 @@ func registryAuth(ref string, configJSON []byte) string {
 	return ""
 }
 
-// Down removes everything egzo made for a project: its containers, then their networks, then its volumes (the
-// control state, the CA and the homes). Workspace directories on the host are never touched.
-func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv, project, dir string, out io.Writer) error {
+// DownOptions say what `down` removes besides the containers, the networks and egzo's own state (control, the CA, the sign-ins, the link's key).
+type DownOptions struct {
+	// Volumes removes the data too: what the agents have (RemovedAgent) and the workspaces, base clones and directories.
+	Volumes bool
+}
+
+// Down removes a project: its containers, then their networks, then the volumes of egzo's own state, and the data in the others only when
+// asked. Existing engine volumes and directories of the host are never touched. env.Image must be of this release.
+func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv, project, dir string, options DownOptions, out io.Writer) error {
 	out = &lockedWriter{w: out}
 	// The control volume outlives the project never: the agents registered in it must
 	// not, or the next `up` would accept messages for instances that do not exist.
@@ -491,32 +497,25 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 	// Containers first, then the networks they were on, then the volumes. Within a kind nothing
 	// depends on anything, and stopping containers is where the time goes, so do it together.
 	for _, kind := range []string{"container", "network", "volume"} {
-		var keys map[string]string // of the volumes that go, read while they exist
-		if kind == "volume" {
-			var gone []string
-			for _, r := range observed.Resources {
-				if r.Type == kind && !keptByDown(r) && r.Kind != kindDisks {
-					gone = append(gone, r.Name)
-				}
-			}
-			keys = diskKeys(ctx, c, observed, project, gone)
+		var keys map[string]string // of the disks that go, read while their volumes exist
+		if kind == "volume" && options.Volumes {
+			keys = allDiskKeys(ctx, c, observed, env, project, dir, out)
 		}
 		var actions []Action
+		kept := false
 		for _, r := range observed.Resources {
 			if r.Type != kind || (r.Type == "volume" && r.Kind == kindDisks) {
 				continue
 			}
-			if keptByDown(r) {
-				if r.Instance != "" {
-					fmt.Fprintf(out, "keep volume %s (worktree of %s in workspace %s): `docker volume rm %s` deletes it\n", r.Name, r.Instance, r.Workspace, r.Name)
-				} else if r.Name == BaseVolume(project, r.Workspace) {
-					fmt.Fprintf(out, "keep volume %s (base clone of workspace %s): `docker volume rm %s` deletes it, after its worktree volumes\n", r.Name, r.Workspace, r.Name)
-				} else {
-					fmt.Fprintf(out, "keep volume %s (workspace %s): `docker volume rm %s` deletes it\n", r.Name, r.Workspace, r.Name)
-				}
+			if what := dataVolume(r); what != "" && !options.Volumes {
+				fmt.Fprintf(out, "keep volume %s (%s)\n", r.Name, what)
+				kept = true
 				continue
 			}
 			actions = append(actions, Action{Verb: "remove", Type: kind, Name: r.Name, ID: r.ID})
+		}
+		if kept {
+			fmt.Fprintln(out, "`egzo project down --volumes` deletes what is kept, and `egzo agent rm NAME` what one agent has")
 		}
 		deps := make([][]int, len(actions))
 		err := runConcurrently(ctx, actions, deps, func(ctx context.Context, a Action) error {
@@ -527,9 +526,8 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 			return nil
 		})
 		if kind == "volume" {
-			// the images of the volumes that went, and only those; the disks volume goes when no kept volume has one
-			if forgetErr := warnImagesLeft(forgetDisks(context.WithoutCancel(ctx), c, env, observed, project, dir, keys, err == nil, out), out); forgetErr != nil && err == nil {
-				err = forgetErr
+			if disksErr := downDisks(context.WithoutCancel(ctx), c, observed, env, project, dir, keys, options.Volumes && err == nil, out); err == nil {
+				err = disksErr
 			}
 		}
 		if err != nil {
@@ -540,11 +538,60 @@ func Down(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv,
 	return err
 }
 
-// keptByDown says whether `down` leaves a resource: the volumes that hold a workspace's data, the directory, the
-// base clone and the worktrees, with what agents left uncommitted in them. They are the user's work, not egzo's
-// infrastructure; the engine deletes them (`docker volume rm`). A worktree that is kept stays a worktree of its base.
-func keptByDown(r Resource) bool {
-	return r.Type == "volume" && r.Kind == kindWorkspace
+// downDisks deletes the disk images in keys, of homes that went, and then the disks volume: whatever it holds with all, or once it is empty.
+func downDisks(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv, project, dir string, keys map[string]string, all bool, out io.Writer) error {
+	disks := observed.find("volume", DisksVolume(project))
+	if disks == nil || !all {
+		return warnImagesLeft(forgetDisks(ctx, c, env, observed, project, dir, keys, true, out), out)
+	}
+	if err := warnImagesLeft(forgetDisks(ctx, c, env, observed, project, dir, keys, false, out), out); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "remove volume %s\n", disks.Name)
+	return c.API.VolumeRemove(ctx, disks.Name, true)
+}
+
+// allDiskKeys are the registration keys of every home of the project, those of which only the disk image is left included.
+func allDiskKeys(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv, project, dir string, out io.Writer) map[string]string {
+	if observed.find("volume", DisksVolume(project)) == nil {
+		return nil
+	}
+	var homes []string
+	for _, r := range observed.Resources {
+		if r.Type == "volume" && r.Kind == kindAgent {
+			homes = append(homes, r.Name)
+		}
+	}
+	keys := diskKeys(ctx, c, observed, project, homes)
+	contents, err := readVolumeContents(ctx, c, env, observed, project, dir)
+	if err != nil { // the images go with their volume: what is left is their registrations, a few files until the host restarts
+		fmt.Fprintf(out, "warning: %v\n", err)
+	}
+	for file := range contents.Images {
+		if name, ok := diskImageInstance(project, file); ok {
+			if home := homeVolume(project, name); keys[home] == "" {
+				keys[home] = "" // the disk helper tells its key
+			}
+		}
+	}
+	return keys
+}
+
+// dataVolume says what a volume holds that is people's and agents' work, and is empty for egzo's own state. `down` keeps it unless told.
+func dataVolume(r Resource) string {
+	switch {
+	case r.Type != "volume":
+		return ""
+	case r.Kind == kindAgent:
+		return "home of " + r.Instance
+	case r.Kind != kindWorkspace:
+		return ""
+	case r.Instance != "":
+		return fmt.Sprintf("worktree of %s in workspace %s", r.Instance, r.Workspace)
+	case strings.HasSuffix(r.Name, ".base"):
+		return "base clone of workspace " + r.Workspace
+	}
+	return "workspace " + r.Workspace
 }
 
 // Report is what an agent last said about itself and what it is doing, as the control sidecar knows it.

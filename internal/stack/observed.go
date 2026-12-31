@@ -261,11 +261,7 @@ func bindingsOf(ports nat.PortMap) []PortBinding {
 func CheckOwnership(observed Observed, project, dir string) error {
 	for _, r := range observed.Resources {
 		if r.ProjectDir != "" && r.ProjectDir != dir {
-			hint := "run `egzo project down` from that directory"
-			if keptByDown(r) {
-				hint = fmt.Sprintf("run `egzo project down` from that directory and delete the workspace volumes `down` keeps "+
-					"(`docker volume ls --filter label=%s=%s --filter label=%s=%s` lists them)", engine.LabelProject, project, engine.LabelKind, kindWorkspace)
-			}
+			hint := "run `egzo project down --volumes` from that directory, which deletes its workspaces and its agents' data too"
 			return fmt.Errorf("project %q already exists from another directory (%s); "+
 				"rename this project (-p, EGZO_PROJECT_NAME or name:) or %s",
 				project, r.ProjectDir, hint)

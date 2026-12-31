@@ -326,14 +326,21 @@ def test_the_base_survives_failed_clones_failed_fetches_down_and_up(live_project
     warned = warned.stdout.strip()
     assert has_file(engine, p, "README", warned), "and the worktree is made from the base as it is"
     assert shell(engine, p, "echo mine > .git/marker").returncode == 0
+    git(engine, p, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "--allow-empty", "-qm", "keep me", instance=warned)
+    assert shell(engine, p, "echo wip > wip.txt", instance=warned).returncode == 0
 
     down = p.ok("project down --force")
     kept = sorted(r.name for r in engine.resources(p.name))
-    assert kept == sorted([p.base_volume("repo"), p.worktree_volume("repo", warned)]), "down keeps the base and the worktrees"
+    assert kept == sorted([p.base_volume("repo"), p.worktree_volume("repo", warned), p.home_volume(warned)]), "down keeps the base, the worktrees and the homes"
     assert p.base_volume("repo") in down.stdout and p.worktree_volume("repo", warned) in down.stdout, "and says so"
-    assert f"`docker volume rm {p.worktree_volume('repo', warned)}` deletes it" in down.stdout, "with the command that deletes each"
-    assert f"`docker volume rm {p.base_volume('repo')}` deletes it, after its worktree volumes" in down.stdout
+    left = json.loads(p.ok("agent ls --removed --json").stdout)
+    assert {item["kind"] for found in left if found["name"] == warned for item in found["items"]} == {"home", "worktree", "branch"}, "listed while down"
     p.write(document("example.com"))  # github is unreachable: a clone would fail
     p.ok("project up", timeout=400)
     assert shell(engine, p, "cat .git/marker").stdout == "mine\n", "a new up reuses the base without cloning again"
     assert p.spawn("coder", "again", "--no-fetch") == "again" and has_file(engine, p, "README", "again")
+    p.ok("agent spawn coder --reuse --no-fetch", warned, timeout=400)
+    assert git(engine, p, "log", "-1", "--format=%s %D", instance=warned) == f"keep me HEAD -> egzo/{warned}", "an agent continues on its branch"
+    assert git(engine, p, "status", "--porcelain", instance=warned) == "?? wip.txt", "with what it did not commit"
+    p.ok("project down --force --volumes")
+    assert engine.resources(p.name) == [], "--volumes deletes the base and the worktrees too"

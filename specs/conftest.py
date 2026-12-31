@@ -907,7 +907,7 @@ def live_project(make_project, engine, egzo):
     """A project bound to an engine; everything it created is removed afterwards."""
     created = make_project(env={**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, runtime=engine.kata)
     yield created
-    created.run("project", "down", "--force")
+    created.run("project", "down", "--force", "--volumes")
     engine.cleanup(created.name)
 
 
@@ -966,7 +966,7 @@ def shared_project(tmp_path_factory, engine, egzo):
     root = tmp_path_factory.mktemp("shared") / f"spec-{secrets.token_hex(4)}"
     created = Project(root, egzo, {**engine.env, "EGZO_IMAGE": engine.image_for(egzo.binary)}, engine.kata)
     yield created
-    created.run("project", "down", "--force")
+    created.run("project", "down", "--force", "--volumes")
     engine.cleanup(created.name)
 
 

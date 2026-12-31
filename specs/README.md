@@ -350,7 +350,7 @@ it covers and how the project it runs on is shared.
 | `test_project_name.py` | name resolution and the same-name-other-directory refusal |
 | `test_project_check.py` | `egzo project check`, and `egzo msg` as the alias of `message` |
 | `test_images.py` | harness image names, pulled from a registry (`EGZO_SPEC_REGISTRY`, default localhost:5000), `egzo version` |
-| `project/test_project_up_down.py` | `project up` and `project down` in one story |
+| `project/test_project_up_down.py` | `project up` and `project down`, with and without `--volumes`, in one story |
 | `project/test_project_operations.py` | `up --dry-run`, `rotate-ca`, `proxy log` and `rules`, the operator API under `/v1`, the project lock and `unlock` |
 | `project/test_project_labels.py` | the `ai.egzo.*` label contract |
 | `project/test_project_logs.py` | the engine's default logging; the control sidecar's JSON logs, status on standard output |

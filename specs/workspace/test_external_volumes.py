@@ -111,7 +111,7 @@ def sandbox(shared_project, engine):
     yield p, {"media": media, "other": other, "fresh": fresh}
     try:
         for _ in range(20):
-            result = p.run("project", "down", "--force")
+            result = p.run("project", "down", "--force", "--volumes")
             if result.returncode == 0 or "another egzo command" not in result.stderr and "removal of container" not in result.stderr:
                 break
             time.sleep(0.25)
@@ -251,7 +251,7 @@ def test_agent_rm_and_down_leave_the_existing_volume_and_its_content(live_projec
         p.ok("agent rm --force", name)
         assert engine.volume_exists(volume)
         assert engine.in_volumes({volume: "/w"}, "cat /w/keep.txt").stdout == "keep\n"
-        p.ok("project down --force")
+        p.ok("project down --force --volumes")
         assert engine.volume_exists(volume), "down left the existing engine volume"
         assert engine.in_volumes({volume: "/w"}, "cat /w/keep.txt").stdout == "keep\n"
     finally:

@@ -322,7 +322,7 @@ def test_a_project_that_turned_the_jobs_feature_off_refuses_a_request(engine, eg
         _, refused = tool(Agent(engine, p, coder), "run_job", template="prod-deploy", **deploy())
         assert refused and "turned the jobs feature off" in refused, refused
     finally:
-        p.run("project", "down", "--force", timeout=300)
+        p.run("project", "down", "--force", "--volumes", timeout=300)
 
 
 def link_status(project):
@@ -345,7 +345,7 @@ def fresh_project(make_project, engine, egzo):
 
 
 def cleanup(p, engine):
-    p.run("project", "down", "--force", timeout=300)
+    p.run("project", "down", "--force", "--volumes", timeout=300)
     engine.cleanup(p.name)
 
 

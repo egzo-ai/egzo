@@ -210,7 +210,7 @@ workspace) and the base at `/home/agent/workspace/shop/.base`, never another age
   not push: it prints each branch it deletes, its last commit and how many commits were not pushed. Tell agents to commit and push when
   they are done. `egzo agent rm --keep-data` leaves its home, worktrees and branches: [the hub](hub.md#files) shows the worktree,
   `docker cp` copies it out, `egzo agent spawn --reuse` continues in it, and `egzo agent rm` with the same name deletes it.
-  `egzo project down` keeps the worktrees and the branches.
+  `egzo project down` keeps them too; `--volumes` deletes them.
 - **Spawning a name again** fails while an earlier instance's home, disk image, worktree or branch is still there, and lists them.
   `egzo agent spawn --reuse` continues with them (a branch without its worktree is checked out again in a fresh one). A name egzo picks
   itself (`coder-2`) skips the names that left anything behind.
@@ -317,7 +317,8 @@ Nothing here removes an [existing engine volume](#existing-engine-volumes) or a 
 | `egzo agent rm` | kept | kept, without its branch | removed | removed, with its clone |
 | `egzo agent rm --keep-data` | kept | kept | kept | kept |
 | `egzo agent prune` | kept | kept, without the branches of removed instances | removed, of removed instances | removed, of removed instances |
-| `egzo project down` | kept | kept | kept | removed, with its clone |
+| `egzo project down` | kept | kept | kept | kept |
+| `egzo project down --volumes` | removed | removed | removed | removed, with its clone |
 | `docker volume rm VOLUME` | removed | removed | removed | removed, with its clone |
 
 `egzo agent ls --removed` lists what removed instances left, by name: worktrees, homes, and the branches `egzo/<instance>` with how many of
@@ -325,7 +326,7 @@ their commits are on no branch of the remote, as far as the base clone knows. `e
 `egzo agent prune` that of all of them, after asking. An agent that made a branch `egzo/<something>` of its own in the base clone left it
 under that name.
 
-`down` says which volumes it keeps, and the command that deletes each. `egzo project up` after a `down` finds them
+`down` says which volumes it keeps. `egzo project up` after a `down` finds them
 again, so a clone is not made twice. The engine refuses to delete a volume a container still mounts: remove the
 instance first (`egzo agent rm`). A volume the hub's Files page looked at in the last five minutes is mounted by its
 file helper, `<volume>-files`, which only reads: `docker rm -f <volume>-files` and delete the volume.

@@ -154,11 +154,11 @@ def test_down_clears_what_was_stale_and_a_name_that_was_an_instance_starts_clean
 
     p.write(spec(agents={"coder": custom(agent_image, env={"V": "2"}, workspaces=[])}, workspaces={}))  # coder-1 is stale now
     p.ok("stop control")
-    p.ok("project down --force")  # control is not running: nothing could unregister the agents
+    p.ok("project down --force --volumes")  # control is not running: nothing could unregister the agents
     assert engine.resources(p.name) == []
     p.up()
     assert engine.instances(p.name) == []
-    assert not [r for r in engine.resources(p.name) if r.name.endswith("-home")], "down kept a home volume"
+    assert not [r for r in engine.resources(p.name) if r.name.endswith("-home")], "down --volumes left a home volume"
 
     refused = p.sh("message send coder-1 anyone there?")
     assert refused.returncode != 0 and "coder-1" in refused.stderr, "a name that was an instance no longer takes messages"
