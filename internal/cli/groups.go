@@ -287,11 +287,15 @@ func openSessionQuietly(ctx context.Context, opts *options) (*session, error) {
 }
 
 func newAgentListCommand(opts *options) *cobra.Command {
-	var asJSON bool
+	var asJSON, removed bool
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List the instances, without the sidecars",
-		Args:  cobra.NoArgs,
+		Long: "List the instances, without the sidecars.\n\n" +
+			"With --removed, list instead the instances that are gone and left data in the project, a line per item: the home,\n" +
+			"its disk image, the worktrees and the branches egzo/NAME. UNPUSHED counts the commits of a branch that are on no\n" +
+			"branch of the remote, as far as the project's base clone knows.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := commandContext(cmd)
 			defer stop()
@@ -300,6 +304,9 @@ func newAgentListCommand(opts *options) *cobra.Command {
 				return err
 			}
 			defer s.close()
+			if removed {
+				return listRemoved(ctx, s, asJSON, cmd.OutOrStdout())
+			}
 			var published *stack.Published
 			if p, err := currentTemplates(s); err == nil {
 				published = &p
@@ -322,6 +329,7 @@ func newAgentListCommand(opts *options) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&removed, "removed", false, "list the instances that are gone and left data")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the instances as a JSON array")
 	return cmd
 }
