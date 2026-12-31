@@ -254,7 +254,7 @@ html[data-keyboard] .app { min-height: 0; }
   transition: background var(--dur-fast), color var(--dur-fast); }
 .hubbar-links a:hover { background: var(--surface-2); color: var(--text); }
 .hubbar-links a[aria-current="page"] { color: var(--accent-text); background: var(--accent-soft); }
-.hubbar-links a .icon { color: var(--text-3); }
+.hubbar-links a .icon { width: 16px; height: 16px; color: var(--text-2); }
 .hubbar-links a:hover .icon, .hubbar-links a[aria-current="page"] .icon { color: currentColor; }
 .hubbar-links .warn { color: var(--status-unreachable); font-size: var(--text-xs); }
 .topbar .me { height: 34px; }
