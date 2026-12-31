@@ -218,20 +218,26 @@
 </div>
 
 <style>
-  .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-3); }
+  .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-1); }
   .chip { cursor: pointer; font: inherit; font-size: var(--text-xs); color: var(--text-2); }
+  .chips .chip { height: 30px; padding: 0 var(--space-3); }
   .chip[aria-pressed="true"] { color: var(--accent-text); border-color: var(--accent-line); background: var(--accent-soft); }
-  .cards { display: grid; gap: var(--space-3); max-width: 880px; }
-  .card { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-2); min-width: 0; }
+  .cards { display: grid; gap: var(--space-4); max-width: 920px; }
+  .card { display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-5); background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-3); min-width: 0;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
   .card header, .card footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-xs); }
+  .card header { color: var(--text-2); }
+  .card header > time { color: var(--text-3); }
   .grow { flex: 1; }
   .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
   .re { font-size: var(--text-xs); }
-  .subject { margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); overflow-wrap: anywhere; }
-  .text { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .subject { margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); letter-spacing: -0.01em; line-height: 1.4; overflow-wrap: anywhere; }
+  .text { margin: 0; font-size: var(--text-sm); line-height: 1.6; overflow-wrap: anywhere; }
   .text[data-collapsed] { max-height: 12em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 70%, transparent); }
   .more { justify-self: start; font: inherit; font-size: var(--text-xs); color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
   .answer .said { min-width: 0; overflow-wrap: anywhere; }
+  .card .actions { gap: var(--space-2); align-items: center; margin-top: var(--space-1); }
+  .card .actions .btn, .card .write .btn { height: 32px; padding: 0 var(--space-3); font-size: var(--text-xs); border-radius: var(--radius-2); }
   .write { display: grid; gap: var(--space-2); }
   .write .row { display: flex; gap: var(--space-2); }
   .job-meta { margin: 0; font-size: var(--text-xs); }

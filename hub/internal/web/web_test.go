@@ -101,7 +101,7 @@ func newRigWith(t *testing.T, options []func(*rig)) *rig {
 		t.Fatal(err)
 	}
 	appFiles := fstest.MapFS{
-		"index.html":         {Data: []byte(`<!doctype html><title>egzo hub</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#000000">`)},
+		"index.html":         {Data: []byte(`<!doctype html><title>egzo hub</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#05080f">`)},
 		"assets/app-1234.js": {Data: []byte("//js")},
 	}
 	// The real PWA files of hub/web/public, so tests see their content types and bytes when the app is not built.
