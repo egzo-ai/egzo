@@ -46,7 +46,7 @@ type AgentData struct {
 	Name string `json:"name"`
 	// Bytes is what a disk image takes on the host, which is less than its size: it is sparse.
 	Bytes *int64 `json:"bytes,omitempty"`
-	// Unpushed and Committed are a branch's (gitprep.BranchInfo).
+	// Unpushed and Committed are a branch's, nil for one git cannot read (gitprep.BranchInfo).
 	Unpushed  *int       `json:"unpushed,omitempty"`
 	Committed *time.Time `json:"committed,omitempty"`
 }
@@ -140,7 +140,7 @@ func removedOf(observed Observed, project string, contents VolumeContents) []Rem
 	for _, workspace := range sortedKeys(contents.Branches) {
 		for _, branch := range contents.Branches[workspace] {
 			add(strings.TrimPrefix(branch.Name, gitprep.Branch("")), AgentData{Kind: DataBranch, Workspace: workspace, Name: branch.Name,
-				Unpushed: &branch.Unpushed, Committed: &branch.Committed})
+				Unpushed: branch.Unpushed, Committed: branch.Committed})
 		}
 	}
 	all := make([]RemovedAgent, 0, len(byName))
@@ -167,6 +167,9 @@ func WriteRemoved(all []RemovedAgent, now time.Time, out io.Writer) {
 	for _, left := range all {
 		for _, item := range left.Items {
 			size, unpushed, committed := "", "", ""
+			if item.Kind == DataBranch {
+				unpushed, committed = "unknown", "unknown"
+			}
 			if item.Bytes != nil {
 				size = units.BytesSize(float64(*item.Bytes))
 			}

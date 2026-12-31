@@ -39,12 +39,17 @@ def start_from_no_instance(sandbox):
 def removed(project):
     """The removed agents by name, each a dict of its items by kind."""
     found = json.loads(project.ok("agent ls --removed --json").stdout)
+    for left in found:
+        kinds = [item["kind"] for item in left["items"]]
+        assert len(kinds) == len(set(kinds)), f"these projects have one git workspace: one item of a kind for {left['name']}: {kinds}"
+    assert len(found) == len({left["name"] for left in found}), found
     return {left["name"]: {**left, "items": {item["kind"]: item for item in left["items"]}} for left in found}
 
 
 @pytest.mark.usefixtures("github")
 def test_what_agent_rm_keeps_is_listed_and_what_an_instance_has_is_not(sandbox, engine):
     p = sandbox
+    before = set(removed(p))
     p.spawn("coder", "alive")
     p.spawn("coder", "gone")
     commit = 'cd /home/agent/workspace/repo/gone && git -c user.email=a@b.c -c user.name=a commit --allow-empty -qm work'
@@ -54,7 +59,7 @@ def test_what_agent_rm_keeps_is_listed_and_what_an_instance_has_is_not(sandbox, 
 
     p.ok("agent rm --force gone")
     found = removed(p)
-    assert "alive" not in found
+    assert set(found) - before == {"gone"}
     gone = found["gone"]
     assert gone["template"] == "coder" and gone["actor"] == "operator"
     assert set(gone["items"]) == {"worktree", "branch"}, "the home went with the instance"
@@ -71,8 +76,27 @@ def test_what_agent_rm_keeps_is_listed_and_what_an_instance_has_is_not(sandbox, 
     assert set(gone["items"]) == {"branch"} and "actor" not in gone, "a branch alone does not say who started the instance"
 
 
+@pytest.mark.usefixtures("github")
+def test_a_branch_git_cannot_read_is_listed_and_hides_no_other(sandbox, engine):
+    """Agents write the base clone: a branch there can name a commit that is missing."""
+    p = sandbox
+    p.spawn("coder", "whole")
+    p.ok("agent rm --force whole")
+    refs = {p.base_volume("repo"): "/base"}
+    broken = "/base/.git/refs/heads/egzo/broken"
+    try:
+        made = engine.in_volumes(refs, f"echo {'ab' * 20} > {broken}")
+        assert made.returncode == 0, made.stderr
+        found = removed(p)
+        assert found["broken"]["items"]["branch"] == {"kind": "branch", "workspace": "repo", "name": "egzo/broken"}
+        assert found["whole"]["items"]["branch"]["unpushed"] == 0
+    finally:
+        engine.in_volumes(refs, f"rm -f {broken}")
+
+
 def test_the_home_of_a_removal_that_did_not_finish_is_listed(sandbox, engine):
     p = sandbox
+    before = set(removed(p))
     p.spawn("plain", "halfway")
     assert engine.run("rm", "-f", p.container("halfway")).returncode == 0
     assert "halfway" not in removed(p), "its network is there: it is an instance `agent rm` removes"
@@ -80,8 +104,10 @@ def test_the_home_of_a_removal_that_did_not_finish_is_listed(sandbox, engine):
         engine.run("network", "disconnect", "-f", f"{p.name}_halfway", f"{p.name}-{sidecar}-1")
     gone = engine.run("network", "rm", f"{p.name}_halfway")
     assert gone.returncode == 0, gone.stderr
-    halfway = removed(p)["halfway"]
-    assert halfway["items"]["home"] == {"kind": "home", "name": p.home_volume("halfway")} and halfway["template"] == "plain"
+    found = removed(p)
+    assert set(found) - before == {"halfway"}
+    halfway = found["halfway"]
+    assert halfway["items"] == {"home": {"kind": "home", "name": p.home_volume("halfway")}} and halfway["template"] == "plain"
 
 
 @pytest.fixture

@@ -23,11 +23,11 @@ func TestRemovedAgentsAreWhatNoInstanceHas(t *testing.T) {
 		{Type: "volume", Name: "p_ws.notes", Kind: kindWorkspace, Workspace: "notes"},
 		{Type: "volume", Name: "p_disks", Kind: kindDisks},
 	}}
-	when := time.Unix(1000, 0)
+	when, none, one, two := time.Unix(1000, 0), 0, 1, 2
 	contents := VolumeContents{
 		Branches: map[string][]gitprep.BranchInfo{"repo": {
-			{Name: "egzo/gone", Committed: when, Unpushed: 2}, {Name: "egzo/live", Committed: when}, {Name: "egzo/old", Committed: when, Unpushed: 1},
-			{Name: "egzo/not/a-name", Committed: when},
+			{Name: "egzo/gone", Committed: &when, Unpushed: &two}, {Name: "egzo/live", Committed: &when, Unpushed: &none},
+			{Name: "egzo/old", Committed: &when, Unpushed: &one}, {Name: "egzo/not/a-name", Committed: &when, Unpushed: &none},
 		}},
 		Images: map[string]int64{"p_gone-home.img": 4096, "p_live-home.img": 1, "other_x-home.img": 1, "stray.img": 1},
 	}
