@@ -39,12 +39,11 @@ func Branches(base string) ([]BranchInfo, error) {
 	for _, ref := range strings.Split(listed, "\n") {
 		branch := BranchInfo{Name: strings.TrimPrefix(ref, "refs/heads/")}
 		if seconds, ok := gitNumber(base, "for-each-ref", "--format=%(committerdate:unix)", ref); ok {
-			committed := time.Unix(seconds, 0).UTC()
+			committed := time.Unix(int64(seconds), 0).UTC()
 			branch.Committed = &committed
 		}
 		// what the base knows of the remote: what it cloned and what agents pushed or fetched, and what egzo fetched
-		if count, ok := gitNumber(base, "rev-list", "--count", ref, "--not", "--remotes", "--glob="+fetched); ok {
-			unpushed := int(count)
+		if unpushed, ok := gitNumber(base, "rev-list", "--count", ref, "--not", "--remotes", "--glob="+fetched); ok {
 			branch.Unpushed = &unpushed
 		}
 		branches = append(branches, branch)
@@ -53,11 +52,11 @@ func Branches(base string) ([]BranchInfo, error) {
 }
 
 // gitNumber is the number a git command prints, if it prints one.
-func gitNumber(dir string, args ...string) (int64, bool) {
+func gitNumber(dir string, args ...string) (int, bool) {
 	out, err := Git(dir, args...)
 	if err != nil {
 		return 0, false
 	}
-	n, err := strconv.ParseInt(out, 10, 64)
+	n, err := strconv.Atoi(out)
 	return n, err == nil
 }
