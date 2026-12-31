@@ -20,6 +20,8 @@ Tests: ordinary Go unit tests (the seam is faked in `internal/links/fake`, and t
 API is tested through HTTP in `internal/web`), Vitest for the web app's logic (`web/src/lib/*.test.ts`), Playwright tests of the app
 in `e2e/`, and the integration and stack runs above. Core's specs-first rule does not apply here.
 
+[`sandbox/`](sandbox/README.md) runs a hub and a linked demo project inside one agent sandbox, with stand-in agents: no model, no credential.
+
 ## The web app
 
 `web/` is a Svelte 5 + TypeScript single-page app built by Vite. The hub serves it for every address that is not the API, so the

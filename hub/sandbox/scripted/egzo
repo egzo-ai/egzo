@@ -1,0 +1,12 @@
+#!/bin/sh
+# The link runs `egzo agent ahp` in this container to reach the harness's AHP server: here that is the scripted server, which speaks the
+# same lines on stdin and stdout. Everything else is the real egzo, so the agent starts, states and terminals work as usual.
+if [ "$1" = "agent" ] && [ "$2" = "ahp" ]; then
+	shift 2
+	for arg in "$@"; do
+		# a task handed at spawn arrives as `egzo agent ahp --prompt`: there is no turn to take, the chat takes the first prompt
+		if [ "$arg" = "--prompt" ]; then exit 0; fi
+	done
+	exec /usr/local/bin/fake-ahp
+fi
+exec /usr/local/bin/egzo-real "$@"

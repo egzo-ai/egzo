@@ -1,0 +1,19 @@
+#!/bin/sh
+# A stand-in for the OpenCode TUI and its server: the chat is played by the scripted AHP server, so there is nothing to run. egzo's setup
+# calls `opencode service start` and `opencode api POST /api/session`, then the TUI on the main session; the first two write the ready file
+# `egzo agent run` waits for, and the TUI takes the terminal over, says it is idle as a harness's plugin does, and waits.
+mkdir -p "$HOME/.egzo" 2>/dev/null || true
+case "$1" in
+service | api)
+	: >"$HOME/.egzo/opencode-ready"
+	exit 0
+	;;
+*)
+	# egzo calls an agent with an integration ready once its TUI has the terminal in raw mode ("·" is the screen it waits to see), and
+	# the harness reports its own state: this one has no plugin, so it says it here.
+	if [ -t 0 ]; then stty raw -echo 2>/dev/null || true; fi
+	printf 'scripted agent · the chat is in the hub\n'
+	egzo state idle --reason SessionStart </dev/null >/dev/null 2>&1 || true
+	sleep 2147483
+	;;
+esac

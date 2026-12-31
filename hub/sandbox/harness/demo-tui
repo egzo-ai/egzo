@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""A stand-in agent TUI for the hub demo: no model, no credential, no network.
+
+It reads lines, answers them, and reports its state to egzo (working / idle) so the hub's
+status feed has something to show. Modes: chat (a canned assistant) and shell (a tiny shell).
+The terminal is in raw mode, so what a person types is echoed here, and the bracketed-paste
+markers the hub wraps a task in are swallowed instead of shown.
+"""
+import os
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+MODE = os.environ.get("DEMO_MODE", "chat")
+NAME = os.environ.get("EGZO_AGENT", "demo")
+
+
+def report(state, reason):
+    try:
+        subprocess.run(
+            ["egzo", "state", state, "--reason", reason],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except Exception:
+        pass
+
+
+def say(text):
+    os.write(1, text.encode())
+
+
+def read_escape():
+    """Eats one escape sequence: a paste marker, an arrow key, anything that follows ESC."""
+    first = os.read(0, 1)
+    if not first:
+        return
+    if first not in (b"[", b"O"):  # a two-byte sequence, as Alt-x
+        return
+    while True:  # a CSI or SS3 sequence ends with a byte in @..~
+        c = os.read(0, 1)
+        if not c or 0x40 <= c[0] <= 0x7E:
+            return
+
+
+def read_line():
+    """One line, with the terminal echoing what is typed. None at end of input."""
+    out = []
+    while True:
+        c = os.read(0, 1)
+        if not c:
+            return None
+        b = c[0]
+        if b == 0x1B:  # ESC: bracketed paste markers, arrows, function keys
+            read_escape()
+            continue
+        if b in (0x0D, 0x0A):
+            say("\r\n")
+            return "".join(out)
+        if b in (0x7F, 0x08):
+            if out:
+                out.pop()
+                say("\b \b")
+            continue
+        if b == 0x03:  # Ctrl-C clears the line, as a TUI would
+            say("^C\r\n")
+            out = []
+            continue
+        if b == 0x04:  # Ctrl-D on an empty line leaves
+            return None if not out else "".join(out)
+        if b < 0x20:
+            continue  # other control keys are not text
+        out.append(c.decode("utf-8", "replace"))
+        os.write(1, c)
+
+
+def answer(text):
+    low = text.strip().lower()
+    if not low:
+        return "Say something and I will answer."
+    if "hello" in low or low == "hi":
+        return "Hello. I am a demo agent: there is no model behind me, only this script."
+    if low == "help" or "what can you do" in low:
+        return (
+            "Not much: I echo, I count, and I report my status so the hub shows me working and idle. "
+            "Try: count, what time is it, or help."
+        )
+    if low.startswith("count"):
+        return " ".join(str(i) for i in range(1, 6))
+    if "time" in low:
+        return "The container's clock says " + time.strftime("%H:%M:%S") + "."
+    if low.startswith("echo"):
+        return text[4:].strip()
+    return "You said: " + text.strip()[:200] + ". (A real agent would think about that.)"
+
+
+SHELL_HELP = (
+    "commands:\r\n"
+    "  help          this list\r\n"
+    "  ls            what is in the workspace\r\n"
+    "  pwd           where I am\r\n"
+    "  date          the time\r\n"
+    "  whoami        who I run as\r\n"
+    "  exit          leave (restart me from the hub)"
+)
+
+
+def shell(line):
+    cmd = line.strip().split(" ", 1)[0]
+    if cmd == "help":
+        return SHELL_HELP
+    if cmd == "ls":
+        try:
+            return "  ".join(sorted(os.listdir("."))) or "(empty)"
+        except OSError as e:
+            return str(e)
+    if cmd == "pwd":
+        return os.getcwd()
+    if cmd == "date":
+        return time.strftime("%a %b %d %H:%M:%S %Z %Y")
+    if cmd == "whoami":
+        return "uid %d, %s" % (os.getuid(), NAME)
+    if cmd == "":
+        return ""
+    if cmd == "exit":
+        say("bye\r\n")
+        sys.exit(0)
+    return "%s: not found (try help)" % cmd
+
+
+def main():
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    sigwinch = getattr(signal, "SIGWINCH", None)
+    if sigwinch is not None:
+        signal.signal(sigwinch, signal.SIG_IGN)
+    fd = 0
+    saved = termios.tcgetattr(fd)
+    try:
+        tty.setraw(fd)
+        say("%s: egzo demo agent, %s mode. Type help.\r\n" % (NAME, MODE))
+        report("idle", "SessionStart")
+        while True:
+            say("> ")
+            line = read_line()
+            if line is None:
+                say("\r\n")
+                return
+            report("working", "UserPromptSubmit")
+            if MODE == "shell":
+                out = shell(line)
+            else:
+                say("... thinking\r\n")
+                time.sleep(0.6)
+                out = answer(line)
+            if out:
+                say(out + "\r\n")
+            report("idle", "Stop")
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+if __name__ == "__main__":
+    main()
