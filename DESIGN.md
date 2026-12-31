@@ -139,7 +139,7 @@ annotation is the cautionary tale).
 Names: sidecars `<project>-control-1`, `<project>-proxy-1`; agent instances `<project>-<instance>` (see
 "Templates and instances"); networks `<project>_<instance>` (one per instance); volumes `<project>_<vol>`.
 `egzo project up` = list by label -> diff config-hash -> create/recreate/remove the **infrastructure** and publish the
-templates (agent instances are not reconciled: they are spawned, and marked stale when their template moves).
+templates (agent instances are spawned, not declared; `up` recreates those whose template moved, on their data).
 Idempotent. `up` always
 returns once converged: there is no foreground mode and no `-d` (agents are TUIs you `attach` to,
 nothing streams to the `up` terminal). Preview with `--dry-run` (long form only, no short flag).
@@ -224,7 +224,8 @@ control: {}                    # orchestrator MCP + status sidecar (always prese
 
 Commands are grouped by what they act on. There are no aliases for names that moved: egzo is pre-1.0.
 
-    egzo project up [--recreate] [--dry-run]       # reconcile the infrastructure, publish templates, clone the git bases.
+    egzo project up [--recreate] [--no-recreate] [--remove-orphans] [--force] [--dry-run]
+                                                   # reconcile the infrastructure, publish templates, clone the git bases, recreate stale agents.
                                                    #   --dry-run lists what would change and exits 1 when something would
     egzo project down [--force] [--volumes]        # remove the containers, networks and egzo's state; --volumes the data too; refused while an agent runs
     egzo project check [--resolved]                # the file, the secrets (set, never their values), drift as a warning; exit 1 on error
@@ -256,7 +257,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   relay, the prep and files helpers) always run under the engine's default OCI runtime. An agent template may name another
   (`runtime:`, the engine's name for it, short form or a mapping like `build:`): it sets the agent container's runtime and nothing
   else, because a microVM runtime such as Kata is for the code nobody vetted, and egzo's own code would pay a guest for nothing
-  (#207, #316). A change makes the template's instances stale and leaves them as they are. A name the engine does not have fails
+  (#207, #316). A change makes the template's instances stale, and `up` recreates them under it. A name the engine does not have fails
   the spawn. egzo does not guess before the start what kind of runtime a name is: a setting for one kind (`disk:`, Kata's) has no
   effect under another, and egzo tells from inside the started agent (#318). gVisor or sysbox as the host's default runtime (`default-runtime` in Docker's `daemon.json`) works
   as before, and the `docker-gvisor` and `docker-sysbox` platforms of the specs are those hosts; `docker-kata` has Kata as a
@@ -316,7 +317,7 @@ Commands are grouped by what they act on. There are no aliases for names that mo
   credential. Questions about a volume that the CLI cannot read (is the base cloned, what url, which `egzo/*` branches
   exist) are answered by `egzo prep git info` in a prep container; `egzo prep git discard` deletes the branches of removed
   instances and makes a base forget their worktrees.
-- **`up`** clones each base that an agent lists and that is missing, last and never fatally (a failure is a warning;
+- **`up`** clones each base that an agent lists and that is missing, before it recreates agents and never fatally (a failure is a warning;
   `spawn` tries again, and an empty base volume that a failed clone made is removed). The clone has no instance to speak
   as, so it runs on a network of its own under the reserved identity `prep`, bound in the proxy to the egress profile of
   the first template that lists the workspace. A base that exists is left alone, with a warning when its origin url is
@@ -418,10 +419,13 @@ said in the message. Anything else per instance belongs in another template.
   uses, the placeholder variables, the hosts and user of git's credential helper, the OAuth services whose stand-ins spawn gives it).
   The rest of the profile (allowed hosts, services' hosts and paths, `inspect`, ssh servers, a secret's value) is the
   proxy's policy: `up` reloads it and running instances follow at once, without being stale. A running agent's
-  `egzo agent run` follows the ssh servers the proxy publishes and rewrites its `~/.ssh/config`. `up` refuses before it publishes, so the file, not the last published templates, is what
-  an instance is compared with. Nothing restarts a stale instance. `ps` marks it, `agent rm --stale` clears it, and
-  `up` refuses while one exists, naming them, so the user stops them first. `up --dry-run` prints `stale: NAME`
-  for each and says it would refuse.
+  `egzo agent run` follows the ssh servers the proxy publishes and rewrites its `~/.ssh/config`. The file, not the last published templates, is what
+  an instance is compared with. `ps` marks a stale instance, and `up` recreates it last, once the sidecars, the policy and the templates are
+  in place, as `agent recreate` does. It never asks: when one would lose something (it runs, or would not see all its files any more) it refuses before it
+  changes anything, and `--force` recreates them all the same. `--dry-run` names each, with the reason. One that fails is left as it was, the others go on, and
+  `up` fails. `--no-recreate` leaves them, still stale: an old agent runs on beside new sidecars, with the variables it was made
+  with and the egress profile its template names now. One whose template is gone is left with a warning, and is denied once no template uses its
+  profile or the proxy forgets its binding; `--remove-orphans` removes it and keeps its data.
 - **Reaping.** egzo has no reaper. `agent rm --stopped|--stale|--older-than` removes stopped, stale or old instances (age is the container's
   creation time); `ps --json` gives a script or a timer what it needs to decide. it asks first, unless `--yes`; `--dry-run` lists and changes nothing.
 - **Labels.** `ai.egzo.service=<template key>` (so `ps` groups by it), `ai.egzo.instance=<name>`,
@@ -997,13 +1001,12 @@ Decisions taken while building (reversible; each is covered by specs):
   and a nonce control keeps for its instance id under a random project key on the control volume, so they are stable per
   instance and change when the instance is removed and its name comes back; the control sidecar hands them out by
   instance id. Secrets are read before anything is created, so a
-  missing secret never leaves half a project behind. `up` leaves the instances alone (it never removes or
-  recreates one), re-attaches a recreated sidecar to the networks of the instances, and refuses while one is stale.
+  missing secret never leaves half a project behind. `up` leaves the instances that match their template alone,
+  and re-attaches a recreated sidecar to the networks of all.
   Spawn creates the instance's network and home volume, attaches control and proxy to the network at their fixed addresses,
   registers the instance with control and binds it in the proxy, makes its worktrees (through the proxy, as the instance), then
   creates the container. If any step fails it removes what it made, in reverse, and never a worktree that holds work.
-- **Staleness is judged against what `up` would publish from `egzo.yaml`.** `up` refuses before it publishes,
-  so comparing with the last published templates would never find a stale instance. `ps` and `agent rm --stale`
+- **Staleness is judged against what `up` would publish from `egzo.yaml`**, so that it says what the next `up` recreates. `ps` and `agent rm --stale`
   compute the hashes from the file. A caller without the file (the hub) compares with the published templates.
   Spawn itself always uses the published ones.
 - **Published templates** are JSON (`Published`: project, directory, egzo image, the uid:gid of whoever ran `up`,

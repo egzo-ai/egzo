@@ -379,8 +379,8 @@ agents:
 
 - A template or job template that names a runtime and sets `resources.cpus` must set `resources.memory` too: Kata's VM does not start
   with CPUs and no memory limit, and egzo cannot tell a runtime's kind, so it asks this of every named runtime.
-- A change makes the template's agents [stale](managing-projects.md#editing-the-file): they keep the runtime they were spawned with, and
-  the next spawn uses the new one.
+- A change makes the template's agents [stale](managing-projects.md#editing-the-file): the next `up` recreates them under
+  the new one.
 - A name the engine does not have fails the spawn, and `egzo project check` warns about it. For a Kata runtime the check also looks at
   [the host's memory](kata.md#host-memory).
 - On Podman, `egzo project check` and `egzo project up` refuse a template or a job template that names a runtime

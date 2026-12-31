@@ -201,7 +201,7 @@ def test_stop_and_start_keep_an_instance_and_what_is_left_after_a_container_is_r
     sandbox.ok("stop coder-1")
     sandbox.up()
     after = engine.instance(sandbox.name, "coder-1")
-    assert after.raw["Id"] == before and after.raw["State"]["Running"] is False, "up does not recreate a stopped instance"
+    assert after.raw["Id"] == before and after.raw["State"]["Running"] is False, "up leaves a stopped instance whose template did not change"
 
     # the container is removed by hand: its network is left, and the name stays taken
     engine.run("rm", "-f", sandbox.container("coder-1"))

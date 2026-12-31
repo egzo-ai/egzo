@@ -124,7 +124,7 @@ def test_a_second_up_with_nothing_changed_does_not_build_again(live_project, eng
     assert built_images(engine, live_project) == before
 
 
-def test_a_changed_file_argument_or_dockerfile_makes_the_instances_stale_and_up_keeps_only_the_latest_image(live_project, engine, agent_image):
+def test_a_changed_file_argument_or_dockerfile_makes_up_recreate_the_instances_and_keep_only_the_latest_image(live_project, engine, agent_image):
     write_context(live_project, FROM_BASE + "COPY note.txt /note.txt\n", {"note.txt": "one\n"})
     document = spec(agents={"coder": builder(agent_image)})
     live_project.up(document)
@@ -139,11 +139,7 @@ def test_a_changed_file_argument_or_dockerfile_makes_the_instances_stale_and_up_
     for change in changes:
         change()
         assert live_project.ps_json()["coder-1"]["stale"] is True
-        refused = live_project.sh("project up", timeout=300)
-        assert refused.returncode != 0 and "stale" in refused.stderr
-        live_project.ok("agent rm --stale --yes")
-        live_project.up()
-        live_project.spawn("coder")
+        live_project.up(None, "--force")
         assert live_project.ps_json()["coder-1"]["stale"] is False
         assert built_images(engine, live_project) == [image_of(engine, live_project, "coder-1")], "only the latest image is kept"
     assert read(engine, live_project, "coder-1", "/note.txt") == "two"

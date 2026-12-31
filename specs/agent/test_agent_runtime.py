@@ -3,7 +3,7 @@
 
 """A template's runtime: the OCI runtime its instances run under, as the engine names it (`runtime: NAME`, or the long form
 `runtime: {name: NAME, ...}`). It is set on the agent's container and on nothing else: egzo's own containers (control, the proxy,
-the relay, the helpers) run under the engine's default. A change makes the existing instances stale and leaves them as they are.
+the relay, the helpers) run under the engine's default. A change makes the existing instances stale, and `up` recreates them under it.
 
 The specs name a runtime every engine of its kind has and that is not its default (engine.named_runtime()), so that they need no
 Kata and tell an agent's runtime from the default one. On Podman, whose Docker API ignores the runtime a container asks for
@@ -63,7 +63,7 @@ def test_a_templates_runtime_reaches_its_instances_containers_and_only_theirs(pr
         assert engine.runtime_of(c) == default, f"{c.name} is egzo's own and runs under the engine's default"
 
 
-def test_changing_the_runtime_makes_instances_stale_and_leaves_them_as_they_are_and_the_next_spawn_uses_it(project, engine):
+def test_changing_the_runtime_makes_instances_stale_and_up_recreates_them_under_it(project, engine):
     p = project
     image, named, default = engine.agent_image(), engine.named_runtime(), engine.default_runtime()
     p.spawn("coder")
@@ -72,12 +72,11 @@ def test_changing_the_runtime_makes_instances_stale_and_leaves_them_as_they_are_
 
     p.write(document(image, {"name": default}))  # the long form, naming the engine's default
     assert sorted(name for name, row in p.ps().items() if row["STALE"] == "stale") == ["coder-1"]
-    assert {c.name: c.raw["Id"] for c in engine.containers(p.name)} == before, "nothing is recreated"
+    assert {c.name: c.raw["Id"] for c in engine.containers(p.name)} == before, "nothing is recreated before `up`"
     assert engine.runtime_of(engine.instance(p.name, "coder-1")) == named, "the instance keeps the runtime it was spawned with"
 
-    p.ok("agent rm --stale --yes")
-    p.up()
-    assert p.spawn("coder") == "coder-1"
+    p.up(None, "--force")
+    assert "stale" not in {row["STALE"] for row in p.ps().values()}
     assert engine.runtime_of(engine.instance(p.name, "coder-1")) == default
 
 

@@ -221,12 +221,12 @@ class Project:
         """What is in the project directory besides what the user wrote: egzo makes nothing there."""
         return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.name != "egzo.yaml")
 
-    def up(self, document=None, **kwargs):
-        """`egzo up`, which must succeed. With a document, writes it first. A template starts nothing:
+    def up(self, document=None, *flags, **kwargs):
+        """`egzo project up FLAGS...`, which must succeed. With a document, writes it first. A template starts nothing:
         use spawn (or start) for an agent."""
         if document is not None:
             self.write(document)
-        result = self.run("project", "up", **{"timeout": 300, **kwargs})
+        result = self.run("project", "up", *flags, **{"timeout": 300, **kwargs})
         assert result.returncode == 0, f"egzo up failed:\n{result.stderr}"
         return result
 

@@ -285,6 +285,59 @@ def test_a_worktree_is_never_replaced_and_is_kept_or_deleted_with_its_branch_as_
     assert p.spawn("coder") == f"coder-{number + 1}", "an automatic name skips one that has data"
 
 
+def test_up_gives_a_recreated_instance_the_worktree_its_template_gained_and_keeps_the_one_it_has(live_project, engine, agent_image):
+    p = live_project
+
+    def document(workspaces, layout="worktree", **env):
+        return spec(egress={"default": {"allow": ["github.com"]}}, workspaces={"repo": {"git": {"url": REPO, "layout": layout}}},
+                    agents={"coder": custom(agent_image, workspaces=workspaces, env=env)})
+
+    p.up(document([]))
+    p.spawn("coder", "grows")
+    p.up(document(["repo"]), "--force")
+    assert has_file(engine, p, "README", "grows") and git(engine, p, "branch", "--show-current", instance="grows") == "egzo/grows"
+    git(engine, p, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "--allow-empty", "-qm", "mine", instance="grows")
+    assert shell(engine, p, "echo 'not committed' > wip.txt", instance="grows").returncode == 0
+    p.ok("stop grows")
+    p.up(document(["repo"], V="2"))
+    assert shell(engine, p, "cat wip.txt", instance="grows").stdout == "not committed\n"
+    assert git(engine, p, "log", "-1", "--format=%s", instance="grows") == "mine"
+
+    before = engine.instance(p.name, "grows").raw["Id"]
+    for without in (document([]), document(["repo"], layout="clone")):  # stopped, and its work would be out of its sight
+        p.write(without)
+        refused = p.sh("project up")
+        assert refused.returncode != 0 and 'its worktree of "repo" is no longer used' in refused.stderr and "--force" in refused.stderr
+        assert engine.instance(p.name, "grows").raw["Id"] == before
+    p.up(None, "--force")
+    assert shell(engine, p, "cat wip.txt", instance="grows").stdout == "not committed\n", "the worktree itself stays"
+    p.up(document(["repo"], V="2"))
+    p.ok("start grows", timeout=300)
+    assert engine.exec(p.container("grows"), "cat", "/home/agent/workspace/repo/grows/wip.txt").stdout == "not committed\n", "and is there again"
+
+
+def test_up_does_not_mount_a_directory_over_the_clone_of_an_instance_without_force(live_project, engine, agent_image):
+    p = live_project
+
+    def document(workspace):
+        return spec(egress={"default": {"allow": ["github.com"]}}, workspaces={"repo": workspace},
+                    agents={"coder": custom(agent_image, workspaces=["repo"])})
+
+    clone = document({"git": {"url": REPO, "layout": "clone"}})
+    work = "/home/agent/workspace/repo/wip.txt"
+    p.up(clone)
+    p.spawn("coder", "cloner")
+    assert engine.exec(p.container("cloner"), "sh", "-c", f"mkdir -p $(dirname {work}) && echo mine > {work}").returncode == 0
+    p.ok("stop cloner")
+    p.write(document({}))
+    refused = p.sh("project up")
+    assert refused.returncode != 0 and 'cloner: a directory would be mounted over its clone of "repo"' in refused.stderr
+    p.up(None, "--force")
+    p.up(clone)
+    p.ok("start cloner", timeout=300)
+    assert engine.exec(p.container("cloner"), "cat", work).stdout == "mine\n", "the clone stayed in its home"
+
+
 def test_the_base_survives_failed_clones_failed_fetches_down_and_up(live_project, engine, agent_image):
     p = live_project
 

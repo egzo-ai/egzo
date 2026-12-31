@@ -189,7 +189,7 @@ Inside an agent they are mounted next to each other, so the links git keeps betw
 paths) resolve: it sees its own worktree at `/home/agent/workspace/shop/coder-1` (its working directory when it lists only that
 workspace) and the base at `/home/agent/workspace/shop/.base`, never another agent's worktree, which is not mounted at all.
 
-- **`egzo project up`** clones the base last, through the proxy, as the egress profile of the first template that lists the
+- **`egzo project up`** clones the base once the rest of the project is up, through the proxy, as the egress profile of the first template that lists the
   workspace. A clone that fails (the host is not allowed, the repository is private and no service has its token) is
   a warning, not an error: `up` finishes, and the next `agent spawn` tries again. A base that is already
   there is left as it is, with a warning when its url is not the one in the file.
@@ -256,7 +256,9 @@ There is no base clone and no clone volume. The clone lives in the instance's ho
 - **Looking at an agent's files.** egzo does not read clones: [the hub's Files page](hub.md#files) says an instance's clone belongs to
   its agent and is not readable by egzo. `docker cp` sees nothing of a home either: it is a volume, and under Kata with `disk:` an
   empty folder.
-- **Changing the layout** takes `egzo project up`, and applies to the instances spawned after it. When you switch to clone mode for
+- **Changing the layout** takes `egzo project up`, which recreates the agents of the workspace. Moving to clone mode puts their worktrees out of
+  their sight, so `up` refuses without `--force`: let them commit and push first. A worktree stays on the engine until `egzo agent rm` deletes it,
+  and going back to worktree mode shows it again. When you switch to clone mode for
   agents that do not trust each other, make a fresh base first: worktree-mode agents had the old one read-write
   ([security](security.md#clone-mode)). Delete its worktree volumes, then `docker volume rm <project>_ws.<name>.base`, then
   `egzo project up` clones it again.

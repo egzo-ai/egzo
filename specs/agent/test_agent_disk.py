@@ -286,6 +286,24 @@ def test_a_recreated_instance_is_on_the_disk_it_had(project, engine, kata):
     assert images(engine, p) == [f"{p.home_volume('remade')}.img"]
 
 
+def test_up_does_not_take_an_instance_off_its_disk_without_force(project, engine, kata):
+    p = project
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))
+    p.up()
+    assert p.sh("agent spawn coder moved", timeout=300).returncode == 0
+    assert in_agent(engine, p, "moved", "echo kept > ~/note && sync").returncode == 0
+    p.ok("stop moved")
+    before = engine.instance(p.name, "moved").raw["Id"]
+    p.write(document(engine.agent_image(), {"name": engine.default_runtime()}))
+    refused = p.sh("project up", timeout=300)
+    assert refused.returncode != 0 and "moved: its home is a disk image" in refused.stderr and "--force" in refused.stderr
+    assert engine.instance(p.name, "moved").raw["Id"] == before
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}, env={"V": "2"}))
+    p.up()
+    p.ok("start moved", timeout=300)
+    assert in_agent(engine, p, "moved", "cat ~/note").stdout.strip() == "kept"
+
+
 def test_down_keeps_a_disk_that_reuse_takes_up_again_and_volumes_deletes_it(project, engine, kata):
     p = project
     p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))

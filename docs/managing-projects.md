@@ -9,7 +9,7 @@ with `ps`, `logs`, `exec`, `start`, `stop`, `restart`, `events` and `proxy` at t
 ## The model
 
 - `egzo project up` converges the project's **infrastructure** (the proxy, the control sidecar, the link of a project with a hub, networks, the CA) to the file
-  and **publishes the templates**. It starts no agent, and it never removes or recreates a running instance.
+  and **publishes the templates**. It starts no agent, and it never removes or recreates a running instance without `--force`.
 - `egzo agent spawn` makes an **instance** from a template. Spawning needs no edit of `egzo.yaml`.
 - An instance is named by you (`issue-412`) or by egzo (`coder-1`). A template can be spawned as often as you like;
   each instance has its own container, network, home volume and, for each git workspace it lists, its own worktree volume.
@@ -140,11 +140,24 @@ egzo project up --dry-run          # what `up` would change; exit 1 if anything
 egzo project up                    # applies it
 ```
 
-If a template changed, running instances of it become **stale**: `ps` marks them and `up` refuses until you retire
-them. An egress change mostly does not count: allowing a host, `paths`, `headers`, `fields`, an ssh server or a new
+If a template changed, its instances are **stale**: `ps` marks them, and `up` recreates each on the data it has, as
+[`agent recreate`](#recreating-an-agent) does. When one of them runs, or would not see all its files any more, `up` refuses, names each with the
+reason, and changes nothing: stop the running ones, or use `--force` to recreate them all the same, or `--no-recreate` to leave them as they are.
+Those stay marked stale, and the next `up` takes them up again. `up --dry-run` says what it would do. An instance whose template is gone from
+the file stays, with a warning, but the access that template gave is gone too: it may reach nothing any more. `--remove-orphans` removes its
+container and keeps its data, with `--force` while it runs. An egress change mostly does not count: allowing a host, `paths`, `headers`, `fields`, an ssh server or a new
 secret value only reloads the proxy, and running agents follow at the next `up`. A new service with a secret (whose stand-in
-the agent is given in its variable), or another kind of model credential, changes what the agent's container holds, and does make it stale. Remove them with `egzo agent rm NAME` or `egzo agent rm --stale`, then spawn again. `up --recreate` rebuilds the
+the agent is given in its variable), or another kind of model credential, changes what the agent's container holds, and does make it stale. `egzo agent rm --stale` removes stale instances with their data instead. `up --recreate` rebuilds the
 sidecars.
+
+## Upgrading egzo
+
+Install the new release, then run `egzo project up` in each project. The harness images of a release are its own, so agents on them are stale
+and `up` recreates them, the running ones with `--force` only: their files, git work and open messages stay. A Rich UI agent resumes its conversation; in another agent's
+terminal, resume it as its harness does (`/resume` in Claude Code). Run `egzo project up --no-recreate` to update the project first, and
+`egzo agent recreate --force NAME` for each agent when it suits.
+
+## Recreating an agent
 
 `egzo agent recreate NAME` makes an agent's container again from the published template, on the data it has: its home, disk image, worktrees
 and branches, and its open messages. Running processes, `/tmp` and files outside its home and its workspaces go. A stopped agent stays

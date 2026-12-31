@@ -21,12 +21,22 @@ type recreateLoss struct {
 	hidden   []string // what it has and would not see any more; the data itself stays
 }
 
-func (l recreateLoss) String() string {
+func (l recreateLoss) reasons() string {
 	reasons := l.hidden
 	if l.running {
 		reasons = append([]string{"running"}, reasons...)
 	}
-	return l.instance + ": " + strings.Join(reasons, ", ")
+	return strings.Join(reasons, ", ")
+}
+
+// reasonOf is what an instance would lose, in parentheses after its name, or nothing.
+func reasonOf(losses []recreateLoss, instance string) string {
+	for _, loss := range losses {
+		if loss.instance == instance {
+			return " (" + loss.reasons() + ")"
+		}
+	}
+	return ""
 }
 
 // CheckRecreate refuses to recreate instances that would lose something: one that runs, or would not see all its files any more.
@@ -57,7 +67,7 @@ func lossError(losses []recreateLoss, instead string) error {
 	text := "these agents would be interrupted, or not see some of their files any more:\n"
 	stop := ""
 	for _, loss := range losses {
-		text += "  " + loss.String() + "\n"
+		text += "  " + loss.instance + ": " + loss.reasons() + "\n"
 		if loss.running {
 			stop = "stop the running ones, or "
 		}

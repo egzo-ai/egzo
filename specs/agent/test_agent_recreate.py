@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from agentapi import Agent
 from support import custom, spec
 
 
@@ -49,8 +50,10 @@ def test_recreate_makes_a_new_container_for_the_same_instance_on_its_data(sandbo
     refused = p.sh("agent recreate worker")
     assert refused.returncode != 0 and "worker: running" in refused.stderr and "--force" in refused.stderr
     assert engine.instance(p.name, "worker").raw["Id"] == before.raw["Id"], "nothing is changed"
+    code, _ = Agent(engine, p, "worker").call("POST", "/v1/state", {"state": "working"})
+    assert code < 300
     said = p.ok("agent recreate worker --force", timeout=300).stdout
-    assert "recreate worker" in said
+    assert "recreate worker (it was working)" in said
     after = engine.instance(p.name, "worker")
     assert after.raw["Id"] != before.raw["Id"] and after.raw["State"]["Running"]
     assert after.labels == before.labels and env(after) == env(before), "the same instance"

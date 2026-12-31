@@ -5,6 +5,8 @@ package stack
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -55,7 +57,11 @@ func RecreateInstance(ctx context.Context, c *engine.Client, project, dir, name 
 		return err
 	}
 
-	fmt.Fprintf(out, "recreate %s\n", name)
+	if isUp(instance.State) && isWorking(ctx, c, project, instance.ID) {
+		fmt.Fprintf(out, "recreate %s (it was working)\n", name)
+	} else {
+		fmt.Fprintf(out, "recreate %s\n", name)
+	}
 	for _, stray := range old.strays { // of a recreate that was cut short after it made the new container
 		if err := removeContainer(ctx, c, stray.ID); err != nil {
 			return fmt.Errorf("remove container %s: %w", stray.Name, err)
@@ -72,6 +78,102 @@ func RecreateInstance(ctx context.Context, c *engine.Client, project, dir, name 
 		}
 	}
 	return nil
+}
+
+// isWorking asks control whether the agent last said it was working. Best effort: it is only told to people.
+func isWorking(ctx context.Context, c *engine.Client, project, id string) bool {
+	reply, err := ControlRequest(ctx, c, project, "GET", "/v1/agents", nil)
+	if err != nil {
+		return false
+	}
+	var agents []struct{ ID, Activity string }
+	if json.Unmarshal(reply, &agents) != nil {
+		return false
+	}
+	return slices.ContainsFunc(agents, func(a struct{ ID, Activity string }) bool { return a.ID == id && a.Activity == "working" })
+}
+
+// outdated are the instances that do not match the templates `up` publishes: what it does about them, as compose does about its services.
+type outdated struct {
+	recreate []Instance
+	orphans  []Instance // their template is gone
+	lost     []Instance // their container is gone: nothing to recreate
+}
+
+func outdatedOf(observed Observed, published Published, opts Options) outdated {
+	var found outdated
+	for _, instance := range StaleInstances(observed, published) {
+		_, ok := published.Templates[instance.Template]
+		switch {
+		case !ok:
+			found.orphans = append(found.orphans, instance)
+		case instance.State == "missing":
+			found.lost = append(found.lost, instance)
+		case !opts.NoRecreate:
+			found.recreate = append(found.recreate, instance)
+		}
+	}
+	return found
+}
+
+// changes says whether converge does anything but warn.
+func (o outdated) changes(opts Options) bool {
+	return len(o.recreate) > 0 || opts.RemoveOrphans && len(o.orphans) > 0
+}
+
+// losses lists the instances that would lose something by what converge does to them.
+func (o outdated) losses(ctx context.Context, c *engine.Client, observed Observed, published Published, project, dir string, opts Options) ([]recreateLoss, error) {
+	losses, err := recreateLosses(ctx, c, PrepEnv{Image: opts.Image, User: AgentUser(c)}, observed, published, project, dir, o.recreate)
+	if err != nil || !opts.RemoveOrphans {
+		return losses, err
+	}
+	for _, instance := range o.orphans {
+		if isUp(instance.State) {
+			losses = append(losses, recreateLoss{instance: instance.Name, running: true})
+		}
+	}
+	return losses, nil
+}
+
+// converge recreates and removes one instance after the other. One that fails is left as it was and does not keep the others from theirs.
+func (o outdated) converge(ctx context.Context, c *engine.Client, observed Observed, losses []recreateLoss, project, dir string, opts Options, out, warnings io.Writer) error {
+	for _, instance := range o.lost {
+		fmt.Fprintf(warnings, "warning: the container of %s is gone: `egzo agent rm --keep-data %s`, then `egzo agent spawn %s %s --reuse` brings it back\n",
+			instance.Name, instance.Name, instance.Template, instance.Name)
+	}
+	var orphans []string
+	for _, instance := range o.orphans {
+		orphans = append(orphans, instance.Name)
+		if !opts.RemoveOrphans {
+			fmt.Fprintf(warnings, "warning: %s was made from the template %q, which is gone, and the access it gave with it: it may reach nothing any more. Put the template back, or remove it with --remove-orphans, which keeps its data\n",
+				instance.Name, instance.Template)
+		}
+	}
+	if !opts.RemoveOrphans {
+		orphans = nil
+	}
+	if opts.DryRun {
+		for _, instance := range o.recreate {
+			fmt.Fprintf(out, "would recreate %s%s\n", instance.Name, reasonOf(losses, instance.Name))
+		}
+		for _, name := range orphans {
+			fmt.Fprintf(out, "would remove %s%s\n", name, reasonOf(losses, name))
+		}
+		return nil
+	}
+	var failures []error
+	for _, instance := range o.recreate {
+		if err := RecreateInstance(ctx, c, project, dir, instance.Name, out); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	if len(orphans) > 0 {
+		env := PrepEnv{Image: opts.Image, User: AgentUser(c)}
+		if _, err := RemoveInstances(ctx, c, observed, env, project, dir, orphans, RemoveOptions{Force: true, KeepData: true}, out); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // oldContainers are the containers an instance has before a recreate. strays are what an earlier one set aside and did not remove.
