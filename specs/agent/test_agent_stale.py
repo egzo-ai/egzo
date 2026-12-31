@@ -4,8 +4,9 @@
 """Stale instances: an instance whose template changed since it was spawned.
 
 Stale is judged by the CLI against the templates in egzo.yaml (what `up` would publish); a tool that has no file (the hub) judges
-against the templates `up` last published. Spawn always uses the published ones. `ps` marks a stale instance, `project up` refuses
-while one exists, and `agent rm --stale` clears them. The project is up for the whole module with templates `coder` and `reviewer`;
+against the templates `up` last published. Spawn always uses the published ones. `ps` marks a stale instance, and `project up` recreates
+it on its data (test_agent_recreate.py): it stays the same instance. What an instance would lose by it, because it runs or would not see all its
+files any more, takes `--force`, and without it `up` changes nothing. `agent rm --stale` removes them instead. The project is up for the whole module with templates `coder` and `reviewer`;
 a spec changes the file, looks, and after it the file and the instances are as they were."""
 
 import json
@@ -27,13 +28,15 @@ class Templates:
         self.original()
         project.up(self.document())
 
-    def document(self, coder_env="1", reviewer_env=None, prompt=True, egress="example.com", scratch=("scratch",), coder=True, services=None):
+    def document(self, coder_env="1", reviewer_env=None, prompt=True, egress="example.com", scratch=("scratch",), coder=True, services=None, profile=None):
         agents = {"reviewer": custom(self.image, env={"R": reviewer_env} if reviewer_env else {})}
         if coder:
             agents["coder"] = custom(self.image, env={"V": coder_env}, workspaces=list(scratch), **({"prompt": "./prompt.md"} if prompt else {}))
         workspaces = {name: {} for name in ("scratch", "docs")}
-        profile = {"allow": [egress], **({"services": services} if services else {})}
-        return spec(egress={"default": profile}, workspaces=workspaces, agents=agents)
+        profiles = {"default": {"allow": [egress], **({"services": services} if services else {})}}
+        if coder and profile:  # one that no other template names
+            agents["coder"]["egress"], profiles[profile] = profile, {"allow": [egress]}
+        return spec(egress=profiles, workspaces=workspaces, agents=agents)
 
     def original(self):
         (self.project.root / "prompt.md").write_text("be brief\n")
@@ -59,51 +62,117 @@ def as_the_module_left_it(templates):
     yield
 
 
-def test_editing_a_template_makes_its_instances_stale_and_up_refuses_until_they_are_removed(templates, engine):
+def variable(engine, project, name, key):
+    return dict(item.split("=", 1) for item in engine.instance(project.name, name).raw["Config"]["Env"]).get(key)
+
+
+def ids(engine, project):
+    return {name: engine.instance(project.name, name).raw["Id"] for name in project.instance_names()}
+
+
+def test_editing_a_template_makes_its_instances_stale_and_up_recreates_them_on_their_data(templates, engine):
     p = templates.project
     p.spawn("coder")
-    p.spawn("coder", "other")
+    p.spawn("coder", "resting")
     p.spawn("reviewer")
-    assert templates.stale() == [] and "stale" not in p.ok("project up --dry-run").stdout
+    assert engine.exec(p.container("coder-1"), "sh", "-c", "echo kept > /home/agent/note").returncode == 0
+    p.ok("message send coder-1", "still to do")
+    p.ok("stop resting")
+    assert templates.stale() == [] and "recreate" not in p.ok("project up --dry-run").stdout
 
     templates.change(coder_env="2")
-    assert templates.stale() == ["coder-1", "other"], "only the instances of the edited template"
+    assert templates.stale() == ["coder-1", "resting"], "only the instances of the edited template"
     assert p.ps_json()["coder-1"]["stale"] is True and p.ps_json()["reviewer-1"]["stale"] is False
+    before, labels = ids(engine, p), engine.instance(p.name, "coder-1").labels
     dry = p.sh("project up --dry-run")
     assert dry.returncode == 1, dry.stderr
-    assert sorted(line for line in dry.stdout.splitlines() if line.startswith("stale:")) == ["stale: coder-1", "stale: other"]
+    assert [line for line in dry.stdout.splitlines() if "recreate" in line] == ["would recreate coder-1 (running)", "would recreate resting"]
+    assert "--force" in dry.stderr
+    assert ids(engine, p) == before
 
     drift = p.sh("project check", env={"ANTHROPIC_API_KEY": "a", "GITHUB_TOKEN": "b", "DEPLOY_TOKEN": "c"})
     assert drift.returncode == 0, "drift is shown but is not an error"
     assert any(line.startswith("warn") and "up --dry-run" in line for line in drift.stdout.splitlines()), drift.stdout
 
-    before = {c.name: c.raw["Id"] for c in engine.containers(p.name)}
-    refused = p.sh("project up", timeout=300)
-    assert refused.returncode == 1 and "stale" in refused.stderr and "coder-1" in refused.stderr and "reviewer-1" not in refused.stderr
-    assert {c.name: c.raw["Id"] for c in engine.containers(p.name)} == before, "a refused up changes nothing"
-    assert p.spawn("coder") == "coder-2"
-    env = dict(item.split("=", 1) for item in engine.instance(p.name, "coder-2").raw["Config"]["Env"])
-    assert env["V"] == "1", "a refused up publishes nothing: spawn still uses the old template"
+    refused = p.sh("project up")
+    assert refused.returncode != 0 and "coder-1: running" in refused.stderr and "resting" not in refused.stderr
+    assert "--force" in refused.stderr and "--no-recreate" in refused.stderr
+    assert ids(engine, p) == before and "would publish" in p.sh("project up --dry-run").stdout, "nothing is changed"
 
-    hash_label = f"{LABEL_PREFIX}template-hash"
-    old_hash = engine.instance(p.name, "coder-2").labels[hash_label]
-    why = p.ok("agent rm --stale --dry-run").stdout
-    assert "would remove coder-1" in why and "stale" in why and engine.instance(p.name, "coder-1") is not None
-    p.ok("agent rm --stale --yes")
-    assert p.instance_names() == ["reviewer-1"], "only the stale ones are cleared"
+    said = p.up(None, "--force").stdout
+    assert "recreate coder-1" in said and "recreate resting" in said and "reviewer-1" not in said
+    after = ids(engine, p)
+    assert after["reviewer-1"] == before["reviewer-1"] and after["coder-1"] != before["coder-1"] and after["resting"] != before["resting"]
+    assert templates.stale() == [] and variable(engine, p, "coder-1", "V") == "2" == variable(engine, p, "resting", "V")
+    assert engine.exec(p.container("coder-1"), "cat", "/home/agent/note").stdout == "kept\n"
+    now = engine.instance(p.name, "coder-1").labels
+    assert now[f"{LABEL_PREFIX}instance-id"] == labels[f"{LABEL_PREFIX}instance-id"], "the same instance"
+    assert now[f"{LABEL_PREFIX}template-hash"] != labels[f"{LABEL_PREFIX}template-hash"], "the template hash changes when the template does"
+    assert "still to do" in p.ok("message ls").stdout
+    assert p.ps()["resting"]["STATE"] != "running", "a stopped instance stays stopped"
+    assert "nothing to do" in p.up().stdout
 
+
+def test_up_recreates_a_stopped_instance_that_keeps_all_its_files_without_asking(templates, engine):
+    p = templates.project
+    p.spawn("coder")
+    p.ok("stop coder-1")
+    before = ids(engine, p)
+    templates.change(coder_env="2")
+    assert "--force" not in p.sh("project up --dry-run").stderr
     p.up()
-    assert p.spawn("coder") == "coder-1"
-    env = dict(item.split("=", 1) for item in engine.instance(p.name, "coder-1").raw["Config"]["Env"])
-    assert env["V"] == "2" and p.ps()["coder-1"]["STALE"] == ""
-    assert engine.instance(p.name, "coder-1").labels[hash_label] != old_hash, "the template hash changes when the template does"
+    assert ids(engine, p) != before and templates.stale() == []
 
-    # the filters add up: one stale, one stopped, one neither
-    p.spawn("reviewer")  # reviewer-2
+
+def test_an_instance_up_leaves_reaches_what_its_template_allows_now(templates, engine):
+    """Its template names another egress profile, and no template the one it was bound to."""
+    p = templates.project
+
+    def reaches():
+        reached = engine.exec(p.container("coder-1"), "curl", "-sS", "-m", "20", "-o", "/dev/null", "-w", "%{http_connect}", "https://example.com/")
+        return reached.stdout
+
+    templates.change(profile="former")
+    p.up()
+    p.spawn("coder")
+    assert reaches() == "200"
+    templates.change(profile="latter", coder_env="2")
+    p.up(None, "--no-recreate")
+    assert templates.stale() == ["coder-1"] and reaches() == "200"
+
+
+def test_no_recreate_leaves_stale_instances_and_the_filters_of_rm_clear_them(templates, engine):
+    p = templates.project
+    p.spawn("coder")
+    p.spawn("reviewer")
+    p.spawn("reviewer")
+    before = ids(engine, p)
+    templates.change(coder_env="2")
+    p.ok("project up --no-recreate", timeout=300)
+    assert ids(engine, p) == before and templates.stale() == ["coder-1"]
+    assert engine.instance(p.name, "coder-1").raw["State"]["Running"], "it runs on beside the new templates"
+    assert variable(engine, p, p.spawn("coder"), "V") == "2", "which a spawn uses"
+
     p.ok("stop reviewer-1")
-    templates.change(coder_env="3")
+    why = p.ok("agent rm --stopped --stale --dry-run").stdout
+    assert "would remove coder-1" in why and "stale" in why and p.instance_names() == ["coder-1", "coder-2", "reviewer-1", "reviewer-2"]
     p.ok("agent rm --stopped --stale --yes")
-    assert p.instance_names() == ["reviewer-2"]
+    assert p.instance_names() == ["coder-2", "reviewer-2"], "the filters add up"
+
+
+def test_an_instance_that_cannot_be_recreated_is_left_as_it_was_and_the_others_are_recreated(templates, engine):
+    p = templates.project
+    p.spawn("coder")
+    p.spawn("reviewer")
+    before = ids(engine, p)
+    document = templates.document(reviewer_env="2")
+    document["agents"]["coder"]["image"] = f"{p.name}-no-such-image:spec"
+    p.write(document)
+    failed = p.sh("project up --force", timeout=300)
+    assert failed.returncode != 0 and "coder-1" in failed.stderr and "no-such-image" in failed.stderr
+    after = ids(engine, p)
+    assert after["coder-1"] == before["coder-1"] and engine.instance(p.name, "coder-1").raw["State"]["Running"]
+    assert after["reviewer-1"] != before["reviewer-1"] and variable(engine, p, "reviewer-1", "R") == "2"
 
 
 def test_what_makes_an_instance_stale_and_what_does_not(templates, engine):
@@ -134,10 +203,16 @@ def test_what_makes_an_instance_stale_and_what_does_not(templates, engine):
 
     templates.change(coder=False)
     assert templates.stale() == ["coder-1"], "an instance of a template that left the file"
-    refused = p.sh("project up", timeout=300)
-    assert refused.returncode == 1 and "coder-1" in refused.stderr and "reviewer-1" not in refused.stderr
-    p.ok("agent rm --stale --yes")
-    p.up()
+    left = p.up()
+    assert "coder-1" in left.stderr and "--remove-orphans" in left.stderr and "reviewer-1" not in left.stderr
+    assert engine.instance(p.name, "coder-1").raw["State"]["Running"], "an orphan stays, with a warning"
+    assert "would remove coder-1 (running)" in p.sh("project up --remove-orphans --dry-run").stdout
+    refused = p.sh("project up --remove-orphans")
+    assert refused.returncode != 0 and "coder-1: running" in refused.stderr and "coder-1" in p.instance_names()
+    assert "--no-recreate" not in refused.stderr, "it would not help"
+    p.ok("project up --remove-orphans --force", timeout=300)
+    assert p.instance_names() == ["reviewer-1"] and engine.volume_exists(p.home_volume("coder-1")), "its data stays"
+    p.ok("agent rm coder-1")
     gone = p.sh("agent spawn coder")
     assert gone.returncode != 0 and "coder" in gone.stderr, "the template is gone"
     assert p.ps()["reviewer-1"]["STALE"] == ""

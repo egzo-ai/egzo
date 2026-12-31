@@ -27,8 +27,8 @@ const lockWait = 10 * time.Minute
 // exitExists is the exit code of `egzo agent spawn` when the name is taken (EEXIST).
 const exitExists = 17
 
-// currentTemplates is what `up` would publish from the file as it is now. Staleness is judged against
-// it: `up` refuses before it publishes, so the last published templates never differ from the instances.
+// currentTemplates is what `up` would publish from the file as it is now. Staleness is judged against it: it tells what the next `up`
+// recreates.
 func currentTemplates(s *session) (stack.Published, error) {
 	return stack.Publish(s.Resolved, s.Dir, imageRef(), os.Getenv(EnvHarnessPrefix), stack.AgentUser(s.engine))
 }
@@ -170,7 +170,7 @@ func warnIfTemplateMoved(cmd *cobra.Command, s *session, spawned stack.Spawned) 
 	}
 	if template, ok := current.Templates[spawned.Template]; !ok || template.Hash != spawned.TemplateHash {
 		fmt.Fprintf(cmd.ErrOrStderr(), "warning: egzo.yaml has changed since `egzo project up`: %s was made from the published template, so it is stale already; "+
-			"run `egzo agent rm %s`, then `egzo project up`, then spawn it again\n", spawned.Name, spawned.Name)
+			"`egzo project up --force` recreates it\n", spawned.Name)
 	}
 }
 

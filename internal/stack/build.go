@@ -412,10 +412,8 @@ func (i *indented) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// buildImages builds the images of the agents with a build whose tag is not on the engine, then removes the images
-// earlier builds of the project left. It returns whether it built or removed anything.
+// buildImages builds the images of the agents with a build whose tag is not on the engine. It returns whether it built anything.
 func buildImages(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, published Published, opts Options, out io.Writer) (bool, error) {
-	keep := map[string]bool{}
 	changed := false
 	for _, name := range sortedKeys(project.Agents) {
 		agent := project.Agents[name]
@@ -423,7 +421,6 @@ func buildImages(ctx context.Context, c *engine.Client, project *config.Resolved
 			continue
 		}
 		tag := published.Templates[name].Image
-		keep[tag] = true
 		if _, err := c.API.ImageInspect(ctx, tag); err == nil {
 			continue
 		} else if !cerrdefs.IsNotFound(err) {
@@ -446,15 +443,22 @@ func buildImages(ctx context.Context, c *engine.Client, project *config.Resolved
 			return changed, err
 		}
 	}
-	if opts.DryRun {
-		return changed, nil
+	return changed, nil
+}
+
+// removeOldBuilds removes the images that earlier builds of the project left. An agent that was not recreated keeps its own.
+func removeOldBuilds(ctx context.Context, c *engine.Client, project *config.Resolved, published Published, out io.Writer) (bool, error) {
+	keep := map[string]bool{}
+	for name, agent := range project.Agents {
+		if agent.Build != nil {
+			keep[published.Templates[name].Image] = true
+		}
 	}
-	removed, err := removeBuilds(ctx, c, project.Name, keep, out)
-	return changed || removed, err
+	return removeBuilds(ctx, c, project.Name, keep, out)
 }
 
 // removeBuilds removes the tags egzo gave the project's images, except those in keep. An image is removed by its tag,
-// so an image someone else tagged too stays under their name.
+// so an image someone else tagged too stays under their name, and one a container uses stays.
 func removeBuilds(ctx context.Context, c *engine.Client, project string, keep map[string]bool, out io.Writer) (bool, error) {
 	images, err := c.API.ImageList(ctx, image.ListOptions{Filters: filters.NewArgs(filters.Arg("label", engine.LabelProject+"="+project))})
 	if err != nil {
@@ -469,11 +473,17 @@ func removeBuilds(ctx context.Context, c *engine.Client, project string, keep ma
 		}
 	}
 	sort.Strings(tags)
+	removed := false
 	for _, tag := range tags {
-		fmt.Fprintf(out, "remove image %s\n", tag)
-		if _, err := c.API.ImageRemove(ctx, tag, image.RemoveOptions{PruneChildren: true}); err != nil && !cerrdefs.IsNotFound(err) {
+		_, err := c.API.ImageRemove(ctx, tag, image.RemoveOptions{PruneChildren: true})
+		if cerrdefs.IsConflict(err) {
+			continue
+		}
+		if err != nil && !cerrdefs.IsNotFound(err) {
 			return true, fmt.Errorf("remove image %s: %w", tag, err)
 		}
+		fmt.Fprintf(out, "remove image %s\n", tag)
+		removed = true
 	}
-	return len(tags) > 0, nil
+	return removed, nil
 }

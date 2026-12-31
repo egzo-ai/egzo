@@ -361,7 +361,7 @@ it covers and how the project it runs on is shared.
 | `agent/test_agent_lifecycle.py` | `ps`, `agent ls`, `agent rm` and its filters, `start`, `stop`, what a removed container leaves |
 | `agent/test_agent_recreate.py` | `agent recreate`: a new container for the same instance on its data, and the old one back when it fails |
 | `agent/test_agent_removed.py` | what an instance has and leaves (home, disk image, worktrees, branches): `agent ls --removed`, `agent rm` and `--keep-data`, `agent prune`, a spawn of the name with and without `--reuse` |
-| `agent/test_agent_stale.py` | stale instances, the `up` refusal, `down` and a name that was an instance |
+| `agent/test_agent_stale.py` | stale instances, what `up` recreates, what it refuses without `--force`, `down` and a name that was an instance |
 | `agent/test_agent_docker.py` | Docker inside an agent with `drop_capabilities: false`, on the harness image with Docker (sysbox only) |
 | `agent/test_agent_containers.py` | the network, who an agent runs as, limits, whether it runs under gVisor or sysbox on those platforms, and the workspace volumes it mounts |
 | `service/test_service_commands.py` | `logs`, `exec` (with and without a terminal), `start`, `stop`, `restart` on an instance or a sidecar |

@@ -25,7 +25,12 @@ import (
 type Options struct {
 	DryRun   bool
 	Recreate bool
-	Image    string
+	// NoRecreate leaves stale instances as they are, and RemoveOrphans removes the containers of those whose template is gone.
+	NoRecreate    bool
+	RemoveOrphans bool
+	// Force recreates and removes also the instances that lose something by it (recreateLoss).
+	Force bool
+	Image string
 	// HarnessPrefix overrides where harness images are pulled from (EGZO_HARNESS_PREFIX).
 	HarnessPrefix string
 	// Warnings is where what went wrong without failing `up` is written (a base clone that could not be made).
@@ -55,9 +60,7 @@ func agentUser(c *engine.Client, uid, gid int) string {
 }
 
 // Up converges a project's infrastructure: the sidecars, their networks and volumes, the proxy's
-// policy, and the published templates. It starts no agent: instances are spawned from the templates.
-// It refuses while an instance is stale, because converging would leave it running something the file no
-// longer says.
+// policy, and the published templates. It spawns no agent, and recreates on their data those whose template changed.
 func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir string, opts Options, out io.Writer) error {
 	observed, err := Observe(ctx, c, project.Name)
 	if err != nil {
@@ -94,14 +97,21 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 	if err != nil {
 		return err
 	}
-	if stale := StaleInstances(observed, published); len(stale) > 0 {
+	outdated := outdatedOf(observed, published, opts)
+	losses, err := outdated.losses(ctx, c, observed, published, project.Name, dir, opts)
+	if err != nil {
+		return err
+	}
+	if len(losses) > 0 && !opts.Force {
+		instead := "use --force"
+		if slices.ContainsFunc(outdated.recreate, func(i Instance) bool { return reasonOf(losses, i.Name) != "" }) {
+			instead += "; --no-recreate leaves those whose template changed as they are"
+		}
+		refusal := lossError(losses, instead)
 		if !opts.DryRun {
-			return StaleError(stale)
+			return refusal
 		}
-		for _, instance := range stale {
-			fmt.Fprintf(out, "stale: %s\n", instance.Name)
-		}
-		fmt.Fprintln(out, "up would refuse until the stale instances are removed")
+		fmt.Fprintf(warnings, "`egzo project up` would refuse: %v\n", refusal)
 	}
 
 	// Read the secrets first: nothing should be half-created when one is missing.
@@ -191,7 +201,10 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 		if pushErr == nil && !opts.DryRun && desired.Proxy != "" {
 			// A proxy that was created, started again or restarted has no bindings: the instances that
 			// exist and are not bound get theirs back.
-			pushErr = bindMissing(ctx, c, project.Name, observed.Instances(), published)
+			if pushErr = bindMissing(ctx, c, project.Name, observed.Instances(), published); pushErr == nil {
+				// The profile an instance was bound to can be gone from the policy when its template names another one now.
+				pushErr = BindInstances(ctx, c, project.Name, StaleInstances(observed, published), published)
+			}
 		}
 	}()
 	go func() {
@@ -222,9 +235,6 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 			return err
 		}
 	}
-	if len(plan) == 0 && len(missingDirs) == 0 && !repaired && !pinnedImages && !built && !pushed && !stored && !published2 {
-		fmt.Fprintln(out, "nothing to do")
-	}
 	if !opts.DryRun {
 		if desired.Link != "" {
 			if err := unlockLink(ctx, c, project.Name, secrets[project.SecretKey], out, warnings); err != nil {
@@ -241,6 +251,19 @@ func Up(ctx context.Context, c *engine.Client, project *config.Resolved, dir str
 		}
 		// Last, and never fatal: a repository that cannot be reached must not keep the project down.
 		CloneBases(ctx, c, project, dir, env, out, warnings)
+	}
+	// Everything the instances need is there by now. What fails here leaves an instance as it was, and the project up.
+	if err := outdated.converge(ctx, c, observed, losses, project.Name, dir, opts, out, warnings); err != nil {
+		return err
+	}
+	removedBuilds := false
+	if !opts.DryRun { // once no agent runs on them
+		if removedBuilds, err = removeOldBuilds(ctx, c, project, published, out); err != nil {
+			return err
+		}
+	}
+	if len(plan) == 0 && len(missingDirs) == 0 && !repaired && !pinnedImages && !built && !pushed && !stored && !published2 && !removedBuilds && !outdated.changes(opts) {
+		fmt.Fprintln(out, "nothing to do")
 	}
 	return nil
 }

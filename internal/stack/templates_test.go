@@ -392,9 +392,27 @@ func TestInstancesAreListedFromTheLabelsAndStaleWhenTheirTemplateMoved(t *testin
 	if !slices.Equal(stale, []string{"b", "c"}) {
 		t.Errorf("stale = %v, want the one whose hash moved and the one whose template is gone", stale)
 	}
-	err := StaleError(StaleInstances(observed, published))
-	if err == nil || !strings.Contains(err.Error(), "b, c") || !strings.Contains(err.Error(), "egzo agent rm --stale") {
-		t.Errorf("err = %v", err)
+	names := func(instances []Instance) string {
+		var names []string
+		for _, instance := range instances {
+			names = append(names, instance.Name)
+		}
+		return strings.Join(names, " ")
+	}
+	observed.Resources = append(observed.Resources, Resource{Type: "network", Name: "proj_d", Kind: kindAgent, Service: "coder", Instance: "d", TemplateHash: "old"})
+	for _, c := range []struct {
+		options                 Options
+		recreate, orphans, lost string
+		changes                 bool
+	}{
+		{Options{}, "b", "c", "d", true},
+		{Options{NoRecreate: true}, "", "c", "d", false},
+		{Options{NoRecreate: true, RemoveOrphans: true}, "", "c", "d", true},
+	} {
+		got := outdatedOf(observed, published, c.options)
+		if names(got.recreate) != c.recreate || names(got.orphans) != c.orphans || names(got.lost) != c.lost || got.changes(c.options) != c.changes {
+			t.Errorf("%+v: %+v, changes %v", c.options, got, got.changes(c.options))
+		}
 	}
 }
 

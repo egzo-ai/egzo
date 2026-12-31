@@ -145,7 +145,7 @@
 {:else if data && a}
   <!-- what a phone's top bar leaves out: the warnings that have no banner of their own -->
   {#snippet warnings()}
-    {#if a.stale}<span class="pill" data-s="warn" data-testid="stale" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): remove it and spawn again">stale</span>{/if}
+    {#if a.stale}<span class="pill" data-s="warn" data-testid="stale" title="its template changed in a way the running container cannot follow (an egress change only reloads the proxy): egzo project up recreates it on its data, with --force while it runs">stale</span>{/if}
     {#if a.denied}<a class="pill" data-s="error" href={href.agent(project, agent, "network")} title="hosts the proxy refused this agent in the last hour">{a.denied} denied</a>{/if}
   {/snippet}
   <div class="page agent" data-chat={chatMode || undefined}>

@@ -4,9 +4,7 @@
 package stack
 
 import (
-	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/egzo-ai/egzo/internal/gitident"
@@ -93,14 +91,4 @@ func StaleInstances(observed Observed, p Published) []Instance {
 		}
 	}
 	return stale
-}
-
-// StaleError is what `up` says when stale instances stand in its way.
-func StaleError(stale []Instance) error {
-	names := make([]string, len(stale))
-	for i, instance := range stale {
-		names[i] = instance.Name
-	}
-	return fmt.Errorf("cannot converge while %d instance(s) are stale (their template changed or is gone): %s\n"+
-		"stop them first: `egzo agent rm NAME...` or `egzo agent rm --stale`", len(stale), strings.Join(names, ", "))
 }

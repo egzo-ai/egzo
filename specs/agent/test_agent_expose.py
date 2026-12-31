@@ -232,3 +232,12 @@ def test_the_tools_say_how_and_say_nothing_about_this_agent(two):
     assert "expose" in described and "unexpose" in described
     for text in described.values():
         assert not any(name in text.split() for name in ("web", "db", "voice")), "the ports of an agent are in its instructions, not in the tools"
+
+
+def test_a_recreated_agent_has_no_port_its_template_no_longer_declares(live_project, engine, egzo):
+    p, image = live_project, engine.session_image(egzo.binary)
+    p.up(spec(local_ports={"bind": "127.0.0.1"}, agents={"worker": custom(image, ports={"web": "8080/http"})}))
+    Agent(engine, p, p.spawn("worker")).tool("expose", name="web", where="local")
+    p.up(spec(local_ports={"bind": "127.0.0.1"}, agents={"worker": custom(image)}), "--force")
+    assert refused(Agent(engine, p, "worker-1"), "web")
+    assert exposed(p, "worker-1") == []

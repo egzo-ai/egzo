@@ -56,7 +56,7 @@ Rules for a derived image:
   `~/.claude/settings.json`, Codex's `~/.codex/config.toml`, OpenCode's `~/.config/opencode/opencode.json`, pi's
   `~/.pi/agent/settings.json` and `~/.pi/agent/mcp.json`): one your image ships at that path is replaced. Put that configuration in the template's [`settings:`](harnesses.md#settings).
 
-After changing the image tag, the template changes, so running instances become stale: `egzo project up`, `egzo agent rm`, spawn again.
+After changing the image tag, the template changes, so its instances are stale: `egzo project up` recreates them on the new image, with their data (running ones with `--force`).
 
 ## Let egzo build it
 
@@ -93,7 +93,7 @@ RUN apt-get update \
 - **Built by content.** The image is tagged `localhost/egzo-build/<project>-<agent>:<hash>`, the hash covering the context (less
   what `.dockerignore` excludes), the Dockerfile, the arguments, the target and the harness images. `up` builds only when that
   tag is not on the engine, so an unchanged context is not built again. A changed one makes the agent's instances stale, as
-  a new `image:` does. `up` removes the images earlier builds of the project left, and `project down` removes the project's.
+  a new `image:` does. `up` removes the images earlier builds of the project left, once no agent uses them, and `project down` removes the project's.
 - **Through the engine.** egzo sends the context to the engine's build endpoint: Docker builds with BuildKit, Podman with
   buildah. No `docker` or `podman` command and no buildx plugin is needed. The build's steps and output are printed by `up`.
 - **Base images, on Docker.** Docker cannot fetch an image during a build that comes through its API, so egzo pulls the harness

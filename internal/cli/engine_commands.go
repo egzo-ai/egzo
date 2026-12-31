@@ -170,14 +170,19 @@ func dumpGoroutines(w io.Writer) {
 }
 
 func newUpCommand(opts *options) *cobra.Command {
-	var dryRun, recreate bool
+	var dryRun, recreate, noRecreate, removeOrphans, force bool
 	cmd := &cobra.Command{
 		Use:   "up",
 		Short: "Bring up the project's infrastructure and publish its templates",
 		Long: "Bring up the project's infrastructure (the control sidecar, the egress proxy, their networks and volumes),\n" +
 			"load the egress policy and publish the agent templates in egzo.yaml. up starts no agent: spawn one\n" +
 			"with `egzo agent spawn TEMPLATE`. up always returns once converged; there is no foreground mode.\n" +
-			"It refuses while an instance is stale (its template changed or is gone): remove those first.",
+			"\n" +
+			"An instance whose template changed is recreated, as `egzo agent recreate` does: a new container on the data it has. A\n" +
+			"stopped one stays stopped. up refuses, and changes nothing, when one of them runs or would not see all its files any more:\n" +
+			"--force recreates them all the same, and --no-recreate leaves them as they are, marked stale.\n" +
+			"An instance whose template is gone stays, with a warning; --remove-orphans removes its container and keeps its data, and\n" +
+			"needs --force while it runs.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := commandContext(cmd)
@@ -195,7 +200,7 @@ func newUpCommand(opts *options) *cobra.Command {
 				defer releaseLock(cmd, release)
 			}
 
-			options := stack.Options{DryRun: dryRun, Recreate: recreate, Image: imageRef(), HarnessPrefix: os.Getenv(EnvHarnessPrefix), Warnings: cmd.ErrOrStderr()}
+			options := stack.Options{DryRun: dryRun, Recreate: recreate, NoRecreate: noRecreate, RemoveOrphans: removeOrphans, Force: force, Image: imageRef(), HarnessPrefix: os.Getenv(EnvHarnessPrefix), Warnings: cmd.ErrOrStderr()}
 			if !dryRun {
 				return stack.Up(ctx, s.engine, s.Resolved, s.Dir, options, cmd.OutOrStdout())
 			}
@@ -211,6 +216,9 @@ func newUpCommand(opts *options) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without changing anything")
 	cmd.Flags().BoolVar(&recreate, "recreate", false, "recreate the sidecars even when their configuration is unchanged")
+	cmd.Flags().BoolVar(&noRecreate, "no-recreate", false, "leave the instances whose template changed as they are")
+	cmd.Flags().BoolVar(&removeOrphans, "remove-orphans", false, "remove the containers of instances whose template is gone; their data stays")
+	cmd.Flags().BoolVar(&force, "force", false, "recreate or remove running instances too, and recreate those that would not see all their files any more")
 	return cmd
 }
 
@@ -294,7 +302,7 @@ func newPsCommand(opts *options) *cobra.Command {
 				return err
 			}
 			defer s.close()
-			// Stale is judged against what `up` would publish from the file: up refuses before it publishes.
+			// Stale is judged against what `up` would publish from the file, which is what it recreates.
 			var published *stack.Published
 			if p, err := currentTemplates(s); err == nil {
 				published = &p
