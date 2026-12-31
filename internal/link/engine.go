@@ -439,7 +439,7 @@ func (d *Engine) Remove(ctx context.Context, project, agent string, progress fun
 		return err
 	}
 	env := stack.PrepEnv{Image: published.Image, User: published.User}
-	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{target.Instance}, true, false, &steps{progress: progress})
+	_, err = stack.RemoveInstances(ctx, d.client, observed, env, project, published.Dir, []string{target.Instance}, stack.RemoveOptions{Force: true}, &steps{progress: progress})
 	return err
 }
 

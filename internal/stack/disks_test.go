@@ -76,3 +76,13 @@ func TestAnImageGoesOnlyWithAVolumeThatWasRemoved(t *testing.T) {
 		t.Fatalf("removedOnly = %v: the clone's files are still in its image", gone)
 	}
 }
+
+func TestTheMountpointOfAVolumeThatIsGoneIsToldFromAnother(t *testing.T) {
+	got, ok := siblingMountpoint("/var/lib/docker/volumes/p_disks/_data", "p_disks", "p_a-home")
+	if !ok || got != "/var/lib/docker/volumes/p_a-home/_data" {
+		t.Errorf("mountpoint = %q, %v", got, ok)
+	}
+	if got, ok := siblingMountpoint("/mnt/elsewhere", "p_disks", "p_a-home"); ok {
+		t.Errorf("a mountpoint that does not name its volume gave %q", got)
+	}
+}

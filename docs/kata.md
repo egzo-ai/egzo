@@ -141,20 +141,19 @@ How it works, and what it means when you touch the volumes yourself:
 - A disk is mounted by one container at a time (two VMs writing one ext4 image would corrupt it): `agent spawn --reuse` refuses a disk
   volume another container mounts, and names it. From outside the VM a disk volume is an empty folder: `docker cp` and a container
   that mounts the volume do not see its files.
-- `agent rm` and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
+- `agent rm` (without `--keep-data`) and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
   Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next spawn that makes a volume of that
   name replaces them. To delete them, see [Leftover disks](#leftover-disks).
 
 ### Leftover disks
 
-An image can outlive its agent: the home volume was deleted by hand, or the volumes were restored from a backup on another machine
-without the containers and networks. `egzo agent ls --removed` lists them for a project, with the space each takes and the home volume if
-there is one. `egzo agent rm` knows an instance by its container or its network, and with both gone it says there is no such instance;
-`egzo project down` deletes only the images whose home volume it removes.
+An image can outlive its agent: `egzo agent rm --keep-data` kept it, the home volume was deleted by hand, or the volumes were restored
+from a backup on another machine without the containers and networks. `egzo agent ls --removed` lists them for a project, with the space
+each takes and the home volume if there is one. `egzo agent rm NAME` deletes the image and the home of one, and `egzo agent prune` those of
+all removed agents.
 
-If `egzo ps` lists the agent, `egzo agent rm NAME` deletes its home and its image. For the others, use `egzo agent ls --removed` in the
-project's directory. Without the project file, or for every project of the engine at once, list the images yourself, with whether the
-home volume exists and whether a container uses it:
+Without the project file, or for every project of the engine at once, list the images yourself, with whether the home volume exists and
+whether a container uses it:
 
 ```bash
 for d in $(docker volume ls -q --filter name=_disks); do
@@ -169,8 +168,8 @@ done
 ```
 
 An image is the agent's whole home, with its clones and whatever it did not push. While the home volume exists, `egzo agent spawn
-TEMPLATE NAME` with the agent's old name takes the home back, disk included (add `--reuse` if it had a worktree). To delete one that no
-container uses, delete its home volume if there is one, then the image:
+TEMPLATE NAME --reuse` with the agent's old name takes the home back, disk included. To delete one by hand that no container uses, delete
+its home volume if there is one, then the image:
 
 ```bash
 docker volume rm myproj_coder-1-home

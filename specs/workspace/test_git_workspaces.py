@@ -237,7 +237,7 @@ def test_the_fetch_goes_through_the_proxy_as_the_instance_and_no_credential_or_h
     shell(engine, p, "rm .git/hooks/post-checkout")
 
 
-def test_a_worktree_is_never_replaced_and_outlives_its_instance_until_rm_worktrees_deletes_it_without_a_check(sandbox, engine):
+def test_a_worktree_is_never_replaced_and_is_kept_or_deleted_with_its_branch_as_rm_is_told(sandbox, engine):
     p = sandbox
     volume = p.worktree_volume("repo", "issue-0")
     labels = ["--label", f"{LABEL_PREFIX}project={p.name}", "--label", f"{LABEL_PREFIX}kind=workspace"]
@@ -253,7 +253,7 @@ def test_a_worktree_is_never_replaced_and_outlives_its_instance_until_rm_worktre
     git(engine, p, "-c", "user.email=a@b.c", "-c", "user.name=a", "commit", "--allow-empty", "-qm", "keep me", instance="issue-1")
     assert shell(engine, p, "echo 'not committed, and nobody asks' > wip.txt", instance="issue-1").returncode == 0
     kept = p.spawn("coder")
-    p.ok("agent rm --force issue-1")  # the instance goes, its worktree stays, with what was not committed
+    p.ok("agent rm --force --keep-data issue-1")  # the instance goes, its worktree stays, with what was not committed
     assert engine.instance(p.name, "issue-1") is None and engine.volume_exists(p.worktree_volume("repo", "issue-1"))
     assert shell(engine, p, "cat wip.txt", instance="issue-1").stdout == "not committed, and nobody asks\n"
     assert "issue-1" in git(engine, p, "worktree", "list"), "a worktree that is kept stays a worktree of its base"
@@ -264,20 +264,26 @@ def test_a_worktree_is_never_replaced_and_outlives_its_instance_until_rm_worktre
     assert shell(engine, p, "cat wip.txt", instance="issue-1").stdout == "not committed, and nobody asks\n", "reuse continues in it"
     assert git(engine, p, "status", "--porcelain", instance="issue-1") == "?? wip.txt"
 
-    p.ok("agent rm --force --worktrees issue-1")  # deletes the worktree too, with no check
+    engine.run("rm", "-f", p.container("issue-1"))
+    p.ok("agent rm --keep-data issue-1")
+    assert engine.run("volume", "rm", p.worktree_volume("repo", "issue-1")).returncode == 0  # by hand: the branch is left
+    refused = p.sh("agent spawn coder issue-1", timeout=400)
+    assert refused.returncode != 0 and "egzo/issue-1" in refused.stderr and "--reuse" in refused.stderr
+    p.ok("agent spawn coder issue-1 --reuse", timeout=400)
+    assert git(engine, p, "log", "-1", "--format=%s", instance="issue-1") == "keep me", "the branch is checked out again"
+    assert git(engine, p, "branch", "--show-current", instance="issue-1") == "egzo/issue-1"
+
+    p.ok("agent rm --force issue-1")
     assert not engine.volume_exists(p.worktree_volume("repo", "issue-1"))
     assert engine.volume_exists(p.base_volume("repo")) and has_file(engine, p, "README", kept)
     assert "issue-1" not in git(engine, p, "worktree", "list") and kept in git(engine, p, "worktree", "list")
-    assert git(engine, p, "log", "-1", "--format=%s", "egzo/issue-1") == "keep me", "committed work stays on its branch"
-    again = p.sh("agent spawn coder issue-1", timeout=400)
-    assert again.returncode != 0 and "egzo/issue-1" in again.stderr and "--reuse" in again.stderr
-    p.ok("agent spawn coder issue-1 --reuse", timeout=400)
-    assert git(engine, p, "log", "-1", "--format=%s", instance="issue-1") == "keep me"
-    assert git(engine, p, "branch", "--show-current", instance="issue-1") == "egzo/issue-1"
+    assert "egzo/issue-1" not in git(engine, p, "branch", "--list", "egzo/*") and f"egzo/{kept}" in git(engine, p, "branch", "--list", "egzo/*")
+    p.ok("agent spawn coder issue-1", timeout=400)
+    assert git(engine, p, "log", "-1", "--format=%s", instance="issue-1") != "keep me", "the name starts clean"
 
-    p.ok("agent rm --force --worktrees", kept)
+    p.ok("agent rm --force --keep-data", kept)
     number = int(kept.rsplit("-", 1)[1])
-    assert p.spawn("coder") == f"coder-{number + 1}", "an automatic name skips the one a branch was left under"
+    assert p.spawn("coder") == f"coder-{number + 1}", "an automatic name skips one that has data"
 
 
 def test_the_base_survives_failed_clones_failed_fetches_down_and_up(live_project, engine, agent_image):
@@ -307,11 +313,11 @@ def test_the_base_survives_failed_clones_failed_fetches_down_and_up(live_project
     p.write(document("github.com"))
     p.ok("project up", timeout=400)
     first = p.spawn("coder")
-    p.ok("agent rm --force --worktrees", first)
+    p.ok("agent rm --force", first)
     assert engine.run("volume", "rm", p.base_volume("repo")).returncode == 0
     second = p.spawn("coder")
     assert engine.volume_exists(p.base_volume("repo")) and has_file(engine, p, "README", second), "spawn clones the base itself when it is missing"
-    p.ok("agent rm --force --worktrees", second)
+    p.ok("agent rm --force", second)
 
     p.write(document("example.com"))
     p.ok("project up", timeout=400)

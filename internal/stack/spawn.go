@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/docker/docker/api/types/container"
@@ -439,119 +438,6 @@ func freeName(ctx context.Context, c *engine.Client, env PrepEnv, observed Obser
 			return name, nil
 		}
 	}
-}
-
-// RemoveInstances removes instances: the container, its registration in control and in the proxy, its
-// network and its home volume. Its worktrees stay, with what the agent left uncommitted in them, unless worktrees
-// says to delete them too; the base clones forget only the worktrees that are deleted, so one that is kept is still
-// a worktree for `agent spawn --reuse`. The branches stay either way. Nothing is removed unless every name is an
-// instance and, without force, every instance is stopped. It returns the names it removed.
-func RemoveInstances(ctx context.Context, c *engine.Client, observed Observed, env PrepEnv, project, dir string, names []string, force, worktrees bool, out io.Writer) (removed []string, err error) {
-	out = &lockedWriter{w: out}
-	for _, name := range names {
-		instance, ok := observed.Instance(name)
-		if !ok {
-			return nil, fmt.Errorf("no instance %q in this project (instances: %s)", name, strings.Join(observed.InstanceNames(), ", "))
-		}
-		if instance.State == "running" && !force {
-			return nil, fmt.Errorf("instance %q is running: stop it first (egzo stop %s) or use --force", name, name)
-		}
-	}
-	// whatever happens, the base clones forget the worktrees that were deleted, and only those bases
-	var forget, forgetIn []string
-	defer func() {
-		var bases []string
-		for _, base := range baseWorkspaces(observed) {
-			if slices.Contains(forgetIn, base) {
-				bases = append(bases, base)
-			}
-		}
-		if forgetErr := ForgetWorktrees(ctx, c, env, project, dir, bases, forget); forgetErr != nil && err == nil {
-			err = forgetErr
-		}
-	}()
-	control, proxy := observed.find("container", project+"-control-1"), observed.find("container", project+"-proxy-1")
-	for _, name := range names {
-		instance, _ := observed.Instance(name)
-		var container, relay, network *Resource
-		var volumes []*Resource
-		for i := range observed.Resources {
-			r := &observed.Resources[i]
-			switch {
-			case r.Type == "container" && r.Instance == name && r.Kind == kindAgent:
-				container = r
-			case r.Type == "container" && r.Instance == name && r.Kind == kindRelay:
-				relay = r
-			case r.Type == "network" && r.Instance == name:
-				network = r
-			case r.Type == "volume" && r.Instance == name && (r.Kind != kindWorkspace || worktrees):
-				volumes = append(volumes, r)
-			}
-		}
-		// The container goes first: while it runs it can still report to control, which would bring a
-		// forgotten agent back.
-		if container != nil {
-			fmt.Fprintf(out, "remove container %s\n", container.Name)
-			if err := run(ctx, c, Desired{}, Action{Verb: "remove", Type: "container", Name: container.Name, ID: container.ID}); err != nil {
-				return removed, fmt.Errorf("remove container %s: %w", container.Name, err)
-			}
-		}
-		if relay != nil {
-			fmt.Fprintf(out, "remove container %s\n", relay.Name)
-			if err := run(ctx, c, Desired{}, Action{Verb: "remove", Type: "container", Name: relay.Name, ID: relay.ID}); err != nil {
-				return removed, fmt.Errorf("remove container %s: %w", relay.Name, err)
-			}
-		}
-		if proxy != nil && proxy.State == "running" {
-			if err := unbindProxy(ctx, c, project, instance.ID); err != nil {
-				return removed, fmt.Errorf("unbind %s in the proxy: %w", name, err)
-			}
-		}
-		if control != nil && control.State == "running" {
-			if err := unregisterControl(ctx, c, project, instance.ID); err != nil {
-				return removed, fmt.Errorf("unregister %s: %w", name, err)
-			}
-		}
-		if network != nil {
-			fmt.Fprintf(out, "remove network %s\n", network.Name)
-			if err := removeSidecarNetwork(ctx, c, project, network.ID); err != nil {
-				return removed, fmt.Errorf("remove network %s: %w", network.Name, err)
-			}
-		}
-		var deleted []string // the worktrees: a file helper shows no home volume
-		for _, volume := range volumes {
-			if volume.Kind == kindWorkspace {
-				deleted = append(deleted, volume.Name)
-			}
-		}
-		if err := RemoveFileHelpers(ctx, c, project, deleted); err != nil {
-			return removed, err
-		}
-		var names []string
-		for _, volume := range volumes {
-			names = append(names, volume.Name)
-		}
-		keys := diskKeys(ctx, c, observed, project, names)
-		forgetImages := func() { _ = forgetDisks(context.WithoutCancel(ctx), c, env, observed, project, dir, keys, false, out) } // it warns
-		for _, volume := range volumes {
-			fmt.Fprintf(out, "remove volume %s\n", volume.Name)
-			if err := removeVolume(ctx, c, project, volume.Name); err != nil {
-				forgetImages() // the images of the volumes that went, and only those
-				return removed, fmt.Errorf("remove volume %s: %w", volume.Name, err)
-			}
-			if volume.Kind == kindWorkspace && volume.Name == WorktreeVolume(project, volume.Workspace, name) { // a clone's base has nothing to forget
-				if !slices.Contains(forget, name) {
-					forget = append(forget, name)
-				}
-				if !slices.Contains(forgetIn, volume.Workspace) {
-					forgetIn = append(forgetIn, volume.Workspace)
-				}
-			}
-		}
-		forgetImages()
-		removed = append(removed, name)
-	}
-	return removed, nil
 }
 
 // principalOf is who an instance works for in the end: its parent's for an agent's child, which must say it, and its actor otherwise.

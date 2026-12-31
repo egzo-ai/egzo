@@ -6,6 +6,7 @@ package stack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -520,31 +521,40 @@ func baseWorkspaces(observed Observed) []string {
 	return names
 }
 
-// ForgetWorktrees makes the base clones of workspaces forget the worktrees of instances whose volumes are gone, so
-// that a name can be used again. Only the bases whose worktree was deleted are named: another workspace may keep a
-// worktree of the same instance, and its base must still know it. The branches stay: what was committed outlives the
-// instance. It is best effort: a base that cannot be reached has nothing the next spawn of the name cannot cope with
-// (`--reuse` forces).
-func ForgetWorktrees(ctx context.Context, c *engine.Client, env PrepEnv, project, dir string, workspaces, instances []string) error {
+// Discarded is what `egzo prep git discard` prints. It says what it deleted even when it could not delete everything.
+type Discarded struct {
+	Deleted map[string][]gitprep.BranchInfo `json:"deleted"` // by workspace
+	Failed  map[string]string               `json:"failed"`  // why, by workspace
+}
+
+// discardBranches makes the base clones of workspaces forget the worktrees of instances whose volumes are gone, and deletes their branches.
+// It returns the branches it deleted, by workspace, with an error too when others could not be. An instance a base knows nothing of is no error.
+func discardBranches(ctx context.Context, c *engine.Client, env PrepEnv, project, dir string, workspaces, instances []string) (map[string][]gitprep.BranchInfo, error) {
 	if len(instances) == 0 || len(workspaces) == 0 {
-		return nil
+		return nil, nil
 	}
-	bases := workspaces
 	if err := ensureImage(ctx, c, env.Image); err != nil {
-		return err
+		return nil, err
 	}
-	var failed []string
-	for _, workspace := range bases {
-		cmd := append([]string{"/egzo", "prep", "git", "forget", "--base", containerBase(workspace)}, instances...)
-		spec := quietPrep(env, project, dir, cmd, []MountSpec{{Source: BaseVolume(project, workspace), Target: containerBase(workspace)}})
-		if _, err := RunPrep(ctx, c, spec); err != nil {
-			failed = append(failed, fmt.Sprintf("workspace %s: %v", workspace, err))
-		}
+	cmd := []string{"/egzo", "prep", "git", "discard"}
+	var mounts []MountSpec
+	for _, workspace := range workspaces {
+		cmd = append(cmd, "--workspace", workspace)
+		mounts = append(mounts, MountSpec{Source: BaseVolume(project, workspace), Target: containerBase(workspace)})
 	}
-	if len(failed) > 0 {
-		return fmt.Errorf("could not make the base clones forget the removed worktrees: %s", strings.Join(failed, "; "))
+	out, err := RunPrep(ctx, c, quietPrep(env, project, dir, append(cmd, instances...), mounts))
+	if err != nil {
+		return nil, fmt.Errorf("delete the branches of %s in the base clones: %w", strings.Join(instances, ", "), err)
 	}
-	return nil
+	var discarded Discarded
+	if err := json.Unmarshal([]byte(out), &discarded); err != nil {
+		return nil, fmt.Errorf("delete the branches of %s in the base clones: %w", strings.Join(instances, ", "), err)
+	}
+	var failed []error
+	for _, workspace := range sortedKeys(discarded.Failed) {
+		failed = append(failed, fmt.Errorf("delete the branches of %s in workspace %s: %s", strings.Join(instances, ", "), workspace, discarded.Failed[workspace]))
+	}
+	return discarded.Deleted, errors.Join(failed...)
 }
 
 // describeWorkspaces is what an instance is told about its own workspaces (harness.WorkspacesEnv): where each one is, its kind, and for a
