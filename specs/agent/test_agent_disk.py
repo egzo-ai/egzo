@@ -256,6 +256,23 @@ def test_a_disk_that_a_container_mounts_is_not_removed_with_its_instance(project
     assert in_agent(engine, p, "twice", "cat /home/agent/workspace/repo/note").stdout.strip() == "kept"
 
 
+def test_a_disk_whose_home_volume_is_gone_is_never_replaced_and_reuse_takes_it_up(project, engine, kata):
+    p = project
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}))
+    p.up()
+    assert p.sh("agent spawn coder orphan", timeout=300).returncode == 0
+    assert in_agent(engine, p, "orphan", "echo kept > ~/note && sync").returncode == 0
+    home = p.home_volume("orphan")
+    p.ok("agent rm --force --keep-data", "orphan")
+    assert engine.run("volume", "rm", home).returncode == 0
+    refused = p.sh("agent spawn coder orphan", timeout=300)
+    assert refused.returncode != 0 and f"{home}.img" in refused.stderr and "--reuse" in refused.stderr, refused.stderr
+    assert f"{home}.img" in images(engine, p)
+    p.ok("agent spawn coder orphan --reuse", timeout=300)
+    assert on_disk(engine, p, "orphan", "/home/agent")
+    assert in_agent(engine, p, "orphan", "cat ~/note").stdout.strip() == "kept"
+
+
 def test_up_and_start_write_the_registrations_again_after_the_host_restarts(project, engine, kata):
     p = project
     with host_state_on_failure(engine, p):

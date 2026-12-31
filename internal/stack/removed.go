@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -49,6 +50,39 @@ type AgentData struct {
 	// Unpushed and Committed are a branch's, nil for one git cannot read (gitprep.BranchInfo).
 	Unpushed  *int       `json:"unpushed,omitempty"`
 	Committed *time.Time `json:"committed,omitempty"`
+}
+
+// String is an item in a line, as an error lists it.
+func (d AgentData) String() string {
+	switch d.Kind {
+	case DataHome:
+		return "home: volume " + d.Name
+	case DataWorktree:
+		return fmt.Sprintf("worktree of workspace %s: volume %s", d.Workspace, d.Name)
+	case DataDisk:
+		return "disk image: " + d.Name
+	case DataBranch:
+		line := fmt.Sprintf("branch of workspace %s: %s", d.Workspace, d.Name)
+		if d.Unpushed != nil && *d.Unpushed > 0 {
+			line += fmt.Sprintf(", with %d commit(s) that were not pushed", *d.Unpushed)
+		}
+		return line
+	}
+	return d.Kind + ": " + d.Name
+}
+
+// leftUnder is what is left under a name: no items when nothing is.
+func leftUnder(name string, removed []RemovedAgent) RemovedAgent {
+	for _, left := range removed {
+		if left.Name == name {
+			return left
+		}
+	}
+	return RemovedAgent{Name: name}
+}
+
+func (r RemovedAgent) has(kind string) bool {
+	return slices.ContainsFunc(r.Items, func(item AgentData) bool { return item.Kind == kind })
 }
 
 // PrepBases is where the contents helper (`egzo prep contents`) finds the base clones, a directory per workspace. The disk images

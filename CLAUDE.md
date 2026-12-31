@@ -83,6 +83,6 @@ These were all asked for as fixes:
 ## Intended behaviour that surprises an agent
 
 - **Auto-chosen instance names skip numbers that have data.** `agent rm` deletes all an instance has, its branch `egzo/<name>` in the base
-  clone included, and its name is free again. With `--keep-data`, and after `project down`, the worktree and the branch stay, and a name is
-  taken as long as they do: after `agent-1` was removed with `--keep-data`, the next unnamed agent is `agent-2`. This is intended: do not
+  clone included, and its name is free again. With `--keep-data` its home stays too, and after `project down` its worktree and branch; a name
+  is taken as long as anything does: after `agent-1` was removed with `--keep-data`, the next unnamed agent is `agent-2`. This is intended: do not
   "fix" it. Specs that need a known name pass one.

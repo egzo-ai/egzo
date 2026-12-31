@@ -398,18 +398,19 @@ func TestInstancesAreListedFromTheLabelsAndStaleWhenTheirTemplateMoved(t *testin
 	}
 }
 
-func TestFreeNameTakesTheFirstNumberNoInstanceOrWorktreeVolumeHas(t *testing.T) {
+func TestFreeNameTakesTheFirstNumberNoInstanceOrRemovedAgentHas(t *testing.T) {
 	inst := func(name string) Resource {
 		return Resource{Type: "container", Name: "proj-" + name, Kind: kindAgent, Service: "coder", Instance: name}
 	}
-	// with no git workspace the engine is never asked, so no client is needed
-	if got, err := freeName(context.Background(), nil, PrepEnv{}, Observed{}, "proj", "/p", "coder", nil); err != nil || got != "coder-1" {
-		t.Errorf("first = %q, %v", got, err)
+	if got := freeName("coder", Observed{}, nil); got != "coder-1" {
+		t.Errorf("first = %q", got)
 	}
-	observed := Observed{Resources: []Resource{inst("coder-1"), inst("coder-3"), inst("other-2"),
-		{Type: "volume", Name: "proj_ws.repo.wt.coder-2", Kind: kindWorkspace, Workspace: "repo", Instance: "coder-2"}}}
-	if got, err := freeName(context.Background(), nil, PrepEnv{}, observed, "proj", "/p", "coder", nil); err != nil || got != "coder-4" {
-		t.Errorf("the gap at 2 holds a worktree volume, so it is not free: %q, %v", got, err)
+	observed := Observed{Resources: []Resource{inst("coder-1"), inst("coder-3"), inst("other-2")}}
+	if got := freeName("coder", observed, nil); got != "coder-2" {
+		t.Errorf("the gap = %q", got)
+	}
+	if got := freeName("coder", observed, []RemovedAgent{{Name: "coder-2"}, {Name: "other-4"}}); got != "coder-4" {
+		t.Errorf("something is left under the gap, so it is not free: %q", got)
 	}
 }
 

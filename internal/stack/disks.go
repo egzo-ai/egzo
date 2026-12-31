@@ -327,7 +327,7 @@ type diskVolume struct {
 }
 
 // prepareDisks readies an instance's own volumes before its container is created. The volumes the spawn made become disks when the template
-// says disk:, and lose any image a volume of the same name left otherwise; the volumes that were there keep what they are, and a disk among
+// says disk:, and lose any registration a volume of the same name left otherwise; the volumes that were there keep what they are, and a disk among
 // them is registered again. It returns the volumes that are disks.
 func prepareDisks(ctx context.Context, c *engine.Client, p spawnPlan, volumes []diskVolume, out io.Writer) ([]diskVolume, error) {
 	size := diskSize(p.template)
@@ -349,7 +349,7 @@ func prepareDisks(ctx context.Context, c *engine.Client, p spawnPlan, volumes []
 		case v.made && size > 0:
 			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "make"})
 		case v.made && haveDisks:
-			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "forget"}) // an image an earlier volume of the name left
+			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "forget"}) // a registration an earlier volume of the name left
 		case !v.made && haveDisks:
 			job.Disks = append(job.Disks, DiskEntry{Name: v.name, Do: "register"})
 		}

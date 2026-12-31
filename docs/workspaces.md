@@ -211,9 +211,9 @@ workspace) and the base at `/home/agent/workspace/shop/.base`, never another age
   they are done. `egzo agent rm --keep-data` leaves its home, worktrees and branches: [the hub](hub.md#files) shows the worktree,
   `docker cp` copies it out, `egzo agent spawn --reuse` continues in it, and `egzo agent rm` with the same name deletes it.
   `egzo project down` keeps the worktrees and the branches.
-- **Spawning a name again** fails while its worktree volume or its branch is still there. `egzo agent spawn --reuse`
-  continues with them (the branch is checked out again in a fresh worktree). A name egzo picks itself
-  (`coder-2`) skips the names that left a worktree volume or a branch behind.
+- **Spawning a name again** fails while an earlier instance's home, disk image, worktree or branch is still there, and lists them.
+  `egzo agent spawn --reuse` continues with them (a branch without its worktree is checked out again in a fresh one). A name egzo picks
+  itself (`coder-2`) skips the names that left anything behind.
 - A git workspace cannot be `:ro`; git needs to write. For read-only files, use a directory workspace.
 - **Worktrees are shared.** Every agent of the workspace has the base's `.git` read-write, so one can tamper with the others'
   history or plant a git setting or hook that runs in another agent's git, with its credentials. Worktree mode trades security for

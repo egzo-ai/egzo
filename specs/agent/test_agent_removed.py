@@ -89,6 +89,12 @@ def test_rm_keep_data_leaves_what_the_instance_had_and_a_plain_rm_deletes_it_all
     again = p.sh("agent rm --keep-data gone")
     assert again.returncode != 0 and "gone" in again.stderr and "gone" in removed(p), "there is nothing left to remove but the data"
 
+    for template in ("coder", "plain"):
+        refused = p.sh(f"agent spawn {template} gone", timeout=300)
+        assert refused.returncode != 0 and "--reuse" in refused.stderr and "agent rm gone" in refused.stderr
+        for item in (p.home_volume("gone"), p.worktree_volume("repo", "gone"), "egzo/gone"):
+            assert item in refused.stderr, "every item is named, whether the template would use it or not"
+    assert engine.instance(p.name, "gone") is None and removed(p)["gone"] == gone, "nothing was made, and nothing touched"
     p.ok("agent spawn coder gone --reuse", timeout=300)
     assert "gone" not in removed(p), "taken up again"
     seen = engine.exec(p.container("gone"), "sh", "-c", "cat /home/agent/note /home/agent/workspace/repo/gone/wip.txt")
@@ -172,12 +178,19 @@ def disk_image(sandbox, engine):
         engine.run("volume", "rm", "-f", disks)
 
 
-def test_a_disk_image_whose_home_is_gone_is_listed_and_deleted(sandbox, engine, disk_image, request):
+def test_a_disk_image_whose_home_is_gone_is_listed_refuses_a_spawn_and_is_deleted(sandbox, engine, disk_image, request):
     if engine.rootless:
         # the helper that deletes an image needs Kata's folder in /run, which a rootless engine cannot make: it makes no image either
         request.applymarker(pytest.mark.xfail(strict=True, reason="a rootless engine has no disk images"))
     p = sandbox
     assert {kind: item["name"] for kind, item in removed(p)["imaged"]["items"].items()} == {"disk": disk_image}
+    refused = p.sh("agent spawn plain imaged", timeout=300)
+    assert refused.returncode != 0 and disk_image in refused.stderr and "--reuse" in refused.stderr
+    # Kata would mount it, and it holds no filesystem: agent/test_agent_disk.py takes up a real one. Podman has no Kata, nor disk images.
+    if engine.cli == "docker" and not engine.kata:
+        p.ok("agent spawn plain imaged --reuse", timeout=300)
+        p.ok("agent rm --force --keep-data imaged")
+        assert set(removed(p)["imaged"]["items"]) == {"home", "disk"}, "a spawn never deletes an image it did not make"
     p.ok("agent rm imaged")
     assert "imaged" not in removed(p)
     assert engine.in_volumes({f"{p.name}_disks": "/d"}, "ls /d").stdout.split() == ["other.img"], "only its own"
@@ -197,6 +210,15 @@ def test_a_disk_image_is_listed_with_the_space_it_takes_on_the_host_not_its_size
         # stat(2) in a sandbox gives a sparse file the blocks of a full one, and the helper that looks runs in one
         request.applymarker(pytest.mark.xfail(strict=True, reason="under gVisor a sparse file seems to take its whole size"))
     assert removed(sandbox)["imaged"]["items"]["disk"]["bytes"] < 1 << 20
+
+
+def test_an_automatic_name_skips_the_names_that_left_a_home(sandbox):
+    p = sandbox
+    p.spawn("plain", "plain-1")
+    p.ok("agent rm --force --keep-data plain-1")
+    assert p.spawn("plain") == "plain-2"
+    p.ok("agent rm plain-1")
+    assert p.spawn("plain") == "plain-1", "free again"
 
 
 @pytest.mark.usefixtures("github")

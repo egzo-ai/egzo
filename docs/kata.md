@@ -142,8 +142,8 @@ How it works, and what it means when you touch the volumes yourself:
   volume another container mounts, and names it. From outside the VM a disk volume is an empty folder: `docker cp` and a container
   that mounts the volume do not see its files.
 - `agent rm` (without `--keep-data`) and `project down` delete the image with the home; `project down` removes `<project>_disks` once it holds no image.
-  Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration: the next spawn that makes a volume of that
-  name replaces them. To delete them, see [Leftover disks](#leftover-disks).
+  Deleting a disk volume yourself (`docker volume rm`) leaves its image and registration, and a spawn of the
+  name then needs `--reuse`, which takes the image up again. To delete them, see [Leftover disks](#leftover-disks).
 
 ### Leftover disks
 
@@ -167,8 +167,8 @@ for d in $(docker volume ls -q --filter name=_disks); do
 done
 ```
 
-An image is the agent's whole home, with its clones and whatever it did not push. While the home volume exists, `egzo agent spawn
-TEMPLATE NAME --reuse` with the agent's old name takes the home back, disk included. To delete one by hand that no container uses, delete
+An image is the agent's whole home, with its clones and whatever it did not push. `egzo agent spawn TEMPLATE NAME --reuse`
+with the agent's old name takes the home back, also when only the image is left. To delete one by hand that no container uses, delete
 its home volume if there is one, then the image:
 
 ```bash

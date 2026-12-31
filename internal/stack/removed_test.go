@@ -52,3 +52,26 @@ func TestRemovedAgentsAreWhatNoInstanceHas(t *testing.T) {
 		t.Errorf("none = %#v, want an empty list, which is [] in JSON", none)
 	}
 }
+
+func TestASpawnThatIsRefusedNamesEveryItemThatIsLeftAndWhatToDo(t *testing.T) {
+	none, two := 0, 2
+	removed := []RemovedAgent{{Name: "other"}, {Name: "gone", Items: []AgentData{
+		{Kind: DataHome, Name: "p_gone-home"}, {Kind: DataDisk, Name: "p_gone-home.img"},
+		{Kind: DataWorktree, Workspace: "repo", Name: "p_ws.repo.wt.gone"},
+		{Kind: DataBranch, Workspace: "repo", Name: "egzo/gone", Unpushed: &two}, {Kind: DataBranch, Workspace: "docs", Name: "egzo/gone", Unpushed: &none},
+	}}}
+	left := leftUnder("gone", removed)
+	if !left.has(DataDisk) || leftUnder("other", removed).has(DataDisk) || len(leftUnder("new", removed).Items) != 0 {
+		t.Errorf("left = %+v", left)
+	}
+	want := `an earlier instance "gone" left data:
+  home: volume p_gone-home
+  disk image: p_gone-home.img
+  worktree of workspace repo: volume p_ws.repo.wt.gone
+  branch of workspace repo: egzo/gone, with 2 commit(s) that were not pushed
+  branch of workspace docs: egzo/gone
+` + "pass --reuse to continue with it, delete it with `egzo agent rm gone`, or pick another name"
+	if got := (&LeftError{Left: left}).Error(); got != want {
+		t.Errorf("error:\n%s\nwant:\n%s", got, want)
+	}
+}
