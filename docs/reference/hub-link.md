@@ -306,7 +306,7 @@ common refuse each other at the handshake, and say which side to upgrade.
   opens no stream. The hub keeps what is off for each connected project (`hublink.Off`) and shows it: a **Features off** banner on the
   project's page, **N off** on Settings, Links, `featuresOff` (`[{"feature", "side", "reason"}]`) and `features` (what is in use) in the
   API, 409 `feature_off` for what needs one. The web app disables what needs a feature that is off, with the reason in its tooltip (no Rich
-  UI without `ahp-preview`, no files without `files`, no terminal without `terminal`, no preview link without `previews`, no git identity without `git-identity`). A link without
+  UI without `ahp-preview`, no files without `files`, no terminal without `terminal`, no preview link without `previews`, no git identity without `git-identity`, no **Keep data** without `agent-data`). A link without
   `messages` is not told who started its agents.
 - **The link** pushes only the feeds in use (all of them are `core`), and keeps what the hub lacks in its status: `egzo ps` and
   `egzo project check` say `linked to https://hub (egzo 1.1.0) as …; off: files (the hub does not have it: upgrade the hub)`, or

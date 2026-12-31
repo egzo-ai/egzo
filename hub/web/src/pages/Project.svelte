@@ -17,6 +17,7 @@
   import { openTerm, roomMade, workspace } from "../lib/workspace.svelte";
   import AuditTable from "../components/AuditTable.svelte";
   import Icon from "../components/Icon.svelte";
+  import RemovedAgents from "../components/RemovedAgents.svelte";
   import MembersTable from "../components/MembersTable.svelte";
   import NetworkView from "../components/NetworkView.svelte";
   import ServicesView from "../components/ServicesView.svelte";
@@ -151,7 +152,7 @@
   }
 
   async function act(agent: string, verb: "start" | "stop" | "rm") {
-    if (await operate(id, agent, verb)) await loadProject();
+    if (await operate(id, agent, verb, { keepOff: featureOff(project, "agent-data") })) await loadProject();
   }
 
   async function unlink() {
@@ -389,6 +390,7 @@
       {:else}
         <div class="empty"><h2>No agent yet</h2><p>An agent is made from one of the project's templates. The project has published no template: run <code>egzo project up</code> on the project.</p></div>
       {/if}
+      {#if project.canSpawn && !offline && !featureOff(project, "agent-data")}<RemovedAgents project={id} {agents} />{/if}
     {:else if tab === "jobs"}
       <JobsView project={id} />
     {:else if tab === "graph"}

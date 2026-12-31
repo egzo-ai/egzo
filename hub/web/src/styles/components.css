@@ -229,10 +229,12 @@ fieldset.group legend { padding: 0 var(--space-1); font-size: var(--text-xs); co
 
 /* ── Dialogs ────────────────────────────────────────────────────────── */
 .scrim { position: fixed; inset: 0; background: var(--overlay); z-index: var(--z-dialog); display: grid; place-items: center; padding: var(--space-4); }
-.dialog { width: min(480px, 100%); background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-3); box-shadow: var(--shadow-float); animation: dlg-in var(--dur-slow) var(--ease-out); overflow: hidden; }
+.dialog { width: min(480px, 100%); background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: var(--radius-3); box-shadow: var(--shadow-float); animation: dlg-in var(--dur-slow) var(--ease-out); overflow: hidden; display: flex; flex-direction: column; max-height: calc(100dvh - 2 * var(--space-4)); }
 .dialog > header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--border); }
 .dialog > header h2 { font-size: var(--text-md); margin: 0; font-weight: var(--weight-bold); flex: 1; }
-.dialog .content { padding: var(--space-5); display: grid; gap: var(--space-3); }
+/* what is long scrolls: the buttons stay on the screen */
+.dialog > .content { padding: var(--space-5); display: grid; gap: var(--space-3); min-height: 0; overflow-y: auto; }
+.dialog > header, .dialog > footer { flex: none; }
 .dialog > footer { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border); background: var(--surface-2); flex-wrap: wrap; }
 .dialog[data-tone="danger"] > header { box-shadow: inset 0 2px 0 var(--status-error); }
 .dialog[data-tone="danger"] > header h2::before { content: "✕ "; color: var(--status-error); }

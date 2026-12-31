@@ -78,6 +78,9 @@ These were all asked for as fixes:
     in lists, cards, headings, breadcrumbs and wherever else the name is shown.
   - An agent template's name is always prefixed with the template icon (`<Icon name="bot" />`, as `.tpl-h` and `.tpl-link` do), on
     every layout, the phone's included: the icon is how a reader tells a template from an agent.
+- **Never show a username without a link to the person's profile page** (`Actor.svelte`, `PersonCell.svelte`), in dialogs too
+  (`ConfirmLine`). The API sends a person with their id, not a bare name. What cannot hold a link (a toast, a tooltip, an error's text)
+  leaves the person out, unless naming them is what it is for (an option of a list, an accessible name).
 - Name a secret by its name, its vault in a pill: `github/token` 🔒 `main`, not `vault secret main/github/token for the placeholder GH_TOKEN`.
 
 ## Intended behaviour that surprises an agent

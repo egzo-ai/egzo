@@ -97,7 +97,7 @@
 
   // a removal goes on in the project's list, where the agent says it is being removed until it is gone
   async function act(verb: "start" | "stop" | "rm") {
-    if (!(await operate(project, agent, verb))) return;
+    if (!(await operate(project, agent, verb, { keepOff: featureOff(data?.project, "agent-data") }))) return;
     if (verb === "rm") navigate(href.project(project));
     else data = await api.agent(project, agent);
   }

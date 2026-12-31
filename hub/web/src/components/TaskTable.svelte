@@ -7,7 +7,7 @@
 
   let { project, tasks, agentColumn = true }: { project: string; tasks: Task[]; agentColumn?: boolean } = $props();
 
-  const verbs: Record<string, string> = { spawn: "spawn", start: "start", stop: "stop", rm: "remove" };
+  const verbs: Record<string, string> = { spawn: "spawn", start: "start", stop: "stop", rm: "remove", prune: "delete data" };
 </script>
 
 <div class="table-wrap">

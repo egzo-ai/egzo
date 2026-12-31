@@ -1,7 +1,6 @@
 // The name the spawn dialog suggests for a new agent, the way Docker names containers: the template, a word pair and a number, such
-// as coder-sunnycar2332. Not a number alone: a removed agent keeps its branch, so a name such as coder-3 is often refused (CLAUDE.md,
-// "Auto-chosen instance names skip numbers"), and the hub cannot see the branches. With a word pair and a number, a clash is rare, and
-// fails like any other spawn error. The words are short and plain, and no pair of them reads as anything unfortunate.
+// as coder-sunnycar2332. Not a number alone: a name such as coder-3 may be one a removed agent left data under, which a spawn does not
+// take up unasked (CLAUDE.md, "Auto-chosen instance names skip numbers"), and an older link does not say which. The words are short and plain, and no pair of them reads as anything unfortunate.
 
 const adjectives = [
   "amber", "azure", "bold", "brave", "breezy", "bright", "calm", "clever", "cosmic", "coral", "crisp", "dapper", "eager", "fancy",

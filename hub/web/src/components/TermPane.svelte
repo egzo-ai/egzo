@@ -185,8 +185,10 @@
 
   // the hub starts the agent as a task: the terminal connects again once it has
   async function startAndReconnect() {
-    await operate(term.project, term.agent, "start", (task) => {
-      if (task.state === "done") reconnect(term.id);
+    await operate(term.project, term.agent, "start", {
+      onEnd: (task) => {
+        if (task.state === "done") reconnect(term.id);
+      },
     });
   }
 

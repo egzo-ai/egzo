@@ -486,6 +486,173 @@ def test_spawn_stop_start_and_remove_an_agent(single_hub, page):
     assert single_hub.calls()[:1] and single_hub.calls()[0].startswith("spawn fix-bug user:")
 
 
+def test_an_agent_removed_with_its_data_kept_is_listed_and_its_data_deleted(hub, page, new_person):
+    alice = new_person("alice")
+    hub.world("grant", project="web", user="alice", role="user")
+    hub.world("leave", project="web", agent="old", user="alice")
+    sign_in(page, hub, "admin")
+    page.goto(hub.url + hub.p("web"))
+    removed = page.get_by_test_id("removed-agents")
+    old = removed.locator("tr[data-removed=old]")
+    expect(old).to_contain_text("home, worktree repo, branch repo")
+    expect(old.locator("td").nth(3)).to_have_text("2")  # not pushed
+    expect(old).to_contain_text("alice")
+
+    # a removal deletes the data unless Keep data is ticked
+    page.locator("tr[data-agent=coder-1]").get_by_role("button", name="Remove coder-1").click()
+    dialog = page.get_by_role("dialog")
+    keep = dialog.get_by_label("Keep data")
+    expect(keep).not_to_be_checked()
+    expect(dialog).to_contain_text("Its container, home, worktrees and branches are deleted.")
+    keep.check()
+    expect(dialog).to_contain_text("Its home, worktrees and branches stay")
+    dialog.get_by_role("button", name="Remove", exact=True).click()
+    expect(removed.locator("tr[data-removed=coder-1]")).to_contain_text("home")
+    assert hub.calls()[0] == "rm coder-1 keep-data"
+
+    # any user of the project may delete it, told whose it was
+    page.goto(hub.url + hub.p("web"))
+    old.get_by_role("button", name="Delete the data of old").click()
+    expect(dialog).to_contain_text("old (made by alice): home, worktree repo, branch repo, 2 unpushed")
+    expect(dialog.get_by_role("link", name="alice")).to_have_attribute("href", re.compile("^/u"))
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(old).to_be_visible()
+    hub.world("fail-next", project="web", state="the volume is in use")
+    old.get_by_role("button", name="Delete the data of old").click()
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(old.get_by_test_id("task-error")).to_have_text("the volume is in use")
+    old.get_by_role("button", name="Dismiss the failure on old").click()
+    expect(old.get_by_test_id("task-error")).to_have_count(0)
+    removed.get_by_role("button", name="Delete all data").click()
+    expect(dialog).to_contain_text("Delete the data of 2 agents?")
+    dialog.get_by_role("button", name="Delete", exact=True).click()
+    expect(removed).to_have_count(0)
+
+
+def test_a_user_who_operates_no_removed_agent_sees_and_deletes_their_data(hub, new_person):
+    bob, _ = new_person("bob"), new_person("alice")
+    hub.world("grant", project="web", user="bob", role="user")
+    hub.world("leave", project="web", agent="old", user="alice")
+    bob.goto(hub.url + hub.p("web"))
+    bob.get_by_role("button", name="Delete the data of old").click()
+    expect(bob.get_by_role("dialog")).to_contain_text("old (made by alice)")
+    bob.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).click()
+    expect(bob.get_by_test_id("removed-agents")).to_have_count(0)
+
+
+def test_a_long_list_of_removed_agents_can_be_deleted_on_a_phone(hub, page):
+    sign_in(page, hub, "admin")
+    page.set_viewport_size({"width": 390, "height": 844})
+    items = [{"kind": "home", "name": "h"}, {"kind": "worktree", "workspace": "repo", "name": "w"}, {"kind": "branch", "workspace": "repo", "name": "b"}]
+    page.route("**/removed", lambda route: route.fulfill(json={"removed": [{"name": f"agent-{n}", "template": "coder", "items": items} for n in range(20)]}))
+    page.goto(hub.url + hub.p("web"))
+    removed = page.get_by_test_id("removed-agents")
+    first = removed.locator("[data-removed=agent-0]")
+    expect(first).to_contain_text("branch repo, unpushed unknown")
+    box = first.get_by_role("button", name="Delete the data of agent-0").bounding_box()
+    assert box["x"] + box["width"] <= 390, "no scrolling sideways for it"
+    removed.get_by_role("button", name="Delete all data").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Delete", exact=True)).to_be_in_viewport(ratio=1)
+    expect(dialog.get_by_role("heading")).to_be_in_viewport(ratio=1)
+
+
+def test_what_is_not_possible_with_removed_agents_says_why(hub, page):
+    sign_in(page, hub, "admin")
+    page.route("**/removed", lambda route: route.fulfill(status=502, json={"code": "link_error", "message": "no answer"}))
+    page.goto(hub.url + hub.p("web") + "/spawn")
+    expect(page.get_by_test_id("removed-error")).to_contain_text("no answer")
+    expect(page.get_by_test_id("spawn-form").get_by_role("button", name="Spawn", exact=True)).to_be_enabled()  # the project checks too
+
+    def older(route):
+        project = route.fetch().json()
+        project["features"] = [f for f in project["features"] if not f.startswith("agent-data")]
+        route.fulfill(json=project)
+
+    page.route(re.compile(r"/api/v1/p/[^/]+$"), older)
+    page.goto(hub.url + hub.p("web"))
+    page.get_by_role("button", name="Remove coder-1").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Keep data")).to_be_disabled()
+    expect(dialog.locator(".help")).to_be_visible()
+
+
+def test_data_that_is_being_deleted_is_not_re_used(hub, page, new_person):
+    new_person("alice")
+    hub.world("leave", project="web", agent="old", user="alice")
+    sign_in(page, hub, "admin")
+    page.goto(hub.url + hub.p("web") + "/spawn")
+    form = page.get_by_test_id("spawn-form")
+    form.get_by_label("Name").fill("old")
+    form.get_by_label("Re-use").check()
+    expect(form.get_by_role("button", name="Spawn", exact=True)).to_be_enabled()
+
+    def deleting(route):
+        body = route.fetch().json()
+        body["removed"][0]["task"] = {"id": "t", "verb": "prune", "state": "running", "step": "", "agent": {"kind": "agent", "name": "old"}}
+        route.fulfill(json=body)
+
+    page.route("**/removed", deleting)
+    page.route("**/removed/old", lambda route: route.fulfill(status=409, json={"code": "busy", "message": "busy"}))
+    form.get_by_role("button", name="Delete them").click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).click()
+    expect(form.get_by_role("button", name="Deleting…")).to_be_disabled()
+    expect(form.get_by_role("button", name="Spawn", exact=True)).to_be_disabled()
+
+
+def test_removed_agents_are_listed_when_no_template_and_no_agent_is_left(hub, page, new_person):
+    new_person("alice")
+    hub.world("leave", project="web", agent="old", user="alice")
+    sign_in(page, hub, "admin")
+    page.route(re.compile(r"/api/v1/p/[^/]+$"), lambda route: route.fulfill(json={**route.fetch().json(), "templates": [], "agents": []}))
+    page.goto(hub.url + hub.p("web"))
+    expect(page.get_by_role("heading", name="No agent yet")).to_be_visible()
+    expect(page.get_by_test_id("removed-agents")).to_contain_text("old")
+
+
+def test_a_name_that_has_data_waits_for_re_use_or_deletion_in_the_spawn_form(hub, page, new_person):
+    new_person("alice")
+    hub.world("grant", project="web", user="alice", role="user")
+    hub.world("leave", project="web", agent="old", user="alice")
+    sign_in(page, hub, "admin")
+    page.goto(hub.url + hub.p("web") + "/spawn")
+    form = page.get_by_test_id("spawn-form")
+    left, submit = form.get_by_test_id("left-data"), form.get_by_role("button", name="Spawn", exact=True)
+    name = form.get_by_label("Name")
+    expect(name).to_have_value(re.compile("^coder-"))
+    expect(left).to_have_count(0)
+    name.fill("old")  # said as it is typed
+    expect(left).to_contain_text("The following items are already using this agent name. Re-use them?")
+    for item in ("home", "worktree repo", "branch repo, 2 unpushed", "alice", "coder"):
+        expect(left).to_contain_text(item)
+    expect(submit).to_be_disabled()
+    name.fill("older")
+    expect(left).to_have_count(0)
+    expect(submit).to_be_enabled()
+    name.fill("old")
+    expect(submit).to_be_disabled()
+    left.get_by_label("Re-use").check()
+    expect(submit).to_be_enabled()
+    submit.click()
+    close_terminal(page, "old")
+    expect(page.get_by_role("heading", name="old")).to_be_visible()
+    assert [(s["Name"], s["Reuse"]) for s in hub.spawns()] == [("old", True)]
+
+    # or it is deleted, and the name is free
+    hub.world("leave", project="web", agent="older", user="alice")
+    page.goto(hub.url + hub.p("web") + "/spawn")
+    expect(name).to_have_value(re.compile("^coder-"))
+    name.fill("older")
+    left.get_by_role("button", name="Delete them").click()
+    page.get_by_role("dialog").get_by_role("button", name="Delete", exact=True).click()
+    expect(left).to_have_count(0)
+    expect(submit).to_be_enabled()
+    submit.click()
+    close_terminal(page, "older")
+    expect(page.get_by_role("heading", name="older")).to_be_visible()
+    assert hub.spawns()[-1]["Reuse"] is False
+
+
 def test_the_spawn_form_prefills_and_fixes_the_commit_identity_for_a_git_template(hub, page, new_person):
     alice = new_person("alice")
     hub.world("grant", project="web", user="alice", role="user")

@@ -6,10 +6,12 @@
   import { gitIdentityError, initialGitIdentity, startsGitIdentityEditing } from "../lib/gitident";
   import { poll } from "../lib/live";
   import { suggestName } from "../lib/names";
+  import { deleteData, itemText, itemTitle } from "../lib/removed";
   import { href, navigate } from "../lib/router.svelte";
   import { followTask, onScreen } from "../lib/tasks";
-  import type { Project, Template } from "../lib/types";
+  import type { Project, RemovedAgent, Template } from "../lib/types";
   import { openTerm, workspace } from "../lib/workspace.svelte";
+  import Actor from "../components/Actor.svelte";
   import Icon from "../components/Icon.svelte";
   import ErrorPage from "./ErrorPage.svelte";
 
@@ -25,11 +27,32 @@
   let submitting = $state(false);
   let started = false; // the form is filled once, when the project is first read: later reads keep what the user typed
 
+  // what removed agents left, by name: a spawn under one of their names re-uses it, or waits until it is deleted. The project refuses
+  // what this page has not read, so nothing waits for it.
+  let removed = $state<RemovedAgent[]>([]);
+  let reuse = $state(""); // the name whose data the user chose to re-use
+  let removedError = $state("");
+  async function loadRemoved() {
+    try {
+      removed = await api.removed(id);
+      removedError = "";
+    } catch (e) {
+      removedError = errorText(e);
+    }
+  }
+  const readsRemoved = $derived(!!project?.canSpawn && !project.offlineSince && !featureOff(project, "agent-data"));
+  $effect(() => {
+    if (readsRemoved) void loadRemoved();
+  });
+  const left = $derived(removed.find((r) => r.name === form.name.trim()));
+  const reusing = $derived(!!left && reuse === left.name);
+  const deleting = $derived(left?.task?.state === "running");
+
   // where the page came from, and where it goes back to: the template's page, or the project's agents
   const back = $derived(chosen ? href.template(id, chosen) : href.project(id));
 
   function suggest(template: string): string {
-    return suggestName(template, (project?.agents ?? []).map((a) => a.name));
+    return suggestName(template, [...(project?.agents ?? []), ...removed].map((a) => a.name));
   }
 
   async function loadProject() {
@@ -95,7 +118,7 @@
   async function spawn(e: Event) {
     e.preventDefault();
     spawnError = "";
-    if (nameError) return;
+    if (nameError || (left && !reusing) || deleting) return;
     submitting = true;
     try {
       let available = templates;
@@ -109,7 +132,7 @@
       const unattended = form.unattended; // nobody opens the terminal of an agent that runs alone
       const richUI = form.richUI && richUIOffered;
       const git = takesGit && !gitIdentityOff ? { name: gitName, email: gitEmail, coAuthor: form.coAuthor } : undefined;
-      const task = await api.spawn(id, form.template, form.name.trim(), form.task.trim(), unattended, richUI, git);
+      const task = await api.spawn(id, form.template, form.name.trim(), form.task.trim(), unattended, richUI, git, reusing);
       followTask(id, task, (ended) => {
         const made = ended.agent.kind === "agent" ? ended.agent.id : undefined;
         if (ended.state !== "done" || !made || !onScreen(id, made)) return;
@@ -151,7 +174,21 @@
               <input id="sp-name" class="input" style="flex:1" bind:value={form.name} required maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" aria-invalid={nameError ? "true" : undefined} aria-describedby={nameError ? "sp-name-error" : undefined} />
               <button type="button" class="btn" data-icon-only aria-label="Another suggestion" title="Another suggestion" onclick={anotherName}><Icon name="refresh" /></button>
             </span>
-            {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}</div>
+            {#if nameError}<span class="field-error" id="sp-name-error" role="alert">{nameError}</span>{/if}
+            {#if removedError}<span class="help" role="status" data-testid="removed-error">Cannot tell whether a removed agent left data under this name: {removedError}</span>{/if}</div>
+          {#if left}
+            <div class="left" role="status" data-testid="left-data">
+              <strong>The following items are already using this agent name. Re-use them?</strong>
+              <ul>{#each left.items as item}<li title={itemTitle(item)}>{itemText(item)}</li>{/each}</ul>
+              {#if left.template}<div class="left-owner"><span class="muted">Template</span> <span class="tpl-link"><Icon name="bot" size="sm" />{left.template}</span></div>{/if}
+              {#if left.creator}<div class="left-owner"><span class="muted">Owner</span> <Actor actor={left.creator} project={id} operator /></div>{/if}
+              {#if left.task && !deleting}<span class="field-error">{left.task.error}</span>{/if}
+              <div class="left-actions">
+                <label class="check-row"><input type="checkbox" checked={reusing} disabled={deleting} onchange={(e) => (reuse = e.currentTarget.checked ? left.name : "")} data-testid="reuse" /><span class="check-title">Re-use</span></label>
+                <button type="button" class="btn" data-variant="danger" data-size="sm" disabled={deleting} aria-busy={deleting} onclick={() => deleteData(id, [left], app.user?.id, () => void loadRemoved())}>{deleting ? "Deleting…" : "Delete them"}</button>
+              </div>
+            </div>
+          {/if}
           <div class="field"><label for="sp-task">Initial task{#if !form.unattended}&nbsp;<span class="muted">(optional)</span>{/if}</label>
             <textarea id="sp-task" class="textarea" bind:value={form.task} required={form.unattended} maxlength="16000" rows="6" data-testid="task"></textarea></div>
           <label class="check-row"><input type="checkbox" bind:checked={form.richUI} disabled={!richUIOffered} data-testid="rich-ui" />
@@ -206,7 +243,7 @@
         {#if spawnError}<div class="field-error" role="alert">{spawnError}</div>{/if}
         <div class="actions">
           <a class="btn" href={back}>Cancel</a>
-          <button class="btn" data-variant="primary" type="submit" disabled={!project.templates.length || !project.up || submitting} aria-busy={submitting}>Spawn</button>
+          <button class="btn" data-variant="primary" type="submit" disabled={!project.templates.length || !project.up || submitting || deleting || (!!left && !reusing)} aria-busy={submitting}>Spawn</button>
         </div>
       </form>
     {/if}
@@ -217,6 +254,9 @@
 
 <style>
   .spawn { display: grid; gap: var(--space-4); max-width: 560px; }
+  .left { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--status-warn); border-radius: var(--radius-2); font-size: var(--text-sm); }
+  .left ul { margin: 0; padding-left: var(--space-4); }
+  .left-owner, .left-actions { display: flex; align-items: center; gap: var(--space-3); }
   .actions { display: flex; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--border); }
   .git-block { display: grid; gap: var(--space-1); min-width: 0; }
   .git-head { display: flex; align-items: center; gap: var(--space-2); }
