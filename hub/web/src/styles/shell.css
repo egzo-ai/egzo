@@ -361,7 +361,7 @@ button.chip { cursor: pointer; font-family: inherit; }
 .table.agentcols .c-agent { width: 22%; }
 /* the activity column takes what the others leave: its pill, then the agent's status line */
 .table.agentcols .c-by { width: 8rem; }
-.table.agentcols .c-actions { width: 13rem; }
+.table.agentcols .c-actions { width: 14rem; }
 .table.agentcols td.actions { width: auto; }
 /* with each agent's runtime and resources (docs/hub.md, "Resources"): the other columns give them room */
 .table.agentcols[data-resources] { min-width: 920px; }
@@ -369,7 +369,28 @@ button.chip { cursor: pointer; font-family: inherit; }
 .table.agentcols[data-resources] .c-mem { width: 8rem; }
 .table.agentcols[data-resources] .c-cpu { width: 7rem; }
 .table.agentcols[data-resources] .c-by { width: 8rem; }
-.table.agentcols[data-resources] .c-actions { width: 13rem; }
+.table.agentcols[data-resources] .c-actions { width: 14rem; }
+/* Less room than the columns want: Terminal is its icon, and the columns are tighter. Narrower still, the table scrolls under its
+   buttons, which stay in view. The width is the table's own, whatever the sidebar and the details take. */
+.table-wrap:has(> .agentcols) { container: agents / inline-size; }
+@container agents (max-width: 919px) {
+  .table.agentcols, .table.agentcols[data-resources] { min-width: 720px; }
+  .tgroup .table.agentcols :is(th, td) { padding-left: var(--space-2); padding-right: var(--space-2); }
+  .tgroup .table.agentcols :is(th, td):first-child { padding-left: var(--space-4); }
+  .tgroup .table.agentcols :is(th, td):last-child { padding-right: var(--space-4); }
+  .table.agentcols .c-agent, .table.agentcols[data-resources] .c-agent { width: 20%; }
+  .table.agentcols .c-by, .table.agentcols[data-resources] .c-by { width: 6rem; }
+  .table.agentcols[data-resources] .c-mem { width: 6.5rem; }
+  .table.agentcols[data-resources] .c-cpu { width: 5.25rem; }
+  /* four buttons: a failure to dismiss, Terminal, Stop or Start, Remove */
+  .table.agentcols .c-actions, .table.agentcols[data-resources] .c-actions { width: calc(4 * var(--control-h-sm) + 3 * var(--space-1) + var(--space-2) + var(--space-4)); }
+  .table.agentcols .row-actions .lbl { display: none; }
+  .table.agentcols .row-actions .btn { width: var(--control-h-sm); padding: 0; }
+}
+@container agents (max-width: 719px) {
+  .table.agentcols :is(th, td):last-child { position: sticky; right: 0; background: var(--surface-1); box-shadow: inset 1px 0 0 var(--border); }
+  .table.agentcols tbody tr:hover td:last-child { background: var(--surface-2); }
+}
 /* a running agent's memory and CPU: a gauge of its limit each, as on its page; the numbers beside */
 .table.agentcols td.c-res { padding-top: 4px; padding-bottom: 4px; line-height: 20px; }
 .meters { display: grid; grid-template-columns: auto minmax(2rem, 1fr) auto; align-items: center; gap: 3px var(--space-2); white-space: nowrap; }
