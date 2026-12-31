@@ -6,7 +6,7 @@
   import InviteLink from "./InviteLink.svelte";
   import InviteTable from "./InviteTable.svelte";
   import PersonCell from "./PersonCell.svelte";
-  import type { Invite, Members, NewInvite, Project, Role } from "../lib/types";
+  import type { ActorRef, Invite, Members, NewInvite, Project, Role } from "../lib/types";
 
   let { project, data, invites, reload }: { project: Project; data: Members; invites: Invite[]; reload: () => Promise<void> } = $props();
 
@@ -23,6 +23,8 @@
   /** An owner lowers anyone but themselves; an operator takes back what they gave themselves, and a project keeps its last owner. */
   const editable = (userId: string) => project.canManage && (userId !== data.me || operator) || operator && userId === data.me;
 
+  const person = (id: string, name: string): ActorRef => ({ kind: "user", id, name });
+
   async function apply(user: string, name: string, role: Role | "none", note: string) {
     try {
       await api.setRole(project.id, user, role);
@@ -36,12 +38,12 @@
   async function change(userId: string, name: string, current: Role) {
     const role = chosen[userId] ?? current;
     if (role === current) return;
-    const ok = await ask({ title: `Change the role of ${name}?`, lines: [`${name} goes from ${current} to ${role}.`], confirm: "Change role", tone: "normal" });
+    const ok = await ask({ title: "Change role?", lines: [[person(userId, name), ` goes from ${current} to ${role}.`]], confirm: "Change role", tone: "normal" });
     if (ok) await apply(userId, name, role, "Roles updated");
   }
 
   async function remove(userId: string, name: string) {
-    const ok = await ask({ title: `Remove ${name}?`, lines: [`${name} loses every role on ${project.name} and no longer sees it.`, "Their agents keep running."], confirm: "Remove from the project" });
+    const ok = await ask({ title: "Remove from the project?", lines: [[person(userId, name), ` loses every role on ${project.name} and no longer sees it.`], "Their agents keep running."], confirm: "Remove from the project" });
     if (ok) await apply(userId, name, "none", "Roles updated");
   }
 

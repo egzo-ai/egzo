@@ -134,11 +134,12 @@
   const touches = (l: Line, id: string) => l.a === id || l.b === id;
   const lit = $derived(focused ? new Set(drawn.filter((l) => touches(l, focused!)).flatMap((l) => [l.a, l.b]).concat(focused)) : null);
 
-  // a person's card has no page: a tap isolates their messages, as hovering does
+  // a person's name is the link to their profile; the rest of their card has no page: a tap isolates their messages, as hovering does
   function openCard(id: string) {
     if (isAgent(id)) navigate(href.agent(project, id.slice(6)));
     else focused = id;
   }
+  const onName = (e: Event) => !!(e.target as Element).closest("a[href]");
   function openLine(l: Line) {
     const agent = isAgent(l.b) ? l.b : l.a;
     if (isAgent(agent)) navigate(href.agent(project, agent.slice(6), "activity"));
@@ -227,7 +228,7 @@
             <g class="card" class:person={c.person} class:hi={lit?.has(c.id)} transform="translate({p.x - CW / 2},{p.y})" role="button" tabindex="0"
               aria-label={c.person ? `${c.label}, ${c.sub}: show their messages` : `Open ${c.label}`} data-card={c.label}
               onmouseenter={(e) => enter(c, e)} onmouseleave={leave} onfocus={(e) => enter(c, e)} onblur={leave}
-              onclick={() => openCard(c.id)} onkeydown={onKey(() => openCard(c.id))}>
+              onclick={(e) => { if (!onName(e)) openCard(c.id); }} onkeydown={(e) => { if (!onName(e)) onKey(() => openCard(c.id))(e); }}>
               <rect class="b" width={CW} height={height(c)} rx="4" />
               {#if !c.person}<rect class="dot" data-s={c.kind} x="10" y="11" width="8" height="8" rx="1" />{/if}
               {#if c.agent?.waitingOnYou}
@@ -236,7 +237,8 @@
                   <rect width="18" height="16" fill="transparent" /><Icon name={c.agent.waitingOnJob ? "job" : "mail"} x="1" width="16" height="16" />
                 </g>
               {/if}
-              <text x={c.person ? 10 : 24} y="19">{fit(c.label, c.agent?.waitingOnYou ? 16 : 19)}{#if c.person}<title>{c.label}</title>{/if}</text>
+              {#snippet name()}<text x={c.person ? 10 : 24} y="19">{fit(c.label, c.agent?.waitingOnYou ? 16 : 19)}{#if c.person}<title>{c.label}</title>{/if}</text>{/snippet}
+              {#if c.id.startsWith("user:")}<a href={href.user(c.id.slice(5))} aria-label="Profile of {c.label}">{@render name()}</a>{:else}{@render name()}{/if}
               <text class="sub" x="10" y="35">{fit(c.sub, 24)}</text>
               {#each c.chips as h, i}
                 <text class="chip" class:denied={h.denied > 0} x="10" y={CH + 8 + i * CHIP}>{fit(h.denied ? `${h.host}: ${h.denied} refused` : `${h.host} ×${h.conns}`, 24)}</text>
@@ -264,8 +266,8 @@
             {@const id = "agent:" + a.id}
             <tr>
               <td><span class="agent-name"><StatusDot kind={agentStatus(a).kind} /><a href={href.agent(project, a.id)}>{a.name}</a></span> <span class="muted">{a.template}</span></td>
-              <td>{parents.has(id) ? nameOf(parents.get(id)!) : "—"}</td>
-              <td>{nameOf(a.spawnedBy)}</td>
+              <td>{#if parents.has(id)}<Actor actor={actorOf(parents.get(id), nameOf(parents.get(id)!))} {project} operator />{:else}—{/if}</td>
+              <td><Actor actor={actorOf(a.spawnedBy, nameOf(a.spawnedBy))} {project} operator /></td>
               <td><Pill kind={agentStatus(a).kind} label={agentStatus(a).label} />
                 {#if a.waitingOnYou}<a class="env" href={inboxOf(a)} aria-label={waits(a)} data-testid="waiting-on-you" data-kind={a.waitingOnJob ? "job" : "mail"}><Icon name={a.waitingOnJob ? "job" : "mail"} size="sm" /></a>{/if}</td>
               <td class="wrap">{a.status ?? ""}</td>
@@ -304,6 +306,8 @@
   .card rect.b { fill: var(--surface-2); stroke: var(--border-strong); }
   .card.person rect.b { fill: var(--text); stroke: none; }
   .card.person text { fill: var(--text-invert); }
+  .card a text { pointer-events: auto; cursor: pointer; }
+  .card a:hover text, .card a:focus-visible text { text-decoration: underline; }
   .card.hi rect.b, .card:focus-visible rect.b { stroke: var(--accent); stroke-width: 2; }
   .dot { fill: var(--status-stopped); }
   .dot[data-s="working"] { fill: var(--status-running); }

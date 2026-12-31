@@ -33,8 +33,8 @@
     const a = agentOf(t);
     switch (shownState(t)) {
       case "connecting": return ["", "Connecting…"];
-      case "busy": return ["busy", `${t.holder || "Someone"} holds it`];
-      case "taken": return ["busy", `Taken over by ${t.holder || "someone"}`];
+      case "busy": return ["busy", "In use"];
+      case "taken": return ["busy", "Taken over"];
       case "disconnected": return ["", "Disconnected"];
       case "error": return ["error", t.message || "Error"];
       case "stopped": return ["", "Agent stopped"];

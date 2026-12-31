@@ -528,9 +528,10 @@ func TestSessionsExpireAndStoreOnlyAHash(t *testing.T) {
 
 func TestTheAuditLogIsKeptPerProjectNewestFirst(t *testing.T) {
 	s := open(t)
-	s.Audit(ctx, AuditEntry{Actor: "user:u1", Action: "agent.stop", Project: "web", AgentID: "01JBX7Q0000000000000000001", Allowed: true})
-	s.Audit(ctx, AuditEntry{Actor: "user:u2", Action: "agent.rm", Project: "web", AgentID: "01JBX7Q0000000000000000001", Allowed: false, Detail: "not allowed"})
-	s.Audit(ctx, AuditEntry{Actor: "user:u2", Action: "agent.rm", Project: "other"})
+	u := login(t, s, "a")
+	s.Audit(ctx, AuditEntry{Actor: rbac.Actor(u.ID), Action: "agent.stop", Project: "web", AgentID: "01JBX7Q0000000000000000001", Allowed: true})
+	s.Audit(ctx, AuditEntry{Actor: rbac.Actor(u.ID), Action: "agent.rm", Project: "web", AgentID: "01JBX7Q0000000000000000001", Allowed: false, Detail: "not allowed"})
+	s.Audit(ctx, AuditEntry{Actor: rbac.Actor(u.ID), Action: "agent.rm", Project: "other"})
 	entries, err := s.AuditOf(ctx, "web", 10)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("entries = %+v, %v", entries, err)
@@ -948,16 +949,30 @@ func TestTheLastValidOwnerStaysOneInOneTransaction(t *testing.T) {
 	if err := s.SetRole(ctx, web, carol.ID, rbac.None); err != nil {
 		t.Errorf("a disabled owner: %v", err)
 	}
-	if owners, _ := s.ValidOwners(ctx); len(owners[web]) != 1 || owners[web][0] != bob.Username {
+	if owners, _ := s.ValidOwners(ctx); len(owners[web]) != 1 || owners[web][0] != bob.ID {
 		t.Errorf("owners = %v", owners)
+	}
+}
+
+func TestAnAuditEntryHasAnActorTheHubKnows(t *testing.T) {
+	s := open(t)
+	u := login(t, s, "a")
+	for actor, good := range map[string]bool{
+		rbac.Actor(u.ID): true, "agent:01JBX7Q0000000000000000001": true, rbac.CLI: true, "hub": true,
+		"": false, "user:": false, "agent:": false, "user:u000000000000": false, u.ID: false, u.Username: false,
+	} {
+		if err := s.Audit(ctx, AuditEntry{Actor: actor, Action: "a"}); (err == nil) != good {
+			t.Errorf("an entry by %q: %v", actor, err)
+		}
 	}
 }
 
 func TestAnAuditEntryOutlivesTheRequestThatMadeIt(t *testing.T) {
 	s := open(t)
+	u := login(t, s, "a")
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := s.Audit(gone, AuditEntry{Actor: "user:u1", Action: "role.set", Project: "p1", Allowed: true}); err != nil {
+	if err := s.Audit(gone, AuditEntry{Actor: rbac.Actor(u.ID), Action: "role.set", Project: "p1", Allowed: true}); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := s.AuditOf(ctx, "p1", 10); err != nil || len(entries) != 1 {

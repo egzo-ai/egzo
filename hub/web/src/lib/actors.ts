@@ -19,9 +19,6 @@ export function addressOf(words: string, agentId?: string, userId?: string): Act
   return { kind: "unknown", name: words };
 }
 
-/** A user known by name only (a terminal's holder, a link code's creator). */
-export const userNamed = (name: string): ActorRef => ({ kind: "user", id: "", name });
-
 /** The actor in words: "alice", "agent coder-1", "the CLI", "the hub", "a removed user". */
 export function actorText(a: ActorRef): string {
   switch (a.kind) {

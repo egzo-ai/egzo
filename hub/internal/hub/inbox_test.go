@@ -97,10 +97,10 @@ func TestTheInboxHoldsWhatAgentsAskAUserAndTheArchiveWhatIsResolved(t *testing.T
 		t.Fatalf("archive = %+v %v", archived, err)
 	}
 	byID = map[string]InboxItem{archived[0].ID: archived[0], archived[1].ID: archived[1], archived[2].ID: archived[2]}
-	if a := byID["m2"]; a.Resolved == nil || a.Answer != "dev" || a.AnsweredBy != "alice" || a.Outcome != "done" {
+	if a := byID["m2"]; a.Resolved == nil || a.Answer != "dev" || a.AnsweredBy != to || a.Outcome != "done" {
 		t.Errorf("answered by alice = %+v", a)
 	}
-	if a := byID["m4"]; a.Answer != "answered in the chat" || a.AnsweredBy != "coder-2" {
+	if a := byID["m4"]; a.Answer != "answered in the chat" || a.AnsweredBy != "agent:"+fake.IDOf("coder-2") {
 		t.Errorf("closed by its agent = %+v", a)
 	}
 	if a := byID["m3"]; a.Kind != "update" || a.Archived == nil || a.Resolved != nil {

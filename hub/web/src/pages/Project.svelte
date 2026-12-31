@@ -1,6 +1,5 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { actorText } from "../lib/actors";
   import Actor from "../components/Actor.svelte";
   import { api } from "../lib/api";
   import Previews from "../components/Previews.svelte";
@@ -202,7 +201,7 @@
 
 {#snippet statusLine(a: Agent)}
   {@const busy = a.task?.state === "running"}
-                    {#if a.task && busy}<span class="muted" data-testid="task-step">{a.task.step || "…"} · {actorText(a.task.creator)}</span>
+                    {#if a.task && busy}<span class="muted" data-testid="task-step">{a.task.step || "…"} · <Actor actor={a.task.creator} /></span>
                     {:else if a.task}<span class="status" style:color="var(--status-error)" data-testid="task-error">{a.task.error}</span>
                     {:else}<span class="status line" style:color={a.waiting ? "var(--status-waiting)" : undefined} title={a.status || undefined}>{a.status}</span>{/if}
 {/snippet}

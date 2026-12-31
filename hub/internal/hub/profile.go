@@ -14,10 +14,11 @@ import (
 // profileActivity is how many of a person's latest actions their profile shows.
 const profileActivity = 50
 
-// Profile is a person's page, as the user who opens it may see it (docs/hub-access.md, "Profiles"). It shows nothing the user does not see
-// elsewhere: the person's name, the projects the user sees that they are part of, their role there where the user sees who holds what, their
+// Profile is a person's page, as the user who opens it may see it (docs/hub-access.md, "Profiles"). Anyone signed in
+// sees the person's name. The rest is what the user sees elsewhere: the projects the user sees that they are part of, their role there where the user sees who holds what, their
 // address where the user may see it, and what they did where the user reads the audit log.
 type Profile struct {
+	// User has only the id, username, display name and picture for a user who shares no project with the person.
 	User store.User
 	// Self is the user's own profile; Full is it, or an operator's view: their account, and the operator's controls.
 	Self, Full bool
@@ -45,8 +46,7 @@ type ProfileAccount struct {
 	Operators   int // how many operators the hub has: the last one cannot be removed
 }
 
-// Profile reads a person's profile for user. A person the user shares no project with, and does not oversee, is ErrNotFound: the page does
-// not say whether the account exists.
+// Profile reads a person's profile for user. Anyone may open it, so that a name on any page can link to it; ErrNotFound is for no such person.
 func (h *Hub) Profile(ctx context.Context, user store.User, personID string) (Profile, error) {
 	person, err := h.store.User(ctx, personID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -95,7 +95,8 @@ func (h *Hub) Profile(ctx context.Context, user store.User, personID string) (Pr
 		p.Projects = append(p.Projects, pp)
 	}
 	if !p.Full && len(p.Projects) == 0 {
-		return Profile{}, ErrNotFound
+		p.User = store.User{ID: person.ID, Username: person.Username, Name: person.Name, Picture: person.Picture}
+		return p, nil
 	}
 
 	var scope []string // nil: everywhere, hub-wide entries too; a person reads all they did, an operator all anybody did

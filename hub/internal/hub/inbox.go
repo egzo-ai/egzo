@@ -52,12 +52,12 @@ type InboxItem struct {
 	Time      time.Time `json:"time"`
 	// Re is the subject of the user's own request it is part of, when it is.
 	Re string `json:"re,omitempty"`
-	// Resolved, Outcome, Answer and AnsweredBy are, in the archive, when it was resolved, how, the resolution's text and who sent it, in
-	// words (the agent's name when it closed it itself).
+	// Resolved, Outcome, Answer and AnsweredBy are, in the archive, when it was resolved, how, the resolution's text and who sent it (an
+	// address, which the API sends as an actor: the agent when it closed it itself).
 	Resolved   *time.Time `json:"resolved,omitempty"`
 	Outcome    string     `json:"outcome,omitempty"`
 	Answer     string     `json:"answer,omitempty"`
-	AnsweredBy string     `json:"answeredBy,omitempty"`
+	AnsweredBy string     `json:"-"`
 	// Archived is when the user archived it from their inbox: a reply or update, or a request/question archived without answering the agent.
 	Archived *time.Time `json:"archived,omitempty"`
 	// Job is the job request a kind "job" card waits to approve or deny (#367).
@@ -82,10 +82,7 @@ func (h *Hub) inboxItem(ctx context.Context, project *store.Registration, m stor
 	}
 	if !m.ResolvedAt.IsZero() {
 		at := m.ResolvedAt
-		item.Resolved, item.Answer = &at, m.Answer
-		if m.AnsweredBy != "" {
-			item.AnsweredBy = h.addressName(ctx, m.Project, m.AnsweredBy)
-		}
+		item.Resolved, item.Answer, item.AnsweredBy = &at, m.Answer, m.AnsweredBy
 	}
 	if !m.ArchivedAt.IsZero() {
 		at := m.ArchivedAt

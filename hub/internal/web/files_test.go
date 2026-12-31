@@ -1,6 +1,7 @@
 package web_test
 
 import (
+	"fmt"
 	"github.com/egzo-ai/egzo/hub/internal/links/fake"
 	"io"
 	"net/http"
@@ -186,7 +187,7 @@ func TestReadingFilesTakesARoleAboveViewerAndADownloadIsAudited(t *testing.T) {
 	_, v := admin.get("/p/" + r.id("web") + "/audit")
 	found := false
 	for _, e := range list(v, "entries") {
-		if e["action"] == "files.download" && isActor(e["actor"], "user", "alice") && strings.Contains(e["detail"].(string), "page.html") {
+		if e["action"] == "files.download" && isActor(e["actor"], "user", "alice") && strings.Contains(fmt.Sprint(e["detail"]), "page.html") {
 			found = true
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egzo-ai/egzo/hub/internal/hub"
+	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 	"github.com/egzo-ai/egzo/internal/hublink"
 )
@@ -143,8 +144,8 @@ type linkJSON struct {
 	Release      string           `json:"release"`
 	Templates    []string         `json:"templates"`
 	State        string           `json:"state"`           // approved or revoked
-	Owner        string           `json:"owner,omitempty"` // who connected it
-	Owners       []string         `json:"owners"`          // who can answer for it now: none on an approved project is for the operators to deal with
+	Owner        *actorJSON       `json:"owner,omitempty"` // who connected it
+	Owners       []actorJSON      `json:"owners"`          // who can answer for it now: none on an approved project is for the operators to deal with
 	Message      string           `json:"message,omitempty"`
 	CreatedAt    time.Time        `json:"createdAt"`
 	OfflineSince *time.Time       `json:"offlineSince"`
@@ -187,15 +188,19 @@ func refusalOf(r *hub.Refusal) *refusalJSON {
 	return &refusalJSON{Reason: r.Reason, By: by, Protocol: r.Protocol, At: r.At}
 }
 
-func linkOf(v hub.LinkView) linkJSON {
+func (n *namer) link(v hub.LinkView) linkJSON {
 	r := v.Registration
-	j := linkJSON{ID: r.ID, Name: r.Name, Host: r.Host, Release: r.Release, Templates: r.Templates, State: r.State, Owner: v.OwnerName, Owners: v.Owners, Message: r.Message,
+	j := linkJSON{ID: r.ID, Name: r.Name, Host: r.Host, Release: r.Release, Templates: r.Templates, State: r.State, Owners: []actorJSON{}, Message: r.Message,
 		CreatedAt: r.Created, OfflineSince: offlineOf(r.Offline), Refused: refusalOf(v.Refused), FeaturesOff: featuresOffOf(v.FeaturesOff), Features: v.Features}
 	if j.Templates == nil {
 		j.Templates = []string{}
 	}
-	if j.Owners == nil {
-		j.Owners = []string{}
+	if r.Owner != "" {
+		owner := n.ref("", rbac.Actor(r.Owner))
+		j.Owner = &owner
+	}
+	for _, id := range v.Owners {
+		j.Owners = append(j.Owners, n.ref("", rbac.Actor(id)))
 	}
 	return j
 }
@@ -206,9 +211,10 @@ func (s *Server) listLinks(w http.ResponseWriter, r *http.Request, user store.Us
 		s.problem(w, r, err)
 		return
 	}
+	n := s.namer(r.Context())
 	rows := make([]linkJSON, 0, len(views))
 	for _, v := range views {
-		rows = append(rows, linkOf(v))
+		rows = append(rows, n.link(v))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"links": rows})
 }
@@ -216,7 +222,7 @@ func (s *Server) listLinks(w http.ResponseWriter, r *http.Request, user store.Us
 // linkCodeJSON is a link code as it is listed: the code itself is shown when it is made, and never again.
 type linkCodeJSON struct {
 	ID        string    `json:"id"`
-	CreatedBy string    `json:"createdBy"`
+	CreatedBy actorJSON `json:"createdBy"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
@@ -236,9 +242,10 @@ func (s *Server) listLinkCodes(w http.ResponseWriter, r *http.Request, user stor
 		s.problem(w, r, err)
 		return
 	}
+	n := s.namer(r.Context())
 	rows := make([]linkCodeJSON, 0, len(views))
 	for _, v := range views {
-		rows = append(rows, linkCodeJSON{ID: v.ID, CreatedBy: v.CreatorName, CreatedAt: v.Created, ExpiresAt: v.Expires})
+		rows = append(rows, linkCodeJSON{ID: v.ID, CreatedBy: n.ref("", rbac.Actor(v.CreatedBy)), CreatedAt: v.Created, ExpiresAt: v.Expires})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"codes": rows})
 }

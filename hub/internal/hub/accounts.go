@@ -151,7 +151,7 @@ func (h *Hub) PasswordLogin(ctx context.Context, username, password string) (sto
 			}
 			h.log.Info("password sign-in refused: no such user", "username", username)
 		} else {
-			h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.signin", Detail: fmt.Sprintf("refused: password for %q", user.Username)})
+			h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.signin", Detail: "refused: password"})
 		}
 		return store.User{}, ErrBadLogin
 	}
@@ -183,7 +183,7 @@ func (h *Hub) IdentityLogin(ctx context.Context, issuer, subject string, p store
 		return store.User{}, "", false, err
 	}
 	if created {
-		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.create", Detail: fmt.Sprintf("%s, at %s", user.Username, issuer), Allowed: true})
+		h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.create", Detail: "at " + issuer, Allowed: true})
 	}
 	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "user.signin", Detail: "at " + issuer, Allowed: true})
 	return user, identityID, invite != "" && !created, nil
@@ -231,9 +231,8 @@ func (h *Hub) RemoveIdentity(ctx context.Context, actor store.User, userID, iden
 	if err != nil {
 		return err
 	}
-	target, _ := h.store.User(ctx, userID)
 	return h.store.Audit(ctx, store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: "identity.remove",
-		Detail: fmt.Sprintf("%s at %s, from %s (%s)", orSubject(identity.Email, identity.Subject), identity.Issuer, target.Username, userID), Allowed: true})
+		Detail: fmt.Sprintf("%s at %s, from %s", orSubject(identity.Email, identity.Subject), identity.Issuer, rbac.Actor(userID)), Allowed: true})
 }
 
 // SetDisabled disables or enables a user. Only an operator may, and an operator cannot be disabled (demote them first). Disabling
@@ -253,7 +252,7 @@ func (h *Hub) SetDisabled(ctx context.Context, actor store.User, targetID string
 	} else if err != nil {
 		return nil, err
 	}
-	entry := store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: action, Detail: target.Username + " (" + target.ID + ")"}
+	entry := store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: action, Detail: rbac.Actor(target.ID)}
 	changed, ended, err := h.store.SetDisabled(ctx, targetID, on)
 	if errors.Is(err, store.ErrOperator) {
 		entry.Detail = "refused: an operator: " + entry.Detail

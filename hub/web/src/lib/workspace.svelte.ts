@@ -1,5 +1,6 @@
 // The workspace: the open terminals and how they are shown. It lives above the router, so a terminal survives every navigation;
 // only closing one destroys it. The list of open terminals is kept in sessionStorage and reattached on a reload.
+import type { ActorRef } from "./types";
 import { agentName, projectName, toast } from "./app.svelte";
 import { PHONE_QUERY, WIDE_QUERY } from "./breakpoints";
 import type { TermState } from "./termsession";
@@ -11,7 +12,8 @@ export interface Term {
   project: string; // its id
   agent: string; // its id
   state: TermState;
-  holder: string;
+  /** Who has it, once it is busy or taken. */
+  holder?: ActorRef;
   message: string;
   unread: boolean;
   /** Bumped to make the pane connect again. */
@@ -98,7 +100,7 @@ function add(project: string, agent: string): Term {
   const id = termId(project, agent);
   let term = workspace.terms.find((t) => t.id === id);
   if (!term) {
-    term = { id, project, agent, state: "connecting", holder: "", message: "", unread: false, epoch: 0, takeover: false, used: ++uses };
+    term = { id, project, agent, state: "connecting", message: "", unread: false, epoch: 0, takeover: false, used: ++uses };
     workspace.terms.push(term);
     term = workspace.terms[workspace.terms.length - 1]!; // the reactive proxy
     persist();
@@ -233,11 +235,11 @@ export function focusPane(index: number): void {
 }
 
 /** What a pane tells the workspace. */
-export function setTermState(id: string, state: TermState, info: { holder?: string; message?: string } = {}): void {
+export function setTermState(id: string, state: TermState, info: { holder?: ActorRef; message?: string } = {}): void {
   const term = termById(id);
   if (!term) return;
   term.state = state;
-  term.holder = info.holder ?? "";
+  term.holder = info.holder;
   term.message = info.message ?? "";
 }
 

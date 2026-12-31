@@ -457,7 +457,7 @@ func TestOneHolderPerAgentAndAnyoneMayTakeOver(t *testing.T) {
 		t.Fatalf("first attach: %v", err)
 	}
 	var inUse *InUseError
-	if _, err := r.hub.Attach(ctx, alice, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.As(err, &inUse) || inUse.Holder != "admin" {
+	if _, err := r.hub.Attach(ctx, alice, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.As(err, &inUse) || inUse.Holder != rbac.Actor(op.ID) {
 		t.Errorf("second attach: %v", err)
 	}
 	if _, err := r.hub.Attach(ctx, bob, r.id("web"), r.aid(r.id("web"), "coder-1"), false); !errors.Is(err, ErrForbidden) {
@@ -479,7 +479,7 @@ func TestOneHolderPerAgentAndAnyoneMayTakeOver(t *testing.T) {
 	default:
 		t.Error("the first terminal was not told it was taken over")
 	}
-	if first.TakenBy() != "alice" {
+	if first.TakenBy() != rbac.Actor(alice.ID) {
 		t.Errorf("taken by %q", first.TakenBy())
 	}
 	first.Close() // the old terminal ending must not free the new holder's seat
@@ -902,7 +902,7 @@ func TestTheAuditLogHasWhatWasRefusedAndHowATerminalEnded(t *testing.T) {
 	first.Close()
 	second.Close()
 	got := audited(r, id, "agent.detach")
-	if len(got) != 2 || !strings.Contains(got[0].Detail+got[1].Detail, "taken over by admin") || !strings.Contains(got[0].Detail+got[1].Detail, "closed") {
+	if len(got) != 2 || !strings.Contains(got[0].Detail+got[1].Detail, "taken over by "+rbac.Actor(op.ID)) || !strings.Contains(got[0].Detail+got[1].Detail, "closed") {
 		t.Errorf("detach = %+v", got)
 	}
 }
@@ -917,7 +917,7 @@ func TestARoleChangeSaysWhoAndFromWhat(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := audited(r, r.id("web"), "role.set")
-	if len(got) != 1 || !strings.Contains(got[0].Detail, alice.Username) || !strings.Contains(got[0].Detail, `"user" -> "admin"`) {
+	if len(got) != 1 || !strings.Contains(got[0].Detail, rbac.Actor(alice.ID)) || !strings.Contains(got[0].Detail, `"user" -> "admin"`) {
 		t.Errorf("role.set = %+v", got)
 	}
 }

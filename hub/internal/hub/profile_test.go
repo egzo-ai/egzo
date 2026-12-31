@@ -73,9 +73,21 @@ func TestAProfileShowsOnlyWhatTheOneWhoOpensItSeesElsewhere(t *testing.T) {
 		t.Errorf("erin sees %+v", p)
 	}
 
-	// nobody in common: not found, as an account that does not exist
-	if _, err := r.hub.Profile(ctx, dave, alice.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("dave: %v", err)
+	// nobody in common: who it is, and nothing else
+	p = open(dave)
+	if p.Full || p.ShowEmail || p.Account != nil || p.Activity != nil || len(p.Projects) != 0 {
+		t.Errorf("dave sees %+v", p)
+	}
+	if want := (store.User{ID: alice.ID, Username: alice.Username, Name: alice.Name, Picture: alice.Picture}); p.User != want {
+		t.Errorf("dave sees %+v, want %+v", p.User, want)
+	}
+	if p, err := r.hub.Profile(ctx, dave, op.ID); err != nil || p.User.IsOperator {
+		t.Errorf("dave sees the operator as %+v, %v", p.User, err)
+	}
+	// a viewer of the owner's project: their name too
+	r.store.SetRole(ctx, id, dave.ID, rbac.Viewer)
+	if p, err := r.hub.Profile(ctx, carol, dave.ID); err != nil || p.User.Username != "dave" {
+		t.Errorf("carol sees the viewer as %+v, %v", p.User, err)
 	}
 	if _, err := r.hub.Profile(ctx, bob, "u-nobody"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no such user: %v", err)

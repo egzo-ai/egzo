@@ -82,7 +82,7 @@ func (h *Hub) SetRole(ctx context.Context, actor store.User, project, targetID s
 		return err
 	}
 	audit := store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: "role.set", Project: project,
-		Detail: fmt.Sprintf("%s -> %q", targetID, role)}
+		Detail: fmt.Sprintf("%s -> %q", rbac.Actor(targetID), role)}
 	refuse := func(err error, why string) error {
 		audit.Detail = "refused: " + why + audit.Detail
 		h.record(ctx, audit)
@@ -104,7 +104,7 @@ func (h *Hub) SetRole(ctx context.Context, actor store.User, project, targetID s
 	if err != nil {
 		return err
 	}
-	audit.Detail = fmt.Sprintf("%s (%s): %q -> %q", target.Username, targetID, current, role)
+	audit.Detail = fmt.Sprintf("%s: %q -> %q", rbac.Actor(targetID), current, role)
 	ownerless, err := h.ownerless(ctx, project)
 	if err != nil {
 		return err
@@ -177,7 +177,7 @@ func (h *Hub) SetProjectQuota(ctx context.Context, actor store.User, targetID st
 	if err != nil || !changed {
 		return err
 	}
-	return h.store.Audit(ctx, store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: "quota.set", Detail: fmt.Sprintf("%s (%s): %d", target.Username, target.ID, quota), Allowed: true})
+	return h.store.Audit(ctx, store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: "quota.set", Detail: fmt.Sprintf("%s: %d", rbac.Actor(target.ID), quota), Allowed: true})
 }
 
 // ErrBadQuota is returned for a quota under zero.
@@ -199,7 +199,7 @@ func (h *Hub) SetOperator(ctx context.Context, actor store.User, targetID string
 	if on {
 		action = "operator.grant"
 	}
-	entry := store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: action, Detail: target.DisplayName() + " (" + target.ID + ")"}
+	entry := store.AuditEntry{Actor: rbac.Actor(actor.ID), Action: action, Detail: rbac.Actor(target.ID)}
 	changed, err := h.store.SetOperator(ctx, targetID, on)
 	if errors.Is(err, store.ErrLastOperator) {
 		entry.Detail = "refused: the last operator: " + entry.Detail

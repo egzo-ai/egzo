@@ -19,7 +19,7 @@
           <td>{stamp(e.at)}</td><td><Actor actor={e.actor} /></td><td>{e.client ?? ""}</td>
           <td>{e.action}{#if !e.allowed} <span class="pill" data-s="warn">refused</span>{/if}</td>
           {#if hub}<td>{projectOf(e)}</td>{/if}
-          <td>{#if e.agent}<Actor actor={e.agent} project={projectIdOf(e)} />{/if}</td><td class="wrap">{e.detail}</td>
+          <td>{#if e.agent}<Actor actor={e.agent} project={projectIdOf(e)} />{/if}</td><td class="wrap">{#each e.detail as part}{#if typeof part === "string"}{part}{:else}<Actor actor={part} />{/if}{/each}</td>
         </tr>
       {:else}
         <tr><td colspan={hub ? 7 : 6} class="muted">Nothing recorded yet.</td></tr>

@@ -394,7 +394,7 @@ func (h *Hub) unlinked(c *connection) links.Verdict {
 		return links.Verdict{State: hublink.StateUnlinked}
 	}
 	if err == nil {
-		err = h.forget(ctx, reg, hublink.StateApproved, "project.unlink", "link")
+		err = h.forget(ctx, reg, hublink.StateApproved, "project.unlink", rbac.CLI)
 	}
 	if err == nil {
 		return links.Verdict{State: hublink.StateUnlinked}
@@ -438,12 +438,6 @@ func (h *Hub) RequireOperator(ctx context.Context, user store.User, action strin
 	return h.requireOperator(ctx, user, action, "")
 }
 
-// LinkCodeView is a code as it is listed, without the code.
-type LinkCodeView struct {
-	store.LinkCode
-	CreatorName string
-}
-
 // CreateLinkCode makes a code that lets one project register, owned by whoever made it. What it returns is the only time the code is seen.
 // Whoever has room in their project quota may, and an operator is not held to one. The code is checked again when it is spent.
 func (h *Hub) CreateLinkCode(ctx context.Context, user store.User) (store.LinkCode, string, error) {
@@ -474,20 +468,8 @@ func only(user store.User) string {
 }
 
 // LinkCodes lists the codes that are still good: an operator's list has everyone's, a person's has their own.
-func (h *Hub) LinkCodes(ctx context.Context, user store.User) ([]LinkCodeView, error) {
-	codes, err := h.store.LinkCodes(ctx, only(user), time.Now())
-	if err != nil {
-		return nil, err
-	}
-	views := make([]LinkCodeView, 0, len(codes))
-	for _, code := range codes {
-		view := LinkCodeView{LinkCode: code}
-		if creator, err := h.store.User(ctx, code.CreatedBy); err == nil {
-			view.CreatorName = creator.Username
-		}
-		views = append(views, view)
-	}
-	return views, nil
+func (h *Hub) LinkCodes(ctx context.Context, user store.User) ([]store.LinkCode, error) {
+	return h.store.LinkCodes(ctx, only(user), time.Now())
 }
 
 // spentCode is a link code that registered a project: who made it, and until when it is remembered.
@@ -630,13 +612,12 @@ func (h *Hub) Forget(ctx context.Context, user store.User, id string) error {
 // ErrNotTurnedAway is returned for a project that cannot be forgotten as it is.
 var ErrNotTurnedAway = errors.New("only a project that was revoked can be forgotten: revoke it first")
 
-// LinkView is a registration as an operator sees it. OwnerName is who connected it, Owners are the people who can answer for it now: an
+// LinkView is a registration as an operator sees it. Owner is who connected it, Owners are the ids of the people who can answer for it now: an
 // approved project with none is left for the operators to deal with.
 type LinkView struct {
 	store.Registration
-	OwnerName string
-	Owners    []string
-	Refused   *Refusal // why its latest connection was refused, if it was
+	Owners  []string
+	Refused *Refusal // why its latest connection was refused, if it was
 	// FeaturesOff is what is off between the hub and the project's link, and Features what both have, while it is connected.
 	FeaturesOff []hublink.FeatureOff
 	Features    []string
@@ -658,11 +639,6 @@ func (h *Hub) Links(ctx context.Context, user store.User) ([]LinkView, error) {
 	views := make([]LinkView, 0, len(regs))
 	for _, reg := range regs {
 		view := LinkView{Registration: reg, Owners: owners[reg.ID], Refused: h.refusal(reg.ID), FeaturesOff: h.featuresOff(reg.ID), Features: h.featuresInUse(reg.ID)}
-		if reg.Owner != "" {
-			if owner, err := h.store.User(ctx, reg.Owner); err == nil {
-				view.OwnerName = owner.Username
-			}
-		}
 		views = append(views, view)
 	}
 	return views, nil

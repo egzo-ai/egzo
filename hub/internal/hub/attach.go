@@ -12,6 +12,7 @@ import (
 )
 
 // InUseError is returned when somebody else holds the agent's terminal and the user did not ask to take it over.
+// Holder is user:<id>.
 type InUseError struct{ Holder string }
 
 func (e *InUseError) Error() string { return fmt.Sprintf("the terminal is in use by %s", e.Holder) }
@@ -42,11 +43,10 @@ type Attachment struct {
 	hub            *Hub
 	ctx            context.Context // the request's values, for the entry its end writes: the request itself may be gone by then
 	project, agent string          // the agent's id
-	name           string          // the person's, for the one who takes it over to read
 	subject        rbac.Subject
 	creator        string // the agent's: what the right to its terminal depends on
 	taken          chan struct{}
-	takenBy        string
+	takenBy        string // user:<id>
 	revoke         sync.Once
 	revoked        chan struct{}
 }
@@ -57,7 +57,7 @@ func (a *Attachment) Taken() <-chan struct{} { return a.taken }
 // Revoked is closed when the person lost the right to this terminal while it was open.
 func (a *Attachment) Revoked() <-chan struct{} { return a.revoked }
 
-// TakenBy is who took the terminal over; it is only set once Taken is closed.
+// TakenBy is who took the terminal over, as user:<id>; it is only set once Taken is closed.
 func (a *Attachment) TakenBy() string {
 	a.hub.mu.RLock()
 	defer a.hub.mu.RUnlock()
@@ -85,17 +85,17 @@ func (h *Hub) Attach(ctx context.Context, user store.User, project, agent string
 		return nil, refused()
 	}
 
-	att := &Attachment{hub: h, ctx: context.WithoutCancel(ctx), project: project, agent: agent, name: user.DisplayName(), subject: user.Subject(), creator: creator,
+	att := &Attachment{hub: h, ctx: context.WithoutCancel(ctx), project: project, agent: agent, subject: user.Subject(), creator: creator,
 		taken: make(chan struct{}), revoked: make(chan struct{})}
 	key := attachKey(project, agent)
 	h.mu.Lock()
 	previous := h.attached[key]
 	if previous != nil && !takeOver {
 		h.mu.Unlock()
-		return nil, &InUseError{Holder: previous.name}
+		return nil, &InUseError{Holder: rbac.Actor(previous.subject.ID)}
 	}
 	if previous != nil {
-		previous.takenBy = att.name
+		previous.takenBy = rbac.Actor(user.ID)
 		close(previous.taken)
 	}
 	h.attached[key] = att
@@ -108,7 +108,7 @@ func (h *Hub) Attach(ctx context.Context, user store.User, project, agent string
 	}
 	detail := "open"
 	if previous != nil {
-		detail = "took over from " + previous.name
+		detail = "took over from " + rbac.Actor(previous.subject.ID)
 	}
 	h.record(ctx, store.AuditEntry{Actor: rbac.Actor(user.ID), Action: "agent.attach", Project: project, AgentID: agent, Detail: detail, Allowed: true})
 	return att, nil

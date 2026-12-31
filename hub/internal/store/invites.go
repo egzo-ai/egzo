@@ -267,9 +267,8 @@ func redeemRole(ctx context.Context, tx *sql.Tx, i Invite, userID string) (strin
 
 // redeemFlags raises the flags on a user, and says what that changed. Becoming an operator is written as such, as when an operator does it.
 func redeemFlags(ctx context.Context, tx *sql.Tx, i Invite, userID string) (string, error) {
-	var username string
 	var operator, quota int
-	if err := tx.QueryRowContext(ctx, `SELECT username, is_operator, project_quota FROM users WHERE id = ?`, userID).Scan(&username, &operator, &quota); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT is_operator, project_quota FROM users WHERE id = ?`, userID).Scan(&operator, &quota); err != nil {
 		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET is_operator = MAX(is_operator, ?), project_quota = MAX(project_quota, ?) WHERE id = ?`, boolInt(i.Operator), i.ProjectQuota, userID); err != nil {
@@ -278,7 +277,7 @@ func redeemFlags(ctx context.Context, tx *sql.Tx, i Invite, userID string) (stri
 	var gave []string
 	if i.Operator && operator == 0 {
 		gave = append(gave, "operator")
-		if err := audit(ctx, tx, AuditEntry{Actor: rbac.Actor(i.CreatedBy), Action: "operator.grant", Detail: fmt.Sprintf("%s (%s), by invite %s", username, userID, i.ID), Allowed: true}); err != nil {
+		if err := audit(ctx, tx, AuditEntry{Actor: rbac.Actor(i.CreatedBy), Action: "operator.grant", Detail: fmt.Sprintf("%s, by invite %s", rbac.Actor(userID), i.ID), Allowed: true}); err != nil {
 			return "", err
 		}
 	}

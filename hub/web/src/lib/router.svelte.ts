@@ -137,9 +137,10 @@ export function startRouter(): void {
   });
   document.addEventListener("click", (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-    if (!link || link.target || link.hasAttribute("download") || link.dataset.external !== undefined) return;
-    const url = new URL(link.href, location.href);
+    // read as attributes: a link in an SVG has objects for its properties
+    const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | SVGAElement | null;
+    if (!link || link.getAttribute("target") || link.hasAttribute("download") || link.dataset.external !== undefined) return;
+    const url = new URL(link.getAttribute("href")!, location.href);
     if (url.origin !== location.origin) return;
     event.preventDefault();
     navigate(url.pathname + url.search);

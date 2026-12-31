@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Actor from "../components/Actor.svelte";
   import { app, seesLinks } from "../lib/app.svelte";
   import { ago, stamp } from "../lib/format";
   import { href, nav, navigate } from "../lib/router.svelte";
@@ -67,7 +68,7 @@
         <p><a href={href.links()}>Link an existing project</a></p>
       {:else}
         <h2>Nothing here yet</h2>
-        <p>You don't have a role on any project. Projects appear here when one of their owners invites you. Tell them your username: <code>{app.user?.username}</code>.</p>
+        <p>You don't have a role on any project. Projects appear here when one of their owners invites you. Tell them your username: {#if app.user}<Actor actor={{ kind: "user", id: app.user.id, name: app.user.username }} />{/if}.</p>
       {/if}
     </div>
   {:else if rows.length === 0 && app.projects.length}
