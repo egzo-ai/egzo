@@ -15,6 +15,7 @@
   import ChatPrompt from "./chat/ChatPrompt.svelte";
   import ChatTurn from "./chat/ChatTurn.svelte";
   import ConnectionStatus, { type ConnectionState } from "./ConnectionStatus.svelte";
+  import Icon from "./Icon.svelte";
 
   let { project, agent, name }: { project: string; agent: string; name: string } = $props();
 
@@ -420,7 +421,7 @@
 
   <div class="dock">
     <div class="col dockcol">
-      {#if !stuck}<button type="button" class="jump" onclick={toBottom} aria-label="Scroll to the latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg></button>{/if}
+      {#if !stuck}<button type="button" class="jump" onclick={toBottom} aria-label="Scroll to the latest"><Icon name="arrow-d" /></button>{/if}
       {#if failure}<div class="note" data-tone="error" role="alert">{failure}</div>{/if}
       {#if status === "reconnecting"}<div class="note" data-tone="down" role="status" data-testid="chat-reconnecting"><span>Connection lost. Reconnecting…</span><button type="button" onclick={soon}>Retry now</button></div>{/if}
       {#if notice}<div class="note" data-tone="warn" role="status"><span>{notice}</span><button type="button" onclick={() => (notice = "")}>Dismiss</button></div>{/if}
@@ -451,15 +452,15 @@
               {placeholder}
             ></textarea>
             {#if turn}
-              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Steer" title="Steer the running turn (Ctrl+Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Steer" title="Steer the running turn (Ctrl+Enter)"><Icon name="arrow-u" /></button>
             {:else}
-              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Send" title="Send (Ctrl+Enter)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+              <button type="submit" class="round send" disabled={!draft.trim() || !canSend} aria-label="Send" title="Send (Ctrl+Enter)"><Icon name="arrow-u" /></button>
             {/if}
           </div>
           {#if turn}
             <div class="bar">
               <button type="button" class="ghost" disabled={!draft.trim() || !canSend} onclick={() => submit("queued")} title="Wait for the turn to end (Ctrl+Alt+Enter)">Queue</button>
-              <button type="button" class="round stop" onclick={stop} aria-label="Stop" title="Stop the running turn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg></button>
+              <button type="button" class="round stop" onclick={stop} aria-label="Stop" title="Stop the running turn"><Icon name="stop" /></button>
             </div>
           {/if}
         </form>
@@ -509,7 +510,7 @@
   .dock::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }
   .dockcol { position: relative; display: grid; gap: 8px; }
   .jump { position: absolute; left: 50%; top: -52px; transform: translateX(-50%); width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface-1); color: var(--text); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow-float); z-index: 2; }
-  .jump svg, .round svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .jump :global(.icon), .round :global(.icon) { width: 18px; height: 18px; }
   .note { display: flex; align-items: center; gap: 12px; font-size: 14px; padding: 8px 14px; border-radius: 12px; background: var(--status-warn-soft); color: var(--text); }
   .note span { flex: 1; }
   .note[data-tone="error"] { background: var(--status-error-soft); }
@@ -538,7 +539,6 @@
   .round.send:hover:not(:disabled) { background: var(--accent-hover); }
   .round.send:disabled { background: var(--surface-3); color: var(--text-3); cursor: default; }
   .round.stop { background: var(--text); color: var(--bg); }
-  .round.stop svg { fill: currentColor; stroke: none; }
   .ghost { font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 1px solid var(--border-strong); border-radius: 999px; height: 36px; padding: 0 16px; cursor: pointer; }
   .ghost:hover:not(:disabled) { background: var(--surface-2); }
   .ghost:disabled { color: var(--text-3); cursor: default; }

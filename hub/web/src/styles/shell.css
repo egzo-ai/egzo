@@ -56,6 +56,7 @@ html[data-keyboard] .app { min-height: 0; }
 .term-item[data-visible]:not([aria-selected="true"]) { box-shadow: inset 2px 0 0 var(--accent-line); }
 .term-item .glyph { grid-row: 1; display: grid; place-items: center; height: 18px; color: var(--text-3); }
 .term-item .glyph .icon { width: 12px; height: 12px; }
+.side .nav-item .ic .icon { width: 16px; height: 16px; }
 .term-item .glyph[data-g="error"] { color: var(--status-error); font-size: 11px; }
 .term-item .nm { grid-column: 2; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
 .term-item[data-unread] .nm { font-weight: var(--weight-bold); }
@@ -72,7 +73,7 @@ html[data-keyboard] .app { min-height: 0; }
 .term-item .unread { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; box-shadow: var(--glow-accent); }
 .term-item .x { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; margin: 0; border: 0; background: none; font: inherit; cursor: pointer;
   border-radius: var(--radius-1); color: var(--text-3); opacity: 0; }
-.term-item .x .icon { width: 12px; height: 12px; stroke-width: 2; }
+.term-item .x .icon { width: 12px; height: 12px; }
 .term-item:hover .x, .term-item[aria-selected="true"] .x, .term-item:focus-visible .x, .term-item:focus-within .x { opacity: 1; }
 .term-item .x:hover { background: var(--surface-3); color: var(--text); }
 .term-item:focus-visible { outline-offset: -2px; }
@@ -326,6 +327,7 @@ html[data-keyboard] .app { min-height: 0; }
 .tgroup[data-retired] { border-style: dashed; }
 .tg-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; flex-wrap: wrap; padding-bottom: var(--space-3); }
 .tg-ini { display: grid; place-items: center; flex: none; width: 40px; height: 40px; font-size: var(--text-md); text-transform: uppercase; color: var(--accent-text); border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: var(--radius-2); }
+.tg-ini .icon { width: 65%; height: 65%; }
 .tg-title { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .tg-title h2 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); letter-spacing: -0.01em; display: flex; align-items: center; gap: var(--space-2); }
 .tg-sub { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); font-size: var(--text-xs); color: var(--text-2); }
