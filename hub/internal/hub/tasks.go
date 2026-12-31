@@ -42,6 +42,7 @@ const (
 	VerbStart = "start"
 	VerbStop  = "stop"
 	VerbRm    = "rm"
+	VerbPrune = "prune" // of what a removed agent left: see removed.go
 )
 
 // Task is one action of the hub on a project.
@@ -78,6 +79,8 @@ type Spawning struct {
 	// the agent's instructions may add a Co-authored-by: trailer.
 	GitName, GitEmail string
 	GitCoAuthor       bool
+	// Reuse takes up what a removed agent left under the name. Without it, a name that has data is refused by the project.
+	Reuse bool
 }
 
 // GitIdentityError is returned for a commit identity the spawn cannot use: its name or email is missing or malformed.
@@ -118,7 +121,8 @@ type TaskView struct {
 	CanDismiss bool
 }
 
-// agentKey is what one task at a time runs on: an agent by its id, or a spawn by the name it asks for ("spawn:" before it).
+// agentKey is what one task at a time runs on: an agent by its id, or a spawn by the name it asks for ("spawn:" before it), as the
+// clean-up of what a removed agent left under a name.
 type agentKey struct{ project, agent string }
 
 func keyOf(t Task) agentKey {
@@ -191,7 +195,7 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	if c == nil || !c.served.Load() {
 		return Task{}, h.offline(ctx, project)
 	}
-	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{AHP: s.RichUI, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor})...); err != nil {
+	if err := c.unsupported(hublink.SpawnNeeds(links.SpawnRequest{AHP: s.RichUI, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor, Reuse: s.Reuse})...); err != nil {
 		return Task{}, err // said at once, not as a task that failed
 	}
 	if p, ok := h.knownProject(project); ok {
@@ -215,7 +219,7 @@ func (h *Hub) StartSpawn(ctx context.Context, user store.User, project string, s
 	t := Task{Verb: VerbSpawn, Project: project, Name: name, Template: template, Actor: rbac.Actor(user.ID)}
 	// The task's text goes to the project only: the hub's task list keeps what was done, never what the agent was asked.
 	req := links.SpawnRequest{Template: template, Name: name, Actor: t.Actor, StarterName: displayName(user), Task: s.Task, Unattended: s.Unattended, AHP: s.RichUI,
-		GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor}
+		GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor, Reuse: s.Reuse}
 	// one at a time per project, in order: the engine's project lock would make them wait for each other anyway, and not in order
 	// the agent's id comes with the project the link pushes once it exists (spawned): a task asks the link nothing after its verb
 	return h.startTask(ctx, t, true, func(ctx context.Context, e links.Engine, progress func(string)) (string, error) {
@@ -237,13 +241,19 @@ func displayName(user store.User) string {
 	return name
 }
 
-// StartOperation checks that the user may start, stop or remove the agent, by its id, and starts a task that does it.
-func (h *Hub) StartOperation(ctx context.Context, user store.User, verb, project, agent string) (Task, error) {
+// StartOperation checks that the user may start, stop or remove the agent, by its id, and starts a task that does it. A removal deletes
+// all the agent has, with keepData not its data.
+func (h *Hub) StartOperation(ctx context.Context, user store.User, verb, project, agent string, keepData bool) (Task, error) {
 	if verb != VerbStart && verb != VerbStop && verb != VerbRm {
 		return Task{}, fmt.Errorf("unknown operation %q", verb)
 	}
 	if _, err := h.access(ctx, user, project); err != nil {
 		return Task{}, err
+	}
+	if c := h.connected(project); keepData && c != nil {
+		if err := c.unsupported(hublink.FeatureAgentData); err != nil {
+			return Task{}, err // said at once, not as a task that failed
+		}
 	}
 	if t, ok := h.busyTask(project, agent); ok {
 		return Task{}, BusyError{Task: t}
@@ -264,7 +274,7 @@ func (h *Hub) StartOperation(ctx context.Context, user store.User, verb, project
 		case VerbStop:
 			return agent, e.Stop(ctx, agent)
 		}
-		return agent, e.Remove(ctx, agent, progress)
+		return agent, e.Remove(ctx, agent, keepData, progress)
 	})
 }
 
@@ -420,7 +430,7 @@ func (h *Hub) Spawn(ctx context.Context, user store.User, project, template, nam
 
 // Operate starts, stops or removes an agent and waits until it is done: StartOperation, for a caller that has the time.
 func (h *Hub) Operate(ctx context.Context, user store.User, verb, project, agent string) error {
-	t, err := h.StartOperation(ctx, user, verb, project, agent)
+	t, err := h.StartOperation(ctx, user, verb, project, agent, false)
 	if err != nil {
 		return err
 	}
@@ -494,6 +504,9 @@ func (h *Hub) withTasks(user store.User, role rbac.Role, project string, agents 
 		index[agentKey{project, a.ID}] = i
 	}
 	for _, t := range h.openTasks(project) {
+		if t.Verb == VerbPrune {
+			continue // on no agent: Removed shows it
+		}
 		i, ok := index[keyOf(t)]
 		if !ok {
 			if t.Over() && t.Verb != VerbSpawn {
@@ -534,7 +547,11 @@ func (h *Hub) DismissTask(ctx context.Context, user store.User, project, id stri
 	if owner, err := h.ownerOf(ctx, project, t.AgentID); err == nil {
 		creator = owner
 	}
-	if _, err := h.authorize(ctx, user, project, t.AgentID, rbac.Operate, creator, "task.dismiss"); err != nil {
+	action := rbac.Operate
+	if t.Verb == VerbPrune {
+		action = rbac.Spawn // as for the clean-up itself
+	}
+	if _, err := h.authorize(ctx, user, project, t.AgentID, action, creator, "task.dismiss"); err != nil {
 		return err
 	}
 	if err := h.store.DismissTask(ctx, id); err != nil && !errors.Is(err, store.ErrNoTask) {

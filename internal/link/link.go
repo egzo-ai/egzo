@@ -775,7 +775,7 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 	case hublink.VerbSpawn:
 		result, err = engine.Spawn(ctx, project, hublink.SpawnRequest{Template: request.Template, Name: request.Name, Actor: request.Actor,
 			StarterName: request.StarterName, Task: request.Task, Unattended: request.Unattended, AHP: request.AHP,
-			GitName: request.GitName, GitEmail: request.GitEmail, GitCoAuthor: request.GitCoAuthor}, progress)
+			GitName: request.GitName, GitEmail: request.GitEmail, GitCoAuthor: request.GitCoAuthor, Reuse: request.Reuse}, progress)
 	case hublink.VerbPeople:
 		err = engine.People(ctx, project, request.People)
 	case hublink.VerbStart:
@@ -783,7 +783,11 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 	case hublink.VerbStop:
 		err = engine.Stop(ctx, project, request.AgentID)
 	case hublink.VerbRemove:
-		err = engine.Remove(ctx, project, request.AgentID, progress)
+		err = engine.Remove(ctx, project, request.AgentID, request.KeepData, progress)
+	case hublink.VerbRemoved:
+		result, err = engine.Removed(ctx, project)
+	case hublink.VerbPrune:
+		err = engine.Prune(ctx, project, request.Name, progress)
 	case hublink.VerbEvents:
 		result, err = engine.Events(ctx, project, request.AgentID, request.Limit)
 	case hublink.VerbLogs:

@@ -151,6 +151,8 @@ func (s *Server) Handler() http.Handler {
 	api("GET "+project+"/templates", s.templates)
 	api("GET "+project+"/services", s.services)
 	api("GET "+project+"/resources", s.resources)
+	api("GET "+project+"/removed", s.removed)
+	api("DELETE "+project+"/removed/{name}", s.prune)
 	api("GET "+project+"/members", s.members)
 	api("POST "+project+"/members", s.setRole)
 	api("GET "+project+"/invites", s.projectInvites)

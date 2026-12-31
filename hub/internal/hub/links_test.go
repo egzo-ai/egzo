@@ -414,7 +414,7 @@ func TestAProjectOfflineIsShownOfflineSinceWithWhatWasLastKnownAndAsksNothing(t 
 	if err := r.hub.Spawn(ctx, op, id, "coder", "more"); !errors.As(err, &offline) || !offline.Since.Equal(view.Offline) {
 		t.Errorf("spawn offline: %v", err)
 	}
-	if _, err := r.hub.StartOperation(ctx, op, VerbStop, id, r.aid(id, "coder-1")); !errors.As(err, &offline) {
+	if _, err := r.hub.StartOperation(ctx, op, VerbStop, id, r.aid(id, "coder-1"), false); !errors.As(err, &offline) {
 		t.Errorf("stop offline: %v", err)
 	}
 	if _, err := r.hub.Attach(ctx, op, id, r.aid(id, "coder-1"), false); !errors.As(err, &offline) {

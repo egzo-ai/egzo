@@ -320,7 +320,10 @@ func Needs(request Request) []string {
 	}
 	if request.Verb == VerbSpawn {
 		needs = append(needs, SpawnNeeds(SpawnRequest{Task: request.Task, Unattended: request.Unattended, AHP: request.AHP,
-			GitName: request.GitName, GitEmail: request.GitEmail, GitCoAuthor: request.GitCoAuthor})...)
+			GitName: request.GitName, GitEmail: request.GitEmail, GitCoAuthor: request.GitCoAuthor, Reuse: request.Reuse})...)
+	}
+	if request.Verb == VerbRemove && request.KeepData {
+		needs = append(needs, FeatureAgentData) // a link without it would delete the data
 	}
 	return needs
 }
@@ -443,7 +446,7 @@ func (p *Peer) Published(ctx context.Context) (Published, error) {
 func (p *Peer) Spawn(ctx context.Context, s SpawnRequest, progress func(string)) (string, error) {
 	var agent string
 	return agent, p.ask(ctx, Request{Verb: VerbSpawn, Template: s.Template, Name: s.Name, Actor: s.Actor, StarterName: s.StarterName, Task: s.Task,
-		Unattended: s.Unattended, AHP: s.AHP, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor}, progress, &agent)
+		Unattended: s.Unattended, AHP: s.AHP, GitName: s.GitName, GitEmail: s.GitEmail, GitCoAuthor: s.GitCoAuthor, Reuse: s.Reuse}, progress, &agent)
 }
 
 // People tells the project what the hub knows now of the users who started its agents, all of them.
@@ -485,9 +488,20 @@ func (p *Peer) Stop(ctx context.Context, agent string) error {
 	return p.ask(ctx, Request{Verb: VerbStop, AgentID: agent}, nil, nil)
 }
 
-// Remove removes an instance and what it owns.
-func (p *Peer) Remove(ctx context.Context, agent string, progress func(string)) error {
-	return p.ask(ctx, Request{Verb: VerbRemove, AgentID: agent}, progress, nil)
+// Remove removes an instance and all it has; with keepData, not its data.
+func (p *Peer) Remove(ctx context.Context, agent string, keepData bool, progress func(string)) error {
+	return p.ask(ctx, Request{Verb: VerbRemove, AgentID: agent, KeepData: keepData}, progress, nil)
+}
+
+// Removed lists the agents that are gone and left data.
+func (p *Peer) Removed(ctx context.Context) ([]RemovedAgent, error) {
+	var removed []RemovedAgent
+	return removed, p.ask(ctx, Request{Verb: VerbRemoved}, nil, &removed)
+}
+
+// Prune deletes what the agent that had this name left.
+func (p *Peer) Prune(ctx context.Context, name string, progress func(string)) error {
+	return p.ask(ctx, Request{Verb: VerbPrune, Name: name}, progress, nil)
 }
 
 // Events returns the latest events of the project's control sidecar, oldest first.

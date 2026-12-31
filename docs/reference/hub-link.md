@@ -229,6 +229,22 @@ Podman (5.x) does not: it fills `precpu_stats` only for a stream, so a reading h
 its `usage` already leaves out the inactive files. The agents are read in parallel, eight at a time, and one whose stats take over five
 seconds has no `Usage`. It is the feature `resources` ([Features](#features)).
 
+## Removed agents
+
+What an agent [leaves](../workspaces.md#git-workspaces) once it is gone stands in the way of a spawn under its name, until it is taken up
+or deleted:
+
+- **`removed`** lists it by name: `Name`, the gone agent's `Template` and `Actor` when its home or a worktree says them (a branch or a disk
+  image alone does not), and `Items`, each with its `Kind` (`home`, `disk`, `worktree`, `branch`), its `Name` (the volume, the file or the
+  branch) and the git `Workspace` of a worktree or branch. A disk image says the `Bytes` it takes, a branch how many commits are `Unpushed`
+  and when the last was `Committed`. The link reads the base clones and the disks volume in a short-lived container, read-only and without network.
+- **`prune`** (`Name`) deletes all of that for one name. It refuses the name of an agent that exists.
+- **`remove`** with `KeepData` leaves the agent's data; without it, everything goes.
+- **`spawn`** with `Reuse` takes up what is under the name; without it, the link refuses a name that has data.
+
+It is the feature `agent-data` ([Features](#features)). A link without it would ignore `KeepData` and delete the data, so the hub does not
+ask it.
+
 ## AHP mode
 
 An agent spawned in AHP mode (`egzo agent spawn --ahp`, or **Rich UI** in the hub)
@@ -276,6 +292,7 @@ common refuse each other at the handshake, and say which side to upgrade.
 | `previews`    | `forward`, and the preview address in the verdict                                                                |
 | `resources`   | `resources` ([Resources](#resources))                                                                            |
 | `jobs`        | `approve_job`, `deny_job`, `kill_job`; `job.request` carries the description and bundle, end events carry the clipped output, and the hub keeps the audit record ([Jobs](#jobs)) |
+| `agent-data`  | `removed` and `prune`, a removal's `KeepData` and a spawn's `Reuse` ([Removed agents](#removed-agents))           |
 | `git-identity` | a spawn's `GitName`, `GitEmail` and `GitCoAuthor`: the commit identity fixed at spawn for a template with a git workspace, or that can spawn one that has |
 | `ahp-preview` | `ahp`, a spawn's `AHP`, and `Published.AHP` ([AHP mode](#ahp-mode)). Experimental: no promise between releases. AHP's own version is agreed inside AHP's `initialize`, and is not in the name |
 

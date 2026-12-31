@@ -185,6 +185,10 @@ const (
 	// VerbResources says, for each of the project's agents, its runtime, its memory and CPU limits, and while it runs what it uses
 	// (Resources).
 	VerbResources = "resources"
+	// VerbRemoved lists the agents that are gone and left data, by name (RemovedAgent).
+	VerbRemoved = "removed"
+	// VerbPrune deletes what the agent that had Name left. A name an agent has now is refused.
+	VerbPrune = "prune"
 	// VerbApproveJob is a person of the hub approving a job request agents made (#362, #364): the job's id, the hash of the request
 	// the person saw, and their actor (user:<id>). Control checks the hash, and the link mints the job's proxy credential.
 	VerbApproveJob = "approve_job"
@@ -282,7 +286,7 @@ type Unlink struct {
 type Request struct {
 	Verb     string
 	Template string `json:",omitempty"` // spawn
-	Name     string `json:",omitempty"` // spawn: the instance's name, "" lets the project choose
+	Name     string `json:",omitempty"` // spawn: the instance's name, "" lets the project choose; prune
 	Actor    string `json:",omitempty"` // spawn: the `actor` label, who the agent is told started it
 	// spawn: the starter's name, the task the agent starts on, and whether nobody reads its terminal (see SpawnRequest)
 	StarterName string `json:",omitempty"`
@@ -294,6 +298,10 @@ type Request struct {
 	GitName     string `json:",omitempty"`
 	GitEmail    string `json:",omitempty"`
 	GitCoAuthor bool   `json:",omitempty"`
+	// spawn: take up what an earlier agent left under the name
+	Reuse bool `json:",omitempty"`
+	// remove: leave the agent's data, for a spawn with Reuse
+	KeepData bool `json:",omitempty"`
 	// ahp: the client only watches the chat
 	ReadOnly bool `json:",omitempty"`
 	// people: by user:<id>
@@ -320,13 +328,15 @@ type Request struct {
 // SpawnRequest is what the hub asks of a spawn. Actor is who starts the agent, and StarterName their name. Task is what the agent starts
 // on: typed as its first prompt, as if they had typed it; or, Unattended, a request from them, and nobody reads its terminal. Unattended
 // needs a task. Actor is operator or user:<id>. GitName, GitEmail and GitCoAuthor are the commit identity fixed at spawn for a template
-// with a git workspace, and whether the agent's instructions may add a Co-authored-by: trailer.
+// with a git workspace, and whether the agent's instructions may add a Co-authored-by: trailer. Reuse
+// takes up what an earlier agent left under the name; without it, a name that has data is refused.
 type SpawnRequest struct {
 	Template, Name, Actor, StarterName, Task string
 	Unattended                               bool
 	AHP                                      bool
 	GitName, GitEmail                        string
 	GitCoAuthor                              bool
+	Reuse                                    bool
 }
 
 // Person is what the hub says of one of its users who started agents of a project: their name.

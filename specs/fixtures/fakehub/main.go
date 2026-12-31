@@ -240,6 +240,8 @@ type verbRequest struct {
 	Unattended, AHP                                               bool                      // spawn
 	GitName, GitEmail                                             string                    // spawn
 	GitCoAuthor                                                   bool                      // spawn
+	Reuse                                                         bool                      // spawn
+	KeepData                                                      bool                      // remove
 	ReadOnly                                                      bool                      // ahp
 	People                                                        map[string]hublink.Person // people
 	Tail, Limit, Port                                             int
@@ -264,7 +266,7 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 		return result, steps, err
 	case hublink.VerbSpawn:
 		result, err := peer.Spawn(ctx, hublink.SpawnRequest{Template: q.Template, Name: q.Name, Actor: q.Actor, StarterName: q.StarterName, Task: q.Task,
-			Unattended: q.Unattended, AHP: q.AHP, GitName: q.GitName, GitEmail: q.GitEmail, GitCoAuthor: q.GitCoAuthor}, progress)
+			Unattended: q.Unattended, AHP: q.AHP, GitName: q.GitName, GitEmail: q.GitEmail, GitCoAuthor: q.GitCoAuthor, Reuse: q.Reuse}, progress)
 		return result, steps, err
 	case hublink.VerbPeople:
 		return nil, steps, peer.People(ctx, q.People)
@@ -273,7 +275,12 @@ func (h *hub) verb(ctx context.Context, peer *hublink.Peer, q verbRequest) (any,
 	case hublink.VerbStop:
 		return nil, steps, peer.Stop(ctx, q.Agent)
 	case hublink.VerbRemove:
-		return nil, steps, peer.Remove(ctx, q.Agent, progress)
+		return nil, steps, peer.Remove(ctx, q.Agent, q.KeepData, progress)
+	case hublink.VerbRemoved:
+		result, err := peer.Removed(ctx)
+		return result, steps, err
+	case hublink.VerbPrune:
+		return nil, steps, peer.Prune(ctx, q.Name, progress)
 	case hublink.VerbEvents:
 		result, err := peer.Events(ctx, q.Agent, q.Limit)
 		return result, steps, err
@@ -437,7 +444,7 @@ func (h *hub) control() http.Handler {
 			return
 		}
 		limit := 20 * time.Second
-		if q.Verb == hublink.VerbSpawn || q.Verb == hublink.VerbRemove {
+		if q.Verb == hublink.VerbSpawn || q.Verb == hublink.VerbRemove || q.Verb == hublink.VerbPrune {
 			limit = 2 * time.Minute
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), limit)

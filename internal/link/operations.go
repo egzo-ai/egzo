@@ -90,7 +90,7 @@ func (d *Engine) Operate(ctx context.Context, project string, op Operation) (age
 	case "stop":
 		err = d.Stop(ctx, project, op.AgentID)
 	case "rm":
-		err = d.Remove(ctx, project, op.AgentID, func(string) {})
+		err = d.Remove(ctx, project, op.AgentID, false, func(string) {})
 	default:
 		err = fmt.Errorf("no operation %q", op.Verb)
 	}
