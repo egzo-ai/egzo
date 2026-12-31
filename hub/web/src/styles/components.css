@@ -18,7 +18,7 @@ code { color: var(--text); background: var(--surface-2); padding: 1px var(--spac
 .h-page { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.035em; margin: 0; line-height: 1.2; text-wrap: balance; }
 .h-section { font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--text-3); font-weight: var(--weight-bold); margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; vertical-align: -3px; }
+.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
 .icon[data-size="sm"] { width: 14px; height: 14px; }
 
 /* ── Buttons ─────────────────────────────────────────────────────────── */

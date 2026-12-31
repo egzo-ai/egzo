@@ -1,4 +1,4 @@
-> **Note:** the files here are the original v1 design handoff. The live implementation lives in `hub/web/src/styles/` and its palette and radii have since been updated to match the egzo.ai marketing site; `hub/web/src/styles/tokens.css` is the current source of truth.
+> **Note:** the files here are the original v1 design handoff. The live implementation lives in `hub/web/src/styles/` and its palette and radii have since been updated to match the egzo.ai marketing site; `hub/web/src/styles/tokens.css` is the current source of truth. The icons were redrawn in the mascot's look too: `hub/web/src/lib/icons.svg`, not the `icons.svg` here.
 
 # egzo hub UI design: handoff for implementation
 
