@@ -105,6 +105,15 @@ def test_the_resource_listing_matches_the_short_listed_ids_to_the_full_ids_inspe
     assert found[0].raw["Id"] == kept
 
 
+def test_the_resource_listing_drops_a_network_docker_says_is_not_found():
+    kept = {"Id": "aaa", "Name": "demo_coder-1", "Labels": {f"{LABEL_PREFIX}project": "demo"}}
+    engine = FakeEngine([
+        Result(0, "aaa\nbbb\n", ""),
+        Result(1, json.dumps([kept]) + "\n", "Error response from daemon: network bbb not found\n"),
+    ])
+    assert [resource.name for resource in engine._list("network", "demo")] == ["demo_coder-1"]
+
+
 def test_the_resource_listing_reads_the_list_again_when_the_inspect_answer_is_empty():
     labels = {f"{LABEL_PREFIX}project": "demo", f"{LABEL_PREFIX}kind": "control"}
     engine = FakeEngine([
