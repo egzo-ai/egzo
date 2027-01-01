@@ -811,6 +811,37 @@ def pytest_report_header(config):
     return config._egzo_platform.report.splitlines()
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A failed spec reports its projects' sidecars: an intermittent failure in CI leaves nothing else to explain it with (#545)."""
+    report = yield
+    engine = item.config._egzo_platform.engine
+    if report.failed and engine is not None:
+        names = {p.name for p in getattr(item, "funcargs", {}).values() if isinstance(p, Project)}
+        report.sections += [(f"sidecars of {name}", text) for name in sorted(names) if (text := sidecars(engine, name))]
+    return report
+
+
+def sidecars(engine, project):
+    """The state (a restart, an out-of-memory kill) and the last log lines of a project's sidecars, and where its link stands; empty when
+    it has none. Every command is bounded: what it reports on may be what hangs."""
+    commands = []
+    for name in (f"{project}-{kind}-1" for kind in ("control", "proxy", "link")):
+        commands.append(("inspect", "--format", "restarts={{.RestartCount}} {{json .State}}", name))
+        commands.append(("logs", "--tail", "60", name))
+    commands.append(("exec", f"{project}-link-1", "/egzo", "link", "request", "GET", "/status", "0"))
+    said = []
+    for command in commands:
+        try:
+            result = engine.run(*command, timeout=20)
+        except subprocess.TimeoutExpired:
+            said.append(f"$ {engine.cli} {' '.join(command)}\nno answer in 20 s")
+            continue
+        if result.returncode == 0:
+            said.append(f"$ {engine.cli} {' '.join(command)}\n{(result.stdout + result.stderr).strip()}")
+    return "\n".join(said)
+
+
 @pytest.fixture(scope="session")
 def engine(request):
     """The one reference platform this run tests."""

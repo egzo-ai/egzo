@@ -494,7 +494,7 @@ echo exit-7 >&2
 exit 7
 """}
     job, request = approve(fake_hub, project, coder, files=files, secrets=["env/DEPLOY_KEY"], services=["db"])
-    assert eventually(lambda: status(coder, job)["state"] == "done")
+    assert eventually(lambda: status(coder, job)["state"] == "done"), status(coder, job)
     result = status(coder, job)
     assert result["exit"] == 7 and result["files"] == ["run.sh"], result
 
@@ -524,7 +524,7 @@ set -eu
 ssh -o BatchMode=yes prod 'echo job-ssh-ok'
 """}
     job, _ = approve(fake_hub, project, coder, template="ssh", files=files)
-    assert eventually(lambda: status(coder, job)["state"] == "done", 60)
+    assert eventually(lambda: status(coder, job)["state"] == "done", 60), status(coder, job)
     result = status(coder, job)
     assert result.get("exit", 0) == 0, result
     [message] = result_message(fake_hub, project, job)
@@ -539,7 +539,7 @@ ssh -o BatchMode=yes prod 'echo job-ssh-ok'
 def test_a_job_is_killed_at_its_templates_timeout(project, coder, fake_hub, engine):
     job, _ = approve(fake_hub, project, coder, template="slow",
                      files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
-    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30), status(coder, job)
     [message] = result_message(fake_hub, project, job)
     assert "timeout" in message["Text"], message["Text"]
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
@@ -551,9 +551,9 @@ def test_a_job_is_killed_at_its_templates_timeout(project, coder, fake_hub, engi
 def test_an_approver_can_kill_a_running_job(project, coder, fake_hub, engine):
     job, request = approve(fake_hub, project, coder, template="long",
                            files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
-    assert eventually(lambda: status(coder, job)["state"] == "running")
+    assert eventually(lambda: status(coder, job)["state"] == "running"), status(coder, job)
     fake_hub.must(project.name, "kill_job", Job=job, Request=request, Actor="user:7")
-    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30), status(coder, job)
     [message] = result_message(fake_hub, project, job)
     assert "killed by user:7" in message["Text"], message["Text"]
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
@@ -637,7 +637,7 @@ echo limits-read
         assert container, "the running job container appeared"
         host_pids = host_pids_max(container.raw)
         assert host_pids == 64, container.raw
-    assert eventually(lambda: status(coder, job)["state"] == "done", 30)
+    assert eventually(lambda: status(coder, job)["state"] == "done", 30), status(coder, job)
     assert status(coder, job).get("exit", 0) == 0, status(coder, job)
     [message] = result_message(fake_hub, project, job)
     text = message["Text"]
@@ -688,7 +688,7 @@ test -x /job/run.sh
 echo bundle-immutable
 """}
     job, _ = approve(fake_hub, project, coder, files=files)
-    assert eventually(lambda: status(coder, job)["state"] == "done")
+    assert eventually(lambda: status(coder, job)["state"] == "done"), status(coder, job)
     result = status(coder, job)
     assert result.get("exit", 0) == 0, result
     [message] = result_message(fake_hub, project, job)
@@ -704,7 +704,7 @@ head -c 8192 /dev/zero | tr '\\0' e >&2
 exit 0
 """}
     job, _ = approve(fake_hub, project, coder, files=files)
-    assert eventually(lambda: status(coder, job)["state"] == "done")
+    assert eventually(lambda: status(coder, job)["state"] == "done"), status(coder, job)
     assert status(coder, job).get("exit", 0) == 0
     [message] = result_message(fake_hub, project, job)
     text = message["Text"]
@@ -717,10 +717,10 @@ def test_a_link_restart_mid_run_kills_and_cleans_the_job(project, coder, fake_hu
     revokes its credential, removes both, and ends it as killed for link restarted."""
     job, _ = approve(fake_hub, project, coder, template="long",
                      files={"sleep.sh": "#!/bin/sh\nsleep 60\n"}, command=["./sleep.sh"])
-    assert eventually(lambda: status(coder, job)["state"] == "running")
+    assert eventually(lambda: status(coder, job)["state"] == "running"), status(coder, job)
     project.ok("restart link", timeout=120)
     project.ok("project up", timeout=300)
-    assert eventually(lambda: status(coder, job)["state"] == "killed", 30)
+    assert eventually(lambda: status(coder, job)["state"] == "killed", 30), status(coder, job)
     assert "link restarted" in status(coder, job)["reason"], status(coder, job)
     [event] = [e for e in fake_hub.feed(project.name, "events") if e["Type"] == "job.killed" and e["ID"] == job]
     assert "link restarted" in event["Job"]["reason"] and event["Job"]["killed_by"] == "egzo", event
