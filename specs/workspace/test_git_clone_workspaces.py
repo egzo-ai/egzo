@@ -29,8 +29,8 @@ COMMIT = "git -c user.email=a@b.c -c user.name=a commit -q --allow-empty -m"
 pytestmark = pytest.mark.usefixtures("github")
 
 
-def document(session_image):
-    agent = {"env": {"FAKE_TUI": "cat"}}
+def document(session_image, **env):
+    agent = {"env": {"FAKE_TUI": "cat", **env}}
     return spec(
         egress={"default": {"allow": ["github.com"]}},
         workspaces={"repo": {"git": {"url": REPO, "layout": "clone"}}, "tree": {"git": {"url": REPO}}},
@@ -174,6 +174,27 @@ def test_a_removed_instances_clone_goes_with_its_home_and_a_new_instance_clones_
     spawned(p, engine, "coder", name)  # the name is free: nothing of the instance is left
     assert in_clone(engine, p, name, "git log -1 --format=%s") != "not pushed", "a new instance clones the remote again"
     assert in_agent(engine, p, name, f"test -e {CLONE}/wip").returncode != 0
+
+
+def test_reuse_takes_up_the_clone_and_the_worktree_after_the_template_changed(sandbox, engine, egzo):
+    p = sandbox
+    tree = f"{WORKSPACE}/tree/back"
+    spawned(p, engine, "both", "back")
+    in_clone(engine, p, "back", f"{COMMIT} 'not pushed' && echo 'not committed' > wip")
+    made = in_agent(engine, p, "back", f"cd {tree} && {COMMIT} 'in the tree' && echo 'in the tree' > wip && echo mine > /home/agent/note")
+    assert made.returncode == 0, made.stderr
+    p.ok("agent rm --force --keep-data back")
+
+    try:
+        p.up(document(engine.session_image(egzo.binary), V="2"))
+        p.ok("agent spawn both back --reuse", timeout=300)
+        assert in_agent(engine, p, "back", "echo $V").stdout == "2\n", "the template is the new one"
+        cloned(p, engine, "back")
+        assert in_clone(engine, p, "back", "git log -1 --format=%s && cat wip") == "not pushed\nnot committed"
+        assert in_agent(engine, p, "back", f"cd {tree} && git log -1 --format=%s && cat wip /home/agent/note").stdout == "in the tree\nin the tree\nmine\n"
+    finally:
+        p.retire()
+        p.up(document(engine.session_image(egzo.binary)))
 
 
 def test_an_automatic_name_is_free_once_the_home_of_the_instance_is_gone(sandbox, engine):
