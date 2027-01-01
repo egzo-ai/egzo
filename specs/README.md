@@ -119,7 +119,7 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
 
   | Event | Platforms | Blocks? |
   |---|---|---|
-  | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | no: a red job fails the run, and whoever merges decides. Not run when only docs or the website changed (`paths-ignore`) |
+  | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | no: a red job fails the run, and whoever merges decides. None when only the hub (`hub/`) changed besides docs: no spec runs its code, and `hub-stack` still runs. Not run when only docs or the website changed (`paths-ignore`) |
   | a push to `main` | all; none when only docs or the website changed | no; a release tag requires every cell that is not experimental to have passed |
   | nightly, and by hand | all | no; a red night is a finding |
   | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded (or, when only docs or the website changed since, that of the last commit that has one: `scripts/specs-commit.sh`), which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
