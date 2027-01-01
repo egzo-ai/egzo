@@ -169,20 +169,21 @@ class Chat:
         self.process.terminate()
 
 
+def document(image, **env):
+    return spec(
+        providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}},
+        egress={"default": {"allow": ["platform.claude.com"]}},
+        agents={"cc": agent(harness="claude-code", image=image, provider="anthropic", settings={"permissions": {"defaultMode": "default"}},
+                            env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}", **env}, inject={"human_quiet": "1s"})},
+    )
+
+
 @pytest.fixture(scope="module")
 def claude(shared_project, engine, egzo):
     p = shared_project
     p.env.update({"ANTHROPIC_API_KEY": API_KEY})
-    cc = engine.harness_image("claude-code", egzo.binary)
-    p.up(
-        spec(
-            providers={"anthropic": {"type": "anthropic", "credential": "env/ANTHROPIC_API_KEY"}},
-            egress={"default": {"allow": ["platform.claude.com"]}},
-            agents={"cc": agent(harness="claude-code", image=cc, provider="anthropic", settings={"permissions": {"defaultMode": "default"}}, env={"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{STUB_PORT}"},
-                                inject={"human_quiet": "1s"})},
-        ),
-        timeout=900,
-    )
+    p.cc = engine.harness_image("claude-code", egzo.binary)
+    p.up(document(p.cc), timeout=900)
     p.ok("agent spawn", "cc", NAME, "--ahp", timeout=900)
     start_stub(engine, p)
     return p
@@ -427,5 +428,26 @@ def test_a_restart_keeps_the_main_session_and_its_chat(chat, claude, engine):
         turn = again.prompt("tell me a story")
         again.action("chat/turnComplete", 120, turnId=turn)
         assert again.said(turn) == STORY, "and goes on, streaming, in the resumed session"
+    finally:
+        again.close()
+
+
+def test_reuse_after_a_template_change_keeps_the_main_session_and_its_chat(chat, claude, engine):
+    before = [t["message"]["text"] for t in chat.state()["turns"] if not t["message"]["text"].startswith("Subagent at work:")]
+    assert before, "the specs before had turns"
+    chat.close()
+    claude.ok("agent rm --force --keep-data", NAME, timeout=300)
+    claude.up(document(claude.cc, V="2"))
+    claude.ok("agent spawn", "cc", NAME, "--ahp", "--reuse", timeout=900)
+    assert in_instance(engine, claude, "echo $V").stdout == "2\n", "the template is the new one"
+    start_stub(engine, claude)
+    again = eventually(lambda: _connect(engine, claude), seconds=120)
+    assert again, "the helper is back"
+    try:
+        after = [t["message"]["text"] for t in again.state()["turns"]]
+        assert after[:len(before)] == before, "the chat has its turns"
+        turn = again.prompt("tell me a story")
+        again.action("chat/turnComplete", 120, turnId=turn)
+        assert again.said(turn) == STORY, "and goes on in the resumed session"
     finally:
         again.close()

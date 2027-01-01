@@ -313,8 +313,10 @@ def test_down_keeps_a_disk_that_reuse_takes_up_again_and_volumes_deletes_it(proj
     home = p.home_volume("downed")
     p.ok("project down --force", timeout=300)
     assert engine.volume_exists(home) and f"{home}.img" in images(engine, p)
+    p.write(document(engine.agent_image(), {"name": kata, "disk": "1GB"}, env={"V": "2"}))
     p.up()
     p.ok("agent spawn coder downed --reuse", timeout=300)
+    assert in_agent(engine, p, "downed", "echo $V").stdout == "2\n", "the template is the new one"
     assert on_disk(engine, p, "downed", "/home/agent")
     assert in_agent(engine, p, "downed", "cat ~/note").stdout.strip() == "kept"
     p.ok("project down --force --volumes", timeout=300)
