@@ -284,9 +284,10 @@ mode, and keep their terminal in it; the hub sees the same protocol from all thr
 [opencode-ahp](https://github.com/egzo-ai/opencode-ahp) plugin, which serves the agent's chat over the Agent Host Protocol inside
 OpenCode's own server, on the container's loopback, with a token made anew at each start. It is in the `opencode.json` egzo generates,
 which only the agent can read. The TUI stays, on the same sessions. The agent has one main session,
-named when it first starts and kept in `~/.egzo/main-session`: egzo starts OpenCode's background server, makes the session in it, then
+made when it first starts, its id kept in `~/.egzo/main-session`: egzo starts OpenCode's background server, has it make the session, then
 starts the TUI on it (`opencode -s`), so an agent spawned without a task has a chat to send its first prompt to, and the TUI shows what is
-said there. A restart continues it. The task and egzo's lines (the announcements of messages) are not typed into the TUI in AHP mode:
+said there. A restart continues it, on the model the session had: after a change of the template's `model:`, choose the new one in the
+TUI, or spawn another agent. The task and egzo's lines (the announcements of messages) are not typed into the TUI in AHP mode:
 egzo starts them as turns of the main session through the AHP server (`egzo agent ahp --prompt`), as soon as it is up, queued when a
 turn is under way. The chat has them from their first event, and the TUI shows them, since it is on that session. In AHP
 mode the plugin reports the agent's state from that session only. A template whose command already picks a session (`-s`,

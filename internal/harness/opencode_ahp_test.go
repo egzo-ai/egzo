@@ -6,6 +6,7 @@ package harness
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -21,46 +22,73 @@ func ahpOptions(t *testing.T) Options {
 	return o
 }
 
-// OpenCode makes a session for a first prompt only: an agent in AHP mode with no task would have no main session, and its chat nothing to
-// show or to send a first prompt to. egzo names the main session when the agent starts, keeps the name, and starts the TUI on it.
-func TestOpenCodeInAHPModeStartsItsTUIOnAMainSessionItNames(t *testing.T) {
-	o := ahpOptions(t)
-	mainFile := filepath.Join(o.Home, ".egzo", "main-session")
-	plan, err := openCode{}.Plan(o, nil)
-	if err != nil {
+// fakeOpenCode puts an `opencode` in PATH that answers a session made without an id with one of its own, and prints its arguments otherwise.
+func fakeOpenCode(t *testing.T, answer string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\nif [ \"$1\" = api ]; then echo '" + answer + "'; else echo \"$@\"; fi\n"
+	if err := os.WriteFile(filepath.Join(dir, "opencode"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	written, ok := plan.Files[mainFile]
-	if !ok {
-		t.Fatalf("the main session is named before the harness starts: %v", plan.Files)
-	}
-	main := strings.TrimSpace(string(written.Content))
-	if !strings.HasPrefix(main, "ses") || !validOpenCodeSession(main) {
-		t.Fatalf("main session %q is not an OpenCode session id", main)
-	}
-	if !reflect.DeepEqual(plan.Command, []string{"opencode", "-s", main}) {
-		t.Errorf("command = %v: the TUI starts on the main session", plan.Command)
-	}
-	if plan.Env["EGZO_AHP_DIRECTORY"] != "/workspace/scratch" {
-		t.Errorf("the plugin makes the session where the agent works: env = %v", plan.Env)
-	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
 
-	// a restart keeps it
+// start writes a plan and runs its setup and its command, and returns what the command printed.
+func start(t *testing.T, plan Plan) string {
+	t.Helper()
 	if err := plan.Write(); err != nil {
 		t.Fatal(err)
 	}
-	again, _ := openCode{}.Plan(o, nil)
-	if _, rewritten := again.Files[mainFile]; rewritten {
-		t.Error("a main session already named is kept, not named again")
+	for _, command := range plan.Setup {
+		_ = exec.Command(command[0], command[1:]...).Run() // best effort, as `egzo agent run`
 	}
-	if !reflect.DeepEqual(again.Command, []string{"opencode", "-s", main}) {
-		t.Errorf("after a restart, command = %v", again.Command)
+	out, err := exec.Command(plan.Command[0], plan.Command[1:]...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %v\n%s", plan.Command, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// OpenCode makes a session for a first prompt only: an agent in AHP mode with no task would have no main session, and its chat nothing to
+// show or to send a first prompt to. OpenCode makes the main session when the agent starts, under a name of its own (its free models refuse
+// one of egzo's), and the TUI starts on it.
+func TestOpenCodeInAHPModeStartsItsTUIOnAMainSessionThatOpenCodeNames(t *testing.T) {
+	fakeOpenCode(t, `{"data":{"id":"ses_d2d753c15ffe","projectID":"p"}}`)
+	o := ahpOptions(t)
+	mainFile := filepath.Join(o.Home, ".egzo", "main-session")
+	plan, err := openCode{}.Plan(o, []string{"opencode", "--auto", "a dir"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setup := strings.Join(plan.Setup[len(plan.Setup)-1], " "); strings.Contains(setup, `{"id"`) || !strings.Contains(setup, `"directory":"/workspace/scratch"`) {
+		t.Errorf("setup = %s: a session in the agent's directory, with no name from egzo", setup)
+	}
+	if got := start(t, plan); got != "-s ses_d2d753c15ffe --auto a dir" {
+		t.Errorf("the first start runs opencode %s", got)
+	}
+	if data, _ := os.ReadFile(mainFile); string(data) != "ses_d2d753c15ffe\n" {
+		t.Errorf("main-session = %q", data)
 	}
 
-	// another one for another agent
-	other, _ := openCode{}.Plan(ahpOptions(t), nil)
-	if reflect.DeepEqual(other.Command, plan.Command) {
-		t.Error("two agents got the same main session")
+	// a restart keeps it
+	again, _ := openCode{}.Plan(o, nil)
+	if !reflect.DeepEqual(again.Command, []string{"opencode", "-s", "ses_d2d753c15ffe"}) {
+		t.Errorf("after a restart, command = %v", again.Command)
+	}
+	if setup := strings.Join(again.Setup[len(again.Setup)-1], " "); !strings.Contains(setup, `"id":"ses_d2d753c15ffe"`) {
+		t.Errorf("after a restart, setup = %s", setup)
+	}
+}
+
+func TestOpenCodeInAHPModeStillStartsWhenItMakesNoSession(t *testing.T) {
+	fakeOpenCode(t, `{"error":"no"}`)
+	o := ahpOptions(t)
+	plan, _ := openCode{}.Plan(o, []string{"opencode", "--auto"})
+	if got := start(t, plan); got != "--auto" {
+		t.Errorf("runs opencode %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(o.Home, ".egzo", "main-session")); !os.IsNotExist(err) {
+		t.Errorf("main-session: %v, want none, so that the next start asks again", err)
 	}
 }
 
@@ -78,11 +106,6 @@ func TestOpenCodeInAHPModeLeavesAChosenSessionOrAnotherCommandAlone(t *testing.T
 		if !reflect.DeepEqual(plan.Command, args) {
 			t.Errorf("%v became %v", args, plan.Command)
 		}
-	}
-	// flags and a directory are still the TUI
-	plan, _ := openCode{}.Plan(ahpOptions(t), []string{"/usr/local/bin/opencode", "--auto", "."})
-	if len(plan.Command) != 5 || plan.Command[1] != "-s" || plan.Command[3] != "--auto" {
-		t.Errorf("command = %v", plan.Command)
 	}
 }
 
@@ -113,24 +136,12 @@ func TestOpenCodePluginMakesTheMainSessionBeforeItSaysItIsReady(t *testing.T) {
 }
 
 // The TUI shows a session it is started on (-s) only if the session is there when it starts: one made after stays off its screen until
-// someone types in it. So the background server is started and the main session made before the TUI, by the plan's setup commands, with
-// the harness's environment (the AHP plugin's settings among it).
+// someone types in it. So the background server is started first, and the main session made in it, by the plan's setup commands.
 func TestOpenCodeInAHPModeMakesTheMainSessionBeforeTheTUIStarts(t *testing.T) {
 	o := ahpOptions(t)
 	plan, _ := openCode{}.Plan(o, nil)
-	main := plan.Command[2]
 	if len(plan.Setup) != 2 || !reflect.DeepEqual(plan.Setup[0], []string{"opencode", "service", "start"}) {
 		t.Fatalf("setup = %v: the background server first", plan.Setup)
-	}
-	create := strings.Join(plan.Setup[1], " ")
-	if !strings.Contains(create, "opencode api POST /api/session") || !strings.Contains(create, `"id":"`+main+`"`) ||
-		!strings.Contains(create, `"directory":"/workspace/scratch"`) {
-		t.Errorf("setup makes the main session %s in the agent's directory: %v", main, plan.Setup[1])
-	}
-	// a restart makes it again, which OpenCode takes as a no-op for a session that is there
-	again, _ := openCode{}.Plan(o, nil)
-	if len(again.Setup) != 2 {
-		t.Errorf("after a restart, setup = %v", again.Setup)
 	}
 	// a command that is not the TUI on the main session gets no setup, and its lines are typed
 	other, _ := openCode{}.Plan(ahpOptions(t), []string{"opencode", "--continue"})

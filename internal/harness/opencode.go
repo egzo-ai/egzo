@@ -41,14 +41,17 @@ const ahp = process.env.EGZO_AHP === "1"
 const mainFile = (process.env.HOME || "/home/agent") + "/.egzo/main-session"
 const readyFile = (process.env.HOME || "/home/agent") + "/.egzo/opencode-ready"
 let main = null
-if (ahp) {
-  try { main = readFileSync(mainFile, "utf8").trim() || null } catch {}
+// known reads the main session's id until it is there: this can load before egzo has stored the one OpenCode gave it.
+function known() {
+  if (ahp && !main) try { main = readFileSync(mainFile, "utf8").trim() || null } catch {}
+  return main
 }
+known()
 function sessionOf(event) {
   return event?.data?.sessionID ?? event?.properties?.sessionID ?? event?.properties?.info?.id ?? event?.sessionID
 }
 function created(event) {
-  if (!ahp || main || event.type !== "session.created") return
+  if (!ahp || event.type !== "session.created" || known()) return
   const id = sessionOf(event)
   if (!id || event?.data?.parentID || event?.properties?.info?.parentID) return
   main = id
@@ -56,7 +59,7 @@ function created(event) {
 }
 // mine says whether an event is about the agent's state: every event, unless egzo knows a main session and the event is about another.
 function mine(event) {
-  if (!ahp || !main) return true
+  if (!ahp || !known()) return true
   const id = sessionOf(event)
   return !id || id === main
 }
@@ -71,7 +74,7 @@ function backgroundTasks() {
 }
 // jobChanged follows a job, and says whether the tasks of an idle agent changed: a job of a turn is reported when the turn ends.
 function jobChanged(job) {
-  if (!job?.id || (ahp && main && job.sessionID !== main)) return false
+  if (!job?.id || (ahp && known() && job.sessionID !== main)) return false
   const known = jobs.has(job.id)
   if (job.status === "running") jobs.set(job.id, job)
   else jobs.delete(job.id)
@@ -98,8 +101,8 @@ export default {
   id: "egzo",
   async setup(ctx) {
     // The plugin loading is the moment the TUI is up and waiting: OpenCode only creates a session when the first prompt is sent.
-    // In AHP mode, the main session egzo named is made now, if it is not there yet, where the agent works: the TUI starts on it (-s), and
-    // the chat has it before anybody types. OpenCode itself would make a session for a first prompt only.
+    // In AHP mode, a main session of an earlier start that is not there any more is made again, where the agent works: the TUI starts on
+    // it (-s), and the chat has it before anybody types.
     if (ahp && main) {
       const there = await ctx.session.get({ sessionID: main }).catch(() => null)
       if (!there) {
@@ -220,10 +223,10 @@ func (o openCode) Plan(opts Options, args []string) (Plan, error) {
 		owned[key] = value
 	}
 	write()
-	// The main session is named now, not when OpenCode makes its first session: OpenCode makes one for a first prompt only, and an agent
+	// The main session is made now, not when OpenCode makes its first session: OpenCode makes one for a first prompt only, and an agent
 	// with no task gets none until someone types, so its chat would have nothing to show and nowhere to send the first prompt. The plan's
-	// setup makes the session under this name, in the agent's directory, before the TUI starts on it (-s), so the TUI and the chat are the
-	// same session from the start (egzo's plugin makes it too if it is still missing). The name is kept in the home: a restart continues it.
+	// setup makes it, in the agent's directory, before the TUI starts on it (-s), so the TUI and the chat are the same session from the
+	// start. OpenCode names it: its free models refuse a session under a name of ours. The name is kept in the home: a restart continues it.
 	mainFile := filepath.Join(opts.Home, ".egzo", "main-session")
 	main := ""
 	if opts.ReadFile != nil {
@@ -231,23 +234,26 @@ func (o openCode) Plan(opts Options, args []string) (Plan, error) {
 			main = strings.TrimSpace(string(data))
 		}
 	}
-	if !validOpenCodeSession(main) {
-		main = newOpenCodeSession()
-		plan.Files[mainFile] = File{Content: []byte(main + "\n"), Mode: 0o644}
-	}
-	if command := onSession(plan.Command, main); len(command) != len(plan.Command) {
-		plan.Command = command
+	if startsOwnSession(plan.Command) {
 		// The TUI shows the session it is started on only if the session is there when it starts: one made after stays off its screen
 		// until someone types. So the background server the TUI would start is started first, with the same configuration (the AHP plugin
-		// in opencode.json), and the main session is made in it; OpenCode takes making a session that is there as a no-op.
-		session := map[string]any{"id": main}
+		// in opencode.json), and the main session is made in it.
+		session := map[string]any{}
 		if opts.Workdir != "" {
 			session["location"] = map[string]any{"directory": opts.Workdir}
 		}
-		body, _ := json.Marshal(session)
-		plan.Setup = append(plan.Setup,
-			[]string{"opencode", "service", "start"},
-			[]string{"sh", "-c", `exec opencode api POST /api/session -d "$1" >/dev/null`, "sh", string(body)})
+		plan.Setup = append(plan.Setup, []string{"opencode", "service", "start"})
+		if validOpenCodeSession(main) {
+			session["id"] = main // OpenCode takes making a session that is there as a no-op
+			body, _ := json.Marshal(session)
+			plan.Setup = append(plan.Setup, []string{"sh", "-c", `exec opencode api POST /api/session -d "$1" >/dev/null`, "sh", string(body)})
+			plan.Command = append([]string{plan.Command[0], "-s", main}, plan.Command[1:]...)
+		} else {
+			body, _ := json.Marshal(session)
+			plan.Remove = append(plan.Remove, mainFile)
+			plan.Setup = append(plan.Setup, []string{"sh", "-c", makeMainSession, "sh", mainFile, string(body)})
+			plan.Command = append([]string{"sh", "-c", startOnMainSession, "sh", mainFile}, plan.Command...)
+		}
 		// The task and egzo's lines start turns of the main session through the AHP server, not typed: the TUI on a session draws no
 		// "Ask anything" to say it takes input, and the ready file comes from the server, which starts before the TUI, so typing would
 		// be a guess (a line typed while the TUI still loads the session is lost). A turn the AHP server starts is in the chat from its
@@ -322,10 +328,14 @@ func validOpenCodeSession(id string) bool {
 	return true
 }
 
-// newOpenCodeSession names a main session: OpenCode's own ids are "ses_" and 26 characters; egzo's say they are egzo's.
-func newOpenCodeSession() string {
-	return "ses_egzo" + newAHPToken()[:22]
-}
+// makeMainSession has OpenCode make a session ($2 is the request) and keeps the id it answers in the file $1.
+const makeMainSession = `id=$(opencode api POST /api/session -d "$2" | grep -oE '"id" *: *"ses[A-Za-z0-9_-]*"' | head -n 1 | cut -d '"' -f 4)
+[ -n "$id" ] || { echo "OpenCode made no session" >&2; exit 1; }
+mkdir -p "$(dirname "$1")" && echo "$id" > "$1"`
+
+// startOnMainSession runs the command after $1 on the session the file $1 names. Without one the TUI starts as it does by itself, and the
+// first session it makes becomes the main one (egzo's plugin).
+const startOnMainSession = `main=$(cat "$1" 2>/dev/null); program=$2; shift 2; exec "$program" ${main:+-s "$main"} "$@"`
 
 // openCodeSubcommands are OpenCode's subcommands: a command that runs one is not the TUI, and is left as it is.
 var openCodeSubcommands = map[string]bool{
@@ -334,17 +344,17 @@ var openCodeSubcommands = map[string]bool{
 	"import": true, "github": true, "agent": true,
 }
 
-// onSession starts OpenCode's TUI on a session: `opencode -s ID`, the rest of the command after it. A command that is not OpenCode's TUI,
-// or that already says which session (-s, --session, -c, --continue), is left as it is.
-func onSession(command []string, session string) []string {
+// startsOwnSession says whether a command is OpenCode's TUI on a session of its own choice: not another program or subcommand, nor one that
+// already says which session (-s, --session, -c, --continue).
+func startsOwnSession(command []string) bool {
 	if len(command) == 0 || filepath.Base(command[0]) != "opencode" {
-		return command
+		return false
 	}
 	for _, arg := range command[1:] {
 		name, _, _ := strings.Cut(arg, "=")
 		if name == "-s" || name == "--session" || name == "-c" || name == "--continue" || openCodeSubcommands[arg] {
-			return command
+			return false
 		}
 	}
-	return append([]string{command[0], "-s", session}, command[1:]...)
+	return true
 }
