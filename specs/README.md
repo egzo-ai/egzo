@@ -178,7 +178,8 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   `index`) fails at its download, and the whole workflow is re-run instead.
   The Claude Code canary (`claude-code-canary.yml`) and the pi canary (`pi-canary.yml`) still build their own images, with the release
   each judges.
-- **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file.
+- **Artifacts.** Each cell uploads the log of its run (the summary per area is its last lines) and a JUnit file. A failed spec's entry in the
+  log has the state and last log lines of its projects' sidecars.
 
 ### Flake report
 
