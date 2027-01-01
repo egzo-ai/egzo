@@ -233,6 +233,7 @@ def test_an_agent_spawned_in_ahp_mode_without_a_task_takes_its_first_prompt_from
     ahp.ok("agent spawn", "oc", name, "--ahp", timeout=900)
     main = eventually(lambda: in_instance(engine, ahp, name, "cat $HOME/.egzo/main-session 2>/dev/null").stdout.strip(), seconds=120)
     assert main.startswith("ses"), "an agent in AHP mode has its main session before anybody types"
+    assert "egzo" not in main, f"OpenCode names it: its free models refuse a session under a name of egzo's: {main}"
     chat = f"ahp-chat:/{main}"
     eventually(lambda: f"ahp-session:/{main}" in sessions_in(engine, ahp, name), seconds=60)
 
