@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egzo-ai/egzo/hub/internal/rbac"
 	"github.com/egzo-ai/egzo/hub/internal/store"
 )
 
@@ -211,6 +212,10 @@ func TestLinkUnlinkAndRemoveAreAudited(t *testing.T) {
 	accident := r.login("admin-at-idp")
 	if _, err := r.hub.LinkIdentity(ctx, op, testIssuer, "admin-at-idp", store.Profile{}); err == nil {
 		t.Fatal("an identity moved")
+	}
+	refused, _ := r.store.AuditOf(ctx, "", 1)
+	if want := "refused: that account already belongs to " + rbac.Actor(accident.ID) + ": admin-at-idp at " + testIssuer; len(refused) != 1 || refused[0].Detail != want {
+		t.Errorf("audit = %+v, want %q", refused, want)
 	}
 	if err := r.hub.RemoveIdentity(ctx, op, accident.ID, "nope"); !errors.Is(err, ErrNotDisabled) {
 		t.Errorf("remove from an enabled user: %v", err)

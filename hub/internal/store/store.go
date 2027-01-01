@@ -810,10 +810,10 @@ func (s *Store) LoginIdentity(ctx context.Context, issuer, subject string, p Pro
 }
 
 // IdentityTakenError is returned when an identity to link belongs to somebody else.
-type IdentityTakenError struct{ Username string }
+type IdentityTakenError struct{ UserID string }
 
 func (e *IdentityTakenError) Error() string {
-	return fmt.Sprintf("that account already belongs to %s", e.Username)
+	return "that account already belongs to " + rbac.Actor(e.UserID)
 }
 
 // ErrIssuerLinked is returned when a user already has an identity at the issuer of the one to link: one per issuer.
@@ -836,11 +836,7 @@ func (s *Store) LinkIdentity(ctx context.Context, userID, issuer, subject string
 		}
 		return existing, tx.Commit()
 	case err == nil:
-		var owner string
-		if err := tx.QueryRowContext(ctx, `SELECT username FROM users WHERE id = ?`, existing.UserID).Scan(&owner); err != nil {
-			return Identity{}, err
-		}
-		return Identity{}, &IdentityTakenError{Username: owner}
+		return Identity{}, &IdentityTakenError{UserID: existing.UserID}
 	case !errors.Is(err, ErrNotFound):
 		return Identity{}, err
 	}
