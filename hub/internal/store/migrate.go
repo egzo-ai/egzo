@@ -18,7 +18,8 @@ type migration struct {
 //
 // They run in one transaction with foreign keys off, and the keys are checked at the end: a migration may make a table again that others name.
 var migrations = []migration{
-	{16, func(tx *sql.Tx) error { _, err := tx.Exec(initial); return err }},
+	{15, func(tx *sql.Tx) error { _, err := tx.Exec(initial); return err }}, // egzo 0.24
+	{16, auditActors},
 }
 
 //go:embed initial.sql

@@ -97,12 +97,11 @@ CREATE TABLE sessions (
 CREATE TABLE audit (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	at INTEGER NOT NULL,
-	actor TEXT NOT NULL CHECK (actor IN ('hub', 'operator') OR actor GLOB 'user:?*' OR actor GLOB 'agent:?*'),
-	user_id TEXT GENERATED ALWAYS AS (CASE WHEN actor GLOB 'user:*' THEN substr(actor, 6) END) STORED REFERENCES users(id), -- a person is one the hub knows
+	actor TEXT NOT NULL,
 	action TEXT NOT NULL,
 	project TEXT NOT NULL DEFAULT '',
 	agent_id TEXT NOT NULL DEFAULT '',
-	detail TEXT NOT NULL DEFAULT '', -- a person in it is user:<id>, never a name
+	detail TEXT NOT NULL DEFAULT '',
 	allowed INTEGER NOT NULL,
 	client TEXT NOT NULL DEFAULT ''  -- the address the request came from, as far as the hub can tell (publicurl.ClientIP)
 );
