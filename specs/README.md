@@ -145,11 +145,12 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   the pool widened the timing-sensitive specs (a terminal's colours, the pty attach, the browser, the stand-in agents' timings)
   failed on three platforms. Serial passes on every Docker cell. Stable runs are preferred to fast ones, so xdist and the pool
   setting are gone; parallel runs stay out ("not for now", [#123](https://github.com/egzo-ai/egzo/issues/123)).
-- **Four shards** ([#299](https://github.com/egzo-ai/egzo/issues/299)): `docker`, `docker-gvisor`, `docker-kata` and
-  `podman-rootless` run their whole suite as four jobs on four fresh VMs, `specs (<cell>, <shard>)`, each running one shard's files
+- **Four shards** ([#299](https://github.com/egzo-ai/egzo/issues/299)): `docker`, `docker-gvisor`, `docker-sysbox`,
+  `docker-kata` and `podman-rootless` run their whole suite as four jobs on four fresh VMs, `specs (<cell>, <shard>)`, each running one shard's files
   serially (`pytest --shard <name>`; `SHARDS` in `conftest.py` maps paths to shards, and a file it does not name is in `rest`). Only
   the harness shards and the smoke set download the harness images. A cell's badge is failing when one of its shards failed
-  (`scripts/ci-badges.sh`). Unsharded, docker-kata took about an hour.
+  (`scripts/ci-badges.sh`). Unsharded, docker-kata and docker-sysbox took about an hour,
+  the limit of a job: one that reaches it is cancelled, and so is its run, which the release gate refuses, experimental cell or not.
 - **The Podman cell.** Something the first runs found that is about the host, not egzo, and that `scripts/ci-engine.sh` sets up:
   the test registry on `localhost:5000` is declared insecure (Podman does not trust localhost for plain HTTP as Docker
   does). gVisor comes from its release archive (`gvisor.tar.bz2`), as the separate
