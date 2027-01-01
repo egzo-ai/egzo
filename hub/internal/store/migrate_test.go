@@ -14,7 +14,7 @@ import (
 // raw opens the database at path as Open does, without its migrations.
 func raw(t *testing.T, path string) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,15 +79,21 @@ func TestTheMigrationsAreInOrder(t *testing.T) {
 
 func TestAnOlderDatabaseIsBackedUpAndRunsOnlyTheMigrationsItHasNotHad(t *testing.T) {
 	path := at7(t)
-	before := state(t, path)
 	db := raw(t, path)
+	if _, err := db.Exec(`INSERT INTO people VALUES ('eve'); INSERT INTO notes VALUES ('not in hub.db yet', 'eve')`); err != nil {
+		t.Fatal(err)
+	}
+	if wal, err := os.Stat(path + "-wal"); err != nil || wal.Size() == 0 {
+		t.Fatalf("the last rows are not in the write-ahead log: %v", err)
+	}
+	before := state(t, path)
 	backup, err := migrate(db, path, []migration{first, second, third})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var note, name string
 	var when int
-	if err := db.QueryRow(`SELECT text, name, at FROM notes JOIN people ON people.id = person`).Scan(&note, &name, &when); err != nil || note != "hello" || name != "name of bob" {
+	if err := db.QueryRow(`SELECT text, name, at FROM notes JOIN people ON people.id = person WHERE person = 'bob'`).Scan(&note, &name, &when); err != nil || note != "hello" || name != "name of bob" {
 		t.Errorf("after the migrations: %q by %q, %v", note, name, err)
 	}
 	if _, err := db.Exec(`INSERT INTO notes (text, person) VALUES ('x', 'nobody')`); err == nil {

@@ -550,13 +550,13 @@ address and scheme.
 
 Start the new release's image on the same data. When its database has other tables, the hub migrates it as it starts, and first copies it to
 `hub.db.v<version>` beside `hub.db`. If the migration fails, the hub does not start, says why in its log, and the database is as it was. It
-refuses a database that is too old to migrate, and says which file to remove to start with a new one.
+migrates the database of egzo 0.21.2 or later: it refuses an older one, and says which file to remove to start with a new one.
 
 To go back to the release you had, stop the hub, put the copy back, and start the old image. What was done since the upgrade is lost. With
-the data in a volume `egzo-hub-data`, and a copy `hub.db.v16`:
+the data in a volume `egzo-hub-data`, and a copy `hub.db.v15`:
 
 ```sh
-docker run --rm -v egzo-hub-data:/data alpine sh -c 'cd /data && rm -f hub.db hub.db-wal hub.db-shm && mv hub.db.v16 hub.db'
+docker run --rm -v egzo-hub-data:/data alpine sh -c 'cd /data && ls hub.db.v15 && rm -f hub.db-wal hub.db-shm && mv hub.db.v15 hub.db'
 ```
 
 The copy holds password hashes, as the database does. The hub never deletes it: do it once the new release works for you.
