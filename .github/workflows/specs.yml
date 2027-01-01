@@ -4,6 +4,7 @@ name: specs
 # What runs where:
 #   pull_request   the smoke set (`pytest -m smoke`) on every platform, and the whole suite, in four shards, on
 #                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373).
+#                  No specs when only the hub (hub/) changed besides docs: no spec runs its code, only `hub-stack` does.
 #                  Nothing when only docs or the website changed, here and on push;
 #   push           every platform's whole suite, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
@@ -53,6 +54,11 @@ jobs:
       version: ${{ steps.cells.outputs.version }}
       release: ${{ steps.cells.outputs.release }}
     steps:
+      # A pull request's commit is its merge into the base, so its first parent is the base.
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - id: cells
         env:
           EVENT: ${{ github.event_name }}
@@ -78,6 +84,12 @@ jobs:
             [.[] | if $release then select(.experimental == false) | full
               elif $event == "pull_request" then select(.pull_request) | smoke, (select(.pull_request == "full") | full)
               else full end]' <<< "$platforms")
+          # The specs run core with a fake hub (specs/fixtures/fakehub), and core imports nothing of hub/. The paths besides hub/ are paths-ignore's.
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- . ':(exclude)hub' ':(exclude)docs' ':(exclude)website' \
+              ':(exclude)assets' ':(exclude,glob)*.md' ':(exclude,glob)**/README.md')
+            [ -n "$changed" ] || cells='[]'
+          fi
           {
             echo "cells=$(echo "$cells" | jq -c .)"
             echo "version=$VERSION"
@@ -181,7 +193,7 @@ jobs:
   specs:
     needs: [plan, images]
     # Not skipped when the other architecture's images fail. A cell whose own images failed fails at their download.
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.cells != '[]' }}
     # A cell run as jobs is `specs (<cell>, <shard>)` and `specs (<cell>, smoke)`.
     name: specs (${{ matrix.part && format('{0}, {1}', matrix.cell, matrix.part) || matrix.cell }})
     runs-on: ${{ matrix.runner }}
