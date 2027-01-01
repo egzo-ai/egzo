@@ -315,7 +315,7 @@ func TestLinkingAddsAnIdentityAndNeverMovesOne(t *testing.T) {
 	alice := login(t, s, "alice")
 	if _, err := s.LinkIdentity(ctx, admin.ID, issuer, "alice", Profile{}); err == nil {
 		t.Fatal("alice's identity moved to admin")
-	} else if taken := (*IdentityTakenError)(nil); !errors.As(err, &taken) || taken.Username != "alice" {
+	} else if taken := (*IdentityTakenError)(nil); !errors.As(err, &taken) || taken.UserID != alice.ID {
 		t.Fatalf("the refusal does not name the owner: %v", err)
 	}
 	s.SetDisabled(ctx, alice.ID, true)

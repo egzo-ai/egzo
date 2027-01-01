@@ -118,7 +118,7 @@ user's Account page (Settings, Account; everyone has that tab).
    it is for.
 2. They sign in at the provider. The callback checks that the signed-in user is still that user, **adds the identity to them**, and
    creates no new session.
-3. If the (issuer, subject) already belongs to **another user**, the hub refuses and names them; identities never move. If the
+3. If the (issuer, subject) already belongs to **another user**, the hub refuses, and the audit log names them; identities never move. If the
    user linking already has an identity at this issuer, the hub refuses too (unlink it first). If it already belongs to this
    user, nothing changes. The usual accident (signing in with SSO before linking, which makes a second user) is fixed by an
    operator: disable that user, **Remove identity** on it under Settings, Users, then link again.
