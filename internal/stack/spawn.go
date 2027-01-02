@@ -139,7 +139,12 @@ func Spawn(ctx context.Context, c *engine.Client, project, dir string, req Spawn
 	}
 	name := req.Name
 	var removed []RemovedAgent
+	reportedRemoved := false
 	findRemoved := func() (err error) {
+		if !reportedRemoved {
+			reportedRemoved = true
+			fmt.Fprintln(out, "look for data of removed agents")
+		}
 		removed, err = FindRemoved(ctx, c, PrepEnv{Image: cmp.Or(req.Image, env.Image), User: env.User}, observed, project, dir)
 		return err
 	}

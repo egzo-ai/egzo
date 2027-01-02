@@ -5,9 +5,11 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -33,6 +35,10 @@ import (
 // LeaseTTL is how long a lease stays valid without proof that its holder is gone. A command does not renew it:
 // it is far longer than any command takes, and a killed holder on the same boot and pid namespace is noticed at once.
 const LeaseTTL = 30 * time.Minute
+
+// leaseCreateTimeout bounds creating a lease container after the caller's context ends: the engine may already have made the
+// lease, so the create is not cut off mid-flight, and a lease that comes back after the caller stopped is removed by its id.
+const leaseCreateTimeout = 2 * time.Minute
 
 // LockName is the name of the lease container of a project.
 func LockName(project string) string { return project + ".lock" }
@@ -75,20 +81,33 @@ func (e *LockedError) Error() string {
 // Lock takes the project's lock, or fails with a *LockedError when another command holds it. image is any image the
 // engine has or can pull: the egzo image.
 func Lock(ctx context.Context, c *engine.Client, project, image string) (release func() error, err error) {
-	return lock(ctx, c, project, image, 0)
+	return lock(ctx, c, project, image, 0, nil)
 }
 
 // LockWait is Lock for commands that are meant to run side by side, such as several spawns at once: when another
 // command holds the lock it waits for it, up to the timeout, and then fails like Lock.
 func LockWait(ctx context.Context, c *engine.Client, project, image string, timeout time.Duration) (release func() error, err error) {
-	return lock(ctx, c, project, image, timeout)
+	return lock(ctx, c, project, image, timeout, nil)
 }
 
-func lock(ctx context.Context, c *engine.Client, project, image string, wait time.Duration) (func() error, error) {
-	if err := ensureImage(ctx, c, image); err != nil {
+// LockWaitWithProgress is LockWait, reporting each step as it runs: "pull image REF" when the image is missing, "take the
+// project's lock", and while another command holds it, "wait for the project's lock (held by WHO)".
+func LockWaitWithProgress(ctx context.Context, c *engine.Client, project, image string, timeout time.Duration, progress func(string)) (release func() error, err error) {
+	return lock(ctx, c, project, image, timeout, progress)
+}
+
+func lock(ctx context.Context, c *engine.Client, project, image string, wait time.Duration, progress func(string)) (func() error, error) {
+	report := func(step string) {
+		if progress != nil {
+			progress(step)
+		}
+	}
+	if err := ensureImageReporting(ctx, c, image, func() { report("pull image " + image) }); err != nil {
 		return nil, err
 	}
+	report("take the project's lock")
 	deadline := time.Now().Add(wait)
+	waiting := ""
 	for {
 		id, err := takeLease(ctx, c, project, image)
 		if err == nil {
@@ -96,9 +115,10 @@ func lock(ctx context.Context, c *engine.Client, project, image string, wait tim
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 				defer cancel()
 				// by id: a lease that expired and was taken over is somebody else's now, and is not ours to remove.
-				// A lease that is gone already is released (taken over after we expired, or removed by unlock).
+				// A lease that is gone already is released (taken over after we expired, or removed by unlock), and one
+				// being removed by another command is on its way out.
 				err := c.API.ContainerRemove(cleanup, id, forceRemove)
-				if err == nil || engine.IsNoSuchContainer(err) {
+				if err == nil || engine.IsNoSuchContainer(err) || isRemovalInProgress(err) {
 					return nil
 				}
 				return fmt.Errorf("remove the project lock: %w", err)
@@ -108,12 +128,24 @@ func lock(ctx context.Context, c *engine.Client, project, image string, wait tim
 		if !asLocked(err, &locked) || !time.Now().Before(deadline) {
 			return nil, err
 		}
+		if step := lockWaitStep(locked); step != waiting {
+			waiting = step
+			report(step)
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+func lockWaitStep(locked *LockedError) string {
+	holder := locked.Holder
+	if holder == "" {
+		holder = "another egzo command"
+	}
+	return "wait for the project's lock (held by " + holder + ")"
 }
 
 func asLocked(err error, target **LockedError) bool {
@@ -135,11 +167,26 @@ func takeLease(ctx context.Context, c *engine.Client, project, image string) (st
 		for key, value := range selfLockLabels() {
 			labels[key] = value
 		}
-		created, err := c.API.ContainerCreate(ctx,
+		createCtx, stopCreate := context.WithTimeout(context.WithoutCancel(ctx), leaseCreateTimeout)
+		created, err := c.API.ContainerCreate(createCtx,
 			&container.Config{Image: image, Cmd: []string{"/egzo", "version"}, Labels: labels},
 			&container.HostConfig{NetworkMode: "none"}, nil, nil, LockName(project))
+		stopCreate()
 		if err == nil {
+			if ctx.Err() != nil {
+				// The engine made the lease after the caller stopped. Its holder is this still-running process, so no liveness
+				// check would take it over: remove it by id before returning, or it blocks the project for LeaseTTL.
+				cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer stop()
+				if removeErr := c.API.ContainerRemove(cleanup, created.ID, forceRemove); removeErr != nil && !engine.IsNoSuchContainer(removeErr) && !isRemovalInProgress(removeErr) {
+					return "", errors.Join(ctx.Err(), fmt.Errorf("remove the project lock taken after the command stopped: %w", removeErr))
+				}
+				return "", ctx.Err()
+			}
 			return created.ID, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
 		}
 		if !engine.IsNameConflict(err) {
 			return "", fmt.Errorf("take the project lock: %w", err)
@@ -158,11 +205,24 @@ func takeLease(ctx context.Context, c *engine.Client, project, image string) (st
 		}
 		// expired, or its holder is proven gone. Removed by the id that was read: another command may have replaced it
 		// since, and that lease is live.
-		if err := c.API.ContainerRemove(ctx, lease.id, forceRemove); err != nil && !engine.IsNoSuchContainer(err) {
+		if err := c.API.ContainerRemove(ctx, lease.id, forceRemove); err != nil {
+			if engine.IsNoSuchContainer(err) {
+				continue
+			}
+			// Another taker is removing the same expired lease: the engine answers that its removal is already in
+			// progress. The lease is busy being taken over, not a reason to fail.
+			if isRemovalInProgress(err) {
+				return "", &LockedError{Project: project, Holder: "a command that is finishing", Expires: time.Now()}
+			}
 			return "", fmt.Errorf("take over the expired project lock: %w", err)
 		}
 	}
 	return "", fmt.Errorf("take the project lock: the lease keeps changing hands")
+}
+
+// isRemovalInProgress says whether the engine refused to remove a container because another removal of it is under way.
+func isRemovalInProgress(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "is already in progress")
 }
 
 type lease struct {
@@ -198,7 +258,7 @@ func Unlock(ctx context.Context, c *engine.Client, project string) (holder strin
 	if err != nil || !ok {
 		return "", false, err
 	}
-	if err := c.API.ContainerRemove(ctx, LockName(project), forceRemove); err != nil && !engine.IsNoSuchContainer(err) {
+	if err := c.API.ContainerRemove(ctx, LockName(project), forceRemove); err != nil && !engine.IsNoSuchContainer(err) && !isRemovalInProgress(err) {
 		return found.holder, true, fmt.Errorf("remove the project lock: %w", err)
 	}
 	return found.holder, true, nil

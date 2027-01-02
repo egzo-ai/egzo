@@ -384,6 +384,11 @@ func EnsureImage(ctx context.Context, c *engine.Client, ref string) error {
 // ensureImage pulls image when it is not already present, with the credentials of the Docker
 // configuration for its registry when it has any.
 func ensureImage(ctx context.Context, c *engine.Client, ref string) error {
+	return ensureImageReporting(ctx, c, ref, nil)
+}
+
+// ensureImageReporting is ensureImage, calling pulling before it asks the engine to pull the image: only when a pull is needed.
+func ensureImageReporting(ctx context.Context, c *engine.Client, ref string, pulling func()) error {
 	if _, err := c.API.ImageInspect(ctx, ref); err == nil {
 		return nil
 	} else if !cerrdefs.IsNotFound(err) {
@@ -391,6 +396,9 @@ func ensureImage(ctx context.Context, c *engine.Client, ref string) error {
 	}
 	if strings.HasPrefix(ref, BuildRepository) {
 		return fmt.Errorf("image %s was built by `egzo project up` and is no longer on the engine (removed or pruned): run `egzo project up` again", ref)
+	}
+	if pulling != nil {
+		pulling()
 	}
 	options := image.PullOptions{}
 	if data, err := os.ReadFile(filepath.Join(dockerConfigDir(), "config.json")); err == nil {

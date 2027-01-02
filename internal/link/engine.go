@@ -57,12 +57,13 @@ type Engine struct {
 	client *engine.Client
 
 	// controlCall and proxyCall, when set by a test, stand in for stack's requests to the sidecars; cleanupJobCall stands in
-	// for removing a job's container and network.
+	// for removing a job's container and network; spawnCall stands in for a spawn.
 	controlCall      func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
 	proxyCall        func(ctx context.Context, project, method, path string, body []byte) ([]byte, error)
 	cleanupJobCall   func(ctx context.Context, project, job string) error
 	runJobCall       func(ctx context.Context, run stack.JobRun, out io.Writer) (stack.JobOutcome, error)
 	jobPublishedCall func(ctx context.Context, project string) (stack.Published, error)
+	spawnCall        func(ctx context.Context, project string, s hublink.SpawnRequest, progress func(string)) (string, error)
 
 	// approved is the request hash the hub's decision named, by project and job: control is not trusted for it when the
 	// link starts the run, and the proxy may have restarted and lost its credential binding.
@@ -350,6 +351,9 @@ func (d *Engine) instance(ctx context.Context, project, id string) (stack.Observ
 
 // Spawn is a spawn the hub asks for, as the operator or one of its users: an agent's spawn comes from the control sidecar (Operate).
 func (d *Engine) Spawn(ctx context.Context, project string, s hublink.SpawnRequest, progress func(string)) (string, error) {
+	if d.spawnCall != nil {
+		return d.spawnCall(ctx, project, s, progress)
+	}
 	if strings.HasPrefix(s.Actor, "agent:") {
 		return "", fmt.Errorf("the hub spawns as the operator or one of its users, not as %q", s.Actor)
 	}
@@ -372,8 +376,7 @@ func (d *Engine) lock(ctx context.Context, project string, progress func(string)
 	if err != nil {
 		return stack.Published{}, nil, err
 	}
-	progress("take the project's lock")
-	release, err := stack.LockWait(ctx, d.client, project, published.Image, 30*time.Second)
+	release, err := stack.LockWaitWithProgress(ctx, d.client, project, published.Image, 30*time.Second, progress)
 	if err != nil {
 		return stack.Published{}, nil, err
 	}
