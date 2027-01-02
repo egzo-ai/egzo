@@ -116,10 +116,11 @@ egzo agent attach architect-1
 [![docker-gvisor](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-gvisor.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 [![docker-kata](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-kata.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
 
-**Experimental:** [rootless Podman](https://egzo.ai/docs/podman/), Docker [sysbox](https://egzo.ai/docs/sysbox/) and Windows through [WSL2](https://egzo.ai/docs/windows/).
+**Experimental:** [rootless Podman](https://egzo.ai/docs/podman/) and Windows through [WSL2](https://egzo.ai/docs/windows/).
 
 [![podman-rootless](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-podman-rootless.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
-[![docker-sysbox](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fegzo-ai%2Fegzo%2Fbadges%2Fspecs-docker-sysbox.json)](https://github.com/egzo-ai/egzo/actions/workflows/specs.yml?query=branch%3Amain)
+
+**Best effort, with limited testing:** Docker with [sysbox](https://egzo.ai/docs/sysbox/).
 
 **Not yet:** macOS, and Windows with Docker Desktop ([#147](https://github.com/egzo-ai/egzo/issues/147)).
 [Installation](https://egzo.ai/docs/install/) has the details.

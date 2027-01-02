@@ -99,13 +99,13 @@ configured are used without complaint. Others than these may well work.
 | Docker (rootful), amd64 and arm64 | supported; use this first |
 | Docker with [gVisor](gvisor.md) | supported; a kernel in user space between the agents and the host, at some cost in speed |
 | Docker with [Kata Containers](kata.md) | supported; a VM with a kernel of its own for each agent |
-| Docker with [sysbox](sysbox.md) | experimental; a user namespace per container, so root in a container is not root on the host |
+| Docker with [sysbox](sysbox.md) | best effort; a user namespace per container, so root in a container is not root on the host |
 | [Rootless Podman](podman.md#rootless-podman) | experimental |
 | [Rootful Podman](podman.md#rootful-podman-outbound-connections-fail-at-random) | unsupported |
 | Rootless Docker | not tested regularly; see below |
 
 **Supported** setups are fully tested before every release. **Experimental** ones are tested too, but a release may come out with
-something that does not work on them.
+something that does not work on them. **Best effort** means limited testing, and problems are fixed when time allows.
 
 Agents run as your uid and gid on a rootful engine, and as container root, which is your uid on the host, on a rootless one
 ([who owns an agent's files](podman.md#who-owns-an-agents-files)). egzo never mounts the engine socket into an agent. Anything that can reach the engine

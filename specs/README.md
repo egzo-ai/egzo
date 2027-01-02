@@ -90,7 +90,7 @@ The specs run on GitHub Actions, one fresh VM per reference platform (`.github/w
 | `docker` | a typical rootful Docker host, no gVisor | smoke set | four shards, required |
 | `docker-arm64` | the same, on arm64 | smoke set | required |
 | `docker-gvisor` | Docker with `runsc` as the engine's default runtime | smoke set, four shards | four shards, required |
-| `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | smoke set | experimental |
+| `docker-sysbox` | Docker with `sysbox-runc` as the engine's default runtime | smoke set | smoke set, experimental |
 | `docker-kata` | Docker with Kata registered as the runtime `kata`, given to every agent | smoke set, four shards | four shards, required |
 | `podman-rootless` | a rootless Podman host, no gVisor | smoke set, four shards | four shards, experimental |
 
@@ -102,7 +102,7 @@ Every cell is Ubuntu 26.04, so a green cell reads as "works on Ubuntu 26.04 for 
 for other distributions). Still open: red specs for unbuilt features against a green pull request
 ([#135](https://github.com/egzo-ai/egzo/issues/135)).
 
-The README shows one badge per cell (rootful Podman has no cell) from the last run on `main`. GitHub's own badge is per
+The README shows one badge per cell (rootful Podman has no cell, and docker-sysbox no badge there) from the last run on `main`. GitHub's own badge is per
 workflow, and an experimental cell that fails does not fail the run, so the `badges` job of specs.yml reads the conclusion of each
 `specs (<cell>)` job, or of every `specs (<cell>, <shard>)` job of a sharded cell, from the API and writes a shields.io endpoint file
 per cell to the `badges` branch (`scripts/ci-badges.sh`).
@@ -120,8 +120,8 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   | Event | Platforms | Blocks? |
   |---|---|---|
   | `pull_request` | the smoke set on all but `podman`; every shard of `docker-gvisor`, `docker-kata` and `podman-rootless` | no: a red job fails the run, and whoever merges decides. None when only the hub (`hub/`) changed besides docs: no spec runs its code, and `hub-stack` still runs. Not run when only docs or the website changed (`paths-ignore`) |
-  | a push to `main` | all; none when only docs or the website changed | no; a release tag requires every cell that is not experimental to have passed |
-  | nightly, and by hand | all | no; a red night is a finding |
+  | a push to `main` | all, `docker-sysbox` only its smoke set; none when only docs or the website changed | no; a release tag requires every cell that is not experimental to have passed |
+  | nightly, and by hand | the same | no; a red night is a finding |
   | a release tag | every cell that is not experimental | `release.yml` builds nothing unless the tagged commit is on `main` and its push run succeeded (or, when only docs or the website changed since, that of the last commit that has one: `scripts/specs-commit.sh`), which means every cell that is not experimental passed; it then calls `specs.yml` for its version, and pushes the images those cells passed on |
 
   No check is required to merge (`.github/rulesets/main.json`): a required check that a path filter skips stays pending and blocks
@@ -135,7 +135,8 @@ per cell to the `badges` branch (`scripts/ci-badges.sh`).
   `docker-gvisor` and `docker-kata`, which lost the flag in `specs.yml` after a clean history: arm64 had no flake from 2026-12-14
   to 12-22, Kata none since 12-18, and gVisor none since 12-21 (watch items: [#450](https://github.com/egzo-ai/egzo/issues/450),
   [#509](https://github.com/egzo-ai/egzo/issues/509), [#545](https://github.com/egzo-ai/egzo/issues/545)). Experimental:
-  `docker-sysbox` and `podman-rootless`, which run and show, and cannot fail the run. A cell that is not experimental holds every
+  `docker-sysbox` and `podman-rootless`, which run and show, and cannot fail the run. `docker-sysbox` has best-effort support and runs only
+  the smoke set: its whole suite reached a job's 60 minutes, which cancels the run, and the release gate refuses a cancelled run. A cell that is not experimental holds every
   release (the release gate reads the run's conclusion, so nothing else changes). On a pull request no job is experimental: the
   smoke set everywhere and the security platforms' whole suite must pass. Rootful Podman (`podman`) is unsupported in 1.0 and has
   no cell ([docs/podman.md](../docs/podman.md)).
@@ -363,7 +364,7 @@ it covers and how the project it runs on is shared.
 | `agent/test_agent_recreate.py` | `agent recreate`: a new container for the same instance on its data, and the old one back when it fails |
 | `agent/test_agent_removed.py` | what an instance has and leaves (home, disk image, worktrees, branches): `agent ls --removed`, `agent rm` and `--keep-data`, `agent prune`, a spawn of the name with and without `--reuse` |
 | `agent/test_agent_stale.py` | stale instances, what `up` recreates, what it refuses without `--force`, `down` and a name that was an instance |
-| `agent/test_agent_docker.py` | Docker inside an agent with `drop_capabilities: false`, on the harness image with Docker (sysbox only) |
+| `agent/test_agent_docker.py` | Docker inside an agent with `drop_capabilities: false`, on the harness image with Docker (sysbox only; not in the smoke set, so no CI job passes it) |
 | `agent/test_agent_containers.py` | the network, who an agent runs as, limits, whether it runs under gVisor or sysbox on those platforms, and the workspace volumes it mounts |
 | `service/test_service_commands.py` | `logs`, `exec` (with and without a terminal), `start`, `stop`, `restart` on an instance or a sidecar |
 | `message/test_message_cli.py` | `message send|ls|reply`, `--wait`, what a person sees in `ps` and `events` |

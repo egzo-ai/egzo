@@ -6,7 +6,10 @@ template names another runtime for its agents ([`runtime:`](project-file.md#runt
 only). Making that default sysbox's `sysbox-runc` is a decision for the host, and `egzo system check` reports which runtime is in
 use.
 
-Sysbox is **experimental** ([what that means](install.md#pick-an-engine)). It works on **rootful Docker only**. On Podman it does not apply (sysbox is
+Sysbox receives **limited testing**: a few basic checks, not the full suite the supported engines get. Support is on a **best effort** basis.
+For [Docker inside an agent](images.md#docker-inside-an-agent), prefer [Kata](kata.md), which is supported.
+
+It works on **rootful Docker only**. On Podman it does not apply (sysbox is
 registered as a Docker runtime and needs root and systemd on the host), and a rootless engine cannot use it.
 
 ## Why sysbox
