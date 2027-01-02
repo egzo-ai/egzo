@@ -29,6 +29,7 @@ type fakeEngine struct {
 	containers map[string]map[string]string // id -> labels
 	created    map[string]time.Time         // id -> creation time
 	names      map[string]string            // name -> id
+	deleteBusy map[string]bool              // id -> answer that its removal is already in progress
 	next       int
 }
 
@@ -93,6 +94,11 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, found := f.containers[id]; !found {
 			reply(404, map[string]string{"message": "No such container: " + key})
+			return
+		}
+		if f.deleteBusy[id] {
+			delete(f.deleteBusy, id)
+			reply(409, map[string]string{"message": "removal of container " + id + " is already in progress"})
 			return
 		}
 		delete(f.containers, id)
@@ -193,6 +199,45 @@ func TestAnExpiredLeaseIsTakenOverAndItsHolderCannotRemoveTheNewOne(t *testing.T
 	}
 	if fake.holds("proj.lock") {
 		t.Error("the lease was not released")
+	}
+}
+
+func TestALeaseAnotherCommandIsRemovingIsBusyNotAFailure(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	ctx := context.Background()
+	fake.names["proj.lock"], fake.containers["old"] = "old", map[string]string{
+		engine.LabelLockHolder: "long gone", engine.LabelLockExpires: "1",
+	}
+	fake.deleteBusy = map[string]bool{"old": true}
+	_, err := Lock(ctx, c, "proj", "egzo:test")
+	var locked *LockedError
+	if !asLocked(err, &locked) || !strings.Contains(err.Error(), "finishing") {
+		t.Fatalf("an expired lease another taker is removing: %v", err)
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		fake.mu.Lock()
+		delete(fake.containers, "old")
+		delete(fake.names, "proj.lock")
+		fake.mu.Unlock()
+	}()
+	release, err := LockWait(ctx, c, "proj", "egzo:test", 2*time.Second)
+	if err != nil {
+		t.Fatalf("a taker did not wait for the removal to finish: %v", err)
+	}
+	if err := release(); err != nil {
+		t.Errorf("release: %v", err)
+	}
+}
+
+func TestUnlockIgnoresALeaseAnotherCommandIsRemoving(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	fake.names["proj.lock"], fake.containers["held"] = "held", map[string]string{
+		engine.LabelLockHolder: "killed-1", engine.LabelLockExpires: strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10),
+	}
+	fake.deleteBusy = map[string]bool{"held": true}
+	if holder, wasLocked, err := Unlock(context.Background(), c, "proj"); err != nil || !wasLocked || holder != "killed-1" {
+		t.Errorf("holder = %q, locked = %v, err = %v", holder, wasLocked, err)
 	}
 }
 

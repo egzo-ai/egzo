@@ -762,6 +762,11 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 			return
 		}
 	}
+	if lockTaker(request.Verb) {
+		var stop func()
+		ctx, stop = watchHubClose(ctx, stream)
+		defer stop()
+	}
 	progress := func(step string) { _ = lines.Write(hublink.Reply{Progress: step}) }
 	var result any
 	var err error
@@ -858,6 +863,38 @@ func (l *Link) answer(ctx context.Context, stream net.Conn) {
 		reply.Result, reply.Error = encodeResult(request.Verb, result)
 	}
 	_ = lines.Write(reply)
+}
+
+// lockTaker says whether a verb changes the project under its lock. The hub sends nothing after the request of these, so a
+// reader on the stream sees when it closes it.
+func lockTaker(verb string) bool {
+	switch verb {
+	case hublink.VerbSpawn, hublink.VerbRemove, hublink.VerbPrune:
+		return true
+	}
+	return false
+}
+
+// watchHubClose runs a lock-taking verb with a context that ends when the hub closes its side of the stream: a task the hub
+// gave up on must stop and release the project's lock, not keep it and block the next task.
+func watchHubClose(ctx context.Context, stream net.Conn) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var buf [1]byte
+		for {
+			if _, err := stream.Read(buf[:]); err != nil {
+				cancel()
+				return
+			}
+		}
+	}()
+	return ctx, func() {
+		cancel()
+		_ = stream.SetReadDeadline(time.Now())
+		<-done
+	}
 }
 
 // encodeResult is a verb's result as a reply carries it, or why it cannot.

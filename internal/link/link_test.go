@@ -308,6 +308,39 @@ func ask(t *testing.T, hub *yamux.Session, verb string) (*yamux.Stream, *hublink
 	return stream, lines
 }
 
+func TestALockTakingVerbStopsWhenTheHubClosesItsStream(t *testing.T) {
+	hub, link := net.Pipe()
+	watched, stop := watchHubClose(context.Background(), link)
+	_ = hub.Close()
+	select {
+	case <-watched.Done():
+	case <-time.After(time.Second):
+		t.Fatal("the verb kept running after the hub closed its stream")
+	}
+	stop()
+	_ = link.Close()
+}
+
+func TestALockTakingVerbStopsWhenItEndsAndLeavesItsStreamAlone(t *testing.T) {
+	hub, link := net.Pipe()
+	defer hub.Close()
+	defer link.Close()
+	watched, stop := watchHubClose(context.Background(), link)
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+		if watched.Err() == nil {
+			t.Error("stopping the watch did not end the verb")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stopping the watch waited on the hub")
+	}
+}
+
 func TestAVerbThatCameWithoutAnApprovalNeverRuns(t *testing.T) {
 	hub, session := sessions(t)
 	ctx, cancel := context.WithCancel(context.Background())

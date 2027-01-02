@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -96,9 +98,10 @@ func lock(ctx context.Context, c *engine.Client, project, image string, wait tim
 				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 				defer cancel()
 				// by id: a lease that expired and was taken over is somebody else's now, and is not ours to remove.
-				// A lease that is gone already is released (taken over after we expired, or removed by unlock).
+				// A lease that is gone already is released (taken over after we expired, or removed by unlock), and one
+				// being removed by another command is on its way out.
 				err := c.API.ContainerRemove(cleanup, id, forceRemove)
-				if err == nil || engine.IsNoSuchContainer(err) {
+				if err == nil || engine.IsNoSuchContainer(err) || isRemovalInProgress(err) {
 					return nil
 				}
 				return fmt.Errorf("remove the project lock: %w", err)
@@ -158,11 +161,25 @@ func takeLease(ctx context.Context, c *engine.Client, project, image string) (st
 		}
 		// expired, or its holder is proven gone. Removed by the id that was read: another command may have replaced it
 		// since, and that lease is live.
-		if err := c.API.ContainerRemove(ctx, lease.id, forceRemove); err != nil && !engine.IsNoSuchContainer(err) {
+		if err := c.API.ContainerRemove(ctx, lease.id, forceRemove); err != nil {
+			if engine.IsNoSuchContainer(err) {
+				continue
+			}
+			// Another taker is removing the same expired lease: the engine answers that its removal is already in
+			// progress. The lease is busy being taken over, not a reason to fail.
+			if isRemovalInProgress(err) {
+				return "", &LockedError{Project: project, Holder: "a command that is finishing", Expires: time.Now()}
+			}
 			return "", fmt.Errorf("take over the expired project lock: %w", err)
 		}
 	}
 	return "", fmt.Errorf("take the project lock: the lease keeps changing hands")
+}
+
+// isRemovalInProgress says whether the engine refused to remove a container because another removal of it is under way.
+// Docker answers 409 Conflict; Podman may answer with the same words in a plain error.
+func isRemovalInProgress(err error) bool {
+	return err != nil && (errdefs.IsConflict(err) || strings.Contains(err.Error(), "is already in progress"))
 }
 
 type lease struct {
@@ -198,7 +215,7 @@ func Unlock(ctx context.Context, c *engine.Client, project string) (holder strin
 	if err != nil || !ok {
 		return "", false, err
 	}
-	if err := c.API.ContainerRemove(ctx, LockName(project), forceRemove); err != nil && !engine.IsNoSuchContainer(err) {
+	if err := c.API.ContainerRemove(ctx, LockName(project), forceRemove); err != nil && !engine.IsNoSuchContainer(err) && !isRemovalInProgress(err) {
 		return found.holder, true, fmt.Errorf("remove the project lock: %w", err)
 	}
 	return found.holder, true, nil
