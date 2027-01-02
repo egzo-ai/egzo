@@ -103,6 +103,7 @@ func (e *NotUpError) Error() string {
 // reads a secret: the proxy already holds the profiles, and the instance is only bound to one. A spawn
 // that fails removes what it created, and never a worktree that holds work.
 func Spawn(ctx context.Context, c *engine.Client, project, dir string, req SpawnRequest, out io.Writer) (Spawned, error) {
+	fmt.Fprintln(out, "look for data of removed agents")
 	observed, err := Observe(ctx, c, project)
 	if err != nil {
 		return Spawned{}, err

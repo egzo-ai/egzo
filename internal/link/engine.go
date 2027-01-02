@@ -372,8 +372,7 @@ func (d *Engine) lock(ctx context.Context, project string, progress func(string)
 	if err != nil {
 		return stack.Published{}, nil, err
 	}
-	progress("take the project's lock")
-	release, err := stack.LockWait(ctx, d.client, project, published.Image, 30*time.Second)
+	release, err := stack.LockWaitWithProgress(ctx, d.client, project, published.Image, 30*time.Second, progress)
 	if err != nil {
 		return stack.Published{}, nil, err
 	}

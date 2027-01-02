@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,12 +26,14 @@ import (
 
 // fakeEngine is just enough of the Docker API for the lock: containers created under a name, which is unique.
 type fakeEngine struct {
-	mu         sync.Mutex
-	containers map[string]map[string]string // id -> labels
-	created    map[string]time.Time         // id -> creation time
-	names      map[string]string            // name -> id
-	deleteBusy map[string]bool              // id -> answer that its removal is already in progress
-	next       int
+	mu           sync.Mutex
+	containers   map[string]map[string]string // id -> labels
+	created      map[string]time.Time         // id -> creation time
+	names        map[string]string            // name -> id
+	deleteBusy   map[string]bool              // id -> answer that its removal is already in progress
+	missingImage bool                         // image inspect answers not found until it is pulled
+	pulls        int                          // image pulls asked of the engine
+	next         int
 }
 
 func newFakeEngine(t *testing.T) (*engine.Client, *fakeEngine) {
@@ -56,7 +59,16 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case strings.HasPrefix(path, "/images/") && r.Method == http.MethodGet:
+		if f.missingImage {
+			reply(404, map[string]string{"message": "No such image: " + strings.TrimSuffix(strings.TrimPrefix(path, "/images/"), "/json")})
+			return
+		}
 		reply(200, map[string]any{"Id": "sha256:abc"})
+	case path == "/images/create" && r.Method == http.MethodPost:
+		f.pulls++
+		f.missingImage = false
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintln(w, `{"status":"pulled"}`)
 	case path == "/containers/create":
 		name := r.URL.Query().Get("name")
 		if _, taken := f.names[name]; taken {
@@ -152,6 +164,54 @@ func TestOnlyOneCommandChangesAProjectAtATime(t *testing.T) {
 	}
 	if err := again(); err != nil {
 		t.Errorf("release again: %v", err)
+	}
+}
+
+func TestLockWaitWithProgressReportsAPullOnlyWhenTheImageIsMissing(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	ctx := context.Background()
+	var steps []string
+	release, err := LockWaitWithProgress(ctx, c, "proj", "egzo:test", time.Second, func(step string) { steps = append(steps, step) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	if fake.pulls != 0 || !slices.Equal(steps, []string{"take the project's lock"}) {
+		t.Errorf("an image that is there: pulls = %d, steps = %q", fake.pulls, steps)
+	}
+
+	fake.missingImage = true
+	steps = nil
+	release, err = LockWaitWithProgress(ctx, c, "proj", "egzo:test", time.Second, func(step string) { steps = append(steps, step) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"pull image egzo:test", "take the project's lock"}
+	if fake.pulls != 1 || !slices.Equal(steps, want) {
+		t.Errorf("an image that is missing: pulls = %d, steps = %q, want %q", fake.pulls, steps, want)
+	}
+}
+
+func TestLockWaitWithProgressNamesTheHolderWhenAnotherCommandHoldsTheLock(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	holder := "egzo 0.25.0, pid 4242 on builder"
+	fake.names["proj.lock"], fake.containers["held"] = "held", map[string]string{
+		engine.LabelLockHolder: holder, engine.LabelLockExpires: strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10),
+	}
+	var steps []string
+	_, err := LockWaitWithProgress(context.Background(), c, "proj", "egzo:test", 300*time.Millisecond, func(step string) { steps = append(steps, step) })
+	var locked *LockedError
+	if !asLocked(err, &locked) {
+		t.Fatalf("a held lock: %v", err)
+	}
+	want := []string{"take the project's lock", "wait for the project's lock (held by " + holder + ")"}
+	if !slices.Equal(steps, want) {
+		t.Errorf("steps = %q, want %q", steps, want)
 	}
 }
 
