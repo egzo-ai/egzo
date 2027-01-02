@@ -15,11 +15,13 @@ the name of its Kata runtime, which every agent template they write gets (`runti
 lacks is expected to fail there, and is marked so. Nothing is probed or skipped for it: egzo is asked, and fails or not.
 """
 
+import contextlib
 import copy
 import hashlib
 import shlex
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -839,7 +841,29 @@ def sidecars(engine, project):
             continue
         if result.returncode == 0:
             said.append(f"$ {engine.cli} {' '.join(command)}\n{(result.stdout + result.stderr).strip()}")
+    if said and ENDED.exists():
+        ended = [line for line in ENDED.read_text(errors="replace").splitlines() if re.search(rf"\b{project}-(control|proxy|link)-1\b", line)]
+        said.append("\n".join(["sidecars that ended, with the exit code, or ran out of memory:", *(ended or ["none"])]))
     return "\n".join(said)
+
+
+# Every container's end of this run, as the engine says it. Recorded as it happens: the state of a container that restarted is the new
+# process's, and the engine keeps only its last events, which the health checks fill in half a minute.
+ENDED = Path(tempfile.gettempdir()) / f"egzo-specs-ended-{os.getpid()}.log"
+
+
+@contextlib.contextmanager
+def recorded_ends(engine):
+    # Podman calls the event died
+    command = engine.command("events", "--filter", "event=die", "--filter", "event=died", "--filter", "event=oom")
+    with ENDED.open("w") as log:
+        recorder = subprocess.Popen(command, env={**os.environ, **engine.env}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        recorder.terminate()
+        recorder.wait(10)
+        ENDED.unlink(missing_ok=True)
 
 
 @pytest.fixture(scope="session")
@@ -854,7 +878,8 @@ def engine(request):
             f"required platform '{chosen.engine.name}' is not available: {problem}\nto set it up: {chosen.engine.setup}",
             pytrace=False,
         )
-    return chosen.engine
+    with recorded_ends(chosen.engine):
+        yield chosen.engine
 
 
 @pytest.fixture
