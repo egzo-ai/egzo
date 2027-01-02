@@ -4,6 +4,7 @@
 package stack
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -12,8 +13,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -105,6 +109,89 @@ func TestAJobRunsAsANonZeroUserOnEveryEngine(t *testing.T) {
 	}
 	if spec.PidsLimit != config.DefaultPids {
 		t.Errorf("a job whose record holds the default pids = %d, want %d", spec.PidsLimit, config.DefaultPids)
+	}
+}
+
+// copyTo runs copyJobContents against an engine whose archive endpoint is handle.
+func copyTo(t *testing.T, files map[string]string, handle http.HandlerFunc) error {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.47")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/_ping"):
+			fmt.Fprint(w, "OK")
+		case r.Method == "PUT" && strings.HasSuffix(r.URL.Path, "/containers/cid/archive"):
+			handle(w, r)
+		default:
+			http.Error(w, "not faked: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client, err := engine.Dial(context.Background(), engine.Target{Host: "tcp://" + strings.TrimPrefix(server.URL, "http://")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	return copyJobContents(context.Background(), client, "cid", files)
+}
+
+func TestAJobsContentsAreTheHelperAndTheBundleAndAreNotHeldInMemory(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []string
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err = copyTo(t, map[string]string{"run.sh": "echo run", "lib/a.sh": "echo a"}, func(w http.ResponseWriter, r *http.Request) {
+		for archive := tar.NewReader(r.Body); ; {
+			header, err := archive.Next()
+			if err == io.EOF {
+				return
+			}
+			if err != nil {
+				t.Errorf("read the archive: %v", err)
+				return
+			}
+			size, err := io.Copy(io.Discard, archive)
+			if err != nil || size != header.Size {
+				t.Errorf("%s: %d bytes of %d: %v", header.Name, size, header.Size, err)
+			}
+			if header.Name == "egzo" {
+				if size != info.Size() {
+					t.Errorf("the helper is %d bytes, want %d", size, info.Size())
+				}
+				size = 0 // the test binary's own, which changes
+			}
+			entries = append(entries, fmt.Sprintf("%s %o %d", header.Name, header.Mode, size))
+		}
+	})
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(entries, ", "), "egzo 755 0, job 755 0, job/lib 755 0, job/lib/a.sh 555 6, job/run.sh 555 8"; got != want {
+		t.Errorf("the archive has %q, want %q", got, want)
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > uint64(info.Size())/2 {
+		t.Errorf("the copy allocated %d bytes for a helper of %d: the archive is held in memory", allocated, info.Size())
+	}
+}
+
+func TestACopyOfAJobsContentsThatFailsSaysWhy(t *testing.T) {
+	err := copyTo(t, nil, func(w http.ResponseWriter, _ *http.Request) { // answers without reading the archive
+		http.Error(w, `{"message":"no space left"}`, http.StatusInternalServerError)
+	})
+	if err == nil || !strings.Contains(err.Error(), "no space left") {
+		t.Errorf("an engine that refuses the archive: %v", err)
+	}
+	err = copyTo(t, map[string]string{"../x": ""}, func(_ http.ResponseWriter, r *http.Request) { _, _ = io.Copy(io.Discard, r.Body) })
+	if err == nil || !strings.Contains(err.Error(), "not a relative path") {
+		t.Errorf("a path outside the bundle: %v", err)
 	}
 }
 
