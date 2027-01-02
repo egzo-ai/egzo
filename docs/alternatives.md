@@ -102,12 +102,14 @@ Young or small projects with ideas close to Egzo's. Expect them to change quickl
 | [Airflow](https://github.com/lucky-straight/airflow) | end-to-end encrypted team chat for people and their agents (not Apache Airflow) | your machine, a worktree each | PolyForm Noncommercial |
 | [omac](https://github.com/getomac/omac) | web cockpit for Claude agents, also on a phone: they work in parallel, you answer their questions and approve the merges | your machine, a server or worker machines, a worktree each | AGPL-3.0 |
 
-Three that cover one piece rather than the whole:
+Four that cover one piece rather than the whole:
 
 - [airgap](https://github.com/dhruvil-codes/airgap): MCP server that runs an agent's commands in a throwaway container or cloud VM (MIT or Apache-2.0)
 - [Airframe](https://github.com/write2munish/airframe): Python library that checks an agent's tool calls: allowlists, budgets, human approval (MIT)
 - [Curlix](https://github.com/curlix-io/curlix): proxy in front of databases, HTTP APIs, MCP tools, SSH and Kubernetes: masks sensitive values, holds
   risky calls for human approval, writes an audit log (Apache-2.0)
+- [Claw Patrol](https://github.com/denoland/clawpatrol) (by Deno): gateway between agents and the internet: swaps a placeholder for the real
+  credential, applies rules to HTTPS, SQL and Kubernetes requests, can wait for human approval; other hosts pass through by default (MIT)
 
 ## Other comparisons
 
