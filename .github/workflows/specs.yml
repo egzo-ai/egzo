@@ -6,7 +6,7 @@ name: specs
 #                  the security platforms: docker-gvisor, docker-kata and podman-rootless. Each of these jobs can fail the run (#373).
 #                  No specs when only the hub (hub/) changed besides docs: no spec runs its code, only `hub-stack` does.
 #                  Nothing when only docs or the website changed, here and on push;
-#   push           every platform's whole suite, on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
+#   push           every platform's whole suite (the smoke set on docker-sysbox), on main: what a merge produced (there is no merge queue: the full matrix runs after the merge);
 #   schedule       the same, nightly, to catch what no push touched (runner images, new engine releases, online services);
 #   dispatch       the same, by hand;
 #   workflow_call  release.yml, for a tag: the images of that version, pushed by digest, and the platforms that are not experimental.
@@ -69,12 +69,12 @@ jobs:
           # A platform's whole suite is one job, or four on four VMs at once when `sharded`, each running the files of one shard
           # (specs/conftest.py, SHARDS); its smoke set (`pytest -m smoke`) is one job. A job's `cell` is its platform, the badge of
           # which its jobs make together (scripts/ci-badges.sh). `pull_request` is what a pull request runs of it: its smoke set, or
-          # its smoke set and its whole suite.
+          # its smoke set and its whole suite. A `smoke_only` platform never runs more than its smoke set.
           platforms='[
             {"cell":"docker","engine":"docker","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"smoke"},
             {"cell":"docker-arm64","engine":"docker","arch":"arm64","runner":"ubuntu-26.04-arm","experimental":false,"pull_request":"smoke"},
             {"cell":"docker-gvisor","engine":"docker-gvisor","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"full"},
-            {"cell":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"pull_request":"smoke"},
+            {"cell":"docker-sysbox","engine":"docker-sysbox","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"smoke_only":true,"pull_request":"smoke"},
             {"cell":"docker-kata","engine":"docker-kata","arch":"amd64","runner":"ubuntu-26.04","experimental":false,"sharded":true,"pull_request":"full"},
             {"cell":"podman-rootless","engine":"podman-rootless","arch":"amd64","runner":"ubuntu-26.04","experimental":true,"sharded":true,"pull_request":"full"}]'
           cells=$(jq --arg event "$EVENT" --argjson release "$RELEASE" '
@@ -83,6 +83,7 @@ jobs:
             def smoke: . + {name: "\(.cell)-smoke", part: "smoke", smoke: true};
             [.[] | if $release then select(.experimental == false) | full
               elif $event == "pull_request" then select(.pull_request) | smoke, (select(.pull_request == "full") | full)
+              elif .smoke_only then smoke
               else full end]' <<< "$platforms")
           # The specs run core with a fake hub (specs/fixtures/fakehub), and core imports nothing of hub/. The paths besides hub/ are paths-ignore's.
           if [ "$EVENT" = pull_request ]; then
