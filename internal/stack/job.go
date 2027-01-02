@@ -16,7 +16,6 @@ import (
 	"path"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
@@ -395,82 +394,81 @@ func (s *cappedStream) Write(p []byte) (int, error) {
 	return n, nil // the engine's stream is never refused: what is past the limit is counted, not written
 }
 
-// helperBinary is egzo's own binary, read once: the link copies it into every job so the job's image needs no egzo changes.
-var helperBinary struct {
-	once sync.Once
-	data []byte
-	err  error
-}
-
-func readHelperBinary() ([]byte, error) {
-	helperBinary.once.Do(func() {
-		executable, err := os.Executable()
-		if err != nil {
-			helperBinary.err = err
-			return
-		}
-		helperBinary.data, helperBinary.err = os.ReadFile(executable)
-	})
-	return helperBinary.data, helperBinary.err
-}
-
-// copyJobContents puts egzo's helper and the bundle in a created container: the helper at /egzo, the bundle at /job. The files
-// are root-owned and read-only to everyone else, so the job's user can run them and cannot change them; the container's only
-// writable places are its tmpfs.
+// copyJobContents puts egzo's helper and the bundle in a created container: the helper at /egzo, the bundle at /job. The helper is
+// egzo's own binary, so the job's image needs no egzo changes. The archive goes to the engine as it is written and is never whole in
+// memory: the binary is ~25 MB, and the link has 256 MB for everything.
 func copyJobContents(ctx context.Context, c *engine.Client, id string, files map[string]string) error {
-	helper, err := readHelperBinary()
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find egzo's binary to run the job: %w", err)
+	}
+	helper, err := os.Open(executable)
 	if err != nil {
 		return fmt.Errorf("read egzo's binary to run the job: %w", err)
 	}
-	var buffer bytes.Buffer
-	archive := tar.NewWriter(&buffer)
-	write := func(header *tar.Header, content []byte) error {
+	defer func() { _ = helper.Close() }() // read only
+	info, err := helper.Stat()
+	if err != nil {
+		return fmt.Errorf("read egzo's binary to run the job: %w", err)
+	}
+	reader, writer := io.Pipe()
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		_ = writer.CloseWithError(writeJobArchive(writer, helper, info.Size(), files)) // never fails; the copy below reports the error
+	}()
+	err = c.API.CopyToContainer(ctx, id, "/", reader, container.CopyToContainerOptions{})
+	_ = reader.Close() // never fails; ends the writer when the engine stopped reading early
+	<-written
+	if err != nil {
+		return fmt.Errorf("put the bundle in the job's container: %w", err)
+	}
+	return nil
+}
+
+// writeJobArchive writes the tar copyJobContents sends. The files are root-owned and read-only to everyone else, so the job's user
+// can run them and cannot change them; the container's only writable places are its tmpfs.
+func writeJobArchive(out io.Writer, helper io.Reader, helperSize int64, files map[string]string) error {
+	archive := tar.NewWriter(out)
+	write := func(header *tar.Header, content io.Reader) error {
 		if err := archive.WriteHeader(header); err != nil {
 			return err
 		}
-		_, err := archive.Write(content)
-		return err
-	}
-	if err := write(&tar.Header{Name: "egzo", Mode: 0o755, Size: int64(len(helper)), Typeflag: tar.TypeReg}, helper); err != nil {
+		_, err := io.Copy(archive, content)
 		return err
 	}
 	dirs := map[string]bool{jobDir: true}
 	paths := make([]string, 0, len(files))
 	for name := range files {
-		paths = append(paths, name)
-	}
-	sort.Strings(paths)
-	for _, name := range paths {
 		if !safeJobPath(name) {
 			return fmt.Errorf("bundle file %q is not a relative path inside the bundle", name)
 		}
+		paths = append(paths, name)
 		for dir := path.Dir(path.Join(jobDir, name)); dir != "/" && dir != "."; dir = path.Dir(dir) {
 			dirs[dir] = true
 		}
 	}
+	sort.Strings(paths)
 	ordered := make([]string, 0, len(dirs))
 	for dir := range dirs {
 		ordered = append(ordered, dir)
 	}
 	sort.Strings(ordered)
+	if err := write(&tar.Header{Name: "egzo", Mode: 0o755, Size: helperSize, Typeflag: tar.TypeReg}, helper); err != nil {
+		return err
+	}
 	for _, dir := range ordered {
-		if err := write(&tar.Header{Name: strings.TrimPrefix(dir, "/"), Mode: 0o755, Typeflag: tar.TypeDir}, nil); err != nil {
+		if err := write(&tar.Header{Name: strings.TrimPrefix(dir, "/"), Mode: 0o755, Typeflag: tar.TypeDir}, strings.NewReader("")); err != nil {
 			return err
 		}
 	}
 	for _, name := range paths {
 		header := &tar.Header{Name: path.Join("job", name), Mode: 0o555, Size: int64(len(files[name])), Typeflag: tar.TypeReg}
-		if err := write(header, []byte(files[name])); err != nil {
+		if err := write(header, strings.NewReader(files[name])); err != nil {
 			return err
 		}
 	}
-	if err := archive.Close(); err != nil {
-		return err
-	}
-	if err := c.API.CopyToContainer(ctx, id, "/", &buffer, container.CopyToContainerOptions{}); err != nil {
-		return fmt.Errorf("put the bundle in the job's container: %w", err)
-	}
-	return nil
+	return archive.Close()
 }
 
 // safeJobPath reports whether a bundle path stays inside the bundle. Control checks the same; this is the second gate, since the
