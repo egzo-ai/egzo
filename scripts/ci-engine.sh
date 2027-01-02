@@ -109,6 +109,8 @@ docker-sysbox)
 	# so sysbox is what the host is (docs/sysbox.md)
 	sudo jq '. + {"default-runtime": "sysbox-runc"}' /etc/docker/daemon.json | sudo tee /etc/docker/daemon.json.new
 	sudo mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+	# the package has just restarted Docker several times: one more can reach systemd's start limit, which this resets
+	sudo systemctl reset-failed docker
 	sudo systemctl restart docker
 	sysbox-runc --version
 	docker info --format '{{.DefaultRuntime}} {{json .Runtimes}}'
