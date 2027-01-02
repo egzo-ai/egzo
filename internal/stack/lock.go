@@ -5,13 +5,13 @@ package stack
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 
 	"github.com/egzo-ai/egzo/internal/engine"
@@ -35,6 +35,10 @@ import (
 // LeaseTTL is how long a lease stays valid without proof that its holder is gone. A command does not renew it:
 // it is far longer than any command takes, and a killed holder on the same boot and pid namespace is noticed at once.
 const LeaseTTL = 30 * time.Minute
+
+// leaseCreateTimeout bounds creating a lease container after the caller's context ends: the engine may already have made the
+// lease, so the create is not cut off mid-flight, and a lease that comes back after the caller stopped is removed by its id.
+const leaseCreateTimeout = 2 * time.Minute
 
 // LockName is the name of the lease container of a project.
 func LockName(project string) string { return project + ".lock" }
@@ -163,11 +167,26 @@ func takeLease(ctx context.Context, c *engine.Client, project, image string) (st
 		for key, value := range selfLockLabels() {
 			labels[key] = value
 		}
-		created, err := c.API.ContainerCreate(ctx,
+		createCtx, stopCreate := context.WithTimeout(context.WithoutCancel(ctx), leaseCreateTimeout)
+		created, err := c.API.ContainerCreate(createCtx,
 			&container.Config{Image: image, Cmd: []string{"/egzo", "version"}, Labels: labels},
 			&container.HostConfig{NetworkMode: "none"}, nil, nil, LockName(project))
+		stopCreate()
 		if err == nil {
+			if ctx.Err() != nil {
+				// The engine made the lease after the caller stopped. Its holder is this still-running process, so no liveness
+				// check would take it over: remove it by id before returning, or it blocks the project for LeaseTTL.
+				cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer stop()
+				if removeErr := c.API.ContainerRemove(cleanup, created.ID, forceRemove); removeErr != nil && !engine.IsNoSuchContainer(removeErr) && !isRemovalInProgress(removeErr) {
+					return "", errors.Join(ctx.Err(), fmt.Errorf("remove the project lock taken after the command stopped: %w", removeErr))
+				}
+				return "", ctx.Err()
+			}
 			return created.ID, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
 		}
 		if !engine.IsNameConflict(err) {
 			return "", fmt.Errorf("take the project lock: %w", err)
@@ -202,9 +221,8 @@ func takeLease(ctx context.Context, c *engine.Client, project, image string) (st
 }
 
 // isRemovalInProgress says whether the engine refused to remove a container because another removal of it is under way.
-// Docker answers 409 Conflict; Podman may answer with the same words in a plain error.
 func isRemovalInProgress(err error) bool {
-	return err != nil && (errdefs.IsConflict(err) || strings.Contains(err.Error(), "is already in progress"))
+	return err != nil && strings.Contains(err.Error(), "is already in progress")
 }
 
 type lease struct {

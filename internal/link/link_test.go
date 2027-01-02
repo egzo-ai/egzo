@@ -341,6 +341,51 @@ func TestALockTakingVerbStopsWhenItEndsAndLeavesItsStreamAlone(t *testing.T) {
 	}
 }
 
+func TestALockTakingVerbStopsWhenTheHubClosesItsStreamInAnswer(t *testing.T) {
+	hub, session := sessions(t)
+	serving, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var approval atomic.Pointer[context.Context]
+	approval.Store(&serving)
+	entered := make(chan struct{})
+	ended := make(chan error, 1)
+	engine := &Engine{spawnCall: func(ctx context.Context, _ string, _ hublink.SpawnRequest, _ func(string)) (string, error) {
+		close(entered)
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return "", ctx.Err()
+	}}
+	go New(Options{Project: "web", Hub: "https://hub", Engine: engine}).serve(serving, session, &approval)
+	stream, _ := ask(t, hub, hublink.VerbSpawn)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the spawn did not run")
+	}
+	_ = stream.Close()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the spawn's context ended with %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the spawn kept running after the hub closed its stream")
+	}
+}
+
+func TestOnlyLockTakingVerbsWatchTheHubStreamClose(t *testing.T) {
+	for _, verb := range []string{hublink.VerbSpawn, hublink.VerbRemove, hublink.VerbPrune} {
+		if !lockTaker(verb) {
+			t.Errorf("%s should watch the stream close", verb)
+		}
+	}
+	for _, verb := range []string{hublink.VerbProject, hublink.VerbAttach, hublink.VerbForward, hublink.VerbFiles, hublink.VerbAHP, hublink.VerbEvents} {
+		if lockTaker(verb) {
+			t.Errorf("%s should not read from the stream", verb)
+		}
+	}
+}
+
 func TestAVerbThatCameWithoutAnApprovalNeverRuns(t *testing.T) {
 	hub, session := sessions(t)
 	ctx, cancel := context.WithCancel(context.Background())

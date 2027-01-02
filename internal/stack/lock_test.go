@@ -6,6 +6,7 @@ package stack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -26,14 +27,16 @@ import (
 
 // fakeEngine is just enough of the Docker API for the lock: containers created under a name, which is unique.
 type fakeEngine struct {
-	mu           sync.Mutex
-	containers   map[string]map[string]string // id -> labels
-	created      map[string]time.Time         // id -> creation time
-	names        map[string]string            // name -> id
-	deleteBusy   map[string]bool              // id -> answer that its removal is already in progress
-	missingImage bool                         // image inspect answers not found until it is pulled
-	pulls        int                          // image pulls asked of the engine
-	next         int
+	mu            sync.Mutex
+	containers    map[string]map[string]string // id -> labels
+	created       map[string]time.Time         // id -> creation time
+	names         map[string]string            // name -> id
+	deleteBusy    map[string]bool              // id -> answer that its removal is already in progress
+	missingImage  bool                         // image inspect answers not found until it is pulled
+	pulls         int                          // image pulls asked of the engine
+	createEntered chan<- struct{}              // create announces itself here before it answers
+	createRelease <-chan struct{}              // create waits for this before it answers
+	next          int
 }
 
 func newFakeEngine(t *testing.T) (*engine.Client, *fakeEngine) {
@@ -49,9 +52,17 @@ func newFakeEngine(t *testing.T) (*engine.Client, *fakeEngine) {
 }
 
 func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/v1.45")
+	if path == "/containers/create" {
+		if f.createEntered != nil {
+			f.createEntered <- struct{}{}
+		}
+		if f.createRelease != nil {
+			<-f.createRelease
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	path := strings.TrimPrefix(r.URL.Path, "/v1.45")
 	reply := func(code int, body any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
@@ -298,6 +309,36 @@ func TestUnlockIgnoresALeaseAnotherCommandIsRemoving(t *testing.T) {
 	fake.deleteBusy = map[string]bool{"held": true}
 	if holder, wasLocked, err := Unlock(context.Background(), c, "proj"); err != nil || !wasLocked || holder != "killed-1" {
 		t.Errorf("holder = %q, locked = %v, err = %v", holder, wasLocked, err)
+	}
+}
+
+func TestALeaseCreatedAfterTheCallerStoppedIsRemoved(t *testing.T) {
+	c, fake := newFakeEngine(t)
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	fake.createEntered, fake.createRelease = entered, proceed
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		_, err := Lock(ctx, c, "proj", "egzo:test")
+		result <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("the lease create did not start")
+	}
+	cancel()
+	close(proceed)
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Lock error = %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Lock did not return after the caller stopped")
+	}
+	if fake.holds("proj.lock") {
+		t.Fatal("the lease created after the caller stopped is still held")
 	}
 }
 
